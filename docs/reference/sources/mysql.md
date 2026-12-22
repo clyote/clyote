@@ -10,13 +10,13 @@ The `mysql` source type reads tables of a MySQL database. A stream with a `curso
 
 | Fact | mysql |
 |---|---|
-| Status | Tested (one live test). |
+| Status | Tested. Change capture is Experimental. |
 | Cargo feature | `mysql` |
 | Sync modes | `full_refresh`; `incremental` when the stream declares a `cursor_field` (or uses change capture). |
-| Change capture | Yes. `replication_method: cdc`, by the binlog (`binlog_format=ROW`, `binlog_row_image=FULL`). Experimental: one test runs against a real server. |
+| Change capture | Yes. `replication_method: cdc`, by the binlog (`binlog_format=ROW`, `binlog_row_image=FULL`). Experimental. |
 | What a stream is | One table. |
 | Required settings | `host`, `database`, `username`. |
-| Against a real server | One live test against a real MySQL server. The rest is tested against stand-ins. |
+| Against a real server | The CI tests run the `clyote` executable against a MySQL 8.4 server: whole tables, a `cursor_field` stream and change capture. Not run against a managed service. |
 
 ## Column selection
 

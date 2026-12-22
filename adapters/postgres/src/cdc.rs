@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use clyote_core::commit::CursorStateKind;
+use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
@@ -691,35 +691,58 @@ pub(crate) fn execute_cdc(
         return Err(ExecutionError::Configuration);
     }
     let selected_streams = context.selected_streams.clone();
-    let tokens = selected_streams
+    // Only an incremental stream of a run that keeps positions has one. A full refresh, a sample
+    // and a read take the table as it is: they read and propose no position, and by themselves
+    // they create no slot, which would retain the log for nobody.
+    let tracked: Vec<bool> = selected_streams
         .iter()
         .map(|selected| {
+            context.allow_incremental && selected.source_mode == SourceSyncMode::Incremental
+        })
+        .collect();
+    let any_tracked = tracked.contains(&true);
+    let tokens = selected_streams
+        .iter()
+        .zip(&tracked)
+        .map(|(selected, tracked)| {
             context
                 .committed_cursor_states
                 .get(&selected.source_index)
+                .filter(|_| *tracked)
                 .map(|state| CdcToken::parse(state, slot_name))
                 .transpose()
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    let mut confirmed = match slot_state(session, slot_name)? {
+    let slot = if any_tracked {
+        slot_state(session, slot_name)?
+    } else {
+        None
+    };
+    let mut confirmed = match slot {
         Some(confirmed) => confirmed,
         // A committed position names changes only this slot retained. Creating a fresh slot
         // here would start after them, so the run stops instead.
         None if tokens.iter().any(Option::is_some) => {
             return Err(ExecutionError::SourceCursorInvalid);
         }
-        None => {
+        None if any_tracked => {
             session.rows(SLOT_CREATE_SQL, &[slot_name])?;
             slot_state(session, slot_name)?.ok_or(ExecutionError::Response)?
         }
+        // Nothing is read from a slot, so there is no position to start from.
+        None => 0,
     };
     // The slot moved past a committed position (it was advanced or recreated by something
     // else): the changes between the two are gone, and reading on would skip them silently.
     if tokens.iter().flatten().any(|token| token.lsn < confirmed) {
         return Err(ExecutionError::SourceCursorInvalid);
     }
-    if tokens.iter().all(Option::is_some)
+    // Every stream that keeps a position has one: the slot may move to the lowest of them.
+    if tracked
+        .iter()
+        .zip(&tokens)
+        .all(|(tracked, token)| !tracked || token.is_some())
         && let Some(minimum) = tokens.iter().flatten().map(|token| token.lsn).min()
         && minimum > confirmed
     {
@@ -741,9 +764,10 @@ pub(crate) fn execute_cdc(
         batch: Vec::with_capacity(PAGE_ROWS),
     };
     let mut pending_changes: Option<Vec<WalRow>> = None;
-    let mut marker: Option<u64> = None;
+    // Without a slot the snapshot waits for no older transaction: nothing reads on from it.
+    let mut marker: Option<u64> = (!any_tracked).then_some(0);
 
-    for (selected, token) in selected_streams.iter().zip(tokens) {
+    for ((selected, token), tracked) in selected_streams.iter().zip(tokens).zip(tracked) {
         let query = plan
             .get(selected.source_index)
             .ok_or(ExecutionError::Configuration)?;
@@ -796,11 +820,13 @@ pub(crate) fn execute_cdc(
             )?
         };
         emitter.flush(selected.source_index)?;
-        emitter.outcome.set_cursor_candidate(
-            selected.source_index,
-            CursorStateKind::SyncToken,
-            next.state(slot_name),
-        )?;
+        if tracked {
+            emitter.outcome.set_cursor_candidate(
+                selected.source_index,
+                CursorStateKind::SyncToken,
+                next.state(slot_name),
+            )?;
+        }
     }
     Ok(())
 }
@@ -1232,7 +1258,7 @@ mod tests {
         assert_eq!(records[1][CDC_CURSOR_COLUMN], json!("0/180"));
         assert_eq!(
             records[1]["_clyote_cdc_deleted_at"],
-            json!("2026-06-01 10:00:02+00")
+            json!("2026-06-01T10:00:02+00:00")
         );
         // The position is the last whole transaction, not the trailing one without a COMMIT,
         // and the snapshot stays in the token until the position passes its bound.
@@ -1356,6 +1382,51 @@ mod tests {
                 .code,
             "CLY-POSTGRES-CONFIG-INVALID"
         );
+    }
+
+    #[test]
+    fn a_full_refresh_reads_the_table_and_holds_no_slot_and_no_position() {
+        let mut session =
+            ScriptedSession::answering(&[&[&["31:31:", "0/500"]], &[&[r#"{"id":1}"#]]]);
+        let limits = Limits::default();
+        let mut sink = CollectSink::default();
+        let mut outcome = ExecutionOutcome::new();
+        let mut context = SourceRunContext {
+            config: &Map::new(),
+            secret_references: &BTreeMap::new(),
+            selected_streams: vec![SelectedStreamDescriptor {
+                source_index: 0,
+                stream_key: "[\"public\",\"orders\"]".into(),
+                source_mode: SourceSyncMode::FullRefresh,
+                primary_key_paths: Vec::new(),
+                cursor_field: Some(CDC_CURSOR_COLUMN.into()),
+            }],
+            adapter_plan: None,
+            committed_cursor_states: BTreeMap::new(),
+            limits: &limits,
+            mode: Mode::Extract,
+            allow_incremental: true,
+            pins: &BTreeMap::new(),
+            http: &mut NoHttp,
+            secrets: &mut FixedSecret(String::new()),
+            clock: &mut FixedClock,
+            sink: &mut sink,
+            lease_supervisor: None,
+            cancellation: None,
+        };
+        let plan = [json!({ "schema": "public", "table": "orders" })];
+        execute_cdc(&mut session, &mut context, &plan, SLOT, &mut outcome).unwrap();
+        assert_eq!(
+            session.log,
+            [
+                SNAPSHOT_BEGIN_SQL.to_owned(),
+                SNAPSHOT_STATE_SQL.to_owned(),
+                r#"SELECT row_to_json(t)::text FROM "public"."orders" AS t"#.to_owned(),
+                "COMMIT".to_owned(),
+            ]
+        );
+        assert_eq!(sink.0[&0].len(), 1);
+        assert!(outcome.next_cursor_states.is_empty());
     }
 
     #[test]
@@ -1716,6 +1787,38 @@ mod tests {
         assert_eq!(del["id"], json!(42));
         assert_eq!(del["_clyote_cdc_op"], json!("d"));
         assert_eq!(del["_clyote_cdc_deleted_at"], json!("2026-06-01T12:00:00Z"));
+    }
+
+    #[test]
+    fn a_change_line_reads_as_the_table_does() {
+        let record = parse_test_decoding_change(
+            "INSERT: \"UserId\"[integer]:7 \"a \"\"b\"[text]:'x' tags[integer[]]:'{1,2}' \
+             at[timestamp with time zone]:'2026-01-02 03:04:05.5+00' \
+             local[timestamp without time zone]:'2026-01-02 03:04:05' \
+             note[text]:'unchanged-toast-datum'",
+            "0/1",
+            None,
+        )
+        .unwrap();
+        assert_eq!(record["UserId"], json!(7));
+        assert_eq!(record["a \"b"], json!("x"));
+        // The columns after an array are read too.
+        assert_eq!(record["tags"], json!("{1,2}"));
+        assert_eq!(record["at"], json!("2026-01-02T03:04:05.5+00:00"));
+        assert_eq!(record["local"], json!("2026-01-02T03:04:05"));
+        // A quoted text is a value, whatever it says.
+        assert_eq!(record["note"], json!("unchanged-toast-datum"));
+    }
+
+    #[test]
+    fn a_large_value_an_update_left_alone_comes_from_the_old_row_or_is_absent() {
+        let new = "new-tuple: id[integer]:1 body[text]:unchanged-toast-datum";
+        let full = format!("UPDATE: old-key: id[integer]:1 body[text]:'long' {new}");
+        let record = parse_test_decoding_change(&full, "0/1", None).unwrap();
+        assert_eq!(record["body"], json!("long"));
+        let keyed = "UPDATE: id[integer]:1 body[text]:unchanged-toast-datum";
+        let record = parse_test_decoding_change(keyed, "0/1", None).unwrap();
+        assert!(!record.as_object().unwrap().contains_key("body"));
     }
 
     #[test]

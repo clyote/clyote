@@ -435,6 +435,13 @@ fn compile_document(
                 "json_schema must be a JSON Schema object.",
             ));
         }
+        // Change capture reads the log, so its position is the cursor whatever column the
+        // manifest names for a table read.
+        let cursor = if cdc_enabled {
+            Some(clyote_core::output_contract::CDC_CURSOR_COLUMN)
+        } else {
+            cursor
+        };
         streams.push(SourceStreamDefinition {
             name: name.to_owned(),
             namespace: Some(schema.to_owned()),
@@ -450,12 +457,14 @@ fn compile_document(
                 .collect(),
             cursor_field: cursor.map(str::to_owned),
             cursor_kind: cursor.map(|_| match cursor_kind {
+                _ if cdc_enabled => SourceCursorKind::SyncToken,
                 CursorKind::Incrementing => SourceCursorKind::Incrementing,
                 CursorKind::Datetime => SourceCursorKind::Datetime,
             }),
             partitioned_cursor_state: false,
         });
         let cursor_kind = match cursor_kind {
+            _ if cdc_enabled => "sync_token",
             CursorKind::Incrementing => "incrementing",
             CursorKind::Datetime => "datetime",
         };

@@ -952,6 +952,35 @@ fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
     ));
 }
 
+/// What a source type is created with: the values its manifest requires, a user and a password
+/// where it takes them, and one table where the manifest declares none.
+fn type_source_flags(source: &str) -> Vec<String> {
+    let described = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["show", "manifest", source, "--json"])
+        .output()
+        .unwrap();
+    success(&described);
+    let described: Value = serde_json::from_slice(&described.stdout).unwrap();
+    let mut flags = Vec::new();
+    for value in described["values"].as_array().unwrap() {
+        let name = value["name"].as_str().unwrap();
+        if value["required"] != true && name != "username" && name != "password" {
+            continue;
+        }
+        if value["secret"] == true {
+            flags.push("--source-secret".to_owned());
+            flags.push(format!("{name}=env:EXAMPLE_SECRET"));
+        } else {
+            flags.push("--source-value".to_owned());
+            flags.push(format!("{name}={}", placeholder(value)));
+        }
+    }
+    if !matches!(source, "files" | "sheets") {
+        flags.extend(["--stream".to_owned(), "orders".to_owned()]);
+    }
+    flags
+}
+
 #[test]
 fn every_shipped_source_and_every_available_destination_create_and_validate() {
     let binary = env!("CARGO_BIN_EXE_clyote-extract");
@@ -967,9 +996,18 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
         if source["origin"] != "shipped" {
             continue;
         }
+        // The manifest of a source type declares no columns of its tables, and a `files` source
+        // only reads incrementally, so some destinations refuse them: each type is created into
+        // `local`, and an API manifest into every destination.
+        let api = source["kind"] == "manifest";
         let source = source["id"].as_str().unwrap();
+        let of_source = if api {
+            Vec::new()
+        } else {
+            type_source_flags(source)
+        };
         for destination in listed["destinations"].as_array().unwrap() {
-            if destination["available"] != true {
+            if destination["available"] != true || (!api && destination["id"] != "local") {
                 continue;
             }
             let id = destination["id"].as_str().unwrap();
@@ -984,6 +1022,7 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
                 id.to_owned(),
                 "--yes".to_owned(),
             ];
+            flags.extend(of_source.iter().cloned());
             let conditional = conditionally_required(&described);
             for value in described["values"].as_array().unwrap() {
                 let name = value["name"].as_str().unwrap();
@@ -1172,7 +1211,8 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
         // nothing is written.
         assert_eq!(created.status.code(), Some(2));
         let stderr = String::from_utf8_lossy(&created.stderr);
-        assert!(stderr.contains("CLY-SOURCE-TYPE-UNSUPPORTED"), "{stderr}");
+        assert!(stderr.contains("CLY-TYPE-NOT-COMPILED"), "{stderr}");
+        assert!(stderr.contains("Cargo feature `postgres`"), "{stderr}");
         assert!(!written.exists());
     }
 }

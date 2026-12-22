@@ -33,7 +33,7 @@ use clyote_core::Diagnostic;
 use clyote_core::commit::{
     CommitControlPort, CommitError, CursorStateKind, MAX_OBJECT_BYTES,
     MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, ObjectRef, ViewCursor,
-    read_schema_document, read_view_increment, valid_segment,
+    parse_pointer_object, pointer_path, read_schema_document, read_view_increment, valid_segment,
 };
 use clyote_core::execution::{
     Clock, DestinationFormat, ExecutionError, ExecutionOutcome, LeaseSupervisor, Limits, SyncMode,
@@ -771,7 +771,7 @@ where
     E: FnMut(&[Value]) -> Result<(), ExecutionError>,
     I: FnMut(&mut S, &OutputIdentity) -> Result<(), ExecutionError>,
 {
-    let key = origin_stream_key(stream);
+    let key = origin_stream_key(store, pipeline_id, stream)?;
     let step = read_view_increment(
         store,
         pipeline_id,
@@ -807,10 +807,45 @@ where
     Ok(step.map(|step| step.cursor))
 }
 
-/// The origin's key for a stream its commit wrote: the JSON tuple of namespace and name, as the
-/// commit pointer names it. The family's streams have no namespace, so the key is `[null,"name"]`.
-fn origin_stream_key(name: &str) -> String {
-    clyote_core::commit::stream_key(None, name)
+/// The origin's key for the stream a view calls `name`: the JSON tuple of namespace and name, as
+/// the commit pointer names it. A stream without a namespace is `[null,"name"]`. A database's
+/// streams are committed under their schema or database, so a name the pointer holds under one
+/// namespace only is that stream; a name it holds under two is refused.
+fn origin_stream_key<S: CommitControlPort + ?Sized>(
+    store: &mut S,
+    pipeline_id: &str,
+    name: &str,
+) -> Result<String, ExecutionError> {
+    let plain = clyote_core::commit::stream_key(None, name);
+    // A pipeline id the store cannot hold is refused by the read of the view.
+    if !valid_segment(pipeline_id) {
+        return Ok(plain);
+    }
+    let Some(object) = store
+        .read(&pointer_path(pipeline_id), READ_TIMEOUT)
+        .map_err(origin_read_failure)?
+    else {
+        return Ok(plain);
+    };
+    let pointer = parse_pointer_object(&object).map_err(origin_read_failure)?;
+    if pointer.streams.contains_key(&plain) {
+        return Ok(plain);
+    }
+    let mut named = pointer.streams.keys().filter(|key| {
+        serde_json::from_str::<(Option<String>, String)>(key).is_ok_and(|(_, held)| held == name)
+    });
+    match (named.next(), named.next()) {
+        (Some(key), None) => Ok(key.clone()),
+        (None, _) => Ok(plain),
+        (Some(_), Some(_)) => {
+            clyote_core::sources::failure::note_code(
+                SOURCE_TYPE,
+                step::ORIGIN_VIEW,
+                "CLY-VIEW-STREAM-AMBIGUOUS",
+            );
+            Err(ExecutionError::Configuration)
+        }
+    }
 }
 
 /// The committed state that carries a view cursor: a `sync_token` whose token is the cursor's

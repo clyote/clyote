@@ -126,6 +126,8 @@ pub fn register() -> Result<(), &'static str> {
     #[cfg(not(feature = "duckdb"))]
     clyote_runtime::composition::register_uncompiled_destination("duckdb", "duckdb")
         .map_err(|_| "DuckDB unavailable-adapter registration rejected")?;
+    #[cfg(feature = "postgres")]
+    clyote_postgres::register().map_err(|_| "PostgreSQL source registration rejected")?;
     #[cfg(feature = "postgres-destination")]
     clyote_postgres::destination::register_destination()
         .map_err(|_| "PostgreSQL destination registration rejected")?;

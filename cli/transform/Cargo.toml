@@ -41,6 +41,7 @@ databricks = ["clyote-destinations/databricks"]
 mssql = ["clyote-destinations/mssql"]
 mysql = ["clyote-destinations/mysql"]
 duckdb = ["clyote-destinations/duckdb"]
+postgres = ["clyote-destinations/postgres"]
 postgres-destination = ["clyote-destinations/postgres-destination"]
 
 [dependencies]

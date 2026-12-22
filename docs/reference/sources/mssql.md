@@ -16,7 +16,7 @@ The `mssql` source type reads tables of a SQL Server database. A stream with a `
 | Change capture | Yes. `replication_method: cdc`, by Change Tracking (with `ALLOW_SNAPSHOT_ISOLATION` on). Experimental. |
 | What a stream is | One table. |
 | Required settings | `host`, `database`. |
-| Against a real server | Tested against the SQL Server 2019 engine (Azure SQL Edge) and stand-ins. Change Tracking capture was not run against a real server. |
+| Against a real server | The CI tests run the `clyote` executable against a SQL Server 2022 server: whole tables, a `cursor_field` stream and Change Tracking capture. Not run against a managed service. |
 
 ## Column selection
 

@@ -1,8 +1,53 @@
 # Change capture
 
-**Experimental.** Change capture (`replication_method: cdc`) is implemented for PostgreSQL, MySQL, SQL Server and BigQuery. It is tested against stand-ins, and PostgreSQL and MySQL each have one test that runs against a real server. Behaviour and settings may change before 0.1.0. Delivery is at-least-once.
+**Experimental.** Change capture (`replication_method: cdc`) is implemented for PostgreSQL, MySQL, SQL Server and BigQuery. It is tested against stand-ins, and for PostgreSQL, MySQL and SQL Server the CI tests run the `clyote` executable against a real server: the first snapshot, then an update, a delete and an insert, then a run with nothing new. No CI test runs BigQuery capture against the service. Behaviour and settings may change in a later release. Delivery is at-least-once.
 
 A source that sets `replication_method: cdc` reads the change log of the database instead of querying the tables. Each record carries `_clyote_cdc_op`, `_clyote_cdc_cursor` and `_clyote_cdc_deleted_at`; the [output contract](output-contract.md#change-capture-fields) defines them.
+
+## A Pipeline that captures changes
+
+```yaml
+api_version: clyote/v1
+kind: pipeline
+id: shop
+extract:
+  source:
+    manifest: mysql
+    config:
+      host: db.example.com
+      database: shop
+      username: clyote
+      replication_method: cdc
+    secrets:
+      password: env:SHOP_DB_PASSWORD
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    schema:
+      type: object
+    write_mode: append
+```
+
+`replication_method: cdc` reads the change log, and each stream is then `sync_mode: incremental` with `write_mode: append`: a row of the result is one change, not the current state of a row of the table. `clyote create pipeline shop --source mysql` with `--source-value replication_method=cdc` writes these lines.
+
+Say `orders` has the rows 1, 2 and 3. The first run reads them as a snapshot. Then row 1 is updated, row 2 is deleted and row 4 is inserted, and the next run adds those three changes:
+
+| Run | `_clyote_cdc_op` | `id` | `status` |
+| --- | --- | --- | --- |
+| first | `r` | 1 | `new` |
+| first | `r` | 2 | `new` |
+| first | `r` | 3 | `new` |
+| second | `u` | 1 | `shipped` |
+| second | `d` | 2 | `new` |
+| second | `c` | 4 | `new` |
+
+MySQL sends the whole row of a delete. SQL Server, and PostgreSQL with the default replica identity, send only the primary key, so the other columns of a `d` row are empty there.
 
 ## What each database needs
 

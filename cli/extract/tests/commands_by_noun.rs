@@ -117,6 +117,62 @@ fn json_of(output: &Output) -> Value {
         .unwrap_or_else(|error| panic!("{error}: {} / {}", stdout(output), stderr(output)))
 }
 
+/// The source types whose manifest this build ships, beside `pokeapi`: those it reads.
+fn built_types() -> Vec<&'static str> {
+    [
+        ("bigquery", cfg!(feature = "bigquery")),
+        ("duckdb", cfg!(feature = "duckdb")),
+        ("files", true),
+        ("mssql", cfg!(feature = "mssql")),
+        ("mysql", cfg!(feature = "mysql")),
+        ("postgres", cfg!(feature = "postgres")),
+        ("sheets", cfg!(feature = "sheets")),
+    ]
+    .into_iter()
+    .filter(|(_, built)| *built)
+    .map(|(id, _)| id)
+    .collect()
+}
+
+/// Every id `list manifests` has in a bundle that holds the manifests `local`, in its order.
+fn listed(local: &[&'static str]) -> Vec<&'static str> {
+    let mut ids = built_types();
+    ids.push("pokeapi");
+    ids.extend(local);
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// The text of `list manifests`: the header, `rows` for the manifests it names, and a row of a
+/// shipped source type for every other id.
+fn listing(rows: &[(&str, &str)], local: &[&'static str]) -> String {
+    let mut text = "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\n".to_owned();
+    for id in listed(local) {
+        match rows.iter().find(|(known, _)| *known == id) {
+            Some((_, row)) => text.push_str(row),
+            None => text.push_str(&format!("{id}\t-\t{id}\tshipped\t-\t-\n")),
+        }
+    }
+    text
+}
+
+/// The same for `--json`.
+fn sources_json(rows: &[(&str, Value)], local: &[&'static str]) -> Value {
+    listed(local)
+        .into_iter()
+        .map(|id| {
+            rows.iter().find(|(known, _)| *known == id).map_or_else(
+                || {
+                    json!({"id": id, "version": null, "kind": id, "origin": "shipped",
+                           "path": null, "shadows_shipped": false, "versions": []})
+                },
+                |(_, row)| row.clone(),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn u7_t16_source_list_text_and_json() {
     let empty = Scratch::new("empty");
@@ -124,42 +180,52 @@ fn u7_t16_source_list_text_and_json() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stdout(&output),
-        "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\npokeapi\t0.1.1\tmanifest\tshipped\t-\t0.1.0,0.1.1\n"
+        listing(
+            &[(
+                "pokeapi",
+                "pokeapi\t0.1.1\tmanifest\tshipped\t-\t0.1.0,0.1.1\n"
+            )],
+            &[]
+        )
     );
     let output = clyote(&empty.0, &["--json", "list", "manifests"]);
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
+        "origin": "shipped", "path": null, "shadows_shipped": false,
+        "versions": pokeapi_versions()});
     assert_eq!(
         json_of(&output),
-        json!({
-            "schema_version": 1,
-            "sources": [
-                {"id": "pokeapi", "version": "0.1.1", "kind": "manifest", "origin": "shipped",
-                 "path": null, "shadows_shipped": false, "versions": pokeapi_versions()}
-            ]
-        })
+        json!({"schema_version": 1, "sources": sources_json(&[("pokeapi", pokeapi)], &[])})
     );
 
     let bundle = bundle();
     let output = clyote(&bundle.0, &["list", "manifests"]);
     assert_eq!(
         stdout(&output),
-        "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\n\
-         pokeapi\t0.1.1\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0,0.1.1\n\
-         tickets\t0.2.0\tmanifest\tlocal\tmanifests/tickets/manifest.yaml\t-\n"
+        listing(
+            &[
+                (
+                    "pokeapi",
+                    "pokeapi\t0.1.1\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0,0.1.1\n"
+                ),
+                (
+                    "tickets",
+                    "tickets\t0.2.0\tmanifest\tlocal\tmanifests/tickets/manifest.yaml\t-\n"
+                ),
+            ],
+            &["tickets"]
+        )
     );
     let output = clyote(&bundle.0, &["--json", "list", "manifests"]);
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
+        "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": true,
+        "versions": pokeapi_versions()});
+    let tickets = json!({"id": "tickets", "version": "0.2.0", "kind": "manifest",
+        "origin": "local", "path": "manifests/tickets/manifest.yaml", "shadows_shipped": false,
+        "versions": []});
+    let rows = [("pokeapi", pokeapi), ("tickets", tickets)];
     assert_eq!(
         json_of(&output),
-        json!({
-            "schema_version": 1,
-            "sources": [
-                {"id": "pokeapi", "version": "0.1.1", "kind": "manifest", "origin": "local",
-                 "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": true,
-                 "versions": pokeapi_versions()},
-                {"id": "tickets", "version": "0.2.0", "kind": "manifest", "origin": "local",
-                 "path": "manifests/tickets/manifest.yaml", "shadows_shipped": false,
-                 "versions": []}
-            ]
-        })
+        json!({"schema_version": 1, "sources": sources_json(&rows, &["tickets"])})
     );
 }
 
@@ -172,11 +238,12 @@ fn u7_t16_a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
         &shipped_pokeapi(),
     );
     let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
+        "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
+        "versions": pokeapi_versions()});
     assert_eq!(
         json_of(&output)["sources"],
-        json!([{"id": "pokeapi", "version": "0.1.1", "kind": "manifest", "origin": "local",
-                "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
-                "versions": pokeapi_versions()}])
+        sources_json(&[("pokeapi", pokeapi)], &[])
     );
 }
 
@@ -189,11 +256,12 @@ fn a_local_copy_of_an_earlier_published_version_does_not_shadow() {
     .unwrap();
     write(&scratch.0, "manifests/pokeapi/manifest.yaml", &earlier);
     let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.0", "kind": "manifest",
+        "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
+        "versions": pokeapi_versions()});
     assert_eq!(
         json_of(&output)["sources"],
-        json!([{"id": "pokeapi", "version": "0.1.0", "kind": "manifest", "origin": "local",
-                "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
-                "versions": pokeapi_versions()}])
+        sources_json(&[("pokeapi", pokeapi)], &[])
     );
 }
 
@@ -217,7 +285,7 @@ fn u7_t16_source_list_reads_the_bundle_that_dir_names() {
         .iter()
         .map(|source| source["id"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(ids, ["pokeapi", "tickets"]);
+    assert_eq!(ids, listed(&["tickets"]));
 }
 
 #[test]
@@ -569,4 +637,31 @@ fn u7_t16_pipeline_list_reads_the_bundle_that_dir_names() {
     let output = clyote(&elsewhere.0, &["list", "pipelines", "--dir", dir]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(stdout(&output).contains("pokemon\tpokeapi\tlocal"));
+}
+
+/// A source type's manifest in the bundle is the operator's to edit: it shadows the shipped one
+/// only when it is of another kind.
+#[test]
+fn a_local_manifest_of_a_source_type_shadows_it_only_with_another_kind() {
+    let scratch = Scratch::new("types");
+    let shipped = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/files/manifest.yaml"),
+    )
+    .unwrap();
+    let shadows = |manifest: &str| {
+        write(&scratch.0, "manifests/files/manifest.yaml", manifest);
+        let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
+        json_of(&output)["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|source| source["id"] == "files")
+            .unwrap()["shadows_shipped"]
+            .clone()
+    };
+    assert_eq!(
+        shadows(&shipped.replace("orders", "invoices")),
+        json!(false)
+    );
+    assert_eq!(shadows(TICKETS), json!(true));
 }

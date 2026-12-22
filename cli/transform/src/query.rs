@@ -261,25 +261,7 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
     };
     let loaded = match load::load_pipeline(Some(path), register) {
         Ok(loaded) => loaded,
-        Err(failure) => {
-            let unregistered = failure
-                .0
-                .iter()
-                .any(|diagnostic| diagnostic.code == "CLY-SOURCE-TYPE-UNSUPPORTED");
-            return if unregistered && reads_postgres(path) {
-                refuse(
-                    console,
-                    args.json,
-                    Refusal::before(
-                        "CLY-QUERY-SOURCE-UNSUPPORTED",
-                        "The source of this Pipeline is of kind `postgres`, which the program that runs a query does not read."
-                            .to_owned(),
-                    ),
-                )
-            } else {
-                not_loaded(console, args.json, failure)
-            };
-        }
+        Err(failure) => return not_loaded(console, args.json, failure),
     };
     let document = match clyote_core::read_document_value(path, "pipeline") {
         Ok(document) => document,
@@ -290,19 +272,6 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
         Err(Failure::Load(failure)) => not_loaded(console, args.json, failure),
         Err(Failure::Refused(refusal)) => refuse(console, args.json, refusal),
     }
-}
-
-/// Whether the manifest the Pipeline at `path` names is a PostgreSQL source, which only the
-/// extraction surface registers.
-fn reads_postgres(path: &Path) -> bool {
-    let manifest = clyote_core::read_document_value(path, "pipeline")
-        .ok()
-        .and_then(|document| clyote_core::resolve_pipeline_blocks(path, &document))
-        .and_then(|blocks| blocks.source_manifest_path);
-    manifest.is_some_and(|manifest| {
-        clyote_core::read_document_value(&manifest, "source")
-            .is_ok_and(|document| document["kind"] == "postgres")
-    })
 }
 
 /// Why the tables could not be queried.

@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use clyote_core::commit::CursorStateKind;
+use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
@@ -469,6 +469,19 @@ pub(crate) fn require_snapshot_isolation(
     }
 }
 
+/// Refuse a table that has no Change Tracking: it has no changes to read.
+pub(crate) fn require_tracked_table(
+    session: &mut dyn TrackingSession,
+    schema: &str,
+    table: &str,
+) -> Result<(), ExecutionError> {
+    let fq_name = format!("{schema}.{table}");
+    match session.integer(MIN_VALID_VERSION_SQL, Some(fq_name.as_str()))? {
+        Some(_) => Ok(()),
+        None => Err(ExecutionError::Configuration),
+    }
+}
+
 /// Execute SQL Server Change Tracking CDC across selected streams.
 ///
 /// The retention check, the version that becomes the next cursor and every table read run in
@@ -532,9 +545,14 @@ fn read_tracked_streams(
         let snapshot_select = crate::source::select_sql(selected_columns.as_deref(), None)?;
         let changed_select = crate::source::select_sql(selected_columns.as_deref(), Some("t"))?;
 
+        // Only an incremental stream of a run that keeps positions has one. A full refresh, a
+        // sample and a read take a snapshot: they read and propose no version.
+        let tracked =
+            context.allow_incremental && selected.source_mode == SourceSyncMode::Incremental;
         let committed_version = context
             .committed_cursor_states
             .get(&selected.source_index)
+            .filter(|_| tracked)
             .map(parse_ct_version)
             .transpose()?;
 
@@ -654,6 +672,11 @@ fn read_tracked_streams(
                 }
             }
         } else {
+            // A table without Change Tracking would give a snapshot now and no changes to read
+            // later, so an incremental stream of one is refused before its first row.
+            if tracked {
+                require_tracked_table(session, schema, table)?;
+            }
             // Initial full snapshot pinned to current_version
             let sql = format!("SELECT {snapshot_select} FROM {table_sql}");
             let rows = session.rows(&sql, None)?;
@@ -705,15 +728,17 @@ fn read_tracked_streams(
             outcome.report.pages += 1;
             pages_used += 1;
         }
-        let token = json!({
-            "mode": "cdc",
-            "version": current_version,
-        });
-        outcome.set_cursor_candidate(
-            selected.source_index,
-            CursorStateKind::SyncToken,
-            json!({ "state_type": "sync_token", "token": token.to_string() }),
-        )?;
+        if tracked {
+            let token = json!({
+                "mode": "cdc",
+                "version": current_version,
+            });
+            outcome.set_cursor_candidate(
+                selected.source_index,
+                CursorStateKind::SyncToken,
+                json!({ "state_type": "sync_token", "token": token.to_string() }),
+            )?;
+        }
     }
 
     Ok(())
@@ -947,6 +972,7 @@ mod tests {
                 "SET TRANSACTION ISOLATION LEVEL SNAPSHOT".to_owned(),
                 "BEGIN TRANSACTION".to_owned(),
                 "SELECT CHANGE_TRACKING_CURRENT_VERSION()".to_owned(),
+                "SELECT CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(@P1)) -- dbo.orders".to_owned(),
                 "SELECT * FROM [dbo].[orders]".to_owned(),
                 "COMMIT TRANSACTION".to_owned(),
             ]

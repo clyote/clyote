@@ -10,6 +10,19 @@ use std::process::{Command, Output, Stdio};
 #[path = "stages.rs"]
 mod stages;
 
+// The database sources, read through the binary and read back with `export`.
+#[cfg(all(
+    feature = "localfs",
+    feature = "ops",
+    any(
+        feature = "mysql",
+        feature = "mssql",
+        all(feature = "postgres", feature = "transform")
+    )
+))]
+#[path = "database_sources.rs"]
+mod database_sources;
+
 const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

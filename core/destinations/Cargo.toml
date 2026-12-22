@@ -25,6 +25,9 @@ databricks = ["gcp", "dep:clyote-databricks"]
 mssql = ["dep:clyote-mssql"]
 mysql = ["dep:clyote-mysql"]
 duckdb = ["dep:clyote-duckdb"]
+# The `postgres` source. The MySQL, SQL Server, DuckDB and BigQuery sources come with the feature of
+# their adapter; PostgreSQL has one of its own, so that reading it does not link a writer.
+postgres = ["dep:clyote-postgres"]
 postgres-destination = ["dep:clyote-postgres", "clyote-postgres/destination"]
 events = ["gcs", "clyote-core/events", "clyote-runtime/events"]
 # The `clyote-view` source: its origin is opened through the runtime of the origin's store.

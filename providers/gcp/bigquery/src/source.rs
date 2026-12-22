@@ -613,7 +613,7 @@ fn resolve_bearer_token(
         let secret = context.secrets.access(token_ref, timeout)?;
         let mut pins = BTreeMap::new();
         if !secret.version.is_empty() {
-            pins.insert((**token_ref).to_owned(), secret.version);
+            pins.insert("access_token".to_owned(), secret.version);
         }
         return Ok((secret.value, pins));
     }
@@ -1337,5 +1337,10 @@ mod tests {
         assert_eq!(sink.0[&0][1]["id"], json!(11));
         assert_eq!(sink.0[&0][1]["customer"], json!("Bob"));
         assert!(outcome.next_cursor_states.contains_key(&0));
+        // The run records the token's version under the field that named it, never its reference.
+        assert_eq!(
+            outcome.secret_pins,
+            BTreeMap::from([("access_token".to_owned(), "v1".to_owned())])
+        );
     }
 }

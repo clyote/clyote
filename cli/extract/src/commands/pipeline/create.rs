@@ -10,6 +10,7 @@ use super::install;
 use super::interactive::{Prompter, Terminal, ask_with_attempts};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems, yaml};
+mod database;
 mod guided;
 
 use crate::commands::{
@@ -87,9 +88,9 @@ pub(crate) struct CreateArgs {
     /// Select every static stream (also the default).
     #[arg(long, conflicts_with = "stream")]
     all: bool,
-    /// The sync mode of a selected stream that names none.
-    #[arg(long, default_value = "full_refresh", value_parser = ["full_refresh", "incremental"])]
-    mode: String,
+    /// The sync mode of a selected stream that names none. Default full_refresh; incremental for files and with replication_method=cdc.
+    #[arg(long, value_parser = ["full_refresh", "incremental"])]
+    mode: Option<String>,
     /// How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append.
     #[arg(long, value_parser = WRITE_MODES)]
     write_mode: Option<String>,
@@ -123,6 +124,10 @@ struct Done {
     write_mode: Option<String>,
     /// The values taken from what the destination suggests, without a question.
     suggested: Vec<String>,
+    /// The source reads only what changed: each change is a row.
+    changes: bool,
+    /// What is left for a person to do in the files.
+    notes: Vec<String>,
     /// With `--plan`: the Pipeline document that was not written.
     planned: Option<String>,
 }
@@ -190,6 +195,7 @@ fn chosen_lines(done: &Done) -> String {
     if let Some(mode) = &done.write_mode {
         let effect = match mode.as_str() {
             "overwrite" => ": each run replaces the rows",
+            "append" if done.changes => ": each change is a row",
             "append" => ": each run adds rows",
             _ => "",
         };
@@ -200,6 +206,10 @@ fn chosen_lines(done: &Done) -> String {
             "Taken from what the destination suggests: {}\n",
             done.suggested.join(", ")
         ));
+    }
+    for note in &done.notes {
+        lines.push_str(note);
+        lines.push('\n');
     }
     lines
 }
@@ -234,6 +244,16 @@ fn summary(done: &Done) -> String {
 }
 
 const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
+
+/// The refusal of a source type this build lacks; `message` names its Cargo feature.
+fn type_not_compiled(message: String) -> Vec<Problem> {
+    vec![Problem::new(
+        clyote_core::adapters::ADAPTER_NOT_COMPILED,
+        "source",
+        "/extract/source",
+        message,
+    )]
+}
 
 fn refused(message: impl Into<String>) -> Vec<Problem> {
     vec![Problem::new(
@@ -623,12 +643,17 @@ fn create(
         .iter()
         .find(|manifest| manifest.id == source_id)
         .ok_or_else(|| {
-            vec![Problem::new(
-                "CLY-MANIFEST-NOT-FOUND",
-                "source",
-                "/extract/source",
-                "No manifest has this id: run `clyote list manifests` to see the ids.",
-            )]
+            source::not_built(&source_id).map_or_else(
+                || {
+                    vec![Problem::new(
+                        "CLY-MANIFEST-NOT-FOUND",
+                        "source",
+                        "/extract/source",
+                        "No manifest has this id: run `clyote list manifests` to see the ids.",
+                    )]
+                },
+                type_not_compiled,
+            )
         })?;
     if manifest.shadows_shipped {
         return Err(vec![Problem::new(
@@ -656,6 +681,13 @@ fn create(
             "/extract/source",
             "A manifest with dynamic_streams is not supported by create pipeline: the streams it offers are known only by reading the API.",
         )]);
+    }
+    let kind = document
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if let Some(message) = source::not_built(kind) {
+        return Err(type_not_compiled(message));
     }
     let source_schema = source::schema_of(&document).map_err(refused)?;
     let source_side = Resolved {
@@ -831,6 +863,18 @@ fn create(
     if !problems.is_empty() {
         return Err(problems);
     }
+    // Whole tables or only changes: asked where the type reads both and no flag chose.
+    if asking
+        && !source_block.config.contains_key("replication_method")
+        && database::offers_changes(&source_side.schema)
+        && database::ask_changes(prompter)?
+    {
+        source_block
+            .config
+            .insert("replication_method".to_owned(), json!("cdc"));
+        asked = true;
+    }
+    let changes = database::reads_changes(&source_block.config);
 
     // The manifest, the Pipeline and the files a first Pipeline brings are checked while they are
     // held at their paths: nothing is written before `publish`, and `--plan` writes nothing.
@@ -842,9 +886,9 @@ fn create(
 
     // The streams of an HTTP manifest come from the manifest, read with the defaults the schema
     // gives so its templates render; the file itself repeats only the values the flags gave. A
-    // built-in source kind offers its streams only by reading the source, so its streams are the
-    // ones named with `--stream`.
-    let built_in = document.get("kind").and_then(Value::as_str) != Some("manifest");
+    // built-in source kind offers the streams its manifest declares; a database declares none, so
+    // its tables are the ones named with `--stream`, or chosen at a terminal from those it has.
+    let built_in = kind != "manifest";
     let (discovered, offered) = if !built_in {
         let discovery = with_schema_defaults(
             &source_side.schema,
@@ -872,12 +916,35 @@ fn create(
         })?;
         (discovered, offered)
     } else {
-        (Vec::new(), named_streams(&args.stream)?)
+        let declared = database::declared_streams(kind, &document);
+        for request in &mut args.stream {
+            *request = database::with_namespace(kind, request);
+        }
+        if args.stream.is_empty() && declared.is_empty() && asking {
+            args.stream =
+                database::ask_tables(prompter, &source_side.id, &manifest.bytes, &source_block)?;
+            asked = true;
+        }
+        let offered = if args.stream.is_empty() && !declared.is_empty() {
+            declared
+        } else {
+            named_streams(&args.stream)?
+        };
+        (Vec::new(), offered)
     };
+    let default_mode = args
+        .mode
+        .as_deref()
+        .or_else(|| database::only_mode(kind))
+        .unwrap_or(if changes {
+            "incremental"
+        } else {
+            "full_refresh"
+        });
     let chosen = if args.stream.is_empty() {
-        choose_all(&offered, &args.mode)
+        choose_all(&offered, default_mode)
     } else {
-        choose_named(&offered, &args.stream, &args.mode).map_err(|message| {
+        choose_named(&offered, &args.stream, default_mode).map_err(|message| {
             vec![Problem::new(
                 "CLY-PIPELINE-STREAM-INVALID",
                 "pipeline",
@@ -886,6 +953,19 @@ fn create(
             )]
         })?
     };
+    // A table read by a cursor names the column in the Pipeline, which no flag gives.
+    if !changes
+        && database::reads_tables(kind)
+        && database::declared_streams(kind, &document).is_empty()
+        && chosen.iter().any(|item| item.mode == "incremental")
+    {
+        return Err(vec![Problem::new(
+            "CLY-PIPELINE-STREAM-INVALID",
+            "pipeline",
+            "/extract/streams",
+            "An incremental table is read by a cursor_field: create it as full_refresh, then set sync_mode: incremental and cursor_field in the Pipeline; or read only changes with --source-value replication_method=cdc.",
+        )]);
+    }
     // A full refresh reads everything again: appending it would add every row once more each run.
     let write_mode = args.write_mode.clone().unwrap_or_else(|| {
         let full_refresh = chosen.iter().all(|item| item.mode == "full_refresh");
@@ -1032,6 +1112,15 @@ fn create(
         None
     };
     let equivalent = asked.then(|| equivalent_command(&args, &source_block, &destination_block));
+    let notes =
+        if manifest.path.is_none() && !database::declared_streams(kind, &document).is_empty() {
+            vec![format!(
+                "The streams in {} are an example: replace them with yours",
+                manifest_relative.display()
+            )]
+        } else {
+            Vec::new()
+        };
     Ok(Done {
         name: id,
         source: source_id,
@@ -1042,6 +1131,8 @@ fn create(
         equivalent,
         write_mode: destination_side.as_ref().map(|_| write_mode),
         suggested,
+        changes,
+        notes,
         planned,
     })
 }
@@ -1259,8 +1350,8 @@ fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) ->
     for stream in &args.stream {
         parts.push(format!("--stream {}", quote(stream)));
     }
-    if args.mode != "full_refresh" {
-        parts.push(format!("--mode {}", args.mode));
+    if let Some(mode) = &args.mode {
+        parts.push(format!("--mode {mode}"));
     }
     if let Some(mode) = &args.write_mode {
         parts.push(format!("--write-mode {mode}"));

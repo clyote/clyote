@@ -54,6 +54,8 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 
 - **A stage can write somewhere else.** `transform` and `enrich` stages take a `destination` of their own (`gcs` or `local`), so raw, transformed and enriched tables can live in three places. Without it a stage writes where `extract` does, as before.
 - **Parallel calls and writes.** `parallel: 4` under `extract`, or `run --parallel 4` (1 to 32), sends up to four requests to the source at once and uploads up to four files at once to a bucket. Rate limits still hold, one commit publishes everything, and the manifest's own maximum is never passed. What must go one at a time does, such as a stream that reads another first, a deduplicated write or a SQL destination, and `validate`, `run --plan` and `run` say so.
+- **Databases in `create pipeline`.** `create pipeline --source mysql` (and `mssql`, `postgres`, `bigquery`) writes the Pipeline: the executable ships the manifests of its source types. The guided form asks which tables, and whole tables or only what changed. A type that the build lacks is refused with `CLY-TYPE-NOT-COMPILED`.
+- **The PostgreSQL source is in the default build,** for `run`, the stages and `query`. IAM database authentication (`postgres-iam`) stays opt-in.
 - **One job or three.** `run --step extract`, `--step transform` and `--step enrich` run the steps of one Pipeline file as separate jobs, for example three Cloud Run Jobs; without `--step` one `run` does them in turn. `deploy/gcp/cloud-run-job-stages.yaml` and a Google Workflows file that starts them in order are ready to adapt.
 
 ### Changed
@@ -76,7 +78,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - MCP results start with the status, the rows, the cause and the next step, and the tool list is much shorter. `run` with enrich returns the plan, with the host and the cost, until it is confirmed, and so does `enrich_taxonomy_propose`. A stage that another run holds is `busy`, not failed. The status tools read a local destination inside the working directory, and `export` returns a bounded list of rows with the total.
 - Enrich column types are checked before any model call, and the `schema` of an enrich output is optional. A row that does not fit ends the run with `ENR-OUTPUT-INVALID`, which is not retryable and names the column and both types. Results already paid for stay in the cache.
 - An address that holds a credential is refused before any request.
-- The default build reads and writes S3, Azure Blob Storage, BigQuery, MySQL and SQL Server, and writes PostgreSQL.
+- The default build reads and writes S3, Azure Blob Storage, BigQuery, MySQL, SQL Server and PostgreSQL.
 - The release build uses thin LTO and 16 codegen units. It is 8 to 10% larger, and the memory limits of the release hold.
 
 ### Removed
@@ -85,6 +87,13 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 
 ### Fixed
 
+- A database source with a password or a token failed every `run` with `CLY-EXECUTION-LEASE` in 0.2.0 and loaded nothing, while `check` passed: `mysql`, `mssql`, `bigquery` with `access_token`, and a `files` source with a secret.
+- A transform or enrich stage over a database extraction could find no rows and say nothing: the tables are committed under their schema. It reads a table by its name now, and refuses with `CLY-VIEW-STREAM-AMBIGUOUS` when the Pipeline reads that name from two schemas.
+- Change capture of MySQL, SQL Server and PostgreSQL: a full refresh and a `sample` take and save no position of the log, and PostgreSQL creates no replication slot for them.
+- MySQL: `enum`, `set`, `timestamp`, `year`, `bit`, `binary` and geometry values of a change read as those of the table, the snapshot of change capture keeps numbers as numbers, and a `TIMESTAMP` is read in UTC.
+- PostgreSQL change capture: a column whose name the server quotes keeps its name, an array column no longer drops the columns after it, timestamps have the form of a table read, and a large value that an update did not change is no longer written as `unchanged-toast-datum`.
+- SQL Server change capture refuses a table without Change Tracking before its first row.
+- The Pipeline schema for editors refused `cursor_field` and `primary_key` on a stream.
 - `ops clean --files` and the maintenance of `serve` could delete a landed file that a table of a stage still names. For a Pipeline with a stage, `ops clean --files` now lists such files and removes none, and `serve` leaves them.
 - A stage over a bucket extraction with `output.prefix` reads the rows under that prefix. It looked at the root of the bucket and found none.
 - `create stage --kind enrich` failed in 0.2.0.
@@ -116,6 +125,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 
 ### Documentation
 
+- [Change capture](docs/reference/change-capture.md) has a Pipeline for MySQL and the rows it gives, and the source pages say which real servers the CI tests run against.
 - **The README has the Clyote logo and new images** in place of the banner and the drawings of the former name, states what the default build holds in one table, and is shorter. Four pages named source files by paths that had moved, and the source index said the default build leaves `files` out.
 - The authoring guide is now [Create a manifest](docs/operations/create-a-manifest.md) (`create-a-manifest.md`), also as an MCP resource under `clyote://docs/operations/create-a-manifest.md`.
 

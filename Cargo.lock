@@ -1067,10 +1067,15 @@ dependencies = [
  "clyote-ops",
  "clyote-runtime",
  "clyote-transform-cli",
+ "mysql_async",
  "opentelemetry-proto",
+ "postgres",
  "prost 0.14.6",
  "serde_json",
+ "tiberius-ng",
  "tiny_http",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

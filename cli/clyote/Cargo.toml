@@ -20,7 +20,7 @@ path = "src/main.rs"
 # leaves `full` out: `--no-default-features --features http,gcs,localfs,secrets,otel-otlp`. A word
 # whose surface is left out runs the executable of that name beside `clyote` when there is one.
 [features]
-default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp", "s3", "azure", "bigquery", "postgres-destination", "mysql", "mssql"]
+default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp", "s3", "azure", "bigquery", "postgres", "postgres-destination", "mysql", "mssql"]
 # Every command surface beside extract and load.
 full = ["transform", "enrich", "ops", "mcp"]
 # `clyote-transform`: Clyote Transform, with its SQL engine.
@@ -52,7 +52,7 @@ localfs = ["clyote-extract/localfs", "clyote-ops?/local"]
 azure = ["clyote-extract/azure", "clyote-transform-cli?/azure", "clyote-enrich-cli?/azure", "clyote-ops?/azure"]
 bigquery = ["clyote-extract/bigquery", "clyote-transform-cli?/bigquery", "clyote-enrich-cli?/bigquery", "clyote-ops?/bigquery"]
 databricks = ["clyote-extract/databricks", "clyote-transform-cli?/databricks", "clyote-enrich-cli?/databricks", "clyote-ops?/databricks"]
-postgres = ["clyote-extract/postgres"]
+postgres = ["clyote-extract/postgres", "clyote-transform-cli?/postgres", "clyote-enrich-cli?/postgres", "clyote-ops?/postgres"]
 postgres-destination = ["clyote-extract/postgres-destination", "clyote-transform-cli?/postgres-destination", "clyote-enrich-cli?/postgres-destination", "clyote-ops?/postgres-destination"]
 postgres-iam = ["clyote-extract/postgres-iam"]
 sheets = ["clyote-extract/sheets", "clyote-ops?/sheets"]
@@ -88,6 +88,12 @@ tiny_http.workspace = true
 # The receiver decodes what the binary exports, as the other command crates do.
 opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic-messages", "trace", "metrics", "logs"] }
 prost = "0.14.6"
+# The database servers of `tests/database_sources.rs`, which writes the rows the binary reads.
+mysql_async = { version = "0.37.1", default-features = false, features = ["minimal-rust", "rustls-tls", "tls12", "aws-lc-rs"] }
+postgres = "0.19.12"
+tiberius = { package = "tiberius-ng", version = "0.13.2", default-features = false, features = ["rustls-no-provider", "tds73"] }
+tokio = { workspace = true, features = ["net"] }
+tokio-util = { version = "0.7", features = ["compat"] }
 
 [lints]
 workspace = true

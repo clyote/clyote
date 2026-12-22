@@ -156,22 +156,45 @@ impl clyote_runtime::result::Console for Written {
     }
 }
 
-#[test]
-fn a_postgres_source_is_refused_by_name() {
-    let dir = std::env::temp_dir().join(format!("clyote-query-postgres-{}", std::process::id()));
+/// A Pipeline over the database source `kind`, with a transform stage over its one table, is
+/// loaded by the stage check and by `query`, which compile the source and open no connection: the
+/// query gets as far as finding that no run committed the table.
+#[cfg(any(
+    feature = "bigquery",
+    feature = "mssql",
+    feature = "mysql",
+    feature = "postgres"
+))]
+fn a_database_source_loads(kind: &str, source: &str) {
+    let dir = std::env::temp_dir().join(format!("clyote-query-{kind}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("pipelines")).expect("a directory");
-    std::fs::create_dir_all(dir.join("manifests/postgres")).expect("a directory");
+    let folder = dir.join("pipelines/orders");
+    std::fs::create_dir_all(&folder).expect("a directory");
+    std::fs::create_dir_all(dir.join("manifests").join(kind)).expect("a directory");
     let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../sources/postgres/manifest.yaml");
-    std::fs::copy(shipped, dir.join("manifests/postgres/manifest.yaml"))
-        .expect("the shipped manifest");
-    let pipeline = dir.join("pipelines/orders.yaml");
+        .join(format!("../../sources/{kind}/manifest.yaml"));
+    std::fs::copy(
+        shipped,
+        dir.join("manifests").join(kind).join("manifest.yaml"),
+    )
+    .expect("the shipped manifest");
+    let pipeline = folder.join("pipeline.yaml");
     std::fs::write(
         &pipeline,
-        "api_version: clyote/v1\nkind: pipeline\nid: orders\nsource:\n  manifest: postgres\ndestination:\n  manifest: local\n  config:\n    path: data\n    format: parquet\nstreams:\n  - name: orders\n    sync_mode: full_refresh\n",
+        format!(
+            "api_version: clyote/v1\nkind: pipeline\nid: orders\nsource:\n  manifest: {kind}\n{source}destination:\n  manifest: local\n  config:\n    path: data\n    format: parquet\nstreams:\n  - name: orders\n    sync_mode: full_refresh\noutput:\n  write_mode: overwrite\n  schema: {{type: object}}\ntransform:\n  counted:\n    inputs:\n      - stream: orders\n    outputs:\n      counted:\n        sql: counted.sql\n        primary_key: [total]\n        schema: {{type: object, required: [total], properties: {{total: {{type: integer}}}}}}\n    output:\n      write_mode: overwrite\n"
+        ),
     )
     .expect("a Pipeline");
+    std::fs::write(
+        folder.join("counted.sql"),
+        "SELECT COUNT(*) AS total FROM orders\n",
+    )
+    .expect("the SQL of the stage");
+
+    crate::command::load_documents_offline(Some(&pipeline), Some("counted"))
+        .unwrap_or_else(|failure| panic!("{kind}: the stage does not load: {failure}"));
+
     let args = QueryArgs {
         pipeline: Some(pipeline),
         sql: Some("SELECT * FROM orders".to_owned()),
@@ -181,12 +204,44 @@ fn a_postgres_source_is_refused_by_name() {
 
     let code = execute(&args, &mut written);
 
-    assert_eq!(code, 2, "{}", written.err);
-    assert!(written.out.is_empty(), "{}", written.out);
+    assert_eq!(code, 2, "{kind}: {}", written.err);
     assert!(
-        written.err.contains("CLY-QUERY-SOURCE-UNSUPPORTED"),
-        "{}",
+        written.err.contains("CLY-QUERY-TABLE-NOT-COMMITTED"),
+        "{kind}: {}",
         written.err
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(feature = "postgres")]
+#[test]
+fn a_stage_and_a_query_load_over_a_postgres_source() {
+    a_database_source_loads(
+        "postgres",
+        "  config: {host: db.example.test, database: app, username: reader}\n  secrets: {password: env:EXAMPLE_PASSWORD}\n",
+    );
+}
+
+#[cfg(feature = "mysql")]
+#[test]
+fn a_stage_and_a_query_load_over_a_mysql_source() {
+    a_database_source_loads(
+        "mysql",
+        "  config: {host: db.example.test, database: app, username: reader}\n  secrets: {password: env:EXAMPLE_PASSWORD}\n",
+    );
+}
+
+#[cfg(feature = "mssql")]
+#[test]
+fn a_stage_and_a_query_load_over_a_sql_server_source() {
+    a_database_source_loads(
+        "mssql",
+        "  config: {host: db.example.test, database: app, username: reader}\n  secrets: {password: env:EXAMPLE_PASSWORD}\n",
+    );
+}
+
+#[cfg(feature = "bigquery")]
+#[test]
+fn a_stage_and_a_query_load_over_a_bigquery_source() {
+    a_database_source_loads("bigquery", "  config: {project: example, dataset: app}\n");
 }

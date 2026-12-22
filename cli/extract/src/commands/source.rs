@@ -57,12 +57,94 @@ fn foreign_kind(_document: &Value) -> String {
     "unsupported".to_owned()
 }
 
+/// The manifest of each source type that has no published version of its own: the database, file
+/// and spreadsheet readers. Each is named after its type and, but for `files`, which every build
+/// reads, after the Cargo feature that compiles it. The second field says whether this build has it.
+/// The `view` and `derived` types are internal to the stages and are not listed.
+const TYPE_MANIFESTS: [(&str, bool, &[u8]); 7] = [
+    (
+        "bigquery",
+        cfg!(feature = "bigquery"),
+        include_bytes!("../../packaged/sources/bigquery/manifest.yaml"),
+    ),
+    (
+        "duckdb",
+        cfg!(feature = "duckdb"),
+        include_bytes!("../../packaged/sources/duckdb/manifest.yaml"),
+    ),
+    (
+        "files",
+        true,
+        include_bytes!("../../packaged/sources/files/manifest.yaml"),
+    ),
+    (
+        "mssql",
+        cfg!(feature = "mssql"),
+        include_bytes!("../../packaged/sources/mssql/manifest.yaml"),
+    ),
+    (
+        "mysql",
+        cfg!(feature = "mysql"),
+        include_bytes!("../../packaged/sources/mysql/manifest.yaml"),
+    ),
+    (
+        "postgres",
+        cfg!(feature = "postgres"),
+        include_bytes!("../../packaged/sources/postgres/manifest.yaml"),
+    ),
+    (
+        "sheets",
+        cfg!(feature = "sheets"),
+        include_bytes!("../../packaged/sources/sheets/manifest.yaml"),
+    ),
+];
+
+/// The manifests of the source types this build reads, as (id, bytes).
+fn built_types() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+    TYPE_MANIFESTS
+        .iter()
+        .filter(|(_, built, _)| *built)
+        .map(|(id, _, bytes)| (*id, *bytes))
+}
+
+/// What to say of a source type that this build lacks, naming its Cargo feature; `None` for a
+/// type this build reads and for a name that is no type.
+pub(crate) fn not_built(id: &str) -> Option<String> {
+    TYPE_MANIFESTS
+        .iter()
+        .any(|(known, built, _)| *known == id && !built)
+        .then(|| {
+            format!(
+                "The {id} source type is not compiled into this build; rebuild with the Cargo feature `{id}`."
+            )
+        })
+}
+
 /// The shipped manifest with `id`, as bytes.
 pub(crate) fn shipped(id: &str) -> Option<&'static [u8]> {
     super::assets::CATALOG
         .iter()
-        .find(|(known, _, _)| *known == id)
-        .map(|(_, _, bytes)| *bytes)
+        .map(|(known, _, bytes)| (*known, *bytes))
+        .chain(built_types())
+        .find(|(known, _)| *known == id)
+        .map(|(_, bytes)| bytes)
+}
+
+/// Whether the local manifest `bytes` under the id of a shipped one makes the id mean two things.
+/// A manifest of a source type is the operator's to edit, with their own tables or files, as long
+/// as it stays of that type. Any other must be a published version.
+fn shadows(index: &Index, id: &str, bytes: &[u8]) -> bool {
+    if let Some((_, shipped)) = built_types().find(|(known, _)| *known == id) {
+        let kind = |bytes: &[u8]| {
+            clyote_core::parse_config_yaml(bytes)
+                .ok()
+                .and_then(|document| document.get("kind").cloned())
+        };
+        return kind(bytes) != kind(shipped);
+    }
+    let digest = sha256_hex(bytes);
+    shipped(id).is_some_and(|shipped| sha256_hex(shipped) != digest)
+        && !is_published(index, id, &digest)
 }
 
 /// Whether `digest` is the manifest of a published version of `id`: a project made by an earlier
@@ -77,8 +159,7 @@ fn is_published(index: &Index, id: &str, digest: &str) -> bool {
 }
 
 /// Every source manifest of the bundle and every shipped one, sorted by id. A local manifest under
-/// a shipped id is listed once, as local; it shadows the shipped one when its bytes are neither the
-/// shipped ones nor those of a published version.
+/// a shipped id is listed once, as local; see [`shadows`] for when it shadows the shipped one.
 pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
     let mut found: Vec<SourceManifest> = Vec::new();
     let folder = dir.join("manifests");
@@ -97,9 +178,7 @@ pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
             let Ok(bytes) = std::fs::read(&file) else {
                 continue;
             };
-            let digest = sha256_hex(&bytes);
-            let shadows_shipped = shipped(&id).is_some_and(|shipped| sha256_hex(shipped) != digest)
-                && !is_published(&index, &id, &digest);
+            let shadows_shipped = shadows(&index, &id, &bytes);
             found.push(SourceManifest {
                 path: Some(format!("manifests/{id}/manifest.yaml")),
                 id,
@@ -108,10 +187,13 @@ pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
             });
         }
     }
-    for (id, _, bytes) in super::assets::CATALOG {
-        if found.iter().all(|local| local.id != *id) {
+    let published = super::assets::CATALOG
+        .iter()
+        .map(|(id, _, bytes)| (*id, *bytes));
+    for (id, bytes) in published.chain(built_types()) {
+        if found.iter().all(|local| local.id != id) {
             found.push(SourceManifest {
-                id: (*id).to_owned(),
+                id: id.to_owned(),
                 bytes: bytes.to_vec(),
                 path: None,
                 shadows_shipped: false,
@@ -409,13 +491,19 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
     let manifest = collect(dir)?
         .into_iter()
         .find(|manifest| manifest.id == id)
-        .ok_or_else(|| {
-            clyote_core::diagnostic_text_line(
+        .ok_or_else(|| match not_built(id) {
+            Some(message) => clyote_core::diagnostic_text_line(
+                clyote_core::adapters::ADAPTER_NOT_COMPILED,
+                "source",
+                &message,
+                "",
+            ),
+            None => clyote_core::diagnostic_text_line(
                 "CLY-MANIFEST-NOT-FOUND",
                 "source",
                 "No manifest has this id: run `clyote list manifests` to see the ids.",
                 "",
-            )
+            ),
         })?;
     let document = manifest.document().ok_or_else(|| {
         clyote_core::diagnostic_text_line(

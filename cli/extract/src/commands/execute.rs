@@ -373,6 +373,11 @@ pub(super) fn exercise_loaded_with_pins(
             cancellation: None,
         },
     )?;
+    // A run records the version of each secret it read before it reads any record, and refuses
+    // what it cannot record. Nothing is recorded here, so refuse the same thing the same way.
+    if !clyote_core::commit::secret_versions_are_safe(&outcome.secret_pins) {
+        return Err(ExecutionError::Lease);
+    }
     let mut report = outcome.report;
     report.requests = report
         .requests

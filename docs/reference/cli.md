@@ -34,7 +34,7 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote remove manifest <name>` | Removes a manifest under `manifests/` that no pipeline uses, the same way. | the manifest and its pin in `product.lock` |
 | `clyote remove stage <name> --pipeline P` | Removes one stage from a pipeline without reformatting the rest, the same way. SQL and taxonomy files stay. | the pipeline |
 | `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the bundle: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
-| `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the bundle. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. A local manifest under a shipped id with bytes of no published version of it is marked as shadowing the shipped one. | nothing |
+| `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the bundle. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. The shipped ones are `pokeapi` and one manifest for each database, file and spreadsheet source type the binary reads (`bigquery`, `duckdb`, `files`, `mssql`, `mysql`, `postgres`, `sheets`, those of its build). A local manifest under a shipped id with bytes of no published version of it is marked as shadowing the shipped one; under the id of a source type it is yours to edit and shadows only when its `kind` differs. | nothing |
 | `clyote list destinations` | Every destination of the compiled catalog: `id`, `destination_type`, `available`, `stability` (`stable` or `experimental`), and the Cargo feature that provides one this build leaves out. | nothing |
 | `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes: a table at a terminal, and one line of JSON elsewhere or with `--json`. It reads the source. | nothing |
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
@@ -172,6 +172,18 @@ that has a suggestion takes it, and the output says so. For `local` these are `f
 clyote create pipeline pokemon --source pokeapi --destination local
 ```
 
+A database is read the same way. Name each table with `--stream SCHEMA.TABLE`; at a terminal the command
+lists the tables of the database and asks which, and whether to read whole tables or only what changed.
+With `replication_method=cdc` the Pipeline is `sync_mode: incremental` and `write_mode: append`, so each
+change is a row:
+
+```sh
+clyote create pipeline shop --source mysql \
+  --source-value host=db.example.com --source-value database=shop --source-value username=reader \
+  --source-secret password=env:SHOP_DB_PASSWORD --stream shop.orders \
+  --source-value replication_method=cdc --destination local --yes
+```
+
 Every question has a flag, so the same runs without a terminal. Over a manifest that exists it is
 entirely offline:
 
@@ -209,7 +221,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
 | `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
 | `--all` | Select every static stream. This is also the default when no `--stream` is given. |
-| `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`. |
+| `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. A database table read by a cursor names `cursor_field` in the Pipeline, which no flag gives. |
 | `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default `overwrite` when every stream is a full refresh and the destination has it, else `append`; the output says which. |
 | `--dir PATH` | The bundle directory; defaults to the current directory. No git command is run. |
 | `--force` | Replace generated files that already exist. A path that holds a link is always refused. |
@@ -238,8 +250,9 @@ What the command checks, before any file is written:
   flag to use. A `--...-secret` whose text is not a reference exits 2 with `CLY-SECRET-REFERENCE-INVALID`. Neither message repeats the
   text that was given, and the command reads no secret value.
 - **Ids resolve.** An unknown source or destination id exits 2 with `CLY-MANIFEST-NOT-FOUND`. A local
-  manifest that has the id of a shipped one and the bytes of no published version of it exits 2 with `CLY-MANIFEST-ID-AMBIGUOUS`. A
-  destination this build does not compile is refused with the Cargo feature that provides it.
+  manifest that has the id of a shipped one and the bytes of no published version of it exits 2 with `CLY-MANIFEST-ID-AMBIGUOUS`
+  (under the id of a source type, only one of another `kind`). A source type or destination this build
+  does not compile is refused with `CLY-TYPE-NOT-COMPILED`, which names the Cargo feature that provides it.
 - **Streams resolve.** A `--stream` that names no stream, a sync mode the stream does not offer, or the
   same stream twice exits 2 with `CLY-PIPELINE-STREAM-INVALID`. A manifest that declares
   `dynamic_streams` is refused, because its streams are known only by reading the API.
@@ -254,7 +267,7 @@ The generated tree contains `product.lock`, `.gitattributes`, `.gitignore`, a sh
 each names its manifest by id and repeats only the values the flags gave, so a default of the schema is
 not written. Schemas and the manifest are exact byte copies from the binary or from the bundle. The
 Pipeline of an HTTP manifest declares no output schema: each stream is written with the schema its manifest declares (a
-stream the manifest gives none is written as an open object, which its item of `streams` says). The streams of a built-in source kind are the ones named with `--stream`, and the Pipeline says once, in `output.schema`, that they are open objects.
+stream the manifest gives none is written as an open object, which its item of `streams` says). The streams of a built-in source kind are the ones named with `--stream`, chosen at a terminal from the tables of the database, or those its manifest declares (`files` and `sheets`, whose shipped streams are an example to replace), and the Pipeline says once, in `output.schema`, that they are open objects.
 
 `product.lock` is JSON. It records the binary version, API version, schema digest and a map from each
 vendored manifest path to its SHA-256. The schema digest hashes the sorted schema file names, each
@@ -748,9 +761,7 @@ At a terminal the result is a table. In a pipe, or with `--json`, it is one line
 The control columns (`_clyote_*`) are left out of the table unless the SQL names them; `_clyote_enrich_status` stays. In
 JSON, a control column that two joined tables both have is left out.
 
-A Pipeline with a PostgreSQL source cannot be queried, and no `transform` or `enrich` stage runs over one: the program
-that runs them does not read that source. `clyote export` prints its committed streams. A MySQL or SQL Server source is
-queried as an `api` source is.
+A Pipeline with a database source (PostgreSQL, MySQL, SQL Server, BigQuery) is queried as one with an `api` source is.
 
 Only the tables the SQL names are read, each from the destination it was committed to, which must be `local` or `gcs`.
 A table name is lower-case letters, digits and `_`; a stream with another name is read by a transform stage under one
@@ -759,7 +770,7 @@ is refused and gives no rows.
 
 Exit code `0` gives the result. `2` is a refusal before any table is read: `CLY-QUERY-TABLE-UNKNOWN`,
 `CLY-QUERY-TABLE-AMBIGUOUS` (two tables share the name), `CLY-QUERY-TABLE-NOT-COMMITTED` (the message names the command
-that commits it), `CLY-QUERY-SOURCE-UNSUPPORTED`, `CLY-STAGE-DESTINATION-UNSUPPORTED`, a destination that needs `clyote ops migrate`, or a `--file`
+that commits it), `CLY-STAGE-DESTINATION-UNSUPPORTED`, a destination that needs `clyote ops migrate`, or a `--file`
 that cannot be read. `3` is a refusal of the SQL or of the read:
 `CLY-QUERY-SQL-INVALID`, `CLY-QUERY-LIMIT-EXCEEDED`, `CLY-QUERY-TIMEOUT` or `CLY-QUERY-READ-FAILED`. See the
 [diagnostic codes](diagnostics.md).

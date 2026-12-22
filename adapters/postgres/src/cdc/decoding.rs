@@ -94,17 +94,26 @@ pub(crate) fn parse_test_decoding_change(
         obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), Value::Null);
         return Some(Value::Object(obj));
     }
+    let mut old_key = None;
     let (op, cols_str) = if let Some(s) = rest.strip_prefix("INSERT: ") {
         ("c", s)
     } else if let Some(s) = rest.strip_prefix("UPDATE: ") {
         // When REPLICA IDENTITY FULL is set, `old-key: ... new-tuple: ...` appears.
-        let tuple = s.split_once("new-tuple: ").map_or(s, |(_, new)| new);
+        let tuple = s.split_once("new-tuple: ").map_or(s, |(old, new)| {
+            old_key = old.strip_prefix("old-key: ");
+            new
+        });
         ("u", tuple)
     } else {
         let s = rest.strip_prefix("DELETE: ")?;
         ("d", s)
     };
     let mut obj = parse_decoding_columns(cols_str);
+    // A large value an UPDATE left alone is not written again; the old row, when the server
+    // wrote it, still has it.
+    for (name, value) in old_key.map(parse_decoding_columns).unwrap_or_default() {
+        obj.entry(name).or_insert(value);
+    }
     obj.insert(CDC_OP_COLUMN.to_owned(), json!(op));
     obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(lsn));
     obj.insert(
@@ -112,7 +121,7 @@ pub(crate) fn parse_test_decoding_change(
         if op == "d" {
             Value::String(
                 commit_ts
-                    .map(str::to_owned)
+                    .map(iso_timestamp)
                     .unwrap_or_else(|| chrono::Utc::now().to_rfc3339()),
             )
         } else {
@@ -133,29 +142,32 @@ fn parse_decoding_columns(input: &str) -> Map<String, Value> {
         if i >= bytes.len() {
             break;
         }
-        // Column name up to '['
-        let name_start = i;
-        while i < bytes.len() && bytes[i] != b'[' {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            break;
-        }
-        let col_name = &input[name_start..i];
+        // Column name up to '['; the server quotes a name that is not plain lower case.
+        let col_name = if bytes[i] == b'"' {
+            let Some((name, after)) = decoded_identifier(&input[i..]) else {
+                break;
+            };
+            i = input.len() - after.len();
+            if !after.starts_with('[') {
+                break;
+            }
+            name
+        } else {
+            let Some(length) = input[i..].find('[') else {
+                break;
+            };
+            let name = input[i..i + length].to_owned();
+            i += length;
+            name
+        };
         i += 1; // skip '['
-        let type_start = i;
-        while i < bytes.len() && bytes[i] != b']' {
-            i += 1;
-        }
-        if i >= bytes.len() {
+        // An array type has brackets of its own, so the type ends at "]:".
+        let Some(length) = input[i..].find("]:") else {
             break;
-        }
-        let col_type = &input[type_start..i];
-        i += 1; // skip ']'
-        if i >= bytes.len() || bytes[i] != b':' {
-            break;
-        }
-        i += 1; // skip ':'
+        };
+        let col_type = &input[i..i + length];
+        i += length + 2; // skip "]:"
+        // The mark of a value the server did not write again is unquoted, unlike any text.
         let val = if i < bytes.len() && bytes[i] == b'\'' {
             i += 1;
             let mut text = String::new();
@@ -181,9 +193,12 @@ fn parse_decoding_columns(input: &str) -> Map<String, Value> {
                 i += 1;
             }
             let raw = &input[val_start..i];
+            if raw == "unchanged-toast-datum" {
+                continue;
+            }
             convert_decoded_value(col_type, raw, false)
         };
-        out.insert(col_name.to_owned(), val);
+        out.insert(col_name, val);
     }
     out
 }
@@ -209,6 +224,23 @@ fn convert_decoded_value(col_type: &str, raw: &str, quoted: bool) -> Value {
         "json" | "jsonb" => {
             serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_owned()))
         }
+        "timestamp without time zone" | "timestamp with time zone" => {
+            Value::String(iso_timestamp(raw))
+        }
         _ => Value::String(raw.to_owned()),
     }
+}
+
+/// The server's text of a timestamp (`2026-01-02 03:04:05+00`) in the form a table read gives
+/// (`2026-01-02T03:04:05+00:00`), so a row looks the same in the snapshot and in a change.
+fn iso_timestamp(text: &str) -> String {
+    let mut iso = text.replacen(' ', "T", 1);
+    let bytes = iso.as_bytes();
+    let hours_only = bytes.len() > 3
+        && matches!(bytes[bytes.len() - 3], b'+' | b'-')
+        && bytes[bytes.len() - 2..].iter().all(u8::is_ascii_digit);
+    if hours_only {
+        iso.push_str(":00");
+    }
+    iso
 }

@@ -113,6 +113,11 @@ done
 for test in the_binary_writes_a_loopback_source_into_sql_server_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
   check end-to-end "$test" -p clyote-extract --no-default-features --features http,mssql --test mssql_destination
 done
+# cli/clyote/tests/database_sources.rs: the binary reads this server as a source (whole tables, a
+# cursor and Change Tracking) and `export` reads the result back.
+for test in mssql_reads_whole_tables mssql_reads_by_cursor mssql_captures_changes; do
+  check source "database_sources::mssql::$test" -p clyote --no-default-features --features ops,gcs,localfs,secrets,mssql --test integration
+done
 # The operator commands on a SQL Server destination, through the destination contract.
 check serve serve_reports_ready_for_live_mssql -p clyote-extract --no-default-features --features http,localfs,mssql --test serve_every_destination
 check status status_and_state_work_on_mssql_and_obey_lease -p clyote-extract --no-default-features --features http,localfs,mssql --test operator_control_stores

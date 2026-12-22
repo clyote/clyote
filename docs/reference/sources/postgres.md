@@ -5,17 +5,16 @@
 | Fact | postgres |
 |---|---|
 | Status | Tested. Change capture is Experimental. |
-| Cargo feature | `postgres` |
+| Cargo feature | `postgres` (in the `clyote` executable by default). `postgres-iam`, IAM database authentication, is opt-in. |
 | Sync modes | `full_refresh`; `incremental` when the stream declares a `cursor_field` (an integer cursor by default, or `cursor_kind: datetime`), or with change capture. |
-| Change capture | Yes. `replication_method: cdc`, by logical replication. Experimental: one test runs against a real server. |
+| Change capture | Yes. `replication_method: cdc`, by logical replication. Experimental. |
 | What a stream is | One table. |
 | Required settings | `host`, `database`, `username`. |
-| Transform and enrich stages, `clyote query` | Not over this source yet (`CLY-SOURCE-TYPE-UNSUPPORTED`, `CLY-QUERY-SOURCE-UNSUPPORTED`). The extraction runs; `clyote export` writes its rows as files. |
-| Against a real server | Run against disposable PostgreSQL 17 servers in this repository's tests. Change capture has one live test. Not run against a managed service. |
+| Against a real server | The CI tests run against disposable PostgreSQL 17 servers, and run the `clyote` executable for whole tables, a `cursor_field` stream and change capture. Not run against a managed service. |
 
 
 > [!NOTE]
-> **Experimental (`replication_method: cdc`).** Change capture on the PostgreSQL source is experimental: implemented and tested against stand-ins, not yet proven against the live service beyond a single live capture test; behaviour and settings may change.
+> **Experimental (`replication_method: cdc`).** Change capture on the PostgreSQL source is experimental: tested against stand-ins and a disposable PostgreSQL server, not against a managed service; behaviour and settings may change.
 
 The `postgres` source type reads relational tables. It is a built-in source type beside `api`
 (HTTP APIs described by a manifest), with its own document (`kind: postgres`); it does not

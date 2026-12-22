@@ -47,6 +47,11 @@ def copies():
             "sources/index.json",
             *allowlisted_manifests(),
             *repository("schemas/*.schema.json"),
+            # src/commands/source.rs: the manifest of each source type the binary reads.
+            *[
+                f"sources/{name}/manifest.yaml"
+                for name in ("bigquery", "duckdb", "files", "mssql", "mysql", "postgres", "sheets")
+            ],
         ],
         # src/resources.rs.
         "cli/mcp": [

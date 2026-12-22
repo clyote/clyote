@@ -78,6 +78,7 @@ const SERVER_TEST_FILES: &[&str] = &[
     "adapters/mssql/tests/destination.rs",
     "adapters/mssql/src/staging_tests.rs",
     "cli/extract/tests/mssql_destination.rs",
+    "cli/clyote/tests/database_sources.rs",
     "adapters/kafka/tests/broker.rs",
     "cli/extract/tests/serve_every_destination.rs",
     "cli/extract/tests/operator_control_stores.rs",

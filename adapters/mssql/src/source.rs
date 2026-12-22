@@ -346,6 +346,27 @@ fn compile_document(
                 ));
             }
         };
+        // Change capture reads the log, so its position is the cursor whatever column the
+        // manifest names for a table read.
+        let (cursor_field, stream_kind, plan_kind) = if cdc_enabled {
+            (
+                Some(clyote_core::output_contract::CDC_CURSOR_COLUMN.to_owned()),
+                Some(SourceCursorKind::SyncToken),
+                Some("sync_token"),
+            )
+        } else {
+            (
+                cursor_field,
+                cursor_kind.map(|k| match k {
+                    CursorKind::Incrementing => SourceCursorKind::Incrementing,
+                    CursorKind::Datetime => SourceCursorKind::Datetime,
+                }),
+                cursor_kind.map(|k| match k {
+                    CursorKind::Incrementing => "incrementing",
+                    CursorKind::Datetime => "datetime",
+                }),
+            )
+        };
         let mut supported_sync_modes = vec![SyncMode::FullRefresh];
         if cursor_field.is_some() {
             supported_sync_modes.push(SyncMode::Incremental);
@@ -357,10 +378,7 @@ fn compile_document(
             supported_sync_modes,
             primary_key,
             cursor_field: cursor_field.clone(),
-            cursor_kind: cursor_kind.map(|k| match k {
-                CursorKind::Incrementing => SourceCursorKind::Incrementing,
-                CursorKind::Datetime => SourceCursorKind::Datetime,
-            }),
+            cursor_kind: stream_kind,
             partitioned_cursor_state: false,
         });
         query_plans.push(json!({
@@ -368,10 +386,7 @@ fn compile_document(
             "schema": schema,
             "table": table,
             "cursor_field": cursor_field,
-            "cursor_kind": cursor_kind.map(|k| match k {
-                CursorKind::Incrementing => "incrementing",
-                CursorKind::Datetime => "datetime",
-            }),
+            "cursor_kind": plan_kind,
             "json_schema": json_schema,
         }));
     }
@@ -666,7 +681,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             .ok_or(ExecutionError::Secret)?;
         let secret = context.secrets.access(password_ref, connect_timeout)?;
         if !secret.version.is_empty() {
-            secret_pins.insert((**password_ref).to_owned(), secret.version);
+            secret_pins.insert("password".to_owned(), secret.version);
         }
         AuthMethod::sql_server(username, secret.value)
     } else {
@@ -676,7 +691,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             .ok_or(ExecutionError::Secret)?;
         let secret = context.secrets.access(token_ref, connect_timeout)?;
         if !secret.version.is_empty() {
-            secret_pins.insert((**token_ref).to_owned(), secret.version);
+            secret_pins.insert("access_token".to_owned(), secret.version);
         }
         AuthMethod::aad_token(secret.value)
     };
@@ -767,6 +782,21 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 client: &mut client,
             };
             crate::cdc::require_snapshot_isolation(&mut session)?;
+            for selected in &context.selected_streams {
+                if selected.source_mode != SourceSyncMode::Incremental {
+                    continue;
+                }
+                let query = plan
+                    .get(selected.source_index)
+                    .ok_or(ExecutionError::Configuration)?;
+                let schema = query["schema"]
+                    .as_str()
+                    .ok_or(ExecutionError::Configuration)?;
+                let table = query["table"]
+                    .as_str()
+                    .ok_or(ExecutionError::Configuration)?;
+                crate::cdc::require_tracked_table(&mut session, schema, table)?;
+            }
         }
         return Ok(outcome);
     }

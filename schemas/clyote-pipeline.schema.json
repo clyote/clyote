@@ -385,6 +385,24 @@
               "incremental"
             ]
           },
+          "cursor_field": {
+            "description": "Optional, database sources only (PostgreSQL, MySQL, SQL Server), for a manifest that declares no streams: the integer column an incremental stream reads from. Change capture keeps its own position and ignores it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "primary_key": {
+            "description": "Optional, database sources only (PostgreSQL, MySQL, SQL Server), for a manifest that declares no streams: the key columns of the table. The deduped write modes need it.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
           "raw_name": {
             "description": "Optional. The stream's folder below raw/<raw_path>/ (its data with layout: flat_parts, and its landed files below raw/<raw_path>/_files/). Default: the stream's name. The manifest's stream name does not change.",
             "type": "string",

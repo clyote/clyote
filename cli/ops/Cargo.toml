@@ -39,6 +39,8 @@ azure = ["dep:clyote-azure-blob", "clyote-destinations/azure"]
 bigquery = ["gcs", "dep:clyote-bigquery", "clyote-destinations/bigquery"]
 # The Databricks destination control store (in `CLYOTE_CONTROL_BUCKET`) for `history`.
 databricks = ["gcs", "dep:clyote-databricks", "clyote-destinations/databricks"]
+# The `postgres` source, so that a Pipeline that reads PostgreSQL loads.
+postgres = ["clyote-destinations/postgres"]
 # The PostgreSQL destination control store for `history`.
 postgres-destination = ["dep:clyote-postgres", "clyote-postgres/destination", "clyote-destinations/postgres-destination"]
 # The MySQL destination control store for `history`.

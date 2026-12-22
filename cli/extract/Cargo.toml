@@ -64,7 +64,7 @@ azure = ["http", "dep:clyote-azure-blob", "clyote-runtime/object", "clyote-desti
 bigquery = ["gcp", "dep:clyote-bigquery", "dep:clyote-gcp-auth", "clyote-destinations/bigquery"]
 databricks = ["gcp", "dep:clyote-databricks", "clyote-destinations/databricks"]
 # Native PostgreSQL relational source family.
-postgres = ["dep:clyote-postgres"]
+postgres = ["dep:clyote-postgres", "clyote-destinations/postgres"]
 # The PostgreSQL destination (`type: postgres`): COPY into staging and one transaction per run.
 # It shares the adapter crate with the source family and links the writer only with this feature.
 postgres-destination = ["dep:clyote-postgres", "clyote-postgres/destination", "clyote-destinations/postgres-destination"]

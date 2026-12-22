@@ -683,11 +683,10 @@ fn telemetry_of(path: &[String]) -> Option<&'static CommandTelemetry> {
 /// feature. Idempotent; configuration loading and control-record reads rely on
 /// it.
 fn register_destinations() -> Result<(), &'static str> {
-    // Every destination of this build, the Iceberg rules and secret syntaxes it loads with, and
-    // the `clyote-view` source, whose origin is read through the store of its destination.
+    // Every destination of this build, the Iceberg rules and secret syntaxes it loads with, the
+    // database sources, and the `clyote-view` source, whose origin is read through the store of its
+    // destination.
     clyote_destinations::register()?;
-    #[cfg(feature = "postgres")]
-    clyote_postgres::register().map_err(|_| "PostgreSQL source registration rejected")?;
     #[cfg(feature = "sheets")]
     clyote_sheets::register().map_err(|_| "Google Sheets source registration rejected")?;
     #[cfg(not(feature = "http"))]

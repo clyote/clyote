@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::Engine;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
-use clyote_core::commit::CursorStateKind;
+use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
@@ -31,7 +31,7 @@ use mysql_async::prelude::Queryable;
 use mysql_async::{BinlogStreamRequest, Conn, Opts, Row, Value as MysqlValue};
 use serde_json::{Map, Value, json};
 
-use crate::source::{mysql_type_to_json_schema, row_to_json};
+use crate::source::{bit_value, mysql_type_to_json_schema, row_to_json};
 use crate::sql;
 
 const PAGE_ROWS: usize = 512;
@@ -368,9 +368,11 @@ impl CaptureSession for ConnSession<'_> {
     }
 
     fn rows(&mut self, statement: &str) -> Result<Vec<Value>, ExecutionError> {
+        // Prepared, so the server sends typed values as it does for a table read: the text
+        // protocol would give every number and time of a snapshot as a string.
         let rows: Vec<Row> = self
             .runtime
-            .block_on(self.conn.query(statement))
+            .block_on(self.conn.exec(statement, ()))
             .map_err(|error| classify(&error))?;
         Ok(rows.iter().map(row_to_json).collect())
     }
@@ -599,9 +601,14 @@ pub(crate) fn execute_cdc(
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
         let select_list =
             clyote_core::sources::columns::select_list(selected_columns.as_deref(), &sql::quote);
+        // Only an incremental stream of a run that keeps positions has one. A full refresh, a
+        // sample and a read take a snapshot: they read and propose no position.
+        let tracked =
+            context.allow_incremental && selected.source_mode == SourceSyncMode::Incremental;
         let committed = context
             .committed_cursor_states
             .get(&selected.source_index)
+            .filter(|_| tracked)
             .map(parse_binlog_coord)
             .transpose()?;
 
@@ -795,16 +802,18 @@ pub(crate) fn execute_cdc(
                 outcome.report.pages += 1;
                 pages_used += 1;
             }
-            let token = json!({
-                "mode": "cdc",
-                "file": coord.file,
-                "pos": coord.pos,
-            });
-            outcome.set_cursor_candidate(
-                selected.source_index,
-                CursorStateKind::SyncToken,
-                json!({ "state_type": "sync_token", "token": token.to_string() }),
-            )?;
+            if tracked {
+                let token = json!({
+                    "mode": "cdc",
+                    "file": coord.file,
+                    "pos": coord.pos,
+                });
+                outcome.set_cursor_candidate(
+                    selected.source_index,
+                    CursorStateKind::SyncToken,
+                    json!({ "state_type": "sync_token", "token": token.to_string() }),
+                )?;
+            }
         }
     }
 
@@ -826,7 +835,7 @@ fn binlog_row_to_map(
     for (idx, (col_name, col_type)) in columns.iter().enumerate() {
         let val = match row.take(idx) {
             Some(BinlogValue::JsonDiff(_)) => return Err(ExecutionError::Response),
-            Some(bv) => binlog_value_to_json(bv, col_type),
+            Some(bv) => binlog_value_to_json(bv, col_type)?,
             None if idx < width => return Err(ExecutionError::Response),
             None => Value::Null,
         };
@@ -835,16 +844,22 @@ fn binlog_row_to_map(
     Ok(map)
 }
 
-fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Value {
-    match bv {
+/// One value of a row image as a table read gives it. The log carries the stored form: an
+/// `enum` as its number, a `set` as its bits, a `timestamp` as seconds since 1970 and a `binary`
+/// without its trailing zeros.
+fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, ExecutionError> {
+    let lower = col_type.to_ascii_lowercase();
+    Ok(match bv {
         BinlogValue::Jsonb(j) => serde_json::Value::try_from(j).unwrap_or(Value::Null),
         // Refused in `binlog_row_to_map` before a value is built.
         BinlogValue::JsonDiff(_) => Value::Null,
         BinlogValue::Value(v) => match v {
             MysqlValue::NULL => Value::Null,
             MysqlValue::Int(n) => {
-                if col_type.eq_ignore_ascii_case("tinyint(1)") {
+                if lower == "tinyint(1)" {
                     Value::Bool(n != 0)
+                } else if lower.starts_with("enum(") {
+                    Value::String(enum_label(col_type, n)?)
                 } else {
                     json!(n)
                 }
@@ -857,14 +872,40 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Value {
                 serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number)
             }
             MysqlValue::Bytes(bytes) => {
-                let lower = col_type.to_ascii_lowercase();
                 if lower.starts_with("decimal") || lower.starts_with("numeric") {
                     let s = String::from_utf8_lossy(&bytes);
                     s.parse::<f64>()
                         .ok()
                         .and_then(serde_json::Number::from_f64)
                         .map_or_else(|| Value::String(s.into_owned()), Value::Number)
-                } else if lower.contains("blob") || lower.contains("binary") {
+                } else if lower.starts_with("set(") {
+                    Value::String(set_labels(col_type, &bytes)?)
+                } else if lower.starts_with("timestamp") {
+                    epoch_timestamp(&bytes)?
+                } else if lower.starts_with("year") {
+                    let year: u16 = std::str::from_utf8(&bytes)
+                        .ok()
+                        .and_then(|text| text.parse().ok())
+                        .ok_or(ExecutionError::Response)?;
+                    // The decoder adds 1900 to the stored byte, also to the zero year's.
+                    json!(if year == 1900 { 0 } else { year })
+                } else if lower.starts_with("bit") {
+                    bit_value(&bytes, lower == "bit(1)")
+                } else if let Some(width) = lower
+                    .strip_prefix("binary(")
+                    .and_then(|rest| rest.split(')').next())
+                    .and_then(|width| width.parse::<usize>().ok())
+                {
+                    let mut padded = bytes;
+                    padded.resize(padded.len().max(width), 0);
+                    Value::String(base64::engine::general_purpose::STANDARD.encode(&padded))
+                } else if lower.ends_with("blob")
+                    || lower.starts_with("varbinary")
+                    || lower.starts_with("geom")
+                    || lower.ends_with("point")
+                    || lower.ends_with("linestring")
+                    || lower.ends_with("polygon")
+                {
                     Value::String(base64::engine::general_purpose::STANDARD.encode(&bytes))
                 } else {
                     Value::String(String::from_utf8_lossy(&bytes).into_owned())
@@ -873,7 +914,7 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Value {
             MysqlValue::Date(y, m, d, hh, mm, ss, us) => {
                 let Some(date) = NaiveDate::from_ymd_opt(i32::from(y), u32::from(m), u32::from(d))
                 else {
-                    return Value::Null;
+                    return Ok(Value::Null);
                 };
                 if col_type.eq_ignore_ascii_case("date") {
                     Value::String(date.format("%Y-%m-%d").to_string())
@@ -896,7 +937,82 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Value {
                 }
             }
         },
+    })
+}
+
+/// The labels of an `enum(...)` or `set(...)` column type, in the order the type declares them.
+fn type_labels(column_type: &str) -> Vec<String> {
+    let mut labels = Vec::new();
+    let mut chars = column_type.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\'' {
+            continue;
+        }
+        let mut label = String::new();
+        while let Some(c) = chars.next() {
+            match c {
+                '\'' if chars.peek() == Some(&'\'') => {
+                    chars.next();
+                    label.push('\'');
+                }
+                '\'' => break,
+                '\\' => label.extend(chars.next()),
+                other => label.push(other),
+            }
+        }
+        labels.push(label);
     }
+    labels
+}
+
+/// The label an `enum` value numbers from one; zero is the empty value of a refused insert.
+fn enum_label(column_type: &str, number: i64) -> Result<String, ExecutionError> {
+    if number == 0 {
+        return Ok(String::new());
+    }
+    usize::try_from(number - 1)
+        .ok()
+        .and_then(|index| type_labels(column_type).into_iter().nth(index))
+        .ok_or(ExecutionError::Response)
+}
+
+/// The labels of the bits a `set` value holds, joined as a table read joins them.
+fn set_labels(column_type: &str, bytes: &[u8]) -> Result<String, ExecutionError> {
+    if bytes.len() > 8 {
+        return Err(ExecutionError::Response);
+    }
+    let bits = bytes
+        .iter()
+        .rev()
+        .fold(0u64, |bits, byte| (bits << 8) | u64::from(*byte));
+    let labels = type_labels(column_type);
+    if labels.len() < 64 && bits >> labels.len() != 0 {
+        return Err(ExecutionError::Response);
+    }
+    Ok(labels
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| *index < 64 && bits & (1u64 << *index) != 0)
+        .map(|(_, label)| label)
+        .collect::<Vec<_>>()
+        .join(","))
+}
+
+/// A `timestamp` of the log, `seconds` or `seconds.microseconds` since 1970, as a table read
+/// gives it. Zero is the zero date, which a table read gives as null.
+fn epoch_timestamp(bytes: &[u8]) -> Result<Value, ExecutionError> {
+    let text = std::str::from_utf8(bytes).map_err(|_| ExecutionError::Response)?;
+    let (seconds, micros) = text.split_once('.').unwrap_or((text, "0"));
+    let seconds: i64 = seconds.parse().map_err(|_| ExecutionError::Response)?;
+    let micros: u32 = micros.parse().map_err(|_| ExecutionError::Response)?;
+    if seconds == 0 && micros == 0 {
+        return Ok(Value::Null);
+    }
+    let time = DateTime::<Utc>::from_timestamp(seconds, micros.saturating_mul(1_000))
+        .ok_or(ExecutionError::Response)?;
+    Ok(Value::String(
+        time.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+    ))
 }
 
 #[cfg(test)]
@@ -1215,6 +1331,35 @@ mod tests {
             binlog_row_to_map(partial, &two_columns()),
             Err(ExecutionError::Response)
         ));
+    }
+
+    #[test]
+    fn a_value_of_the_log_reads_as_the_table_does() {
+        let value = |value: MysqlValue, column_type: &str| {
+            binlog_value_to_json(BinlogValue::Value(value), column_type).expect("a value")
+        };
+        let bytes = |text: &[u8]| MysqlValue::Bytes(text.to_vec());
+        let kinds = "enum('new','paid','it''s')";
+        assert_eq!(value(MysqlValue::Int(2), kinds), json!("paid"));
+        assert_eq!(value(MysqlValue::Int(3), kinds), json!("it's"));
+        assert_eq!(value(MysqlValue::Int(0), kinds), json!(""));
+        assert_eq!(value(bytes(&[0b101]), "set('x','y','z')"), json!("x,z"));
+        assert_eq!(
+            value(bytes(b"1767323045"), "timestamp"),
+            json!("2026-01-02T03:04:05.000000Z")
+        );
+        assert_eq!(
+            value(bytes(b"1767323045.500000"), "timestamp(6)"),
+            json!("2026-01-02T03:04:05.500000Z")
+        );
+        assert_eq!(value(bytes(b"0"), "timestamp"), Value::Null);
+        assert_eq!(value(bytes(b"2026"), "year"), json!(2026));
+        assert_eq!(value(bytes(&[1]), "bit(1)"), json!(true));
+        assert_eq!(value(bytes(&[1, 0]), "bit(16)"), json!(256));
+        // A `binary` column is stored without its trailing zeros.
+        assert_eq!(value(bytes(&[1]), "binary(3)"), json!("AQAA"));
+        assert_eq!(value(bytes(&[1]), "varbinary(3)"), json!("AQ=="));
+        assert!(binlog_value_to_json(BinlogValue::Value(MysqlValue::Int(4)), kinds).is_err());
     }
 
     #[test]

@@ -276,10 +276,33 @@ jobs:
           clyote_require_hosted_linux
           docker exec ${{ job.services.postgres.id }} postgres --version > target/ci/postgres/server-version.txt
           docker inspect --format '{{.Image}}' ${{ job.services.postgres.id }} > target/ci/postgres/image-id.txt
+      - name: Start a second PostgreSQL with logical replication (change capture needs wal_level=logical)
+        # A service container takes no server arguments, so this one is started here. The tests
+        # connect as `postgres` to the database `postgres`.
+        run: |
+          docker run --detach --rm --name clyote-postgres-cdc --env POSTGRES_PASSWORD=clyote-cdc-test \
+            --publish 127.0.0.1:55432:5432 postgres:17-alpine -c wal_level=logical -c max_replication_slots=4 -c max_wal_senders=4 >/dev/null
+          for _ in $(seq 1 60); do
+            # Over TCP: the temporary server of the first start listens on its socket only.
+            if docker exec clyote-postgres-cdc pg_isready --host=127.0.0.1 --username=postgres >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          docker logs clyote-postgres-cdc >&2
+          echo 'the logical-replication PostgreSQL did not become ready' >&2
+          exit 1
       - name: Counted PostgreSQL source and destination correctness checks on ephemeral hosted service
         env:
           CLYOTE_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+          CLYOTE_TEST_PG_CDC_PORT: '55432'
+          CLYOTE_TEST_PG_CDC_PASSWORD: clyote-cdc-test
         run: dev/scripts/test-postgres-local.sh --external 2>&1 | tee target/ci/postgres/tests.log
+      - name: Require the change capture tests to have run (the script runs them only when the server is named)
+        run: |
+          grep -q '^test cdc::tests::live_postgres_dynamic_discover_and_logical_replication_cdc ' target/ci/postgres/tests.log
+          grep -q '^test database_sources::postgresql::postgres_captures_changes ' target/ci/postgres/tests.log
+      - name: Stop the logical-replication PostgreSQL
+        if: always()
+        run: docker rm --force clyote-postgres-cdc >/dev/null 2>&1 || true
       - name: Repair proof on PostgreSQL (the table_repair cells, ignored without a server)
         env:
           CLYOTE_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}

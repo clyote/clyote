@@ -1072,7 +1072,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-QUERY-LIMIT-EXCEEDED` | The query passed a limit of the engine: input rows, input bytes or memory. No result was made from part of the rows. | Select fewer columns, group or filter in the SQL, or write a transform stage that keeps a smaller table and query it. |
 | `CLY-QUERY-READ-FAILED` | A committed table could not be read from the destination, so the query gave no result. | Check that the destination is reachable and its objects are intact, then run the query again. |
-| `CLY-QUERY-SOURCE-UNSUPPORTED` | A query does not read a Pipeline with a PostgreSQL source, and no transform or enrich stage runs over one. | clyote export prints the committed streams of the Pipeline. |
 | `CLY-QUERY-SQL-INVALID` | The SQL is not one SELECT, does not plan over the tables, or two of its result columns share a name. | Give one SELECT over the tables of the pipeline, with a name of its own for each result column. |
 | `CLY-QUERY-TABLE-AMBIGUOUS` | A table name in the SQL is shared by two tables of the pipeline, such as a stream and a table a stage writes. | Rename the table of the stage in its outputs, so that each name stands for one table. |
 | `CLY-QUERY-TABLE-NOT-COMMITTED` | A table the SQL reads has no committed rows yet. | Run the command the message names, then run the query again. |
@@ -1487,6 +1486,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-VIEW-FIELD-UNKNOWN` | The document of a view source has a field that the type does not accept. | Remove the field at the reported path; a clyote-view document takes only kind, origin and streams. |
 | `CLY-VIEW-ORIGIN-INVALID` | The clyote-view origin pipeline, location (bucket or path) or format is missing or invalid. | Set origin to an object with a valid pipeline_id, exactly one of bucket and path, and a format of avro, parquet, csv, orc, or jsonl. |
 | `CLY-VIEW-SOURCE-INVALID` | The source document is not a clyote-view document. | Set kind to clyote-view at the top level of the source document. |
+| `CLY-VIEW-STREAM-AMBIGUOUS` | A stage reads a stream by its name, and the Pipeline it reads committed streams of that name under two schemas. | Read each of the two tables from a Pipeline of its own. |
 | `CLY-VIEW-STREAM-DUPLICATE` | A clyote-view source selects the same origin stream twice. | Name each origin stream once in the streams list. |
 | `CLY-VIEW-STREAM-INVALID` | A clyote-view stream entry is not an object with a valid name. | Give each streams entry an object whose only field is a name of 1 to 512 characters, with no control characters. |
 | `CLY-VIEW-STREAMS-INVALID` | A clyote-view source selects no streams or more than 256 streams. | List between 1 and 256 origin streams in the streams field. |

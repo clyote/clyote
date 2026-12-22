@@ -206,10 +206,9 @@
             "full_refresh",
             "incremental"
           ],
-          "default": "full_refresh",
           "required": false,
           "repeatable": false,
-          "help": "The sync mode of a selected stream that names none"
+          "help": "The sync mode of a selected stream that names none. Default full_refresh; incremental for files and with replication_method=cdc"
         },
         {
           "long": "--write-mode",

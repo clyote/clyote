@@ -315,6 +315,27 @@ fn compile_document(
                 ));
             }
         };
+        // Change capture reads the log, so its position is the cursor whatever column the
+        // manifest names for a table read.
+        let (cursor_field, stream_kind, plan_kind) = if cdc_enabled {
+            (
+                Some(clyote_core::output_contract::CDC_CURSOR_COLUMN.to_owned()),
+                Some(SourceCursorKind::SyncToken),
+                Some("sync_token"),
+            )
+        } else {
+            (
+                cursor_field,
+                cursor_kind.map(|k| match k {
+                    CursorKind::Incrementing => SourceCursorKind::Incrementing,
+                    CursorKind::Datetime => SourceCursorKind::Datetime,
+                }),
+                cursor_kind.map(|k| match k {
+                    CursorKind::Incrementing => "incrementing",
+                    CursorKind::Datetime => "datetime",
+                }),
+            )
+        };
         let mut supported_sync_modes = vec![SyncMode::FullRefresh];
         if cursor_field.is_some() {
             supported_sync_modes.push(SyncMode::Incremental);
@@ -326,10 +347,7 @@ fn compile_document(
             supported_sync_modes,
             primary_key,
             cursor_field: cursor_field.clone(),
-            cursor_kind: cursor_kind.map(|k| match k {
-                CursorKind::Incrementing => SourceCursorKind::Incrementing,
-                CursorKind::Datetime => SourceCursorKind::Datetime,
-            }),
+            cursor_kind: stream_kind,
             partitioned_cursor_state: false,
         });
         query_plans.push(json!({
@@ -337,10 +355,7 @@ fn compile_document(
             "database": database,
             "table": table,
             "cursor_field": cursor_field,
-            "cursor_kind": cursor_kind.map(|k| match k {
-                CursorKind::Incrementing => "incrementing",
-                CursorKind::Datetime => "datetime",
-            }),
+            "cursor_kind": plan_kind,
             "json_schema": json_schema,
         }));
     }
@@ -595,6 +610,8 @@ fn build_opts(config: &Map<String, Value>, password: String) -> Result<Opts, Exe
         .pass(Some(password))
         .prefer_socket(false)
         .stmt_cache_size(0)
+        // The server renders a TIMESTAMP in the session's zone; records carry UTC.
+        .init(vec!["SET time_zone = '+00:00'"])
         .ssl_opts(use_tls.then(crate::config::tls_options))
         .into())
 }
@@ -622,7 +639,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
     let secret = context.secrets.access(password_ref, connect_timeout)?;
     let mut secret_pins = BTreeMap::new();
     if !secret.version.is_empty() {
-        secret_pins.insert((**password_ref).to_owned(), secret.version);
+        secret_pins.insert("password".to_owned(), secret.version);
     }
     if let Some(lease) = context.lease_supervisor.as_deref_mut()
         && !secret_pins.is_empty()
@@ -981,11 +998,12 @@ pub(crate) fn mysql_type_to_json_schema(
     column_type: &str,
 ) -> (&'static str, Option<&'static str>) {
     let lower = data_type.to_ascii_lowercase();
-    if column_type.eq_ignore_ascii_case("tinyint(1)") || lower == "bit" {
+    if column_type.eq_ignore_ascii_case("tinyint(1)") || column_type.eq_ignore_ascii_case("bit(1)")
+    {
         ("boolean", None)
     } else if matches!(
         lower.as_str(),
-        "tinyint" | "smallint" | "mediumint" | "int" | "integer" | "bigint" | "year"
+        "tinyint" | "smallint" | "mediumint" | "int" | "integer" | "bigint" | "year" | "bit"
     ) {
         ("integer", None)
     } else if matches!(
@@ -1014,6 +1032,18 @@ pub(crate) fn row_to_json(row: &Row) -> Value {
     Value::Object(obj)
 }
 
+/// A `bit` column: `bit(1)` is a boolean, a wider one the number its bytes spell.
+pub(crate) fn bit_value(bytes: &[u8], single: bool) -> Value {
+    let number = bytes
+        .iter()
+        .fold(0u64, |number, byte| (number << 8) | u64::from(*byte));
+    if single {
+        Value::Bool(number != 0)
+    } else {
+        json!(number)
+    }
+}
+
 fn mysql_value_to_json(val: &MysqlValue, col: &mysql_async::Column) -> Value {
     match val {
         MysqlValue::NULL => Value::Null,
@@ -1034,8 +1064,24 @@ fn mysql_value_to_json(val: &MysqlValue, col: &mysql_async::Column) -> Value {
             serde_json::Number::from_f64(*f).map_or(Value::Null, Value::Number)
         }
         MysqlValue::Bytes(bytes) => {
-            use mysql_async::consts::ColumnType;
+            use mysql_async::consts::{ColumnFlags, ColumnType};
             match col.column_type() {
+                ColumnType::MYSQL_TYPE_BIT => bit_value(bytes, col.column_length() == 1),
+                // `binary` and `varbinary` come as strings of the binary character set, which
+                // an `enum` or a `set` can have too.
+                ColumnType::MYSQL_TYPE_STRING
+                | ColumnType::MYSQL_TYPE_VAR_STRING
+                | ColumnType::MYSQL_TYPE_VARCHAR
+                    if col.character_set() == 63
+                        && !col
+                            .flags()
+                            .intersects(ColumnFlags::ENUM_FLAG | ColumnFlags::SET_FLAG) =>
+                {
+                    Value::String(base64::engine::general_purpose::STANDARD.encode(bytes))
+                }
+                ColumnType::MYSQL_TYPE_GEOMETRY => {
+                    Value::String(base64::engine::general_purpose::STANDARD.encode(bytes))
+                }
                 ColumnType::MYSQL_TYPE_JSON => serde_json::from_slice(bytes)
                     .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(bytes).into_owned())),
                 ColumnType::MYSQL_TYPE_NEWDECIMAL | ColumnType::MYSQL_TYPE_DECIMAL => {
