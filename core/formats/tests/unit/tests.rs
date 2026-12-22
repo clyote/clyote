@@ -2930,3 +2930,200 @@ fn a_present_cursor_that_does_not_parse_fails_the_ranking() {
     // A null or missing cursor ranks below every present value; it is not a parse failure.
     assert!(WinnerRank::of(&json!({"id": 1}), Some(&cursor), true, 0).is_ok());
 }
+
+fn keyed_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "at": {"type": "string", "format": "date-time"},
+            "clock": {"type": "string", "format": "time"},
+            "price": {"type": "number", "format": "decimal",
+                "x-clyote-precision": 38, "x-clyote-scale": 4},
+            "ratio": {"type": "number"},
+            "label": {"type": "string"}
+        }
+    })
+}
+
+/// A row as a source sends it: every number keeps its text.
+fn keyed_row(at: &str, clock: &str, price: &str, ratio: &str, label: &str) -> Value {
+    serde_json::from_str(&format!(
+        r#"{{"at":"{at}","clock":"{clock}","price":{price},"ratio":{ratio},"label":"{label}","_clyote_record_json":"{{}}"}}"#
+    ))
+    .unwrap()
+}
+
+fn keyed_columns() -> Vec<Vec<String>> {
+    ["at", "clock", "price", "ratio", "label"]
+        .map(|column| vec![column.to_owned()])
+        .to_vec()
+}
+
+/// The object a first run writes for `row` in `format`.
+fn committed_keyed_object(format: DestinationFormat, row: Value) -> Vec<u8> {
+    let store = Store::default();
+    let inspect = store.clone();
+    let limits = BatchLimits {
+        records: 10,
+        bytes: 1 << 20,
+        upload_timeout: Duration::from_secs(1),
+    };
+    let (base, pipeline, run, attempt) = (
+        "base".to_owned(),
+        "pipeline".to_owned(),
+        "run".to_owned(),
+        "attempt".to_owned(),
+    );
+    let schema = keyed_schema();
+    macro_rules! stage {
+        ($sink:ident) => {{
+            let mut writer =
+                $sink::new(store, base, pipeline, run, attempt, &schema, limits).unwrap();
+            writer.page(0, std::slice::from_ref(&row)).unwrap();
+            writer.finish().unwrap();
+        }};
+    }
+    match format {
+        DestinationFormat::Avro => stage!(AvroRecordSink),
+        DestinationFormat::Parquet => stage!(ParquetRecordSink),
+        DestinationFormat::Csv => stage!(CsvRecordSink),
+        DestinationFormat::Jsonl => stage!(JsonlRecordSink),
+        DestinationFormat::Orc => stage!(OrcRecordSink),
+    }
+    inspect.0.lock().unwrap().objects[0].1.clone()
+}
+
+#[test]
+fn a_key_read_back_from_storage_matches_the_text_the_source_sends() {
+    const LABEL: &str = "2026-01-01T00:00:00.000Z";
+    let sent = || {
+        keyed_row(
+            "2026-01-01T02:00:00+02:00",
+            "10:00:00.000",
+            "1.50",
+            "2.50",
+            LABEL,
+        )
+    };
+    // The same key in other spellings.
+    let respelled = || {
+        keyed_row(
+            "2026-01-01T00:00:00.000Z",
+            "10:00:00",
+            "1.5",
+            "25e-1",
+            LABEL,
+        )
+    };
+    for format in [
+        DestinationFormat::Avro,
+        DestinationFormat::Parquet,
+        DestinationFormat::Csv,
+        DestinationFormat::Jsonl,
+        DestinationFormat::Orc,
+    ] {
+        let committed = committed_keyed_object(format, sent());
+        let merge = |row: Value| {
+            merge_output_records(
+                format,
+                &keyed_schema(),
+                std::slice::from_ref(&committed),
+                vec![row],
+                &keyed_columns(),
+                None,
+                10,
+                1 << 20,
+            )
+            .unwrap()
+            .len()
+        };
+        assert_eq!(merge(sent()), 1, "{format:?}: the same rows again");
+        assert_eq!(merge(respelled()), 1, "{format:?}: other spellings");
+        // A string column is text, whatever it looks like.
+        let other_label = keyed_row(
+            "2026-01-01T00:00:00Z",
+            "10:00:00",
+            "1.5",
+            "2.5",
+            "2026-01-01T00:00:00Z",
+        );
+        assert_eq!(merge(other_label), 2, "{format:?}: another label");
+    }
+}
+
+#[test]
+fn a_typed_key_is_shared_by_equal_values_and_by_no_other() {
+    let columns = dedup::KeyColumns::of(&keyed_schema());
+    let key = |column: &str, value: &str| {
+        let row: Value = serde_json::from_str(&format!(r#"{{"{column}":{value}}}"#)).unwrap();
+        dedup::primary_key_bytes(&row, &[vec![column.to_owned()]], &columns).unwrap()
+    };
+    let same = [
+        ("price", "1", "1.0"),
+        ("price", "1", "1.0000"),
+        ("price", "0", "-0.00"),
+        ("price", "1.5", "15e-1"),
+        ("price", "100", "1e2"),
+        ("ratio", "1.5", "1.50"),
+        ("ratio", "0", "-0.0"),
+        (
+            "at",
+            r#""2026-01-01T00:00:00Z""#,
+            r#""2026-01-01T02:00:00+0200""#,
+        ),
+        (
+            "at",
+            r#""2026-01-01T00:00:00Z""#,
+            r#""2026-01-01T00:00:00""#,
+        ),
+        // The destination stores microseconds, so finer digits are not part of the value.
+        (
+            "at",
+            r#""2026-01-01T00:00:00.123456Z""#,
+            r#""2026-01-01T00:00:00.123456789Z""#,
+        ),
+        ("clock", r#""10:00:00""#, r#""12:00:00+02:00""#),
+    ];
+    for (column, one, other) in same {
+        assert_eq!(
+            key(column, one),
+            key(column, other),
+            "{column} {one} {other}"
+        );
+    }
+    let different = [
+        ("price", "1.5", "1.05"),
+        ("price", "1.5", "-1.5"),
+        (
+            "price",
+            "123456789012345678901234.5678",
+            "123456789012345678901234.5679",
+        ),
+        (
+            "at",
+            r#""2026-01-01T00:00:00.000001Z""#,
+            r#""2026-01-01T00:00:00Z""#,
+        ),
+        (
+            "at",
+            r#""2026-01-01T00:00:00Z""#,
+            r#""2026-01-01T00:00:00+02:00""#,
+        ),
+        ("clock", r#""10:00:00.000001""#, r#""10:00:00""#),
+        (
+            "label",
+            r#""2026-01-01T00:00:00.000Z""#,
+            r#""2026-01-01T00:00:00Z""#,
+        ),
+        // A value that does not read as its column's type keeps its form.
+        ("at", r#""soon""#, r#""later""#),
+        ("price", "1.00001", "1.00002"),
+    ];
+    for (column, one, other) in different {
+        assert_ne!(
+            key(column, one),
+            key(column, other),
+            "{column} {one} {other}"
+        );
+    }
+}

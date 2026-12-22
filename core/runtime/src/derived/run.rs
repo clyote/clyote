@@ -23,7 +23,9 @@
 //! output run, `H(window, table, n)`, is what makes the retry safe for a run that already
 //! succeeded: it returns its stored manifest and is not committed twice. A terminal failure is
 //! final for its key (see `docs/operations/orchestrators.md`), so `n` counts the failed
-//! runs the window already has, and the retry runs under the next one.
+//! runs the window already has, and the retry runs under the next one. The window is the digest of
+//! the rows read and of the input's committed start position, so a later window whose rows equal
+//! those of an earlier one is written and not taken for done.
 //!
 //! A stage with `output.write_mode: overwrite` replaces its tables instead. Its input run reads
 //! every input from its start and commits nothing when one has no committed view, its outputs are
@@ -347,6 +349,12 @@ pub fn run_derived<C: CommitControlPort + 'static>(
         )
     });
     let finisher: Finisher = Box::new(move |mut captured, progress| {
+        // The input run commits last, so its pointer still says where this run started reading.
+        position_window(
+            &mut shared.clone(),
+            &context.input_pipeline,
+            &mut captured.window,
+        )?;
         if let Some((run_id, expected)) = &replaced_by {
             replacement_window(block, expected, &mut captured, run_id)?;
         }
@@ -373,6 +381,39 @@ pub fn run_derived<C: CommitControlPort + 'static>(
         lease_policy,
         &[],
     )
+}
+
+/// Adds the input pipeline's committed start position to the window: its newest committed run and
+/// the cursor of each input stream. A retry starts at the same position, so it finds the outputs it
+/// already committed under the same keys. A later window, or the same rows read again after a
+/// state reset, starts elsewhere, so equal rows do not count as already written.
+fn position_window<C: CommitControlPort>(
+    control: &mut SharedControl<C>,
+    pipeline_id: &str,
+    window: &mut String,
+) -> Result<(), ExecutionError> {
+    let path = clyote_core::commit::pointer_path(pipeline_id);
+    let pointer = control
+        .read(&path, Duration::from_secs(10))
+        .and_then(|object| {
+            object
+                .map(|object| clyote_core::commit::decode_pointer(&object.bytes))
+                .transpose()
+        })
+        .map_err(|_| {
+            eprintln!("transform: the committed position of the input could not be read");
+            ExecutionError::Sink
+        })?
+        .unwrap_or_default();
+    let newest_run = pointer.history.last().map(|entry| &entry.run_id);
+    let cursors: BTreeMap<&String, &Value> = pointer
+        .cursor_states
+        .iter()
+        .map(|(stream, checkpoint)| (stream, &checkpoint.value))
+        .collect();
+    let position = json!([newest_run, cursors]);
+    *window = clyote_core::digest::sha256_hex(format!("{window}\n{position}"));
+    Ok(())
 }
 
 /// Refuses a replacement whose input run did not read every input, and gives its window the run's

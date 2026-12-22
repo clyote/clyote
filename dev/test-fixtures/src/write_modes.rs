@@ -24,7 +24,7 @@
 //! | `rerun_with_the_same_data` | all | A new run over unchanged data: `append` on full refresh repeats the rows, every other pair leaves the view as it was. |
 //! | `rerun_with_changed_data` | all | A changed row and a new row: each mode leaves what its promise says. |
 //! | `crash_before_commit` | all | A run that stops before its commit leaves the previous view and the previous cursor; the run key then completes it once. |
-//! | `dedup_key_and_winner` | `append_deduped`, `overwrite_deduped` | One row per key; the highest cursor wins over a later position; a newer cursor replaces the committed row. |
+//! | `dedup_key_and_winner` | `append_deduped`, `overwrite_deduped` | One row per key; the highest cursor wins over a later position; a newer cursor replaces the committed row; a date-time in the key is one key however it is spelled. |
 //! | `schema_drift_addition` | all | A new nullable column is applied by default: the old rows read back with no value for it. |
 //! | `empty_run` | all | An empty source answer: refused by `overwrite` and `overwrite_deduped` with the previous data kept, nothing added by the others. |
 //!
@@ -155,6 +155,8 @@ pub struct Row {
     pub name: String,
     pub updated_at: String,
     pub region: Option<String>,
+    /// A date-time that a scenario makes part of the key.
+    pub at: Option<String>,
 }
 
 impl Row {
@@ -164,7 +166,13 @@ impl Row {
             name: name.to_owned(),
             updated_at: updated_at.to_owned(),
             region: None,
+            at: None,
         }
+    }
+
+    pub fn at(mut self, instant: &str) -> Self {
+        self.at = Some(instant.to_owned());
+        self
     }
 
     pub fn in_region(mut self, region: &str) -> Self {
@@ -177,6 +185,9 @@ impl Row {
         let mut record = json!({"id": self.id, "name": self.name, "updated_at": self.updated_at});
         if let Some(region) = &self.region {
             record["region"] = json!(region);
+        }
+        if let Some(at) = &self.at {
+            record["at"] = json!(at);
         }
         record
     }
@@ -296,6 +307,7 @@ fn deduplicated(rows: Vec<Row>) -> Vec<Row> {
 /// can be told to answer every request with a server error.
 pub struct Source {
     port: u16,
+    primary_key: &'static str,
     rows: Arc<Mutex<Vec<Value>>>,
     requests: Arc<AtomicUsize>,
     failing: Arc<AtomicBool>,
@@ -385,6 +397,7 @@ impl Source {
         };
         Self {
             port,
+            primary_key: "[id]",
             rows,
             requests,
             failing,
@@ -395,6 +408,17 @@ impl Source {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// The same source, whose stream declares `primary_key` (a YAML list).
+    pub fn keyed_by(mut self, primary_key: &'static str) -> Self {
+        self.primary_key = primary_key;
+        self
+    }
+
+    /// The primary key the stream declares.
+    pub fn primary_key(&self) -> &'static str {
+        self.primary_key
     }
 
     /// The rows the source serves from now on, in this order.
@@ -429,6 +453,8 @@ pub enum Schema {
     Base,
     /// The base schema and an optional `region`.
     WithRegion,
+    /// The base schema and the date-time `at`, required.
+    WithInstant,
 }
 
 /// One run of the pipeline.
@@ -828,6 +854,44 @@ fn dedup_key_and_winner(harness: &mut dyn Harness, pair: Pair) {
         view.iter()
             .any(|seen| seen.id == 3 && seen.name == "three-new"),
         "{context}: the highest cursor wins over the later position: {view:?}"
+    );
+    // Only this mode compares a new row with a committed one.
+    if pair.write_mode == "append_deduped" {
+        date_time_in_the_key(harness, pair, &context);
+    }
+}
+
+/// The same rows twice, under a key that holds a date-time, keep their count. The second answer
+/// spells each instant in another way, as a source may, and a destination reads what it committed
+/// back in its own: one instant is one key.
+fn date_time_in_the_key(harness: &mut dyn Harness, pair: Pair, context: &str) {
+    let rows = |updated: u32, first: &str, second: &str| {
+        vec![
+            Row::new(1, "alpha", &day(updated)).at(first),
+            Row::new(2, "beta", &day(updated)).at(second),
+        ]
+    };
+    let source = Source::start().keyed_by("[id, at]");
+    source.set(&rows(
+        1,
+        "2026-01-01T09:00:00+00:00",
+        "2026-01-02T09:00:00.000Z",
+    ));
+    harness.begin(pair, &source);
+    let request = |key| RunRequest::new(key).with_schema(Schema::WithInstant);
+    assert_succeeded(&harness.run(&request("run-1")), context);
+    // A later cursor, so the rows are read again.
+    source.set(&rows(
+        3,
+        "2026-01-01T09:00:00.000Z",
+        "2026-01-02T09:00:00+00:00",
+    ));
+    assert_succeeded(&harness.run(&request("run-2")), context);
+    let view = harness.view();
+    assert_eq!(
+        view.len(),
+        2,
+        "{context}: one row for each id and at: {view:?}"
     );
 }
 

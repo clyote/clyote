@@ -183,6 +183,22 @@ pub fn parse_instant(text: &str) -> Option<DateTime<Utc>> {
         .or_else(|| parse_naive_timestamp(text).map(|naive| naive.and_utc()))
 }
 
+/// A `date-time` as a destination stores and returns it: UTC, microseconds, `Z`. Two texts of one
+/// instant give one result. `None` for a text that does not read as a `date-time`.
+pub fn stored_instant(text: &str) -> Option<String> {
+    let at = parse_instant(text)?;
+    DateTime::from_timestamp_micros(at.timestamp_micros())
+        .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true))
+}
+
+/// A `time` as a destination stores and returns it: a time of day at microsecond precision.
+pub fn stored_time(text: &str) -> Option<String> {
+    use chrono::Timelike;
+    let time = parse_time_of_day(text)?;
+    time.with_nanosecond(time.nanosecond() / 1_000 * 1_000)
+        .map(|time| time.to_string())
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/time/tests.rs"]
 mod tests;

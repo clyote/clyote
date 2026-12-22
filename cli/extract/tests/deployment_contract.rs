@@ -309,3 +309,18 @@ fn relative_links_resolve() {
     }
     assert!(checked > 0, "the document has no relative links to check");
 }
+
+/// The points that stop or hold a run are for tests: a shipped build reads no variable for them.
+#[test]
+fn a_shipped_build_reads_no_crash_point() {
+    let root = repository_root();
+    let hooks = read(&root.join("core/runtime/src/flat_parts.rs"));
+    assert!(
+        !hooks.contains("env::var"),
+        "a crash point is read through `crash_point`, which a release build compiles to nothing"
+    );
+    let reader = read(&root.join("core/core/src/product/env.rs"));
+    assert!(reader.contains(
+        "#[cfg(any(debug_assertions, feature = \"crash-points\"))]\npub fn crash_point("
+    ));
+}
