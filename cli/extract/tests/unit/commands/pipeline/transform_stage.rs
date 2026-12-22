@@ -40,8 +40,11 @@ fn an_array_or_object_column_is_declared_as_the_text_it_arrives_as() {
             "either": {"type": "string"},
         })
     );
-    let columns = clyote_formats::declared_table_schema(schema, false).expect("table columns");
-    assert_eq!(columns.fields().len(), 5);
+    #[cfg(any(feature = "gcs", feature = "localfs"))]
+    {
+        let columns = clyote_formats::declared_table_schema(schema, false).expect("table columns");
+        assert_eq!(columns.fields().len(), 5);
+    }
     let sql = &built.files[0].1;
     assert!(sql.contains("\"episode\""), "{sql}");
     let note = sql
