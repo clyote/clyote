@@ -2285,6 +2285,7 @@ fn every_auth_response_reservation_is_refunded_and_settled_once() {
             mode: Mode::Extract,
             start: Duration::ZERO,
             config: Map::new(),
+            protection: Default::default(),
             report: Default::default(),
             usage: Arc::clone(&usage),
             retry_delay: Arc::new(Mutex::new(Duration::ZERO)),

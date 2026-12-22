@@ -927,7 +927,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut NoSecret,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         };

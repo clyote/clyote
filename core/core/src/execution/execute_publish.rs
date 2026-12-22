@@ -464,7 +464,7 @@ impl ExecutionPlan {
                         http,
                         secrets,
                         clock,
-                        sink: &mut source_sink,
+                        sink: crate::protect::SourceSink::new(&mut source_sink, &self.protection),
                         lease_supervisor: Some(&mut control),
                         cancellation: Some(cancellation),
                     },
@@ -489,6 +489,9 @@ impl ExecutionPlan {
                             crate::commit::TerminalStatus::Failed,
                             crate::quality::CODE_CHECK_FAILED,
                         )
+                    }
+                    ExecutionError::Protect(fault) => {
+                        (crate::commit::TerminalStatus::Failed, fault.code)
                     }
                     ExecutionError::OutputRowsInvalid => (
                         crate::commit::TerminalStatus::Failed,

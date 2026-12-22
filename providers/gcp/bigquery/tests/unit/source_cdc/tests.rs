@@ -169,7 +169,10 @@ fn run_with(
             http: &mut http,
             secrets: &mut NoSecrets,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         };

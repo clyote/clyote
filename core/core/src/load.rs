@@ -428,6 +428,14 @@ fn compile_source_execution_documents(
     crate::validation::validate_source_identity(&pipeline, &mut errors);
     crate::interval::validate_interval_seconds(&pipeline, &mut errors);
     crate::maintenance::validate_maintenance(&pipeline, &mut errors);
+    let mut protected = match crate::protect::Declared::parse(&pipeline) {
+        Ok(protected) => protected,
+        Err(found) => {
+            errors.extend(found);
+            Default::default()
+        }
+    };
+    protected.follow_renames(&source);
     if !errors.is_empty() {
         return Err(ValidationFailure(errors));
     }
@@ -502,6 +510,8 @@ fn compile_source_execution_documents(
             compile_failure_message(&error),
         )])
     })?;
+    plan.bind_protection(protected, &source, &pipeline, None)
+        .map_err(ValidationFailure)?;
     let cursor_identities =
         build_stream_cursor_identities(&source, &pipeline, &plan, manifest_version)?;
     plan.set_interval_policy(&pipeline);
@@ -763,6 +773,11 @@ fn load_resolved_documents(
         .cloned()
         .unwrap_or_default();
     expand_dynamic_streams(&mut source, &config, &secret_references)?;
+    let (mut protected, protect_errors) = match crate::protect::Declared::parse(&pipeline) {
+        Ok(protected) => (protected, Vec::new()),
+        Err(errors) => (Default::default(), errors),
+    };
+    protected.follow_renames(&source);
     let mut destination =
         destination_settings::parse_destination(&destination_bytes, destination_path)?;
     // The drift policy is the pipeline's, not the destination's: no adapter reads or hashes it.
@@ -772,6 +787,9 @@ fn load_resolved_documents(
     } else {
         serde_json::to_vec(&destination).expect("a JSON value serializes")
     };
+    // A protected column is written as text, or not at all, whatever the schema says of it.
+    let per_stream = manifest_schemas::per_stream(&destination);
+    let protect_rewrote = protected.rewrite_destination(&mut destination, per_stream);
     // A stream the pipeline gives no schema is written with the manifest's schema of it. The
     // loaded destination carries those schemas, so every reader of it sees what is written.
     let own_schemas: std::collections::BTreeSet<String> = destination
@@ -780,15 +798,20 @@ fn load_resolved_documents(
         .into_iter()
         .flat_map(|schemas| schemas.keys().cloned())
         .collect();
-    let derived =
-        manifest_schemas::apply_manifest_schemas(&source, &pipeline, &mut destination, resolved)?;
-    let destination_bytes = if derived {
+    let derived = manifest_schemas::apply_manifest_schemas(
+        &source,
+        &pipeline,
+        &mut destination,
+        resolved,
+        &protected,
+    )?;
+    let destination_bytes = if derived || protect_rewrote {
         serde_json::to_vec(&destination).expect("a JSON value serializes")
     } else {
         destination_bytes
     };
     let destination = destination;
-    let mut errors = Vec::new();
+    let mut errors = protect_errors;
     // Every source is declarative, so a build without that adapter rejects
     // every configuration, before any effect.
     if let Some(message) = crate::adapters::source_not_compiled() {
@@ -918,6 +941,8 @@ fn load_resolved_documents(
         &destination_type,
         &drift_settings,
     )?;
+    plan.bind_protection(protected, &source, &pipeline, Some(&destination))
+        .map_err(ValidationFailure)?;
     if external_destination.is_none() {
         object_destination::validate_partition_plan(&plan)?;
         let file_selections = file_landing::file_selections(&source, &pipeline)?;

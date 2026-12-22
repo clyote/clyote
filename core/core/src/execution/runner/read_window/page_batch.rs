@@ -1,5 +1,6 @@
 //! Page context and retained original-record sidecars.
 use super::execution;
+use crate::protect::Cleared;
 use serde_json::Value;
 
 /// A page's whole-response context as record templates see it. A page read incrementally has
@@ -30,11 +31,41 @@ impl OriginalSidecar {
     }
 }
 
+/// The records of a batch. Only a record `protect` was applied to can be added.
+#[derive(Default)]
+pub(in super::super) struct ClearedRecords(Vec<Value>);
+
+impl ClearedRecords {
+    pub(in super::super) fn with_capacity(capacity: usize) -> Self {
+        Self(Vec::with_capacity(capacity))
+    }
+
+    pub(in super::super) fn push(&mut self, record: Cleared) {
+        self.0.push(record.into_value());
+    }
+
+    pub(in super::super) fn pop(&mut self) {
+        self.0.pop();
+    }
+
+    pub(in super::super) fn into_values(self) -> Vec<Value> {
+        self.0
+    }
+}
+
+impl std::ops::Deref for ClearedRecords {
+    type Target = [Value];
+
+    fn deref(&self) -> &[Value] {
+        &self.0
+    }
+}
+
 /// Records judged and kept, with an optional aligned provenance sidecar.
 /// Uncomposed and unpartitioned pages retain the historical Vec<Value> representation.
 #[derive(Default)]
 pub(in super::super) struct Batch {
-    pub(in super::super) records: Vec<Value>,
+    pub(in super::super) records: ClearedRecords,
     pub(in super::super) originals: OriginalSidecar,
     /// Records a split reset drops that the selector would still yield.
     pub(in super::super) dropped_after_reset: usize,

@@ -58,6 +58,7 @@ mod partial;
 pub mod partition_retry;
 pub mod postgres_contract;
 pub mod product;
+pub mod protect;
 pub mod protobuf;
 mod pycompat;
 pub mod quality;

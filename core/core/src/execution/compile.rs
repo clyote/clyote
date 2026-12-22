@@ -1159,6 +1159,7 @@ pub(super) fn compile_with_declarations(
         quality: Default::default(),
         schema_validation: Default::default(),
         streaming: Default::default(),
+        protection: Default::default(),
     };
     plan.preflight_locating(DateTime::from_timestamp(0, 0).unwrap(), failed_stream)?;
     Ok(plan)

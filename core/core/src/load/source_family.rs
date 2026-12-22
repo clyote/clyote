@@ -95,9 +95,11 @@ pub(super) fn load_registered_source(
             "config",
             "transform",
             "enrich",
+            crate::protect::KEY_FIELD,
         ],
         &mut errors,
     );
+    refuse_protect(&pipeline, &mut errors);
     crate::validation::validate_source_identity(&pipeline, &mut errors);
     crate::execution::validate_pipeline_limits(&pipeline, &mut errors);
     crate::execution::validate_pipeline_resources(&pipeline, &mut errors);
@@ -637,4 +639,29 @@ fn deduplication_refusals(
             })
         })
         .collect()
+}
+
+/// No source family applies `protect` yet, so a Pipeline that asks for it is refused rather
+/// than written unprotected.
+fn refuse_protect(pipeline: &Value, errors: &mut Vec<Diagnostic>) {
+    let message = "protect is not supported for this source type yet. Remove protect and protect_key from the Pipeline.";
+    let streams = pipeline
+        .get("streams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, stream)| stream.get(crate::protect::FIELD).is_some())
+        .map(|(index, _)| format!("/streams/{index}/{}", crate::protect::FIELD));
+    let key = pipeline
+        .get(crate::protect::KEY_FIELD)
+        .map(|_| format!("/output/{}", crate::protect::KEY_FIELD));
+    for path in streams.chain(key) {
+        errors.push(diagnostic(
+            crate::protect::CODE_SOURCE_UNSUPPORTED,
+            "pipeline",
+            path,
+            message,
+        ));
+    }
 }

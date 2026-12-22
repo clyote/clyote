@@ -191,7 +191,10 @@ fn execute_mem(
             http: &mut UnusedHttp,
             secrets: &mut UnusedSecrets,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         },
@@ -581,7 +584,10 @@ fn local_directory_source_store_reads_file_uris_and_blocks_symlink_escape() {
             http: &mut UnusedHttp,
             secrets: &mut UnusedSecrets,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         },

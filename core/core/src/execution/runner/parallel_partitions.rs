@@ -228,6 +228,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         } else {
             None
         };
+        let protection = self.protection.clone();
         let mut coordinator = Runner {
             plan,
             http: self.http,
@@ -238,6 +239,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             start,
             now,
             config: self.config.clone(),
+            protection: protection.clone(),
             report: std::mem::take(&mut self.report),
             usage: Arc::clone(usage),
             retry_delay: Arc::clone(retry_delay),
@@ -312,6 +314,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     start,
                     now,
                     config: config.clone(),
+                    protection: protection.clone(),
                     report: ExecutionReport::default(),
                     usage: Arc::clone(usage),
                     retry_delay: Arc::clone(retry_delay),

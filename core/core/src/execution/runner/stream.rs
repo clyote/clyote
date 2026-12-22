@@ -634,11 +634,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 state: &no_state,
                 now: self.now,
             };
-            let schema = execution::compile_properties::build_dynamic_schema(
+            let mut schema = execution::compile_properties::build_dynamic_schema(
                 sample.first(),
                 &dynamic_schema,
                 &schema_context,
             )?;
+            self.protection.rewrite_schema(index, &mut schema);
             stream.schema = Some(Arc::new(
                 jsonschema::validator_for(&schema).map_err(|_| ExecutionError::Response)?,
             ));

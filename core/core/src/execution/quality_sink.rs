@@ -339,6 +339,8 @@ pub(crate) fn execute_checked<T>(
         lease_supervisor,
         cancellation,
     } = context;
+    // The checks sit under `protect`: they read the rows as they will be written.
+    let (sink, protection) = sink.into_parts();
     let mut checked = QualitySink::new(sink, run);
     let result = execute(SourceRunContext {
         config,
@@ -353,7 +355,7 @@ pub(crate) fn execute_checked<T>(
         http,
         secrets,
         clock,
-        sink: &mut checked,
+        sink: crate::protect::SourceSink::new(&mut checked, protection),
         // Reborrowed for the shorter life of the wrapper, which the object bound must follow.
         lease_supervisor: lease_supervisor
             .map(|supervisor| -> &mut dyn super::LeaseSupervisor { supervisor }),

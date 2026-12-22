@@ -1,0 +1,288 @@
+//! The sink every source family writes through.
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::Protection;
+use crate::dedup::DeduplicationInput;
+use crate::execution::{
+    AdmissionRefusal, BudgetRefusal, CommittedObject, CursorBeyondCeiling, DeduplicationProgress,
+    DestinationBufferMetrics, DestinationFormat, ExecutionError, FileSinkProvider, MemoryBudget,
+    MemoryPermit, PartitionEvictions, RecordSink, RepairWindowCommit, RepairWindowCommitted,
+    SchemaValidation, SourceSchemaObservation,
+};
+
+type Result<T> = std::result::Result<T, ExecutionError>;
+
+/// The sink of a source run: every row handed to it passes the protection of its stream before
+/// the sink behind it sees it. Only this type fits a
+/// [`SourceRunContext`](crate::sources::SourceRunContext).
+///
+/// The methods a source calls are inherent as well, so that an adapter calls them without
+/// importing [`RecordSink`].
+pub struct SourceSink<'a> {
+    inner: &'a mut dyn RecordSink,
+    protection: &'a Protection,
+}
+
+impl<'a> SourceSink<'a> {
+    pub fn new(inner: &'a mut dyn RecordSink, protection: &'a Protection) -> Self {
+        Self { inner, protection }
+    }
+
+    /// The sink behind this one and the protection, for the core: the API source protects each
+    /// record as it judges it, so its pages do not pass this sink again.
+    pub(crate) fn into_parts(self) -> (&'a mut dyn RecordSink, &'a Protection) {
+        (self.inner, self.protection)
+    }
+
+    pub fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<()> {
+        if !self.protection.protects(stream_index) {
+            return self.inner.page(stream_index, records);
+        }
+        self.owned_page(stream_index, records.to_vec())
+    }
+
+    pub fn owned_page(&mut self, stream_index: usize, records: Vec<Value>) -> Result<()> {
+        if !self.protection.protects(stream_index) {
+            return self.inner.owned_page(stream_index, records);
+        }
+        let guard = self.protection.guard(stream_index);
+        let records = records
+            .into_iter()
+            .map(|record| Ok(guard.clear(record)?.0.into_value()))
+            .collect::<Result<Vec<_>>>()?;
+        self.inner.owned_page(stream_index, records)
+    }
+
+    /// A protected stream takes no typed page: its source hands its rows over as records.
+    pub fn typed_page(&mut self, stream_index: usize, page: &dyn std::any::Any) -> Result<bool> {
+        if self.protection.protects(stream_index) {
+            return Ok(false);
+        }
+        self.inner.typed_page(stream_index, page)
+    }
+
+    pub fn origin_schema(
+        &mut self,
+        stream_index: usize,
+        schema: &Value,
+        identity: &crate::mapping::OutputIdentity,
+        format: DestinationFormat,
+    ) {
+        self.inner
+            .origin_schema(stream_index, schema, identity, format);
+    }
+
+    pub fn wants_idle_origin_schema(&self) -> bool {
+        self.inner.wants_idle_origin_schema()
+    }
+
+    pub fn admitted_run_memory(&self) -> Option<Arc<MemoryBudget>> {
+        self.inner.admitted_run_memory()
+    }
+}
+
+impl RecordSink for SourceSink<'_> {
+    fn file_sinks(&self) -> Option<Arc<dyn FileSinkProvider>> {
+        self.inner.file_sinks()
+    }
+    fn admitted_run_memory(&self) -> Option<Arc<MemoryBudget>> {
+        SourceSink::admitted_run_memory(self)
+    }
+    fn retain_destination_reservation(&mut self, permit: MemoryPermit) -> Option<MemoryPermit> {
+        self.inner.retain_destination_reservation(permit)
+    }
+    fn wants_record_contexts(&self) -> bool {
+        self.inner.wants_record_contexts()
+    }
+    fn reserves_record_metadata(&self) -> bool {
+        self.inner.reserves_record_metadata()
+    }
+    fn set_record_contexts(&mut self, contexts: BTreeMap<String, crate::mapping::RecordContext>) {
+        self.inner.set_record_contexts(contexts);
+    }
+    fn origin_schema(
+        &mut self,
+        stream_index: usize,
+        schema: &Value,
+        identity: &crate::mapping::OutputIdentity,
+        format: DestinationFormat,
+    ) {
+        SourceSink::origin_schema(self, stream_index, schema, identity, format);
+    }
+    fn wants_idle_origin_schema(&self) -> bool {
+        SourceSink::wants_idle_origin_schema(self)
+    }
+    fn api_pages(&mut self, stream_index: usize, count: usize) {
+        self.inner.api_pages(stream_index, count);
+    }
+    fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<()> {
+        SourceSink::page(self, stream_index, records)
+    }
+    fn owned_page(&mut self, stream_index: usize, records: Vec<Value>) -> Result<()> {
+        SourceSink::owned_page(self, stream_index, records)
+    }
+    fn typed_page(&mut self, stream_index: usize, page: &dyn std::any::Any) -> Result<bool> {
+        SourceSink::typed_page(self, stream_index, page)
+    }
+    fn destination_buffer_metrics(&self) -> DestinationBufferMetrics {
+        self.inner.destination_buffer_metrics()
+    }
+    fn delivery_head(&self) -> bool {
+        self.inner.delivery_head()
+    }
+    fn wants_checkpoints(&self) -> bool {
+        self.inner.wants_checkpoints()
+    }
+    fn checkpoint(
+        &mut self,
+        stream_index: usize,
+        checkpoint: &crate::commit::CursorCheckpoint,
+        expected_generation: Option<u64>,
+    ) -> Result<Option<u64>> {
+        self.inner
+            .checkpoint(stream_index, checkpoint, expected_generation)
+    }
+    fn checkpoint_with_clock(
+        &mut self,
+        stream_index: usize,
+        checkpoint: &crate::commit::CursorCheckpoint,
+        expected_generation: Option<u64>,
+        now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
+    ) -> Result<Option<u64>> {
+        self.inner
+            .checkpoint_with_clock(stream_index, checkpoint, expected_generation, now)
+    }
+    fn repair_commits_in_destination(&self) -> bool {
+        self.inner.repair_commits_in_destination()
+    }
+    fn commit_repair_window(
+        &mut self,
+        stream_index: usize,
+        window: &RepairWindowCommit<'_>,
+        expected_generation: Option<u64>,
+        now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
+    ) -> Result<RepairWindowCommitted> {
+        self.inner
+            .commit_repair_window(stream_index, window, expected_generation, now)
+    }
+    fn repair_merges_window(&self) -> bool {
+        self.inner.repair_merges_window()
+    }
+    fn merge_repair_window(
+        &mut self,
+        stream_index: usize,
+        input: DeduplicationInput,
+        progress: &mut dyn DeduplicationProgress,
+    ) -> Result<Vec<crate::commit::ObjectRef>> {
+        self.inner
+            .merge_repair_window(stream_index, input, progress)
+    }
+    /// Rows of a repair that are already committed, so already written as they were protected.
+    fn repair_rewrite_rows(
+        &mut self,
+        stream_index: usize,
+        rows: &[Value],
+    ) -> Result<Vec<crate::commit::ObjectRef>> {
+        self.inner.repair_rewrite_rows(stream_index, rows)
+    }
+    fn visit_committed_rows(
+        &mut self,
+        object: &CommittedObject<'_>,
+        on_rows: &mut dyn FnMut(&[Value]) -> Result<()>,
+    ) -> Result<()> {
+        self.inner.visit_committed_rows(object, on_rows)
+    }
+    fn take_checkpoint_objects(
+        &mut self,
+        stream_index: usize,
+    ) -> Result<Option<Vec<crate::commit::ObjectRef>>> {
+        self.inner.take_checkpoint_objects(stream_index)
+    }
+    fn checkpoint_published(&mut self, stream_index: usize) {
+        self.inner.checkpoint_published(stream_index);
+    }
+    fn publish_checkpoint_view(
+        &mut self,
+        stream_index: usize,
+        control: &mut dyn crate::commit::CommitControlPort,
+        budget: Duration,
+    ) {
+        self.inner
+            .publish_checkpoint_view(stream_index, control, budget);
+    }
+    fn confirms_pages(&self) -> bool {
+        self.inner.confirms_pages()
+    }
+    fn page_confirmation_due(&self, stream_index: usize) -> bool {
+        self.inner.page_confirmation_due(stream_index)
+    }
+    fn take_confirmed_page_objects(
+        &mut self,
+        stream_index: usize,
+    ) -> Result<Option<Vec<crate::commit::ObjectRef>>> {
+        self.inner.take_confirmed_page_objects(stream_index)
+    }
+    fn windows_remaining(&mut self, stream_index: usize) {
+        self.inner.windows_remaining(stream_index);
+    }
+    fn soft_stopped(&mut self, stream_index: usize, windows_left: usize) {
+        self.inner.soft_stopped(stream_index, windows_left);
+    }
+    fn window_committed_partially(
+        &mut self,
+        stream_index: usize,
+        committed: usize,
+        remaining: usize,
+    ) {
+        self.inner
+            .window_committed_partially(stream_index, committed, remaining);
+    }
+    fn source_schema_observations(
+        &mut self,
+        observations: &BTreeMap<usize, SourceSchemaObservation>,
+    ) {
+        self.inner.source_schema_observations(observations);
+    }
+    fn schema_validations(&mut self, validations: &BTreeMap<usize, SchemaValidation>) {
+        self.inner.schema_validations(validations);
+    }
+    fn partition_states_evicted(&mut self, stream_index: usize, count: usize) {
+        self.inner.partition_states_evicted(stream_index, count);
+    }
+    fn partition_state_evictions(&mut self, stream_index: usize, evictions: PartitionEvictions) {
+        self.inner
+            .partition_state_evictions(stream_index, evictions);
+    }
+    fn partition_state_budget_exceeded(
+        &mut self,
+        stream_index: usize,
+        state_bytes: usize,
+        limit_bytes: usize,
+    ) {
+        self.inner
+            .partition_state_budget_exceeded(stream_index, state_bytes, limit_bytes);
+    }
+    fn cursor_beyond_ceiling(&mut self, stream_index: usize, beyond: CursorBeyondCeiling) {
+        self.inner.cursor_beyond_ceiling(stream_index, beyond);
+    }
+    fn response_ignored(
+        &mut self,
+        stream_index: usize,
+        status_class: &str,
+        first_page: bool,
+        count: usize,
+    ) {
+        self.inner
+            .response_ignored(stream_index, status_class, first_page, count);
+    }
+    fn budget_refused(&mut self, stream_index: usize, refusal: &BudgetRefusal) {
+        self.inner.budget_refused(stream_index, refusal);
+    }
+    fn admission_refused(&mut self, refusal: &AdmissionRefusal) {
+        self.inner.admission_refused(refusal);
+    }
+}

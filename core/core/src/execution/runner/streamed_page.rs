@@ -519,6 +519,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 provenance: self
                     .partition_requires_provenance(window)
                     .then_some((self.usage.memory(), self.plan.resources.record_bytes)),
+                // A parent's rows are held in memory to build requests and never written.
+                protect: if window.parent {
+                    crate::protect::Guard::NONE
+                } else {
+                    self.protection.guard(window.index)
+                },
             };
             judge.judge(split, &mut state.batch, record)?;
         }

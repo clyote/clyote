@@ -5,7 +5,7 @@ mod deliver;
 mod page_batch;
 mod page_outcome;
 pub(super) use deliver::{BufferedPage, PageEnd, PageFlow};
-pub(super) use page_batch::{Batch, OriginalSidecar, PageView};
+pub(super) use page_batch::{Batch, ClearedRecords, OriginalSidecar, PageView};
 
 use super::super as execution;
 use super::reset::{SplitCursor, restart_pagination, split_request_window};
@@ -927,6 +927,8 @@ pub(super) struct Judge<'a> {
     pub(super) context: &'a Context<'a>,
     pub(super) view: PageView<'a>,
     pub(super) provenance: Option<(&'a Arc<execution::MemoryBudget>, usize)>,
+    /// Applied to each record before anything else reads it.
+    pub(super) protect: crate::protect::Guard<'a>,
 }
 
 impl Judge<'_> {
@@ -954,6 +956,7 @@ impl Judge<'_> {
         if !source_record.is_object() {
             return Err(ExecutionError::Response);
         }
+        let (mut record, found) = self.protect.clear(source_record)?;
         let snapshot = |record: &Value| -> Result<Option<(Value, execution::MemoryPermit)>> {
             self.provenance
                 .map(|(memory, limit)| {
@@ -980,8 +983,7 @@ impl Judge<'_> {
                 .as_ref()
                 .is_some_and(|reset| reset.split_using_cursor);
         // Only a split reset reads the record as the API sent it, after transformations.
-        let original = splits_by_cursor.then(|| source_record.clone());
-        let mut record = source_record;
+        let original = splits_by_cursor.then(|| record.value().clone());
         let outside_range = std::cell::Cell::new(0usize);
         let keep_record = |record: &Value| -> Result<bool> {
             // A repair keeps the records of its window: one outside the range is counted, one
@@ -1045,21 +1047,25 @@ impl Judge<'_> {
             }
             Ok(())
         };
+        let transform = |record: &mut crate::protect::Cleared| -> Result<()> {
+            record.update(&apply_transformations)?;
+            self.protect.check_renamed(record.value(), found)
+        };
         let provenance = if stream.transform_before_filtering {
-            let original = snapshot(&record)?;
-            apply_transformations(&mut record)?;
-            if !keep_record(&record)? {
+            let original = snapshot(record.value())?;
+            transform(&mut record)?;
+            if !keep_record(record.value())? {
                 batch.outside_range += outside_range.get();
                 return Ok(());
             }
             original
         } else {
-            if !keep_record(&record)? {
+            if !keep_record(record.value())? {
                 batch.outside_range += outside_range.get();
                 return Ok(());
             }
-            let original = snapshot(&record)?;
-            apply_transformations(&mut record)?;
+            let original = snapshot(record.value())?;
+            transform(&mut record)?;
             original
         };
         if let (Some(reset), Some(cursor), Some(original)) =
@@ -1067,6 +1073,7 @@ impl Judge<'_> {
             && reset.split_using_cursor
         {
             let value = record
+                .value()
                 .get(&cursor.field)
                 .filter(|value| !value.is_null())
                 .ok_or(ExecutionError::Response)?;
@@ -1144,7 +1151,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         collected: &mut super::parent_rows::ParentRows,
     ) -> Result<Delivered> {
         let mut batch = Batch {
-            records: Vec::with_capacity(extracted.len()),
+            records: ClearedRecords::with_capacity(extracted.len()),
             originals: OriginalSidecar::default(),
             dropped_after_reset: 0,
             outside_range: 0,
@@ -1166,6 +1173,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 provenance: self
                     .partition_requires_provenance(window)
                     .then_some((self.usage.memory(), self.plan.resources.record_bytes)),
+                // A parent's rows are held in memory to build requests and never written.
+                protect: if window.parent {
+                    crate::protect::Guard::NONE
+                } else {
+                    self.protection.guard(window.index)
+                },
             };
             for source_record in extracted {
                 judge.judge(split, &mut batch, source_record)?;

@@ -26,6 +26,7 @@ pub(super) fn apply_manifest_schemas(
     pipeline: &Value,
     destination: &mut Value,
     resolved: bool,
+    protected: &crate::protect::Declared,
 ) -> Result<bool, ValidationFailure> {
     if pipeline.get("transform").is_some() || pipeline.get("enrich").is_some() {
         return Ok(false);
@@ -42,14 +43,18 @@ pub(super) fn apply_manifest_schemas(
             let found = streams.into_iter().flatten().find(|stream| {
                 crate::stream_descriptor(stream).is_some_and(|declared| declared == wanted)
             });
-            let declared = match found {
+            let mut declared = match found {
                 Some(stream) => manifest_schema(stream),
                 None if !resolved => Some(serde_json::json!({"type": "object"})),
                 None => None,
             };
+            let name = selection.get("name")?.as_str()?;
+            if let Some(schema) = &mut declared {
+                protected.rewrite_stream_schema(name, schema);
+            }
             Some(Selected {
                 index,
-                name: selection.get("name")?.as_str()?,
+                name,
                 declared,
             })
         })
@@ -57,7 +62,18 @@ pub(super) fn apply_manifest_schemas(
     let schemas: Vec<Option<Value>> = selected.iter().map(|s| s.declared.clone()).collect();
     let names: Vec<&str> = selected.iter().map(|s| s.name).collect();
     refuse_incompatible(&selected, destination)?;
-    let per_stream = destination
+    let per_stream = per_stream(destination);
+    Ok(crate::documents::default_output_schemas(
+        destination,
+        &names,
+        &schemas,
+        per_stream,
+    ))
+}
+
+/// Whether `destination` takes one schema for each stream.
+pub(super) fn per_stream(destination: &Value) -> bool {
+    destination
         .get("type")
         .and_then(Value::as_str)
         .and_then(destinations::registered)
@@ -67,13 +83,7 @@ pub(super) fn apply_manifest_schemas(
                 .allowed_fields()
                 .contains(&"stream_schemas")
         })
-        && destination.get("decimal").is_none();
-    Ok(crate::documents::default_output_schemas(
-        destination,
-        &names,
-        &schemas,
-        per_stream,
-    ))
+        && destination.get("decimal").is_none()
 }
 
 /// `failure` with the refusal of a column moved to where its author wrote it, when the schema the

@@ -91,7 +91,8 @@ pub struct SourceRunContext<'a> {
     pub http: &'a mut dyn crate::execution::HttpPort,
     pub secrets: &'a mut dyn crate::execution::SecretPort,
     pub clock: &'a mut dyn crate::execution::Clock,
-    pub sink: &'a mut dyn crate::execution::RecordSink,
+    /// Every row the adapter hands over passes the stream's `protect` here.
+    pub sink: crate::protect::SourceSink<'a>,
     pub lease_supervisor: Option<&'a mut dyn crate::execution::LeaseSupervisor>,
     pub cancellation: Option<&'a dyn crate::execution::CancellationPort>,
 }

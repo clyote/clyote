@@ -1,6 +1,6 @@
 use super::*;
 use chrono::{DateTime, TimeZone, Utc};
-use clyote_core::execution::HttpResponse;
+use clyote_core::execution::{HttpResponse, RecordSink};
 use clyote_gcp_auth::GoogleAccessToken;
 use std::collections::VecDeque;
 
@@ -109,7 +109,10 @@ fn drive(plan: &Value, responses: Vec<HttpResponse>) -> Run {
         let mut reader = Reader {
             http: &mut http,
             clock: &mut clock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease: None,
             cancellation: None,
             deadline: Duration::from_secs(3600),

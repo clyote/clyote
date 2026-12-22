@@ -151,6 +151,7 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
                 ExecutionError::Cancelled => "cancelled",
                 ExecutionError::CheckpointCommit => "commit_failed",
                 ExecutionError::DedupBufferExceeded => "CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED",
+                ExecutionError::Protect(fault) => fault.code,
                 ExecutionError::SourceOriginMismatch => "CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH",
                 ExecutionError::CursorBeyondCeiling => "CLY-EXECUTION-CURSOR-BEYOND-CEILING",
                 ExecutionError::RepairCursorMissing => "CLY-REPAIR-CURSOR-MISSING",
@@ -527,7 +528,8 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
                 | ExecutionError::RepairDedupRead
                 | ExecutionError::RepairReplaceMemory(_)
                 | ExecutionError::RepairReplaceRead
-                | ExecutionError::QualityCheckFailed,
+                | ExecutionError::QualityCheckFailed
+                | ExecutionError::Protect(_),
             ),
         ) => {
             if let crate::execution::CommittedExecutionError::Execution(

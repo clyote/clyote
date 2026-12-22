@@ -15,8 +15,9 @@
 use clyote_core::Diagnostic;
 use clyote_core::execution::{
     CancellationPort, Clock, ExecutionError, ExecutionOutcome, HttpMethod, HttpPort, HttpRequest,
-    HttpTransportOptions, LeaseSupervisor, Mode, RecordSink, SyncMode,
+    HttpTransportOptions, LeaseSupervisor, Mode, SyncMode,
 };
+use clyote_core::protect::SourceSink;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceDocumentPlan, SourceRunContext,
     SourceStreamDefinition,
@@ -344,7 +345,7 @@ fn plan_sheet(sheets: &[Value], index: usize) -> Result<PlanSheet, ExecutionErro
 struct Reader<'a, T> {
     http: &'a mut dyn HttpPort,
     clock: &'a mut dyn Clock,
-    sink: &'a mut dyn RecordSink,
+    sink: SourceSink<'a>,
     lease: Option<&'a mut dyn LeaseSupervisor>,
     cancellation: Option<&'a dyn CancellationPort>,
     deadline: Duration,

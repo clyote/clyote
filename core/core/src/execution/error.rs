@@ -668,7 +668,34 @@ pub enum ExecutionError {
     /// stream's rules, or the destination could not read, record or write it. Carries its own
     /// registered code and the key, never a URL.
     FileLanding(FileLandingFault),
+    /// `protect` stopped the run before the record it could not protect was written.
+    Protect(ProtectFault),
     Mapping(MappingError),
+}
+
+/// A `protect` refusal at run time. `code` is the registered diagnostic code; `stream` and
+/// `field` are the names the Pipeline writes, never a value of a record.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct ProtectFault {
+    pub code: &'static str,
+    pub stream: Option<String>,
+    pub field: Option<String>,
+}
+
+impl std::fmt::Display for ProtectFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code)?;
+        if let (Some(stream), Some(field)) = (&self.stream, &self.field) {
+            write!(
+                f,
+                ": stream {stream}, field {field}: a record does not fit the protected path, so nothing was written. Use the name and shape the source sends now."
+            )
+        } else {
+            f.write_str(
+                ": protect_key holds fewer than 32 bytes, so nothing was written. Point it to a random secret of 32 bytes or more.",
+            )
+        }
+    }
 }
 
 /// A raw-file landing refusal that stops the run. `code` is the registered diagnostic code. `key`
@@ -704,9 +731,10 @@ impl ExecutionError {
     /// errors, which name what the operator must change.
     pub(crate) fn from_sink_page(error: Self) -> Self {
         match error {
-            Self::DedupSpillUnusable | Self::DedupSpillCapExceeded | Self::DedupBufferExceeded => {
-                error
-            }
+            Self::DedupSpillUnusable
+            | Self::DedupSpillCapExceeded
+            | Self::DedupBufferExceeded
+            | Self::Protect(_) => error,
             _ => Self::Sink,
         }
     }
@@ -746,6 +774,7 @@ impl ExecutionError {
             | Self::TokenPoolExhausted
             | Self::RefreshTokenUpdater => FailureKind::Auth,
             Self::Sink | Self::FileLanding(_) => FailureKind::Sink,
+            Self::Protect(_) => FailureKind::Configuration,
             Self::SourceCursorInvalid | Self::CursorBeyondCeiling => FailureKind::SourceCursor,
             Self::SourceHttp(_) => FailureKind::Http,
             Self::SourceObjectIntegrity => FailureKind::SourceIntegrity,
@@ -759,6 +788,7 @@ impl ExecutionError {
         match self.primary_error() {
             Self::Mapping(mapping) => mapping.code(),
             Self::FileLanding(fault) => fault.code,
+            Self::Protect(fault) => fault.code,
             Self::RefreshTokenUpdater => "CLY-AUTH-OAUTH-REFRESH-TOKEN-UPDATER",
             Self::SourceHttp(_) => "CLY-SOURCE-HTTP",
             Self::RequestWindowSplitNoProgress(_) => {
@@ -904,6 +934,7 @@ impl std::fmt::Display for ExecutionError {
             Self::Mapping(error) => error.fmt(f),
             Self::SourceHttp(diagnostic) => write!(f, "{}: {diagnostic}", self.code()),
             Self::FileLanding(fault) => fault.fmt(f),
+            Self::Protect(fault) => fault.fmt(f),
             Self::EgressRefused(host) => write!(
                 f,
                 "{}: the egress rules refuse the host {host}. A private, loopback, link-local or local-name host is reached only when network.allow_hosts of the source lists it, and a cloud metadata address never.",
@@ -990,6 +1021,8 @@ pub fn retry_class(
         ) => "transient",
         Some("configuration_invalid" | CODE_OUTPUT_ROWS_INVALID) => "input",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
+        Some("CLY-PROTECT-KEY-INVALID") => "config",
+        Some("CLY-PROTECT-FIELD-MISMATCH") => "input",
         Some("CLY-EXECUTION-SECRET" | "CLY-EXECUTION-EGRESS-REFUSED") => "config",
         // The stage's refusals: a deadline or a cancellation may pass the next time; a limit or a
         // destination setting stays until it is changed; the SQL and the rows stay until fixed.

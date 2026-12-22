@@ -1298,7 +1298,10 @@ mod tests {
             http: &mut http,
             secrets: &mut FixedSecret,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1326,7 +1329,10 @@ mod tests {
             http: &mut http,
             secrets: &mut FixedSecret,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })

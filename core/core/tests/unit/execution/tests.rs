@@ -1252,7 +1252,7 @@ fn source_adapter_read_deletes_async_job_after_successful_extraction() {
             http: &mut http,
             secrets: &mut secrets,
             clock: &mut clock,
-            sink: &mut sink,
+            sink: crate::protect::SourceSink::new(&mut sink, &crate::protect::UNPROTECTED),
             lease_supervisor: Some(&mut control),
             cancellation: None,
         },
@@ -1312,7 +1312,7 @@ fn source_adapter_read_failure_keeps_async_job_available_for_recovery() {
             http: &mut http,
             secrets: &mut secrets,
             clock: &mut clock,
-            sink: &mut sink,
+            sink: crate::protect::SourceSink::new(&mut sink, &crate::protect::UNPROTECTED),
             lease_supervisor: Some(&mut control),
             cancellation: None,
         },
@@ -7423,7 +7423,10 @@ impl crate::sources::SourceAdapter for FamilyCommitAdapter {
         "test-family-commit"
     }
 
-    fn execute(&self, context: crate::sources::SourceRunContext<'_>) -> Result<ExecutionOutcome> {
+    fn execute(
+        &self,
+        mut context: crate::sources::SourceRunContext<'_>,
+    ) -> Result<ExecutionOutcome> {
         if context.config.get("test_wrapped_cancel") == Some(&json!(true)) {
             return Err(ExecutionError::WithOriginReadCause {
                 primary: Box::new(ExecutionError::Cancelled),

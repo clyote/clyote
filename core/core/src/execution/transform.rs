@@ -190,6 +190,22 @@ impl RecordTransform {
         }
     }
 
+    /// What a field at `path` is called after this transformation, when it renames keys.
+    pub(super) fn rename_path(&self, path: &mut [String]) {
+        match self {
+            Self::LowerKeys => {
+                if let Some(first) = path.first_mut() {
+                    *first = first.to_lowercase();
+                }
+            }
+            Self::SnakeKeys => path.iter_mut().for_each(|name| *name = snake_case(name)),
+            Self::ReplaceKeys { old, new } => path
+                .iter_mut()
+                .for_each(|name| *name = name.replace(old.as_str(), new)),
+            _ => {}
+        }
+    }
+
     /// Whether the transformation may read what a page held whole (see
     /// [`Template::may_read_whole_page`]).
     pub(super) fn reads_whole_page(&self) -> bool {

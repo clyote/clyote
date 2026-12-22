@@ -647,7 +647,7 @@ fn execute_steps(
         committed_cursor_states,
         limits,
         mode,
-        sink,
+        mut sink,
         clock,
         lease_supervisor,
         cancellation,
@@ -813,7 +813,7 @@ fn execute_steps(
                 let _ = sink.typed_page(index, &RecordBatch::new_empty(object_schema.clone()))?;
             }
             for batch in &batches {
-                total_emitted = emit_batch(sink, index, batch, limits.records, total_emitted)?;
+                total_emitted = emit_batch(&mut sink, index, batch, limits.records, total_emitted)?;
             }
             schema.get_or_insert(object_schema);
             read.insert(object_id(&object.path, object.generation));

@@ -196,6 +196,10 @@ impl StreamSlots {
         self.0.get(index)?.as_ref()
     }
 
+    pub(super) fn get_mut(&mut self, index: usize) -> Option<&mut Stream> {
+        self.0.get_mut(index)?.as_mut()
+    }
+
     pub(super) fn take(&mut self, index: usize) -> Option<Stream> {
         self.0.get_mut(index)?.take()
     }
@@ -320,6 +324,8 @@ pub struct ExecutionPlan {
     pub(super) schema_validation: super::SchemaValidationSlot,
     /// The sessions of the streams read as streams, kept from run to run.
     pub(super) streaming: super::streaming_read::StreamingSessions,
+    /// The fields each stream protects (`protect`), by source index.
+    pub(super) protection: crate::protect::Protection,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -494,6 +500,7 @@ impl ExecutionPlan {
             schema_validation: Default::default(),
             resume_from: None,
             replacement: None,
+            protection: Default::default(),
         })
     }
 

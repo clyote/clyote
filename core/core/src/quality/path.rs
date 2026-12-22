@@ -67,6 +67,10 @@ impl FieldPath {
             })
     }
 
+    pub(crate) fn segments(&self) -> &[String] {
+        &self.segments
+    }
+
     /// The path as written.
     #[must_use]
     pub fn as_str(&self) -> &str {

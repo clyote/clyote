@@ -433,7 +433,10 @@ fn local_postgres_snapshot_and_incremental_resume() {
                 http: &mut http,
                 secrets: &mut secret_port,
                 clock: &mut clock,
-                sink: &mut sink,
+                sink: clyote_core::protect::SourceSink::new(
+                    &mut sink,
+                    &clyote_core::protect::UNPROTECTED,
+                ),
                 lease_supervisor: None,
                 cancellation,
             })
@@ -463,7 +466,10 @@ fn local_postgres_snapshot_and_incremental_resume() {
             http: &mut discover_http,
             secrets: &mut discover_secret_port,
             clock: &mut discover_clock,
-            sink: &mut discover_sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut discover_sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })

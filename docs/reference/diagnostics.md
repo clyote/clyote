@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-932 codes in 111 families.
+941 codes in 112 families.
 
 ## adapter
 
@@ -1033,6 +1033,20 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `ENR-PROMPT-FILE-UNREADABLE` | A prompt file cannot be read, or is not a valid MiniJinja template. | Fix the path or the template syntax. |
+
+## protect
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-PROTECT-CURSOR` | protect names a cursor field or a field of the streaming position, whose value is kept in the state. | Remove the field from protect, or use a cursor that holds nothing to protect. |
+| `CLY-PROTECT-FIELD-IN-USE` | protect names a field used outside its record: by another stream, the paginator, a filter, a file, partitioning or a quality check. | Remove the field from protect, or remove the use of it that the message names. |
+| `CLY-PROTECT-FIELD-MISMATCH` | A record holds a protected field under another spelling or shape, or a rename filled the name, so its value would be written as sent. | Write the path in protect as the source sends it, and add any other spelling it sends. |
+| `CLY-PROTECT-FIELD-UNKNOWN` | The stream's schema declares fields at that level and none has the name written in protect. | Correct the name, or declare the field in the manifest. |
+| `CLY-PROTECT-INVALID` | A protect map is malformed: not 1 to 64 field paths, an action other than hash or drop, a bad path, or a path inside another. | Write protect as a map of field paths, each to hash or drop, with no path inside another. |
+| `CLY-PROTECT-KEY-INVALID` | protect_key is not a secret reference, or the secret it names holds fewer than 32 bytes. | Set output.protect_key to a reference such as env:NAME, to a value of at least 32 bytes. |
+| `CLY-PROTECT-KEY-REQUIRED` | A field is hashed and the Pipeline has no protect_key. | Add output.protect_key with a secret reference, such as env:NAME. |
+| `CLY-PROTECT-PRIMARY-KEY` | protect drops a field of the primary key, which rows are matched on. | Use hash, which keeps rows matching. |
+| `CLY-PROTECT-SOURCE-UNSUPPORTED` | protect is not supported for this source type yet, so the Pipeline is refused rather than written unprotected. | Remove protect and protect_key from the Pipeline. |
 
 ## protobuf
 

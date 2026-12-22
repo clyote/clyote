@@ -368,7 +368,7 @@ pub(super) fn exercise_loaded_with_pins(
             http,
             secrets,
             clock,
-            sink,
+            sink: clyote_core::protect::SourceSink::new(sink, loaded.plan.protection()),
             lease_supervisor: None,
             cancellation: None,
         },

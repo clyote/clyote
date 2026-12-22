@@ -1412,7 +1412,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut FixedSecret(password.clone()),
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1436,7 +1439,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut FixedSecret(password.clone()),
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1479,7 +1485,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut FixedSecret(password.clone()),
             clock: &mut FixedClock,
-            sink: &mut sink2,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink2,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })

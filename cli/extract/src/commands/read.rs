@@ -195,7 +195,7 @@ fn execute_source_read_parts(
         http,
         secrets,
         clock,
-        sink: &mut sink,
+        sink: clyote_core::protect::SourceSink::new(&mut sink, plan.protection()),
         lease_supervisor: None,
         cancellation: None,
     };

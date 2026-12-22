@@ -124,6 +124,9 @@
             "events": {
               "$ref": "#/properties/output/properties/events"
             },
+            "protect_key": {
+              "$ref": "#/properties/output/properties/protect_key"
+            },
             "schema_drift": {
               "$ref": "#/properties/output/properties/schema_drift"
             }
@@ -602,6 +605,22 @@
               "null"
             ]
           },
+          "protect": {
+            "description": "Fields of this stream replaced by a keyed hash, or removed, before anything is written. Each key is a field path, names joined by dots, as the source sends it.",
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 64,
+            "propertyNames": {
+              "maxLength": 256,
+              "pattern": "^[^.]+(\\.[^.]+)*$"
+            },
+            "additionalProperties": {
+              "enum": [
+                "hash",
+                "drop"
+              ]
+            }
+          },
           "quality": {
             "description": "Data-quality checks on what a run is about to commit, evaluated in the core for every destination. A check counts as a streaming counter; no record is kept. With a checkpointed (windowed) run each commit unit is checked. EXPERIMENTAL. See docs/reference/quality-checks.md. A check declared here replaces the default of the same name that the manifest's stream declares.",
             "type": "object",
@@ -847,6 +866,11 @@
               "const": false
             }
           }
+        },
+        "protect_key": {
+          "description": "Secret reference of the key that protect uses for hash, such as env:NAME, never the key itself. The key holds at least 32 bytes.",
+          "type": "string",
+          "minLength": 1
         },
         "schema_drift": {
           "description": "Experimental. What the pipeline does when the schema of a stream changes between runs. A change of a primary key, a cursor, or a type that loses data is always refused before anything is written and has no setting. See docs/reference/schema-drift.md.",

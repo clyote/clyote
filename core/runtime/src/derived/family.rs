@@ -185,7 +185,10 @@ impl SourceAdapter for OutputFamily {
         Ok(plan)
     }
 
-    fn execute(&self, context: SourceRunContext<'_>) -> Result<ExecutionOutcome, ExecutionError> {
+    fn execute(
+        &self,
+        mut context: SourceRunContext<'_>,
+    ) -> Result<ExecutionOutcome, ExecutionError> {
         let slot = context
             .config
             .get("slot")

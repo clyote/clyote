@@ -150,7 +150,7 @@ impl sources::SourceAdapter for NativeDocumentSourceAdapter {
 
     fn execute(
         &self,
-        context: sources::SourceRunContext<'_>,
+        mut context: sources::SourceRunContext<'_>,
     ) -> std::result::Result<execution::ExecutionOutcome, execution::ExecutionError> {
         let stream_index = context
             .selected_streams
@@ -316,7 +316,7 @@ fn pipeline_loader_dispatches_native_source_documents_without_manifest_compilati
             http: &mut source_http,
             secrets: &mut source_secrets,
             clock: &mut source_clock,
-            sink: &mut sink,
+            sink: crate::protect::SourceSink::new(&mut sink, &crate::protect::UNPROTECTED),
             lease_supervisor: None,
             cancellation: None,
         },

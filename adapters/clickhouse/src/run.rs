@@ -309,7 +309,7 @@ impl ClickHouseRuntime {
                 http,
                 secrets: &mut dyn_secrets,
                 clock,
-                sink: &mut buffer,
+                sink: clyote_core::protect::SourceSink::new(&mut buffer, loaded.plan.protection()),
                 lease_supervisor: incremental
                     .then_some(&mut supervisor as &mut dyn LeaseSupervisor),
                 cancellation: Some(cancellation),

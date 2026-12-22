@@ -81,6 +81,9 @@ mod ports;
 mod preparation;
 mod profile;
 mod progress_check;
+mod protect_plan;
+pub(crate) use numeric_identity::plain_decimal;
+pub(crate) use protect_plan::protect_output_path;
 mod quality_plan;
 pub(crate) mod quality_sink;
 pub use quality_plan::quality_failure;
@@ -148,8 +151,8 @@ pub use continuation::{
 pub use destination_secret::{DestinationSecretPin, resolve_destination_secret};
 pub use error::{
     CODE_OUTPUT_ROWS_INVALID, ExecutionError, ExecutionFailure, FailureKind, FailureStep,
-    FileLandingFault, SourceHttpAction, SourceHttpDiagnostic, SourceHttpFailureCategory,
-    SourceHttpStopReason, is_retryable, retry_class,
+    FileLandingFault, ProtectFault, SourceHttpAction, SourceHttpDiagnostic,
+    SourceHttpFailureCategory, SourceHttpStopReason, is_retryable, retry_class,
 };
 pub use execute_commit::{CommittedExecution, CommittedExecutionError};
 pub use execute_publish::DestinationRunContext;

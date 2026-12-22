@@ -962,7 +962,7 @@ fn record_sink_not_reserving_metadata_idles_when_empty_and_commits_on_cursor_cha
 
         fn execute(
             &self,
-            context: crate::sources::SourceRunContext<'_>,
+            mut context: crate::sources::SourceRunContext<'_>,
         ) -> std::result::Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError>
         {
             let stream_index = context

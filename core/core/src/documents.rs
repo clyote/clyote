@@ -165,6 +165,7 @@ pub const OUTPUT_FIELDS: &[&str] = &[
     "date_partitioning",
     "events",
     "schema_drift",
+    crate::protect::KEY_FIELD,
 ];
 
 /// The `output` field that holds the schema of each output table of the Pipeline a companion reads,
@@ -323,6 +324,13 @@ fn merged_pipeline(pipeline: &Value, source: &Value) -> Value {
             stream.remove(*key);
         }
     }
+    // The hash key is the source's to apply: it goes with the pipeline, not the destination.
+    if let Some(key) = pipeline
+        .get("output")
+        .and_then(|output| output.get(crate::protect::KEY_FIELD))
+    {
+        merged.insert(crate::protect::KEY_FIELD.to_owned(), key.clone());
+    }
     for key in SOURCE_FIELDS_IN_PIPELINE {
         if let Some(value) = source.get(*key) {
             merged.insert((*key).to_owned(), value.clone());
@@ -342,7 +350,9 @@ fn merged_destination(destination: &Value, pipeline: &Value) -> Value {
     }
     if let Some(output) = pipeline.get("output").and_then(Value::as_object) {
         for (key, value) in output {
-            merged.insert(key.clone(), value.clone());
+            if key != crate::protect::KEY_FIELD {
+                merged.insert(key.clone(), value.clone());
+            }
         }
     }
     let mut schemas = Map::new();

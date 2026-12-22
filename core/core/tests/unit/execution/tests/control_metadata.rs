@@ -225,7 +225,10 @@ impl crate::sources::SourceAdapter for NativeControlSource {
     fn source_type(&self) -> &'static str {
         "test-native-control-columns"
     }
-    fn execute(&self, context: crate::sources::SourceRunContext<'_>) -> Result<ExecutionOutcome> {
+    fn execute(
+        &self,
+        mut context: crate::sources::SourceRunContext<'_>,
+    ) -> Result<ExecutionOutcome> {
         context
             .sink
             .page(0, &[json!({"id":77,"undeclared":{"retained":true}})])?;
