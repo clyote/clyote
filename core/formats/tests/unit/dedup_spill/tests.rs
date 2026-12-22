@@ -546,6 +546,7 @@ fn a_committed_object_spills_and_merges_the_same_winners_in_every_format() {
             .deduplicate_stream(
                 0,
                 &id_key(),
+                &crate::dedup::KeyColumns::default(),
                 None,
                 1_000,
                 &mut meter,
