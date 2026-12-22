@@ -131,6 +131,8 @@ struct Sent {
 struct Http {
     replies: VecDeque<(u16, Vec<u8>)>,
     sent: Vec<Sent>,
+    /// Each credential the run told the transport, with the number of requests sent before it.
+    obtained: Vec<(usize, String)>,
     clock: TestClock,
     step: i64,
 }
@@ -142,6 +144,7 @@ impl Http {
                 .map(|(status, v)| (status, serde_json::to_vec(&v).unwrap()))
                 .collect(),
             sent: Vec::new(),
+            obtained: Vec::new(),
             clock: clock.clone(),
             step: 0,
         }
@@ -162,6 +165,9 @@ impl Http {
     }
 }
 impl HttpPort for Http {
+    fn credential_obtained(&mut self, value: &str) {
+        self.obtained.push((self.sent.len(), value.to_owned()));
+    }
     fn send(&mut self, r: &HttpRequest, _: usize, _: Duration) -> Result<HttpResponse> {
         self.sent.push(Sent {
             url: r.url.clone(),
@@ -2130,6 +2136,12 @@ fn an_oauth_profile_assertion_posts_a_signed_jwt_and_then_sends_the_access_token
     let key = decoding_key(Algorithm::RS256, RSA_PKCS8);
     let (_, claims) = verify(&form[1].1, &key, Algorithm::RS256);
     assert_eq!(claims["iss"], "svc@proj.example.invalid");
+    // The transport is told the assertion before the request that carries it is sent.
+    assert!(
+        http.obtained.contains(&(0, form[1].1.clone())),
+        "the assertion was not told before it was sent"
+    );
+    assert!(http.obtained.contains(&(1, "CANARY-ACCESS".to_owned())));
     assert_eq!(
         http.header(1, "authorization"),
         Some("Bearer CANARY-ACCESS")
