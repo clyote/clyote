@@ -25,7 +25,7 @@ With `--project`, every client also gets the skill that teaches an agent the pat
 
 - A command of the client is shown before it runs. A file the installer edits is replaced in one step and keeps its other entries and comments.
 - While a command of the client changes its file, a copy that only you can read is kept in the temporary directory, then deleted. If the command fails, the entry is put back; the message names the copy only when that was not possible.
-- Antigravity CLI reads no comments: the installer refuses to add to its file while it holds any.
+- Claude Code and Antigravity CLI read plain JSON only: the installer does not add to their file while it holds comments or trailing commas. `code --add-mcp` drops comments, so the installer edits a commented VS Code file itself.
 - Running it again changes nothing. An entry or an agent file that differs is kept unless you add `--force`, which keeps no copy of what it replaces.
 - The entry starts `clyote mcp`, or the full path of the running executable when `PATH` does not find it.
 - The server only reads unless you add `--allow-effects`, which needs `--workdir` and `--audit-log`; `--allow-pipeline`, `--allow-destination-location`, `--secret-env` and `--pass-env` are written into the entry too ([Start-up options](mcp.md#start-up-options)).

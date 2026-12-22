@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use crate::confine::{ARGUMENT_INVALID, Workdir, too_broad};
 use crate::{AUDIT_LOG_EXPOSED, AUDIT_LOG_REQUIRED, ServerOptions, WORKDIR_INVALID, guard};
 pub(crate) use clients::Client;
-use clients::{Config, Entry, Scope, starts_this_server};
+use clients::{Comments, Config, Entry, Scope, starts_this_server};
 
 const CLIENT_NOT_FOUND: &str = "CLY-MCP-CLIENT-NOT-FOUND";
 const CONFIG_UNEDITABLE: &str = "CLY-MCP-CLIENT-CONFIG-UNEDITABLE";
@@ -734,7 +734,8 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
                 ),
             ));
         }
-        if let Some(add) = add {
+        // A command that would drop the comments is not run: the file is edited here.
+        if let Some(add) = add.filter(|_| command_keeps(client, text.as_deref())) {
             let remove = client
                 .remove_command(scope, &at.name)
                 .filter(|_| !client.add_replaces(scope) && before.is_some());
@@ -820,7 +821,12 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
 
 /// Whether the client reads a file that holds `text`: not every one reads comments.
 fn reads(client: Client, text: Option<&str>) -> bool {
-    client.spec().reads_comments || !text.is_some_and(jsonc::has_extensions)
+    client.spec().comments != Comments::Unread || !text.is_some_and(jsonc::has_extensions)
+}
+
+/// Whether the client's own command keeps the comments of a file that holds `text`.
+fn command_keeps(client: Client, text: Option<&str>) -> bool {
+    client.spec().comments == Comments::Kept || !text.is_some_and(jsonc::has_extensions)
 }
 
 /// Why an entry added to the file as it is would not be seen by the client.
@@ -829,7 +835,7 @@ fn unreadable_to(client: Client, config: &Config, text: Option<&str>) -> Option<
         Failure::new(
             CONFIG_UNEDITABLE,
             format!(
-                "{} holds comments or trailing commas, and {} reads neither: it would see no server. Nothing was changed. Remove them, then run this command again.",
+                "{} holds comments or trailing commas, and {} reads only plain JSON: it would see no server. Nothing was changed. Remove them, then run this command again.",
                 config.file.display(),
                 client.title()
             ),
@@ -953,10 +959,10 @@ fn remove(host: &Host, command: &Remove) -> Result<Outcome, Failure> {
                 config.file.display()
             ));
         } else {
-            // A file the client cannot read is edited here, comments and all.
+            // A file the client's command cannot keep whole is edited here, comments and all.
             let own = client
                 .remove_command(scope, &at.name)
-                .filter(|_| reads(client, text.as_deref()))
+                .filter(|_| command_keeps(client, text.as_deref()))
                 .zip(client.find(host));
             if let Some((remove, found)) = own {
                 let changing = Guarded {

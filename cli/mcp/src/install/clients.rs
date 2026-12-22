@@ -116,6 +116,17 @@ enum Add {
     Json(&'static str),
 }
 
+/// What a client does with a file that holds comments or trailing commas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Comments {
+    /// It reads them, and its command, when it has one, keeps them.
+    Kept,
+    /// It reads them, and its command writes the file without them.
+    DroppedByCommand,
+    /// It cannot read the file.
+    Unread,
+}
+
 /// What one client is and where it keeps things. A client is one of these rows and nothing else.
 pub(super) struct Spec {
     id: &'static str,
@@ -135,8 +146,7 @@ pub(super) struct Spec {
     env: Forward,
     user_cli: Option<Cli>,
     project_cli: Option<Cli>,
-    /// The client reads a file that holds comments.
-    pub(super) reads_comments: bool,
+    pub(super) comments: Comments,
     /// The directory of a project that holds the client's skills.
     skills: &'static str,
     /// The client also reads a subagent file.
@@ -172,7 +182,7 @@ const FILE_ONLY: Spec = Spec {
     env: Forward::Inherited,
     user_cli: None,
     project_cli: None,
-    reads_comments: true,
+    comments: Comments::Kept,
     skills: ".agents",
     subagent: false,
     open_folder: &[],
@@ -206,6 +216,7 @@ const CLAUDE: Spec = Spec {
     },
     user_cli: Some(CLAUDE_CLI),
     project_cli: Some(CLAUDE_CLI),
+    comments: Comments::Unread,
     skills: ".claude",
     subagent: true,
     project_note: Some(
@@ -253,7 +264,7 @@ const AGY: Spec = Spec {
         "mcp_config.json",
     ),
     user_cli: Some(ADD_AND_REMOVE),
-    reads_comments: false,
+    comments: Comments::Unread,
     ..FILE_ONLY
 };
 
@@ -300,6 +311,7 @@ const VSCODE: Spec = Spec {
         kind: Some("stdio"),
         ..PLAIN
     },
+    comments: Comments::DroppedByCommand,
     env: Forward::Reference("${env:", "}"),
     user_cli: Some(Cli {
         add: Add::Json("--add-mcp"),
@@ -473,9 +485,6 @@ impl Client {
             Add::Json(option) => {
                 let mut value = self.value(entry);
                 value["name"] = Value::from(name);
-                if let Some(object) = value.as_object_mut() {
-                    object.remove("type");
-                }
                 Some(vec![(*option).to_owned(), value.to_string()])
             }
         }

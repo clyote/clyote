@@ -157,7 +157,7 @@ fn a_client_with_a_command_is_changed_by_it() {
         ),
         (
             Client::Vscode,
-            "code --add-mcp '{\"args\":[\"mcp\",\"--workdir\",\"${workspaceFolder}\"],\"command\":\"clyote\",\"name\":\"clyote\"}'",
+            "code --add-mcp '{\"args\":[\"mcp\",\"--workdir\",\"${workspaceFolder}\"],\"command\":\"clyote\",\"name\":\"clyote\",\"type\":\"stdio\"}'",
         ),
         (Client::Agy, "agy mcp add clyote -- clyote mcp"),
     ] {
@@ -304,24 +304,43 @@ fn a_copy_is_never_kept_inside_the_project() {
 
 #[test]
 fn a_client_that_reads_no_comments_is_not_added_to_a_file_that_has_them() {
-    let machine = Machine::new("strict", &["agy"]);
-    let path = "home/.gemini/config/mcp_config.json";
+    let machine = Machine::new("strict", &["agy", "claude"]);
+    for (client, path, project) in [
+        (Client::Agy, "home/.gemini/config/mcp_config.json", false),
+        (Client::Claude, "project/.mcp.json", true),
+    ] {
+        machine.put(path, COMMENTED);
+        let failure = install(&machine.host, &add(client, project)).unwrap_err();
+        assert_eq!(failure.code, CONFIG_UNEDITABLE);
+        assert!(
+            failure.message.contains("Remove them"),
+            "{}",
+            failure.message
+        );
+        assert_eq!(machine.file(path), COMMENTED);
+        let mut command = add(client, project);
+        command.at.plan = true;
+        let planned = install(&machine.host, &command).unwrap();
+        assert!(
+            planned.lines.join("\n").contains("this is refused"),
+            "{:?}",
+            planned.lines
+        );
+    }
+}
+
+#[test]
+fn a_command_that_would_drop_the_comments_is_not_run() {
+    let machine = Machine::new("dropped", &["code"]);
+    let path = "home/.config/Code/User/mcp.json";
     machine.put(path, COMMENTED);
-    let failure = install(&machine.host, &add(Client::Agy, false)).unwrap_err();
-    assert_eq!(failure.code, CONFIG_UNEDITABLE);
-    assert!(
-        failure.message.contains("Remove them"),
-        "{}",
-        failure.message
-    );
-    assert_eq!(machine.file(path), COMMENTED);
-    let mut command = add(Client::Agy, false);
-    command.at.plan = true;
-    let planned = install(&machine.host, &command).unwrap();
-    assert!(
-        planned.lines.join("\n").contains("this is refused"),
-        "{:?}",
-        planned.lines
+    let outcome = install(&machine.host, &add(Client::Vscode, false)).unwrap();
+    assert_eq!(outcome.value["command"], Value::Null);
+    let written = machine.file(path);
+    assert!(written.contains("// my settings"), "{written}");
+    assert_eq!(
+        jsonc::get(&written, &["servers", "clyote", "type"]).unwrap(),
+        Some(json!("stdio"))
     );
 }
 
