@@ -29,6 +29,8 @@ use clyote_core::transform::{Tool, stages};
 #[cfg(any(feature = "local", feature = "gcs"))]
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, Exit};
+#[cfg(any(feature = "local", feature = "gcs"))]
+use clyote_runtime::table;
 
 /// Default maximum number of records printed in `--jsonl` mode.
 pub(crate) const DEFAULT_MAX_RECORDS: usize = 100;
@@ -60,15 +62,25 @@ pub(crate) struct ExportArgs {
         long,
         value_name = "DIR",
         conflicts_with = "jsonl",
-        required_unless_present = "jsonl"
+        required_unless_present_any = ["jsonl", "table"]
     )]
     out: Option<PathBuf>,
     /// Decode committed records and print them as JSON Lines on standard output.
-    #[arg(long, conflicts_with = "out", required_unless_present = "out")]
+    #[arg(long, conflicts_with = "out", required_unless_present_any = ["out", "table"])]
     jsonl: bool,
     /// Maximum number of JSON Lines records to print with `--jsonl` (default: 100).
-    #[arg(long, value_name = "N", requires = "jsonl", conflicts_with = "out")]
+    #[arg(long, value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
+    /// Print the records as a table. `export` asks for it at a terminal.
+    #[arg(long, hide = true, conflicts_with_all = ["jsonl", "out"])]
+    table: bool,
+}
+
+impl ExportArgs {
+    /// Whether standard output gets the records, so a diagnostic goes to standard error alone.
+    fn prints_rows(&self) -> bool {
+        self.jsonl || self.table
+    }
 }
 
 pub(crate) fn export(args: ExportArgs, json: bool) -> ExitCode {
@@ -86,11 +98,11 @@ fn emit_error(
     if let Some(message) = message {
         payload["message"] = serde_json::Value::String(message.to_owned());
     }
-    if json && !args.jsonl {
+    if json && !args.prints_rows() {
         // The document is the result on stdout; the diagnostic and its code are on stderr.
         eprintln!("Export failed: {code}");
         println!("{}", with_hint(payload));
-    } else if json && args.jsonl {
+    } else if json && args.prints_rows() {
         eprintln!("{}", with_hint(payload));
     } else {
         let first = match message {
@@ -122,7 +134,7 @@ fn fail_with_diagnostics(
             })
             .collect::<Vec<_>>();
         let payload = with_hint(serde_json::json!({ "code": code, "diagnostics": listed }));
-        if args.jsonl {
+        if args.prints_rows() {
             eprintln!("{payload}");
         } else {
             eprintln!("Export failed: {code}");
@@ -475,16 +487,48 @@ fn export_from_store<S: CommitControlPort>(
     }
 }
 
-/// Says on standard error that rows were left unprinted, how many, and how to get them: the
-/// output is the rows alone, so a program that reads it sees the same bytes as before.
+/// The line about rows: how many of how many were printed and how to get the rest. A table
+/// leaves columns out and cuts cells, so it also says how to read the full records. `None` when
+/// there is nothing to add.
 #[cfg(any(feature = "local", feature = "gcs"))]
-fn say_what_was_left(printed: u64, total: u64, json: bool) {
-    if printed >= total {
-        return;
+fn left_note(printed: u64, total: u64, table: bool) -> Option<String> {
+    let all = format!("add --max-records {total}, or write the files with --out DIR.");
+    let counted = format!("Printed {printed} of {total} rows.");
+    match (table, printed < total) {
+        (false, true) => Some(format!("{counted} For all of them, {all}")),
+        (true, true) => Some(format!(
+            "{counted} For the full records, use --jsonl; for all of them, {all}"
+        )),
+        (true, false) if total > 0 => Some(format!("{counted} For the full records, use --jsonl.")),
+        _ => None,
     }
-    let message = format!(
-        "Printed {printed} of {total} rows. For all of them, add --max-records {total}, or write the files with --out DIR."
-    );
+}
+
+/// The rows of each stream as the table `sample` prints, without the columns the writer adds.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn table_lines(streams: &[(String, Vec<serde_json::Value>)], width: usize) -> Vec<String> {
+    if streams.is_empty() {
+        return vec!["No committed row to read.".to_owned()];
+    }
+    let mut lines = Vec::new();
+    for (label, records) in streams {
+        if streams.len() > 1 {
+            lines.push(format!("Stream {}:", table::clean(label)));
+        }
+        let records: Vec<&serde_json::Value> = records.iter().collect();
+        let (columns, rows) = table::of_records(&records);
+        lines.extend(table::boxed(&columns, &rows, width));
+    }
+    lines
+}
+
+/// Says [`left_note`] on standard error: standard output holds the rows alone, so a program that
+/// reads it sees the same bytes as before.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn say_what_was_left(printed: u64, total: u64, table: bool, json: bool) {
+    let Some(message) = left_note(printed, total, table) else {
+        return;
+    };
     if json {
         eprintln!(
             "{}",
@@ -929,6 +973,8 @@ fn export_to_jsonl<S: CommitControlPort>(
 ) -> Result<ExitCode, Exit> {
     let mut stdout = BufWriter::new(io::stdout().lock());
     let mut emitted: usize = 0;
+    // A table is drawn once every row is read: the rows of each stream, under its name.
+    let mut kept: Vec<(String, Vec<serde_json::Value>)> = Vec::new();
 
     'streams: for stream in selected {
         if emitted >= max_records {
@@ -975,7 +1021,14 @@ fn export_to_jsonl<S: CommitControlPort>(
                     for record in batch {
                         decoded_in_object += 1;
                         if emitted < max_records {
-                            if serde_json::to_writer(&mut stdout, record).is_err()
+                            if args.table {
+                                match kept.last_mut() {
+                                    Some((label, rows)) if *label == stream.label => {
+                                        rows.push(record.clone());
+                                    }
+                                    _ => kept.push((stream.label.clone(), vec![record.clone()])),
+                                }
+                            } else if serde_json::to_writer(&mut stdout, record).is_err()
                                 || writeln!(&mut stdout).is_err()
                             {
                                 write_failed = true;
@@ -1031,7 +1084,11 @@ fn export_to_jsonl<S: CommitControlPort>(
         }
     }
 
-    if stdout.flush().is_err() {
+    let drawn = !args.table
+        || table_lines(&kept, table::width())
+            .iter()
+            .all(|line| writeln!(&mut stdout, "{line}").is_ok());
+    if !drawn || stdout.flush().is_err() {
         return Err(emit_error(
             args,
             json,
@@ -1045,7 +1102,11 @@ fn export_to_jsonl<S: CommitControlPort>(
         .flat_map(|stream| &stream.objects)
         .map(|object| object.records)
         .sum();
-    say_what_was_left(emitted as u64, total, json);
+    say_what_was_left(emitted as u64, total, args.table, json);
 
     Ok(ExitCode::from(EXIT_SUCCESS))
 }
+
+#[cfg(all(test, any(feature = "local", feature = "gcs")))]
+#[path = "../../tests/unit/commands/export/tests.rs"]
+mod tests;

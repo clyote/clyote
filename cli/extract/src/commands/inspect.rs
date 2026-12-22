@@ -91,23 +91,16 @@ fn inspect_pipeline(file: &std::path::Path, json: bool) -> ExitCode {
                 println!("{summary}");
             } else {
                 if table::at_terminal() {
-                    let streams = loaded
-                        .plan
-                        .selected_stream_descriptors()
-                        .into_iter()
-                        .map(|stream| {
-                            let mode = serde_json::to_value(stream.source_mode)
-                                .ok()
-                                .and_then(|mode| mode.as_str().map(str::to_owned))
-                                .unwrap_or_default();
-                            (clyote_core::commit::stream_label(&stream.stream_key), mode)
-                        })
-                        .collect::<Vec<_>>();
-                    let document =
-                        serde_saphyr::from_str(&String::from_utf8_lossy(&loaded.pipeline_bytes))
-                            .unwrap_or_default();
-                    for line in overview_lines(&document, &streams) {
-                        println!("{line}");
+                    match overview_lines(file, &loaded) {
+                        Ok(lines) => {
+                            for line in lines {
+                                println!("{line}");
+                            }
+                        }
+                        Err(message) => {
+                            eprint!("{message}");
+                            return ExitCode::from(EXIT_NOT_STARTED);
+                        }
                     }
                 } else {
                     println!("kind: pipeline");
@@ -151,42 +144,69 @@ fn inspect_pipeline(file: &std::path::Path, json: bool) -> ExitCode {
 
 /// What a pipeline is, as a person reads it: where it reads from and writes to, how, which
 /// streams and which stages. No value of its configuration is printed here.
-fn overview_lines(document: &serde_json::Value, streams: &[(String, String)]) -> Vec<String> {
-    let manifest = |side: &str| {
-        let block = &document[side];
-        ["manifest", "type"]
-            .iter()
-            .find_map(|key| block[*key].as_str())
-            .or_else(|| block.as_str())
-            .unwrap_or("-")
-            .to_owned()
+///
+/// The names come from the Pipeline at `path` as written: what the load keeps of it is the merged
+/// form its checks read, which names no manifest. The write modes come from the loaded plan, so
+/// that a default and a stream's own mode are told as a run applies them.
+fn overview_lines(
+    path: &Path,
+    loaded: &clyote_core::ValidatedConfiguration,
+) -> Result<Vec<String>, String> {
+    let document = clyote_core::read_document_value(path, "pipeline")
+        .map_err(|failure| failure.stderr_text())?;
+    let named = |side: &str| document[side]["manifest"].as_str();
+    let mut lines = vec![format!("pipeline: {}", loaded.pipeline_id)];
+    if let Some(source) = named("source") {
+        lines.push(format!("source: {source}"));
+    }
+    let destination = named("destination");
+    if let Some(destination) = destination {
+        lines.push(format!("destination: {destination}"));
+    }
+
+    let word = |value: serde_json::Result<serde_json::Value>| {
+        value
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default()
     };
-    let mut lines = vec![
-        format!("pipeline: {}", document["id"].as_str().unwrap_or("-")),
-        format!("source: {}", manifest("source")),
-        format!("destination: {}", manifest("destination")),
-        format!(
-            "write mode: {}",
-            document["output"]["write_mode"]
-                .as_str()
-                .unwrap_or("append")
-        ),
-        "streams:".to_owned(),
-    ];
+    let planned = loaded.plan.selected_destination_write_modes();
+    let mut streams = Vec::new();
+    let mut modes = Vec::new();
+    for (at, stream) in loaded.plan.selected_stream_descriptors().iter().enumerate() {
+        streams.push(vec![
+            clyote_core::commit::stream_label(&stream.stream_key),
+            word(serde_json::to_value(stream.source_mode)),
+        ]);
+        let mode = loaded.plan.destination().map_or_else(
+            || planned.get(at).copied(),
+            |to| Some(to.write_mode_of(stream.source_index)),
+        );
+        if let (Some(_), Some(mode)) = (destination, mode) {
+            modes.push(word(serde_json::to_value(mode)));
+        }
+    }
+    // One mode for the Pipeline is a line of its own; modes that differ go beside their streams.
+    if let Some(first) = modes.first() {
+        if modes.iter().all(|mode| mode == first) {
+            lines.push(format!("write mode: {first}"));
+        } else {
+            for (row, mode) in streams.iter_mut().zip(&modes) {
+                row.push(mode.clone());
+            }
+        }
+    }
+
     let indented = |rows: &[Vec<String>]| {
         table::aligned(rows)
             .into_iter()
             .map(|row| format!("  {row}"))
             .collect::<Vec<_>>()
     };
-    lines.extend(indented(
-        &streams
-            .iter()
-            .map(|(name, mode)| vec![name.clone(), mode.clone()])
-            .collect::<Vec<_>>(),
-    ));
-    let stages: Vec<Vec<String>> = clyote_core::transform::run_order(document)
-        .unwrap_or_default()
+    lines.push("streams:".to_owned());
+    lines.extend(indented(&streams));
+    let stages: Vec<Vec<String>> = clyote_core::transform::run_order(&document)
+        .map_err(|problems| format!("{}\n", problems.join("\n")))?
         .iter()
         .map(|step| vec![step.id.clone(), step.tool.key().to_owned()])
         .collect();
@@ -194,7 +214,7 @@ fn overview_lines(document: &serde_json::Value, streams: &[(String, String)]) ->
         lines.push("stages:".to_owned());
         lines.extend(indented(&stages));
     }
-    lines
+    Ok(lines)
 }
 
 /// The names the Pipeline gives its secret references, never the references themselves.
@@ -211,34 +231,6 @@ fn secret_names(pipeline_bytes: &[u8]) -> Vec<String> {
         .unwrap_or_default()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::overview_lines;
-
-    #[test]
-    fn a_pipeline_is_shown_with_its_ends_its_streams_and_its_stages() {
-        let document = serde_json::json!({
-            "id": "pokemon",
-            "source": {"manifest": "pokeapi"},
-            "destination": {"manifest": "local", "config": {"path": "data"}},
-            "transform": {"short_names": {"inputs": [{"stream": "pokemon"}], "outputs": {}}},
-        });
-        let lines = overview_lines(
-            &document,
-            &[("pokemon".to_owned(), "full_refresh".to_owned())],
-        );
-        assert_eq!(
-            lines,
-            [
-                "pipeline: pokemon",
-                "source: pokeapi",
-                "destination: local",
-                "write mode: append",
-                "streams:",
-                "  pokemon  full_refresh",
-                "stages:",
-                "  short_names  transform",
-            ]
-        );
-    }
-}
+#[cfg(all(test, feature = "http", feature = "localfs"))]
+#[path = "../../tests/unit/commands/inspect/tests.rs"]
+mod tests;

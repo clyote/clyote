@@ -3,6 +3,7 @@
 
 use std::io::IsTerminal;
 
+use clyote_core::mapping::CLYOTE_COLUMN_PREFIX;
 use serde_json::Value;
 
 /// The width of a table when neither the terminal nor `COLUMNS` says one.
@@ -33,8 +34,21 @@ pub fn width() -> usize {
         .unwrap_or(DEFAULT_WIDTH)
 }
 
+/// The columns of a table of records a person reads: the source's own, without those the writer
+/// adds. The status of an enrich stage stays, since it says whether a row has its answers. Records
+/// with no column of their own keep them all.
+pub fn leave_out_control_columns(columns: &mut Vec<String>) {
+    let own = |name: &String| {
+        name.strip_prefix(CLYOTE_COLUMN_PREFIX)
+            .is_none_or(|rest| rest == "enrich_status")
+    };
+    if columns.iter().any(own) {
+        columns.retain(own);
+    }
+}
+
 /// The columns and cells of JSON records: one column for each key, in the order they are first
-/// seen.
+/// seen, those the writer adds left out ([`leave_out_control_columns`]).
 #[must_use]
 pub fn of_records(records: &[&Value]) -> (Vec<String>, Vec<Vec<String>>) {
     let mut columns: Vec<String> = Vec::new();
@@ -53,6 +67,7 @@ pub fn of_records(records: &[&Value]) -> (Vec<String>, Vec<Vec<String>>) {
         let rows = records.iter().map(|record| vec![cell(record)]).collect();
         return (vec!["value".to_owned()], rows);
     }
+    leave_out_control_columns(&mut columns);
     let rows = records
         .iter()
         .map(|record| columns.iter().map(|key| cell(&record[key])).collect())

@@ -19,6 +19,24 @@ fn records_give_one_column_for_each_key_and_an_empty_cell_for_a_missing_one() {
 }
 
 #[test]
+fn a_table_for_people_leaves_out_the_columns_the_writer_adds() {
+    let record = json!({
+        "_clyote_extracted_at": "2026-12-01T00:00:00Z",
+        "_clyote_enrich_model": "m",
+        "_clyote_enrich_status": "ok",
+        "_clyote_raw_id": "x",
+        "id": 1,
+    });
+    let (columns, rows) = of_records(&[&record]);
+    assert_eq!(columns, strings(&["_clyote_enrich_status", "id"]));
+    assert_eq!(rows, [strings(&["ok", "1"])]);
+
+    // A record with nothing else keeps what it has.
+    let (columns, _) = of_records(&[&json!({"_clyote_raw_id": "x"})]);
+    assert_eq!(columns, strings(&["_clyote_raw_id"]));
+}
+
+#[test]
 fn a_key_or_a_value_of_a_source_sends_no_escape_sequence_to_the_terminal() {
     let record = json!({"na\u{1b}[31mme": "a\u{9b}2Jb"});
     let (columns, rows) = of_records(&[&record]);

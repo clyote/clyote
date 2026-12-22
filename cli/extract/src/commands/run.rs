@@ -791,7 +791,8 @@ fn summary_lines(
     let destination = if place.is_empty() {
         kind.to_owned()
     } else {
-        format!("{kind} {place}")
+        let current = std::env::current_dir().ok();
+        format!("{kind} {}", from_here(place, current.as_deref()))
     };
     lines.push(format!(
         "Finished in {:.1} s. Destination: {destination}.",
@@ -801,6 +802,15 @@ fn summary_lines(
         lines.push(format!("Next: {next}"));
     }
     lines
+}
+
+/// `place` as a person standing in `current` would type it: relative when it is a directory
+/// inside that one, and as it is otherwise.
+fn from_here(place: &str, current: Option<&std::path::Path>) -> String {
+    current
+        .and_then(|current| std::path::Path::new(place).strip_prefix(current).ok())
+        .filter(|inside| !inside.as_os_str().is_empty())
+        .map_or_else(|| place.to_owned(), |inside| inside.display().to_string())
 }
 
 /// What a person does after a run in which nothing failed: look at the first rows where they can
