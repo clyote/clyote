@@ -500,7 +500,9 @@ fn next(
     }
     let usual = usual?;
     Some(match arguments.get("name").and_then(Value::as_str) {
-        Some(manifest) if name == "create_manifest" => usual.replace("<name>", manifest),
+        Some(named) if matches!(name, "create_manifest" | "create_pipeline") => {
+            usual.replace("<name>", named)
+        }
         _ => usual.to_owned(),
     })
 }
@@ -599,7 +601,7 @@ fn usual_next(
             "Nothing was written. Call again without `plan` to create the pipeline."
         }
         ("ok", "create_pipeline") if planned => {
-            "Nothing was written. `content` holds the Pipeline: the person creates it with create pipeline."
+            "Nothing was written. `content` holds the Pipeline: save it yourself with your file tools as pipelines/<name>/pipeline.yaml, or the person creates it with create pipeline."
         }
         ("ok", "create_pipeline" | "create_stage") => "Call validate, then sample.",
         ("ok", "validate") => "Call sample.",
@@ -736,6 +738,24 @@ mod tests {
 
     #[test]
     fn a_planned_stage_says_that_nothing_was_written() {
+        // Without effects the agent has the whole document and says where it goes.
+        let mut reply = Reply {
+            body: json!({"exit_code": 0, "output": {"plan": true, "content": "id: shop"}}),
+            is_error: false,
+        };
+        summarize(
+            "create_pipeline",
+            false,
+            false,
+            json!({"name": "shop", "plan": true}).as_object().unwrap(),
+            &EnrichStages::default(),
+            &mut reply,
+        );
+        let next = reply.body["next"].as_str().unwrap().to_owned();
+        assert!(
+            next.contains("save it yourself") && next.contains("pipelines/shop/pipeline.yaml"),
+            "{next}"
+        );
         let body = json!({"exit_code": 0, "output": {"plan": true, "content": "transform:"}});
         let planned = summarized("create_stage", json!({"plan": true}), body.clone(), false);
         assert!(
