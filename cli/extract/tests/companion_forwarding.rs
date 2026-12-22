@@ -255,7 +255,7 @@ fn the_override_variable_names_the_only_candidate() {
     let pinned = install.script(
         &install.0.join("elsewhere"),
         "pinned-ops",
-        "clyote-ops",
+        &command_of("clyote-ops"),
         env!("CARGO_PKG_VERSION"),
         "echo pinned\n",
     );
