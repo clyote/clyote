@@ -68,6 +68,19 @@ fn entry(
     }
 }
 
+#[test]
+fn at_a_terminal_the_repairs_are_aligned_columns() {
+    let open = entry(RepairStatus::Open, 1, day(11), 20);
+    let lines = super::list::table_lines("orders", &[&open], None, &|_| Some(3));
+    assert_eq!(lines[0], "Repairs of orders: 1");
+    assert_eq!(lines[1].find("STREAM"), lines[2].find("items"), "{lines:?}");
+    assert_eq!(
+        lines[1].find("WINDOWS"),
+        lines[2].find("1 of 3"),
+        "{lines:?}"
+    );
+}
+
 fn outcome<'a>(
     arguments: &'a RunArguments,
     before: Option<&'a RepairEntry>,
