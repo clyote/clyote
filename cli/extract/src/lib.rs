@@ -166,7 +166,13 @@ enum Command {
         #[command(flatten)]
         args: RunArgs,
     },
-    /// Run pipelines on their schedule, or when a request asks.
+    /// Run pipelines on requests, or on schedules with --serve-project.
+    ///
+    /// `serve NAME` answers requests and starts no run on a timer: a scheduler outside, such as
+    /// cron or an orchestrator, calls `POST /run`. `serve --serve-project FILE` hosts the
+    /// pipelines the file lists and starts their runs itself, from `schedule` or
+    /// `interval_seconds`. `serve NAME --rules FILE` runs a transform stage when an upstream
+    /// pipeline commits.
     #[command(args_conflicts_with_subcommands = true)]
     Serve {
         #[command(subcommand)]

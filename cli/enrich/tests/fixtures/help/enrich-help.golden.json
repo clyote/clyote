@@ -498,44 +498,6 @@
           "name"
         ]
       ]
-    },
-    {
-      "path": [
-        "completions"
-      ],
-      "about": "Generate shell completions (`bash`, `zsh`, `fish`)",
-      "takes_documents": [],
-      "effect": "none",
-      "arguments": [
-        {
-          "positional": "shell",
-          "value_name": "SHELL",
-          "value_type": "string",
-          "required": true,
-          "repeatable": false,
-          "help": "Target shell (`bash`, `zsh`, `fish`)"
-        }
-      ],
-      "experimental": true
-    },
-    {
-      "path": [
-        "help"
-      ],
-      "about": "Print help for a command, or emit the command tree as JSON",
-      "takes_documents": [],
-      "effect": "none",
-      "arguments": [
-        {
-          "positional": "path",
-          "value_name": "COMMAND",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "Command path to describe, e.g. `taxonomy propose`"
-        }
-      ],
-      "experimental": true
     }
   ]
 }

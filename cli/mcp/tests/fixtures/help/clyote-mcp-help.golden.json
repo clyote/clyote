@@ -89,24 +89,6 @@
     },
     {
       "path": [
-        "help"
-      ],
-      "about": "Print help for a command, or emit the command tree as JSON",
-      "takes_documents": [],
-      "effect": "none",
-      "arguments": [
-        {
-          "positional": "path",
-          "value_name": "COMMAND",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "Command path to describe"
-        }
-      ]
-    },
-    {
-      "path": [
         "install"
       ],
       "about": "Experimental: add this server to an agent client, or list the clients found",

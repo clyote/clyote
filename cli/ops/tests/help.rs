@@ -81,19 +81,20 @@ fn u14_t24_clyote_ops_help_text_subtree_and_refusals() {
     let bash_out = stdout(&bash);
     for top in [
         "attachments",
-        "export",
         "flat-parts",
         "clean",
         "history",
         "migrate",
         "repartition",
-        "completions",
-        "help",
     ] {
         assert!(
             bash_out.contains(top),
             "completions missing `{top}`: {bash_out}"
         );
+    }
+    // Hidden: `clyote export` is the command, and `clyote` lists the other two once.
+    for hidden in ["export", "completions"] {
+        assert!(!bash_out.contains(hidden), "{bash_out}");
     }
 }
 

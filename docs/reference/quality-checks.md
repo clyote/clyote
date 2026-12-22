@@ -109,7 +109,7 @@ They appear in four places:
 - **The control store.** A run records `CLY-QUALITY-CHECK-FAILED` as its terminal error code when a check stops publication. The object-store commit path stores the check results next to the run record at `quality/<pipeline>/<run>/<attempt>.json` with outcome `committed` or `stopped`. The shared table execution path also attempts to store a `stopped` report. The result write is best effort. Where a destination cannot store the report, read the run result and the `clyote_quality_checks` event.
 - **`clyote show run`.** The status of one run adds a `quality` object: `configured`, the checks of the Pipeline as they are now, and `result`, the record the run kept.
 
-`clyote show manifest <pipeline>` lists the configured checks of each stream, with the manifest defaults applied, as `quality` in `--json` and one `quality <stream>:` line in text.
+`clyote show pipeline <pipeline>` lists the configured checks of each stream, with the manifest defaults applied, as `quality` in `--json` and under `quality <stream>:` in text (one line for each stream through a pipe).
 
 ## Diagnostics
 

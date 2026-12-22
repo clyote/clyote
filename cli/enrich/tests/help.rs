@@ -85,7 +85,8 @@ fn u14_t24_enrich_help_text_subtree_and_refusals() {
     let bash = enrich(&["completions", "bash"]);
     assert_eq!(bash.status.code(), Some(0));
     let bash_out = stdout(&bash);
-    for top in ["eval", "ledger", "taxonomy", "completions", "help"] {
+    assert!(!bash_out.contains("completions"), "{bash_out}");
+    for top in ["eval", "ledger", "taxonomy"] {
         assert!(
             bash_out.contains(top),
             "completions missing `{top}`: {bash_out}"

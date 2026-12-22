@@ -22,7 +22,7 @@ or local destination. The `enrich` stages of a Pipeline document say what runs a
 
 A run takes the flags of `clyote run` and has its exit codes. The result of the stage adds `provider_calls`, `cache_hits`,
 `cost_usd`, `skipped`, `items`, `input_tokens` and `output_tokens`. The default build of `clyote` holds the stage; a build
-without the `enrich` feature runs a `clyote enrich` executable found [as the one of a transform stage is](transform.md#where-the-stage-runs-from)
+without the `enrich` feature runs a `clyote-enrich` executable found [as the one of a transform stage is](transform.md#where-the-stage-runs-from)
 is found: a missing one exits 2 with `CLY-COMPANION-NOT-FOUND`, one of another release with `CLY-COMPANION-INCOMPATIBLE`.
 
 ## Stages in the Pipeline

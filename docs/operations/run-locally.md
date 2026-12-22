@@ -12,7 +12,7 @@ with `--no-default-features` adds it with `--features localfs` (the `local` prof
 
 ## The destination block
 
-A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them from the repository root with `clyote` on the `PATH`: the `clyote` of a release archive, or the default build (`cargo build --release --locked -p clyote`, which leaves it in `target/release`). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote ops` and a `transform` stage, which the same `clyote` holds.
+A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them from the repository root with `clyote` on the `PATH`: the `clyote` of a release archive, or the default build (`cargo build --release --locked -p clyote`, which leaves it in `target/release`). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds.
 
 ```sh
 # 1. A bundle for this guide, and one Pipeline that reads the PokeAPI manifest shipped inside the binary.
@@ -25,7 +25,7 @@ clyote create pipeline pokeapi-raw --source pokeapi \
 clyote validate pipelines/pokeapi-raw/pipeline.yaml
 ```
 
-Step 2 prints `Pipeline pokeapi-raw is valid. Source pokeapi and destination local are valid too.` The file the first command wrote is `pipelines/pokeapi-raw/pipeline.yaml`:
+Step 2 prints `Pipeline pokeapi-raw is valid.`, `1 stream selected.` and `Source type: api`; through a pipe, or with `--verbose`, the digests of the documents follow. The file the first command wrote is `pipelines/pokeapi-raw/pipeline.yaml`:
 
 ```yaml
 # yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json
@@ -70,7 +70,7 @@ A rerun with the same `--idempotency-key` returns the stored outcome (`"reused":
 
 ## Export committed data
 
-Because a local store keeps objects under hashed names with a 20-byte header, use `clyote export` to inspect or extract committed rows without modifying the store. It is part of the `clyote` executable (`clyote export` is the same command), run from the same bundle:
+Because a local store keeps objects under hashed names with a 20-byte header, use `clyote export` to inspect or extract committed rows without modifying the store. Run it from the same bundle:
 
 ```sh
 # Decode and print up to 5 committed rows as JSON Lines (default limit: 100)
@@ -152,8 +152,8 @@ To use this profile with your own pipeline, build it with
 `cargo build --locked -p clyote --no-default-features --features local` and run
 `clyote validate pipeline.yaml` followed by
 `clyote run pipeline.yaml`. The pipeline can target a DuckDB
-file or a local directory. Use `clyote status pipeline.yaml
---run-id RUN_ID` to inspect a completed DuckDB run.
+file or a local directory. Use `clyote show run RUN_ID --pipeline
+pipeline.yaml` to inspect a completed DuckDB run.
 
 Configuration validation, local output and DuckDB status work without internet
 access. Extraction still needs access to the configured source, which can be
@@ -200,7 +200,7 @@ EOF
 # 3. Validate the Pipeline and the manifest offline.
 ./target/release/clyote validate target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
 
-# 4. Read one sample page and discard it. Writes nothing.
+# 4. Read a few sample pages and check them against the schema. Writes nothing.
 ./target/release/clyote sample target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
 
 # 5. Extract the list of Pokémon into target/pokeapi.duckdb.
@@ -280,7 +280,7 @@ The argument is written out in the [crate documentation](../../adapters/local/sr
 - **One machine, a local file system.** The lock is an advisory `flock`. Do not put the directory on NFS, SMB, a
   FUSE mount, or a folder a sync client shares (Dropbox, iCloud Drive, a network home): the lock may not exclude
   writers there, and a sync client can copy a store in a state no writer left. Unix only.
-- **Cooperating processes.** The lock protects against other Clyote and `clyote-transform` processes. A process, or a person,
+- **Cooperating processes.** The lock protects against other Clyote processes. A process, or a person,
   that edits or deletes files in the directory is outside the guarantee. The store refuses a counter file that is
   missing or behind its objects, and a damaged object file, instead of guessing.
 - **A store, not a tree.** Objects are kept under hashed file names so that any object name is a safe file name on

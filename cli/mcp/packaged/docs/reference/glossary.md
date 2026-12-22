@@ -32,7 +32,7 @@ The adjective "native" is not used. There is one manifest format, so the word di
 
 ## What the tests check
 
-`cli/extract/tests/support/vocabulary.rs` holds the rule as code, and the `vocabulary` test of each command-line crate (`clyote`, `clyote-transform`, `clyote enrich`, `clyote ops`) reads the help of every command of its binary. `cli/extract/tests/vocabulary.rs` also reads every file in `schemas/` and the summary and action of every registered diagnostic, the text `clyote explain` prints. A test fails when one of them uses a term of the last column that a program can tell apart from ordinary English. The exact list is in the first file.
+`cli/extract/tests/support/vocabulary.rs` holds the rule as code, and the `vocabulary` test of each command-line crate reads the help of every command of its binary. `cli/extract/tests/vocabulary.rs` also reads every file in `schemas/` and the summary and action of every registered diagnostic, the text `clyote explain` prints. A test fails when one of them uses a term of the last column that a program can tell apart from ordinary English. The exact list is in the first file.
 
 Left to review: words that are also everyday words (`project`, `configuration`, `spec`, `checkpoint`, `execution`), the names of diagnostic codes, the messages a command prints beside a code, and the pages under `docs/`.
 

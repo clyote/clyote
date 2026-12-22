@@ -50,7 +50,7 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote check [pipeline] [--only source\|destination] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. | nothing |
 | `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline. | the destination |
-| `clyote serve` | Runs pipelines on their schedule, or when a request asks. | the destination |
+| `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` or `interval_seconds` of each pipeline the file lists and starts the runs itself. `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. | the destination |
 | `clyote status [pipeline]` | The last run of a pipeline. | nothing |
 | `clyote export [pipeline] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)). | `--out` |
 | `clyote repair [pipeline] --stream S --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
@@ -125,20 +125,20 @@ and every tool of the MCP server) resolve it in the same order, so in the defaul
 
 `clyote explain <code>` prints what a diagnostic code means and what to do about it: the code, its
 meaning, and `Action:` with the next step. It works offline and takes every code that
-[diagnostics](diagnostics.md) lists, whichever of the four binaries (`clyote`, `clyote-transform`,
-`clyote enrich` and `clyote ops`) prints it. It has no `--json`. A code that is not registered exits 2
-with `Unknown diagnostic code`.
+[diagnostics](diagnostics.md) lists, whichever command printed it. It has no `--json`. A code that is
+not registered exits 2 with `Unknown diagnostic code`.
 
 A text error on standard error names the command. Under each code it shows `Action:` with the same next
 step, and its last line is ``Run `clyote explain <code>` for what this code means.`` (with a placeholder
 when the error holds more than one code). A code that is not registered gets neither line. The JSON forms
 do not carry these lines: a JSON error keeps its fields, and its `hint` is the same next step.
 
-`clyote show manifest <path>` prints what a manifest, a Pipeline or a run record holds, offline. For a
+`clyote show` prints what a file holds, offline: `show manifest <path>` a manifest, `show pipeline <path>`
+a Pipeline and `show run <path>` a run record. For a
 Pipeline it prints the number of selected streams, the config as the source manifest's
 `config_normalization` leaves it (the normalized form that the checks and the run read, with every
 value that the manifest's `config_schema` marks secret shown as `[redacted]`) and the names of the
-Pipeline's secret references; with `--json` these are the `config` and `secrets` fields. A secret
+secrets of its source and of its destination; with `--json` these are the `config` and `secrets` fields. A secret
 reference itself is never printed.
 
 With an OpenTelemetry endpoint set, every command above except `help`, `completions`, `explain` and the four of the other surfaces (each of those reports for itself) is one span
@@ -501,8 +501,8 @@ such stream, counts them in `clyote.run.no_progress` and marks its span `clyote.
 nothing. A full-refresh stream that read no row is not a run without progress: when the run wrote no record
 at all, `--json` lists such streams in `empty_streams` and the text output prints
 `Empty at the source: <stream>`. A run that commits also stores the assessment in its run record as
-`run_progress` (`progress`, `streams` and `empty_streams`, the same fields). `clyote show manifest <run
-record>` shows it, `clyote status --run` adds the same `progress` fields to its result, and a stored
+`run_progress` (`progress`, `streams` and `empty_streams`, the same fields). `clyote show run <run
+record>` shows it, `clyote show run <run-id>` adds the same `progress` fields to its result, and a stored
 outcome returned for the same idempotency key reports it. A record without `run_progress` was written
 before the field existed, or by a destination whose record does not keep it, and its progress is
 unknown: nothing is reported, never `progress: false`. A run that stores no record (an idle run, by
@@ -529,9 +529,8 @@ prints the error object of the failing run with the same `run_ids`, so the runs 
 the first instead of running twice. The key has 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`.
 
 `clyote validate` first says what it checked, as in
-`Pipeline orders is valid. Source orders and destination local are valid too.`, then
-`<n> stream(s) selected.`, `Source type: <type>` and the digests of the Pipeline, its source and its
-destination. When the destination type is
+`Pipeline orders is valid.`, then `<n> stream(s) selected.`, `Source type: <type>` and, through a pipe
+or with `--verbose`, the digests of the Pipeline, its source and its destination. When the destination type is
 declared `experimental` in its manifest, it then prints one line that starts with `Notice:` and names
 the destination page, and `--json` adds an `experimental_destination` block with the same sentence.
 The notice does not change the exit status: a Pipeline that is valid stays valid.
@@ -541,13 +540,14 @@ namespace. JSON output and the control records keep the stream key as it is stor
 
 ## Status and state, read-only
 
-Two commands read what a pipeline has committed, for every control store `clyote status` supports
-(`local`, `gcs`, `bigquery`, `duckdb`). Neither takes the pipeline's lease, neither writes, and
-neither reads the pipeline's data.
+These commands read what a pipeline has committed, for every control store `clyote status` supports
+(`local`, `gcs`, `bigquery`, `duckdb`). None of them takes the pipeline's lease, writes, or reads
+the pipeline's data.
 
-- `clyote status <file> [--json]` without `--run-id` lists the newest runs of the
-  pipeline, newest first. `--limit <n>` sets how many (1 to 100, default 10; `--limit` with
-  `--run-id` is refused with `CLY-STATUS-LIMIT-INVALID`, exit 2). Each run carries its `run_id`,
+- `clyote list runs <file> [--limit <n>] [--json]` lists the newest runs of the
+  pipeline, newest first; `--limit` sets how many (1 to 100, default 10). `clyote status <file>` gives
+  the same answer for the last run alone, and `clyote show run <run-id> --pipeline <file>` shows one run.
+  Each run of the list carries its `run_id`,
   `attempt_id`, `state` (`succeeded`, `failed` or `cancelled`), `started_at`, `finished_at`, `rows`
   (the records the run committed), `error_code` for a run that did not succeed, and `exit_code`
   (the exit code `clyote run` returned for that outcome: 0, 3 or 4). `more` is true when older runs
@@ -556,7 +556,7 @@ neither reads the pipeline's data.
   found nothing new commits nothing, so it never moves this time; a time that stays old while runs succeed is a
   stream that moves nothing. `last_progress_at` is null when that run's record is no longer readable, and both are
   null for a stream no run has committed. The text output prints one `Last progress:` line for each stream. A run that found nothing new
-  stores no record and is not listed. A Pipeline with stages also lists the last run of each, in the order they run: `stages` in `--json` (`stage`, `tool` and `last_run`, null for a stage that has stored no run) and one line each in the text. With `--run-id` the command is unchanged: one run.
+  stores no record and is not listed. A Pipeline with stages also lists the last run of each, in the order they run: `stages` in `--json` (`stage`, `tool` and `last_run`, null for a stage that has stored no run) and one line each in the text.
 - `clyote show state <file> [--redact-cursors] [--json]` prints the committed state of
   each stream: the last committed run (`run_id`, `attempt_id`, write and source mode), the output
   schema and format digests (the schema version of what the stream wrote), and the cursor (kind,
@@ -630,11 +630,11 @@ The verbs cover the `transform` and `enrich` stages of a Pipeline, and `--stage 
 
 ## Operator commands
 
-`clyote ops` (`clyote ops`) provides `clean`, `export`, `history`, `repartition`, `migrate`, `iceberg`,
-`attachments`, and `flat-parts`. A command that deletes or rewrites asks first at a terminal and needs `--yes`
+`clyote ops` provides `clean`, `history`, `repartition`, `migrate`, `iceberg`, `attachments` and
+`flat-parts`. A command that deletes or rewrites asks first at a terminal and needs `--yes`
 elsewhere.
 
-With an OpenTelemetry endpoint set, every command of `clyote ops`, `clyote-transform` and `clyote enrich` except `help` and
+With an OpenTelemetry endpoint set, every command of `clyote ops`, of the transform stages and of `clyote enrich` except `help` and
 `completions` is one span, one count and one `clyote_command_finished` event, once: a command that failed carries its exit code by
 name as `code`. See [observability](../operations/observability.md#companion-commands) for each span name.
 
@@ -746,7 +746,7 @@ Prints the digest of a serve token for `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and its 
 
 ## MCP server
 
-The `clyote mcp` binary serves `validate`, `explain`, `list streams`, `sample`, `check`, the
+`clyote mcp` serves `validate`, `explain`, `list streams`, `sample`, `check`, the
 manifest helpers and the status of runs to an AI agent as Model Context Protocol tools over stdio, and
 `run` and `reset state` only when started with `--allow-effects`. It runs `clyote` for each
 command. See [MCP server](../operations/mcp.md).

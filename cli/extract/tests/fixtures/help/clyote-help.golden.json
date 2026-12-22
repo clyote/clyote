@@ -1884,7 +1884,7 @@
       "path": [
         "serve"
       ],
-      "about": "Run pipelines on their schedule, or when a request asks",
+      "about": "Run pipelines on requests, or on schedules with --serve-project",
       "takes_documents": [
         "pipeline:reads",
         "serve_project:reads"
@@ -1909,7 +1909,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "A serve project (`kind: serve`) that lists several Pipeline documents to host in this process, each on its own cadence. Its `limits` replace `--max-active-runs`"
+          "help": "A serve project (`kind: serve`) that lists several Pipeline documents to host in this process, which starts their runs itself, each on its own cadence. Its `limits` replace `--max-active-runs`"
         },
         {
           "long": "--pipeline",

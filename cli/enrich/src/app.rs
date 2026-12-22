@@ -125,12 +125,15 @@ enum Command {
         command: TaxonomyCommand,
     },
     /// Generate shell completions (`bash`, `zsh`, `fish`).
+    // `clyote` lists `completions` and `help` once: these run and are not listed.
+    #[command(hide = true)]
     Completions {
         /// Target shell (`bash`, `zsh`, `fish`).
         #[arg(value_name = "SHELL")]
         shell: String,
     },
     /// Print help for a command, or emit the command tree as JSON.
+    #[command(hide = true)]
     Help {
         /// Command path to describe, e.g. `taxonomy propose`.
         #[arg(value_name = "COMMAND")]
@@ -182,29 +185,22 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             reaches: &[Reach::Destination, Reach::Model],
             unavailable_feature: None,
         },
-        Ann {
-            path: &["completions"],
-            takes_documents: &[],
-            effect: Effect::None,
-            effect_flags: &[],
-            reaches: &[],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["help"],
-            takes_documents: &[],
-            effect: Effect::None,
-            effect_flags: &[],
-            reaches: &[],
-            unavailable_feature: None,
-        },
     ]
 };
 
-/// The commands the verbs of `clyote` run in a child process (`run`, `validate`, `sample`, `show`,
-/// `status` and `serve` of a stage). Help hides them: no one types them.
+/// The commands help hides. The verbs of `clyote` run `run`, `validate`, `sample`, `show`,
+/// `status` and `serve` of a stage in a child process, and no one types those. `completions` and
+/// `help` are listed once, by `clyote`.
 #[cfg(test)]
-const INTERNAL: &[&str] = &["run", "plan", "status", "validate", "describe"];
+const INTERNAL: &[&str] = &[
+    "run",
+    "plan",
+    "status",
+    "validate",
+    "describe",
+    "completions",
+    "help",
+];
 
 /// The telemetry of every leaf command of `clyote enrich`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `enrich.` and its path with dots and `_`

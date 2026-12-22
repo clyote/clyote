@@ -45,8 +45,8 @@ fn held_surfaces() -> Vec<(&'static str, HelpTree)> {
 const ENRICH_ONLY: [&str; 4] = ["eval", "taxonomy", "ledger", "cache"];
 
 /// Whether the command `path` of the surface `word` is one of `clyote`'s. `help` and `completions`
-/// are listed once, `export` is a command of its own, and what `enrich` shares with the pipeline's
-/// commands (`run`, `validate`, `status`) is not listed twice.
+/// are listed once, and what `enrich` shares with the pipeline's commands (`run`, `validate`,
+/// `status`) is not listed twice.
 fn listed(word: &str, path: &[String]) -> bool {
     let Some(first) = path.first().map(String::as_str) else {
         return true;
@@ -54,11 +54,7 @@ fn listed(word: &str, path: &[String]) -> bool {
     if matches!(first, "help" | "completions") {
         return false;
     }
-    match word {
-        "enrich" => ENRICH_ONLY.contains(&first),
-        "ops" => first != "export",
-        _ => true,
-    }
+    word != "enrich" || ENRICH_ONLY.contains(&first)
 }
 
 /// Probe a verified companion's top-level commands via `<tool> help --json`, falling back to its

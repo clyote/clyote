@@ -35,8 +35,8 @@ out runs the executable that `CLYOTE_<TOOL>_BIN` names, or one beside `clyote`
 to each surface in the build that has it, and Cargo unifies features across them: extract and load in
 the full binary also read the `view` and `files` sources that transform and enrich need.
 
-Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enrich-cli`, `clyote ops`,
-`clyote mcp`, and `clyote-extract` for extract and load alone), which builds and tests by itself.
+Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enrich-cli`, `clyote-ops`,
+`clyote-mcp`, and `clyote-extract` for extract and load alone), which builds and tests by itself.
 
 ## Features
 
@@ -477,7 +477,7 @@ profiles cover additive composition. Together with each Google Cloud crate, `cly
 and linted only; a few are built, tested and linted (see [What the matrix proves](#what-the-matrix-proves)). The script also proves, from
 `cargo tree`, that each build lists only the Google Cloud crates it names: the default build lists
 `clyote-gcs` and no `clyote-bigquery`, `clyote-pubsub` or `clyote-sheets`; with `events` it lists `clyote-pubsub`
-and still no `clyote-bigquery`; with `s3,iceberg-rest` it lists `clyote-s3` and `clyote-iceberg` and no Google Cloud crate. `dev/scripts/check-transform-tree.sh` proves the same for `clyote ops`,
+and still no `clyote-bigquery`; with `s3,iceberg-rest` it lists `clyote-s3` and `clyote-iceberg` and no Google Cloud crate. `dev/scripts/check-transform-tree.sh` proves the same for `clyote-ops`,
 `clyote-runtime` and `clyote-transform-cli`.
 
 [CI](../../.github/workflows/gate.yml) calls the script and separately runs
@@ -539,7 +539,7 @@ single adapters and the database and DuckDB sets of `clyote`, `clyote-transform-
 selects runs in the full profiles of its package with the same result it had in these sets; the matrix does not
 run it a second time for each set.
 
-Not proved by the matrix: the packages that the script does not name (for example `clyote ops`, `clyote-formats`,
+Not proved by the matrix: the packages that the script does not name (for example `clyote-ops`, `clyote-formats`,
 `clyote-http` and the destination crates other than those above) are tested with `--all-features` by the manual
 workflow `full-sweep.yml` and, with the workspace feature set, by the gate job. Their tests that need a feature to
 be off (`clyote ops`: `gc_bounds`, `attachments_exit_codes`, `help` and `repartition_feature_off`) run in
