@@ -14,13 +14,13 @@ targets = [
 # Advisory database: RustSec (cargo-deny default db-urls).
 yanked = "deny"
 # Every entry needs: advisory ID, crate, reason, review date (30 days), owner.
-# Reviewed 2026-11-26 by 20-11; review by 2026-12-26; owner: maintainers.
+# Reviewed 2026-12-22: none has a fixed release; review by 2027-01-21; owner: maintainers.
 ignore = [
   # No fixed release exists upstream; the crates are unmaintained.
-  { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained and has no fixed release; reached through datafusion-functions-json; review by 2026-12-26" },
-  { id = "RUSTSEC-2026-0542", reason = "humantime is unmaintained and has no fixed release; reached through object_store; review by 2026-12-26" },
-  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained and has no fixed release; review by 2026-12-26" },
-  { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained and has no fixed release; review by 2026-12-26" },
+  { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained and has no fixed release; reached through datafusion-functions-json; review by 2027-01-21" },
+  { id = "RUSTSEC-2026-0542", reason = "humantime is unmaintained and has no fixed release; reached through object_store; review by 2027-01-21" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained and has no fixed release; review by 2027-01-21" },
+  { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained and has no fixed release; review by 2027-01-21" },
 ]
 
 [licenses]

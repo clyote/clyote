@@ -21,6 +21,10 @@ Writes committed objects to a Cloud Storage bucket and records the commit in a p
 | Required settings | `bucket`, `format` |
 | Against a live service | A live proof ran through an operator-run smoke script. No scheduled live test runs in this repository. |
 
+## Size of a deduplicated table
+
+A run with `append_deduped` reads the rows the table already holds, and they count in `limits.max_records`. A table with more rows than that limit (100,000 by default, at most 1,000,000) takes no further run: it ends with `CLY-RUN-BUDGET` and changes nothing. Raise the limit before the table reaches it, or write a larger table to PostgreSQL, MySQL, SQL Server or BigQuery.
+
 ## Empty overwrite
 
 `reject_empty_overwrite` is a boolean setting of the destination. The default is `true`. With the write mode `overwrite` or `overwrite_deduped`, a run in which a full-refresh stream returns no rows is refused: the run fails with `empty_overwrite_rejected`, nothing of it is published, and the data of the previous run stays. The append modes are unchanged. Set it to `false` for full-refresh streams that are sometimes empty, knowing that an empty stream then replaces the previous data with nothing.

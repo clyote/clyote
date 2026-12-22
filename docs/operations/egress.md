@@ -8,10 +8,8 @@ the `network` block inside the `source` block of the Pipeline. This page covers 
 pipeline's pin.
 
 Status: the block is validated offline and read before a pipeline loads. The `run`,
-`sample`, `check` and `discover` commands apply the default refusal and honor the field.
-The `read` command reads the allow list
-from the source the same way. The `attachments`
-command refuses every private host in every build.
+`sample` and `check` commands apply the default refusal and honor the field. `clyote ops attachments`
+refuses every private host in every build.
 
 ## What is refused by default
 
@@ -149,7 +147,7 @@ For a listed host:
 - Anyone on the network path can read or change the requests and the responses.
 
 `clyote validate` prints this block when the `source` block lists any host, and `--json` carries it as
-`insecure_transport` (`insecure_http_hosts` and `warning`). `read`, `check`, `discover` and
+`insecure_transport` (`insecure_http_hosts` and `warning`). `check`, `list streams` and
 `sample` print the same block to stderr, never to stdout, so their output stays what it was:
 
 ```text
@@ -241,9 +239,8 @@ The test hook `CLYOTE_TEST_EGRESS_STRICT` makes a debug build refuse as a releas
 It has no effect in a release build, and a production deployment must not set it. The
 source's `network.allow_hosts` applies in both builds whenever the policy is strict.
 
-The `run`, `sample`, `check` and `discover` commands read the allow list from the `source`
-block of the Pipeline, before the pipeline loads. The `read`
-command reads it from the loaded source. The `attachments` command builds a strict client in every build, so it
+The `run`, `sample`, `check` and `list streams` commands read the allow list from the `source`
+block of the Pipeline, before the pipeline loads. `clyote ops attachments` builds a strict client in every build, so it
 refuses every private host even in a debug build.
 
 ## When a run refuses a host

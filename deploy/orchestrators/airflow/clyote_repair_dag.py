@@ -35,9 +35,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from airflow import DAG
-from airflow.models.param import Param
 from airflow.providers.google.cloud.operators.cloud_run import CloudRunExecuteJobOperator
+from airflow.sdk import DAG, Param
 
 PROJECT_ID = "example-project"
 REGION = "us-central1"

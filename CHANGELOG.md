@@ -44,7 +44,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **`validate`, `sample`, `show pipeline` and `status` cover the stages.** `validate` plans the SQL of a transform stage against the columns of its input.
 - **`output.write_mode: overwrite` on a transform stage** replaces its tables in each run, so rows that the source removed go away. `create stage` writes it when every input is itself rewritten whole. `validate` and `run --plan` name the stages that keep such rows.
 - **`clyote query NAME "SELECT ..."`** (experimental) asks the committed tables a question in SQL: the streams and the tables of the stages, on a `local` or `gcs` destination. It reads whole tables, writes nothing, and refuses rather than answer from part of the rows. MCP has it as the tool `query`, and the prompt `explore_data` helps a person find questions, transforms and enrichments for the data they have.
-- **Examples of a DAG with one task for each step,** for Airflow, Dagster, Prefect, Argo, Kestra and Google Workflows ([Orchestrators](docs/operations/orchestrators.md)), and [dbt](docs/operations/dbt.md) after Clyote, on a laptop or in a warehouse.
+- **Examples of a DAG with one task for each step,** for Airflow, Dagster, Prefect, Argo, Kestra and Google Workflows ([Orchestrators](docs/operations/orchestrators.md)), and [dbt](docs/operations/dbt.md) after Clyote, on a laptop or in a warehouse. The Airflow examples are written for Airflow 3 and import from `airflow.sdk`.
 - **`clyote mcp install` and `clyote mcp remove`** (experimental) register the MCP server in an AI client, with a skill, a subagent and a plugin marketplace for clients that take them. The other entries and comments of the client's file stay, the previous entry is put back when the client's command fails, and a file the client could not read is refused.
 - **Enrich provider `chat_completions`** (experimental): any endpoint that answers the common chat-completions request, a local model included. Its address is part of the cache identity. An answer without `usage` is charged as the estimated input plus the maximum output.
 - **`pagination.start_cursor`,** and `--param` and `--header` on `create manifest`. With `--from-openapi` its options say what differs from the document: the address, the login, headers, one stream, where the records are and the primary key.
@@ -52,7 +52,6 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **`export --stage`** reads the tables a transform or enrich stage wrote. `export` says on standard error when it leaves rows out, how many, and which streams it did not reach.
 - **A mistyped command names the one it meant.**
 - **Output for people at a terminal.** `run` ends with the rows of each stream and stage, `sample` and `export NAME` show rows as a table without the control columns, and `status`, `show pipeline` and every `list` are aligned. `--verbose` adds the record paths and counters. An enrich stage says every few seconds how many rows are done and which rate holds it. Without a terminal, and with `--json`, the output is for programs.
-
 - **A stage can write somewhere else.** `transform` and `enrich` stages take a `destination` of their own (`gcs` or `local`), so raw, transformed and enriched tables can live in three places. Without it a stage writes where `extract` does, as before.
 - **Parallel calls and writes.** `parallel: 4` under `extract`, or `run --parallel 4` (1 to 32), sends up to four requests to the source at once and uploads up to four files at once to a bucket. Rate limits still hold, one commit publishes everything, and the manifest's own maximum is never passed. What must go one at a time does, such as a stream that reads another first, a deduplicated write or a SQL destination, and `validate`, `run --plan` and `run` say so.
 - **Databases in `create pipeline`.** `create pipeline --source mysql` (and `mssql`, `postgres`, `bigquery`) writes the Pipeline: the executable ships the manifests of its source types. The guided form asks which tables, and whole tables or only what changed. A type that the build lacks is refused with `CLY-TYPE-NOT-COMPILED`.
@@ -81,6 +80,11 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - MCP results start with the status, the rows, the cause and the next step, and the tool list is much shorter. `run` with enrich returns the plan, with the host and the cost, until it is confirmed, and so does `enrich_taxonomy_propose`. A stage that another run holds is `busy`, not failed. The status tools read a local destination inside the working directory, and `export` returns a bounded list of rows with the total.
 - Enrich column types are checked before any model call, and the `schema` of an enrich output is optional. A row that does not fit ends the run with `ENR-OUTPUT-INVALID`, which is not retryable and names the column and both types. Results already paid for stay in the cache.
 - An address that holds a credential is refused before any request.
+- `sample` reads its pages of each stream, not of the run, and `streams_read` of `--json` names the streams it read. Of a database it asks for no more rows than it shows, so a large table no longer ends a sample with a budget error.
+- A manifest with a `step` and no way to send the end of the window (`end_param`, or a template that reads it) is refused. Every window read the same records again.
+- `run` and `validate` warn when the cursor's `format` or `granularity` is coarser than the records, which writes records twice or misses some ([windows and formats](docs/reference/clyote-manifest.md#2-fixed-window-incremental-date-cursor)). The event is `clyote_cursor_warning`.
+- An update in BigQuery change capture is one `u` row. It was a `d` and a `u`.
+- The DuckDB source refuses `cursor_kind: datetime`, which it never read.
 - The default build reads and writes S3, Azure Blob Storage, BigQuery, MySQL, SQL Server and PostgreSQL.
 - The release build uses thin LTO and 16 codegen units. It is 8 to 10% larger, and the memory limits of the release hold.
 
@@ -90,6 +94,21 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 
 ### Fixed
 
+- **Records written while a run was reading could be lost.** A datetime cursor could move past the start of the run, and the next run then left out a record that had appeared on a page already read. The cursor stops at the start of the run now, so a record dated during a run is read twice, and `append` writes it twice.
+- **`append_deduped` kept two rows for one key** when the key was a date and time with an offset or `.000Z`, or a decimal such as `1.50`: the form of the source was compared with the form of the file. The values are compared now.
+- **A transform or enrich stage could skip rows.** When the rows of a run were equal to the rows of an earlier one, the stage took them as done, so a price that went from 10 to 20 and back stayed at 20.
+- **`ops clean --files` deleted every landed file after the data folder was moved or renamed.** It compares the path below the stream's folder now, and deletes nothing when no committed row names a file that is there (`gc_files_not_under_path`).
+- MySQL, PostgreSQL, SQL Server, BigQuery and DuckDB sources keep every digit of a decimal, and SQL Server `money` is exact. They passed through a number of about 16 digits. SQL Server `datetime` is rounded as the server shows it, and BigQuery timestamps keep microseconds.
+- PostgreSQL change capture read nothing, and said nothing, for a partitioned table, a parent of other tables, a view or an unlogged table. It refuses them (`CLY-POSTGRES-CDC-RELATION-UNSUPPORTED`). `check` and `run` say when a large value does not come with an update.
+- PostgreSQL change capture misread an update whose text holds the words `new-tuple:`.
+- MySQL change capture read text in `latin1` as UTF-8, and a JSON document with a decimal or a date ended the run. Text is read in the character set of its column, and a set it does not know is refused (`CLY-MYSQL-CDC-CHARSET`). A table that does not exist is refused (`CLY-MYSQL-CDC-TABLE-MISSING`).
+- A MySQL date that no calendar has, such as `0000-00-00`, was null and nothing said so. It is counted by column and warned about.
+- A run on several workers (`--parallel`) lost some of their counts and warnings, and `schema_drift.undeclared: refuse` did not refuse.
+- A record whose cursor cannot be read was delivered without a word. The run says how many there were, and a page with no cursor that can be read stops it (`CLY-EXECUTION-CURSOR-UNREADABLE`).
+- A read by page token that ended while the response showed more pages warns, as a read without pagination does.
+- A small CSV, JSON, Avro or Excel file made to ask for gigabytes of memory could end the process. The readers count the memory before they use it.
+- Two `append_deduped` streams of one Pipeline to BigQuery failed.
+- A released executable aborted or waited for ever when a variable meant for tests was set.
 - A CSV column with cells such as `00123`, `007.5`, `+5`, an integer beyond 64 bits or a decimal with more digits than a number can hold lost part of each value, and a text column was written from the parsed number (`10.50` as `10.5`). Such a column is text now, with each cell as the file writes it. It was a number before, so a table that already has it as a number needs the column declared in `columns`, and an incremental stream then needs a reset. A JSON integer beyond 64 bits is text too, no longer rounded.
 - A database source with a password or a token failed every `run` with `CLY-EXECUTION-LEASE` in 0.2.0 and loaded nothing, while `check` passed: `mysql`, `mssql`, `bigquery` with `access_token`, and a `files` source with a secret.
 - A transform or enrich stage over a database extraction could find no rows and say nothing: the tables are committed under their schema. It reads a table by its name now, and refuses with `CLY-VIEW-STREAM-AMBIGUOUS` when the Pipeline reads that name from two schemas.

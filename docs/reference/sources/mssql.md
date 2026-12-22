@@ -18,6 +18,13 @@ The `mssql` source type reads tables of a SQL Server database. A stream with a `
 | Required settings | `host`, `database`. |
 | Against a real server | The CI tests run the `clyote` executable against a SQL Server 2022 server: whole tables, a `cursor_field` stream and Change Tracking capture. Not run against a managed service. |
 
+## Values
+
+- **`decimal` and `numeric`** are numbers with every digit the server sends, the zeros of the scale included. `money` and `smallmoney` are decimals with four places, and exact.
+- **`datetime`** counts in steps of 1/300 of a second, and is written as the server shows it, rounded to .000, .003 or .007.
+
+This holds for a read of the table and for change capture.
+
 ## Column selection
 
 A stream of the Pipeline can list the columns to read with `columns: [...]`. The list is checked

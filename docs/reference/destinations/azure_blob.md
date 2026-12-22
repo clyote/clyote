@@ -19,6 +19,9 @@
 | Required settings | `container`, `format`, `account` |
 | Against a live service | Tested against the floci-az emulator. Not run against Microsoft Azure. |
 
+## Size of a deduplicated table
+
+A run with `append_deduped` reads the rows the table already holds, and they count in `limits.max_records`. A table with more rows than that limit (100,000 by default, at most 1,000,000) takes no further run: it ends with `CLY-RUN-BUDGET` and changes nothing. Raise the limit before the table reaches it, or write a larger table to PostgreSQL, MySQL, SQL Server or BigQuery.
 
 `type: azure_blob` stages a run's objects in an Azure Blob Storage container and commits them
 through the same staged protocol as the Cloud Storage destination. Its safety rests on the Blob
@@ -44,16 +47,16 @@ feature, a destination of this type fails validation with `CLY-TYPE-NOT-COMPILED
 
 ## Document
 
-```json
-{
-  "api_version": "clyote/v1",
-  "kind": "destination",
-  "id": "blob-store",
-  "type": "azure_blob",
-  "account": "examplestorage",
-  "container": "clyote-data",
-  "auth": "workload_identity"
-}
+The destination is a block of the Pipeline, under `extract` or under a stage:
+
+```yaml
+destination:
+  manifest: azure_blob
+  config:
+    account: examplestorage
+    container: clyote-data
+    auth: workload_identity
+    format: parquet
 ```
 
 | Field | Required | Meaning |
@@ -138,12 +141,9 @@ Files carry the type of the schema they were written under. The destination supp
 
 The Cloud Storage destination's other features do not work for `azure_blob` in this release:
 
-- **Iceberg** (`table: iceberg`): no snapshot is published after a run.
 - **Domain events** (`output.events`): not published. The `events` feature requires `gcs`.
 - **Raw file landing** (`layout: flat_parts`, `raw_path`): not available. The destination accepts
   no files. `layout` and `empty_part` are Cloud Storage fields and are not accepted here.
-- **`clyote status`, `clyote show state` and `clyote serve`**: they read run records from a GCS bucket
-  only. They do not read Azure Blob Storage records.
 - **Collection** (`clyote ops clean`): it handles the `gcs` destination only. It does not collect
   `azure_blob` objects.
 - **The destination check**: it writes one uncommitted block to a probe blob named

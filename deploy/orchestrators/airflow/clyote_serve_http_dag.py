@@ -36,11 +36,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import requests
-from airflow import DAG
-from airflow.decorators import task
-from airflow.exceptions import AirflowFailException
-from airflow.hooks.base import BaseHook
-from airflow.models import Variable
+from airflow.sdk import DAG, BaseHook, Variable, task
+from airflow.sdk.exceptions import AirflowFailException
 from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.oauth2 import id_token
 
@@ -59,7 +56,7 @@ def _load_serve_token() -> str:
             return conn.password
     except Exception:
         pass
-    token = Variable.get("clyote_serve_auth_token", default_var="")
+    token = Variable.get("clyote_serve_auth_token", default="")
     if not token:
         raise ValueError(
             "Missing serve token: store >= 32 random bytes in Airflow Connection "

@@ -114,8 +114,8 @@ What remains is recorded with a reason and a review date in `deny.toml` and
   release upstream (RUSTSEC-2026-0542, -0543, -0555, -2024-0436).
 
 Result: `cargo audit` exits 0 and `cargo deny check` reports advisories, bans,
-licenses and sources all ok. Review the ignores again by 2026-12-26.
+licenses and sources all ok. Reviewed again on 2026-12-22: the four advisories of the last item still have no fixed release. Next review by 2027-01-21.
 
 Update of 2026-11-29: `zip` 6.0.0 is no longer in `Cargo.lock` (only 9.8.2 is), so its seven
 entries matched nothing and `cargo deny` warned `advisory-not-detected` for each. They were
-removed from `deny.toml` and `.cargo/audit.toml`. Five entries remain in each file.
+removed from `deny.toml` and `.cargo/audit.toml`. Four entries remain in each file.

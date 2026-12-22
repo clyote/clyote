@@ -13,7 +13,7 @@ clyote list streams ./pipeline.yaml
 At a terminal the output is a table of the streams; with `--json`, or through a pipe, it lists every stream the manifest declares, including streams a dynamic
 resolver produces (`dynamic_streams`), each with `name`, `namespace`,
 `supported_sync_modes`, `cursor_field`, `primary_key`, and `json_schema`. A
-pipeline with `streams: []` makes `discover` list all of them. The list reflects
+Pipeline that selects no stream lists all of them. The list reflects
 the manifest, not an endpoint: Clyote does not probe a bare URL, so a source such
 as `https://pokeapi.co/api/v2/` needs a manifest that names its resources (a static
 list, or a dynamic resolver over the index, which discovers all 51 PokeAPI
@@ -63,6 +63,6 @@ On a terminal, `clyote create pipeline` asks for each required value no flag gav
 command; without a terminal, or with `--yes`, it never asks and names every missing value with
 its flag.
 
-`discover`, `sample` and `read` apply the same selection checks as `validate`:
+`list streams` and `sample` apply the same selection checks as `validate`:
 an undeclared or duplicate stream, or an incompatible sync mode, fails with a
 `CLY-STREAM-*` or `CLY-SYNC-MODE-*` code before any request.

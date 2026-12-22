@@ -27,8 +27,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from airflow import DAG
 from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator
+from airflow.sdk import DAG
 from kubernetes.client import models as k8s
 
 # Replace `<version>@sha256:<image-digest>` with the version tag and digest of the release image.

@@ -227,13 +227,9 @@ bounded current record alongside a bounded batch and driver buffers. Decoded
 JSON allocation overhead is not equal to serialized bytes. Row-count scaling
 and batch measurements are recorded separately from destination writer memory.
 
-Disposable PostgreSQL 17 tests cover JSON precision/null/scalar roots, rejected
-values and schema changes, signed cursor boundaries, persisted shared cursor
-reads, real Avro/Parquet payload round trips and source/sink failure followed by
-retry. The A4 report
-records exact commands, image digest, counts, measured memory and review status.
-No named consumer was identified during this extension; the use case is mixed
-relational/document tables rather than a claim of demonstrated customer demand.
+The tests run against a disposable PostgreSQL 17 server. They cover JSON precision, nulls and scalar
+roots, rejected values and schema changes, signed cursor boundaries, cursor reads that go on in a
+second process, Avro and Parquet round trips, and a source or a sink that fails and is retried.
 
 ## Change capture
 
@@ -255,6 +251,22 @@ its commit record lies after the committed position and the snapshot did not con
 rows), so every row of one transaction carries the same value. The slot is advanced only to
 positions a destination already committed, and only when every selected stream has one.
 
+A stream of change capture names an ordinary table that the server writes to its log.
+`CLY-POSTGRES-CDC-RELATION-UNSUPPORTED` refuses the others, in `check` and in `run`, and says what
+to name instead:
+
+- a partitioned table, because the log names the partition of each change: make one stream for each
+  partition;
+- a table that other tables inherit from, because its rows can live in the child;
+- a view, a materialized view and a foreign table, which have no changes in the log, and an unlogged
+  table;
+- a table the server does not have.
+
+The server leaves out of an update a large value that the update did not change, and the column is
+null in that row. `check` names the columns stored that way, and `run` warns with the number of
+changes that arrived without a value. `ALTER TABLE orders REPLICA IDENTITY FULL` makes the server
+send it from then on.
+
 A run is refused with `CLY-EXECUTION-SOURCE-CURSOR-INVALID` when the slot is missing, when it
 was advanced past a committed position, or when the committed token belongs to another slot or
 was written before positions were commit positions. The changes in between cannot be read
@@ -273,29 +285,9 @@ written before it stay in the table. See the
 [output contract](../output-contract.md#change-capture-fields). Schema changes are not
 emitted as records.
 
-## Verification environments
+## What was tested
 
-A later integration pass corrected the test fixture's durable secret-version
-pin and ran all five exact PostgreSQL checks successfully. That
-recorded PostgreSQL 17 result
-belongs to the previous server/test snapshot; it is separate from resumed
-verification. The original A4 report retains its earlier failed attempts.
-
-The database tests execute fixture SQL, so they require both
-`CLYOTE_TEST_POSTGRES_DISPOSABLE=1` and an explicit nonzero u16
-`CLYOTE_TEST_POSTGRES_PORT`. Pipelines stay on `127.0.0.1`; missing or malformed
-selection refuses before opening the connection. The marker acknowledges that
-the selected database is an owned disposable fixture. It does not discover or
-authorize an ambient database. The shared hosted gate uses the same five exact
-test names and checks that every selected test actually executed.
-
-No PostgreSQL server on the host was available during resumed verification, and
-local Docker/Linux VMs remained off. Database checks therefore require the
-hosted disposable PostgreSQL 17 environment. The ordinary host-only
-`decoded_json_values_roundtrip_payload_and_declared_columns_in_real_formats`
-test exercises the production decoder, shared mapper and real Avro/Parquet
-writers/readers for both payload and declared mixed JSON columns. It verifies
-numeric precision, scalar roots, Unicode and reserved-key objects without
-claiming SQL, transport, managed-service or new memory evidence. Exact resumed
-results and remaining hosted checks are in the
-A4 resumed report.
+The `postgres` job of the Gate runs these tests against PostgreSQL 17 on every pull request. No managed
+service was tested. To run them yourself, use a disposable server: they execute SQL of their own, so
+they need `CLYOTE_TEST_POSTGRES_DISPOSABLE=1` and the port in `CLYOTE_TEST_POSTGRES_PORT`, and connect
+only to `127.0.0.1`. `dev/scripts/test-postgres-local.sh` starts one.

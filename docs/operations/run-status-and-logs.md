@@ -109,7 +109,7 @@ the setting. It is not a quiet end of the run: set `limits.max_partitions` and `
 for a stream that has a large parent. A parent state larger than the 64 KiB a stream keeps for its
 partitions is trimmed (first the partitions the parent no longer lists, then those with the oldest cursor), and `clyote_partition_states_evicted` says so; the
 partition read again after that starts from its first page, so its records can repeat, not vanish.
-A parent whose kept rows exceed `resources.parent_cache_bytes` (64 MiB by default) is refused, not
+A parent whose kept rows exceed `resources.parent_cache_bytes` (512 MiB, held to the memory budget of the run, so 256 MiB by default) is refused, not
 read in a stream; see [memory sizing](memory-sizing.md#parent-stream-rows).
 
 A deduplicating run (`append_deduped`, `overwrite_deduped`) its destination refuses emits one
@@ -124,7 +124,7 @@ When a successful extraction evicts per-partition cursor entries to respect the
 per-stream counts. GCS, BigQuery and DuckDB persist the total in the successful
 run record, so recovery and reused invocation results retain it. Zero is omitted
 from durable records for compatibility with earlier readers and golden records.
-`clyote run --json` includes the count and `partition_state_warning`; source `read`
+`clyote run --json` includes the count and `partition_state_warning`; `clyote sample`
 prints a safe warning.
 GCS progress emits a warning event after extraction. `clyote serve` preserves the
 count and fixed warning in progress logs and successful run responses. No partition identifier or
