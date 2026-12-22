@@ -371,6 +371,24 @@ impl<'a> Arguments<'a> {
                 }
             }
         }
+        // The published manifest is taken as it is.
+        if tool.name == "create_manifest" && arguments.contains_key("from_registry") {
+            for other in [
+                "stream",
+                "records_path",
+                "primary_key",
+                "param",
+                "header",
+                "auth",
+                "auth_header",
+                "auth_param",
+                "documentation",
+            ] {
+                if arguments.contains_key(other) {
+                    return Err(invalid(other, "Not with `from_registry`.".into()));
+                }
+            }
+        }
         // What a command takes only beside another argument.
         let needs: &[(&str, &str)] = match tool.name {
             "sample" => &[
@@ -433,11 +451,17 @@ impl<'a> Arguments<'a> {
                 ));
             }
         }
+        // Beside a document, `url` is not a second source: it replaces the document's servers.
+        let replaces = |name: &str| {
+            tool.name == "create_manifest"
+                && name == "url"
+                && arguments.contains_key("from_openapi")
+        };
         if let Some(first) = tool.one_of.first() {
             let given = tool
                 .one_of
                 .iter()
-                .filter(|name| arguments.contains_key(**name))
+                .filter(|name| arguments.contains_key(**name) && !replaces(name))
                 .count();
             if given != 1 {
                 let names: Vec<String> =
@@ -530,7 +554,13 @@ fn input_schema(tool: &Tool) -> Value {
         "additionalProperties": false,
     });
     if !tool.one_of.is_empty() {
-        schema["oneOf"] = tool
+        // `create_manifest` takes `url` beside `from_openapi`, so a call may match two of them.
+        let among = if tool.name == "create_manifest" {
+            "anyOf"
+        } else {
+            "oneOf"
+        };
+        schema[among] = tool
             .one_of
             .iter()
             .map(|name| json!({"required": [name]}))
@@ -1475,6 +1505,31 @@ mod tests {
             "cache_prune"
         );
         assert_eq!(span_effect(None, &arguments(json!({}))), "unknown");
+    }
+
+    #[test]
+    fn a_manifest_from_a_document_takes_what_differs_and_one_from_the_registry_takes_nothing() {
+        let tool = TOOLS
+            .iter()
+            .find(|tool| tool.name == "create_manifest")
+            .unwrap();
+        let checked = |value: Value| {
+            Arguments::checked(tool, value.as_object().unwrap())
+                .map(|_| ())
+                .map_err(|refusal| refusal.message)
+        };
+        let document = json!({"name": "a", "from_openapi": "o.json", "url": "https://a.example/",
+            "stream": ["orders"], "records_path": ["orders=data"], "primary_key": ["orders=id"],
+            "auth": "bearer"});
+        assert_eq!(checked(document), Ok(()));
+        for refused in [
+            json!({"name": "a", "url": "https://a.example/", "from_registry": true}),
+            json!({"name": "a", "from_openapi": "o.json", "from_registry": true}),
+            json!({"name": "a", "from_registry": true, "stream": ["orders"]}),
+            json!({"name": "a"}),
+        ] {
+            assert!(checked(refused.clone()).is_err(), "{refused}");
+        }
     }
 
     #[test]

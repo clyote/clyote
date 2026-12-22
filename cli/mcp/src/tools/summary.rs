@@ -504,6 +504,11 @@ fn usual_next(
             "Nothing was written. The person downloads it with create manifest --from-registry."
         }
         ("ok", "create_manifest") if asked("from_registry") => "Call create_pipeline.",
+        ("ok", "create_manifest")
+            if arguments.contains_key("from_openapi") && manifest_holds(body, PLACEHOLDER_HOST) =>
+        {
+            "`base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API."
+        }
         ("ok", "create_manifest") if manifest_holds(body, PLACEHOLDER_HOST) => {
             "`base_url` in `manifest` is a placeholder: set the real one, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
         }

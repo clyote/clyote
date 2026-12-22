@@ -233,7 +233,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: write a manifest from a URL and streams, or from an OpenAPI 3 document in the working directory, and return its YAML. Writes no file, sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
+        description: "`clyote create manifest`: write a manifest from a URL and streams, or from an OpenAPI 3 document in the working directory (other arguments then say what differs), and return its YAML. Writes no file, sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -247,12 +247,12 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "url",
                 Kind::Text,
-                "The base URL of the API, `https://` only, without user information, query or fragment.",
+                "The base URL of the API, `https://` only, without user information, query or fragment. With `from_openapi` it replaces the servers of the document.",
             ),
             optional(
                 "stream",
                 Kind::Texts { max: MAX_STREAMS },
-                "With `url`, one entry for each stream, `NAME=PATH`: its name and its request path relative to the base URL, which may end in a query.",
+                "With `url`, one entry for each stream, `NAME=PATH`: its name and its request path relative to the base URL, which may end in a query. With `from_openapi`, names alone: only those streams of the document.",
             ),
             optional(
                 "param",
@@ -267,17 +267,17 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "records_path",
                 Kind::Texts { max: MAX_STREAMS },
-                "Where the records are inside a stream's response, `NAME=FIELD[.FIELD...]`. Without it the response is read as the records.",
+                "Where the records are inside a stream's response, `NAME=FIELD[.FIELD...]`. Without it, as the document says, or the response is the records. With `from_openapi`, one stream.",
             ),
             optional(
                 "primary_key",
                 Kind::Texts { max: MAX_STREAMS },
-                "The primary key of a stream, `NAME=FIELD[,FIELD...]`; several fields make a composite key.",
+                "The primary key of a stream, `NAME=FIELD[,FIELD...]`; several fields make a composite key. With `from_openapi`, one stream.",
             ),
             optional(
                 "auth",
                 Kind::Choice(&["none", "bearer", "api_key", "basic"]),
-                "How the API authenticates a request. Default `none`.",
+                "How the API authenticates a request. Default `none`, or what the document declares.",
             ),
             optional(
                 "auth_header",
