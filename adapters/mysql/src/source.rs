@@ -507,7 +507,7 @@ fn parse_selection(
                 "CLY-MYSQL-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
-                "Selected stream is not declared in the MySQL source document.",
+                "Selected stream is not declared in the MySQL manifest.",
             )
         })?;
         if !seen.insert(source_index) {

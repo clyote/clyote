@@ -69,6 +69,7 @@ The state works in both directions: 0.2.0 goes on from what 0.3.0 committed. Kee
 
 An old command does not run. It prints the new one and exits 64. The one exception is `--pipeline PATH`: it still works, hidden from the help, until 0.4.0. Write the name instead: `clyote run orders`.
 
+<!-- command-check: off -->
 | 0.2.0 | 0.3.0 |
 |---|---|
 | `pipeline create --pipeline NAME` | `create pipeline NAME` |
@@ -106,6 +107,7 @@ An old command does not run. It prints the new one and exits 64. The one excepti
 | `validate --serve-project FILE` | `validate FILE` |
 | `check --sample-pages N` | removed; `sample NAME` reads a page and shows its rows |
 | `enrich describe --with-usage` | removed; `status --stage ID` says what the stage has spent |
+<!-- command-check: on -->
 
 ### Scripts that read output or write files
 

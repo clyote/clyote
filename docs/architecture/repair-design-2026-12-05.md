@@ -117,7 +117,7 @@ recovery ends an expired repair attempt as it ends any other.
 
 - **When.** The claim happens after every offline check (eligibility, range, overlap, identity), so a refused
   repair never takes the lease.
-- **How long.** From the claim to the terminal record, at most the run's `--deadline-seconds`, as for any run
+- **How long.** From the claim to the terminal record, at most the run's `limits.deadline_seconds`, as for any run
   (`lease.rs:91`, the deadline bounds the lease). Before each window the run checks that the window can be read
   and committed in the time left, using the same work budget the checkpoint path uses (`lease.rs:83`).
 - **What the loser sees.** A live run that loses to a repair gets `pipeline_active`, its existing outcome. A
@@ -562,7 +562,7 @@ The requirements list, made precise:
    that reuses a number. Emulator variant with two processes.
 3. **Prune, compaction and collection after the repair.** Local and emulator. Day D holds parts 0 to 2, compacted
    into one file. A repair adds 2 rows to D. Run `--prune`: nothing deleted. Run `--compact`: the compacted file and
-   the new part merge; rows equal 3 parts' rows plus 2. Run `gc --delete`: only the staged objects of a failed attempt
+   the new part merge; rows equal 3 parts' rows plus 2. Run `clyote ops clean`: only the staged objects of a failed attempt
    are deleted. Assert the rows of D read through the pointer and through the raw folder are equal.
    A second case, which the main line's correction of unit 0 made pass (H, finding): a prune that reads the record while
    a repair's publication copies its parts; assert the parts survive and the record's `verified` matches the folder.
@@ -886,7 +886,7 @@ Unit 5 added `runnel repair plan|run|list|abandon`. What differs from the plan t
 - **Defaults live in the engine.** `ExecutionPlan::repair_defaults` returns the start date, the live cursor, the manifest's
   step and the primary key; the command resolves `--from`, `--to`, `--dedup` and `--step` from it and keeps the basis of each
   for the plan's output. Only `plan` resolves a default.
-- **Stops.** `RepairRunReport.stopped` carries `window_limit` (the run read `--max-partitions` windows), `deadline` (no work
+- **Stops.** `RepairRunReport.stopped` carries `window_limit` (the run read `limits.max_partitions` windows), `deadline` (no work
   time left for another window) and `yield`. All three end the run cleanly between two windows. After a deadline
   stop the quiet windows still carried in memory are not committed, and the report is rolled back to what was committed. A
   limit reached inside a window fails the run; the window is read again. The value `limit` of `stopped_by` in the

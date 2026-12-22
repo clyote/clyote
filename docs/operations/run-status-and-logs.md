@@ -384,7 +384,7 @@ so it is out of scope.
 
 A terminal source-response failure or exhausted source-request retry retains safe HTTP evidence in the optional `http_error`
 object on native `run --json`, `status --json`, run records and terminal run
-lifecycle events. Native `check --json` and `discover --json` include it in their
+lifecycle events. Native `check --json` and `list streams --json` include it in their
 structured errors; dynamic HTTP resolver failures include it in their validation
 diagnostics. The fields are `status` (numeric, or null when no response arrived),
 `category` (`config_error`, `system_error` or `transient_error`), `action`,

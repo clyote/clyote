@@ -187,7 +187,7 @@ fn compile_document(document: &Value) -> Result<SourceDocumentPlan, Diagnostic> 
         diag(
             "CLY-VIEW-SOURCE-INVALID",
             "",
-            "Source document must be an object.",
+            "Manifest must be an object.",
         )
     })?;
     reject_unknown(object, &["api_version", "kind", "origin", "streams"], "")?;
@@ -1088,7 +1088,7 @@ fn reject_unknown(
         Some(key) => Err(diag(
             "CLY-VIEW-FIELD-UNKNOWN",
             format!("{path}/{key}"),
-            "Source document has a field that clyote-view does not accept.",
+            "Manifest has a field that clyote-view does not accept.",
         )),
         None => Ok(()),
     }

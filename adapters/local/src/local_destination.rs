@@ -194,7 +194,7 @@ impl DestinationContract for LocalDestinationContract {
                 "CLY-DESTINATION-PATH-INVALID",
                 "destination",
                 "/path",
-                "The destination document directory could not be resolved.",
+                "The directory of the Pipeline file could not be resolved.",
             )]
         })?;
         let resolved = base.join(relative);

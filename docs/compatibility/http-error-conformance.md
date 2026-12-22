@@ -21,7 +21,7 @@ server has bounded reads and writes, closes connections, stops when its fixture
 is dropped, and removes its temporary files. Child CLI processes have an external
 30-second watchdog with both output pipes drained concurrently.
 
-Native `check --json` and `discover --json`
+Native `check --json` and `list streams --json`
 cases verify structured failures through actual command boundaries; discovery
 uses a dynamic schema request. Connections closed before response headers test
 no-response retry exhaustion and recovery through the real HTTPS adapter,

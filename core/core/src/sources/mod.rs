@@ -217,7 +217,7 @@ impl SourceDocumentPlan {
                 "CLY-MANIFEST-STREAMS-INVALID",
                 "source",
                 "/streams",
-                "Source document must define between 1 and 10000 streams.",
+                "Manifest must define between 1 and 10000 streams.",
             ));
         }
         let mut keys = BTreeSet::new();
@@ -245,7 +245,7 @@ impl SourceDocumentPlan {
                     "CLY-MANIFEST-STREAM-DUPLICATE",
                     "source",
                     &path,
-                    "Source document contains a duplicate stream identity.",
+                    "Manifest contains a duplicate stream identity.",
                 ));
             }
             if let Some(schema) = &stream.json_schema {
@@ -335,7 +335,7 @@ impl SourceDocumentPlan {
                     "CLY-MANIFEST-SELECTION-INVALID",
                     "pipeline",
                     "/streams",
-                    "Pipeline selects a source stream that is not in the source document.",
+                    "Pipeline selects a source stream that is not in the manifest.",
                 ));
             };
             if !selected.insert(item.source_index)

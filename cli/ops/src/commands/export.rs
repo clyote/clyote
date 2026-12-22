@@ -212,7 +212,7 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
                 json,
                 EXIT_NOT_STARTED,
                 "CLY-CONFIGURATION-INVALID",
-                Some("The local destination document is incomplete."),
+                Some("The local destination block is incomplete."),
             )
         })?;
         let root = PathBuf::from(&destination.bucket);
@@ -263,7 +263,7 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
                 json,
                 EXIT_NOT_STARTED,
                 "CLY-CONFIGURATION-INVALID",
-                Some("The GCS destination document is incomplete."),
+                Some("The GCS destination block is incomplete."),
             )
         })?;
         let mut store = clyote_gcs::GcsObjectStore::new(

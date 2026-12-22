@@ -354,7 +354,7 @@ Never apply bucket lifecycle rules, retention deletion, or cleanup jobs to
 `pipelines/<pipeline_id>/run-index/`. A deleted run-index object makes the lookups
 walk again (the index fails closed), but only `clyote ops history index` builds it again;
 superseded run-index objects are collected by the archive writer and by
-`history index --collect` (see [Run index](#collecting-superseded-index-objects)), which
+`clyote ops history index --collect` (see [Run index](#collecting-superseded-index-objects)), which
 keep everything the pointer reaches, so no lifecycle rule is needed or safe. Archive segments are the only copy
 of the archived run history, and view segments may be the only list of a view's
 older objects. Deleting one breaks the chain or the view, and the pipeline then

@@ -820,7 +820,7 @@ with the cells of `dev/benchmarks/memory/matrix-cells.tsv`; the workloads are `m
 
 Evidence for each row: `matrix-result` lines kept under `$HOME/cargo-target-memory-gate` for the run
 (`before-512`: the code before this change, `final-512` and `final-1024`: after). The *Before* column was run
-with the harness's first version, which had no `--max-partitions` for `f-substream` and a text-only schema for
+with the harness's first version, which set no `limits.max_partitions` for `f-substream` and a text-only schema for
 `d-csv`, so those two failures were the harness's, not the product's; the other three failures in that column
 (`a-n1e6`, `c-nested`, `c-dense`, `c-arrays`) are the lease and pointer-read defects below. The spill rows were
 run again after the spill cap changed.

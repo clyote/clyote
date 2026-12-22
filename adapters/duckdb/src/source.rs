@@ -488,7 +488,7 @@ fn parse_selection(
                 "CLY-DUCKDB-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
-                "Selected stream is not declared in the DuckDB source document.",
+                "Selected stream is not declared in the DuckDB manifest.",
             )
         })?;
         if !seen.insert(source_index) {

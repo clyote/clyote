@@ -287,7 +287,7 @@ fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocument
         diag(
             "CLY-FILES-SOURCE-INVALID",
             "",
-            "Source document must be an object.",
+            "Manifest must be an object.",
         )
     })?;
     reject_unknown(
@@ -954,7 +954,7 @@ pub(crate) fn reject_unknown(
         Some(key) => Err(diag(
             "CLY-FILES-FIELD-UNKNOWN",
             format!("{path}/{key}"),
-            "Source document has a field that a files source does not accept.",
+            "Manifest has a field that a files source does not accept.",
         )),
         None => Ok(()),
     }

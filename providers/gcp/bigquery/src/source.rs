@@ -538,7 +538,7 @@ fn parse_selection(
                 "CLY-BIGQUERY-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
-                "Selected stream is not declared in the BigQuery source document.",
+                "Selected stream is not declared in the BigQuery manifest.",
             )
         })?;
         if !seen.insert(source_index) {

@@ -261,7 +261,7 @@ pub(super) fn load_registered_source(
             "CLY-PIPELINE-DESTINATION-MISMATCH",
             "destination",
             "/type",
-            "Selected destination type does not match the type of the destination document.",
+            "Selected destination type does not match the type of the destination block.",
         )]));
     }
     inspect_inline_secrets(&destination, "destination", "", &mut errors);

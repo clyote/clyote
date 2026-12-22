@@ -549,7 +549,7 @@ fn compile_document(
                 "CLY-POSTGRES-SELECTION-INVALID",
                 "pipeline",
                 "/streams",
-                "Incremental mode requires a cursor_field in the source document.",
+                "Incremental mode requires a cursor_field in the manifest.",
             ));
         }
         selected_streams.push(SelectedSourceStream {

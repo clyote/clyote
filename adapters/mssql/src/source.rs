@@ -621,7 +621,7 @@ fn parse_selection(
                 "CLY-MSSQL-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
-                "Selected stream is not declared in the SQL Server source document.",
+                "Selected stream is not declared in the SQL Server manifest.",
             )
         })?;
         if !seen.insert(source_index) {
