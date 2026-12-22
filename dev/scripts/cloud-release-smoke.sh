@@ -231,9 +231,9 @@ fi
 # 1b. The published run is readable from the commit pointer, read-only.
 run_id=$(json_get "$work/g1.json" run_id)
 if [[ -n $run_id ]] &&
-  "$bin" status --run-id "$run_id" --pipeline "$work/pipeline-gcs.json" --json >"$work/status.json" 2>"$work/status.err" &&
+  "$bin" show run "$run_id" --pipeline "$work/pipeline-gcs.json" --json >"$work/status.json" 2>"$work/status.err" &&
   [[ $(json_get "$work/status.json" state) == succeeded ]]; then
-  record gcs-status-after-publication passed "status reports the published run as succeeded"
+  record gcs-status-after-publication passed "\`show run\` reports the published run as succeeded"
 else
   record gcs-status-after-publication failed "run_id='$run_id' state='$(json_get "$work/status.json" state)'"
 fi

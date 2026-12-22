@@ -250,7 +250,7 @@ fn main() {
             if args[0] == "validate" {
                 return;
             }
-            if args[0] == "status" {
+            if args[0] == "show" && args[1] == "run" {
                 if flag("FAKE_OBSOLETE_STATUS_ENVELOPE") {
                     println!("{{\"status\":\"succeeded\"}}");
                 } else {

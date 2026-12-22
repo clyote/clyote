@@ -47,7 +47,7 @@ Scenarios (each recorded in `OUTPUT_DIR/evidence.json`; `complete: true` only if
 | Scenario | Proves |
 | --- | --- |
 | `gcs-publish-and-reuse` | a published run is reused for the same `--idempotency-key`; no new source request |
-| `gcs-status-after-publication` | `clyote status` reads the published run |
+| `gcs-status-after-publication` | `clyote show run` reads the published run |
 | `gcs-concurrent-conflict` | a second run on a pipeline with an active run is refused (`pipeline_active`) |
 | `bigquery-publish-and-reuse` | rows land once; reuse adds none |
 | `bigquery-foreign-table-refused` | after removing the `clyote-pipeline` label, a run fails with `CLY-BIGQUERY-TABLE-NOT-OWNED` and rows are unchanged |

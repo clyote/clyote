@@ -114,7 +114,7 @@ wait_for_run() {
 }
 status() {
     local id=$1 run=$2 expected=$3 conn=/etc/clyote/pipelines/$1/pipeline.yaml
-    clyote status --pipeline "$conn" --run-id "$run" --json |
+    clyote show run "$run" --pipeline "$conn" --json |
         python3 -c '
 import json, sys
 value = json.load(sys.stdin)

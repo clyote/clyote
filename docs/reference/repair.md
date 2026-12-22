@@ -676,6 +676,8 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
 
 ## Adopting files produced elsewhere (planned, not in this release)
 
+<!-- command-check: off -->
+
 `clyote ops flat-parts --adopt` is specified below and is not implemented in this release. When built, it adds Parquet files that were made outside Clyote to a stream, through the same commit. Put the files under the stream's inbox, not in its raw folder:
 
 ```text
@@ -712,6 +714,8 @@ them again. Check first with `clyote repair --plan --count data`, or give `--che
 rows of each file have a key that the folder already holds and adopts nothing. A file whose bytes equal a
 committed file is reported as `already_present` and skipped. Adoption never deletes or moves a file of the
 inbox; remove them yourself after the adoption.
+
+<!-- command-check: on -->
 
 ## What is guaranteed
 
@@ -812,7 +816,7 @@ defined in `.github/workflows/gate.yml`.
 - Asynchronous job streams whose creation request sends the window.
 - `skip_existing` and `when_changed` on Parquet output only (an object store); a table destination takes them whatever its columns, with a primary key of top-level columns.
 - Windows are read one after the other, never in parallel.
-- `run.committed` event `repair` metadata, `clyote ops flat-parts --adopt`, and `clyote serve`-scheduled repairs are not in this release.
+- `run.committed` event `repair` metadata, `clyote ops flat-parts --adopt`, and `clyote serve`-scheduled repairs are not in this release. <!-- command-check: off --><!-- command-check: on -->
 - At most 64 open or complete repairs per pipeline.
 
 ## JSON output
@@ -895,7 +899,7 @@ always `null`: an abandon is not a run.
 
 For `dedup: replace` and `dedup: when_changed`, `repair_run` also requires the MCP confirmation `<pipeline id>:repair_replace:<stream>` and uses one destructive call. See [the MCP guard](../operations/mcp.md#the-guard).
 
-`clyote ops flat-parts --adopt` has no MCP tool, like every `clyote ops` command.
+`clyote ops flat-parts --adopt` has no MCP tool, like every `clyote ops` command. <!-- command-check: off --><!-- command-check: on -->
 
 ## Diagnostics
 
