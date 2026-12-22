@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::family::SOURCE_TYPE;
 
 /// The joiner of the origin pipeline ID and an output table name in an output run's pipeline ID.
-const OUTPUT_ID_JOINER: &str = "--";
+pub const OUTPUT_ID_JOINER: &str = "--";
 /// Destination fields that belong to the Pipeline's `output` block.
 /// The pipeline-owned destination fields, from the one list the document model owns.
 const OUTPUT_FIELDS: &[&str] = clyote_core::documents::PIPELINE_OWNED_DESTINATION_FIELDS;

@@ -7459,7 +7459,11 @@ impl crate::sources::SourceAdapter for FamilyCommitAdapter {
         outcome.set_cursor_candidate(
             stream_index,
             crate::commit::CursorStateKind::Datetime,
-            json!("2026-10-04T00:00:00Z"),
+            context
+                .config
+                .get("test_cursor")
+                .cloned()
+                .unwrap_or_else(|| json!("2026-10-04T00:00:00Z")),
         )?;
         Ok(outcome)
     }
@@ -7822,6 +7826,47 @@ fn family_neutral_source_plan_uses_the_shared_fenced_commit_and_cursor_path() {
     assert_eq!(
         unfit_outcome.safe_error_code.as_deref(),
         Some(crate::execution::CODE_OUTPUT_ROWS_INVALID)
+    );
+
+    // A run told to read from somewhere else moves the cursor to where its own read ended, also
+    // when that is behind the committed one: the next run continues from there.
+    plan.read_from(Some(BTreeMap::new()));
+    plan.config
+        .insert("test_cursor".into(), json!("2026-02-01T00:00:00Z"));
+    plan.execute_and_commit_selected_streams(
+        &mut control,
+        "test",
+        "family-read-from-run".into(),
+        "family-read-from-attempt".into(),
+        "fixture-worker",
+        crate::commit::LeasePolicy::new(
+            Duration::from_secs(60),
+            Duration::from_secs(5),
+            Duration::from_secs(1),
+            Duration::from_secs(30),
+            Duration::from_secs(5),
+        )
+        .unwrap(),
+        &NeverCancelled,
+        &mut http,
+        &mut Secrets::default(),
+        &mut Time::default(),
+        PairRunSink {
+            run_id: "family-read-from-run".into(),
+            attempt_id: "family-read-from-attempt".into(),
+            records: Vec::new(),
+            fail_finish: false,
+        },
+        &Limits::default(),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let after_read_from: crate::commit::CommitPointer =
+        serde_json::from_slice(&control.objects["pipelines/test/commit-pointer.json"].bytes)
+            .unwrap();
+    assert_eq!(
+        after_read_from.cursor_states.values().next().unwrap().value,
+        "2026-02-01T00:00:00Z"
     );
 }
 

@@ -485,6 +485,9 @@ fn apply<'a>(
     // The stages that did not finish: what reads them is not run.
     let mut unfinished: BTreeSet<&str> = BTreeSet::new();
     let mut pending: Vec<&str> = Vec::new();
+    // The stages whose tables no run has written, because a taxonomy is not approved: what reads
+    // them waits too.
+    let mut unwritten: BTreeSet<&str> = BTreeSet::new();
     let mut failed: Option<&Step> = None;
     let (mut busy, mut cancelled) = (false, false);
     for step in stages.listed(args) {
@@ -526,6 +529,26 @@ fn apply<'a>(
             entries.push(Value::Object(entry));
             continue;
         }
+        let waits: Vec<&str> = step
+            .after
+            .iter()
+            .map(String::as_str)
+            .filter(|id| unwritten.contains(id))
+            .collect();
+        if !waits.is_empty() {
+            unwritten.insert(&step.id);
+            if !args.json {
+                console.out(&format!(
+                    "{}: not run: it reads stage {}, which waits for a taxonomy and has written nothing yet.",
+                    name(step),
+                    waits.join(", ")
+                ));
+            }
+            entry.insert("status".to_owned(), json!("waiting"));
+            entry.insert("after".to_owned(), json!(waits));
+            entries.push(Value::Object(entry));
+            continue;
+        }
         let ran = execute(
             step,
             program,
@@ -543,6 +566,9 @@ fn apply<'a>(
         };
         copy(&answer, &mut entry);
         if code == Some(i32::from(EXIT_SUCCESS)) {
+            if answer["outputs_written"] == false {
+                unwritten.insert(&step.id);
+            }
             if !args.json {
                 console.out(&format!("{}: {}", name(step), summary(&answer)));
             }
@@ -650,6 +676,8 @@ fn answer(stdout: &[u8]) -> Value {
 fn copy(answer: &Value, entry: &mut Map<String, Value>) {
     for field in [
         "status",
+        "waiting_operations",
+        "rows_waiting",
         "run_id",
         "reused",
         "idle",
@@ -669,6 +697,19 @@ fn copy(answer: &Value, entry: &mut Map<String, Value>) {
 
 /// One line about a stage that ended with exit code 0.
 fn summary(answer: &Value) -> String {
+    // A stage none of whose operations can run says `outputs_written`: it read and wrote nothing.
+    if answer["outputs_written"].is_boolean() {
+        let waiting: Vec<&str> = answer["waiting_operations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        return format!(
+            "waiting for a taxonomy: {}. Nothing was read or written.",
+            waiting.join(", ")
+        );
+    }
     let mut text = if answer["reused"] == true {
         "already done with this idempotency key.".to_owned()
     } else if answer["idle"] == true {

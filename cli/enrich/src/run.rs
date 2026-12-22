@@ -671,7 +671,19 @@ pub fn execute<K: CancellationPort>(
         };
         let began = (!record.operations.is_empty()).then_some(&record);
         let rows = count(&mut loaded, began);
-        waiting::print_blocked(console, json, display_idempotency_key, &note(rows));
+        let outputs_written = match ProcessStores::open(&loaded, &bucket, &prefix) {
+            Ok(mut control) => waiting::written(&mut control, &loaded.pipeline_id, plans.keys()),
+            Err(code) => {
+                return start_failed(console, json, None, display_idempotency_key, code, None);
+            }
+        };
+        waiting::print_blocked(
+            console,
+            json,
+            display_idempotency_key,
+            &note(rows),
+            outputs_written,
+        );
         return EXIT_SUCCESS;
     }
     // The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.

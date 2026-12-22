@@ -21,7 +21,7 @@ use clyote_core::product::binary::CLI;
 use clyote_enrich::Source;
 use clyote_runtime::composition;
 use clyote_runtime::derived::Block;
-use clyote_runtime::derived::output::{OutputSpec, output_configurations};
+use clyote_runtime::derived::output::{OUTPUT_ID_JOINER, OutputSpec, output_configurations};
 use clyote_runtime::derived::publication::{ProductionPublication, output_runner_shared};
 use clyote_runtime::derived::run::{NoHttp, OutputProducer, Relations, Stage, run_derived};
 use clyote_runtime::result::Console;
@@ -200,6 +200,20 @@ pub(crate) fn cursors(
                 .collect()
         })
         .unwrap_or_default())
+}
+
+/// Whether a run has committed one of `tables` of the stage.
+pub(crate) fn written<'a>(
+    control: &mut impl CommitControlPort,
+    stage: &str,
+    mut tables: impl Iterator<Item = &'a String>,
+) -> bool {
+    tables.any(|table| {
+        let output = format!("{stage}{OUTPUT_ID_JOINER}{table}");
+        // A pointer that cannot be read is taken as written: the reader then reports its own error.
+        clyote_core::commit::read_pointer_snapshot(control, &output, TIMEOUT)
+            .map_or(true, |pointer| pointer.is_some())
+    })
 }
 
 /// `from` as the plan takes it: by the source index of each selected stream.
@@ -401,6 +415,7 @@ pub(crate) fn print_blocked(
     json: bool,
     idempotency_key: Option<&str>,
     wait: &Wait<'_>,
+    outputs_written: bool,
 ) {
     crate::telemetry::usage(&crate::telemetry::Usage {
         mode: "run",
@@ -424,6 +439,8 @@ pub(crate) fn print_blocked(
         "status": clyote_enrich::WAITING_FOR_TAXONOMY,
         "reused": false,
         "outputs": [],
+        // `false`: no run of the stage has written its tables, so nothing can read them yet.
+        "outputs_written": outputs_written,
         "waiting_operations": wait.operations,
         "rows_waiting": wait.rows,
         "max_items_per_run": wait.max_items_per_run,
