@@ -2,7 +2,7 @@
 
 The `api` source type reads an HTTP API described by a manifest. Any API is a source once a manifest describes it; Clyote never executes custom code from a manifest.
 
-- [Create a connector from documentation](../../operations/connector-from-documentation.md): `clyote create manifest`, `create manifest NAME --from-openapi FILE` and the MCP prompt `create_connector`.
+- [Create a manifest from documentation](../../operations/connector-from-documentation.md): `clyote create manifest`, `create manifest NAME --from-openapi FILE` and the MCP prompt `create_connector`.
 - [Manifest reference](../clyote-manifest.md): authentication, pagination, record path, cursor and schemas.
 - [Streaming forms](../streaming-webhooks.md) and [gRPC streaming](../streaming-grpc.md): reading a stream where an API offers one.
 

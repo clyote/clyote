@@ -70,7 +70,7 @@ The server speaks the Model Context Protocol over stdio only, negotiating revisi
 | `tools/call` | Runs one tool. |
 | `resources/list`, `resources/read` | The read-only schemas and reference documents compiled into the server. |
 | `resources/templates/list` | Returns an empty list (`{"resourceTemplates": []}`). |
-| `prompts/list`, `prompts/get` | The prompts `create_connector`, `diagnose_run` and `draft_transform`; see [Prompts](#prompts). |
+| `prompts/list`, `prompts/get` | The prompts `create_manifest`, `diagnose_run` and `draft_transform`; see [Prompts](#prompts). |
 | `notifications/cancelled` | Stops the child of the named request, which then gets no response. |
 
 Requests are served one at a time, in the order they arrive. A request other than `initialize` or `ping` before `initialize` is refused. A JSON-RPC batch is refused. A message longer than 1 MiB is answered with a parse error. When the client closes the input, the server answers the requests it has already read and exits. When the process receives SIGTERM, SIGINT or SIGHUP, it ends the child of the request being served without answering that request, flushes its telemetry within five seconds and exits with `0`.
@@ -318,19 +318,19 @@ Read-only documents, compiled into the server, so the agent reads the contract o
 | `clyote://schemas/clyote-manifest.schema.json` | JSON Schema of a manifest. |
 | `clyote://schemas/clyote-pipeline.schema.json` | JSON Schema of a Pipeline document. |
 | `clyote://docs/reference/clyote-manifest.md` | The [manifest reference](../reference/clyote-manifest.md). |
-| `clyote://docs/operations/connector-from-documentation.md` | The [authoring guide](connector-from-documentation.md): how to write a connector from documentation of an API, and what each item becomes in the manifest. |
+| `clyote://docs/operations/connector-from-documentation.md` | The [authoring guide](connector-from-documentation.md): how to write a manifest from documentation of an API, and what each item becomes in the manifest. |
 | `clyote://docs/reference/glossary.md` | The [glossary](../reference/glossary.md). |
 | `clyote://mcp/output-schemas.json` | The full JSON Schema of the result of every tool. |
 
 ## Prompts
 
-The server offers three prompts: `create_connector`, which starts the work of writing a connector from documentation of its API; `diagnose_run`, which triages a failed run; and `draft_transform`, which drafts a `transform` stage for a declared schema. A prompt is text for the agent: it reads nothing, runs nothing and calls no tool.
+The server offers three prompts: `create_manifest`, which starts the work of writing a manifest from documentation of its API; `diagnose_run`, which triages a failed run; and `draft_transform`, which drafts a `transform` stage for a declared schema. A prompt is text for the agent: it reads nothing, runs nothing and calls no tool.
 
-### `create_connector`
+### Prompt `create_manifest`
 
 | Argument | Meaning |
 |---|---|
-| `name` | Required. The connector id: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. |
+| `name` | Required. The manifest id: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. |
 | `documentation` | Optional. Where the API is documented: paths inside the working directory and public `https://` URLs without user information, query or fragment, separated by commas, at most 16. The prompt repeats an entry only in a form `create_manifest` accepts: a path inside the working directory given as an absolute path is repeated relative to it. |
 | `notes` | Optional. Free text from the person, at most 4000 bytes. |
 
@@ -349,7 +349,7 @@ The arguments are untrusted. A `documentation` entry that is not an `https://` U
 | `run_id` | Optional. The id of the run, a UUID. |
 | `pointer` | Optional. The JSON Pointer or path the diagnostic named, at most 2000 bytes. |
 
-The message gives the agent the order of work: call `explain` with the code, because the registered summary and action are the authority on what it means; say what the action asks the person to change and where, and change nothing itself; call `status` (with `stage` for an `enrich` stage) only when the person agrees; name the commit outcome as committed, not committed or unknown; **when it is unknown, suggest no replay, call neither `run` nor `repair`, ask the person to reconcile the destination first, and offer `repair` with `plan`**, which reads and plans; and end with a short report that quotes a log line only as far as the diagnosis needs and repeats no credential or row value. A bad `code`, `exit_code` or `run_id` is refused as for `create_connector`. The values are written into the message as JSON strings and described as data.
+The message gives the agent the order of work: call `explain` with the code, because the registered summary and action are the authority on what it means; say what the action asks the person to change and where, and change nothing itself; call `status` (with `stage` for an `enrich` stage) only when the person agrees; name the commit outcome as committed, not committed or unknown; **when it is unknown, suggest no replay, call neither `run` nor `repair`, ask the person to reconcile the destination first, and offer `repair` with `plan`**, which reads and plans; and end with a short report that quotes a log line only as far as the diagnosis needs and repeats no credential or row value. A bad `code`, `exit_code` or `run_id` is refused as for `create_manifest`. The values are written into the message as JSON strings and described as data.
 
 ### `draft_transform`
 
@@ -361,7 +361,7 @@ The message gives the agent the order of work: call `explain` with the code, bec
 
 The message tells the agent to work from the declared schema only and read no real rows; to write a small synthetic Parquet file in the working directory with its own file tools, with nulls, a duplicate key and edge values; to try the SQL with `sample` (`stage` and `input`), then check it with `validate` and `show_pipeline`; to hand the draft to the person marked as a draft, asking for a review of the SQL line by line (conditions, keys, nulls, duplicates and the row count of each output); and to run nothing against real data.
 
-In Claude Code a server prompt appears as a slash command, `/mcp__<server>__<prompt>`: with the server registered as `clyote`, `/mcp__clyote__create_connector`. How other clients present a prompt was not checked here.
+In Claude Code a server prompt appears as a slash command, `/mcp__<server>__<prompt>`: with the server registered as `clyote`, `/mcp__clyote__create_manifest`. How other clients present a prompt was not checked here.
 
 ## Safety
 
