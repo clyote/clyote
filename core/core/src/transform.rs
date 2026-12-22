@@ -25,7 +25,7 @@ pub use block::{MAX_OUTPUTS, TransformBlock, TransformOutput, order_column_is_ty
 pub(crate) use stage::inputs_of;
 pub use stage::{
     Companion, Entry, Step, Tool, check as check_stages, check_bundle, companion, in_place,
-    note_stage, remap_all, retarget, run_order, select, shown_in, stages, strip_stages,
+    note_stage, remap_all, retarget, run_order, select, shown_in, stages, strip_stages, unlabelled,
 };
 
 use serde_json::Value;

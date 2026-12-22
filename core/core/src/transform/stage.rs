@@ -107,6 +107,25 @@ pub fn stages(pipeline: &Value, tool: Tool) -> Vec<Entry<'_>> {
         .collect()
 }
 
+/// The classifications of the enrich stage `id` of `pipeline` whose taxonomy file is not written:
+/// their labels are still to be proposed and approved. `directory` is the Pipeline's.
+#[must_use]
+pub fn unlabelled<'a>(pipeline: &'a Value, directory: &std::path::Path, id: &str) -> Vec<&'a str> {
+    pipeline[Tool::Enrich.key()][id]["outputs"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(_, output)| output["operations"].as_object().into_iter().flatten())
+        .filter(|(_, operation)| {
+            operation["kind"] == "classification"
+                && operation["taxonomy"]["file"]
+                    .as_str()
+                    .is_some_and(|file| !directory.join(file).exists())
+        })
+        .map(|(name, _)| name.as_str())
+        .collect()
+}
+
 /// Removes each tool's key from `pipeline`. The Pipeline a run of the extraction reads holds no
 /// stage, so editing a stage cannot change what identifies the extraction.
 pub fn strip_stages(pipeline: &mut Value) {

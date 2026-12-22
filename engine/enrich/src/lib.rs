@@ -93,8 +93,8 @@ pub use model::{
 };
 pub use prompt::{ItemError, OTHER_LABEL, PlannedOperation, to_provider_schema};
 pub use propose::{
-    Candidate, DEFAULT_CHUNK_TOKENS, Draft, MAX_TEXT_CHARS, MIN_CHUNK_TOKENS, ProposeRequest,
-    Reason, Sample, draft_path, propose, sample,
+    Candidate, DEFAULT_CHUNK_TOKENS, Draft, MAX_TEXT_CHARS, MIN_CHUNK_TOKENS, ProposeEstimate,
+    ProposeRequest, Reason, Sample, draft_path, estimate_proposal, propose, sample,
 };
 pub use rate::{Aimd, Permit, TokenBucket};
 pub use schema::check_stream_schemas;

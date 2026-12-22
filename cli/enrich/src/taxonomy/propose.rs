@@ -9,6 +9,7 @@
 //! store, and as a file to edit: beside the taxonomy file, or in `--out-dir`.
 
 use clyote_runtime::exit::EXIT_SUCCESS;
+use clyote_runtime::invocation::{configured_pipeline_digest, pipeline_digest_matches};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -67,6 +68,10 @@ pub struct ProposeArgs {
     /// kept.
     #[arg(long, value_name = "DIR")]
     pub out_dir: Option<PathBuf>,
+    /// Say what would be sent to the model and what it may cost: no model call, and nothing is
+    /// written.
+    #[arg(long)]
+    pub plan: bool,
     /// Print the result as JSON.
     #[arg(long)]
     pub json: bool,
@@ -187,6 +192,13 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
     };
     crate::validate::warn_if_unpriced(&valid, console);
     let loaded = &valid.loaded;
+    if !pipeline_digest_matches(
+        loaded.pipeline_file_sha256(),
+        configured_pipeline_digest().as_deref(),
+    ) {
+        let code = "CLY-RUN-PIPELINE-CONFIG-MISMATCH";
+        return start_failed(console, json, None, None, code, None);
+    }
     crate::notice::begin(&loaded.pipeline_id, None);
     let target = match select(
         &valid.block,
@@ -240,6 +252,9 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Ok(Some(text)) => {
             result["status"] = json!("exists");
             result["calls"] = json!(0);
+            if args.plan {
+                return print_plan(console, json, &result);
+            }
             return finish(console, args, &taxonomy_file, result, &text);
         }
         Ok(None) => {}
@@ -269,6 +284,43 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
     let sample = clyote_enrich::sample(candidates, seed, sample_size as usize);
 
     let block = &valid.block;
+    if args.plan {
+        let estimate = match clyote_enrich::estimate_proposal(&sample, args.chunk_tokens) {
+            Ok(estimate) => estimate,
+            Err(diagnostic) => return refuse(console, json, &Failure(vec![diagnostic])),
+        };
+        result["status"] = json!("plan");
+        result["host"] = json!(crate::vertex::host(
+            block.model.endpoint.as_deref(),
+            &block.model.location
+        ));
+        result["model"] = json!(target.operation.model_name(&block.model));
+        result["items"] = json!(sample.items.len());
+        result["sample"] = json!({
+            "seed": seed,
+            "size": sample.items.len(),
+            "texts_found": texts_found,
+            "digest": sample.digest,
+        });
+        result["chunks"] = json!(estimate.chunks);
+        result["calls"] = json!(estimate.calls);
+        result["input_tokens"] = json!(estimate.input_tokens);
+        result["max_output_tokens"] = json!(estimate.max_output_tokens);
+        match block.model.pricing {
+            Some(pricing) => {
+                result["estimated_usd"] = json!(
+                    (estimate.input_tokens as f64 * pricing.input_text
+                        + estimate.max_output_tokens as f64 * pricing.output)
+                        / 1_000_000.0
+                );
+            }
+            None => result["cost_unknown"] = json!(true),
+        }
+        return print_plan(console, json, &result);
+    }
+    if let Some(found) = models::unreadable_key(block) {
+        return refuse(console, json, &Failure(vec![validate::in_stage(found)]));
+    }
     let factory = match models::factory(block) {
         Ok(factory) => factory,
         Err(_) => {
@@ -388,6 +440,39 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         result["cost_unknown"] = json!(true);
     }
     finish(console, args, &taxonomy_file, result, &text)
+}
+
+/// Prints what `--plan` found. Nothing was called and nothing was written.
+fn print_plan(console: &mut dyn Console, json: bool, result: &Value) -> u8 {
+    if json {
+        console.out(&result.to_string());
+        return EXIT_SUCCESS;
+    }
+    let id = format!(
+        "{}@{}",
+        result["name"].as_str().unwrap_or_default(),
+        result["version"]
+    );
+    if result["status"] == "exists" {
+        console.out(&format!(
+            "The draft of {id} is already in the store: a proposal would call no model."
+        ));
+    } else {
+        console.out(&format!(
+            "Plan for the draft of {id}: {} of {} text(s) would go to {} at {}, in about {} call(s), at most {}.",
+            result["items"],
+            result["sample"]["texts_found"],
+            result["model"].as_str().unwrap_or_default(),
+            result["host"].as_str().unwrap_or_default(),
+            result["calls"],
+            crate::cost::amount(
+                result["estimated_usd"].as_f64().unwrap_or(0.0),
+                result["cost_unknown"] == true,
+            ),
+        ));
+    }
+    console.out("Nothing was called and nothing was written.");
+    EXIT_SUCCESS
 }
 
 /// The refusal of a proposal that a token limit stopped: nothing is written, and what was paid is

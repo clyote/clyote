@@ -176,15 +176,22 @@ fn detect_stream(
     .map_err(|failure| failure.to_string())?;
     crate::commands::insecure_transport::warn_on_stderr(loaded.plan.insecure_http_hosts());
 
-    let _ = crate::commands::read::execute_source_only_read(
+    let read = crate::commands::read::execute_source_only_read(
         &loaded,
         BTreeMap::new(),
         &mut http,
         &mut secrets,
         &mut clock,
         &limits,
-    )
-    .map_err(|error| error.to_string())?;
+    );
+    if let Err(error) = read {
+        // A stream that declares a pagination asks for a second page, which the one page of the
+        // probe refuses. Detection looks at the first response, which was read.
+        let code = error.code();
+        if code != "CLY-RUN-BUDGET" || http.first_exchange.is_none() {
+            return Err(probe_failed(target, &code, error.to_string()));
+        }
+    }
 
     let captured = http.first_exchange.take().ok_or_else(|| {
         "CLY-MANIFEST-DETECT-NO-RESPONSE: stream probe did not issue a GET request.".to_owned()
@@ -265,6 +272,19 @@ fn detect_stream(
                 "# GAP: pagination for stream '{target}' was not detected (tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages)\n"
             )))
         }
+    }
+}
+
+/// Why `target` could not be probed. An error that says only its code gets what the code means.
+fn probe_failed(target: &str, code: &str, said: String) -> String {
+    match clyote_core::diagnostic_registry::lookup(code) {
+        Some(entry) if said == code => {
+            format!(
+                "{code}: stream '{target}' could not be probed. {}",
+                entry.summary
+            )
+        }
+        _ => said,
     }
 }
 

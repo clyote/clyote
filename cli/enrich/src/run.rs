@@ -514,7 +514,7 @@ pub fn execute<K: CancellationPort>(
     panic_hook::set_pipeline(&valid.loaded.pipeline_id);
     notice::begin(&valid.loaded.pipeline_id, None);
     if !pipeline_digest_matches(
-        &valid.loaded.report.pipeline_sha256,
+        valid.loaded.pipeline_file_sha256(),
         configured_pipeline_digest().as_deref(),
     ) {
         return start_failed(
@@ -524,6 +524,24 @@ pub fn execute<K: CancellationPort>(
             None,
             "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
             None,
+        );
+    }
+    // A model key that cannot be read stops the run before it opens or calls anything.
+    if let Some(found) = models::unreadable_key(&valid.block) {
+        let found = validate::in_stage(found);
+        console.err(&format!(
+            "{}: {}: {}. No model was called.",
+            found.code,
+            found.path,
+            found.detail.as_deref().unwrap_or_default()
+        ));
+        return start_failed(
+            console,
+            json,
+            None,
+            None,
+            "configuration_invalid",
+            Some(failure_of(validate::Failure(vec![found]))),
         );
     }
     // Local secrets are checked before the run opens anything. Cloud secrets keep their lazy
@@ -547,6 +565,20 @@ pub fn execute<K: CancellationPort>(
             );
         }
     };
+    // This is a second read of the file, and it is the one the run goes on with.
+    if !pipeline_digest_matches(
+        loaded.pipeline_file_sha256(),
+        configured_pipeline_digest().as_deref(),
+    ) {
+        return start_failed(
+            console,
+            json,
+            None,
+            None,
+            "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
+            None,
+        );
+    }
     if let Err(code) = secrets.preflight(&loaded.plan) {
         return start_failed(console, json, None, None, code, None);
     }

@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clyote_enrich::{
-    EnrichBlock, Model, ModelError, ModelErrorKind, ModelRequest, ModelResponse, Pricing, Provider,
-    TokenCount,
+    Diagnostic, EnrichBlock, Model, ModelError, ModelErrorKind, ModelRequest, ModelResponse,
+    Pricing, Provider, TokenCount,
 };
 use clyote_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
 
@@ -63,6 +63,31 @@ fn config(block: &EnrichBlock) -> VertexConfig {
         request_timeout: request_timeout(block),
         allow_inline_audio: block.audio.allow_inline_audio,
     }
+}
+
+/// The refusal of a block whose model key cannot be read, so a command stops before it calls
+/// anyone. It names the variable or the reference, never a value. `None` when the block names no
+/// key, or the key is there.
+pub(crate) fn unreadable_key(block: &EnrichBlock) -> Option<Diagnostic> {
+    let reference = block.model.api_key_secret.as_deref()?;
+    if crate::chat::read_key(reference, request_timeout(block))
+        .is_some_and(|key| !key.trim().is_empty())
+    {
+        return None;
+    }
+    let detail = match reference.strip_prefix("env:") {
+        Some(name) => format!("the environment variable {name} has no value"),
+        None => format!("{reference} cannot be read"),
+    };
+    Some(
+        Diagnostic::new(
+            "CLY-SECRET-BACKEND-UNAVAILABLE",
+            "pipeline",
+            "/enrich/model/api_key_secret",
+            "The key of the model endpoint cannot be read: set the variable this key names. No model was called.",
+        )
+        .with_detail(detail),
+    )
 }
 
 fn build(block: &EnrichBlock) -> Result<Box<dyn Model>, ModelError> {

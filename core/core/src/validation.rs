@@ -207,6 +207,17 @@ const UPDATER_STRUCTURE: &[&str] = &[
     "refresh_token_error_values",
 ];
 
+/// Whether `pointer` is the `model.api_key_secret` of an enrich stage, as the Pipeline writes it
+/// (`/enrich/<stage>/…`) or in the one block a stage is rebuilt into (`/enrich/…`).
+fn is_model_key(pointer: &str) -> bool {
+    pointer.strip_prefix("/enrich/").is_some_and(|rest| {
+        matches!(
+            rest.split('/').collect::<Vec<_>>().as_slice(),
+            ["model", "api_key_secret"] | [_, "model", "api_key_secret"]
+        )
+    })
+}
+
 pub(crate) fn inspect_inline_secrets(
     value: &Value,
     document: &'static str,
@@ -357,8 +368,17 @@ fn scan_inline_secrets(
                     && child
                         .as_str()
                         .is_some_and(crate::secrets::reference_is_valid);
+                // The one other field that takes a reference under a secret's name: the key of a
+                // stage's model endpoint, which `clyote enrich` reads itself. Only what a
+                // registered syntax parses passes, so a literal key is still refused.
+                let model_key_reference = document == "pipeline"
+                    && is_model_key(&child_path)
+                    && child
+                        .as_str()
+                        .is_some_and(crate::secrets::matches_registered_syntax);
                 let inline_secret = if secret_key(key)
                     && !destination_reference
+                    && !model_key_reference
                     && !token_metadata
                     && !token_count
                     && !structural

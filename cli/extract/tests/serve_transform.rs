@@ -579,6 +579,50 @@ fn the_derived_pipeline_runs_after_each_committed_raw_run_and_never_after_an_idl
     assert_eq!(names, [(1, "alpha-renamed"), (2, "beta"), (3, "gamma")]);
 }
 
+#[test]
+fn a_pinned_project_runs_its_stage_and_refuses_another_digest() {
+    let workspace = Workspace::new("pinned");
+    let api = Api::start("updated_at");
+    raw_pipeline(&workspace, &api);
+    derived_pipeline(&workspace, "SELECT id, name, updated_at FROM items");
+    let digest = clyote_core::digest::sha256_hex(
+        std::fs::read(workspace.0.join("raw/pipeline.yaml")).unwrap(),
+    );
+    let pinned = |stage_pin: &str| {
+        workspace.write(
+            "serve.yaml",
+            &format!(
+                "api_version: clyote/v1\nkind: serve\nlimits: {LIMITS}\npipelines:\n  - pipeline: raw/pipeline.yaml\n    sha256: {digest}\n  - pipeline: raw/pipeline.yaml\n    stage: derived-items\n    after: raw-items\n    sha256: {stage_pin}\n"
+            ),
+        )
+    };
+    let transform = transform_binary();
+
+    let path = pinned(&"0".repeat(64));
+    let output = clyote(&transform)
+        .args(["validate", "--json"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert_ne!(output.status.code(), Some(0), "{}", rendered(&output));
+    assert!(
+        rendered(&output).contains("CLY-SERVE-PIPELINE-PIN-MISMATCH"),
+        "{}",
+        rendered(&output)
+    );
+
+    // The pin of the entry reaches the stage's child, which reads the same file.
+    let path = pinned(&digest);
+    let mut service = Service::start(&path, &transform);
+    api.push(item(1, "alpha", "2026-01-02T00:00:00Z"));
+    let (status, first) = service.run_raw("raw-1");
+    assert_eq!(status, 200, "{first}");
+    let finished = service.wait_for("clyote_serve_after_finished", 1);
+    assert_eq!(finished[0]["outcome"], "succeeded", "{finished:?}");
+    let (code, _) = service.terminate();
+    assert_eq!(code, Some(0));
+}
+
 /// With a collector, each lifecycle event of the derived pipeline reaches it once: the `clyote-transform`
 /// child exports it, and the service that relays the child's line does not export it again.
 #[cfg(feature = "otel-otlp")]

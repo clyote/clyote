@@ -234,6 +234,38 @@ fn propose_samples_chunks_merges_and_writes_a_valid_create_only_draft() {
 }
 
 #[test]
+fn a_plan_says_what_a_proposal_would_send_and_calls_nobody() {
+    let world = cached("tax-plan", "new_items_only");
+    let (fake, _) = proposal_fake();
+    let out = world.dir("drafts");
+    let out_arg = out.display().to_string();
+
+    let (code, plan, stderr) = proposed(&world, &fake, &["--plan", "--out-dir", &out_arg]);
+    assert_eq!(code, Some(0), "{plan} {stderr}");
+    assert_eq!(plan["status"], "plan", "{plan}");
+    assert_eq!(plan["items"], MEMOS, "{plan}");
+    assert_eq!(plan["sample"]["texts_found"], MEMOS, "{plan}");
+    assert!(!plan["model"].as_str().unwrap().is_empty(), "{plan}");
+    assert!(!plan["host"].as_str().unwrap().is_empty(), "{plan}");
+    let chunks = plan["chunks"].as_u64().unwrap();
+    assert!(chunks >= 2, "{plan}");
+    assert_eq!(plan["calls"].as_u64().unwrap(), chunks + 1, "{plan}");
+    // A cost when the stage has a price list, else that it is unknown; never a zero.
+    assert_ne!(
+        plan["estimated_usd"].as_f64().is_some_and(|usd| usd > 0.0),
+        plan["cost_unknown"] == true,
+        "{plan}"
+    );
+    assert_eq!(generate_calls(&fake), 0, "nothing was called");
+    assert!(!out.exists(), "nothing was written");
+
+    // The proposal itself has written nothing before, so it is still to be made.
+    let (code, result, stderr) = proposed(&world, &fake, &["--out-dir", &out_arg]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(result["status"], "proposed", "{result}");
+}
+
+#[test]
 fn the_sample_is_the_same_for_the_same_seed_and_cache_and_differs_for_another_seed() {
     let world = cached("tax-seed", "new_items_only");
     let (fake, _) = proposal_fake();

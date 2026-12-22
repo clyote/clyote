@@ -653,6 +653,47 @@ fn detect_pagination_body_next_url() {
     assert_validate_passes(&out_manifest, &conn, &dest);
 }
 
+/// With `--force` the probe reads through the pagination the stream declares, which asks for a
+/// second page the probe does not give it: what it looks at is the first response.
+#[test]
+fn detect_pagination_again_over_a_declared_one_reads_the_first_response() {
+    let server = MockServer::start(|req| {
+        let body = if req.url().contains("page=2") {
+            serde_json::json!({ "data": [{ "id": 2 }], "links": { "next": null } })
+        } else {
+            serde_json::json!({ "data": [{ "id": 1 }], "links": { "next": "/items?page=2" } })
+        };
+        (200, vec![], body.to_string())
+    });
+    let dir = temp_dir("detect-again");
+    let declared = serde_json::json!({"type": "next_url", "next_url_path": ["links", "next"]});
+    let (source, conn, _) =
+        write_source_and_pipeline(&dir, &server.addr, "GET", "items", Some(declared));
+    let out_manifest = dir.join("out.yaml");
+    let out = clyote(&[
+        "detect",
+        "pagination",
+        "--source",
+        source.to_str().unwrap(),
+        "--pipeline",
+        conn.to_str().unwrap(),
+        "--stream",
+        "items",
+        "--force",
+        "--out",
+        out_manifest.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr: {said}");
+    assert!(said.contains("detected pagination"), "{said}");
+    assert!(!said.contains("CLY-RUN-BUDGET"), "{said}");
+    let doc: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&out_manifest).unwrap()).unwrap();
+    assert_eq!(doc["streams"][0]["pagination"]["type"], "next_url");
+}
+
 #[test]
 fn detect_pagination_cursor_token() {
     let server = MockServer::start(|req| {

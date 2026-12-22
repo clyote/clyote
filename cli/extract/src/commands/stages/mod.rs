@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 
 use clyote_core::execution::CancellationPort;
 use clyote_core::product::binary::CLI;
-use clyote_core::transform::{Step, Tool};
+use clyote_core::transform::{Step, Tool, unlabelled};
 use clyote_runtime::companion::{self, Located};
 use clyote_runtime::exit::{
     EXIT_NOT_STARTED, EXIT_RETRY_LATER, EXIT_RUN_CANCELLED, EXIT_RUN_FAILED, EXIT_SUCCESS,
@@ -469,24 +469,6 @@ fn stage_command(pipeline: &str, step: &Step, plan: bool) -> String {
         (false, false) => "",
     };
     format!("{CLI} run {pipeline} --stage {}{option}", step.id)
-}
-
-/// The classifications of the enrich stage `id` of `document` whose taxonomy file is not written:
-/// their labels are still to be proposed and approved. `directory` is the Pipeline's.
-fn unlabelled<'a>(document: &'a Value, directory: &Path, id: &str) -> Vec<&'a str> {
-    document["enrich"][id]["outputs"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .flat_map(|(_, output)| output["operations"].as_object().into_iter().flatten())
-        .filter(|(_, operation)| {
-            operation["kind"] == "classification"
-                && operation["taxonomy"]["file"]
-                    .as_str()
-                    .is_some_and(|file| !directory.join(file).exists())
-        })
-        .map(|(name, _)| name.as_str())
-        .collect()
 }
 
 /// The line that says the labels of `operation` of the stage `id` come first, with the command.
