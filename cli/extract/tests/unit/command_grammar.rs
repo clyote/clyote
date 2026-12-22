@@ -112,6 +112,8 @@ struct Entry {
     words: Vec<String>,
     about: String,
     arguments: Vec<Value>,
+    /// The effect of the command, and what a flag of it raises the effect to.
+    effects: Vec<String>,
 }
 
 impl Entry {
@@ -136,6 +138,16 @@ fn entries(surface: Option<&str>, tree: &Value, listed: impl Fn(&[String]) -> bo
                 words: surface.map(str::to_owned).into_iter().chain(path).collect(),
                 about: command["about"].as_str().unwrap_or_default().to_owned(),
                 arguments: command["arguments"].as_array().cloned().unwrap_or_default(),
+                effects: std::iter::once(&command["effect"])
+                    .chain(
+                        command["effect_flags"]
+                            .as_object()
+                            .into_iter()
+                            .flat_map(serde_json::Map::values),
+                    )
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect(),
             })
         })
         .collect()
@@ -312,4 +324,74 @@ fn plan_is_the_only_option_that_writes_nothing() {
         };
         assert!(has(new) && !has(old), "`{command} {old}`");
     }
+}
+
+/// The effects of a command that changes what is stored.
+const CHANGES: &[&str] = &["writes_destination", "changes_state", "deletes"];
+
+/// `run` and `serve` are what writes; `create` asks its own questions and overwrites nothing
+/// without `--force`; `enrich` and `ops` alone only start the commands below them.
+const NOT_ASKING: &[&str] = &["run", "serve", "enrich", "ops"];
+
+/// Commands that change something and lack `--plan` or `--yes`: which, and why.
+const WITHOUT: &[(&str, &[&str], &str)] = &[
+    (
+        "enrich ledger release",
+        &["--plan", "--yes"],
+        "takes back the token reservation of the one entry named, and touches no data",
+    ),
+    (
+        "ops attachments sync",
+        &["--plan", "--yes"],
+        "copies the attachments of one pinned generation, as `run` copies rows: it deletes nothing",
+    ),
+    (
+        "ops flat-parts",
+        &["--plan"],
+        "what it would copy, delete or merge is known only by doing it; --prune and --compact ask",
+    ),
+    (
+        "ops history index",
+        &["--plan", "--yes"],
+        "writes nothing with --collect until --apply, which deletes only index objects no pointer reaches",
+    ),
+];
+
+#[test]
+fn a_command_that_changes_something_has_a_plan_and_asks() {
+    let mut listed = BTreeSet::new();
+    for entry in tree() {
+        let path = entry.path();
+        let changes = entry
+            .effects
+            .iter()
+            .any(|effect| CHANGES.contains(&effect.as_str()));
+        if !changes || NOT_ASKING.contains(&path.as_str()) || entry.words[0] == "create" {
+            continue;
+        }
+        let missing: Vec<&str> = ["--plan", "--yes"]
+            .into_iter()
+            .filter(|long| {
+                !entry
+                    .arguments
+                    .iter()
+                    .any(|argument| argument["long"].as_str() == Some(long))
+            })
+            .collect();
+        let allowed = WITHOUT.iter().find(|(command, ..)| *command == path);
+        assert_eq!(
+            missing,
+            allowed.map_or(&[][..], |(_, without, _)| without),
+            "`{path}`"
+        );
+        if let Some((command, _, why)) = allowed {
+            assert!(!why.is_empty());
+            listed.insert(*command);
+        }
+    }
+    let all: BTreeSet<&str> = WITHOUT.iter().map(|(command, ..)| *command).collect();
+    assert_eq!(
+        listed, all,
+        "an exception names no command that changes something"
+    );
 }

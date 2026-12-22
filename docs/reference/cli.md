@@ -455,12 +455,15 @@ command, and a missing subcommand is an error (exit 64):
 | Command | What it does |
 | --- | --- |
 | `clyote repair --plan --pipeline <file> --stream <name> [--from] [--to] [--dedup] [--step] [--client-side-range] [--count] [--low-ratio] [--json]` | Resolves the defaults, prints the repair and its `run` arguments, and writes nothing. The only command that resolves a default. |
-| `clyote repair --pipeline <file> --stream <name> --from <instant> --to <instant> --dedup <value> --step <duration> [--client-side-range] [--max-runs <n>] [--json]` | Reads the range one window at a time (for a stream with partitions, one partition after the other), commits each window with its progress, and leaves the live cursor alone. Every argument is required. |
+| `clyote repair --pipeline <file> --stream <name> --from <instant> --to <instant> --dedup <value> --step <duration> [--client-side-range] [--max-runs <n>] [--yes] [--json]` | Reads the range one window at a time (for a stream with partitions, one partition after the other), commits each window with its progress, and leaves the live cursor alone. Every argument is required. |
 | `clyote list repairs --pipeline <file> [--json]` | Lists the repairs of the pipeline with their progress. |
-| `clyote repair --abandon --pipeline <file> <id> [--json]` | Ends a repair and keeps the windows it committed. |
+| `clyote repair --abandon --pipeline <file> <id> [--plan] [--yes] [--json]` | Ends a repair and keeps the windows it committed. |
 
 `plan` and `run` take the limit and resource flags of `clyote run`. A refusal exits 2 and names a
 `CLY-REPAIR-*` code; `run` exits 3 when its run failed and 4 when it was cancelled.
+
+A repair and `--abandon` ask before they write. Without a terminal they need `--yes`, and `--plan` says what
+would happen and writes nothing.
 
 `clyote repair` works for every incremental stream with a datetime cursor: a child, a stream with a partition router, a stream whose partitions share one cursor and an asynchronous job stream included (see [Streams with partitions](repair.md#streams-with-partitions)). `--client-side-range` is for an API that takes no window start or end: each partition is read to the present in one window and only the rows of the range are kept. Incrementing and sync-token cursors, full refresh, `files` blocks and sources that are not APIs are refused with `CLY-REPAIR-CURSOR-UNSUPPORTED` or `CLY-REPAIR-STREAM-UNSUPPORTED`.
 
@@ -488,8 +491,9 @@ trees, and `clyote transform help --json` or `clyote enrich help --json` the sam
 
 ## Operator commands
 
-`clyote ops` (`clyote ops`) provides `clean`, `export`, `history`, `repartition`, `migrate`, `attachments`,
-and `flat-parts`.
+`clyote ops` (`clyote ops`) provides `clean`, `export`, `history`, `repartition`, `migrate`, `iceberg`,
+`attachments`, and `flat-parts`. A command that deletes or rewrites asks first at a terminal and needs `--yes`
+elsewhere.
 
 With an OpenTelemetry endpoint set, every command of `clyote ops`, `clyote transform` and `clyote enrich` except `help` and
 `completions` is one span, one count and one `clyote_command_finished` event, once: a command that failed carries its exit code by

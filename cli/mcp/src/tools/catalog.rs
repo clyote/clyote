@@ -10,6 +10,8 @@ const PIPELINE: &str = "Path of the Pipeline document (`kind: pipeline`), inside
 const CLYOTE_ENRICH_PIPELINE: &str = "Path of the Pipeline document (`kind: pipeline`) with an `enrich` block, inside the working directory. Its model endpoint must be Google's Vertex origin, and it has no `audio` block. An operator must approve its pricing and budget by passing its SHA-256 digest in CLYOTE_ENRICH_MCP_PIPELINE_SHA256. The Source, Destination and manifest it links must be inside it too.";
 /// What `confirm` is, for every tool that deletes or resets.
 const CONFIRM: &str = "Confirms the call: the id of the Pipeline, the effect and the stream, joined by `:`, such as `orders:state_reset:items`. A boolean, or any other text, is refused.";
+/// What `ops_migrate` says of itself.
+const MIGRATE_ABOUT: &str = "Move the data of a Pipeline's destination to the current output contract version, in place, one version at a time (`clyote ops migrate`). This rewrites committed data. `confirm` is required, as `<pipeline id>:migrate`, unless `dry_run` is true: a dry run reports what would be rewritten or renamed, and writes, renames and deletes nothing. The server stops a call after 900 seconds; the command finishes a migration that stopped halfway when it runs again.";
 /// What `confirm` is for `ops_migrate`, which names no stream and needs none for a dry run.
 const MIGRATE_CONFIRM: &str = "Confirms the call: the id of the Pipeline and the effect, joined by `:`, as in `orders:migrate`. Required unless `dry_run` is true. A boolean, or any other text, is refused.";
 
@@ -869,7 +871,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             )
         ],
         [],
-        []
+        ["--yes"]
     ),
     command_tool!(
         "ops_attachments_inventory",
@@ -931,7 +933,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             OPTIONAL_CONFIRM,
         ],
         [],
-        ["--json"]
+        ["--json", "--yes"]
     ),
     Tool {
         name: "ops_gc",
@@ -993,8 +995,8 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     Tool {
         name: "ops_migrate",
-        title: "Move the data of a Pipeline's destination to the current output contract version, in place, one version at a time (`clyote ops migrate`). This rewrites committed data. `confirm` is required, as `<pipeline id>:migrate`, unless `dry_run` is true: a dry run reports what would be rewritten or renamed, and writes, renames and deletes nothing. The server stops a call after 900 seconds; the command finishes a migration that stopped halfway when it runs again.",
-        description: "Move the data of a Pipeline's destination to the current output contract version, in place, one version at a time (`clyote ops migrate`). This rewrites committed data. `confirm` is required, as `<pipeline id>:migrate`, unless `dry_run` is true: a dry run reports what would be rewritten or renamed, and writes, renames and deletes nothing. The server stops a call after 900 seconds; the command finishes a migration that stopped halfway when it runs again.",
+        title: MIGRATE_ABOUT,
+        description: MIGRATE_ABOUT,
         class: Class::Deletes {
             effect: "migrate",
             scope: None,

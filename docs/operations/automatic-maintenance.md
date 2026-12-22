@@ -139,6 +139,9 @@ The tick lists at most 200000 objects per collector; a pipeline with more fails 
 any deletion, reported in `errors`. Run `clyote ops clean --max-objects` for a larger one. Compaction
 (`clyote ops flat-parts --compact`) is not part of the tick.
 
+By hand, `clyote ops flat-parts --prune` and `--compact` ask before they delete. A scheduler has no terminal to
+ask at, so it passes `--yes`.
+
 ## Empty views with `layout: flat_parts` (`empty_part: true`)
 
 When a stream legitimately returns zero rows (such as reference lists empty in an organization),

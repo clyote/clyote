@@ -443,6 +443,13 @@
           "help": "With --compact: the most bytes one day's files may hold together (1 MiB to 4 GiB)"
         },
         {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --prune or --compact: delete without asking. Needed without a terminal"
+        },
+        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
@@ -762,7 +769,27 @@
           "help": "Newest snapshots kept, by sequence number. Every ref's snapshot (`main`, other branches, tags) is kept as well. `main` counts among the newest when it is one of them. At least 1",
           "minimum": 1,
           "maximum": 4294967295
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say how many snapshots of each table would expire, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Expire without asking. Needed without a terminal"
         }
+      ],
+      "conflicts": [
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     },
     {

@@ -17,6 +17,12 @@ pub(crate) struct IcebergArgs {
     /// tags) is kept as well. `main` counts among the newest when it is one of them. At least 1.
     #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
     retain_snapshots: u32,
+    /// Say how many snapshots of each table would expire, and write nothing.
+    #[arg(long)]
+    plan: bool,
+    /// Expire without asking. Needed without a terminal.
+    #[arg(long, conflicts_with = "plan")]
+    yes: bool,
 }
 
 #[cfg(not(feature = "iceberg-rest"))]
@@ -30,7 +36,7 @@ pub(crate) fn iceberg(_args: IcebergArgs, json: bool) -> ExitCode {
 }
 
 #[cfg(feature = "iceberg-rest")]
-pub(crate) fn iceberg(args: IcebergArgs, _json: bool) -> ExitCode {
+pub(crate) fn iceberg(args: IcebergArgs, json: bool) -> ExitCode {
     let loaded = match super::load_pipeline(args.pipeline.as_deref()) {
         Ok(loaded) => loaded,
         Err(failure) => {
@@ -46,11 +52,23 @@ pub(crate) fn iceberg(args: IcebergArgs, _json: bool) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    match clyote_runtime::iceberg_publication::maintain_destination(
-        &loaded,
-        &mut secrets,
-        args.retain_snapshots as usize,
-    ) {
+    let retain = args.retain_snapshots as usize;
+    let result = if args.plan {
+        clyote_runtime::iceberg_publication::plan_maintenance(&loaded, &mut secrets, retain)
+    } else {
+        let question = format!(
+            "Expire the old snapshots of the Iceberg tables of {}? The newest {retain} of each \
+             stay, and the older ones can no longer be read.",
+            loaded.pipeline_id
+        );
+        if let Err(exit) =
+            clyote_runtime::consent::require(args.yes, &question, "ops iceberg", json)
+        {
+            return exit.0;
+        }
+        clyote_runtime::iceberg_publication::maintain_destination(&loaded, &mut secrets, retain)
+    };
+    match result {
         Ok(report) => {
             for line in &report.lines {
                 println!("{line}");

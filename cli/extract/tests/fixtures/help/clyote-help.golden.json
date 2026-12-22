@@ -1760,7 +1760,14 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Resolve the range and every default, print them with the command that runs it, and write nothing"
+          "help": "Resolve the range and every default, print them with the command that runs it, and write nothing. With --abandon: say which repair would end, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Repair, or end a repair, without asking. Needed without a terminal"
         },
         {
           "long": "--count",
@@ -1819,6 +1826,10 @@
         ],
         [
           "--abandon",
+          "--count"
+        ],
+        [
+          "--abandon",
           "--dedup"
         ],
         [
@@ -1827,11 +1838,11 @@
         ],
         [
           "--abandon",
-          "--max-runs"
+          "--low-ratio"
         ],
         [
           "--abandon",
-          "--plan"
+          "--max-runs"
         ],
         [
           "--abandon",
@@ -1852,6 +1863,10 @@
         [
           "--pipeline",
           "pipeline_name"
+        ],
+        [
+          "--plan",
+          "--yes"
         ]
       ]
     },
