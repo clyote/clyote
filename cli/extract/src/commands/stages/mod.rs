@@ -468,6 +468,45 @@ fn stage_command(pipeline: &str, step: &Step, plan: bool) -> String {
     format!("{CLI} run {pipeline} --stage {}{option}", step.id)
 }
 
+/// The classifications of the enrich stage `id` of `document` whose taxonomy file is not written:
+/// their labels are still to be proposed and approved. `directory` is the Pipeline's.
+fn unlabelled<'a>(document: &'a Value, directory: &Path, id: &str) -> Vec<&'a str> {
+    document["enrich"][id]["outputs"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(_, output)| output["operations"].as_object().into_iter().flatten())
+        .filter(|(_, operation)| {
+            operation["kind"] == "classification"
+                && operation["taxonomy"]["file"]
+                    .as_str()
+                    .is_some_and(|file| !directory.join(file).exists())
+        })
+        .map(|(name, _)| name.as_str())
+        .collect()
+}
+
+/// The line that says the labels of `operation` of the stage `id` come first, with the command.
+fn label_step(pipeline: &Path, id: &str, operation: &str) -> String {
+    format!(
+        "Stage {id} needs approved labels for {operation}: {CLI} enrich taxonomy propose --pipeline {} --stage {id} --operation {operation} (it ends with the approve command).",
+        quoted(pipeline)
+    )
+}
+
+/// [`label_step`] for each classification of the stage `id` that has no labels yet; nothing for
+/// another stage, or a Pipeline that cannot be read.
+pub(crate) fn label_steps_of(pipeline: &Path, id: &str) -> Vec<String> {
+    let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
+        return Vec::new();
+    };
+    let directory = pipeline.parent().unwrap_or_else(|| Path::new(""));
+    unlabelled(&document, directory, id)
+        .into_iter()
+        .map(|operation| label_step(pipeline, id, operation))
+        .collect()
+}
+
 /// Runs the stages in order and says what each did.
 fn apply<'a>(
     stages: &'a Stages,
@@ -587,6 +626,14 @@ fn apply<'a>(
             }
             if !args.json {
                 console.out(&format!("{}: {}", name(step), summary(&answer)));
+                for operation in answer["waiting_operations"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    console.out(&label_step(pipeline, &step.id, operation));
+                }
             }
             entry.entry("status").or_insert_with(|| json!("succeeded"));
             entries.push(Value::Object(entry));
@@ -642,6 +689,11 @@ fn apply<'a>(
             "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run {shown} --plan --stage {first}`, then run with --with-enrich.",
             pending.join(", ")
         ));
+        for id in &pending {
+            for line in label_steps_of(pipeline, id) {
+                console.out(&line);
+            }
+        }
     }
     let exit = if failed.is_some() {
         EXIT_RUN_FAILED

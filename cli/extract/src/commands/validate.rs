@@ -375,7 +375,12 @@ fn check_stages(path: &Path, json: bool, except: &[String], only: Option<&str>) 
             ToolValidation::Passed if json => {
                 eprintln!("Stage {id} ({}): valid.", tool.key());
             }
-            ToolValidation::Passed => println!("Stage {id} ({}): valid.", tool.key()),
+            ToolValidation::Passed => {
+                println!("Stage {id} ({}): valid.", tool.key());
+                for line in super::stages::label_steps_of(path, id) {
+                    println!("{line}");
+                }
+            }
             ToolValidation::Failed(output) => {
                 eprintln!("Stage {id} ({}) is not valid:\n{output}", tool.key());
                 return false;

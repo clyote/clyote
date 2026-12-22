@@ -155,6 +155,9 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                     done.pipeline.display(),
                     next_step(&done)
                 );
+                for line in crate::commands::stages::label_steps_of(&done.pipeline, &done.stage) {
+                    println!("{line}");
+                }
             }
             ExitCode::from(EXIT_SUCCESS)
         }

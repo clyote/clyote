@@ -272,3 +272,22 @@ fn a_child_event_reaches_a_person_as_words_or_not_at_all() {
     );
     assert_eq!(said("plain text"), Some("plain text".to_owned()));
 }
+
+#[test]
+fn a_stage_without_its_taxonomy_file_names_the_propose_command() {
+    let path = document(
+        "labels",
+        "enrich:\n  tag:\n    outputs:\n      t:\n        operations:\n          topic: {kind: classification, taxonomy: {file: no-such-labels.yaml}}\n          note: {kind: summary}\n",
+    );
+
+    let said = label_steps_of(&path, "tag");
+
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("needs approved labels for topic")
+            && said[0].contains("enrich taxonomy propose --pipeline ")
+            && said[0].contains("--stage tag --operation topic"),
+        "{said:?}"
+    );
+    std::fs::remove_file(path).unwrap();
+}
