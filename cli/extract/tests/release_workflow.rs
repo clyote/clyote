@@ -693,7 +693,8 @@ fn no_floating_tag_is_pushed() {
         .lines()
         .filter(|l| l.contains("docker buildx build"))
         .collect();
-    assert_eq!(builds.len(), 1);
+    // One image, built into the local store to be checked and again as the archive that is published.
+    assert_eq!(builds.len(), 2);
     for line in builds {
         assert!(
             line.contains("--tag \"$IMAGE:$VERSION-$ARCH\""),
