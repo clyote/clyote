@@ -1853,6 +1853,22 @@ mod tests {
     }
 
     #[test]
+    fn a_numeric_of_a_change_keeps_its_digits() {
+        let record = parse_test_decoding_change(
+            "INSERT: long[numeric]:123456789012345678.0123456789 cents[numeric]:-0.10 \
+             not[numeric]:NaN up[numeric]:Infinity",
+            "0/1",
+            None,
+        )
+        .unwrap();
+        assert_eq!(record["long"].to_string(), "123456789012345678.0123456789");
+        assert_eq!(record["cents"].to_string(), "-0.10");
+        // Not numbers of JSON: text, as a table read gives them.
+        assert_eq!(record["not"], json!("NaN"));
+        assert_eq!(record["up"], json!("Infinity"));
+    }
+
+    #[test]
     fn a_large_value_an_update_left_alone_comes_from_the_old_row_or_is_absent() {
         let new = "new-tuple: id[integer]:1 body[text]:unchanged-toast-datum";
         let full = format!("UPDATE: old-key: id[integer]:1 body[text]:'long' {new}");

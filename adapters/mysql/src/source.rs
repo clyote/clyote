@@ -1197,11 +1197,7 @@ fn mysql_value_to_json(val: &MysqlValue, col: &mysql_async::Column) -> Value {
                 ColumnType::MYSQL_TYPE_JSON => serde_json::from_slice(bytes)
                     .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(bytes).into_owned())),
                 ColumnType::MYSQL_TYPE_NEWDECIMAL | ColumnType::MYSQL_TYPE_DECIMAL => {
-                    let s = String::from_utf8_lossy(bytes);
-                    s.parse::<f64>()
-                        .ok()
-                        .and_then(serde_json::Number::from_f64)
-                        .map_or_else(|| Value::String(s.into_owned()), Value::Number)
+                    exact_decimal(bytes)
                 }
                 ColumnType::MYSQL_TYPE_TINY_BLOB
                 | ColumnType::MYSQL_TYPE_MEDIUM_BLOB
@@ -1242,6 +1238,19 @@ fn mysql_value_to_json(val: &MysqlValue, col: &mysql_async::Column) -> Value {
     }
 }
 
+/// A decimal as a JSON number with the digits the server sent, which a float would round.
+pub(crate) fn exact_decimal(bytes: &[u8]) -> Value {
+    let text = String::from_utf8_lossy(bytes);
+    // A `ZEROFILL` column pads with zeros, and a JSON number has no leading zero.
+    let mut digits: &str = &text;
+    while digits.len() > 1 && digits.starts_with('0') && digits.as_bytes()[1].is_ascii_digit() {
+        digits = &digits[1..];
+    }
+    digits
+        .parse::<serde_json::Number>()
+        .map_or_else(|_| Value::String(text.to_string()), Value::Number)
+}
+
 /// The checks of a binlog capture that run before any read: row images, the privileges of the
 /// global read lock the snapshot takes and of the binary log, and the storage engine of every
 /// selected table.
@@ -1273,6 +1282,20 @@ fn check_cdc(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decimal_keeps_the_digits_the_server_sent() {
+        let column =
+            mysql_async::Column::new(mysql_async::consts::ColumnType::MYSQL_TYPE_NEWDECIMAL);
+        let read = |text: &str| {
+            mysql_value_to_json(&MysqlValue::Bytes(text.as_bytes().to_vec()), &column).to_string()
+        };
+        let long = "123456789012345678.0123456789";
+        assert_eq!(read(long), long);
+        assert_eq!(read("-0.10"), "-0.10");
+        assert_eq!(read("000012.50"), "12.50");
+        assert_eq!(read("0000"), "0");
+    }
 
     #[test]
     fn mysql_source_compiles_and_rejects_missing_password_secret() {

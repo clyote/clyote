@@ -38,7 +38,7 @@ use mysql_async::{BinlogStreamRequest, Conn, Opts, Row, Value as MysqlValue};
 use serde_json::{Map, Value, json};
 
 use crate::cdc_log::{self, Change, LogReading};
-use crate::source::{bit_value, mysql_type_to_json_schema, row_to_json};
+use crate::source::{bit_value, exact_decimal, mysql_type_to_json_schema, row_to_json};
 use crate::sql;
 use crate::table_layout::{self, Saved};
 
@@ -1042,11 +1042,7 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, Ex
             }
             MysqlValue::Bytes(bytes) => {
                 if lower.starts_with("decimal") || lower.starts_with("numeric") {
-                    let s = String::from_utf8_lossy(&bytes);
-                    s.parse::<f64>()
-                        .ok()
-                        .and_then(serde_json::Number::from_f64)
-                        .map_or_else(|| Value::String(s.into_owned()), Value::Number)
+                    exact_decimal(&bytes)
                 } else if lower.starts_with("set(") {
                     Value::String(set_labels(col_type, &bytes)?)
                 } else if lower.starts_with("timestamp") {
@@ -1582,6 +1578,9 @@ mod tests {
             json!("2026-01-02T03:04:05.500000Z")
         );
         assert_eq!(value(bytes(b"0"), "timestamp"), Value::Null);
+        let long = "123456789012345678.0123456789";
+        let exact = value(bytes(long.as_bytes()), "decimal(28,10)");
+        assert_eq!(exact.to_string(), long);
         assert_eq!(value(bytes(b"2026"), "year"), json!(2026));
         assert_eq!(value(bytes(&[1]), "bit(1)"), json!(true));
         assert_eq!(value(bytes(&[1, 0]), "bit(16)"), json!(256));

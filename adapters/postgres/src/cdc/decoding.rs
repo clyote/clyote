@@ -216,11 +216,16 @@ fn convert_decoded_value(col_type: &str, raw: &str, quoted: bool) -> Value {
         "smallint" | "integer" | "bigint" => raw
             .parse::<i64>()
             .map_or_else(|_| Value::String(raw.to_owned()), |n| json!(n)),
-        "real" | "double precision" | "numeric" => raw
+        "real" | "double precision" => raw
             .parse::<f64>()
             .ok()
             .and_then(serde_json::Number::from_f64)
             .map_or_else(|| Value::String(raw.to_owned()), Value::Number),
+        // Kept as the server wrote it: a float would round it. `NaN` and `Infinity` are not
+        // numbers of JSON and stay text, as in a table read.
+        "numeric" => raw
+            .parse::<serde_json::Number>()
+            .map_or_else(|_| Value::String(raw.to_owned()), Value::Number),
         "json" | "jsonb" => {
             serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_owned()))
         }
