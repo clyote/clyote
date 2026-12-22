@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use clyote_core::commit::{ObjectRef, ViewCursor, read_view_increment};
+use clyote_core::commit::{CommitControlPort, ObjectRef, ViewCursor, read_view_increment};
 use clyote_core::execution::DestinationFormat;
 use clyote_local::LocalObjectStore;
 use serde_json::Value;
