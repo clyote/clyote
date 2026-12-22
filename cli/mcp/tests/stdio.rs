@@ -19,6 +19,9 @@ mod vocabulary;
 // A real result of each tool against its output schema, one file for each group of tools.
 #[path = "result_shapes/mod.rs"]
 mod result_shapes;
+// Pinned runs of a Pipeline with stages, over a stand-in model.
+#[path = "pinned_stages/mod.rs"]
+mod pinned_stages;
 
 use serde_json::{Value, json};
 use source::{BEARER_TOKEN, Fault, MockSource, URL_KEY};
@@ -407,6 +410,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "ops_clean",
     "ops_history_audit",
     "ops_migrate",
+    "enrich_taxonomy_propose",
 ];
 
 /// A gate with a shared Cargo target can pin its matching executables in one directory.

@@ -345,6 +345,32 @@ fn a_command_that_would_drop_the_comments_is_not_run() {
 }
 
 #[test]
+fn a_vs_code_file_left_empty_is_kept_and_named() {
+    let machine = Machine::new("emptied", &["code"]);
+    let path = "project/.vscode/mcp.json";
+    install(&machine.host, &add(Client::Vscode, true)).unwrap();
+    let removed = remove(&machine.host, &drop_it(Client::Vscode, true)).unwrap();
+    assert!(
+        removed.lines.join("\n").contains("left in place"),
+        "{:?}",
+        removed.lines
+    );
+    assert_eq!(
+        jsonc::get(&machine.file(path), &["servers"]).unwrap(),
+        Some(json!({}))
+    );
+    // A file that holds something else is not called empty.
+    machine.put(path, "{\"servers\": {}, \"inputs\": [{\"id\": \"a\"}]}\n");
+    install(&machine.host, &add(Client::Vscode, true)).unwrap();
+    let removed = remove(&machine.host, &drop_it(Client::Vscode, true)).unwrap();
+    assert!(
+        !removed.lines.join("\n").contains("left in place"),
+        "{:?}",
+        removed.lines
+    );
+}
+
+#[test]
 fn a_client_that_says_more_than_a_pipe_holds_is_not_stopped() {
     let machine = Machine::new("loud", &[]);
     // 200 KB on standard error, then a failure.

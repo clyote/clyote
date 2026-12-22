@@ -6,12 +6,13 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 
 /// A call the server refuses before it runs anything: a registered code, the JSON Pointer of the
-/// argument at fault, and a message.
+/// argument at fault, a message and, where the code's own action does not fit, what to do.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Refusal {
     pub(crate) code: &'static str,
     pub(crate) path: String,
     pub(crate) message: String,
+    pub(crate) hint: Option<&'static str>,
 }
 
 impl Refusal {
@@ -20,7 +21,13 @@ impl Refusal {
             code,
             path: path.to_owned(),
             message: message.into(),
+            hint: None,
         }
+    }
+
+    pub(crate) fn with_hint(mut self, hint: &'static str) -> Self {
+        self.hint = Some(hint);
+        self
     }
 }
 

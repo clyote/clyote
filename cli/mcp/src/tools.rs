@@ -37,9 +37,9 @@ use manifest::manifest_with_report;
 pub(crate) use output::catalog as output_schema_catalog;
 pub(crate) use output::offered as output_schemas_offered;
 use refusal::{Dispatched, NOT_REFUSED, UNKNOWN_TOOL, refuse};
-use run::{approved_enrich, reset_state, run};
+use run::{approved_enrich, reset_state, run, taxonomy_propose};
 pub(crate) use summary::LEADING;
-use summary::{DETAILS, summarize};
+use summary::{DETAILS, EnrichStages, summarize};
 
 pub(crate) const EFFECTS_DISABLED: &str = "CLY-MCP-EFFECTS-DISABLED";
 // Known feature-gated commands are offered only if the installed binary reports them available.
@@ -236,8 +236,15 @@ impl Tool {
     /// without `--allow-effects` offers such a tool with that argument required to be true.
     fn read_form(&self) -> Option<&'static str> {
         match self.name {
-            "create_pipeline" | "create_manifest" | "create_stage" | "run" | "repair"
-            | "reset_state" | "ops_iceberg" | "ops_migrate" => Some("plan"),
+            "create_pipeline"
+            | "create_manifest"
+            | "create_stage"
+            | "run"
+            | "repair"
+            | "reset_state"
+            | "ops_iceberg"
+            | "ops_migrate"
+            | "enrich_taxonomy_propose" => Some("plan"),
             _ => None,
         }
     }
@@ -595,14 +602,16 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
 }
 
 fn refused(refusal: Refusal) -> Reply {
+    let mut diagnostic = json!({
+        "code": refusal.code,
+        "path": refusal.path,
+        "message": refusal.message,
+    });
+    if let Some(hint) = refusal.hint {
+        diagnostic["hint"] = Value::from(hint);
+    }
     Reply {
-        body: json!({
-            "diagnostics": [{
-                "code": refusal.code,
-                "path": refusal.path,
-                "message": refusal.message,
-            }]
-        }),
+        body: json!({"diagnostics": [diagnostic]}),
         is_error: true,
     }
 }
@@ -678,7 +687,19 @@ fn described(
             .properties
             .iter()
             .any(|property| property.name == DETAILS);
-        summarize(tool.name, detailed, server.allow_effects, arguments, reply);
+        let enrich = if reply.is_error {
+            EnrichStages::default()
+        } else {
+            EnrichStages::of(tool.name, server.workdir.root(), arguments)
+        };
+        summarize(
+            tool.name,
+            detailed,
+            server.allow_effects,
+            arguments,
+            &enrich,
+            reply,
+        );
     }
 }
 
@@ -871,7 +892,13 @@ fn companion_run(
             companion::install_hint(companion),
         )));
     };
-    let mut command = command_for(server, program, ChildEnvironment::Companion);
+    // A call that spends gets what the operator named for the server, as `run` does: the key of the
+    // model is one of those variables.
+    let environment = match pin {
+        Some(_) => ChildEnvironment::Clyote,
+        None => ChildEnvironment::Companion,
+    };
+    let mut command = command_for(server, program, environment);
     if let Some(pin) = pin {
         command.env(clyote_core::product::env::PIPELINE_CONFIG_SHA256, pin);
     }
@@ -1027,6 +1054,20 @@ fn sample(
             Shape::Records { returned },
         ));
     }
+    if arguments
+        .text("stage")
+        .is_some_and(|stage| is_enrich_stage(admitted.pipeline(), stage))
+    {
+        return Err(Refusal::new(
+            ARGUMENT_INVALID,
+            &pointer("stage"),
+            "A sample of an enrich stage would call its model, which costs money, so there is none.",
+        )
+        .with_hint(
+            "Call run with `stage`, `with_enrich` and no `confirm`: it answers with what the stage would call and cost.",
+        )
+        .into());
+    }
     let mut argv = words(&["sample", "--json"]);
     for name in ["pages", "show", "stage"] {
         arguments.flag(name, &format!("--{name}"), &mut argv);
@@ -1038,7 +1079,19 @@ fn sample(
     name_pipeline(&mut argv, admitted);
     let environment = stage_environment(arguments, ChildEnvironment::Clyote);
     let captured = clyote_with(server, id, admitted, environment, argv)?;
-    Ok(report(captured, Shape::Json))
+    let mut reply = report(captured, Shape::Json);
+    if arguments.value("stage").is_some() {
+        export::drop_sample_control_columns(&mut reply.body);
+    }
+    Ok(reply)
+}
+
+fn is_enrich_stage(pipeline: &Path, stage: &str) -> bool {
+    clyote_core::read_document_value(pipeline, "pipeline").is_ok_and(|document| {
+        clyote_core::transform::stages(&document, clyote_core::transform::Tool::Enrich)
+            .iter()
+            .any(|entry| entry.id == stage)
+    })
 }
 
 fn check(

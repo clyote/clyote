@@ -13,6 +13,8 @@ const CONFIRM: &str =
     "Pipeline id, effect and stream joined by `:`, such as `orders:state_reset:items`.";
 /// What `confirm` is for a `run` whose enrich stages spend.
 const ENRICH_CONFIRM: &str = "`<pipeline id>:enrich`, after the person saw what it may cost: at most the `ceiling` of the plan, or about that where it is `approximate`. Without it `with_enrich` answers with the plan and nothing runs.";
+/// What `confirm` is for a taxonomy proposal, which calls a model.
+const PROPOSE_CONFIRM: &str = "`<pipeline id>:taxonomy_propose`, after the person saw the plan. Without it the answer is the plan and no model is called.";
 /// A manifest a command reads without a Pipeline, and what it reads the API with.
 const MANIFEST_ALONE: Property = optional(
     "manifest",
@@ -1065,37 +1067,44 @@ pub(crate) const TOOLS: &[Tool] = &[
         ],
         call: ops_repartition,
     },
-    command_tool!(
-        "enrich_taxonomy_propose",
-        "Draft a taxonomy with the approved Pipeline and token limits.",
-        Class::Spends,
-        true,
-        Some(Companion::Enrich),
-        ["taxonomy", "propose"],
-        [
+    Tool {
+        name: "enrich_taxonomy_propose",
+        title: "",
+        description: "Draft a taxonomy with the approved Pipeline and token limits. This calls a paid model: without `confirm` it answers with the plan (host, model, calls, texts sent and what it may cost) and calls nothing. With `plan` it writes nothing either.",
+        class: Class::Spends,
+        network: true,
+        companion: Some(Companion::Enrich),
+        one_of: &[],
+        properties: &[
             COMPANION_PIPELINE,
+            STAGE,
             OPERATION,
             optional("name", Kind::Text, "Taxonomy name."),
             optional(
                 "version",
                 Kind::Integer {
                     min: 1,
-                    max: u32::MAX as u64
+                    max: u32::MAX as u64,
                 },
-                "Draft version."
+                "Draft version.",
             ),
             optional(
                 "sample_size",
                 Kind::Integer {
                     min: 1,
-                    max: 100000
+                    max: 100000,
                 },
-                "Maximum number of texts sampled."
+                "Maximum number of texts sampled.",
             ),
+            optional(
+                "plan",
+                Kind::Boolean,
+                "Say what would be sent, and call no model.",
+            ),
+            optional("confirm", Kind::Confirm, PROPOSE_CONFIRM),
         ],
-        ["pipeline"],
-        ["--json"]
-    ),
+        call: taxonomy_propose,
+    },
     command_tool!(
         "enrich_taxonomy_approve",
         "Approve an edited taxonomy draft.",
@@ -1108,6 +1117,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         ["taxonomy", "approve"],
         [
             COMPANION_PIPELINE,
+            STAGE,
             OPERATION,
             required("draft", Kind::Path, "Edited taxonomy draft."),
             required("out", Kind::OutputPath, "Approved taxonomy output file."),
@@ -1126,6 +1136,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         ["taxonomy", "drift"],
         [
             COMPANION_PIPELINE,
+            STAGE,
             OPERATION,
             optional("name", Kind::Text, "Taxonomy name."),
             optional(

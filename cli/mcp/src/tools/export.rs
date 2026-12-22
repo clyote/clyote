@@ -3,7 +3,7 @@
 //! unless the call asks for them, and says how many of how many are here.
 use std::ffi::{OsStr, OsString};
 
-use clyote_core::output_contract::{PAYLOAD_COLUMN, is_reserved_column};
+use clyote_core::output_contract::{COLUMN_PREFIX, PAYLOAD_COLUMN};
 use serde_json::{Map, Value};
 
 use super::{Admitted, Arguments, Reply, Server, Stop, clyote, command_report, words};
@@ -112,15 +112,33 @@ fn without_control_columns(record: Value) -> Value {
         Some(Value::String(text)) => serde_json::from_str(text).ok(),
         other => other.cloned(),
     };
-    row.retain(|name, _| !is_reserved_column(name));
+    row.retain(|name, _| !name.starts_with(COLUMN_PREFIX));
     if let Some(Value::Object(whole)) = whole {
         for (name, value) in whole {
-            if !is_reserved_column(&name) {
+            if !name.starts_with(COLUMN_PREFIX) {
                 row.entry(name).or_insert(value);
             }
         }
     }
     Value::Object(row)
+}
+
+/// The rows a stage's sample prints, without the columns the product adds to a table.
+pub(super) fn drop_sample_control_columns(body: &mut Value) {
+    let Some(outputs) = body
+        .pointer_mut("/output/outputs")
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for output in outputs {
+        let records = output.get_mut("records").and_then(Value::as_array_mut);
+        for record in records.into_iter().flatten() {
+            if let Some(row) = record.as_object_mut() {
+                row.retain(|name, _| !name.starts_with(COLUMN_PREFIX));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -175,10 +193,7 @@ mod tests {
         shape(&mut result, DEFAULT_BYTES, false);
         assert_eq!(
             result.body["records"],
-            json!([
-                {"_clyote_enrich_status": "ok", "id": 1, "extra": true},
-                {"_clyote_enrich_status": "ok", "id": 2, "extra": true},
-            ])
+            json!([{"id": 1, "extra": true}, {"id": 2, "extra": true}])
         );
         assert_eq!(result.body["rows_total"], 2);
         assert!(result.body.get("output").is_none(), "{}", result.body);
@@ -186,6 +201,15 @@ mod tests {
         let mut kept = reply(&[line(1), line(2)], Value::Null);
         shape(&mut kept, DEFAULT_BYTES, true);
         assert_eq!(kept.body["records"][0]["_clyote_raw_id"], "r");
+    }
+
+    #[test]
+    fn a_stage_sample_shows_rows_without_control_columns() {
+        let mut body = json!({"output": {"outputs": [{"table": "t", "rows": 1, "records": [
+            {"id": 1, "_clyote_raw_id": "r", "_clyote_record_json": "{\"id\":1}"},
+        ]}]}});
+        drop_sample_control_columns(&mut body);
+        assert_eq!(body["output"]["outputs"][0]["records"], json!([{"id": 1}]));
     }
 
     #[test]

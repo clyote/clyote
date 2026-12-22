@@ -219,7 +219,8 @@ pub(super) fn cache_prune() -> Value {
 }
 
 /// What `clyote enrich taxonomy propose --json` prints: `taxonomy/propose.rs`. A draft that
-/// exists already (`status` `exists`) is answered with the first five keys and `calls` 0.
+/// exists already (`status` `exists`) is answered with the first five keys and `calls` 0. A plan
+/// (`status` `plan`) has no `labels` and no `cost_usd`, and the keys of an estimate.
 fn propose() -> Value {
     object(
         json!({
@@ -228,7 +229,13 @@ fn propose() -> Value {
             "name": string(),
             "version": counter(),
             "store_object": string(),
-            "status": {"type": "string", "description": "`proposed` for a new draft, `exists` for one that was there."},
+            "status": {"type": "string", "description": "`plan` for an answer that called nothing, `proposed` for a new draft, `exists` for one that was there."},
+            "host": string(),
+            "model": string(),
+            "items": counter(),
+            "input_tokens": counter(),
+            "max_output_tokens": counter(),
+            "estimated_usd": number(),
             "calls": counter(),
             "parent_version": nullable_counter(),
             "labels": {"type": "array", "items": string()},
