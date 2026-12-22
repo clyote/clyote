@@ -2428,13 +2428,10 @@ mod tests {
             .ok()
             .unwrap();
         let mut argv = Vec::new();
-        arguments.flag("transform_input", "--transform-input", &mut argv);
+        arguments.flag("transform_input", "--stream", &mut argv);
         assert_eq!(
             argv,
-            [
-                "--transform-input=items",
-                "--transform-input=other:orders=other_orders"
-            ]
+            ["--stream=items", "--stream=other:orders=other_orders"]
         );
         for wrong in [json!("items"), json!([]), json!([""]), json!([1])] {
             let given =

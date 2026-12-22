@@ -5,7 +5,7 @@
 - The default build of `clyote`, which the release archives and the default container images hold, includes
   the `otel-otlp` feature for every command.
 - A non-blank endpoint enables each configured signal unless `OTEL_SDK_DISABLED=true`. With
-  no endpoint `clyote` starts no export workers, open no export sockets and print no telemetry
+  no endpoint `clyote` starts no export workers, opens no export sockets and prints no telemetry
   warning. Builds with `--no-default-features` can omit both `otel` and `otel-otlp`.
   See [build features](build-features.md).
 - Export uses OTLP over HTTP with protobuf bodies. HTTPS uses the shared TLS stack.

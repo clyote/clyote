@@ -60,7 +60,7 @@ On 2026-12-22, `clyote mcp install` from a build of commit `9022b93e5` ran with 
 - `remove` gave each file back as it was, byte for byte, with two exceptions: `claude` rewrites the layout of its project file, and where VS Code had no file, one stays with an empty `servers` and `inputs`.
 - A variable named with `--secret-env` reached the server with Claude Code, Codex and OpenCode. With Antigravity CLI and VS Code only the written entry was checked.
 - Without `code` on `PATH`, `install vscode` prints the entry and writes nothing.
-- The Claude Code plugin, added from a copy of the repository, passed `claude plugin validate --strict` with one warning (no icon), installed and connected. It was not added from GitHub.
+- The Claude Code plugin, added from a copy of the repository, passed `claude plugin validate --strict` with one warning (no icon), installed and connected. The icon was added afterwards, and the same check then passed without the warning. It was not added from GitHub.
 
 ### The tools, with a scripted client
 

@@ -64,12 +64,12 @@ pub(crate) const RESOURCES: &[Resource] = &[
     },
     Resource {
         uri: crate::prompts::GUIDE_URI,
-        name: "connector-from-documentation.md",
+        name: "create-a-manifest.md",
         title: "Create a manifest from documentation",
         description: "How to write a manifest from documentation of an API: the order of the tools and what to extract, with the manifest key each item becomes.",
         mime_type: MARKDOWN,
         text: Text::Fixed(include_str!(
-            "../packaged/docs/operations/connector-from-documentation.md"
+            "../packaged/docs/operations/create-a-manifest.md"
         )),
     },
     Resource {

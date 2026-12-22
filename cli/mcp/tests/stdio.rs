@@ -740,7 +740,7 @@ fn the_tools_and_the_resources_are_listed() {
         "clyote://schemas/clyote-manifest.schema.json",
         "clyote://schemas/clyote-pipeline.schema.json",
         "clyote://docs/reference/clyote-manifest.md",
-        "clyote://docs/operations/connector-from-documentation.md",
+        "clyote://docs/operations/create-a-manifest.md",
         "clyote://docs/reference/glossary.md",
     ] {
         assert!(uris.contains(&uri), "{uri} in {uris:?}");
@@ -838,10 +838,8 @@ fn the_texts_of_the_tools_use_the_glossary() {
         let description = got["result"]["description"].as_str().expect("description");
         violations.extend(vocabulary::banned_terms(&name, description));
         // The address of the authoring guide is its file name, which links from outside fix.
-        let message = prompt_text(&got).replace(
-            "clyote://docs/operations/connector-from-documentation.md",
-            "",
-        );
+        let message =
+            prompt_text(&got).replace("clyote://docs/operations/create-a-manifest.md", "");
         violations.extend(vocabulary::banned_terms(&name, &message));
         violations.extend(vocabulary::restricted_name(&name, &message, |_| false));
     }
@@ -4362,7 +4360,7 @@ fn create_manifest_returns_one_message_for_a_path_a_url_or_nothing() {
         "wait for their confirmation",
         "the behaviour you observe wins",
         "did not state and you assumed",
-        "clyote://docs/operations/connector-from-documentation.md",
+        "clyote://docs/operations/create-a-manifest.md",
         "clyote://docs/reference/clyote-manifest.md",
     ] {
         assert!(

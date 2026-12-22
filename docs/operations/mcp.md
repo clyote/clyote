@@ -317,7 +317,7 @@ Read-only documents, compiled into the server, so the agent reads the contract o
 | `clyote://schemas/clyote-manifest.schema.json` | JSON Schema of a manifest. |
 | `clyote://schemas/clyote-pipeline.schema.json` | JSON Schema of a Pipeline document. |
 | `clyote://docs/reference/clyote-manifest.md` | The [manifest reference](../reference/clyote-manifest.md). |
-| `clyote://docs/operations/connector-from-documentation.md` | The [authoring guide](connector-from-documentation.md): how to write a manifest from documentation of an API, and what each item becomes in the manifest. |
+| `clyote://docs/operations/create-a-manifest.md` | The [authoring guide](create-a-manifest.md): how to write a manifest from documentation of an API, and what each item becomes in the manifest. |
 | `clyote://docs/reference/glossary.md` | The [glossary](../reference/glossary.md). |
 | `clyote://mcp/output-schemas.json` | The full JSON Schema of the result of every tool. |
 

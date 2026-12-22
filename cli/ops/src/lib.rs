@@ -177,7 +177,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     ]
 };
 
-/// The telemetry of every leaf command of `clyote ops`, hidden ones included,, by its path, beside
+/// The telemetry of every leaf command of `clyote ops`, hidden ones included, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `clyote ops.` and its path with dots and
 /// `_` for `-`. The commands that already had a span keep it, at the granularity they had: one span
 /// for `history audit` and `history index`, one for `repartition`.

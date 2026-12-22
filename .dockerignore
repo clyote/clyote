@@ -29,7 +29,7 @@ docs/compatibility/*
 !docs/operations/
 docs/operations/*
 # clyote-mcp embeds these three pages (cli/mcp/src/resources.rs).
-!docs/operations/connector-from-documentation.md
+!docs/operations/create-a-manifest.md
 !docs/reference/
 docs/reference/*
 !docs/reference/clyote-manifest.md

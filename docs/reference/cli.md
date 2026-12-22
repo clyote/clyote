@@ -367,7 +367,7 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   `hint` when the registry has an action for the code, and the command exits 2 without writing. The codes
   are `CLY-MANIFEST-CREATE-ID-INVALID`, `-BASE-URL-INVALID`, `-STREAM-INVALID`, `-REQUEST-INVALID`,
   `-AUTH-INVALID` and `-DOCUMENTATION-INVALID`. To start a connector from documentation, see
-  [Create a manifest from documentation](../operations/connector-from-documentation.md).
+  [Create a manifest from documentation](../operations/create-a-manifest.md).
 - `clyote create manifest NAME --from-openapi FILE|URL` derives a draft manifest from the GET
   operations of an OpenAPI 3 document, a file or an `https://` address. What the draft could not carry
   over goes to stderr, one `openapi gap:` line each. A relative `servers[0].url` of a document read from

@@ -88,6 +88,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 ### Documentation
 
 - **The README has the Clyote logo and new images** in place of the banner and the drawings of the former name, states what the default build holds in one table, and is shorter. Four pages named source files by paths that had moved, and the source index said the default build leaves `files` out.
+- The authoring guide is now [Create a manifest](docs/operations/create-a-manifest.md) (`create-a-manifest.md`), also as an MCP resource under `clyote://docs/operations/create-a-manifest.md`.
 
 ## [0.2.0] - 2026-12-21
 

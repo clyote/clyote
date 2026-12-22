@@ -115,7 +115,7 @@ The manifest describes the API. There are three ways to get one, and none starts
 - **You have a URL:** `clyote create manifest shop --url …`, then `clyote detect pagination shop` and `clyote infer schema shop`. Clyote calls the API and writes down what it finds.
 - **You work with an AI agent:** `clyote mcp install claude` gives it the same commands. See [below](#use-it-from-an-ai-agent).
 
-`clyote create pipeline` asks where the API is, does the first two for you and connects the result to a destination. The [authoring guide](docs/operations/connector-from-documentation.md) covers the rest.
+`clyote create pipeline` asks where the API is, does the first two for you and connects the result to a destination. The [authoring guide](docs/operations/create-a-manifest.md) covers the rest.
 
 ## Use it from an AI agent
 

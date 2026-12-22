@@ -23,7 +23,7 @@ const MAX_NOTES_BYTES: usize = 4000;
 pub(crate) const MANIFEST_REFERENCE_URI: &str =
     clyote_core::resource_uri!("docs/reference/clyote-manifest.md");
 pub(crate) const GUIDE_URI: &str =
-    clyote_core::resource_uri!("docs/operations/connector-from-documentation.md");
+    clyote_core::resource_uri!("docs/operations/create-a-manifest.md");
 
 const PROMPT: &str = "create_manifest";
 const DIAGNOSE: &str = "diagnose_run";

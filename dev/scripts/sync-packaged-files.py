@@ -50,7 +50,7 @@ def copies():
         ],
         # src/resources.rs.
         "cli/mcp": [
-            "docs/operations/connector-from-documentation.md",
+            "docs/operations/create-a-manifest.md",
             "docs/reference/clyote-manifest.md",
             "docs/reference/glossary.md",
             "schemas/clyote-manifest.schema.json",
