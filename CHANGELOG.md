@@ -82,7 +82,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - `create stage` over a stream with arrays or objects wrote a stage that could not run. `validate` now refuses such a column (`CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED`).
 - A relative `servers` address in an OpenAPI document, and a relative local `path` for a new Pipeline, were refused.
 - Control characters in names and values from a source reached the terminal.
-- `check` refused a local destination with a relative `path`.
+- `check` refused a local destination with a relative `path`, and so did a stage of a Pipeline that declares its own schema.
 - `infer schema` failed when its sample reached a limit.
 - A required transform column was refused although none of its values was null.
 - `help --json` listed no options for `serve`.
