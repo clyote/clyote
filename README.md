@@ -25,8 +25,8 @@ Clyote is an open source command-line tool that loads data from APIs into storag
 
 - **The integration is a file.** Keep it in Git; a change to it is a pull request.
 - **One executable, nothing to host.** No server and no database of its own. State and run history live in storage you own.
-- **It says why it stopped.** A failed command prints a diagnostic code that `clyote explain` describes offline. Each run leaves a run record, and telemetry goes out over OpenTelemetry.
-- **An agent can write the manifest.** `clyote mcp` is a [Model Context Protocol](docs/operations/mcp.md) server that drafts, validates and tests manifests. It starts in read-only mode.
+- **It says why it stopped.** A failed command prints a diagnostic code that `clyote explain` describes offline. Each run leaves a run record, and [OpenTelemetry](#see-every-run) carries its traces, metrics and logs.
+- **An agent can write the manifest and question the data.** `clyote mcp` is a [Model Context Protocol](docs/operations/mcp.md) server that drafts and tests manifests, and answers questions about the rows with SQL. It starts in read-only mode.
 
 ## Install
 
@@ -175,7 +175,7 @@ clyote run pokeapi-raw --step transform
 clyote run pokeapi-raw --step enrich --with-enrich
 ```
 
-Separate jobs share no disk, so their destination is a bucket. [One job or three](docs/operations/transform.md#one-job-or-three) has the files for Cloud Run and Google Workflows.
+Separate jobs share no disk, so their destination is a bucket. [One job or three](docs/operations/transform.md#one-job-or-three) has the files for Cloud Run, and [Orchestrators](docs/operations/orchestrators.md#one-task-for-each-step) has the same as a DAG for Airflow, Dagster, Prefect, Argo, Kestra and Google Workflows. If your team models data with dbt, run `dbt build` [after the load](docs/operations/dbt.md).
 
 `parallel: 4` under `extract`, or `clyote run --parallel 4`, sends up to four requests to the API at once and uploads up to four files at once to a bucket. The rate limits of the source still hold, and one commit publishes everything.
 
@@ -228,6 +228,33 @@ clyote mcp install claude     # or codex, agy, opencode, vscode, copilot, cursor
 ```
 
 The agent can read an API’s documentation, write the manifest, check it and sample it. The [server](docs/operations/mcp.md) is read-only unless you start it with `--allow-effects`. Experimental.
+
+It can also answer questions about the data, with rows and not from memory:
+
+- **Before a load,** the tool `sample` reads a few rows from the API: what does it send?
+- **After a load,** the tool `query` runs one `SELECT` over everything that was committed, raw rows included. The prompt `explore_data` proposes questions, transforms and enrichments for that data, with what they cost, and writes nothing until you choose.
+
+The rows it returns go to the model of the agent you use, so mind personal data. The same question works without an agent:
+
+```sh
+clyote query pokeapi-local "SELECT substr(name, 1, 1) AS letter, count(*) AS n FROM pokemon GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+```
+
+`query` reads a `local` or `gcs` destination and refuses rather than answer from part of the rows.
+
+## See every run
+
+One variable sends traces, metrics and logs to any OpenTelemetry collector. The executable has the exporter in it: no agent and no vendor library.
+
+```sh
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 clyote run pokeapi-local
+```
+
+- **One trace for the run,** with its requests, writes and commit. The transform and enrich stages join it, and so does a run that an agent starts through MCP.
+- **Enrich counts its calls, tokens and cost in USD.**
+- **Rows, prompts and model answers stay out of it,** and nothing is added to the requests sent to the API. Without the variable nothing is sent.
+
+[Observability](docs/operations/observability.md) lists every span, metric and event.
 
 ## How it works
 
