@@ -14,11 +14,11 @@ One page per destination type. Each page opens with the same fact table. The leg
 | [`devnull`](devnull.md) | Discard | `append`, `overwrite`, `overwrite_deduped` | none | Accepted, nothing stored | none | Tested | Stable | Always compiled |
 | [`postgres`](postgres.md) | Database | `append`, `overwrite`, `overwrite_deduped` | `append`, `append_deduped` | Yes, in the database | none | Tested against PostgreSQL 17 | Stable | `postgres-destination` (default build) |
 | [`mysql`](mysql.md) | Database | `append`, `overwrite`, `overwrite_deduped` | `append`, `append_deduped` | Yes, in the database | none | Tested against MySQL 8.4 | Stable | `mysql` (default build) |
-| [`mssql`](mssql.md) | Database | `append`, `overwrite`, `overwrite_deduped` | `append`, `append_deduped` | Yes, in the database | none | Tested against the SQL Server 2019 engine (Azure SQL Edge) | Stable | `mssql` (default build) |
+| [`mssql`](mssql.md) | Database | `append`, `overwrite`, `overwrite_deduped` | `append`, `append_deduped` | Yes, in the database | none | Tested against SQL Server 2022 | Stable | `mssql` (default build) |
 | [`databricks`](databricks.md) | Warehouse | `append`, `overwrite`, `overwrite_deduped` | `append`, `append_deduped` | Yes, in the warehouse | none | Stand-ins only; never run against a workspace | Experimental | `databricks` |
-| [`clickhouse`](clickhouse.md) | Database | `append`, `overwrite`, `overwrite_deduped` | `append` | `overwrite_deduped` only | none | Stand-ins only; not run against a server | Experimental | `clickhouse` |
+| [`clickhouse`](clickhouse.md) | Database | `append`, `overwrite`, `overwrite_deduped` | `append` | `overwrite_deduped` only | none | Write modes against a ClickHouse 25.8 server; the rest against stand-ins | Experimental | `clickhouse` |
 | [`snowflake`](snowflake.md) | Warehouse | `append`, `overwrite` | `append` | No | none | Stand-ins only; never run against an account | Experimental | `snowflake` |
 | [`redshift`](redshift.md) | Warehouse | `append`, `overwrite` | `append` | No | none | Stand-ins only; never run against a cluster | Experimental | `redshift` |
 | [`sheets`](sheets.md) | Spreadsheet | `append`, `overwrite` | `append` (needs a `control` location) | No | none | Stand-ins only; not run against the live service | Experimental | `sheets` |
 | [`pubsub`](pubsub.md) | Message topic | `append` | `append` (needs a `control` location) | No | none | Stand-ins only; not run against the live service | Experimental | `pubsub` |
-| [`kafka`](kafka.md) | Message topic | `append` | `append` (needs a `control` location) | No | none | Stand-ins only; not run against a broker | Experimental | `kafka` |
+| [`kafka`](kafka.md) | Message topic | `append` | `append` (needs a `control` location) | No | none | Full refresh against a Redpanda broker; the rest against stand-ins | Experimental | `kafka` |

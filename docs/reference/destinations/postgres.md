@@ -246,7 +246,7 @@ Run against one disposable `postgres:17` container, by `dev/scripts/test-postgre
   `COMMIT` (the first run's rows stay whole, the retry of the same run key adds its rows once), the
   answer to its `COMMIT` lost (the same run key reads no source and writes nothing again), and a
   changed schema (a breaking change is refused before any write and the first run's rows and record
-  stay as they were); these ran in no hosted job yet and are unrun on this revision;
+  stay as they were);
 * every write mode with exact row contents, overlapping keys in a second run, and a null or
   missing key;
 * every column type with nulls and undeclared fields, hostile column names, additive schema

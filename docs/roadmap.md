@@ -69,7 +69,7 @@ The Azure Blob and S3 destinations are written against the object-store port in 
 
 - **`clyote repair` follow-ups**: `clyote repair` (`plan` with `--count metadata|data|source`, `run` with `--dedup replace|skip_existing|when_changed`, `list`, `abandon`, and matching MCP tools) is stable on the object-store destinations (`gcs`, `local`, `s3`, `azure_blob`; proven on the Cloud Storage, S3 and Azure Blob emulators) and the table destinations `duckdb`, `postgres`, `mysql` and `mssql` (proven against a DuckDB file and PostgreSQL, MySQL and SQL Server containers). It is experimental on `snowflake` and `redshift`, which only in-repository fakes have exercised, and refused on the other destinations with `CLY-REPAIR-DESTINATION-UNSUPPORTED` (see [the repair reference](reference/repair.md) and [the state contract](reference/repair-state.md)). Still planned: proofs of `snowflake` and `redshift` against live services, `repair` metadata on `run.committed` events, a command that adds Parquet files made elsewhere to a stream, overwrite-mode repairs, parallel repair windows, and `clyote serve`-scheduled repairs.
 - **Table formats other than Iceberg** (Delta Lake, Paimon) for transform outputs.
-- **Proofs against live services.** Amazon S3, Azure Blob Storage, ClickHouse, Snowflake, Redshift, Databricks, Google Sheets and Pub/Sub, plus every experimental feature, have not run against the live service. The ignored emulator tests accept loopback endpoints only; a variant that takes a real endpoint and credentials does not exist yet.
+- **Proofs against live services.** Amazon S3, Azure Blob Storage, ClickHouse Cloud, Snowflake, Redshift, Databricks, Google Sheets and Pub/Sub, plus every experimental feature, have not run against the live service. The ignored emulator tests accept loopback endpoints only; a variant that takes a real endpoint and credentials does not exist yet.
 - **Memo audio as a step after the metadata commit**, so that a memos stream commits its metadata first and fetches audio from the committed rows.
 
 ### Destination support status
@@ -78,14 +78,14 @@ The three levels are the ones of the [README legend](../README.md#what-is-suppor
 
 - `azure_blob` (feature `azure`): Emulator-tested (floci-az 0.18.0); never run against Microsoft's service
 - `bigquery` (feature `bigquery`): Tested; the live proof is an operator-run smoke script, not part of the default test run
-- `clickhouse` (feature `clickhouse`): Experimental; full refresh, and incremental `append` with the cursor in the publication markers; not run against a server of the live service
+- `clickhouse` (feature `clickhouse`): Experimental; full refresh, and incremental `append` with the cursor in the publication markers; the write modes ran against a ClickHouse 25.8 server
 - `databricks` (feature `databricks`): Experimental; never run against a workspace, written against the published API description, opt-in
 - `devnull` (always compiled): Tested; discards every record, full refresh only
 - `duckdb` (feature `duckdb`): Tested
 - `gcs` (feature `gcs`): Tested; the live proof is an operator-run smoke script, and the emulator proof covers the object-store scenarios
 - `iceberg` (feature `iceberg`): Tested
 - `local` (feature `localfs`): Tested
-- `mssql` (feature `mssql`): Tested against a real server, Azure SQL Edge (the SQL Server 2019 engine); SQL Server 2022 and Azure SQL Database not run
+- `mssql` (feature `mssql`): Tested against a real SQL Server 2022 server; Azure SQL Database not run
 - `mysql` (feature `mysql`): Tested against a real MySQL 8.4 server
 - `postgres` (feature `postgres-destination`): Tested against a real PostgreSQL 17 server
 - `pubsub` (feature `pubsub`): Experimental; at-least-once, full refresh, and incremental with a declared `control` location; not run against the live service
