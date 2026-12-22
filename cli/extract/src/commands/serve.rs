@@ -784,7 +784,7 @@ fn status_run_id(url: &str) -> Option<String> {
 }
 
 /// The `limit` of `GET /status` without `run_id`: `Some(None)` for `/status`, `Some(Some(n))` for
-/// `/status?limit=<n>`, and `None` for anything else.
+/// `/status?limit=<n>` with `n` in the range `list runs` takes, and `None` for anything else.
 fn status_list_limit(url: &str) -> Option<Option<u64>> {
     if url == "/status" {
         return Some(None);
@@ -793,6 +793,7 @@ fn status_list_limit(url: &str) -> Option<Option<u64>> {
     (!value.contains('&'))
         .then(|| value.parse::<u64>().ok())
         .flatten()
+        .filter(|limit| super::status::listable(*limit))
         .map(Some)
 }
 

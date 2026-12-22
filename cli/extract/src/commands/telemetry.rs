@@ -171,11 +171,11 @@ pub(crate) fn emit_schema_undeclared(
 pub(crate) fn emit_more_pages(
     run_id: &str,
     pipeline_id: &str,
-    pipeline: &str,
+    subject: &str,
     found: &[clyote_core::more_pages::MorePages],
 ) {
     for stream in found {
-        log::emit(&more_pages_event(run_id, pipeline_id, pipeline, stream));
+        log::emit(&more_pages_event(run_id, pipeline_id, subject, stream));
     }
 }
 
@@ -183,7 +183,7 @@ pub(crate) fn emit_more_pages(
 pub(crate) fn more_pages_event(
     run_id: &str,
     pipeline_id: &str,
-    pipeline: &str,
+    subject: &str,
     stream: &clyote_core::more_pages::MorePages,
 ) -> serde_json::Value {
     serde_json::json!({
@@ -192,7 +192,7 @@ pub(crate) fn more_pages_event(
         "run_id": run_id,
         "pipeline_id": pipeline_id,
         "stream": stream.stream,
-        "warning": stream.message(pipeline),
+        "warning": stream.message(subject),
     })
 }
 

@@ -220,3 +220,22 @@ fn a_hosted_run_attaches_its_request_context_on_the_blocking_worker() {
         assert_eq!(value["state"], state);
     }
 }
+
+#[test]
+fn a_hosted_status_request_refuses_a_limit_outside_the_range() {
+    let selection = |target: &str| {
+        let (_, parameters) = split_target(target).unwrap();
+        status_selection(&parameters).map_err(|reply| {
+            let (status, body) = reply.parts();
+            (status, String::from_utf8(body.to_vec()).unwrap())
+        })
+    };
+    assert_eq!(selection("/status?limit=100"), Ok((None, Some(100))));
+    for target in ["/status?limit=0", "/status?limit=1000"] {
+        assert_eq!(
+            selection(target),
+            Err((400, r#"{"code":"limit_invalid"}"#.to_owned())),
+            "{target}"
+        );
+    }
+}

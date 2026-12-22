@@ -427,10 +427,11 @@ pub struct MorePages {
 }
 
 impl MorePages {
-    /// What a person is told. `pipeline` is how the command named its Pipeline.
-    pub fn message(&self, pipeline: &str) -> String {
+    /// What a person is told. `subject` is what `detect pagination` is given for this Pipeline:
+    /// the manifest it reads, by position, with the options that find it.
+    pub fn message(&self, subject: &str) -> String {
         format!(
-            "The response of stream `{stream}` shows more pages ({evidence}) and the manifest does not paginate it, so only the first page was read. Run `{cli} detect pagination --pipeline {pipeline} --stream {stream}`.",
+            "The response of stream `{stream}` shows more pages ({evidence}) and the manifest does not paginate it, so only the first page was read. Run `{cli} detect pagination {subject} --stream {stream}`.",
             stream = self.stream,
             evidence = self.evidence,
             cli = crate::product::binary::CLI,

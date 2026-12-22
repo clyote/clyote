@@ -1,6 +1,8 @@
 //! `clyote sample` and `clyote check`: exercise the source without destination or state writes.
 //! `sample` reads a bounded number of pages and can print the first records; `check` runs the check
 //! the manifest declares.
+use crate::commands::manifest::subject::detect_words;
+use clyote_core::commit::stream_label;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::{table, view};
 use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
@@ -430,11 +432,8 @@ fn with_more_pages(report: String, args: &ExecutionArgs) -> String {
     if found.is_empty() {
         return report;
     }
-    let pipeline = args
-        .pipeline
-        .as_deref()
-        .map_or_else(|| "FILE".to_owned(), |path| path.display().to_string());
-    let warnings: Vec<String> = found.iter().map(|one| one.message(&pipeline)).collect();
+    let subject = detect_words(args.pipeline.as_deref());
+    let warnings: Vec<String> = found.iter().map(|one| one.message(&subject)).collect();
     if args.json
         && let Ok(mut value) = serde_json::from_str::<Value>(&report)
     {
@@ -485,7 +484,7 @@ fn table_sample_report(outcome: &Exercised, width: usize) -> String {
         if outcome.streams.len() > 1
             && let Some(stream) = outcome.streams.get(&index)
         {
-            lines.push(format!("Stream {}:", table::clean(stream)));
+            lines.push(format!("Stream {}:", table::clean(&stream_label(stream))));
         }
         let (columns, rows) = table::of_records(&records);
         lines.extend(table::boxed(&columns, &rows, width));
@@ -534,7 +533,11 @@ fn schema_sentence(report: &ExecutionReport, streams: &BTreeMap<usize, String>) 
             .iter()
             .filter(|(_, seen)| seen.mismatching > 0)
             .map(|(index, seen)| match streams.get(index) {
-                Some(name) => format!("{} in stream `{name}`", seen.mismatching),
+                Some(name) => format!(
+                    "{} in stream `{}`",
+                    seen.mismatching,
+                    table::clean(&stream_label(name))
+                ),
                 None => seen.mismatching.to_string(),
             })
             .collect();

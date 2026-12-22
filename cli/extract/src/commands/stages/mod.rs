@@ -704,12 +704,16 @@ fn apply<'a>(
 
 /// The Pipeline at `path` as a hint names it and a shell command takes it.
 fn quoted(path: &Path) -> String {
-    let text = clyote_runtime::pipeline_arg::shown(path);
+    quoted_text(&clyote_runtime::pipeline_arg::shown(path))
+}
+
+/// `text` as one word of a command line a person copies.
+pub(crate) fn quoted_text(text: &str) -> String {
     let plain = text
         .chars()
         .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | ':'));
     if plain {
-        text
+        text.to_owned()
     } else {
         format!("'{}'", text.replace('\'', r"'\''"))
     }

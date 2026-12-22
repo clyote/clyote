@@ -66,12 +66,12 @@ fn checked_read(args: ReadArgs) -> Result<(), Exit> {
     )
     .map_err(|error| fail_text(error.stderr_text()))?;
 
-    let pipeline = args
-        .pipeline
-        .as_deref()
-        .map_or_else(|| "FILE".to_owned(), |path| path.display().to_string());
-    for stream in clyote_core::more_pages::take() {
-        eprintln!("Warning: {}", stream.message(&pipeline));
+    let more_pages = clyote_core::more_pages::take();
+    if !more_pages.is_empty() {
+        let subject = crate::commands::manifest::subject::detect_words(args.pipeline.as_deref());
+        for stream in more_pages {
+            eprintln!("Warning: {}", stream.message(&subject));
+        }
     }
     if !result.source_schema_observations.is_empty() {
         eprintln!(

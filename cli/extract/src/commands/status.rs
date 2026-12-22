@@ -61,7 +61,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
             }
         },
     };
-    if run_id.is_none() && !(1..=MAX_LISTED_RUNS).contains(&args.limit) {
+    if run_id.is_none() && !listable(args.limit) {
         print_status_error(args.json, "CLY-STATUS-LIMIT-INVALID");
         return ExitCode::from(EXIT_NOT_STARTED);
     }
@@ -366,6 +366,11 @@ fn stage_line(stage: &serde_json::Value) -> String {
 
 /// The most runs one listing returns: the limit of the core read.
 const MAX_LISTED_RUNS: u64 = clyote_core::commit::MAX_RECENT_RUNS as u64;
+
+/// Whether `list runs --limit` takes `limit`.
+pub(crate) fn listable(limit: u64) -> bool {
+    (1..=MAX_LISTED_RUNS).contains(&limit)
+}
 
 /// Open the control store of the pipeline document at `path` read-only, with the loaded
 /// pipeline, or the refusal as an exit code and the value that names it. Shared by every
