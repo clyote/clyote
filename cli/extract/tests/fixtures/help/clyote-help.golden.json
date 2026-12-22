@@ -550,7 +550,7 @@
         },
         {
           "long": "--stream",
-          "value_name": "[PIPELINE:]STREAM",
+          "value_name": "STREAM",
           "value_type": "string",
           "required": false,
           "repeatable": true,
