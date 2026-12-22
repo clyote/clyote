@@ -196,7 +196,7 @@ impl Bundle {
 
     /// The last record of the row 1, as the source read it.
     fn row_one(&self) -> Value {
-        let rows = self.exported().into_iter().map(|(_, row)| row);
+        let mut rows = self.exported().into_iter().map(|(_, row)| row);
         rows.rfind(|row| id(row) == 1).expect("the row 1 was read")
     }
 
