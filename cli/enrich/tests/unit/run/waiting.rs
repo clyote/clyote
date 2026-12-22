@@ -511,3 +511,21 @@ enrich:
         "{rows:?}"
     );
 }
+
+/// The command `propose` ends with names the file it wrote.
+#[test]
+fn the_approve_command_names_the_draft_file() {
+    let said = approve_command(
+        Some(std::path::Path::new("p.yaml")),
+        Some("tag"),
+        "topic",
+        std::path::Path::new("taxonomies/topic.v1.draft.yaml"),
+    );
+
+    assert!(
+        said.ends_with(
+            " enrich taxonomy approve --pipeline p.yaml --stage tag --operation topic --draft taxonomies/topic.v1.draft.yaml --by NAME"
+        ),
+        "{said}"
+    );
+}

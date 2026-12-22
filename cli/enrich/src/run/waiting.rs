@@ -516,12 +516,8 @@ fn quoted(value: &str) -> String {
     }
 }
 
-/// The commands that give each waiting classification its labels.
-pub(crate) fn next_steps(
-    pipeline: Option<&std::path::Path>,
-    stage: Option<&str>,
-    operations: &[String],
-) -> Vec<String> {
+/// `--pipeline` and `--stage` as a command names them.
+fn documents_named(pipeline: Option<&std::path::Path>, stage: Option<&str>) -> String {
     let mut named = format!(
         "--pipeline {}",
         pipeline.map_or_else(
@@ -532,16 +528,41 @@ pub(crate) fn next_steps(
     if let Some(stage) = stage {
         named.push_str(&format!(" --stage {}", quoted(stage)));
     }
+    named
+}
+
+/// The command that approves the draft file `draft` of `operation`, but for the person's name.
+pub(crate) fn approve_command(
+    pipeline: Option<&std::path::Path>,
+    stage: Option<&str>,
+    operation: &str,
+    draft: &std::path::Path,
+) -> String {
+    format!(
+        "{CLI} enrich taxonomy approve {} --operation {} --draft {} --by NAME",
+        documents_named(pipeline, stage),
+        quoted(operation),
+        quoted(&draft.display().to_string())
+    )
+}
+
+/// The commands that give each waiting classification its labels.
+pub(crate) fn next_steps(
+    pipeline: Option<&std::path::Path>,
+    stage: Option<&str>,
+    operations: &[String],
+) -> Vec<String> {
+    let named = documents_named(pipeline, stage);
     operations
         .iter()
         .flat_map(|operation| {
             let operation = quoted(operation);
             [
                 format!(
-                    "Next: {CLI} enrich taxonomy propose {named} --operation {operation} --out-dir drafts"
+                    "Next: {CLI} enrich taxonomy propose {named} --operation {operation}"
                 ),
                 format!(
-                    "Then edit the draft and approve it: {CLI} enrich taxonomy approve {named} --operation {operation} --draft DRAFT --by NAME"
+                    "Then edit the draft file it writes and approve it: {CLI} enrich taxonomy approve {named} --operation {operation} --draft DRAFT --by NAME"
                 ),
             ]
         })

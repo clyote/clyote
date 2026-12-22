@@ -235,7 +235,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Also write `v<N>.draft.yaml` into this directory (created if needed), unless it is there"
+          "help": "Write the draft file to edit as `v<N>.draft.yaml` in this directory (created if needed). Default: beside the taxonomy file, as `<file name>.v<N>.draft.yaml`. A file that is there is kept"
         },
         {
           "long": "--json",

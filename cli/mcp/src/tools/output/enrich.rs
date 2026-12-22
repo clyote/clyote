@@ -245,7 +245,8 @@ fn propose() -> Value {
             "count_token_calls": counter(),
             "cost_usd": number(),
             "draft_file": string(),
-            "draft_file_written": boolean()
+            "draft_file_written": boolean(),
+            "approve_command": string()
         }),
         &[
             "pipeline",

@@ -6,7 +6,7 @@
 //! texts are read from the input and the result cache; a deterministic sample is taken; the engine
 //! maps it in chunks and merges the candidates with one reduce call; and the draft is written
 //! create-only to `enrich/<pipeline>/taxonomies/<name>/v<N>.draft.yaml` in the destination's
-//! store, and optionally as a file in `--out-dir`.
+//! store, and as a file to edit: beside the taxonomy file, or in `--out-dir`.
 
 use clyote_runtime::exit::EXIT_SUCCESS;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 use super::{Documents, Target, failed, file_stem, refuse, select};
 use crate::models;
+use crate::run::waiting;
 use crate::store::{ProcessStores, ResultStore};
 use crate::validate::{self, Failure};
 
@@ -61,7 +62,9 @@ pub struct ProposeArgs {
         value_parser = clap::value_parser!(u64).range(MIN_CHUNK_TOKENS..)
     )]
     pub chunk_tokens: u64,
-    /// Also write `v<N>.draft.yaml` into this directory (created if needed), unless it is there.
+    /// Write the draft file to edit as `v<N>.draft.yaml` in this directory (created if needed).
+    /// Default: beside the taxonomy file, as `<file name>.v<N>.draft.yaml`. A file that is there is
+    /// kept.
     #[arg(long, value_name = "DIR")]
     pub out_dir: Option<PathBuf>,
     /// Print the result as JSON.
@@ -73,23 +76,34 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// Writes `text` as `<dir>/v<version>.draft.yaml` unless the file is there. The path, and whether
-/// this call wrote it.
-fn write_copy(dir: &Path, version: u32, text: &str) -> Result<(PathBuf, bool), String> {
+/// Where the file to edit goes: `--out-dir`, or beside the taxonomy file, named after it.
+fn draft_file(out_dir: Option<&Path>, taxonomy: &Path, version: u32) -> PathBuf {
+    match out_dir {
+        Some(dir) => dir.join(format!("v{version}.draft.yaml")),
+        None => {
+            let stem = file_stem(taxonomy.to_str().unwrap_or("taxonomy"));
+            taxonomy.with_file_name(format!("{stem}.v{version}.draft.yaml"))
+        }
+    }
+}
+
+/// Writes `text` as `path` unless the file is there, and says whether this call wrote it.
+fn write_copy(path: &Path, text: &str) -> Result<bool, String> {
     use std::io::Write;
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e.kind()))?;
-    let path = dir.join(format!("v{version}.draft.yaml"));
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e.kind()))?;
+    }
     match std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&path)
+        .open(path)
     {
         Ok(mut file) => {
             file.write_all(text.as_bytes())
                 .map_err(|e| format!("{}: {}", path.display(), e.kind()))?;
-            Ok((path, true))
+            Ok(true)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok((path, false)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(format!("{}: {}", path.display(), e.kind())),
     }
 }
@@ -205,6 +219,11 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Err(code) => return start_failed(console, json, None, None, code, None),
     };
     let path = clyote_enrich::draft_path(&loaded.pipeline_id, &name, version);
+    let taxonomy_file = loaded
+        .pipeline_dir
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(target.file);
     let mut result = json!({
         "pipeline": loaded.pipeline_id,
         "operation": target.operation.name,
@@ -221,7 +240,7 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Ok(Some(text)) => {
             result["status"] = json!("exists");
             result["calls"] = json!(0);
-            return finish(console, args, result, Some(&text));
+            return finish(console, args, &taxonomy_file, result, &text);
         }
         Ok(None) => {}
     }
@@ -365,7 +384,7 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
     result["calls"] = json!(draft.calls);
     result["count_token_calls"] = json!(draft.count_calls);
     result["cost_usd"] = json!(draft.cost_usd);
-    finish(console, args, result, Some(&text))
+    finish(console, args, &taxonomy_file, result, &text)
 }
 
 /// The refusal of a proposal that a token limit stopped: nothing is written, and what was paid is
@@ -404,23 +423,31 @@ fn stop_diagnostic(stop: &clyote_enrich::MeterStop) -> Diagnostic {
     }
 }
 
-/// Writes the copy in `--out-dir`, prints the result and returns the exit code.
+/// Writes the file to edit, prints the result with the command that approves it and returns the
+/// exit code.
 fn finish(
     console: &mut dyn Console,
     args: &ProposeArgs,
+    taxonomy_file: &Path,
     mut result: Value,
-    text: Option<&str>,
+    text: &str,
 ) -> u8 {
-    if let (Some(dir), Some(text)) = (&args.out_dir, text) {
-        let version = result["version"].as_u64().unwrap_or(0) as u32;
-        match write_copy(dir, version, text) {
-            Ok((file, written)) => {
-                result["draft_file"] = json!(file.display().to_string());
-                result["draft_file_written"] = json!(written);
-            }
-            Err(detail) => return failed(console, args.json, write_failed(detail)),
+    let version = result["version"].as_u64().unwrap_or(0) as u32;
+    let file = draft_file(args.out_dir.as_deref(), taxonomy_file, version);
+    match write_copy(&file, text) {
+        Ok(written) => {
+            result["draft_file"] = json!(file.display().to_string());
+            result["draft_file_written"] = json!(written);
         }
+        Err(detail) => return failed(console, args.json, write_failed(detail)),
     }
+    let approve = waiting::approve_command(
+        args.documents.pipeline.as_deref(),
+        args.documents.stage.as_deref(),
+        result["operation"].as_str().unwrap_or_default(),
+        &file,
+    );
+    result["approve_command"] = json!(approve);
     if args.json {
         console.out(&result.to_string());
         return EXIT_SUCCESS;
@@ -448,9 +475,7 @@ fn finish(
         "Store object: {}",
         result["store_object"].as_str().unwrap_or("")
     ));
-    match result["draft_file"].as_str() {
-        Some(file) => console.out(&format!("Draft file: {file}")),
-        None => console.out("Pass --out-dir to also write the draft as a file to edit."),
-    }
+    console.out(&format!("Draft file: {}", file.display()));
+    console.out(&format!("Edit it, then approve it: {approve}"));
     EXIT_SUCCESS
 }

@@ -586,8 +586,9 @@ clyote enrich taxonomy propose --pipeline enrich/pipelines/herbarium-memos-enric
 5. The draft is written create-only to
    `[<prefix>/]_clyote/control/enrich/<pipeline>/taxonomies/<name>/v<N>.draft.yaml` in the destination's store, as
    `status: draft` with `proposed: {reason: initial, model, sample_digest, cost_usd, at}` and `parent_version` when an
-   approved file exists. `--out-dir` also writes `v<N>.draft.yaml` there, unless the file is there, and is how to get a
-   file to edit (a local store names its objects by digest).
+   approved file exists. It is also written as a file to edit, beside the taxonomy file as
+   `<file name>.v<N>.draft.yaml`, or in `--out-dir` as `v<N>.draft.yaml`; a file that is there is kept. The command
+   ends with the `approve` command for that file.
 
 `<name>` is `--name`, else the name in the approved file, else the file's name; `<N>` is `--version`, else the approved
 file's version plus one, else 1. The draft's name is create-only: a second `propose` for the same version reads the
