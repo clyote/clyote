@@ -215,25 +215,64 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
     }
     match super::stages::of(args) {
         Some(stages) => super::stages::run(&stages, args, console, host),
-        None => {
-            let mut warnings = Vec::new();
-            let code = extract(args, console, host, &mut None, &mut warnings);
-            for warning in warnings {
-                console.err(&warning);
+        None => extract_alone(args, console, host),
+    }
+}
+
+/// An extraction with no stages after it, ended as such a run ends.
+pub(super) fn extract_alone(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
+    let mut tail = Tail::default();
+    let code = extract(args, console, host, &mut None, &mut tail);
+    let next = tail.summary.as_ref().and(args.pipeline.as_deref());
+    let next = next.map(status_command);
+    tail.print(console, next);
+    code
+}
+
+/// What an extraction leaves for its caller to print after everything else of the run.
+#[derive(Default)]
+pub(super) struct Tail {
+    /// How the run ends for a person at a terminal, when the extraction succeeded.
+    pub(super) summary: Option<Summary>,
+    /// Printed last, so a person sees them.
+    pub(super) warnings: Vec<String>,
+}
+
+pub(super) struct Summary {
+    /// The rows of each stream over the chain of runs.
+    pub(super) rows: BTreeMap<String, u64>,
+    pub(super) elapsed: std::time::Duration,
+    /// The type and the place of the destination.
+    pub(super) destination: (String, String),
+}
+
+impl Tail {
+    /// Prints the summary, with the command `next` as its last line, then the warnings.
+    pub(super) fn print(self, console: &mut dyn Console, next: Option<String>) {
+        if let Some(Summary {
+            rows,
+            elapsed,
+            destination: (kind, place),
+        }) = self.summary
+        {
+            for line in summary_lines(&rows, elapsed, (&kind, &place), next) {
+                console.out(&line);
             }
-            code
+        }
+        for warning in self.warnings {
+            console.err(&warning);
         }
     }
 }
 
-/// The extraction of one `clyote run`. `key` receives the run's idempotency key, and `warnings`
-/// the lines the caller prints after everything else, so a person sees them.
+/// The extraction of one `clyote run`. `key` receives the run's idempotency key, and `tail` what
+/// the caller prints after everything else.
 pub(super) fn extract(
     args: &RunArgs,
     console: &mut dyn Console,
     host: &RunHost<'_>,
     key: &mut Option<String>,
-    warnings: &mut Vec<String>,
+    tail: &mut Tail,
 ) -> u8 {
     let mut timeline = Timeline::start();
     let telemetry = host.telemetry;
@@ -653,7 +692,7 @@ pub(super) fn extract(
                 }
                 // Printed last, so it is not one line in the middle of the run's output.
                 if !args.json {
-                    warnings.extend(
+                    tail.warnings.extend(
                         more_pages
                             .iter()
                             .map(|stream| format!("Warning: {}", stream.message(&shown_pipeline))),
@@ -669,14 +708,18 @@ pub(super) fn extract(
                     return code;
                 }
                 if view::for_people() && !args.json && outcome == "succeeded" {
-                    let destination = (
-                        manifest.configuration.destination_type.as_str(),
-                        manifest.configuration.destination_bucket.as_str(),
-                    );
-                    let next = args.pipeline.as_deref().map(status_argument);
-                    for line in summary_lines(&rows, started.elapsed(), destination, next) {
-                        console.out(&line);
-                    }
+                    tail.summary = Some(Summary {
+                        rows: std::mem::take(&mut rows),
+                        elapsed: started.elapsed(),
+                        destination: (
+                            manifest.configuration.destination_type.as_str().to_owned(),
+                            manifest
+                                .configuration
+                                .destination_bucket
+                                .as_str()
+                                .to_owned(),
+                        ),
+                    });
                 }
             }
             Err(failure) => {
@@ -721,16 +764,22 @@ fn summary_lines(
         elapsed.as_secs_f64()
     ));
     if let Some(next) = next {
-        lines.push(format!(
-            "Next: {} status {next}",
-            clyote_core::product::command::CLI
-        ));
+        lines.push(format!("Next: {next}"));
     }
     lines
 }
 
+/// The command that shows what the runs of the pipeline at `path` came to.
+pub(super) fn status_command(path: &std::path::Path) -> String {
+    format!(
+        "{} status {}",
+        clyote_core::product::command::CLI,
+        status_argument(path)
+    )
+}
+
 /// What the next command calls the pipeline at `path`: its name when it has one, else its file.
-fn status_argument(path: &std::path::Path) -> String {
+pub(super) fn status_argument(path: &std::path::Path) -> String {
     clyote_runtime::pipeline_arg::Places::of_process()
         .pipelines()
         .into_iter()

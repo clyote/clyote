@@ -371,6 +371,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "explain",
     "help",
     "create_manifest",
+    "create_stage",
     "list_pipelines",
     "list_manifests",
     "list_destinations",
@@ -2523,7 +2524,8 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
                 "enrich_period": "day",
                 "enrich_max_input_tokens_per_item": 100,
                 "enrich_max_output_tokens_per_item": 100,
-                "enrich_pricing": "0.3,1,2.5"
+                "enrich_pricing": "0.3,1,2.5",
+                "plan": true
             }),
         ),
         (

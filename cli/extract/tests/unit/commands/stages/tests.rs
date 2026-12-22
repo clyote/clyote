@@ -46,3 +46,136 @@ fn a_ceiling_over_estimated_tokens_says_about() {
     assert!(line("chat_completions").starts_with("About 1000 tokens"));
     assert!(line("chat_completions").contains("may pass the limit"));
 }
+
+/// Every line of a run, on either stream, in the order a terminal shows them.
+#[cfg(unix)]
+#[derive(Default)]
+struct Terminal(Vec<String>);
+
+#[cfg(unix)]
+impl Console for Terminal {
+    fn out(&mut self, line: &str) {
+        self.0.push(line.to_owned());
+    }
+
+    fn err(&mut self, line: &str) {
+        self.0.push(line.to_owned());
+    }
+
+    fn err_raw(&mut self, text: &str) {
+        self.0.push(text.to_owned());
+    }
+}
+
+/// The end of a run of `orders` whose extraction succeeded and whose transform stage is the
+/// program `transform`; an enrich stage waits after it when `enrich` says so.
+#[cfg(unix)]
+fn ended(transform: &Path, enrich: bool) -> (u8, Vec<String>) {
+    use crate::commands::run::{Summary, hosted_run_args};
+    use clyote_runtime::companion::LocationSource;
+
+    let step = |id: &str, tool| Step {
+        id: id.to_owned(),
+        tool,
+        after: Vec::new(),
+    };
+    let mut steps = vec![step("species", Tool::Transform)];
+    if enrich {
+        steps.push(step("notes", Tool::Enrich));
+    }
+    let stages = Stages {
+        steps,
+        served: BTreeSet::new(),
+        in_place: false,
+    };
+    let mut args = hosted_run_args("orders".into(), "key".to_owned(), Default::default());
+    args.json = false;
+    args.serve_stages = false;
+    let telemetry = crate::commands::telemetry::Telemetry::disabled();
+    let host = RunHost {
+        cancellation: &clyote_core::execution::NeverCancelled,
+        telemetry: &telemetry,
+        pipeline_pin: None,
+        runs_sharing: 1,
+        request_observer: None,
+        process_context: false,
+        service: None,
+    };
+    let programs = [(
+        "species".to_owned(),
+        Located {
+            path: transform.to_owned(),
+            source: LocationSource::Beside,
+        },
+    )];
+    let extracted = Extracted {
+        key: "key".to_owned(),
+        alone: false,
+        value: None,
+        tail: Tail {
+            summary: Some(Summary {
+                rows: [("items".to_owned(), 2)].into(),
+                elapsed: Duration::from_secs(1),
+                destination: ("local".to_owned(), "/data".to_owned()),
+            }),
+            warnings: vec!["Warning: the response said there is more.".to_owned()],
+        },
+        started: Instant::now()
+            .checked_sub(Duration::from_secs(60))
+            .expect("a clock that has run for a minute"),
+    };
+    let mut terminal = Terminal::default();
+    let code = finish(&stages, &args, &programs, extracted, &mut terminal, &host);
+    let mut lines = terminal.0;
+    // The time is that of the whole run, not of its extraction, so its tenths vary.
+    for line in &mut lines {
+        if let Some((time, rest)) = line.split_once(" s. ")
+            && time.starts_with("Finished in 60.")
+        {
+            *line = format!("Finished in 60.0 s. {rest}");
+        }
+    }
+    (code, lines)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let succeeds = std::env::temp_dir().join(format!("stage-{}", Uuid::new_v4()));
+    std::fs::write(
+        &succeeds,
+        "#!/bin/sh\necho '{\"status\":\"succeeded\",\"outputs\":[{\"records\":2}]}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&succeeds, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let (code, lines) = ended(&succeeds, true);
+    assert_eq!(code, EXIT_SUCCESS);
+    assert_eq!(
+        lines,
+        [
+            "Stage species (transform): succeeded, 2 row(s) written.",
+            "Not run: enrich stage notes calls a model, which costs money. See the calls and the cost with `clyote run orders --plan --stage notes`, then run with --with-enrich.",
+            "  items: 2 rows",
+            "Finished in 60.0 s. Destination: local /data.",
+            "Next: clyote run orders --plan",
+            "Warning: the response said there is more.",
+        ]
+    );
+
+    let (code, lines) = ended(&succeeds, false);
+    assert_eq!(code, EXIT_SUCCESS);
+    assert_eq!(lines[3], "Next: clyote status orders", "{lines:?}");
+
+    // A failed stage comes before a waiting one.
+    let (code, lines) = ended(Path::new("/bin/false"), true);
+    assert_eq!(code, EXIT_RUN_FAILED);
+    assert_eq!(
+        lines[lines.len() - 2],
+        "Next: clyote run orders --stage species",
+        "{lines:?}"
+    );
+    std::fs::remove_file(succeeds).unwrap();
+}
