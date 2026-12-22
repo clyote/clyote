@@ -28,7 +28,8 @@ pub(crate) struct ExportArgs {
     /// without --jsonl or --out prints a table; a pipe or a file needs one of the two.
     #[arg(long, conflicts_with = "out")]
     jsonl: bool,
-    /// Maximum number of records to print (default: 100).
+    /// The most records `--jsonl` prints (default: 100). In a terminal's table, the most of each
+    /// stream (default: 10 when there are several).
     #[arg(long, value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
 }

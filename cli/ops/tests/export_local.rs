@@ -548,6 +548,63 @@ fn jsonl_max_records_returns_exact_count_in_stable_order() {
     assert!(zero.stdout.is_empty());
 }
 
+/// `--max-records` is shared by the streams in JSON Lines, and each stream's own in the table, so
+/// no stream goes unseen without being named.
+#[test]
+fn a_row_limit_leaves_no_stream_out_unsaid() {
+    let fixture = Fixture::new(
+        "stream-limit",
+        DestinationFormat::Parquet,
+        &["alpha", "beta"],
+    );
+    fixture.commit(
+        "run-1",
+        vec![
+            json!({"items": [
+                {"id": 1, "label": "one", "active": true},
+                {"id": 2, "label": "two", "active": false},
+                {"id": 3, "label": "three", "active": true},
+            ]}),
+            json!({"items": [
+                {"id": 10, "label": "ten"},
+                {"id": 20, "label": "twenty"},
+            ]}),
+        ],
+        2,
+    );
+    let said = |output: &Output| String::from_utf8_lossy(&output.stderr).trim().to_owned();
+
+    let lines = fixture.export(&["--jsonl", "--max-records", "2"]);
+    assert_eq!(lines.status.code(), Some(0), "{}", said(&lines));
+    assert_eq!(String::from_utf8_lossy(&lines.stdout).lines().count(), 2);
+    assert_eq!(
+        said(&lines),
+        "Printed 2 of 5 rows. For all of them, add --max-records 5, or write the files with --out DIR. Not reached: beta."
+    );
+
+    let table = fixture.export(&["--table", "--max-records", "1"]);
+    assert_eq!(table.status.code(), Some(0), "{}", said(&table));
+    let shown = String::from_utf8_lossy(&table.stdout);
+    let counts: Vec<&str> = shown
+        .lines()
+        .filter(|line| line.starts_with("Stream ") || line.ends_with(" rows."))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            "Stream alpha:",
+            "1 of 3 rows.",
+            "Stream beta:",
+            "1 of 2 rows."
+        ],
+        "{shown}"
+    );
+    assert_eq!(
+        said(&table),
+        "Printed 2 of 5 rows. For the full records, use --jsonl; for all of them, add --max-records 3, or write the files with --out DIR."
+    );
+}
+
 /// The tables of a stage are pipelines of their own, `<stage>--<table>`, which `--stage` reads.
 #[test]
 fn a_stage_exports_the_tables_it_wrote() {

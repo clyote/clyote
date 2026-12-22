@@ -43,6 +43,10 @@ const EXPORT_MEMORY_BUDGET_BYTES: usize = 128 * 1024 * 1024;
 const PIPELINE_NOT_FOUND: &str = "pipeline_not_found";
 #[cfg(any(feature = "local", feature = "gcs"))]
 const JSONL_BATCH_SIZE: usize = 256;
+/// The rows of each stream a table shows when there are several and no `--max-records`, as
+/// `sample` does.
+#[cfg(any(feature = "local", feature = "gcs"))]
+const TABLE_STREAM_RECORDS: usize = 10;
 
 #[derive(clap::Args)]
 pub(crate) struct ExportArgs {
@@ -68,7 +72,8 @@ pub(crate) struct ExportArgs {
     /// Decode committed records and print them as JSON Lines on standard output.
     #[arg(long, conflicts_with = "out", required_unless_present_any = ["out", "table"])]
     jsonl: bool,
-    /// Maximum number of JSON Lines records to print with `--jsonl` (default: 100).
+    /// The most records `--jsonl` prints (default: 100). In a terminal's table, the most of each
+    /// stream (default: 10 when there are several).
     #[arg(long, value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
     /// Print the records as a table. `export` asks for it at a terminal.
@@ -487,12 +492,22 @@ fn export_from_store<S: CommitControlPort>(
     }
 }
 
-/// The line about rows: how many of how many were printed and how to get the rest. A table
-/// leaves columns out and cuts cells, so it also says how to read the full records. `None` when
-/// there is nothing to add.
+/// What an export to standard output read of one stream.
 #[cfg(any(feature = "local", feature = "gcs"))]
-fn left_note(printed: u64, total: u64, table: bool) -> Option<String> {
-    let all = format!("add --max-records {total}, or write the files with --out DIR.");
+struct StreamRows {
+    label: String,
+    /// The rows a table draws; empty for JSON Lines, which are written as they are read.
+    records: Vec<serde_json::Value>,
+    printed: u64,
+    total: u64,
+}
+
+/// The line about rows: how many of how many were printed and how to get the rest, `enough`
+/// being the `--max-records` that prints them all. A table leaves columns out and cuts cells, so
+/// it also says how to read the full records. `None` when there is nothing to add.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn left_note(printed: u64, total: u64, enough: u64, table: bool) -> Option<String> {
+    let all = format!("add --max-records {enough}, or write the files with --out DIR.");
     let counted = format!("Printed {printed} of {total} rows.");
     match (table, printed < total) {
         (false, true) => Some(format!("{counted} For all of them, {all}")),
@@ -505,42 +520,74 @@ fn left_note(printed: u64, total: u64, table: bool) -> Option<String> {
 }
 
 /// The rows of each stream as the table `sample` prints, without the columns the writer adds.
+/// With several streams each has its name, and under its table how many of its rows that is.
 #[cfg(any(feature = "local", feature = "gcs"))]
-fn table_lines(streams: &[(String, Vec<serde_json::Value>)], width: usize) -> Vec<String> {
-    if streams.is_empty() {
+fn table_lines(streams: &[StreamRows], width: usize) -> Vec<String> {
+    if streams.iter().all(|stream| stream.records.is_empty()) {
         return vec!["No committed row to read.".to_owned()];
     }
+    let several = streams.len() > 1;
     let mut lines = Vec::new();
-    for (label, records) in streams {
-        if streams.len() > 1 {
-            lines.push(format!("Stream {}:", table::clean(label)));
+    for stream in streams {
+        if several {
+            lines.push(format!("Stream {}:", table::clean(&stream.label)));
         }
-        let records: Vec<&serde_json::Value> = records.iter().collect();
+        if stream.records.is_empty() {
+            lines.push("No committed row.".to_owned());
+            continue;
+        }
+        let records: Vec<&serde_json::Value> = stream.records.iter().collect();
         let (columns, rows) = table::of_records(&records);
         lines.extend(table::boxed(&columns, &rows, width));
+        if several {
+            lines.push(format!("{} of {} rows.", stream.printed, stream.total));
+        }
     }
     lines
 }
 
-/// Says [`left_note`] on standard error: standard output holds the rows alone, so a program that
-/// reads it sees the same bytes as before.
+/// The note about what an export left: the counts, its text, and the streams the shared limit of
+/// JSON Lines did not reach.
 #[cfg(any(feature = "local", feature = "gcs"))]
-fn say_what_was_left(printed: u64, total: u64, table: bool, json: bool) {
-    let Some(message) = left_note(printed, total, table) else {
+fn what_was_left(streams: &[StreamRows], table: bool) -> Option<serde_json::Value> {
+    let printed: u64 = streams.iter().map(|stream| stream.printed).sum();
+    let total: u64 = streams.iter().map(|stream| stream.total).sum();
+    // A table's limit is of each stream, so the largest stream says what prints every row.
+    let enough = if table {
+        streams.iter().map(|stream| stream.total).max().unwrap_or(0)
+    } else {
+        total
+    };
+    let mut message = left_note(printed, total, enough, table)?;
+    let not_reached: Vec<String> = streams
+        .iter()
+        .filter(|stream| stream.printed == 0 && stream.total > 0)
+        .map(|stream| table::clean(&stream.label))
+        .collect();
+    let mut note = serde_json::json!({
+        "severity": "WARNING",
+        "printed": printed,
+        "total": total,
+    });
+    if !not_reached.is_empty() {
+        message = format!("{message} Not reached: {}.", not_reached.join(", "));
+        note["not_reached"] = serde_json::json!(not_reached);
+    }
+    note["message"] = serde_json::json!(message);
+    Some(note)
+}
+
+/// Says [`what_was_left`] on standard error: standard output holds the rows alone, so a program
+/// that reads it sees the same bytes as before.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn say_what_was_left(streams: &[StreamRows], table: bool, json: bool) {
+    let Some(note) = what_was_left(streams, table) else {
         return;
     };
     if json {
-        eprintln!(
-            "{}",
-            serde_json::json!({
-                "severity": "WARNING",
-                "printed": printed,
-                "total": total,
-                "message": message,
-            })
-        );
+        eprintln!("{note}");
     } else {
-        eprintln!("{message}");
+        eprintln!("{}", note["message"].as_str().unwrap_or_default());
     }
 }
 
@@ -973,11 +1020,34 @@ fn export_to_jsonl<S: CommitControlPort>(
 ) -> Result<ExitCode, Exit> {
     let mut stdout = BufWriter::new(io::stdout().lock());
     let mut emitted: usize = 0;
+    // JSON Lines share one limit. A table gives each stream its own, so none goes unseen.
+    let several = selected.len() > 1;
+    let per_stream = args.max_records.map_or(
+        if several {
+            TABLE_STREAM_RECORDS
+        } else {
+            DEFAULT_MAX_RECORDS
+        },
+        NonZeroUsize::get,
+    );
     // A table is drawn once every row is read: the rows of each stream, under its name.
-    let mut kept: Vec<(String, Vec<serde_json::Value>)> = Vec::new();
+    let mut streams: Vec<StreamRows> = selected
+        .iter()
+        .map(|stream| StreamRows {
+            label: stream.label.clone(),
+            records: Vec::new(),
+            printed: 0,
+            total: stream.objects.iter().map(|object| object.records).sum(),
+        })
+        .collect();
 
-    'streams: for stream in selected {
-        if emitted >= max_records {
+    for (stream, shown) in selected.iter().zip(&mut streams) {
+        let limit = if args.table {
+            emitted.saturating_add(per_stream)
+        } else {
+            max_records
+        };
+        if emitted >= limit {
             break;
         }
         if stream.objects.is_empty() {
@@ -985,8 +1055,8 @@ fn export_to_jsonl<S: CommitControlPort>(
         }
         let schema_document = resolve_schema_document(store, loaded, stream, args, json)?;
         for object in &stream.objects {
-            if emitted >= max_records {
-                break 'streams;
+            if emitted >= limit {
+                break;
             }
             let bytes = read_verified_part(store, object, args, json)?;
             if object.records > MAX_OBJECT_RECORDS as u64 {
@@ -1002,7 +1072,7 @@ fn export_to_jsonl<S: CommitControlPort>(
             let object_max_records = usize::try_from(object.records)
                 .unwrap_or(MAX_OBJECT_RECORDS)
                 .clamp(1, MAX_OBJECT_RECORDS);
-            let remaining = max_records - emitted;
+            let remaining = limit - emitted;
             let batch_size = remaining.min(JSONL_BATCH_SIZE);
             let mut decoded_in_object: u64 = 0;
             let mut reached_limit = false;
@@ -1020,14 +1090,9 @@ fn export_to_jsonl<S: CommitControlPort>(
                 |batch| {
                     for record in batch {
                         decoded_in_object += 1;
-                        if emitted < max_records {
+                        if emitted < limit {
                             if args.table {
-                                match kept.last_mut() {
-                                    Some((label, rows)) if *label == stream.label => {
-                                        rows.push(record.clone());
-                                    }
-                                    _ => kept.push((stream.label.clone(), vec![record.clone()])),
-                                }
+                                shown.records.push(record.clone());
                             } else if serde_json::to_writer(&mut stdout, record).is_err()
                                 || writeln!(&mut stdout).is_err()
                             {
@@ -1035,7 +1100,8 @@ fn export_to_jsonl<S: CommitControlPort>(
                                 return Err(ExecutionError::Sink);
                             }
                             emitted += 1;
-                            if emitted == max_records {
+                            shown.printed += 1;
+                            if emitted == limit {
                                 reached_limit = true;
                                 return Err(ExecutionError::Cancelled);
                             }
@@ -1060,7 +1126,7 @@ fn export_to_jsonl<S: CommitControlPort>(
                     }
                 }
                 Err(ExecutionError::Cancelled) if reached_limit => {
-                    break 'streams;
+                    break;
                 }
                 Err(_) if write_failed => {
                     return Err(emit_error(
@@ -1085,7 +1151,7 @@ fn export_to_jsonl<S: CommitControlPort>(
     }
 
     let drawn = !args.table
-        || table_lines(&kept, table::width())
+        || table_lines(&streams, table::width())
             .iter()
             .all(|line| writeln!(&mut stdout, "{line}").is_ok());
     if !drawn || stdout.flush().is_err() {
@@ -1097,12 +1163,7 @@ fn export_to_jsonl<S: CommitControlPort>(
             Some("Could not flush standard output."),
         ));
     }
-    let total: u64 = selected
-        .iter()
-        .flat_map(|stream| &stream.objects)
-        .map(|object| object.records)
-        .sum();
-    say_what_was_left(emitted as u64, total, args.table, json);
+    say_what_was_left(&streams, args.table, json);
 
     Ok(ExitCode::from(EXIT_SUCCESS))
 }
