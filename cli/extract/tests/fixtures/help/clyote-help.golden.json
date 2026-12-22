@@ -312,10 +312,9 @@
           "long": "--url",
           "value_name": "URL",
           "value_type": "string",
-          "default": "",
           "required": false,
           "repeatable": false,
-          "help": "The base URL of the API, `https://` only, without user information, query or fragment"
+          "help": "The base URL of the API, `https://` only, without user information, query or fragment. With --from-openapi it replaces the servers of the document"
         },
         {
           "long": "--stream",
@@ -323,7 +322,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "One stream, NAME=PATH: its name and its request path relative to the base URL, which may end in a query (`orders=orders?status=open`). Repeatable; at least one"
+          "help": "One stream, NAME=PATH: its name and its request path relative to the base URL, which may end in a query (`orders=orders?status=open`). Repeatable; at least one. With --from-openapi, NAME alone: only that stream of the document is written"
         },
         {
           "long": "--records-path",
@@ -331,7 +330,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without it the response is read as the records"
+          "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without it the response is read as the records, or as the document says. With --from-openapi, one stream must be written"
         },
         {
           "long": "--param",
@@ -355,7 +354,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "The primary key of a stream, NAME=FIELD[,FIELD...]; several fields make a composite key. Repeatable"
+          "help": "The primary key of a stream, NAME=FIELD[,FIELD...]; several fields make a composite key. Repeatable. With --from-openapi, one stream must be written"
         },
         {
           "long": "--auth",
@@ -367,10 +366,9 @@
             "api_key",
             "basic"
           ],
-          "default": "none",
           "required": false,
           "repeatable": false,
-          "help": "How the API authenticates a request. Every credential becomes a `config_schema` entry marked secret; the value is given as a reference to `clyote create pipeline`"
+          "help": "How the API authenticates a request: none unless given, or with --from-openapi what the document declares. Every credential becomes a `config_schema` entry marked secret; the value is given as a reference to `clyote create pipeline`"
         },
         {
           "long": "--auth-header",
@@ -425,7 +423,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it"
+          "help": "An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it, and the other flags say what differs"
         },
         {
           "long": "--from-registry",
@@ -453,24 +451,52 @@
       ],
       "conflicts": [
         [
+          "--auth",
+          "--from-registry"
+        ],
+        [
+          "--auth-header",
+          "--from-registry"
+        ],
+        [
+          "--auth-param",
+          "--from-registry"
+        ],
+        [
           "--dir",
           "--out"
+        ],
+        [
+          "--documentation",
+          "--from-registry"
         ],
         [
           "--from-openapi",
           "--from-registry"
         ],
         [
-          "--from-openapi",
-          "--stream"
-        ],
-        [
-          "--from-openapi",
-          "--url"
+          "--from-registry",
+          "--header"
         ],
         [
           "--from-registry",
           "--out"
+        ],
+        [
+          "--from-registry",
+          "--param"
+        ],
+        [
+          "--from-registry",
+          "--primary-key"
+        ],
+        [
+          "--from-registry",
+          "--records-path"
+        ],
+        [
+          "--from-registry",
+          "--report-json"
         ],
         [
           "--from-registry",

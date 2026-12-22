@@ -373,7 +373,16 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   over goes to stderr, one `openapi gap:` line each. A relative `servers[0].url` of a document read from
   an address is resolved against that address. It is written where the other form writes, under the
   same `--dir`, `--out`, `--plan` and `--force`, and ends by naming the next command. An address that
-  holds a credential is not requested: download the document and give the file.
+  holds a credential is not requested: download the document and give the file. The other flags say
+  what the document gets wrong or leaves out, under the rules they have with `--url`: `--url` is the
+  base URL and replaces `servers`; `--auth` with `--auth-header` or `--auth-param` replaces the
+  authentication the document declares; `--header`, `--param` and `--documentation` are added.
+  `--stream NAME` writes only that stream of the document. `--records-path` and `--primary-key` are for
+  one stream, the only one written or the one `--stream` selects. A records path wins over the
+  document, and the stream's schema follows it: the fields found at that place, or the document's
+  record fields with none required, or else any object. It also reads an operation whose response
+  shows no single list of records. `--from-registry` downloads a published manifest as it is, and
+  refuses these flags.
 - `clyote infer schema NAME` reads a bounded sample from the API of a manifest, infers each stream's
   JSON Schema and writes it to the manifest. `NAME` is its id under `manifests/`, or its file; `--plan`
   prints the manifest and writes nothing, and `--out` writes another file. A stream is keyed by namespace

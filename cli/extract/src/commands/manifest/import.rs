@@ -2,22 +2,20 @@
 use clyote_core::product::command::CLI;
 use std::path::{Path, PathBuf};
 
+use super::create::CreateArgs;
+use super::openapi::Refusal;
+
 /// What `create manifest --from-openapi` asks of the import.
 pub(crate) struct ImportArgs {
     /// Where the document was read from, when `input` is a copy of an address.
     pub(crate) address: Option<String>,
     /// Path to the file to convert.
     pub(crate) input: PathBuf,
-    /// The `id` of the manifest written; without it the id comes from the file name.
-    pub(crate) id: Option<String>,
     /// The bundle whose `manifests` folder takes the manifest.
     pub(crate) dir: PathBuf,
-    /// The file to write instead.
-    pub(crate) out: Option<PathBuf>,
-    pub(crate) force: bool,
     pub(crate) plan: bool,
-    /// Emit a JSON report to stderr, keeping stdout available for YAML.
-    pub(crate) report_json: bool,
+    /// The flags of the command. Without a NAME the id of the manifest comes from the file name.
+    pub(crate) flags: CreateArgs,
 }
 
 /// Accepts a manifest `id` as the manifest schema defines it.
@@ -35,14 +33,17 @@ fn manifest_id(value: &str) -> Result<String, String> {
 }
 
 pub(crate) fn run(args: ImportArgs) -> Result<(), String> {
-    if let Some(id) = &args.id {
+    if let Some(id) = &args.flags.id {
         manifest_id(id).map_err(|message| report_error(&args, message))?;
     }
-    import_openapi(&args).map_err(|message| report_error(&args, message))
+    import_openapi(&args).map_err(|refusal| match refusal {
+        Refusal::Document(message) => report_error(&args, message),
+        Refusal::Flags(problems) => super::create::render(&problems, args.flags.report_json),
+    })
 }
 
 fn report_error(args: &ImportArgs, message: String) -> String {
-    if args.report_json {
+    if args.flags.report_json {
         serde_json::json!({"status": "error", "message": message}).to_string()
     } else {
         message
@@ -51,30 +52,32 @@ fn report_error(args: &ImportArgs, message: String) -> String {
 
 /// Derive a draft manifest from an OpenAPI 3 document, offline. What the draft could not carry over
 /// goes to stderr, one `openapi gap:` line each, so stdout stays clear for `--plan`.
-fn import_openapi(args: &ImportArgs) -> Result<(), String> {
+fn import_openapi(args: &ImportArgs) -> Result<(), Refusal> {
+    let flags = &args.flags;
     let (id, bytes, gaps) = super::openapi::bootstrap_manifest(
         &args.input,
-        args.id.as_deref(),
+        flags.id.as_deref(),
         args.address.as_deref(),
+        flags,
     )?;
     for gap in &gaps {
         eprintln!("openapi gap: {gap}");
     }
     let yaml = String::from_utf8(bytes).map_err(|_| "the draft manifest is not text".to_owned())?;
-    let target = super::create::target(&args.dir, args.out.as_deref(), &id);
-    super::create::deliver(&target, &yaml, args.force, args.plan).map_err(|undelivered| {
+    let target = super::create::target(&args.dir, flags.out.as_deref(), &id);
+    super::create::deliver(&target, &yaml, flags.force, args.plan).map_err(|undelivered| {
         match undelivered.problem(&target) {
             Ok(problem) => problem.text(),
             Err(message) => message,
         }
     })?;
-    if args.report_json {
+    if flags.report_json {
         eprintln!(
             "{}",
             serde_json::json!({"status": "ok", "id": id, "gaps": gaps.len()})
         );
     } else if args.plan {
-        eprintln!("{}", super::create::planned(&target, args.force));
+        eprintln!("{}", super::create::planned(&target, flags.force));
     } else {
         eprintln!("{}", next_step(&target, &id));
     }
