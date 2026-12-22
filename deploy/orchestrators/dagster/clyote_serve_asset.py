@@ -30,7 +30,7 @@
 
 # No `from __future__ import annotations` here on purpose: Dagster reads the `config` or resource
 # annotation of the step function when it decorates it, and a postponed annotation is a string that
-# Dagster 1.9 cannot resolve (DagsterInvalidConfigDefinitionError).
+# Dagster cannot resolve (checked with 1.9 and 1.13).
 
 import time
 from typing import Any, Optional
@@ -102,7 +102,7 @@ def clyote_serve_extract(
     clyote_serve: ClyoteServeResource,
 ) -> MaterializeResult:
     # A first try uses the stable key; a step retry follows a failure, which is final for its key.
-    idempotency_key = f"dagster-{context.run_id}"
+    idempotency_key = f"dagster-{context.run.run_id}"
     if context.retry_number > 0:
         idempotency_key = f"{idempotency_key}-r{context.retry_number}"
 

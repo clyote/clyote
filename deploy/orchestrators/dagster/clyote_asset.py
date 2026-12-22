@@ -22,7 +22,7 @@
 #
 # The job `dagster` shows that `Failure(allow_retries=False)` skips the step `RetryPolicy` with the
 # pinned Dagster version. Other statements about Dagster below are unverified (written from memory):
-# that a `RetryPolicy` reuses `context.run_id` and increments `context.retry_number`, and that an
+# that a `RetryPolicy` reuses the run id and increments `context.retry_number`, and that an
 # interrupted step raises an exception inside the step function. Check each against your version.
 #
 # Termination: `subprocess.run` ends a child with SIGKILL when the step is interrupted (unverified,
@@ -31,7 +31,7 @@
 
 # No `from __future__ import annotations` here on purpose: Dagster reads the `config` or resource
 # annotation of the step function when it decorates it, and a postponed annotation is a string that
-# Dagster 1.9 cannot resolve (DagsterInvalidConfigDefinitionError).
+# Dagster cannot resolve (checked with 1.9 and 1.13).
 
 import os
 import signal
@@ -88,7 +88,7 @@ def _run_clyote(cmd: list[str]) -> tuple[int, str, str]:
 
 def _idempotency_key(context: AssetExecutionContext) -> str:
     try:
-        return next_idempotency_key(f"dagster-{context.run_id}", context.retry_number)
+        return next_idempotency_key(f"dagster-{context.run.run_id}", context.retry_number)
     except ValueError as error:
         raise Failure(description=str(error), allow_retries=False) from error
 
@@ -115,7 +115,7 @@ def run_step(
     `clyote_steps_assets.py` passes `--step`.
 
     Apart from the key, the step reads nothing from the Dagster context (only `log`), so a test can
-    call it with a plain function: a direct-invocation context has no `retry_number` in Dagster 1.9.
+    call it with a plain function: a direct-invocation context has no `retry_number` (checked with Dagster 1.13).
     """
     cmd = [
         config.clyote_bin,
