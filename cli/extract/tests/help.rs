@@ -204,7 +204,6 @@ fn u12_t20_golden_help_json() {
     assert_eq!(actual["binary"], "clyote");
     assert_eq!(actual["version"], env!("CARGO_PKG_VERSION"));
 
-    #[cfg(not(feature = "iceberg-rest"))]
     {
         let mut actual_commands = actual.clone();
         actual_commands
@@ -556,10 +555,4 @@ fn exported_argument_ranges_match_the_parser_boundaries() {
         }
     }
     assert!(checked.contains(&(vec!["serve"], "--max-active-runs")));
-    #[cfg(feature = "iceberg-rest")]
-    assert!(
-        checked
-            .iter()
-            .any(|(_, flag)| *flag == "--retain-snapshots")
-    );
 }
