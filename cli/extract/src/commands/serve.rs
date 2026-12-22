@@ -43,6 +43,7 @@ use relay::project_partition_warning;
 use server::MAX_IN_FLIGHT_REQUESTS;
 use server::ServerLimits;
 
+use clyote_runtime::view;
 use uuid::Uuid;
 
 use super::log;
@@ -56,7 +57,8 @@ use super::{
 #[derive(clap::Args)]
 pub(crate) struct ServeArgs {
     /// A serve project (`kind: serve`) that lists several Pipeline documents to host in this
-    /// process, each on its own cadence. Its `limits` replace `--max-active-runs`.
+    /// process, which starts their runs itself, each on its own cadence. Its `limits` replace
+    /// `--max-active-runs`.
     #[arg(long, conflicts_with = "pipeline")]
     serve_project: Option<PathBuf>,
     /// Pipeline document; it names its source and destination.
@@ -305,6 +307,11 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
+    if view::person_attends()
+        && let Some(note) = unkept_cadence(&pipeline, loaded.plan.interval_config().is_some())
+    {
+        eprintln!("{note}");
+    }
     let args = Arc::new(args);
     let readiness = Arc::new(live_readiness(&loaded, &args));
     let children = Arc::new(Children::default());
@@ -373,6 +380,25 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
         return ExitCode::from(code);
     }
     ExitCode::from(EXIT_SUCCESS)
+}
+
+/// What a person who starts `serve NAME` reads about runs this process will not start: it answers
+/// requests and keeps no timer. `None` for a Pipeline with neither `interval_seconds` (`interval`)
+/// nor `schedule`.
+fn unkept_cadence(pipeline: &serde_json::Value, interval: bool) -> Option<String> {
+    let why = if interval {
+        "Note: this process starts no run on a timer: `interval_seconds` repeats runs only within a \
+         scheduler's `POST /run` (header `x-cloudscheduler: true`)."
+    } else if pipeline["schedule"].is_string() {
+        "Note: this process starts no run on a timer, so `schedule` is not kept here: a scheduler \
+         outside calls `POST /run`."
+    } else {
+        return None;
+    };
+    let cli = clyote_core::product::command::CLI;
+    Some(format!(
+        "{why} `{cli} serve --serve-project FILE` starts the runs itself."
+    ))
 }
 
 /// Checks the stages the service will run for the Pipeline at `path`, and says once which enrich

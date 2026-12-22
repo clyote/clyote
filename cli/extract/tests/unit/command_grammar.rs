@@ -165,20 +165,26 @@ fn tree() -> Vec<Entry> {
         .unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
     let built = serde_json::to_value(&built).expect("a tree serializes");
     let mut all = entries(None, &built, |_| true);
-    let ops: Value = serde_json::from_str(include_str!(
-        "../../../ops/tests/fixtures/help/clyote-ops-help.golden.json"
-    ))
-    .expect("the golden of ops");
-    all.extend(entries(Some("ops"), &ops, |path| {
-        !matches!(path[0].as_str(), "completions" | "help" | "export")
-    }));
-    let enrich: Value = serde_json::from_str(include_str!(
-        "../../../enrich/tests/fixtures/help/enrich-help.golden.json"
-    ))
-    .expect("the golden of enrich");
-    all.extend(entries(Some("enrich"), &enrich, |path| {
-        matches!(path[0].as_str(), "eval" | "taxonomy" | "ledger")
-    }));
+    // Every command each surface lists, so that one that says a command again is found.
+    let surfaces = [
+        (
+            "ops",
+            include_str!("../../../ops/tests/fixtures/help/clyote-ops-help.golden.json"),
+        ),
+        (
+            "enrich",
+            include_str!("../../../enrich/tests/fixtures/help/enrich-help.golden.json"),
+        ),
+        (
+            "mcp",
+            include_str!("../../../mcp/tests/fixtures/help/clyote-mcp-help.golden.json"),
+        ),
+    ];
+    for (word, golden) in surfaces {
+        let golden: Value = serde_json::from_str(golden).expect("a golden");
+        // The surface itself is the command of `clyote` with its word.
+        all.extend(entries(Some(word), &golden, |path| !path.is_empty()));
+    }
     all
 }
 

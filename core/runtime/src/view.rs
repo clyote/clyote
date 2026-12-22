@@ -29,6 +29,7 @@ pub enum LogFormat {
 
 static PEOPLE: AtomicBool = AtomicBool::new(false);
 static VERBOSE: AtomicBool = AtomicBool::new(false);
+static ATTENDED: AtomicBool = AtomicBool::new(false);
 
 /// What a command was asked, as far as its view goes.
 #[derive(Clone, Copy, Debug, Default)]
@@ -47,6 +48,11 @@ pub struct Asked {
 pub fn settle(asked: Asked) {
     let terminal = std::io::stderr().is_terminal();
     PEOPLE.store(chooses_people(asked, terminal), Ordering::Relaxed);
+    let with_view = Asked {
+        has_view: true,
+        ..asked
+    };
+    ATTENDED.store(chooses_people(with_view, terminal), Ordering::Relaxed);
     VERBOSE.store(asked.verbose, Ordering::Relaxed);
 }
 
@@ -62,6 +68,13 @@ fn chooses_people(asked: Asked, terminal: bool) -> bool {
 #[must_use]
 pub fn for_people() -> bool {
     PEOPLE.load(Ordering::Relaxed)
+}
+
+/// Whether a person is at the terminal of standard error and asked for nothing a program reads. A
+/// command without a view of its own, whose events stay as they are, may add a line of plain words.
+#[must_use]
+pub fn person_attends() -> bool {
+    ATTENDED.load(Ordering::Relaxed)
 }
 
 /// Whether technical details, such as hashes and memory estimates, are printed: always for a

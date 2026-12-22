@@ -638,7 +638,7 @@ What `clyote run` accepts:
   `CLY-TRANSFORM-STAGE-REQUIRED`, which names `clyote run`.
 
 
-`dev/scripts/check-transform-tree.sh` proves the dependency rules: `clyote` and `clyote ops` never list `clyote-transform`,
+`dev/scripts/check-transform-tree.sh` proves the dependency rules: `clyote-extract`, `clyote-ops` and the slim build of `clyote` never list `clyote-transform`,
 `clyote-transform-cli` or `datafusion`, default `clyote-transform-cli` and `clyote-runtime --features gcs` never list `clyote-http`, and
 with `--all-features` neither lists `clyote` (`clyote-runtime` also never lists `clyote-transform`, `clyote-transform-cli` or `datafusion`).
 The engine and the stage were run against real GCS with PokeAPI data, and every output was compared with an

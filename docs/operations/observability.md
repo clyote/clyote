@@ -2,10 +2,10 @@
 
 ## Status
 
-- The default builds of `clyote`, `clyote-transform`, `clyote enrich`, `clyote ops` and `clyote mcp` include the
-  `otel-otlp` feature, including the release archives and default container images.
+- The default build of `clyote`, which the release archives and the default container images hold, includes
+  the `otel-otlp` feature for every command.
 - A non-blank endpoint enables each configured signal unless `OTEL_SDK_DISABLED=true`. With
-  no endpoint the binaries start no export workers, open no export sockets and print no telemetry
+  no endpoint `clyote` starts no export workers, open no export sockets and print no telemetry
   warning. Builds with `--no-default-features` can omit both `otel` and `otel-otlp`.
   See [build features](build-features.md).
 - Export uses OTLP over HTTP with protobuf bodies. HTTPS uses the shared TLS stack.
@@ -263,8 +263,8 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_transform_serve_unauthorized`, `clyote_transform_serve_rejected` and
 `clyote_transform_serve_receive_failed`. Any other event, and any line that is not JSON, is dropped.
 The three enrich events and the three transform service events are on the list for a deployment that
-writes them into a service's log; a `clyote run` child does not write them, because `clyote enrich` and
-`clyote-transform` are separate processes.
+writes them into a service's log; a `clyote run` child does not write them, because the enrich and transform
+stages run in processes of their own.
 
 **Relayed fields.** A forwarded event keeps only fields on the closed list, and each value must have
 its closed shape or the field is dropped (the event stays):
@@ -1498,17 +1498,17 @@ Two events are written outside the sections above. Both are top-level keys of on
 
 ### Companion commands
 
-Each companion binary starts the shared OpenTelemetry providers once (`ProcessTelemetry`; with no OTLP endpoint nothing starts) and keeps one table beside its help annotations (`COMMAND_TELEMETRY` in `cli/transform/src/app.rs`, `cli/enrich/src/app.rs` and `cli/ops/src/lib.rs`). A test of each binary checks that every visible command has exactly one entry, so a command added without telemetry fails it. A command is one of three kinds:
+The process of each command surface starts the shared OpenTelemetry providers once (`ProcessTelemetry`; with no OTLP endpoint nothing starts) and keeps one table beside its help annotations (`COMMAND_TELEMETRY` in `cli/transform/src/app.rs`, `cli/enrich/src/app.rs` and `cli/ops/src/lib.rs`). A test of each surface checks that every visible command has exactly one entry, so a command added without telemetry fails it. A command is one of three kinds:
 
 - **Observed**: the dispatch wraps the command in one span, one `{binary}.commands` count with `operation`, `outcome` and, for a failure, `code` (the exit code by name, as for [`clyote` commands](#clyote-commands)), the `clyote_command_finished` event, and, for exit code 2, one `{binary}.start_failures` count by class (`validation` for `validate`, `other` for the rest; a command that already counted its refusal is not counted again). The span is `<binary prefix>.<command path>` with `.` between the words and `_` for `-`.
 - **Own**: the command keeps the span and count it had before, under the same name; the dispatch leaves it out, so it is counted once.
 - **Skipped**: `completions` and `help` only print.
 
-| Binary | Observed span | Command | Own span (unchanged) | Skipped |
+| Surface | Observed span | Command | Own span (unchanged) | Skipped |
 |---|---|---|---|---|
 | `clyote-transform` (prefix `transform`) | `transform.develop`, `transform.sample`, `transform.validate`, `transform.describe` | `develop`, `sample`, `validate`, `describe` | `transform.run` (`run`), `transform.serve` (`serve`) | `completions`, `help` |
 | `clyote enrich` (prefix `enrich`) | `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `status`, `validate`, `describe`, `ledger release`, `taxonomy propose`, `taxonomy approve`, `taxonomy drift` | `enrich.run` (`run`), `enrich.plan` (`plan`), `enrich.eval` (`eval`), `enrich.cache.prune` (the child `ops clean --cache` starts) | `completions`, `help` |
-| `clyote ops` (prefix `clyote ops`) | `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts` | `attachments inventory`, `attachments sync`, `flat-parts` | `clyote-ops.export` (`export`), `clyote-ops.clean` (`clean`), `clyote-ops.history` (`history audit` and `history index`), `clyote-ops.iceberg` (`iceberg`), `clyote-ops.migrate` (`migrate`), `clyote-ops.repartition` (`repartition`) | `completions`, `help` |
+| `clyote ops` (prefix `clyote-ops`) | `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts` | `attachments inventory`, `attachments sync`, `flat-parts` | `clyote-ops.export` (`export`), `clyote-ops.clean` (`clean`), `clyote-ops.history` (`history audit` and `history index`), `clyote-ops.iceberg` (`iceberg`), `clyote-ops.migrate` (`migrate`), `clyote-ops.repartition` (`repartition`) | `completions`, `help` |
 
 `clyote enrich eval` (`enrich.eval`) is a command with its own span and count, like `run` and `plan`. The span of a command that reaches a store or a model is the parent of the structured events it writes, so they carry its `trace_id` and `span_id`.
 

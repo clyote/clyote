@@ -2689,3 +2689,20 @@ mod request_counter {
         }
     }
 }
+
+#[test]
+fn a_cadence_serve_does_not_keep_is_said_with_who_would_keep_it() {
+    let scheduled = serde_json::json!({"schedule": "* * * * *"});
+    let note = unkept_cadence(&scheduled, false).unwrap();
+    assert!(
+        note.contains("`schedule` is not kept here") && note.contains("serve --serve-project"),
+        "{note}"
+    );
+    let note = unkept_cadence(&scheduled, true).unwrap();
+    assert!(
+        note.contains("`interval_seconds` repeats runs only within")
+            && note.contains("serve --serve-project"),
+        "{note}"
+    );
+    assert_eq!(unkept_cadence(&serde_json::json!({}), false), None);
+}

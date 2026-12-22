@@ -1688,23 +1688,6 @@ mod tests {
             "clyote enrich ledger release",
             "The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell.",
         ),
-        (
-            "clyote enrich completions",
-            "Shell setup is performed outside MCP.",
-        ),
-        (
-            "clyote enrich help",
-            "The help tool describes the commands of clyote enrich too.",
-        ),
-        ("clyote ops export", "`export` runs it."),
-        (
-            "clyote ops completions",
-            "Shell setup is performed outside MCP.",
-        ),
-        (
-            "clyote ops help",
-            "The help tool describes the commands of clyote ops too.",
-        ),
     ];
 
     /// The leaf commands of `clyote`, `clyote-transform`, `clyote enrich` and `clyote ops` against

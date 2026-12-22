@@ -159,6 +159,8 @@ impl ServerOptions {
 #[derive(Subcommand)]
 enum Command {
     /// Print help for a command, or emit the command tree as JSON.
+    // `clyote` lists `help` once: this one runs and is not listed.
+    #[command(hide = true)]
     Help {
         /// Command path to describe.
         #[arg(value_name = "COMMAND")]
@@ -179,14 +181,6 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             takes_documents: &[],
             effect: Effect::None,
             effect_flags: &[("--allow-effects", Effect::WritesDestination)],
-            reaches: &[],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["help"],
-            takes_documents: &[],
-            effect: Effect::None,
-            effect_flags: &[],
             reaches: &[],
             unavailable_feature: None,
         },
@@ -621,6 +615,10 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         Err(_) => ExitCode::from(EXIT_FAILURE),
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/golden_paths.rs"]
+mod golden_paths_tests;
 
 #[cfg(test)]
 mod locate_tests {

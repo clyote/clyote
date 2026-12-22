@@ -846,9 +846,9 @@ Every command that remains Cloud Storage- or local-only (`ops clean`, `repartiti
 unsupported types before building a client, with `CLY-DESTINATION-OPERATION-UNSUPPORTED` naming the
 `destination_type`.
 
-The `clyote ops` binary defaults to `gcs` and `local` and provides opt-in Cargo features for
-`duckdb`, `s3`, `azure`, `bigquery`, `databricks`, `postgres-destination`, `mysql` and `mssql`.
-When a destination type is compiled out of the binary, loading the pipeline refuses it before any
+`clyote ops` reaches the destinations its build holds. The default build of `clyote` has `gcs`, `local`,
+`s3`, `azure`, `bigquery`, `postgres-destination`, `mysql` and `mssql`; `duckdb` and `databricks` are
+opt-in Cargo features. When a destination type is compiled out of the binary, loading the pipeline refuses it before any
 call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), naming the feature.
 
 ## Limits of this release

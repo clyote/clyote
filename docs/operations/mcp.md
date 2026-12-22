@@ -79,7 +79,7 @@ Requests are served one at a time, in the order they arrive. A request other tha
 
 A tool is named with the words of its command: `create pipeline` is `create_pipeline`, `show manifest` is `show_manifest`. A verb has one tool, which covers the pipeline and its stages: `run`, `validate`, `sample`, `status` and `show_pipeline` take `stage`. A command that says what would happen with `--plan` has the argument `plan`; `ops_clean` and `ops_repartition` have their own forms instead (without `delete`, and with `out`). A tool says `--yes` to its command only after the call's typed `confirm` was checked. `remove` has no tool.
 
-The table lists the leaf commands from the published help trees: every visible leaf command of `clyote`, `clyote-transform`, `clyote enrich` and `clyote ops` has a row, and a row is either a tool or `None.` with the reason. A test (`every_golden_command_has_one_tool_or_an_exclusion`, `cli/mcp/src/tools.rs`) compares the table with the four help goldens and with the tool catalog, in both directions, and holds the list of the commands without a tool and their reasons: a command added without a tool or an entry in that list fails it. Tools for `clyote enrich` and `clyote ops` require the corresponding executable from the same release. Tools for Iceberg maintenance and attachment sync require the corresponding build feature. Calling a compiled-out tool returns CLY-COMMAND-NOT-COMPILED and names the feature.
+The table lists the leaf commands from the published help trees: every visible leaf command of `clyote`, `clyote-transform`, `clyote enrich` and `clyote ops` has a row, and a row is either a tool or `None.` with the reason. A test (`every_golden_command_has_one_tool_or_an_exclusion`, `cli/mcp/src/tools.rs`) compares the table with the four help goldens and with the tool catalog, in both directions, and holds the list of the commands without a tool and their reasons: a command added without a tool or an entry in that list fails it. Tools for `clyote enrich` and `clyote ops` need a `clyote` that holds those commands, or an executable of the same release that the override names. Tools for Iceberg maintenance and attachment sync require the corresponding build feature. Calling a compiled-out tool returns CLY-COMMAND-NOT-COMPILED and names the feature.
 
 <!-- command-check: off -->
 | Command path | MCP tool or reason |
@@ -126,11 +126,8 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote enrich taxonomy propose` | `enrich_taxonomy_propose` |
 | `clyote enrich taxonomy approve` | `enrich_taxonomy_approve` |
 | `clyote enrich taxonomy drift` | `enrich_taxonomy_drift` |
-| `clyote enrich completions` | None. Shell setup is performed outside MCP. |
-| `clyote enrich help` | None. The help tool describes the commands of clyote enrich too. |
 | `clyote ops attachments inventory` | `ops_attachments_inventory` |
 | `clyote ops attachments sync` | `ops_attachments_sync` |
-| `clyote ops export` | None. `export` runs it. |
 | `clyote ops flat-parts` | `ops_flat_parts` |
 | `clyote ops clean` | `ops_clean` |
 | `clyote ops history audit` | `ops_history_audit` |
@@ -138,8 +135,6 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote ops iceberg` | `ops_iceberg` |
 | `clyote ops migrate` | `ops_migrate` |
 | `clyote ops repartition` | `ops_repartition` |
-| `clyote ops completions` | None. Shell setup is performed outside MCP. |
-| `clyote ops help` | None. The help tool describes the commands of clyote ops too. |
 <!-- command-check: on -->
 
 `repair` takes `client_side_range` (a boolean, `--client-side-range`) for a stream whose API sends no window start or end; the `run_arguments` of a call with `plan` carry it when the repair needs it. A stream with partitions or an asynchronous job is repaired with the same tool and no other argument: the plan's `partitions` object says what it knows of the partitions and the requests. `abandon` ends a repair by the ID that `list_repairs` returns. A call that writes, or ends a repair, takes the typed `confirm`; with `plan` none is needed.
@@ -287,7 +282,7 @@ A call the server refuses by itself has `status` `refused`, `cause` and `diagnos
 | `CLY-MCP-AUDIT-LOG-EXPOSED` | A tool was given the path of the audit log, by any name or link that reaches it. |
 | `CLY-MCP-AUDIT-LOG-FAILED` | The audit log could not be written, so no tool with an effect runs. |
 | `CLY-MCP-CLYOTE-UNAVAILABLE` | The `clyote` executable did not start. |
-| `CLY-MCP-COMPANION-UNAVAILABLE` | A `clyote-transform`, `clyote enrich` or `clyote ops` executable is missing or could not start. |
+| `CLY-MCP-COMPANION-UNAVAILABLE` | The executable that holds the transform, enrich or ops commands is missing or could not start. |
 | `CLY-MCP-COMMAND-FAILED` | The command failed without reporting a registered CLY diagnostic, on standard error or in the error object of standard output. Its details remain in the result. |
 | `CLY-COMMAND-NOT-COMPILED` | The installed executable omitted the feature that implements this command. |
 | `CLY-MCP-ENDPOINT-REFUSED` | A call that can reach a model was given a pipeline whose `vertex` stage names an endpoint outside Google's Vertex origin, without `allow_custom_endpoint`. |
@@ -381,7 +376,7 @@ An agent writes the documents the server then reads, so the server treats every 
 
 **`clyote enrich` spends only within its token limits, and enforces them for every caller.** `run` with `with_enrich` calls a paid model service. It runs only when the caller gives `confirm` and `max_runs`, the block has no `audio` block, and the operator approved the document's digest; the token limits are `clyote enrich`'s own, so a call from this server meets the same ones as a call from a shell: the stage's `budget.max_tokens` (`validate` refuses a stage without it) and the installation's `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD` and `CLYOTE_TOKEN_LEDGER`, which the server passes to every command that runs a stage when they are set in its own environment (see [`clyote enrich` and its budget](#clyote-enrich-and-its-budget)).
 
-**One child at a time, and it can be stopped.** The server runs one child process at a time: a `clyote`, `clyote-transform`, or `clyote enrich` process. Tool execution has a 15-minute deadline and startup version checks have a 10-second deadline. A cancellation or deadline stops the process group on Unix and the direct child on other platforms.
+**One child at a time, and it can be stopped.** The server runs one child process at a time: a `clyote` command, a transform stage or an enrich command. Tool execution has a 15-minute deadline and startup version checks have a 10-second deadline. A cancellation or deadline stops the process group on Unix and the direct child on other platforms.
 
 ### What the server does not protect against
 
@@ -402,5 +397,5 @@ A client that also has file tools reads and writes the working directory itself,
 - `sample` with `all` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `sample` without `all` then gives a count of a few pages, and it returns records only with `show`.
 - `validate` takes a pipeline or a serve project: the server validates a manifest only through a pipeline that reads it.
 - The stdio transport is the only one. There is no HTTP transport and no OAuth authentication, so a client that connects to a remote server cannot reach it.
-- Some tests run the real `clyote-transform` and `clyote enrich` executables, without a live Google Cloud service or model call: a `transform` stage runs over a local directory, and an `enrich` run is refused by `clyote enrich`'s own configuration check before any call. Other tests use stub executables that record their invocation. The test gate builds clyote, `clyote-transform`, `clyote enrich` and `clyote ops` in the same profile before running the MCP tests.
+- Some tests run the real `clyote-transform` and `clyote-enrich` executables, without a live Google Cloud service or model call: a `transform` stage runs over a local directory, and an `enrich` run is refused by `clyote enrich`'s own configuration check before any call. Other tests use stub executables that record their invocation. The test gate builds clyote, `clyote-transform`, `clyote enrich` and `clyote ops` in the same profile before running the MCP tests.
 - A batch pipeline (`mode: batch`) is run through `run` with `with_enrich` like any other; the server adds no separate tool for its jobs.

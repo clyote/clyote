@@ -56,6 +56,8 @@ enum Command {
     /// Inventory attachment metadata, or copy it with `sync`, from one pinned committed stream.
     Attachments(AttachmentsArgs),
     /// Export committed parts to a directory, or decode committed rows as JSON Lines.
+    // `clyote export` runs it. A person who types it is answered with that name.
+    #[command(hide = true)]
     Export(ExportArgs),
     /// Finish the flat parts publication of a `layout: flat_parts` pipeline; --prune deletes stray names.
     FlatParts(FlatPartsArgs),
@@ -70,12 +72,15 @@ enum Command {
     /// Rewrite a committed object stream from a saved plan, without reading the source.
     Repartition(RepartitionArgs),
     /// Generate shell completions (`bash`, `zsh`, `fish`).
+    // `clyote` lists `completions` and `help` once: these run and are not listed.
+    #[command(hide = true)]
     Completions {
         /// Target shell (`bash`, `zsh`, `fish`).
         #[arg(value_name = "SHELL")]
         shell: String,
     },
     /// Print help for a command, or emit the command tree as JSON.
+    #[command(hide = true)]
     Help {
         /// Command path to describe, e.g. `history audit`.
         #[arg(value_name = "COMMAND")]
@@ -108,14 +113,6 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             } else {
                 Some("gcs")
             },
-        },
-        Ann {
-            path: &["export"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::None,
-            effect_flags: &[("--out", Effect::WritesFiles)],
-            reaches: &[Reach::Destination],
-            unavailable_feature: None,
         },
         Ann {
             path: &["flat-parts"],
@@ -177,26 +174,10 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             reaches: &[Reach::Destination],
             unavailable_feature: None,
         },
-        Ann {
-            path: &["completions"],
-            takes_documents: &[],
-            effect: Effect::None,
-            effect_flags: &[],
-            reaches: &[],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["help"],
-            takes_documents: &[],
-            effect: Effect::None,
-            effect_flags: &[],
-            reaches: &[],
-            unavailable_feature: None,
-        },
     ]
 };
 
-/// The telemetry of every visible leaf command of `clyote ops`, by its path, beside
+/// The telemetry of every leaf command of `clyote ops`, hidden ones included,, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `clyote ops.` and its path with dots and
 /// `_` for `-`. The commands that already had a span keep it, at the granularity they had: one span
 /// for `history audit` and `history index`, one for `repartition`.
