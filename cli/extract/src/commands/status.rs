@@ -20,7 +20,7 @@ pub(crate) struct StatusArgs {
     pub(crate) json: bool,
     /// Narrow to one stage of the Pipeline: its last run, and what an enrich stage holds (batch
     /// jobs, token use).
-    #[arg(long, value_name = "NAME", conflicts_with = "run_id")]
+    #[arg(long, value_name = "NAME")]
     stage: Option<String>,
 }
 
