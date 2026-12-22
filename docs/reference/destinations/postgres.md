@@ -116,10 +116,8 @@ value: a date that is not a date, a time zone on a `timestamp without time zone`
 a `numeric` column, a NUL character in text or inside `jsonb`.
 
 Decimals are exact: a `numeric` column takes the decimal text of the value without rounding, and a
-`numeric(p,s)` column holds what the server rounds to its scale. A JSON number is read by the
-source as a double before the destination sees it, so a number with more digits than a double
-holds reaches the destination already rounded; a source that sends such values as strings, under a
-`string` or `number` schema that accepts them, keeps every digit.
+`numeric(p,s)` column holds what the server rounds to its scale. A JSON number keeps its digits
+from the source to the column, however many it has.
 
 ## Write modes
 

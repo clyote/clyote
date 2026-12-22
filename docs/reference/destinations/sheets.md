@@ -90,6 +90,8 @@ The destination keeps no state of a stream, so the control values come from the 
 
 ## Schema drift
 
+A cell holds a number as a double, so an integer above 2^53 or a decimal of more than about 15 digits is rounded there. `_clyote_record_json` keeps the digits.
+
 Google Sheets has no typed columns, so it declares no `schema_drift` values, and `clyote validate` refuses a policy key. See [Schema drift](../schema-drift.md#destinations-that-cannot).
 
 
