@@ -4982,6 +4982,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::documents",
     "clyote_core::digest",
     "clyote_core::downstream_trigger",
+    "clyote_core::dynamic_message",
     "clyote_core::events",
     "clyote_core::execution",
     "clyote_core::file_download",

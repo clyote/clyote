@@ -233,7 +233,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: return the YAML of a manifest from a URL and streams, or from an OpenAPI 3 file (other arguments then say what differs). Writes and sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
+        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments say what differs). Writes and sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -252,7 +252,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "stream",
                 Kind::Texts { max: MAX_STREAMS },
-                "With `url`, `NAME=PATH` for each stream: the path is relative to the base URL and may end in a query. Without it, the last part of the path of `url` is the one stream. With `from_openapi`, only the names of the wanted streams.",
+                "With `url`, `NAME=PATH` per stream, relative to it, query allowed; none: the end of its path. With `from_openapi`, stream names.",
             ),
             optional(
                 "param",
@@ -344,7 +344,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "transform_table",
                 Kind::Texts { max: 16 },
-                "The output tables, each `TABLE=RELATION`. Default `<stream>_clean` for each stream it reads.",
+                "Output tables, each `TABLE=RELATION`. Default `<stream>_clean` per stream read.",
             ),
             optional(
                 "transform_key",
@@ -778,7 +778,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "status",
         title: "Status of a pipeline",
-        description: "`clyote status`: the last run of a pipeline and of each stage. With `stage`: its last run, and what an enrich stage holds (batch jobs, token use). Reads a `gcs`, `bigquery`, `duckdb` or `local` destination.",
+        description: "`clyote status`: the last run of a pipeline and of each stage. With `stage`: its last run, and what an enrich stage holds (batch jobs, token use).",
         class: Class::Read,
         network: true,
         companion: None,
