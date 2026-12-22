@@ -1610,7 +1610,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Write the requests and answers of this run to a new folder, without a credential in them"
+          "help": "Write the requests and answers of this run to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
         },
         {
           "long": "--replay",
@@ -1700,7 +1700,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Write the requests and answers of this run to a new folder, without a credential in them"
+          "help": "Write the requests and answers of this run to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
         },
         {
           "long": "--replay",
