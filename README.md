@@ -12,7 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
 </p>
 
-Clyote is an open source command-line tool that loads data from APIs into storage you own. You describe the API in a YAML manifest: how to log in, how to page, where the records are. `clyote run` does the rest and exits, so it runs in cron, Kubernetes, Cloud Run or any scheduler you already have. It also reads databases and files.
+Clyote is an open source command-line tool that loads data from APIs, databases and files into storage you own. You describe an API in a YAML manifest: how to log in, how to page, where the records are. From a database it reads whole tables, new rows, or [every change](#read-a-database-or-only-its-changes) from the change log. `clyote run` does the rest and exits, so it runs in cron, Kubernetes, Cloud Run or any scheduler you already have.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme-run-phone-dark.svg">
@@ -221,6 +221,43 @@ The manifest describes the API. There are three ways to get one, and none starts
 
 `clyote create pipeline` asks where the API is, does the first two for you and connects the result to a destination. The [authoring guide](docs/operations/create-a-manifest.md) covers the rest.
 
+## Read a database, or only its changes
+
+PostgreSQL, MySQL, SQL Server and BigQuery need no manifest of your own. `clyote create pipeline shop-orders --source mysql` asks for the connection, lists the tables and writes this file:
+
+```yaml
+api_version: clyote/v1
+kind: pipeline
+id: shop-orders
+
+extract:
+  source:
+    manifest: mysql                  # or postgres, mssql, bigquery
+    config:
+      host: db.example.com
+      database: shop
+      username: clyote
+      replication_method: cdc        # reads the change log; `standard` queries the tables
+    secrets:
+      password: env:SHOP_DB_PASSWORD
+  destination:
+    manifest: local
+    config:
+      format: parquet
+      path: data
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    schema:
+      type: object
+    write_mode: append               # each change is a row
+```
+
+The first run copies the table. Each later run adds what changed since: an insert, an update or a delete is one row, and `_clyote_cdc_op` says which. The position in the log is committed with the data, so a run that stops loses no change that the database still keeps in its log. It can deliver one twice.
+
+[Change capture](docs/reference/change-capture.md) says what each database needs switched on. Experimental. Without it, `replication_method: standard` reads whole tables, or only the rows past the last value of a cursor column.
+
 ## Use it from an AI agent
 
 ```sh
@@ -281,7 +318,7 @@ For [local directories and GCS](docs/reference/delivery-guarantees.md#what-a-com
 |---|---|---|
 | **[Destinations](docs/reference/destinations/README.md)**, stable | Local directory, GCS, S3, Azure Blob Storage, BigQuery, PostgreSQL, MySQL, SQL Server; `devnull`, which discards records | DuckDB |
 | **Destinations**, experimental | none | ClickHouse, Databricks, Snowflake, Redshift, Google Sheets, Pub/Sub, Kafka; Iceberg tables on object storage |
-| **[Sources](docs/reference/sources/README.md)** | HTTP APIs; [files](docs/reference/sources/files.md) in a local directory, GCS, S3 or Azure; BigQuery, MySQL, SQL Server | PostgreSQL, DuckDB, Google Sheets |
+| **[Sources](docs/reference/sources/README.md)** | HTTP APIs; [files](docs/reference/sources/files.md) in a local directory, GCS, S3 or Azure; PostgreSQL, MySQL, SQL Server, BigQuery | DuckDB, Google Sheets |
 
 `clyote list destinations` shows what your build holds. The index pages state two separate facts for each type:
 
@@ -292,9 +329,10 @@ Check the [delivery guarantees and known gaps](docs/reference/delivery-guarantee
 
 ## What Clyote does not do
 
-- **It is not a streaming platform.** It works in runs, and a run may be short and frequent.
+- **It is not a streaming platform.** It works in runs, change capture included, and a run may be short and frequent.
 - **It is not a hosted service or a graphical tool.** It is a command and a set of files you version.
 - **It does not change rows while it loads them.** The source’s records land as they came. A `transform` stage writes new tables beside them.
+- **It does not make you compliant with a privacy law.** It runs where you run it and sends the project nothing. [Personal data](docs/operations/personal-data.md) says where the data goes and what erasing one person takes today.
 - **It does not ship a binary for Windows or for Macs with Intel processors.** Build from source there.
 
 ## Documentation and feedback
