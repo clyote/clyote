@@ -606,7 +606,11 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
     }
     let mut maintenance_passes = Vec::new();
     for entry in &project.entries {
-        match entry.loaded().map(super::maintenance_pass).transpose() {
+        let pass = entry
+            .loaded()
+            .map(|loaded| super::maintenance_pass(loaded, Some(entry.pipeline.as_path())))
+            .transpose();
+        match pass {
             Ok(pass) => maintenance_passes.push(pass.flatten()),
             Err(message) => return refuse(message),
         }
