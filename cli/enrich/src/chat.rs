@@ -243,7 +243,7 @@ fn assumed_charge(request: &ModelRequest, pricing: Pricing) -> Result<Charge, Mo
     let usage = Usage {
         input_tokens: estimated_input(request)?,
         input_audio_tokens: 0,
-        output_tokens: request.max_output_tokens,
+        output_tokens: u64::from(request.max_output_tokens),
         thoughts_tokens: 0,
     };
     let cost_usd = usage
