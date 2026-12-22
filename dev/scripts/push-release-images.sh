@@ -40,8 +40,9 @@ done
 
 # The package page reads the description from the index, not from the images it names.
 description="Extract, load, transform and enrich data from APIs, databases and files. One CLI, YAML files, an MCP server."
-docker buildx imagetools create --annotation "index:org.opencontainers.image.description=$description" \
-  --tag "$image:$version" "$image:$version-amd64" "$image:$version-arm64"
+docker buildx imagetools create --tag "$image:$version" \
+  --annotation "index:org.opencontainers.image.description=$description" \
+  "$image:$version-amd64" "$image:$version-arm64"
 digest=$(docker buildx imagetools inspect "$image:$version" --format '{{json .Manifest.Digest}}' | tr -d '"')
 printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
 echo "$image@$digest" >"$out/image-digest.txt"

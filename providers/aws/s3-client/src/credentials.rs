@@ -300,12 +300,12 @@ mod tests {
         let named =
             shared_files(|name| (name == "AWS_CONFIG_FILE").then(|| "/etc/clyote/aws".to_owned()));
         assert_eq!(named, [PathBuf::from("/etc/clyote/aws")]);
-        let home = shared_files(|name| (name == "HOME").then(|| "/home/clyote".to_owned()));
+        let home = shared_files(|name| (name == "HOME").then(|| "/srv/account".to_owned()));
         assert_eq!(
             home,
             [
-                PathBuf::from("/home/clyote/.aws/credentials"),
-                PathBuf::from("/home/clyote/.aws/config")
+                PathBuf::from("/srv/account/.aws/credentials"),
+                PathBuf::from("/srv/account/.aws/config")
             ]
         );
     }

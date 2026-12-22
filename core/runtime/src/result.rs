@@ -699,8 +699,9 @@ fn print_run_result_to(
             }
             if unnamed && reader.details {
                 console.out(&format!(
-                    "Stored in: {} (`clyote export` writes the rows out as files)",
-                    manifest.configuration.destination_bucket
+                    "Stored in: {} (`{} export` writes the rows out as files)",
+                    manifest.configuration.destination_bucket,
+                    clyote_core::product::binary::CLI
                 ));
             }
         } else if let Some(code) = &manifest.safe_error_code {
