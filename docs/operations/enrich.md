@@ -433,6 +433,13 @@ Plan for <pipeline id>:
 
 The column `_clyote_enrich_model` of each row lists the distinct model names that produced its results, in alphabetical order separated by commas (here `gemini-2.5-flash,gemini-2.5-flash-lite`); `_clyote_enrich_model_version` holds only the first reported version.
 
+## What a stage sends
+
+`clyote show pipeline <file> --stage NAME` and `clyote run --plan` list what of each row goes to the model, and to which host;
+with `--json` the list is `sends`. It holds the names of columns, `the audio file` for an operation that reads audio, or
+`every column` when a prompt template takes the row as a whole (`{{ input }}`, or a loop over it). With `allow_input` it names only
+what that list lets through. Read it before the first run over rows that hold personal data.
+
 ## Sending less to the model: `allow_input`
 
 By default an operation sees every column of the input row through its `metadata` template and the instruction.

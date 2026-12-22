@@ -38,7 +38,7 @@ Also look at:
 | Files of `clyote export --out` | Rows | Delete the files |
 | Recordings of `sample --record` and `check --record` | The records the source returned | Delete the folder, and its copies in git |
 | Raw files a `files` stream landed | The files | `clyote ops clean --files`, once no committed row names them |
-| Cached model answers | What the model wrote about a row, such as a summary | Delete `_clyote/control/enrich/shared/cache/` in the destination, or the `.enrich-paid-*` folder beside a local one. The next run pays for those answers again. `clyote ops clean --cache` is not enough: it removes only the answers of `analysis` fields that no Pipeline names any more |
+| Cached model answers | What the model wrote about a row, such as a summary | Delete `_clyote/control/enrich/shared/cache/` in the destination, or the `.enrich-paid-*` folder beside a local one. The next run pays for those answers again. `clyote ops clean --cache` is not enough: it removes only the answers of `analysis` fields that no Pipeline you name uses, stored more than 30 days ago (`--retention-days`). Transcripts, summaries, sentiment, labels, structured answers and the fields in use stay |
 | Requests of an enrich stage with `mode: batch` | The whole text sent to the model, and the answers | Delete `_clyote/control/enrich/<pipeline>/batch/input/` and `output/` when no job is open. Clyote never removes them |
 | Taxonomy drafts | Short texts copied from real rows as examples | Read a draft before you commit it, and take the examples out |
 | Objects of a BigQuery load with `staging_method: load_job` | Rows | A lifecycle rule on the bucket: see [the BigQuery migration page](bigquery-migration.md) |

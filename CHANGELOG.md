@@ -41,6 +41,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **`detect pagination` and `infer schema` need only a manifest,** not a Pipeline. They find the list of records in the response and write `records_path`. `detect pagination` finds the signs of paging at any depth of the response and may send 3 requests.
 - **`remove pipeline`, `remove manifest` and `remove stage`** remove what `create` wrote. They refuse a manifest that is in use and never touch data or state.
 - **`run --plan`** lists what would run, the host that an enrich stage sends rows to, the most it may cost, and the least time its calls take at the stage's rate.
+- **What an enrich stage sends is listed before it runs,** in `show pipeline --stage`, `run --plan` and the plan that MCP shows: the columns, the audio file, or every column when a prompt template takes the whole row (`sends` with `--json`). [What a stage sends](docs/operations/enrich.md#what-a-stage-sends).
 - **`validate`, `sample`, `show pipeline` and `status` cover the stages.** `validate` plans the SQL of a transform stage against the columns of its input.
 - **`output.write_mode: overwrite` on a transform stage** replaces its tables in each run, so rows that the source removed go away. `create stage` writes it when every input is itself rewritten whole. `validate` and `run --plan` name the stages that keep such rows.
 - **`clyote query NAME "SELECT ..."`** (experimental) asks the committed tables a question in SQL: the streams and the tables of the stages, on a `local` or `gcs` destination. It reads whole tables, writes nothing, and refuses rather than answer from part of the rows. MCP has it as the tool `query`, and the prompt `explore_data` helps a person find questions, transforms and enrichments for the data they have.
@@ -84,6 +85,14 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - A manifest with a `step` and no way to send the end of the window (`end_param`, or a template that reads it) is refused. Every window read the same records again.
 - `run` and `validate` warn when the cursor's `format` or `granularity` is coarser than the records, which writes records twice or misses some ([windows and formats](docs/reference/clyote-manifest.md#2-fixed-window-incremental-date-cursor)). The event is `clyote_cursor_warning`.
 - An update in BigQuery change capture is one `u` row. It was a `d` and a `u`.
+- `create stage --kind transform` names its table `<stream>_clean`, so that `query` finds both the stream and the table, and `create stage` reads the streams that the Pipeline selects, not every stream of the source.
+- `create manifest --url` needs no `--stream`: the last part of the path is the stream, as `create pipeline --url` reads it.
+- A run stopped at a limit names the limit, its value and what to raise. `sample` and `check` warn when the first page states more pages than a run may read.
+- A secret with no value is named by its key in the Pipeline and by its `env:` reference.
+- YAML that does not parse is refused with the line and the column, and a key written twice says so.
+- `show pipeline --json` has the names of the source, streams, stages and destinations.
+- Outside a terminal `run` prints the rows of each stream, and no longer prints `file://` paths that name no file.
+- A null in a required column of a transform output is refused with the number of rows and the SQL that finds them. It printed the primary key of a row.
 - The DuckDB source refuses `cursor_kind: datetime`, which it never read.
 - The default build reads and writes S3, Azure Blob Storage, BigQuery, MySQL, SQL Server and PostgreSQL.
 - The release build uses thin LTO and 16 codegen units. It is 8 to 10% larger, and the memory limits of the release hold.
@@ -110,6 +119,10 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - `clyote mcp --allow-destination-location` compared only the name of a bucket, so a destination with an `endpoint` of its own passed under a listed name. Such an address needs an entry of its own now ([Allow-lists](docs/operations/mcp.md#the-guard)).
 - A recording (`--record`) could keep a token that the source gave at login. Every token the run obtains is removed, as its secrets are.
 - `serve --rules`: one slow or very large request blocked every other one, and could end the service.
+- `clyote serve` and `serve --rules` without a token refuse a request that carries an `Origin` header. A web page open in a browser on the same machine could start a run.
+- Without `HOME`, the AWS credential files were looked for under the working folder. They are read only where `HOME` or `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE` say.
+- `check --record` and `sample --record` said that nothing was written. They say what the folder holds.
+- `ops clean --cache` says in its question and its help that only the answers of `analysis` fields go.
 - Two `append_deduped` streams of one Pipeline to BigQuery failed.
 - A released executable aborted or waited for ever when a variable meant for tests was set.
 - A CSV column with cells such as `00123`, `007.5`, `+5`, an integer beyond 64 bits or a decimal with more digits than a number can hold lost part of each value, and a text column was written from the parsed number (`10.50` as `10.5`). Such a column is text now, with each cell as the file writes it. It was a number before, so a table that already has it as a number needs the column declared in `columns`, and an incremental stream then needs a reset. A JSON integer beyond 64 bits is text too, no longer rounded.

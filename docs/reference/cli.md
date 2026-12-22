@@ -39,7 +39,7 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes: a table at a terminal, and one line of JSON elsewhere or with `--json`. It reads the source. | nothing |
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
 | `clyote list repairs [pipeline]` | The open and complete repairs of a pipeline ([repair](repair.md)). | nothing |
-| `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, the names of the secrets of the source and of the destination, and the checks. At a terminal also the source, destination, write mode and stages, with the settings and checks as `name: value` lines and settings named like a secret left out. Offline; a file path works too. | nothing |
+| `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, the names of the secrets of the source and of the destination, and the checks. At a terminal also the source, destination, write mode and stages, with the settings and checks as `name: value` lines and settings named like a secret left out. `--json` has the names of the `source`, `streams`, `stages` and `destination`. Offline; a file path works too. | nothing |
 | `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. A manifest that `validate` refuses is refused, not described. Offline. | nothing |
 | `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
 | `clyote show state [pipeline]` | The committed state of each stream. | nothing |
@@ -370,8 +370,9 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
 
 - `clyote create manifest NAME --url https://<host>/ --stream NAME=PATH` writes a native manifest
   to `manifests/NAME/manifest.yaml` of the bundle (`--dir`, default the current directory), and reads
-  the API to complete it, as said below. `--stream` is repeatable and at least one is required;
-  `--records-path NAME=FIELD.FIELD` and `--primary-key NAME=FIELD[,FIELD]` (repeatable) set what each
+  the API to complete it, as said below. `--stream` is repeatable. Without it, `--url` is the address of
+  one list: `--url https://<host>/v1/orders` writes the stream `orders` over the base URL `https://<host>/v1`,
+  and says so. A URL with no path is refused then. `--records-path NAME=FIELD.FIELD` and `--primary-key NAME=FIELD[,FIELD]` (repeatable) set what each
   named stream holds. A stream path may end in a query (`orders=orders?status=open`);
   `--param KEY=VALUE` adds a query parameter to every stream and `--header NAME=VALUE` a header to every
   request, each sent as written. A name that carries a credential is refused: use `--auth`.
@@ -518,9 +519,10 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
 
 ## Run output
 
-`clyote run` prints `Run <id>: <status>`, then `Idempotency key: <key>`: the one you gave, or outside a terminal the one Clyote made. For a
-`gcs` or `local` destination it then prints `Run record: <URI>` and one `Committed output: <URI>`
-line per object; with `--json` the same URI is the `run_record` field.
+`clyote run` prints `Run <id>: <status>`, then `Idempotency key: <key>`: the one you gave, or outside a terminal the one Clyote made.
+Outside a terminal it then prints `Stream <name>: <n> records` for each stream. For a `gcs` destination, `Run record: <URI>` and one
+`Committed output: <URI>` line per object follow; with `--json` the same URI is the `run_record` field. A `local` destination keeps its
+objects under names of its own, so the line is `Stored in:` with the directory, and `clyote export` writes the rows out as files.
 
 At a terminal the answer is shorter: the first block of the run ID, the rows of each stream, the time,
 the destination and the next command. The key, the run record, the object paths and the schema
@@ -681,7 +683,7 @@ would happen and writes nothing.
 
 `clyote sample` and `clyote check` take two flags that keep a source's HTTP exchanges as files, so a manifest can be tested again with no network and no credential. They are experimental and their tests have not been run (unverified).
 
-- `--record <folder>` runs the command against the live source as usual and, when it succeeds, writes the folder: `index.json`, one `NNNN.request.json` and `NNNN.response.json` per exchange, and a copy of the pipeline document as `pipeline.yaml`. The folder must not exist. The index holds the SHA-256 digest of every file, and a replay refuses a file that does not match. `--record` writes files, so it is an effect of the command, and `clyote mcp` does not pass it.
+- `--record <folder>` runs the command against the live source as usual and, when it succeeds, writes the folder and says that it holds the records the source returned: `index.json`, one `NNNN.request.json` and `NNNN.response.json` per exchange, and a copy of the pipeline document as `pipeline.yaml`. The folder must not exist. The index holds the SHA-256 digest of every file, and a replay refuses a file that does not match. `--record` writes files, so it is an effect of the command, and `clyote mcp` does not pass it.
 - `--replay <folder>` runs the same command against the recording: nothing leaves the machine, and secrets are answered with a placeholder. The run fails with `CLY-RECORDING-UNMATCHED` when it sends a request the recording does not hold, and with `CLY-RECORDING-UNUSED` when it leaves an exchange unasked for. A request matches on method, URL and body; the order of the query parameters and a fragment decide nothing, and headers are not compared. Each exchange answers once.
 - The two flags cannot be used together.
 
@@ -701,7 +703,7 @@ The verbs cover the `transform` and `enrich` stages of a Pipeline, and `--stage 
 | `clyote run --plan` | Says what would run and the most the `enrich` stages may cost. Nothing is written and no model is called. |
 | `clyote validate` | Checks the stages offline. |
 | `clyote sample --stage NAME` | Runs a `transform` stage and prints the result, writing nothing; `--input FILE` reads a local Parquet file. |
-| `clyote show pipeline <file> --stage NAME` | Shows the stage and the columns it writes. |
+| `clyote show pipeline <file> --stage NAME` | Shows the stage, the columns it writes and, for an `enrich` stage, [what it sends to the model](../operations/enrich.md#what-a-stage-sends). |
 | `clyote status` | Lists each stage's last run; with `--stage NAME`, the state of that stage. |
 | `clyote serve --rules FILE` | Runs a `transform` stage when an upstream pipeline commits. |
 
