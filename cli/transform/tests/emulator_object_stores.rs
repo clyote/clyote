@@ -207,10 +207,13 @@ fn run_pipeline(
     result
 }
 
-/// The rows the runs of the stage's table committed so far. The stage's own run commits none: each
-/// table is written by a run of its own, of the pipeline `<stage>--<table>`.
+/// The rows of the stage's table after its newest run, which merges the rows it read into the table by
+/// primary key. The stage's own run commits none: each table is written by a run of its own, of the
+/// pipeline `<stage>--<table>`.
 #[cfg(any(feature = "s3", feature = "azure"))]
 fn table_records(destination: &Path) -> u64 {
+    // A run record is read against the destination type it names, so this process needs the types too.
+    clyote_transform_cli::command::register();
     let timeout = std::time::Duration::from_secs(5);
     let mut store = clyote_local::LocalObjectStore::open_existing(destination.to_owned())
         .expect("open the destination");
@@ -223,11 +226,11 @@ fn table_records(destination: &Path) -> u64 {
         &mut history,
     )
     .expect("read the runs of the table")
-    .expect("the table has a run")
+    .expect("the table is known")
     .runs
-    .iter()
-    .map(|run| run.rows)
-    .sum()
+    .first()
+    .expect("the table has a run")
+    .rows
 }
 
 /// The proof of a `files` source over an object store, whatever the store: a stream whose `path`
