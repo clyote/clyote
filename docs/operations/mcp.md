@@ -144,8 +144,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote ops history index` | `ops_history_index` |
 | `clyote ops iceberg` | `iceberg_maintain` |
 | `clyote ops migrate` | `ops_migrate` |
-| `clyote ops repartition plan` | `ops_repartition_plan` |
-| `clyote ops repartition apply` | `ops_repartition_apply` |
+| `clyote ops repartition` | `ops_repartition_plan`, `ops_repartition_apply` |
 | `clyote ops completions` | None. Shell setup is performed outside MCP. |
 | `clyote ops help` | `ops_help` |
 

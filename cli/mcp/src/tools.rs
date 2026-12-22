@@ -968,6 +968,48 @@ fn ops_gc(
     )?))
 }
 
+/// `clyote ops repartition --plan`, which saves the plan in the file the tool names.
+fn ops_repartition_plan(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["repartition", "--plan", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.path("pipeline")));
+    argv.push(path_flag("--out", admitted.path("plan")));
+    arguments.flag("stream", "--stream", &mut argv);
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    Ok(command_report(companion_run(
+        server,
+        id,
+        admitted,
+        Companion::Ops,
+        argv,
+        None,
+    )?))
+}
+
+/// `clyote ops repartition --from-plan`: the typed confirmation of the tool is its `--yes`.
+fn ops_repartition_apply(
+    server: &Server,
+    _: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["repartition", "--yes", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.path("pipeline")));
+    argv.push(path_flag("--from-plan", admitted.path("plan")));
+    Ok(command_report(companion_run(
+        server,
+        id,
+        admitted,
+        Companion::Ops,
+        argv,
+        None,
+    )?))
+}
+
 fn destination_check(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -1631,6 +1673,10 @@ mod tests {
         ("clyote ops clean", &["ops_gc", "enrich_cache_prune"]),
         ("clyote ops export", &["ops_export"]),
         ("clyote ops iceberg", &["iceberg_maintain"]),
+        (
+            "clyote ops repartition",
+            &["ops_repartition_plan", "ops_repartition_apply"],
+        ),
     ];
 
     /// The leaf commands of `clyote`, `clyote transform`, `clyote enrich` and `clyote ops` against

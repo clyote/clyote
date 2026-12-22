@@ -12,6 +12,7 @@ use std::{path::PathBuf, process::ExitCode};
 use clyote_core::diagnostic_registry::with_hint;
 
 /// What one collection is asked to do; `ops clean` gives the meaning of each value.
+#[cfg_attr(not(any(feature = "gcs", feature = "local")), allow(dead_code))]
 pub(super) struct GcArgs {
     pub(super) pipeline: Option<PathBuf>,
     pub(super) min_age_hours: u64,

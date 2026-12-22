@@ -101,9 +101,6 @@ const SHARED: &[&str] = &[
 const WRITTEN_APART: &[(&str, &str)] = &[
     ("create manifest", "--stream"),
     ("create pipeline", "--pipeline"),
-    // The file of a repartition plan, until `ops` takes `--plan` as the rest do.
-    ("ops repartition plan", "--plan"),
-    ("ops repartition apply", "--plan"),
 ];
 
 /// Commands whose second word is spelled like a verb and is in the grammar's table: one run, and

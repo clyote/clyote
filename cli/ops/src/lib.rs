@@ -67,7 +67,7 @@ enum Command {
     Iceberg(IcebergArgs),
     /// Move a destination's data to the current output contract version, in place; --dry-run writes nothing.
     Migrate(MigrateArgs),
-    /// Plan or apply a source-independent rewrite of a committed object stream.
+    /// Rewrite a committed object stream from a saved plan, without reading the source.
     Repartition(RepartitionArgs),
     /// Generate shell completions (`bash`, `zsh`, `fish`).
     Completions {
@@ -173,15 +173,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["repartition", "plan"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::WritesFiles,
-            effect_flags: &[],
-            reaches: &[Reach::Destination],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["repartition", "apply"],
+            path: &["repartition"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::ChangesState,
             effect_flags: &[],
@@ -210,7 +202,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
 /// The telemetry of every visible leaf command of `clyote ops`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `clyote ops.` and its path with dots and
 /// `_` for `-`. The commands that already had a span keep it, at the granularity they had: one span
-/// for `history audit` and `history index`, one for `repartition plan` and `repartition apply`.
+/// for `history audit` and `history index`, one for `repartition`.
 /// `completions` and `help` only print. The table test checks that every visible leaf has exactly
 /// one entry.
 const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
@@ -229,8 +221,7 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["history", "index"], CommandTelemetry::Own),
     (&["iceberg"], CommandTelemetry::Own),
     (&["migrate"], CommandTelemetry::Own),
-    (&["repartition", "plan"], CommandTelemetry::Own),
-    (&["repartition", "apply"], CommandTelemetry::Own),
+    (&["repartition"], CommandTelemetry::Own),
     (&["completions"], CommandTelemetry::Skipped),
     (&["help"], CommandTelemetry::Skipped),
 ];

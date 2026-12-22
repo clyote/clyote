@@ -2,14 +2,10 @@
 //! objects of failed or replaced runs, with `--files` the landed raw files too, or with `--cache`
 //! the result cache entries of the analysis fields. `--plan` lists and removes nothing; otherwise
 //! the person is asked, or `--yes` given.
-use std::{
-    io::{BufRead, IsTerminal, Write},
-    path::PathBuf,
-    process::ExitCode,
-};
+use std::{path::PathBuf, process::ExitCode};
 
 use clyote_runtime::companion::{self, ENRICH};
-use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_USAGE};
+use clyote_runtime::exit::EXIT_NOT_STARTED;
 use clyote_runtime::pipeline_arg::{self, PipelineName};
 
 use super::gc::{self, GcArgs};
@@ -89,7 +85,7 @@ pub(crate) fn clean(args: CleanArgs, globals: &Globals<'_>) -> ExitCode {
         }
         keep.extend(path);
     }
-    if !args.plan && !args.yes {
+    if !args.plan {
         let what = if args.cache {
             "cache entries"
         } else if args.files {
@@ -97,24 +93,13 @@ pub(crate) fn clean(args: CleanArgs, globals: &Globals<'_>) -> ExitCode {
         } else {
             "staged objects"
         };
-        match ask(&format!(
+        let question = format!(
             "This removes the {what} that no commit of {} references; --plan lists them first. \
              Continue?",
             pipeline.display()
-        )) {
-            Some(true) => {}
-            Some(false) => {
-                eprintln!("Nothing was removed.");
-                return ExitCode::from(EXIT_NOT_STARTED);
-            }
-            None => {
-                eprintln!(
-                    "error: `{} {COMMAND}` asks before it removes, and there is no terminal to \
-                     ask at: pass --yes, or --plan to see what would go.",
-                    clyote_core::product::command::CLI
-                );
-                return ExitCode::from(EXIT_USAGE);
-            }
+        );
+        if let Err(exit) = super::confirm(args.yes, &question, COMMAND) {
+            return exit.0;
         }
     }
     if args.cache {
@@ -130,21 +115,6 @@ pub(crate) fn clean(args: CleanArgs, globals: &Globals<'_>) -> ExitCode {
         delete: !args.plan,
         json: args.json,
     })
-}
-
-/// Whether the person at the terminal agreed; `None` without a terminal.
-fn ask(question: &str) -> Option<bool> {
-    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
-        return None;
-    }
-    eprint!("{question} [y/N] ");
-    let _ = std::io::stderr().flush();
-    let mut answer = String::new();
-    std::io::stdin().lock().read_line(&mut answer).ok()?;
-    Some(matches!(
-        answer.trim().to_ascii_lowercase().as_str(),
-        "y" | "yes"
-    ))
 }
 
 /// The arguments of the child that holds the result cache: every pipeline whose entries stay.

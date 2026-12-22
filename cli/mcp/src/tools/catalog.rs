@@ -1014,40 +1014,40 @@ pub(crate) const TOOLS: &[Tool] = &[
         [],
         ["--json"]
     ),
-    command_tool!(
-        "ops_repartition_plan",
-        "Write a plan for reorganizing committed parts.",
-        Class::Writes("writes_files"),
-        true,
-        Some(Companion::Ops),
-        ["repartition", "plan"],
-        [
+    Tool {
+        name: "ops_repartition_plan",
+        title: "Write a plan for reorganizing committed parts.",
+        description: "Write a plan for reorganizing committed parts.",
+        class: Class::Writes("writes_files"),
+        network: true,
+        companion: Some(Companion::Ops),
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
             required("plan", Kind::OutputPath, "Plan file to create."),
             STREAM,
-            TIMEOUT
+            TIMEOUT,
         ],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "ops_repartition_apply",
-        "Apply an existing repartition plan.",
-        Class::Deletes {
+        call: ops_repartition_plan,
+    },
+    Tool {
+        name: "ops_repartition_apply",
+        title: "Apply an existing repartition plan.",
+        description: "Apply an existing repartition plan.",
+        class: Class::Deletes {
             effect: "repartition_apply",
-            scope: None
+            scope: None,
         },
-        true,
-        Some(Companion::Ops),
-        ["repartition", "apply"],
-        [
+        network: true,
+        companion: Some(Companion::Ops),
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
             required("plan", Kind::Path, "Plan file to apply."),
-            TYPED_CONFIRM
+            TYPED_CONFIRM,
         ],
-        [],
-        ["--json"]
-    ),
+        call: ops_repartition_apply,
+    },
     command_tool!(
         "enrich_cache_prune",
         "List or delete expired and unreferenced `clyote enrich` cache entries.",

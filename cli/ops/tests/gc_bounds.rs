@@ -81,7 +81,7 @@ fn gc_refusals_match_the_clyote_matrix_rows() {
             &["clean", "--pipeline", "missing.yaml"],
             64,
             "",
-            "error: `clyote ops clean` asks before it removes, and there is no terminal to ask at: pass --yes, or --plan to see what would go.\n",
+            "error: `clyote ops clean` asks first, and there is no terminal to ask at: pass --yes, or --plan to see what it would do.\n",
         ),
     ];
     for (index, (args, code, stdout, stderr)) in rows.iter().enumerate() {

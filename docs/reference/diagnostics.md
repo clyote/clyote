@@ -1115,7 +1115,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `repartition_input_unsupported` | The committed input cannot be safely repartitioned. | Check that the selected stream has a supported committed object view. |
 | `repartition_limit_exceeded` | The committed view exceeds a repartition limit. | Review the input size and adjust the applicable repartition limit. |
 | `repartition_limits_invalid` | The requested repartition limits are invalid. | Use valid positive values for the operation's limits. |
-| `repartition_plan_invalid` | The repartition plan is invalid. | Generate a fresh plan with clyote ops repartition plan. |
+| `repartition_plan_invalid` | The repartition plan is invalid. | Generate a fresh plan with clyote ops repartition --plan --out FILE. |
 | `repartition_plan_read_failed` | The repartition plan file could not be read. | Check the plan path and read permissions. |
 | `repartition_plan_stale` | The committed input no longer matches the plan. | Generate a fresh plan against the current committed view. |
 | `repartition_plan_too_large` | The repartition plan file exceeds its size limit. | Generate a new plan for a smaller operation. |

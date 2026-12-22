@@ -501,7 +501,7 @@ fn migrate() -> Value {
     )
 }
 
-/// `clyote ops repartition plan`.
+/// `clyote ops repartition --plan`.
 fn repartition_plan() -> Value {
     note(
         object(
@@ -517,7 +517,7 @@ fn repartition_plan() -> Value {
     )
 }
 
-/// `clyote ops repartition apply`.
+/// `clyote ops repartition --from-plan`.
 fn repartition_apply() -> Value {
     note(
         object(

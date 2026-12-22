@@ -112,7 +112,7 @@ fn rows() -> Vec<Row> {
             args: &["repartition", "apply", "--plan", "missing.json", "--json"],
             code: 64,
             stdout: "",
-            stderr: "{\"error\":\"usage\",\"help\":[\"ops\",\"repartition\"],\"message\":\"`repartition` is now `ops repartition`\"}\n",
+            stderr: "{\"error\":\"usage\",\"help\":[\"ops\",\"repartition\"],\"message\":\"`repartition apply` is now `ops repartition --from-plan`\"}\n",
         },
         Row {
             args: &[

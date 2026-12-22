@@ -786,18 +786,25 @@
     },
     {
       "path": [
-        "repartition",
-        "plan"
+        "repartition"
       ],
-      "about": "Inspect the current committed view and write a create-only local plan",
+      "about": "Rewrite a committed object stream from a saved plan, without reading the source",
       "takes_documents": [
         "pipeline:reads"
       ],
-      "effect": "writes_files",
+      "effect": "changes_state",
       "reaches": [
         "destination"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -808,11 +815,33 @@
         },
         {
           "long": "--plan",
-          "value_name": "PLAN",
-          "value_type": "path",
-          "required": true,
+          "value_type": "boolean",
+          "required": false,
           "repeatable": false,
-          "help": "Local path to create; an existing file is never overwritten"
+          "help": "Inspect the current committed view and say what would be rewritten, writing nothing to the destination; --out saves the plan"
+        },
+        {
+          "long": "--out",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --plan: the local file to save the plan in; an existing file is never overwritten"
+        },
+        {
+          "long": "--from-plan",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Revalidate a saved plan against the destination and execute it"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --from-plan: rewrite without asking. Needed without a terminal"
         },
         {
           "long": "--stream",
@@ -884,43 +913,6 @@
           "required": false,
           "repeatable": false,
           "help": "Whole operation deadline in seconds"
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false
-        }
-      ]
-    },
-    {
-      "path": [
-        "repartition",
-        "apply"
-      ],
-      "about": "Revalidate and execute a previously saved maintenance plan",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "changes_state",
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it"
-        },
-        {
-          "long": "--plan",
-          "value_name": "PLAN",
-          "value_type": "path",
-          "required": true,
-          "repeatable": false
         },
         {
           "long": "--json",

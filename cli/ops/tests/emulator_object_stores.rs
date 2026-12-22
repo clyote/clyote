@@ -1,10 +1,10 @@
 //! End-to-end `clyote ops` proofs against the three object-store emulators:
 //!
-//! - Cloud Storage (`floci-gcp`): `clean` (`--plan` and `--yes`), `repartition plan` + `apply`
+//! - Cloud Storage (`floci-gcp`): `clean` (`--plan` and `--yes`), `repartition --plan` and `--from-plan`
 //!   (and idempotent replay), and `history audit`.
-//! - Amazon S3 (`floci`): `clean` and `repartition plan` are refused with
+//! - Amazon S3 (`floci`): `clean` and `repartition --plan` are refused with
 //!   `CLY-DESTINATION-OPERATION-UNSUPPORTED`; `history audit` succeeds.
-//! - Azure Blob Storage (`floci-az`): `clean` and `repartition plan` are refused with
+//! - Azure Blob Storage (`floci-az`): `clean` and `repartition --plan` are refused with
 //!   `CLY-DESTINATION-OPERATION-UNSUPPORTED`; `history audit` succeeds.
 //!
 //! Every test is `#[ignore]`d by default and returns early unless its emulator environment variable
@@ -373,16 +373,16 @@ streams:
         assert_eq!(report.deleted.len(), 1, "{report:?}");
         assert_eq!(report.deleted[0].path, orphan_path);
 
-        // 2. clyote ops repartition plan against floci-gcp.
+        // 2. clyote ops repartition --plan against floci-gcp.
         let plan_path = workspace.path().join("repartition-plan.json");
         let (plan_out, plan_json) = run_ops(
             workspace.path(),
             &[
                 "repartition",
-                "plan",
                 "--pipeline",
                 partitioned.to_str().unwrap(),
                 "--plan",
+                "--out",
                 plan_path.to_str().unwrap(),
                 "--json",
             ],
@@ -398,15 +398,15 @@ streams:
         assert_eq!(plan_json["input_objects"], 1, "{plan_json}");
         assert_eq!(plan_json["records"], 3, "{plan_json}");
 
-        // 3. clyote ops repartition apply rewrites into two date-partitioned objects (2026-11-01 and 2026-11-02).
+        // 3. clyote ops repartition --from-plan rewrites into two date-partitioned objects (2026-11-01 and 2026-11-02).
         let (apply_out, apply_json) = run_ops(
             workspace.path(),
             &[
                 "repartition",
-                "apply",
                 "--pipeline",
                 partitioned.to_str().unwrap(),
-                "--plan",
+                "--yes",
+                "--from-plan",
                 plan_path.to_str().unwrap(),
                 "--json",
             ],
@@ -427,10 +427,10 @@ streams:
             workspace.path(),
             &[
                 "repartition",
-                "apply",
                 "--pipeline",
                 partitioned.to_str().unwrap(),
-                "--plan",
+                "--yes",
+                "--from-plan",
                 plan_path.to_str().unwrap(),
                 "--json",
             ],
@@ -563,10 +563,10 @@ mod s3 {
             workspace.path(),
             &[
                 "repartition",
-                "plan",
                 "--pipeline",
                 pipeline.to_str().unwrap(),
                 "--plan",
+                "--out",
                 plan.to_str().unwrap(),
                 "--json",
             ],
@@ -717,10 +717,10 @@ mod azure {
             workspace.path(),
             &[
                 "repartition",
-                "plan",
                 "--pipeline",
                 pipeline.to_str().unwrap(),
                 "--plan",
+                "--out",
                 plan.to_str().unwrap(),
                 "--json",
             ],

@@ -39,8 +39,7 @@ fn the_commands_that_had_a_span_keep_it_and_three_are_newly_observed() {
             "history index",
             "iceberg",
             "migrate",
-            "repartition apply",
-            "repartition plan"
+            "repartition"
         ]
     );
     assert_eq!(

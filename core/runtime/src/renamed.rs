@@ -48,6 +48,10 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("enrich cache prune", "ops clean --cache"),
     ("enrich cache", "ops clean --cache"),
     ("repartition", "ops repartition"),
+    ("repartition plan", "ops repartition --plan"),
+    ("repartition apply", "ops repartition --from-plan"),
+    ("ops repartition plan", "ops repartition --plan"),
+    ("ops repartition apply", "ops repartition --from-plan"),
     ("attachments", "ops attachments"),
 ];
 
