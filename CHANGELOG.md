@@ -32,7 +32,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **`create pipeline` asks what it needs,** and starts from a manifest you have, an OpenAPI document (`--from-openapi FILE|URL`) or an address (`--url`). It writes nothing when it fails, and ends with the `sample` and `run` lines to type next.
 - **`detect pagination` and `infer schema` need only a manifest,** not a Pipeline. They find the list of records in the response and write `records_path`. `detect pagination` finds the signs of paging at any depth of the response and may send 3 requests.
 - **`remove pipeline`, `remove manifest` and `remove stage`** remove what `create` wrote. They refuse a manifest that is in use and never touch data or state.
-- **`run --plan`** lists what would run, the host that an enrich stage sends rows to, and the most it may cost.
+- **`run --plan`** lists what would run, the host that an enrich stage sends rows to, the most it may cost, and the least time its calls take at the stage's rate.
 - **`validate`, `sample`, `show pipeline` and `status` cover the stages.** `validate` plans the SQL of a transform stage against the columns of its input.
 - **`clyote mcp install` and `clyote mcp remove`** (experimental) register the MCP server in an AI client, with a skill, a subagent and a plugin marketplace for clients that take them. The other entries and comments of the client's file stay, the previous entry is put back when the client's command fails, and a file the client could not read is refused.
 - **Enrich provider `chat_completions`** (experimental): any endpoint that answers the common chat-completions request, a local model included. Its address is part of the cache identity. An answer without `usage` is charged as the estimated input plus the maximum output.
@@ -40,7 +40,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **A warning when the source has pages the run did not read,** from `run`, `sample` and `check`, which names `detect pagination`. With `--json` it is in `warnings`.
 - **`export --stage`** reads the tables a transform or enrich stage wrote. `export` says on standard error when it leaves rows out, and how many.
 - **A mistyped command names the one it meant.**
-- **Output for people at a terminal.** `run` ends with the rows of each stream and stage, `sample` shows the first rows as a table, `export NAME` prints rows, and `status`, `show pipeline` and every `list` are aligned. `--verbose` adds the record paths and counters. Without a terminal, and with `--json`, the output is for programs.
+- **Output for people at a terminal.** `run` ends with the rows of each stream and stage, `sample` and `export NAME` show rows as a table without the control columns, and `status`, `show pipeline` and every `list` are aligned. `--verbose` adds the record paths and counters. An enrich stage says every few seconds how many rows are done and which rate holds it. Without a terminal, and with `--json`, the output is for programs.
 
 ### Changed
 
@@ -77,6 +77,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - `infer schema` failed when its sample reached a limit.
 - A required transform column was refused although none of its values was null.
 - `help --json` listed no options for `serve`.
+- A transform or enrich stage wrote a run record each time its Pipeline ran and found nothing new. It is `idle` now and writes none.
 
 ### Documentation
 
