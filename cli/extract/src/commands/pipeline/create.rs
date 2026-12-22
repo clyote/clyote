@@ -233,7 +233,7 @@ fn summary(done: &Done) -> String {
     text
 }
 
-const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate --pipeline pipelines/<id>/pipeline.yaml`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
+const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
 
 fn refused(message: impl Into<String>) -> Vec<Problem> {
     vec![Problem::new(
@@ -989,19 +989,26 @@ fn create(
         )
         .into_bytes(),
     );
-    files.insert(
-        PathBuf::from(".gitattributes"),
-        b"* text=auto eol=lf\n".to_vec(),
+    // A project somebody already has keeps its own README.md and .gitattributes, and its
+    // .gitignore only gains lines.
+    let ignored = install::with_lines(
+        &std::fs::read(args.dir.join(".gitignore")).unwrap_or_default(),
+        &[
+            format!("{}/", clyote_core::product::PROJECT_DIRECTORY),
+            "pipelines/*/data/".to_owned(),
+        ],
     );
-    files.insert(
-        PathBuf::from(".gitignore"),
-        format!(
-            "{}/\npipelines/*/data/\n",
-            clyote_core::product::PROJECT_DIRECTORY
-        )
-        .into_bytes(),
-    );
-    files.insert(PathBuf::from("README.md"), README.as_bytes().to_vec());
+    files.insert(PathBuf::from(".gitignore"), ignored);
+    if !install::has_files_of_its_own(&args.dir) {
+        for (name, text) in [
+            (".gitattributes", "* text=auto eol=lf\n"),
+            ("README.md", README),
+        ] {
+            if std::fs::symlink_metadata(args.dir.join(name)).is_err() {
+                files.insert(PathBuf::from(name), text.as_bytes().to_vec());
+            }
+        }
+    }
     install::preflight(&args.dir, &files, &[id.as_str()], args.force).map_err(refused)?;
     let held = clyote_core::candidate::hold(
         files

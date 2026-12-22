@@ -244,8 +244,9 @@ What the command checks, before any file is written:
 - **The result loads.** The files are staged in a scratch directory and the Pipeline is loaded there
   with the same offline loader as `clyote validate`. Only then are the files installed.
 
-The generated tree contains `product.lock`, `.gitattributes`, `.gitignore`, a short `README.md`,
-`schemas/*.schema.json`, `manifests/<source>/manifest.yaml` and
+The generated tree contains `product.lock`, `.gitattributes`, `.gitignore`, a short `README.md`
+(neither `README.md` nor `.gitattributes` in a folder that already has files of its own; a `.gitignore`
+that is there only gains lines), `schemas/*.schema.json`, `manifests/<source>/manifest.yaml` and
 `pipelines/<id>/pipeline.yaml`. The Pipeline starts with an editor schema modeline,
 `api_version: clyote/v1` and `kind: pipeline`, and holds a `source` block and a `destination` block:
 each names its manifest by id and repeats only the values the flags gave, so a default of the schema is

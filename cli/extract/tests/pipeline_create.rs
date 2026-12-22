@@ -733,8 +733,13 @@ fn symlink_outputs_are_refused_even_with_force() {
 #[test]
 fn a_conflicting_shared_file_leaves_the_whole_tree_unchanged_and_no_scratch_directory_behind() {
     let workspace = Workspace::new();
-    std::fs::create_dir(workspace.repo()).unwrap();
-    std::fs::write(workspace.repo().join("README.md"), "user content\n").unwrap();
+    // A schema of the same name with other bytes: a file the command writes and would replace.
+    std::fs::create_dir_all(workspace.repo().join("schemas")).unwrap();
+    std::fs::write(
+        workspace.repo().join("schemas/clyote-pipeline.schema.json"),
+        "user content\n",
+    )
+    .unwrap();
     let before = files(&workspace.repo());
     assert_eq!(workspace.run_local(&["--yes"]).status.code(), Some(2));
     assert_eq!(before, files(&workspace.repo()));
@@ -1242,4 +1247,28 @@ fn the_address_of_a_list_becomes_a_source_a_pipeline_and_a_sample_in_one_command
     success(&validate(
         &workspace.repo().join("pipelines/orders/pipeline.yaml"),
     ));
+}
+
+#[test]
+fn a_project_keeps_its_own_files_and_its_gitignore_only_gains_lines() {
+    let workspace = Workspace::new();
+    let repo = workspace.repo();
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(repo.join("README.md"), "# my project\n").unwrap();
+    std::fs::write(repo.join(".gitignore"), "target/").unwrap();
+    let mut flags = GCS.to_vec();
+    flags.extend(["--all", "--yes"]);
+    success(&workspace.create(&flags));
+    assert_eq!(
+        std::fs::read_to_string(repo.join("README.md")).unwrap(),
+        "# my project\n"
+    );
+    assert!(!repo.join(".gitattributes").exists());
+    assert_eq!(
+        std::fs::read_to_string(repo.join(".gitignore")).unwrap(),
+        format!(
+            "target/\n{}/\npipelines/*/data/\n",
+            clyote_core::product::PROJECT_DIRECTORY
+        )
+    );
 }
