@@ -775,25 +775,38 @@ pub(crate) const TOOLS: &[Tool] = &[
         ],
         call: status,
     },
-    command_tool!(
-        "export",
-        "`clyote export`: committed rows as JSON Lines.",
-        Class::Read,
-        true,
-        None,
-        ["export"],
-        [
+    Tool {
+        name: "export",
+        title: "Read committed rows",
+        description: "`clyote export`: committed rows as a JSON array; `rows` of `rows_total` are returned. Control columns are left out unless `control_columns`; a field outside the schema is kept.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
             STREAM,
             optional(
                 "max_records",
                 Kind::Integer { min: 1, max: 10000 },
-                "Maximum records to return."
-            )
+                "Most rows to return. Default 20.",
+            ),
+            optional(
+                "max_bytes",
+                Kind::Integer {
+                    min: 1024,
+                    max: 262_144,
+                },
+                "Most bytes of rows to return. Default 32768.",
+            ),
+            optional(
+                "control_columns",
+                Kind::Boolean,
+                "Also return the columns the writer adds to each row.",
+            ),
         ],
-        [],
-        ["--jsonl"]
-    ),
+        call: super::export::export,
+    },
     REPAIR,
     Tool {
         name: "reset_state",

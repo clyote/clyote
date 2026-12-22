@@ -7,7 +7,7 @@ use super::Reply;
 use crate::report::output_codes;
 
 /// The keys that lead the text of a result, in this order.
-pub(crate) const LEADING: [&str; 5] = ["status", "rows", "cause", "stages", "next"];
+pub(crate) const LEADING: [&str; 6] = ["status", "rows", "rows_total", "cause", "stages", "next"];
 
 /// The argument that keeps the digests and estimates of a result.
 pub(super) const DETAILS: &str = "details";
@@ -152,6 +152,7 @@ fn rows(name: &str, body: &Map<String, Value>) -> Option<u64> {
                 .filter_map(|item| item.get("records")?.as_u64())
                 .sum(),
         ),
+        "export" => Some(body.get("records")?.as_array()?.len() as u64),
         "list_runs" | "show_run" | "status" => {
             let output = output?;
             output
@@ -211,6 +212,14 @@ fn cause(body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
     Some(cause)
 }
 
+/// Whether an export holds fewer rows than were committed, or cannot say how many there are.
+fn rows_are_missing(body: &Value) -> bool {
+    let shown = body["records"].as_array().map_or(0, Vec::len) as u64;
+    body["rows_total"]
+        .as_u64()
+        .is_none_or(|total| total > shown)
+}
+
 /// The one step that usually comes next.
 fn next(
     name: &str,
@@ -237,6 +246,9 @@ fn next(
             "Fix the cause, then call run with `stage` naming the failed stage: nothing is extracted again."
         }
         ("failed", _) => "Fix the cause, then call this tool again.",
+        ("ok", "export") if rows_are_missing(body) => {
+            "Not every row is here: raise `max_records` or `max_bytes`, or the person writes them all to files."
+        }
         ("ok", "create_manifest") if asked("from_registry") && planned && effects_allowed => {
             "Nothing was written. Call again without `plan` to download the manifest."
         }
@@ -405,6 +417,21 @@ mod tests {
         }
         let added = summarized("create_stage", json!({}), body, false);
         assert_eq!(added["next"], "Call validate, then sample.");
+    }
+
+    #[test]
+    fn an_export_says_how_many_of_how_many_it_holds() {
+        let body = json!({"exit_code": 0, "records": [{"id": 1}], "rows_total": 98});
+        let result = summarized("export", json!({}), body, false);
+        assert_eq!(result["rows"], 1);
+        assert_eq!(result["rows_total"], 98);
+        assert!(
+            result["next"].as_str().unwrap().contains("max_records"),
+            "{result}"
+        );
+        let whole = json!({"exit_code": 0, "records": [{"id": 1}], "rows_total": 1});
+        let result = summarized("export", json!({}), whole, false);
+        assert!(result.get("next").is_none(), "{result}");
     }
 
     #[test]
