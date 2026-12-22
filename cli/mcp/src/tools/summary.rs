@@ -491,6 +491,9 @@ fn usual_next(
             "Fix the cause, then call run with `stage` naming the failed stage: nothing is extracted again."
         }
         ("failed", _) => "Fix the cause, then call this tool again.",
+        ("ok", "export") if body["not_reached"].is_array() => {
+            "Not every row is here, and the streams in `not_reached` have none: call export with `stream` naming one of them."
+        }
         ("ok", "export") if rows_are_missing(body) => {
             "Not every row is here: raise `max_records` or `max_bytes`, or the person writes them all to files."
         }
@@ -644,6 +647,16 @@ mod tests {
         let next = result["next"].as_str().unwrap();
         assert!(next.contains("about"), "{result}");
         assert!(!next.contains("at most"), "{result}");
+    }
+
+    #[test]
+    fn an_export_that_missed_a_stream_says_to_ask_for_it() {
+        let body = json!({"exit_code": 0, "records": [{"id": 1}], "rows_total": 4,
+                          "not_reached": ["orders"]});
+        let result = summarized("export", json!({}), body, false);
+        let next = result["next"].as_str().unwrap();
+        assert!(next.contains("`not_reached`"), "{result}");
+        assert!(next.contains("`stream`"), "{result}");
     }
 
     #[test]

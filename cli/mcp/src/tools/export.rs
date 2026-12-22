@@ -15,6 +15,9 @@ const DEFAULT_ROWS: u64 = 20;
 /// The bytes of rows a result holds when the call names no number.
 const DEFAULT_BYTES: u64 = 32 * 1024;
 
+/// The streams the shared limit of rows did not reach, as the command names them.
+const NOT_REACHED: &str = "not_reached";
+
 /// The argument that keeps the control columns of each row.
 const CONTROL_COLUMNS: &str = "control_columns";
 
@@ -49,15 +52,19 @@ fn command(arguments: &Arguments<'_>, pipeline: &OsStr) -> Vec<OsString> {
 /// Turn the lines the command printed into `records`, and add `rows_total`.
 ///
 /// The command says on standard error how many of how many rows it printed when it left some
-/// out. It says nothing when it printed them all, so the total is then the number of its lines.
+/// out, and which streams have none here. It says nothing when it printed them all, so the total
+/// is then the number of its lines.
 fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
     let failed = reply.is_error;
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
-    let total = take_total(body);
+    let (total, not_reached) = take_counts(body);
     if failed {
         return;
+    }
+    if let Some(not_reached) = not_reached {
+        body.insert(NOT_REACHED.to_owned(), not_reached);
     }
     let printed: Vec<Value> = match body.remove("output") {
         Some(Value::String(lines)) => lines
@@ -91,17 +98,23 @@ fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
 }
 
 /// Take the line of the command that counts the rows out of the log events, and return its
-/// total.
-fn take_total(body: &mut Map<String, Value>) -> Option<u64> {
-    let events = body.get_mut("events")?.as_array_mut()?;
-    let at = events
+/// total and the streams it names as not reached.
+fn take_counts(body: &mut Map<String, Value>) -> (Option<u64>, Option<Value>) {
+    let Some(events) = body.get_mut("events").and_then(Value::as_array_mut) else {
+        return (None, None);
+    };
+    let Some(at) = events
         .iter()
-        .position(|event| event["printed"].is_u64() && event["total"].is_u64())?;
-    let total = events.remove(at)["total"].as_u64();
+        .position(|event| event["printed"].is_u64() && event["total"].is_u64())
+    else {
+        return (None, None);
+    };
+    let mut counted = events.remove(at);
     if events.is_empty() {
         body.remove("events");
     }
-    total
+    let not_reached = counted.get_mut(NOT_REACHED).map(Value::take);
+    (counted["total"].as_u64(), not_reached)
 }
 
 /// Leave the columns the writer adds out of a row, as the command's tables do.
@@ -235,6 +248,17 @@ mod tests {
         let mut result = reply(&[line(1), line(2)], counted);
         shape(&mut result, DEFAULT_BYTES, false);
         assert_eq!(result.body["rows_total"], 98);
+        assert!(result.body.get("events").is_none(), "{}", result.body);
+    }
+
+    #[test]
+    fn the_streams_the_limit_did_not_reach_are_named_in_the_answer() {
+        let counted = json!([{"severity": "WARNING", "printed": 2, "total": 9, "message": "m",
+                              "not_reached": ["orders", "refunds"]}]);
+        let mut result = reply(&[line(1), line(2)], counted);
+        shape(&mut result, DEFAULT_BYTES, false);
+        assert_eq!(result.body["not_reached"], json!(["orders", "refunds"]));
+        assert_eq!(result.body["rows_total"], 9);
         assert!(result.body.get("events").is_none(), "{}", result.body);
     }
 
