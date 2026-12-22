@@ -290,12 +290,13 @@ impl<'de> DeserializeSeed<'de> for ProbeSeed<'_> {
                 guard: self.guard,
                 location: self.location,
             }),
-            ProbeNode::Envelope(below) => deserializer.deserialize_any(EnvelopeVisitor {
-                probes: self.probes,
-                enters: below.is_some(),
-                guard: self.guard,
-                location: self.location,
-            }),
+            ProbeNode::Envelope(_) | ProbeNode::Paths { .. } => {
+                deserializer.deserialize_any(EnvelopeVisitor {
+                    probes: self.probes,
+                    guard: self.guard,
+                    location: self.location,
+                })
+            }
         }
     }
 }
@@ -396,8 +397,6 @@ impl<'de> Visitor<'de> for ProbeVisitor<'_> {
 /// the envelope goes that deep; a list and anything deeper is discarded under the strict rules.
 struct EnvelopeVisitor<'a> {
     probes: ProbeCursor<'a>,
-    /// Whether an object here is still entered.
-    enters: bool,
     guard: &'a RetainedGuard,
     location: &'a mut Vec<String>,
 }
@@ -475,7 +474,7 @@ impl<'de> Visitor<'de> for EnvelopeVisitor<'_> {
                 MapKey::Object(key) => key,
             };
             first = false;
-            let below = self.probes.below(&key).filter(|_| self.enters);
+            let below = self.probes.entered(&key);
             if below.is_some() {
                 self.location.push(key.clone());
             }

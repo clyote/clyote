@@ -24,6 +24,12 @@ pub(crate) enum ProbeNode {
     Capture,
     Branch(BTreeMap<String, ProbeNode>),
     Envelope(Option<Box<ProbeNode>>),
+    /// An envelope with paths through it: the named keys are walked for their probes, the others
+    /// as the envelope `rest`.
+    Paths {
+        named: BTreeMap<String, ProbeNode>,
+        rest: Box<ProbeNode>,
+    },
 }
 
 /// The object-key paths a paginator reads from `response`. Sorted, unique and prefix-free: a
@@ -63,6 +69,12 @@ impl ProbeSet {
         }
     }
 
+    /// The probes of this set, and beside them the envelope down to `depth` keys.
+    pub(crate) fn with_envelope(mut self, depth: usize) -> Self {
+        self.envelope = Some(depth);
+        self
+    }
+
     /// Whether the set holds no probe.
     pub(crate) fn is_empty(&self) -> bool {
         self.paths.is_empty() && self.envelope.is_none()
@@ -89,10 +101,32 @@ impl ProbeSet {
             for _ in 0..=depth {
                 node = ProbeNode::Envelope(Some(Box::new(node)));
             }
-            return node;
+            if self.paths.is_empty() {
+                return node;
+            }
+            let paths: Vec<&[String]> = self.paths.iter().map(Vec::as_slice).collect();
+            return overlay(node, trie_node(&paths, 0));
         }
         let paths: Vec<&[String]> = self.paths.iter().map(Vec::as_slice).collect();
         trie_node(&paths, 0)
+    }
+}
+
+/// The trie of `paths` laid over the envelope node at the same place: a capture stays one.
+fn overlay(envelope: ProbeNode, paths: ProbeNode) -> ProbeNode {
+    let ProbeNode::Branch(children) = paths else {
+        return paths;
+    };
+    let below = match &envelope {
+        ProbeNode::Envelope(Some(below)) => (**below).clone(),
+        other => other.clone(),
+    };
+    ProbeNode::Paths {
+        named: children
+            .into_iter()
+            .map(|(key, node)| (key, overlay(below.clone(), node)))
+            .collect(),
+        rest: Box::new(envelope),
     }
 }
 
@@ -221,6 +255,31 @@ impl<'a> ProbeCursor<'a> {
                 node: below.as_deref().unwrap_or(self.node),
                 sink: self.sink,
             }),
+            ProbeNode::Paths { named, rest } => match named.get(key) {
+                Some(node) => Some(Self {
+                    node,
+                    sink: self.sink,
+                }),
+                None => Self {
+                    node: rest,
+                    sink: self.sink,
+                }
+                .below(key),
+            },
+        }
+    }
+
+    /// The probes of the value of `key` in an object met as part of the envelope: none where the
+    /// envelope goes no deeper and no path leads there.
+    pub(crate) fn entered(self, key: &str) -> Option<Self> {
+        match self.node {
+            ProbeNode::Envelope(None) => None,
+            ProbeNode::Paths { named, rest } if !named.contains_key(key) => Self {
+                node: rest,
+                sink: self.sink,
+            }
+            .entered(key),
+            _ => self.below(key),
         }
     }
 }

@@ -28,6 +28,27 @@ impl CursorBeyondCeiling {
     }
 }
 
+/// What the cursor values of one stream's records showed, when something is to be said of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CursorValues {
+    /// Records with no readable cursor value: missing, null, empty, or in a form
+    /// `incremental.read_formats` does not name. They are written and do not move the cursor.
+    pub unreadable: usize,
+    /// A record's time is finer than `incremental.granularity`, the gap between two windows.
+    pub finer_than_granularity: bool,
+    /// A record's time is finer than the format the cursor is sent in, under `append`.
+    pub finer_than_format: bool,
+}
+
+impl CursorValues {
+    /// Add what another read saw of the same stream.
+    pub fn merge(&mut self, other: Self) {
+        self.unreadable = self.unreadable.saturating_add(other.unreadable);
+        self.finer_than_granularity |= other.finer_than_granularity;
+        self.finer_than_format |= other.finer_than_format;
+    }
+}
+
 /// Per-partition cursor entries one run evicted to keep the state within
 /// [`crate::commit::MAX_CURSOR_STATE_BYTES`], by why each went.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -119,6 +140,10 @@ pub struct ExecutionReport {
     /// event and the counter, not part of the report's serialized form.
     #[serde(skip)]
     pub cursor_beyond_by_stream: BTreeMap<usize, CursorBeyondCeiling>,
+    /// What each stream's cursor values showed, by source index; for the warnings of the run,
+    /// not part of the report's serialized form.
+    #[serde(skip)]
+    pub cursor_values_by_stream: BTreeMap<usize, CursorValues>,
     /// Responses a `response_filter` of `IGNORE` dropped at the first page of a read (a partition
     /// or a window skipped with no record), all streams together. A response ignored after
     /// pagination started fails the read and is not counted here (see
@@ -134,10 +159,15 @@ pub struct ExecutionReport {
     #[serde(skip)]
     pub(crate) last_ignored_status: Option<u16>,
     /// Streams whose read ended although their response said there is more, by source index, with
-    /// what said so and whether a short page of a counted pagination ended the read.
+    /// what said so and how the read ended.
     #[serde(skip)]
-    pub(crate) more_pages_by_stream: BTreeMap<usize, (String, bool)>,
+    pub(crate) more_pages_by_stream: BTreeMap<usize, (String, crate::more_pages::Ended)>,
     pub incomplete_sampling: bool,
+    /// The streams a sample read pages of, by source index; the parents read to find partitions
+    /// are not among them. The result of `sample` names them: the HTTP runner fills this, and
+    /// the command adds the streams of any other source that handed it a page.
+    #[serde(skip)]
+    pub sampled_streams: BTreeSet<usize>,
     /// A checkpointed stream read the windows its run could hold and left the rest for the
     /// next run, which continues from this run's cursor.
     pub windows_remaining: bool,
@@ -218,46 +248,127 @@ pub(in crate::execution) fn status_class(status: u16) -> &'static str {
 }
 
 impl ExecutionReport {
-    /// Add what a worker's token pools saw to the run's report.
-    pub(in crate::execution) fn merge_credentials(&mut self, other: &Self) {
-        self.credentials_rested += other.credentials_rested;
-        for label in &other.credentials_removed {
-            if !self.credentials_removed.contains(label) {
-                self.credentials_removed.push(label.clone());
+    /// Add what one worker's report holds to the run's report: the one merge of a worker that
+    /// read a whole stream, a window or a partition. The worker is taken apart field by field, so
+    /// a new field does not compile until someone decides how it is merged.
+    pub(in crate::execution) fn merge_worker(&mut self, worker: Self) {
+        let Self {
+            requests,
+            pages,
+            records,
+            response_bytes,
+            // The destination fills it for the run; a worker writes to a buffer.
+            destination_buffer_peak_bytes: _,
+            partitions,
+            retries,
+            credentials_rested,
+            credentials_removed,
+            // The three below are recomputed from the evictions by stream.
+            partition_states_evicted: _,
+            partition_states_evicted_by_stream: _,
+            partition_evictions_by_stream,
+            partition_state_warning: _,
+            cursor_beyond_by_stream,
+            cursor_values_by_stream,
+            ignored_responses,
+            ignored_responses_by_stream,
+            // Read and cleared by the worker's own read of the response.
+            last_ignored_status: _,
+            more_pages_by_stream,
+            incomplete_sampling,
+            sampled_streams,
+            // Set from the soft stops below: a worker takes no checkpoints.
+            windows_remaining: _,
+            soft_stops,
+            // A repair reads its windows in turn, on the run itself.
+            repair: _,
+            // Set only by a checkpointed child stream, which no worker reads.
+            discard_checkpoint_tail: _,
+            checked_streams,
+            schemas_validated,
+            source_schema_observations,
+            nulled_values,
+            coerced_values,
+            undeclared_fields,
+            // Counted after the commit, by the run.
+            async_jobs_deleted: _,
+            async_job_delete_failures: _,
+            // Set by the run before any worker starts.
+            state_delegations: _,
+            files,
+            // A stream that retries partitions is never read by workers.
+            partition_retries: _,
+            partition_watch: _,
+            not_modified,
+            http_validators,
+            // The memory budget is shared; the run reads it once at its end.
+            memory: _,
+        } = worker;
+        self.requests += requests;
+        self.pages += pages;
+        self.records += records;
+        self.response_bytes += response_bytes;
+        self.partitions += partitions;
+        self.retries += retries;
+        self.credentials_rested += credentials_rested;
+        for label in credentials_removed {
+            if !self.credentials_removed.contains(&label) {
+                self.credentials_removed.push(label);
             }
         }
-    }
-
-    /// Add what a worker's conditional streams saw: the streams that answered `304` and the
-    /// validators of the ones that answered `200`.
-    pub(in crate::execution) fn merge_conditional(&mut self, other: &Self) {
-        self.not_modified.extend(other.not_modified.iter().cloned());
-        self.http_validators.extend(
-            other
-                .http_validators
-                .iter()
-                .map(|(index, validators)| (*index, validators.clone())),
-        );
-    }
-
-    /// Add what a worker's reads saw of ignored responses, and of responses that said there are
-    /// more pages.
-    pub(in crate::execution) fn merge_ignored(&mut self, other: &Self) {
-        for (stream, evidence) in &other.more_pages_by_stream {
-            self.more_pages_by_stream
-                .entry(*stream)
-                .or_insert_with(|| evidence.clone());
+        for (stream, evictions) in partition_evictions_by_stream {
+            self.record_partition_evictions(stream, evictions);
         }
-        self.ignored_responses = self
-            .ignored_responses
-            .saturating_add(other.ignored_responses);
-        for (stream, classes) in &other.ignored_responses_by_stream {
-            let mine = self.ignored_responses_by_stream.entry(*stream).or_default();
+        for (stream, beyond) in cursor_beyond_by_stream {
+            self.record_cursor_beyond(stream, beyond);
+        }
+        for (stream, values) in cursor_values_by_stream {
+            self.cursor_values_by_stream
+                .entry(stream)
+                .or_default()
+                .merge(values);
+        }
+        self.ignored_responses = self.ignored_responses.saturating_add(ignored_responses);
+        for (stream, classes) in ignored_responses_by_stream {
+            let mine = self.ignored_responses_by_stream.entry(stream).or_default();
             for (class, count) in classes {
-                let total = mine.entry(*class).or_default();
-                *total = total.saturating_add(*count);
+                let total = mine.entry(class).or_default();
+                *total = total.saturating_add(count);
             }
         }
+        for (stream, evidence) in more_pages_by_stream {
+            self.more_pages_by_stream.entry(stream).or_insert(evidence);
+        }
+        self.incomplete_sampling |= incomplete_sampling;
+        self.sampled_streams.extend(sampled_streams);
+        for (stream, windows_left) in soft_stops {
+            self.soft_stops.insert(stream, windows_left);
+            self.windows_remaining = true;
+        }
+        self.checked_streams += checked_streams;
+        self.schemas_validated += schemas_validated;
+        for (stream, observation) in source_schema_observations {
+            self.source_schema_observations
+                .entry(stream)
+                .or_default()
+                .merge(observation);
+        }
+        self.merge_nulled_values(&nulled_values);
+        for (stream, count) in coerced_values {
+            let total = self.coerced_values.entry(stream).or_default();
+            *total = total.saturating_add(count);
+        }
+        for (stream, fields) in undeclared_fields {
+            self.undeclared_fields
+                .entry(stream)
+                .or_default()
+                .merge(fields);
+        }
+        for (stream, stored) in &files {
+            self.files.entry(*stream).or_default().merge(stored);
+        }
+        self.not_modified.extend(not_modified);
+        self.http_validators.extend(http_validators);
     }
 
     /// Count one response an `IGNORE` rule dropped at the first page of a read of `stream`. The
@@ -275,21 +386,6 @@ impl ExecutionReport {
             .entry(class)
             .or_default();
         *total = total.saturating_add(1);
-    }
-
-    /// Add what a worker observed of the records' schema: the counts of the source schema
-    /// observation and the values its normalization converted.
-    pub(in crate::execution) fn merge_schema_observations(&mut self, other: &Self) {
-        for (&stream, &observation) in &other.source_schema_observations {
-            self.source_schema_observations
-                .entry(stream)
-                .or_default()
-                .merge(observation);
-        }
-        for (&stream, &count) in &other.coerced_values {
-            let total = self.coerced_values.entry(stream).or_default();
-            *total = total.saturating_add(count);
-        }
     }
 
     pub(in crate::execution) fn record_cursor_beyond(

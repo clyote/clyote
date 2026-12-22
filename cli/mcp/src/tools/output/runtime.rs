@@ -219,7 +219,8 @@ fn validate() -> Value {
                     "notice": string()
                 }),
                 &["destination_type", "stability", "notice"],
-            )
+            ),
+            "warnings": {"type": "array", "items": string()}
         }),
         &["source_type", "selected_streams", "ignored_streams"],
     );
@@ -372,6 +373,7 @@ fn execution_report() -> Value {
                 ("partition_state_warning", string()),
                 ("ignored_responses", counter()),
                 ("incomplete_sampling", json!({"type": "boolean"})),
+                ("streams_read", json!({"type": "array", "items": string()})),
                 ("windows_remaining", json!({"type": "boolean"})),
                 ("repair", json!({"type": "object"})),
                 ("checked_streams", counter()),

@@ -203,7 +203,7 @@ fn a_short_page_of_a_counted_read_says_there_is_more_only_by_what_it_states() {
     let warning = MorePages {
         stream: "items".to_owned(),
         evidence: "`total` is 500 and 250 were read".to_owned(),
-        short_page: true,
+        ended: Ended::ShortPage,
     }
     .message("unused");
     assert!(

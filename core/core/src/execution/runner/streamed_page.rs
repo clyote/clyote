@@ -304,6 +304,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let probe_set = match stream.pagination.as_ref() {
             Some(pagination) => match pagination.response_probe_paths() {
                 Some(paths) if paths.is_empty() && pagination.counts_by_size() => envelope(),
+                // A read by tokens also looks for the signs of more pages when it ends.
+                Some(paths) if pagination.reads_tokens() && envelope().is_some() => {
+                    Some(paths.with_envelope(crate::more_pages::SIGN_DEPTH))
+                }
                 paths => paths,
             },
             None => envelope(),
@@ -474,6 +478,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if stream.decoder.selects() {
             self.usage.memory().note_selected_page();
         }
+        // A batch left with only filtered records was not handed on.
+        state
+            .cursor_values
+            .with_removed(state.batch.client_filtered)
+            .require_readable(window)?;
         // The batches are all taken: the page's cursor stands.
         if let Some(candidate) = state.cursor.take() {
             self.cursor_candidates.insert(window.index, candidate);
@@ -585,6 +594,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let delivered = self.deliver_batch(window, batch, state.cursor.as_ref(), collected)?;
         state.flushed = state.emitted;
         state.page_records += delivered.page_records;
+        state.cursor_values.add(delivered.cursor_values);
         if delivered.cursor_candidate.is_some() {
             state.cursor = delivered.cursor_candidate;
         }
@@ -615,4 +625,6 @@ struct PageState {
     last_record: Value,
     /// The stream's cursor after the batches taken so far.
     cursor: Option<Value>,
+    /// What the cursor values of the batches taken so far were.
+    cursor_values: super::cursor_values::PageCursor,
 }

@@ -6,7 +6,6 @@
 //! before it. The api budget, the run's limits and its memory budget are shared by the workers.
 use super::super as execution;
 use super::buffer::{self, Event};
-use super::parallel_windows::window_report_snapshot;
 use super::parent_rows::ParentRows;
 use super::{PoolCancellation, Runner, SharedLease, WorkerPorts};
 use execution::cursor::{CursorKind, partition_state_key};
@@ -366,7 +365,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 unmerged_reports
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(position, window_report_snapshot(&report));
+                    .insert(position, report.clone());
                 let cursor_candidate = worker.cursor_candidates.remove(&index);
                 drop(worker);
                 if let Some(error) = pages.error() {
@@ -403,13 +402,15 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             records,
                         )
                     }
-                    Event::Complete(output) => {
+                    Event::Complete(mut output) => {
                         unmerged_reports
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .remove(&output.position);
                         coordinator.sink.api_pages(index, output.report.pages);
-                        coordinator.report.merge_partition_counts(&output.report);
+                        coordinator
+                            .report
+                            .merge_partition_report(std::mem::take(&mut output.report));
                         coordinator.take_partition(stream, index, output)
                     }
                 }
@@ -420,7 +421,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
         {
-            self.report.merge_partition_counts(&report);
+            self.report.merge_partition_report(report);
         }
         self.report.records = self.report.records.saturating_sub(replayed_records);
         self.cursor_candidates = std::mem::take(&mut coordinator.cursor_candidates);
@@ -482,23 +483,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
 }
 
 impl ExecutionReport {
-    /// Add the counts a partition worker's report holds. Its evictions are not added: the run's
-    /// own fit of the stream's cursor states counts them.
-    fn merge_partition_counts(&mut self, worker: &Self) {
-        self.requests += worker.requests;
-        self.pages += worker.pages;
-        self.records += worker.records;
-        self.response_bytes += worker.response_bytes;
-        self.partitions += worker.partitions;
-        self.retries += worker.retries;
-        self.merge_credentials(worker);
-        self.merge_ignored(worker);
-        self.schemas_validated += worker.schemas_validated;
-        self.merge_schema_observations(worker);
-        self.merge_nulled_values(&worker.nulled_values);
-        for (index, files) in &worker.files {
-            self.files.entry(*index).or_default().merge(files);
-        }
+    /// [`ExecutionReport::merge_worker`] for a partition worker. Its evictions are not added:
+    /// the run's own fit of the stream's cursor states counts them.
+    fn merge_partition_report(&mut self, mut worker: Self) {
+        worker.partition_evictions_by_stream.clear();
+        self.merge_worker(worker);
     }
 }
 

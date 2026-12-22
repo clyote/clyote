@@ -179,3 +179,61 @@ fn a_lookback_keeps_the_ceiling() {
     let (outcome, _) = read(&source, &pipeline, page(), Some(json!("2026-09-25")));
     assert_eq!(outcome.unwrap().next_cursor_states[&0], json!("2026-09-27"));
 }
+
+/// The run starts at 2026-09-27T00:00:00Z; every later reading of the clock is five minutes on,
+/// as when pages take a while to read.
+struct Later(Cell<bool>);
+impl Clock for Later {
+    fn now(&self) -> DateTime<Utc> {
+        let at = if self.0.replace(true) {
+            "2026-09-27T00:05:00Z"
+        } else {
+            "2026-09-27T00:00:00Z"
+        };
+        parse_datetime(at).unwrap()
+    }
+    fn elapsed(&self) -> Duration {
+        Duration::ZERO
+    }
+    fn sleep(&mut self, _: Duration) {}
+}
+
+#[test]
+fn a_record_dated_during_the_run_is_delivered_and_the_cursor_stays_at_the_start() {
+    for (action, last) in [
+        (None, "2026-09-27T00:02:00Z"),
+        (Some("drop"), "2026-09-27T00:02:00Z"),
+        (Some("fail"), "2026-09-27T00:05:00Z"),
+    ] {
+        let (mut source, pipeline) = ceiling_documents(action);
+        source["streams"][0]["cursor_sync"]["datetime_format"] = json!("%Y-%m-%dT%H:%M:%SZ");
+        source["streams"][0]["cursor_sync"]["start_datetime"] = json!("2026-09-01T00:00:00Z");
+        let plan = compile(&source, &pipeline).unwrap();
+        let mut sink = Sink::default();
+        let outcome = plan
+            .execute_with_cursor_state(
+                &mut Http::new(vec![(
+                    200,
+                    json!({"items":[{"id":1,"date":"2026-09-26T00:00:00Z"},{"id":2,"date":last}]}),
+                )]),
+                &mut Secrets::default(),
+                &mut Later(Cell::new(false)),
+                &mut sink,
+                &Limits::default(),
+                Mode::Extract,
+                &BTreeMap::new(),
+                BTreeMap::new(),
+                true,
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(ids(&sink), [1, 2], "{action:?}");
+        assert!(sink.beyond.is_empty(), "{action:?}: not in the future");
+        assert_eq!(
+            outcome.next_cursor_states[&0],
+            json!("2026-09-27T00:00:00Z"),
+            "{action:?}"
+        );
+    }
+}

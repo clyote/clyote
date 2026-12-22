@@ -152,6 +152,13 @@ fn pagination(pagination: Value) -> Value {
     stream(json!({ "pagination": pagination }))
 }
 
+/// A stream read in daily windows; a step needs the end of its window.
+fn stepped() -> Value {
+    incremental(json!({
+        "step": "P1D", "granularity": "PT1S", "start_param": "since", "end_param": "until"
+    }))
+}
+
 fn incremental(extra: Value) -> Value {
     let mut incremental = json!({
         "cursor_field": "updated_at",
@@ -978,18 +985,12 @@ fn cases() -> BTreeMap<String, Value> {
             format!("{INCREMENTAL}/read_formats"),
             incremental(json!({"read_formats": ["%Y-%m-%dT%H:%M:%S.%fZ"]})),
         ),
-        (
-            format!("{INCREMENTAL}/step"),
-            incremental(json!({"step": "P1D", "granularity": "PT1S"})),
-        ),
+        (format!("{INCREMENTAL}/step"), stepped()),
         (
             format!("{INCREMENTAL}/lookback"),
             incremental(json!({"lookback": "P1D"})),
         ),
-        (
-            format!("{INCREMENTAL}/granularity"),
-            incremental(json!({"step": "P1D", "granularity": "PT1S"})),
-        ),
+        (format!("{INCREMENTAL}/granularity"), stepped()),
         (
             format!("{INCREMENTAL}/beyond"),
             incremental(json!({"beyond": "clamp"})),

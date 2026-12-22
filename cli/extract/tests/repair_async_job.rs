@@ -604,9 +604,7 @@ streams:
       format: "%Y-%m-%d"
       start: "{{ config.start_date }}"
       end: "{{ config.end_date }}"
-      step: P1D
-      granularity: P1D
-    job:
+@STEP@    job:
       create:
         path: /exports
         method: POST
@@ -629,7 +627,16 @@ streams:
       required: [id, occurred_at, val]
 "#
         .replace("@BASE@", &source.base_url)
-        .replace("@BODY@", create_body);
+        .replace("@BODY@", create_body)
+        // A step needs the window's end: the body that reads none declares no step.
+        .replace(
+            "@STEP@",
+            if create_body == NO_WINDOW_BODY {
+                ""
+            } else {
+                "      step: P1D\n      granularity: P1D\n"
+            },
+        );
         fs::write(self.dir.join("manifests/exports/manifest.yaml"), manifest)
             .expect("write the manifest");
     }

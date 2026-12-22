@@ -149,6 +149,8 @@ pub struct Signs {
     pub lead: Option<Found<String>>,
     /// A flag that says there is another page, with the value it has while there is one.
     pub more: Option<Found<bool>>,
+    /// A flag says there is no other page.
+    pub done: bool,
     /// How many records there are in all: the shallowest, and of those at one depth the largest.
     /// Below the response itself, only an object that is about paging is believed.
     pub total: Option<Found<u64>>,
@@ -322,10 +324,12 @@ fn read_sign(signs: &mut Signs, path: &[String], name: &str, parent: Option<&str
     {
         signs.lead.get_or_insert_with(|| found(path, text.clone()));
     }
-    if let Value::Bool(flag) = value
-        && ((*flag && FLAGS.contains(&name)) || (!*flag && LAST_FLAGS.contains(&name)))
-    {
-        signs.more.get_or_insert_with(|| found(path, *flag));
+    if let Value::Bool(flag) = value {
+        if (*flag && FLAGS.contains(&name)) || (!*flag && LAST_FLAGS.contains(&name)) {
+            signs.more.get_or_insert_with(|| found(path, *flag));
+        } else if FLAGS.contains(&name) || LAST_FLAGS.contains(&name) {
+            signs.done = true;
+        }
     }
     let Some(number) = value.as_u64() else {
         return;
@@ -424,22 +428,38 @@ pub fn next_address(request: &str, next: &str) -> Option<NextAddress> {
     })
 }
 
-/// One stream whose read ended although its last response said there is more: a stream that does
-/// not paginate, read once, or a counted pagination that ended on a short page.
+/// How a read ended although its last response said there is more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// The stream does not paginate, and was read once.
+    NotPaginated,
+    /// A counted pagination ended on a page shorter than its `page_size`.
+    ShortPage,
+    /// A cursor pagination ended because the response gave no token.
+    NoToken,
+}
+
+/// One stream whose read ended although its last response said there is more.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MorePages {
     pub stream: String,
     /// What in the response said so.
     pub evidence: String,
-    /// The stream paginates, and a page shorter than its `page_size` ended the read.
-    pub short_page: bool,
+    pub ended: Ended,
 }
 
 impl MorePages {
     /// What a person is told. `subject` is what `detect pagination` is given for this Pipeline:
     /// the manifest it reads, by position, with the options that find it.
     pub fn message(&self, subject: &str) -> String {
-        if self.short_page {
+        if self.ended == Ended::NoToken {
+            return format!(
+                "The read of stream `{stream}` ended because the response gave no next page token, but the response says there is more ({evidence}), so records can be missing. Check `cursor_path` in the pagination of the stream.",
+                stream = self.stream,
+                evidence = self.evidence,
+            );
+        }
+        if self.ended == Ended::ShortPage {
             return format!(
                 "The read of stream `{stream}` ended on a page shorter than its `page_size`, but the response says there is more ({evidence}), so records can be missing. Set `page_size` in the pagination of the stream to a size the API answers with, or remove it and `limit_param`: the read then ends at the first empty page.",
                 stream = self.stream,
@@ -495,6 +515,28 @@ pub(crate) fn short_page_evidence(
     records: Option<&[String]>,
 ) -> Option<String> {
     next_header(headers).or_else(|| signs(body, records?).stated(read))
+}
+
+/// What in the page that ended a read by tokens says that there are more, after `read` items in
+/// all. A response that says in a flag that it is the last is taken at its word. See [`evidence`]
+/// for `records`.
+pub(crate) fn token_end_evidence(
+    headers: &BTreeMap<String, String>,
+    body: &Value,
+    items: usize,
+    read: usize,
+    records: Option<&[String]>,
+) -> Option<String> {
+    if items == 0 {
+        return None;
+    }
+    next_header(headers).or_else(|| {
+        let signs = signs(body, records?);
+        if signs.done {
+            return None;
+        }
+        signs.stated(read)
+    })
 }
 
 fn next_header(headers: &BTreeMap<String, String>) -> Option<String> {
