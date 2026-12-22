@@ -64,15 +64,12 @@ pub fn dynamic_message(text: String, generic: &'static str) -> &'static str {
 /// How many distinct run-time messages [`dynamic_message`] keeps.
 pub const MAX_DYNAMIC_MESSAGES: usize = 4096;
 
-/// The text line of a diagnostic whose parts are already strings; see [`Diagnostic::line`]. The
-/// path of a message of several lines follows the first one, which it is about.
+/// The text line of a diagnostic whose parts are already strings; see [`Diagnostic::line`].
 pub fn text_line(code: &str, document: &str, message: &str, path: &str) -> String {
     if path.is_empty() {
-        return format!("{code} [{document}] {message}");
-    }
-    match message.split_once('\n') {
-        Some((first, rest)) => format!("{code} [{document}] {first} at {path}\n{rest}"),
-        None => format!("{code} [{document}] {message} at {path}"),
+        format!("{code} [{document}] {message}")
+    } else {
+        format!("{code} [{document}] {message} at {path}")
     }
 }
 
@@ -203,22 +200,5 @@ pub fn diagnostic(
         path: path.into(),
         message,
         http_error: None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::text_line;
-
-    #[test]
-    fn the_path_of_a_message_of_several_lines_follows_its_first_one() {
-        assert_eq!(
-            text_line("X", "source", "No stream:\n  skipped GET /a", "/source"),
-            "X [source] No stream: at /source\n  skipped GET /a"
-        );
-        assert_eq!(
-            text_line("X", "source", "No stream.", "/source"),
-            "X [source] No stream. at /source"
-        );
     }
 }

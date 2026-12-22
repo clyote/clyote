@@ -24,7 +24,7 @@ fn all_the_missing_options_are_named_at_once() {
         "--enrich-max-tokens N",
         "--enrich-key COLUMN",
         "For example, add: --enrich-input text:name --enrich-model my-project/",
-        "--enrich-key COLUMN",
+        "--enrich-max-tokens 1000000 --enrich-key COLUMN",
     ] {
         assert!(
             problem.message.contains(part),
@@ -34,36 +34,6 @@ fn all_the_missing_options_are_named_at_once() {
     }
     assert!(
         !problem.message.contains("--stream NAME"),
-        "{}",
-        problem.message
-    );
-}
-
-/// The example reads the column that says something and takes the column that looks like a key.
-#[test]
-fn the_example_reads_a_text_without_a_format_and_keys_on_id() {
-    let stream = StreamInfo {
-        name: "characters".to_owned(),
-        schema: Some(json!({
-            "type": "object",
-            "properties": {
-                "created": {"type": "string", "format": "date-time"},
-                "gender": {"type": "string"},
-                "id": {"type": "integer"},
-                "name": {"type": "string"},
-            },
-        })),
-        primary_key: Vec::new(),
-    };
-
-    let Err(problem) = check_required(&[stream], &["characters".to_owned()], &Flags::default())
-    else {
-        panic!("every option is missing");
-    };
-
-    assert!(
-        problem.message.contains("--enrich-input text:name ")
-            && problem.message.ends_with("--enrich-key id"),
         "{}",
         problem.message
     );
@@ -104,4 +74,41 @@ fn the_stage_written_declares_no_output_schema() {
     let output = &outputs["pokemon_enriched"];
     assert!(output.get("operations").is_some(), "{output}");
     assert!(output.get("schema").is_none(), "{output}");
+}
+
+/// The example is one a person could run: the key is an identifier and the text is prose, not the
+/// first column of the alphabet.
+#[test]
+fn the_example_names_an_id_as_the_key_and_prose_as_the_text() {
+    let date = json!({"type": "string", "format": "date-time"});
+    let text = json!({"type": "string"});
+    for (properties, input, key) in [
+        (
+            json!({"created": date, "gender": text, "id": {"type": "integer"}, "name": text}),
+            "name",
+            "id",
+        ),
+        (
+            json!({"created": date, "gender": text, "userId": text}),
+            "gender",
+            "userId",
+        ),
+        (json!({"created": date}), "COLUMN", "COLUMN"),
+    ] {
+        let stream = StreamInfo {
+            name: "character".to_owned(),
+            schema: Some(json!({"type": "object", "properties": properties})),
+            primary_key: Vec::new(),
+        };
+        let Err(problem) = check_required(&[stream], &["character".to_owned()], &Flags::default())
+        else {
+            panic!("every option is missing");
+        };
+        let example = problem.message.split("add: ").nth(1).expect("an example");
+        assert!(
+            example.starts_with(&format!("--enrich-input text:{input} "))
+                && example.ends_with(&format!(" --enrich-key {key}")),
+            "{example}"
+        );
+    }
 }

@@ -705,3 +705,26 @@ fn a_write_mode_that_was_given_wins_and_an_incremental_read_appends() {
         );
     }
 }
+
+/// The pointer of a diagnostic closes the line of its message, so a message of several lines goes
+/// without it.
+#[test]
+fn a_refusal_of_several_lines_ends_with_its_last_line() {
+    let bundle = Bundle::new();
+    let document = bundle.0.join("empty.json");
+    std::fs::write(
+        &document,
+        r#"{"openapi":"3.0.0","info":{"title":"t","version":"1"},"paths":{"/pet/{petId}":{"get":{}}}}"#,
+    )
+    .unwrap();
+    let document = document.to_string_lossy().into_owned();
+    let text = refusal(create(
+        bare(&bundle, &["pets", "--from-openapi", &document]),
+        &mut Script::new(&[]),
+        false,
+    ));
+    assert!(
+        text.ends_with("skipped GET /pet/{petId}: path parameter requires parent/partition router"),
+        "{text}"
+    );
+}
