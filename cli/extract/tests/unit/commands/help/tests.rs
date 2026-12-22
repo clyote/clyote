@@ -72,7 +72,6 @@ fn every_visible_command_has_one_group_and_a_line_of_at_most_80_columns() {
 /// The golden that `help --json` is compared with in the integration tests, against the parser,
 /// here so that a drift shows before them. On a failure the whole tree is printed, to replace the
 /// file with.
-#[cfg(not(feature = "iceberg-rest"))]
 #[test]
 fn the_golden_tree_is_the_tree_of_the_parser() {
     let tree = clyote_runtime::help::build_tree(&Cli::command(), COMMAND_ANNOTATIONS)

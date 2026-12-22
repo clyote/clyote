@@ -125,7 +125,7 @@ fn a_restarted_cursor_says_rows_may_be_written_again() {
     );
     assert!(warned[0].message.contains("may be written again"));
     assert!(warned[0].action.contains("clyote reset state"));
-    assert!(!warned[0].action.contains("repair plan"));
+    assert!(!warned[0].action.contains("clyote repair "));
     let changed = take_changed();
     assert_eq!(changed[0].cursor, "changed_restarted");
     assert_eq!(changed[0].changed_parts, ["cursor value format"]);
