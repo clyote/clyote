@@ -246,26 +246,109 @@ impl Admitted {
     }
 }
 
-/// The places a Destination document names: a bucket, a directory, or a database host and schema.
-/// A list entry allows a place when it equals one of these, or names a directory above it.
-fn locations(workdir: &Workdir, pipeline: &Path, document: &Value) -> Option<Vec<String>> {
-    let directory = pipeline.parent().unwrap_or(workdir.root());
-    let destination = document
-        .get("destination")
-        .filter(|block| block.is_object())?;
-    let fields = destination.get("config").unwrap_or(destination);
-    location_values(workdir, directory, fields)
+/// The settings by which a destination sends to an address of its own, in place of its provider's.
+const ADDRESS_SETTINGS: [&str; 6] = [
+    "endpoint",
+    "api_root",
+    "url",
+    "control.endpoint",
+    "iceberg.catalog.uri",
+    "iceberg.catalog.auth.token_uri",
+];
+
+/// The BigLake catalog is its provider's own, and validation lets such a catalog name no other.
+const BIGLAKE: (&str, &str) = ("iceberg.catalog.uri", "https://biglake.googleapis.com");
+
+/// `scheme://host[:port]` of an http or https address, as the client that sends to it reads it.
+fn origin(address: &str) -> Option<String> {
+    let url = url::Url::parse(address).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
 }
 
-fn location_values(workdir: &Workdir, directory: &Path, fields: &Value) -> Option<Vec<String>> {
+/// A list entry that is an address, its origin written as [`origin`] writes one.
+fn address_entry(entry: &str) -> Option<String> {
+    let url = url::Url::parse(entry).ok()?;
+    let path = url.path().trim_end_matches('/');
+    Some(format!("{}{path}", origin(entry)?))
+}
+
+/// The first address setting of a destination block whose origin no entry names. A setting filled
+/// from `secrets` cannot be compared, so no entry names it.
+fn unlisted_address(entries: &[String], block: &Value) -> Option<&'static str> {
+    let fields = block.get("config").unwrap_or(block);
+    let value_of = |holder: &Value, setting: &str| {
+        setting
+            .split('.')
+            .try_fold(holder, |node, part| node.get(part))
+            .cloned()
+    };
+    ADDRESS_SETTINGS.into_iter().find(|setting| {
+        if block
+            .get("secrets")
+            .is_some_and(|secrets| secrets.get(setting).is_some())
+        {
+            return true;
+        }
+        let Some(value) = value_of(fields, setting) else {
+            return false;
+        };
+        let Some(origin) = value.as_str().and_then(origin) else {
+            return true;
+        };
+        (*setting, origin.as_str()) != BIGLAKE
+            && !entries
+                .iter()
+                .filter_map(|entry| address_entry(entry))
+                .any(|entry| within(&entry, &origin))
+    })
+}
+
+/// Whether the list `entries` allow the destination block `block`, of the type `kind`. The refusal
+/// names the address setting that no entry names, when that is why.
+fn destination_allowed(
+    workdir: &Workdir,
+    entries: &[String],
+    directory: &Path,
+    kind: &str,
+    block: &Value,
+) -> Result<(), Option<&'static str>> {
+    if let Some(setting) = unlisted_address(entries, block) {
+        return Err(Some(setting));
+    }
+    let fields = block.get("config").unwrap_or(block);
+    location_values(workdir, directory, kind, fields)
+        .filter(|places| locations_allowed(workdir, entries, places))
+        .map(|_| ())
+        .ok_or(None)
+}
+
+/// The places a Destination document names: a bucket, a directory, or a database host and schema.
+/// A list entry allows a place when it equals one of these, or names a directory above it. A
+/// bucket behind an endpoint of its own is a place of that origin only, not of its provider.
+fn location_values(
+    workdir: &Workdir,
+    directory: &Path,
+    kind: &str,
+    fields: &Value,
+) -> Option<Vec<String>> {
     let text = |name: &str| fields.get(name).and_then(Value::as_str);
     let mut places = Vec::new();
     if let Some(bucket) = text("bucket") {
-        places.push(bucket.to_owned());
-        places.push(format!("gs://{bucket}"));
+        let bucket = match fields.get("endpoint") {
+            Some(endpoint) => format!("{}/{bucket}", origin(endpoint.as_str()?)?),
+            None => {
+                match kind {
+                    "gcs" => places.push(format!("gs://{bucket}")),
+                    "s3" => places.push(format!("s3://{bucket}")),
+                    _ => {}
+                }
+                bucket.to_owned()
+            }
+        };
         if let Some(prefix) = text("path") {
             places.push(format!("{bucket}/{}", prefix.trim_matches('/')));
         }
+        places.push(bucket);
     } else if let Some(path) = text("path") {
         let from_document = workdir.inside(directory, path, "").ok()?;
         let from_root = workdir.inside(workdir.root(), path, "").ok()?;
@@ -286,6 +369,24 @@ fn location_values(workdir: &Workdir, directory: &Path, fields: &Value) -> Optio
     (!places.is_empty()).then_some(places)
 }
 
+/// The type of the destination of `holder`, a document with a `destination` block.
+fn destination_kind(pipeline: &Path, holder: &Value) -> String {
+    clyote_core::resolve_pipeline_blocks(pipeline, holder)
+        .and_then(|blocks| blocks.destination_type)
+        .unwrap_or_default()
+}
+
+/// The refusal of a destination that the list does not allow.
+fn unlisted_destination(argument: &str, setting: Option<&str>, what: &str) -> Refusal {
+    let message = match setting {
+        Some(setting) => format!(
+            "The destination sets `{setting}`, an address that no --allow-destination-location entry names. An operator can add one as https://host[:port], with /bucket after it for a bucket behind its own endpoint."
+        ),
+        None => what.to_owned(),
+    };
+    Refusal::new(NOT_ALLOWED, argument, message)
+}
+
 fn within(place: &str, entry: &str) -> bool {
     let entry = entry.trim_end_matches('/');
     place == entry
@@ -303,6 +404,7 @@ fn locations_allowed(workdir: &Workdir, entries: &[String], places: &[String]) -
                     .is_ok_and(|normalized| within(place, normalized.to_str().unwrap_or_default()))
             } else {
                 within(place, entry)
+                    || address_entry(entry).is_some_and(|entry| within(place, &entry))
             }
         })
     };
@@ -336,11 +438,25 @@ fn allowed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> 
             .into_iter()
             .map(|block| serde_json::json!({ "destination": block }));
         for holder in std::iter::once(document.clone()).chain(named) {
-            let places = locations(&server.workdir, path, &holder)
-                .ok_or_else(|| refuse("The destination of this Pipeline"))?;
-            if !locations_allowed(&server.workdir, &policy.locations, &places) {
-                return Err(refuse("The destination of this Pipeline"));
-            }
+            let unlisted = |setting| {
+                unlisted_destination(
+                    argument,
+                    setting,
+                    "The destination of this Pipeline is not on a list this server was started with.",
+                )
+            };
+            let block = holder
+                .get("destination")
+                .filter(|block| block.is_object())
+                .ok_or_else(|| unlisted(None))?;
+            destination_allowed(
+                &server.workdir,
+                &policy.locations,
+                path.parent().unwrap_or(server.workdir.root()),
+                &destination_kind(path, &holder),
+                block,
+            )
+            .map_err(unlisted)?;
         }
     }
     Ok(())
@@ -593,6 +709,27 @@ fn pull_paths(
     Ok(())
 }
 
+/// Put a `NAME=VALUE` destination value where `create pipeline` puts it: a dotted name makes
+/// nested objects, and a JSON object is read as one. False when the name is taken.
+fn insert_value(map: &mut serde_json::Map<String, Value>, name: &str, text: &str) -> bool {
+    match name.split_once('.') {
+        None => {
+            let value = serde_json::from_str::<Value>(text)
+                .ok()
+                .filter(Value::is_object)
+                .unwrap_or_else(|| Value::from(text));
+            map.insert(name.to_owned(), value).is_none()
+        }
+        Some((head, rest)) => match map
+            .entry(head.to_owned())
+            .or_insert_with(|| Value::Object(serde_json::Map::new()))
+        {
+            Value::Object(inner) => insert_value(inner, rest, text),
+            _ => false,
+        },
+    }
+}
+
 fn create_paths(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -669,7 +806,20 @@ fn create_paths(
             "Set force to update an existing product.lock.",
         ));
     }
-    let mut destination = serde_json::Map::new();
+    // The destination as the new Pipeline will hold it: a dotted name is a nested value.
+    let mut config = serde_json::Map::new();
+    let mut secrets = serde_json::Map::new();
+    for text in arguments
+        .value("destination_secret")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if let Some((key, reference)) = text.split_once('=') {
+            secrets.insert(key.to_owned(), Value::from(reference));
+        }
+    }
     for name in ["source_value", "destination_value"] {
         let at = &pointer(name);
         let entries = arguments
@@ -690,11 +840,7 @@ fn create_paths(
                 workdir.inside(target.parent().unwrap_or(dir), value, at)?;
                 workdir.inside(workdir.root(), value, at)?;
             }
-            if name == "destination_value"
-                && destination
-                    .insert(key.to_owned(), Value::from(value))
-                    .is_some()
-            {
+            if name == "destination_value" && !insert_value(&mut config, key, value) {
                 return Err(Refusal::new(
                     ARGUMENT_INVALID,
                     at,
@@ -704,19 +850,24 @@ fn create_paths(
         }
     }
     if !server.policy.locations.is_empty() {
-        let on_list = location_values(
+        let id = arguments.text("destination").unwrap_or_default();
+        let holder = serde_json::json!({
+            "destination": {"manifest": id, "config": config, "secrets": secrets}
+        });
+        destination_allowed(
             workdir,
+            &server.policy.locations,
             target.parent().unwrap_or(dir),
-            &Value::Object(destination),
+            &destination_kind(&target, &holder),
+            &holder["destination"],
         )
-        .is_some_and(|places| locations_allowed(workdir, &server.policy.locations, &places));
-        if !on_list {
-            return Err(Refusal::new(
-                NOT_ALLOWED,
+        .map_err(|setting| {
+            unlisted_destination(
                 at,
+                setting,
                 "The new destination must name an explicit location on the allow-list.",
-            ));
-        }
+            )
+        })?;
     }
     Ok(())
 }
@@ -1132,6 +1283,125 @@ mod tests {
         assert!(!within("team", "team-bucket"));
         assert!(within("db.internal/sales", "db.internal/sales"));
         assert!(!within("db.internal/sales", "db.internal/sale"));
+    }
+
+    #[test]
+    fn a_bucket_behind_its_own_endpoint_is_allowed_only_by_an_entry_naming_that_origin() {
+        let (_, workdir) = sandbox("endpoint");
+        let check = |entries: &[&str], kind: &str, config: Value| {
+            let entries: Vec<String> = entries.iter().map(|entry| (*entry).to_owned()).collect();
+            let block = serde_json::json!({"manifest": kind, "config": config});
+            destination_allowed(&workdir, &entries, workdir.root(), kind, &block)
+        };
+        let own = serde_json::json!({"bucket": "acme-lake"});
+        let elsewhere = serde_json::json!({
+            "bucket": "acme-lake", "endpoint": "https://Store.Example:443/"
+        });
+        // The provider's own endpoint: the old entries, and the store's own scheme.
+        assert_eq!(check(&["acme-lake"], "s3", own.clone()), Ok(()));
+        assert_eq!(check(&["s3://acme-lake"], "s3", own.clone()), Ok(()));
+        assert_eq!(check(&["gs://acme-lake"], "gcs", own.clone()), Ok(()));
+        // A Cloud Storage entry allows no S3 bucket of the same name.
+        assert_eq!(check(&["gs://acme-lake"], "s3", own), Err(None));
+        for entries in [&["acme-lake"][..], &["gs://acme-lake"], &["store.example"]] {
+            assert_eq!(
+                check(entries, "s3", elsewhere.clone()),
+                Err(Some("endpoint")),
+                "{entries:?}"
+            );
+        }
+        let origin = "https://store.example/acme-lake";
+        assert_eq!(check(&[origin], "s3", elsewhere.clone()), Ok(()));
+        assert_eq!(
+            check(&["https://store.example"], "s3", elsewhere.clone()),
+            Ok(())
+        );
+        // The origin is named, with another bucket.
+        assert_eq!(
+            check(&["https://store.example/other"], "s3", elsewhere.clone()),
+            Err(None)
+        );
+        assert_eq!(
+            check(&["http://store.example/acme-lake"], "s3", elsewhere),
+            Err(Some("endpoint"))
+        );
+    }
+
+    #[test]
+    fn every_address_setting_of_a_destination_needs_an_entry_naming_its_origin() {
+        let (_, workdir) = sandbox("addresses");
+        let listed: Vec<String> = vec!["acme-lake".to_owned()];
+        let check = |entries: &[String], block: Value| {
+            destination_allowed(&workdir, entries, workdir.root(), "gcs", &block)
+        };
+        let catalog = |catalog: Value| serde_json::json!({"config": {"bucket": "acme-lake", "iceberg": {"catalog": catalog}}});
+        let biglake = catalog(serde_json::json!({
+            "type": "biglake", "uri": "https://biglake.googleapis.com/iceberg/v1/restcatalog"
+        }));
+        assert_eq!(check(&listed, biglake), Ok(()));
+        let rest = catalog(serde_json::json!({"uri": "https://catalog.example/api"}));
+        assert_eq!(
+            check(&listed, rest.clone()),
+            Err(Some("iceberg.catalog.uri"))
+        );
+        let both = [listed.clone(), vec!["https://catalog.example".to_owned()]].concat();
+        assert_eq!(check(&both, rest), Ok(()));
+        let token = catalog(serde_json::json!({
+            "uri": "https://catalog.example/api",
+            "auth": {"token_uri": "https://login.example/token"}
+        }));
+        assert_eq!(
+            check(&both, token),
+            Err(Some("iceberg.catalog.auth.token_uri"))
+        );
+        for (setting, config) in [
+            (
+                "url",
+                serde_json::json!({"bucket": "acme-lake", "url": "https://db.example"}),
+            ),
+            (
+                "api_root",
+                serde_json::json!({"bucket": "acme-lake", "api_root": "https://api.example"}),
+            ),
+            (
+                "control.endpoint",
+                serde_json::json!({"control": {"endpoint": "https://store.example"}}),
+            ),
+            (
+                "endpoint",
+                serde_json::json!({"bucket": "acme-lake", "endpoint": 1}),
+            ),
+        ] {
+            let block = serde_json::json!({"config": config});
+            assert_eq!(check(&listed, block), Err(Some(setting)), "{setting}");
+        }
+        let secret = serde_json::json!({
+            "config": {"bucket": "acme-lake"}, "secrets": {"endpoint": "reference"}
+        });
+        assert_eq!(check(&listed, secret), Err(Some("endpoint")));
+    }
+
+    #[test]
+    fn a_dotted_destination_value_is_read_as_the_nested_setting_it_becomes() {
+        let mut config = serde_json::Map::new();
+        assert!(insert_value(
+            &mut config,
+            "iceberg.catalog.uri",
+            "https://c.example"
+        ));
+        assert!(insert_value(&mut config, "decimal", r#"{"precision": 38}"#));
+        assert!(!insert_value(
+            &mut config,
+            "iceberg.catalog.uri",
+            "https://d.example"
+        ));
+        assert_eq!(
+            Value::Object(config),
+            serde_json::json!({
+                "iceberg": {"catalog": {"uri": "https://c.example"}},
+                "decimal": {"precision": 38}
+            })
+        );
     }
 
     #[test]
