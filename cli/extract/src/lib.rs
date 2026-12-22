@@ -29,6 +29,7 @@ use commands::help::HelpArgs;
 use commands::infer::InferArgs;
 use commands::list::ListArgs;
 use commands::read::ReadArgs;
+use commands::remove::RemoveArgs;
 use commands::repair::RepairArgs;
 use commands::reset::ResetArgs;
 use commands::run::RunArgs;
@@ -38,7 +39,10 @@ use commands::status::StatusArgs;
 
 /// The headings of `clyote --help` and the commands under each, in order.
 pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
-    ("Describe", &["create", "list", "show", "detect", "infer"]),
+    (
+        "Describe",
+        &["create", "remove", "list", "show", "detect", "infer"],
+    ),
     ("Check", &["validate", "check", "sample"]),
     ("Run", &["run", "serve", "status"]),
     ("Data", &["export", "repair", "reset"]),
@@ -98,6 +102,8 @@ pub(crate) struct Cli {
 enum Command {
     /// Write a pipeline, a manifest or a stage.
     Create(CreateArgs),
+    /// Remove a pipeline, a manifest or a stage; data and state stay.
+    Remove(RemoveArgs),
     /// List pipelines, manifests, destinations, streams, runs or repairs.
     List(ListArgs),
     /// Show a pipeline, manifest, destination, state or run.
@@ -195,7 +201,7 @@ enum Command {
     },
     /// Clean up, audit and migrate what a destination stores.
     Ops {
-        /// Arguments of `clyote ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`
+        /// Arguments of `clyote ops`, as `clyote ops clean orders` passes `clean orders`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,
@@ -269,6 +275,30 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             path: &["create", "stage"],
             takes_documents: &["pipeline:writes", "source_manifest:reads"],
             effect: Effect::WritesFiles,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["remove", "pipeline"],
+            takes_documents: &["pipeline:writes"],
+            effect: Effect::Deletes,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["remove", "manifest"],
+            takes_documents: &["source_manifest:writes", "pipeline:reads"],
+            effect: Effect::Deletes,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["remove", "stage"],
+            takes_documents: &["pipeline:writes"],
+            effect: Effect::Deletes,
             effect_flags: &[],
             reaches: &[],
             unavailable_feature: None,
@@ -536,6 +566,18 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (&["create", "pipeline"], observed("clyote.create.pipeline")),
     (&["create", "manifest"], observed("clyote.create.manifest")),
     (&["create", "stage"], observed("clyote.create.stage")),
+    (
+        &["remove", "pipeline"],
+        observed(clyote_core::product::telemetry::REMOVE_PIPELINE),
+    ),
+    (
+        &["remove", "manifest"],
+        observed(clyote_core::product::telemetry::REMOVE_MANIFEST),
+    ),
+    (
+        &["remove", "stage"],
+        observed(clyote_core::product::telemetry::REMOVE_STAGE),
+    ),
     (&["list", "pipelines"], observed("clyote.list.pipelines")),
     (&["list", "manifests"], observed("clyote.list.manifests")),
     (
@@ -773,6 +815,7 @@ fn dispatch(cli: Cli) -> ExitCode {
     }
     match cli.command {
         Command::Create(args) => commands::create::run(args, cli.json),
+        Command::Remove(args) => commands::remove::run(args, cli.json),
         Command::List(args) => commands::list::run(args.command, cli.json),
         Command::Show(args) => commands::show::run(args.command, cli.json),
         Command::Detect(args) => commands::detect::run(args),

@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `mssql` job of the Gate, against a SQL Server 2022 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `reset state`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `host`, `database` |
 | Against a live service | Run against Azure SQL Edge. Not run against another SQL Server edition or against Azure SQL. |
 

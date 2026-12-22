@@ -17,7 +17,7 @@ Writes the same objects and commit pointer as `gcs` to a directory on the machin
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through the commit pointer. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `repair-emulators` job of the Gate, against a directory. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | Yes. Results are stored with the commit. |
-| Operations | `status`: yes. `reset state`: yes. `gc` (`clyote ops gc`): yes. `repartition` (`clyote ops repartition`): no. |
+| Operations | `status`: yes. `reset state`: yes. `ops clean`: yes. `repartition` (`clyote ops repartition`): no. |
 | Required settings | `path`, `format` |
 | Against a live service | Runs on the local file system only. No cloud account is involved. |
 

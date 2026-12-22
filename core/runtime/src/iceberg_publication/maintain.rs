@@ -6,7 +6,7 @@ use super::{Carried, TIMEOUT};
 use clyote_core::ValidatedConfiguration;
 use clyote_core::execution::SecretPort;
 use clyote_iceberg::contract::CatalogSettings;
-use clyote_iceberg::publish::{MaintenanceOutcome, expire_snapshots};
+use clyote_iceberg::publish::{MaintenanceOutcome, expirable_snapshots, expire_snapshots};
 use clyote_iceberg::rest::CatalogHttpPort;
 
 /// What `clyote iceberg maintain` did: one line per table, and the code of every table the catalog or
@@ -39,6 +39,29 @@ pub fn maintain_destination_with<H>(
 where
     H: CatalogHttpPort + Send + 'static,
 {
+    over_tables(loaded, secrets, http, retain, false)
+}
+
+/// What [`maintain_destination`] would expire now, one line per table. It commits nothing.
+pub fn plan_maintenance(
+    loaded: &ValidatedConfiguration,
+    secrets: &mut impl SecretPort,
+    retain: usize,
+) -> Result<MaintenanceReport, String> {
+    let http = catalog_http(loaded, secrets)?;
+    over_tables(loaded, secrets, http, retain, true)
+}
+
+fn over_tables<H>(
+    loaded: &ValidatedConfiguration,
+    secrets: &mut impl SecretPort,
+    http: H,
+    retain: usize,
+    plan: bool,
+) -> Result<MaintenanceReport, String>
+where
+    H: CatalogHttpPort + Send + 'static,
+{
     if !clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
         return Err("the destination does not declare table: iceberg".to_owned());
     }
@@ -56,13 +79,23 @@ where
     // A refused table does not stop the run: the tables after it still get their expiry, and the
     // caller exits non-zero at the end for the refusals.
     for target in &targets {
-        let outcome = expire_snapshots(
-            &mut *catalog,
-            &settings.namespace,
-            &target.table,
-            retain,
-            TIMEOUT,
-        );
+        let outcome = if plan {
+            expirable_snapshots(
+                &mut *catalog,
+                &settings.namespace,
+                &target.table,
+                retain,
+                TIMEOUT,
+            )
+        } else {
+            expire_snapshots(
+                &mut *catalog,
+                &settings.namespace,
+                &target.table,
+                retain,
+                TIMEOUT,
+            )
+        };
         report.lines.push(match &outcome {
             Ok(outcome) => maintenance_line(&target.table, outcome),
             Err(error) => format!("iceberg table {}: refused ({})", target.table, error.code()),
@@ -80,6 +113,9 @@ pub(super) fn maintenance_line(table: &str, outcome: &MaintenanceOutcome) -> Str
         MaintenanceOutcome::Unchanged => format!("iceberg table {table}: no snapshot to expire"),
         MaintenanceOutcome::NotPublished => {
             format!("iceberg table {table}: warning: not published yet, nothing to expire")
+        }
+        MaintenanceOutcome::Expirable { count } => {
+            format!("iceberg table {table}: would expire {count} snapshot references")
         }
         MaintenanceOutcome::Expired { removed, .. } => {
             format!("iceberg table {table}: expired {removed} snapshot references")

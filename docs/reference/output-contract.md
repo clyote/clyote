@@ -415,7 +415,8 @@ that tells them apart and is not checked.
 `clyote ops migrate --pipeline <file>` moves a destination to the current version in place. When
 the document declares stages (`transform`, `enrich`), the same command moves them too: see
 [Stages](#stages). One
-command does it for every destination type that can be migrated. `--dry-run` reports what it would
+command does it for every destination type that can be migrated. It asks first at a terminal and
+takes `--yes` elsewhere. `--plan` reports what it would
 do and writes nothing, and `--json` prints the same report as one JSON object.
 
 * **Object stores** (local, GCS, S3, Azure Blob, in Parquet, Avro, CSV, ORC or JSON Lines; S3 and Azure Blob write Parquet, Avro or JSON Lines). Each committed part
@@ -560,10 +561,10 @@ type (a run it does not refuse still writes, and nothing marks the result):
 | DuckDB | Not refused in any mode: the old column is added next to the new one, and the rows 0.1.7 writes have no `_clyote_record_json`. | Same, and the table is replaced. |
 | Kafka, Pub/Sub, Google Sheets | With a control store: refused. Without one, the messages or rows carry the old name. | Sheets: the tab is replaced with the old header. |
 
-A reader that only reads (`clyote ops gc`, `history audit`, `export` of raw parts) is safe on a
+A reader that only reads (`clyote ops clean --plan`, `history audit`, `export` of raw parts) is safe on a
 migrated destination. `clyote-view` sources, `repartition` and `attachments` refuse it. Release
 0.1.7 collects no `contract-<N>-…` part, so a store it wrote into keeps them until a newer
-`clyote ops gc` runs.
+`clyote ops clean` runs.
 
 No change of the destination itself stops release 0.1.7 on an object store without also stopping
 this release: both read the same pointer, lease and view. Stop the old writers, or take their

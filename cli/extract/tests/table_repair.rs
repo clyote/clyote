@@ -582,7 +582,11 @@ output:
             "P1D",
             "--json",
         ];
-        args.extend((operation == "plan").then_some("--plan"));
+        args.push(if operation == "plan" {
+            "--plan"
+        } else {
+            "--yes"
+        });
         args
     }
 
@@ -608,7 +612,11 @@ output:
             "P1D",
             "--json",
         ];
-        args.extend((operation == "plan").then_some("--plan"));
+        args.push(if operation == "plan" {
+            "--plan"
+        } else {
+            "--yes"
+        });
         args
     }
 }
@@ -949,6 +957,7 @@ fn run_recovery_scenario(db: &mut dyn Db) {
     let id = entries[0]["id"].as_str().expect("repair id").to_owned();
     let (code, abandoned, err) = ws.exec(&[
         "repair",
+        "--yes",
         "--abandon",
         &id,
         "--pipeline",
@@ -2595,6 +2604,7 @@ fn proof_plan_list_abandon(db: &mut dyn Db) {
 
     let (code, abandoned, err) = ws.exec(&[
         "repair",
+        "--yes",
         "--abandon",
         &id,
         "--pipeline",

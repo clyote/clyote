@@ -83,6 +83,10 @@ pub mod telemetry {
     /// The namespace of the instruments, spans and attributes of the runtime executable and the
     /// libraries: every such name is this, then a lower-case dotted path.
     pub const NAMESPACE: &str = "clyote.";
+    /// The spans of `clyote remove`.
+    pub const REMOVE_PIPELINE: &str = "clyote.remove.pipeline";
+    pub const REMOVE_MANIFEST: &str = "clyote.remove.manifest";
+    pub const REMOVE_STAGE: &str = "clyote.remove.stage";
 }
 
 /// The identifiers of the documents a user writes.

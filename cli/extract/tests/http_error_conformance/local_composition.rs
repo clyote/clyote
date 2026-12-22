@@ -153,7 +153,7 @@ fn local_cli_rejects_cloud_control_and_missing_secrets_before_effects() {
             2,
             "CLY-CONFIGURATION-INVALID",
         ),
-        (vec!["gc", "--json"], 64, "`gc` is now `ops gc`"),
+        (vec!["gc", "--json"], 64, "`gc` is now `ops clean`"),
     ] {
         let output = bounded_output(Command::new(env!("CARGO_BIN_EXE_clyote-extract")).args(&args));
         assert_eq!(output.status.code(), Some(code), "{args:?}");

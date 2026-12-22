@@ -220,7 +220,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-COMMIT-RUN-RECORD-INTEGRITY` | A run record does not match the digest or size that control state records for it. | Run clyote ops history audit --pipeline <file> to find the damaged record, and restore the control store from a copy; do not edit records. |
 | `CLY-COMMIT-RUN-RECORD-INVALID` | A run record cannot be decoded or lacks a required field. | Run clyote ops history audit --pipeline <file> to find the record, and restore the control store from a copy if it is damaged. |
 | `CLY-COMMIT-SINGLE-STREAM-REQUIRED` | The requested commit needs a pipeline that selects exactly one stream. | Select exactly one stream in the pipeline, or use a pipeline file that selects one. |
-| `CLY-COMMIT-STAGING-LIMIT-EXCEEDED` | A staging listing holds more objects than the operation may retain, so garbage collection deletes nothing. | Nothing was deleted. Run clyote ops gc --max-objects with a larger limit, or narrow the scope, then run it again. |
+| `CLY-COMMIT-STAGING-LIMIT-EXCEEDED` | A staging listing holds more objects than the operation may retain, so garbage collection deletes nothing. | Nothing was deleted. Run clyote ops clean --max-objects with a larger limit, or narrow the scope, then run it again. |
 | `CLY-COMMIT-STORE-FAILURE` | The control store failed or refused a read or a write. The provider's text is never printed. | Check storage availability and permissions, then retry. |
 | `CLY-COMMIT-UNREGISTERED-DESTINATION` | Control state names a destination type or prefix that is neither built in nor registered in this process. | Use a build that includes the destination type or prefix the control state names, or run the command from the release that wrote it. |
 | `CLY-COMMIT-VIEW-MATERIALIZATION-LIMIT-EXCEEDED` | Reading the committed view would exceed its materialization bound. | Read less of the view: select one stream, or use clyote export --max-records instead of materializing the whole view. |
@@ -1115,7 +1115,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `repartition_input_unsupported` | The committed input cannot be safely repartitioned. | Check that the selected stream has a supported committed object view. |
 | `repartition_limit_exceeded` | The committed view exceeds a repartition limit. | Review the input size and adjust the applicable repartition limit. |
 | `repartition_limits_invalid` | The requested repartition limits are invalid. | Use valid positive values for the operation's limits. |
-| `repartition_plan_invalid` | The repartition plan is invalid. | Generate a fresh plan with clyote ops repartition plan. |
+| `repartition_plan_invalid` | The repartition plan is invalid. | Generate a fresh plan with clyote ops repartition --plan --out FILE. |
 | `repartition_plan_read_failed` | The repartition plan file could not be read. | Check the plan path and read permissions. |
 | `repartition_plan_stale` | The committed input no longer matches the plan. | Generate a fresh plan against the current committed view. |
 | `repartition_plan_too_large` | The repartition plan file exceeds its size limit. | Generate a new plan for a smaller operation. |

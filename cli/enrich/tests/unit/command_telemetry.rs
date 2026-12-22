@@ -45,7 +45,6 @@ fn only_run_plan_and_eval_keep_their_own_span_and_two_commands_only_print() {
             CommandTelemetry::Observed { .. }
         )),
         [
-            "cache prune",
             "describe",
             "ledger release",
             "status",
@@ -72,10 +71,6 @@ fn the_wrapper_observes_the_command_clap_selects() {
     assert_eq!(
         selected(&["clyote-enrich", "status", "--pipeline", "p.yaml"]),
         Some(&observed_as("enrich.status", "other"))
-    );
-    assert_eq!(
-        selected(&["clyote-enrich", "cache", "prune", "--pipeline", "p.yaml"]),
-        Some(&observed_as("enrich.cache.prune", "other"))
     );
     assert_eq!(
         selected(&["clyote-enrich", "ledger", "release", "--entry", "e1"]),
@@ -127,7 +122,12 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
     }
     // `run`, `plan` and `eval` keep theirs, in the dispatch.
     let main = include_str!("../../src/app.rs");
-    for operation in ["enrich.run", "enrich.plan", "enrich.eval"] {
+    for operation in [
+        "enrich.run",
+        "enrich.plan",
+        "enrich.eval",
+        "enrich.cache.prune",
+    ] {
         assert!(
             main.contains(&format!("telemetry::command(\"{operation}\"")),
             "{operation}"

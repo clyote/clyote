@@ -20,9 +20,9 @@ use clyote_runtime::cli::{self as bootstrap, REASON_DUCKDB_PATH, REASON_PIPELINE
 use clyote_runtime::panic_hook;
 use clyote_runtime::telemetry::{CommandTelemetry, observed};
 use commands::attachments::AttachmentsArgs;
+use commands::clean::CleanArgs;
 use commands::export::ExportArgs;
 use commands::flat_parts::FlatPartsArgs;
-use commands::gc::GcArgs;
 use commands::history::HistoryArgs;
 use commands::iceberg::IcebergArgs;
 use commands::migrate::MigrateArgs;
@@ -34,7 +34,7 @@ use commands::repartition::RepartitionArgs;
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
-    about = "Operator commands for Clyote: staged-object collection, flat parts publication, archive chain audit, run index repair and output contract migration"
+    about = "Operator commands for Clyote: cleaning of staged objects and caches, flat parts publication, archive chain audit, run index repair and output contract migration"
 )]
 struct Cli {
     /// Level of the structured events on stderr: `error`, `warn`, `info` (the default) or
@@ -59,15 +59,15 @@ enum Command {
     Export(ExportArgs),
     /// Finish the flat parts publication of a `layout: flat_parts` pipeline; --prune deletes stray names.
     FlatParts(FlatPartsArgs),
-    /// List, or delete with --delete, staged objects no commit references.
-    Gc(GcArgs),
+    /// Remove staged objects, raw files or cache entries nothing references.
+    Clean(CleanArgs),
     /// Verify a pipeline's pointer and archive chain, or repair its run index.
     History(HistoryArgs),
     /// Expire old snapshot references of the Iceberg tables a destination publishes.
     Iceberg(IcebergArgs),
-    /// Move a destination's data to the current output contract version, in place; --dry-run writes nothing.
+    /// Move a destination's data to the current output contract version, in place; --plan writes nothing.
     Migrate(MigrateArgs),
-    /// Plan or apply a source-independent rewrite of a committed object stream.
+    /// Rewrite a committed object stream from a saved plan, without reading the source.
     Repartition(RepartitionArgs),
     /// Generate shell completions (`bash`, `zsh`, `fish`).
     Completions {
@@ -126,10 +126,10 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["gc"],
+            path: &["clean"],
             takes_documents: &["pipeline:reads"],
-            effect: Effect::None,
-            effect_flags: &[("--delete", Effect::Deletes)],
+            effect: Effect::Deletes,
+            effect_flags: &[],
             reaches: &[Reach::Destination],
             unavailable_feature: None,
         },
@@ -173,15 +173,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["repartition", "plan"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::WritesFiles,
-            effect_flags: &[],
-            reaches: &[Reach::Destination],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["repartition", "apply"],
+            path: &["repartition"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::ChangesState,
             effect_flags: &[],
@@ -210,7 +202,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
 /// The telemetry of every visible leaf command of `clyote ops`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `clyote ops.` and its path with dots and
 /// `_` for `-`. The commands that already had a span keep it, at the granularity they had: one span
-/// for `history audit` and `history index`, one for `repartition plan` and `repartition apply`.
+/// for `history audit` and `history index`, one for `repartition`.
 /// `completions` and `help` only print. The table test checks that every visible leaf has exactly
 /// one entry.
 const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
@@ -224,13 +216,12 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     ),
     (&["export"], CommandTelemetry::Own),
     (&["flat-parts"], observed("clyote-ops.flat_parts")),
-    (&["gc"], CommandTelemetry::Own),
+    (&["clean"], CommandTelemetry::Own),
     (&["history", "audit"], CommandTelemetry::Own),
     (&["history", "index"], CommandTelemetry::Own),
     (&["iceberg"], CommandTelemetry::Own),
     (&["migrate"], CommandTelemetry::Own),
-    (&["repartition", "plan"], CommandTelemetry::Own),
-    (&["repartition", "apply"], CommandTelemetry::Own),
+    (&["repartition"], CommandTelemetry::Own),
     (&["completions"], CommandTelemetry::Skipped),
     (&["help"], CommandTelemetry::Skipped),
 ];
@@ -294,7 +285,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 }
 
 /// The command, inside the span of the wrapper in [`run`] when `COMMAND_TELEMETRY` observes it.
-/// `export`, `gc`, `history`, `migrate` and `repartition` open their own spans here.
+/// `clean`, `export`, `history`, `migrate` and `repartition` open their own spans here.
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Attachments(args) => commands::attachments::attachments(args, cli.json),
@@ -302,9 +293,13 @@ fn dispatch(cli: Cli) -> ExitCode {
             commands::export::export(args, cli.json)
         }),
         Command::FlatParts(args) => commands::flat_parts::flat_parts(args),
-        Command::Gc(args) => {
-            clyote_runtime::telemetry::command("clyote-ops.gc", || commands::gc::gc(args))
-        }
+        Command::Clean(args) => clyote_runtime::telemetry::command("clyote-ops.clean", || {
+            let globals = commands::clean::Globals {
+                log_level: cli.log_level.as_deref(),
+                quiet: cli.quiet,
+            };
+            commands::clean::clean(args, &globals)
+        }),
         Command::History(args) => clyote_runtime::telemetry::command("clyote-ops.history", || {
             commands::history::history(args)
         }),

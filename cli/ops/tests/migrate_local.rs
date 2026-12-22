@@ -272,6 +272,23 @@ impl Workspace {
         self.migrate_configured(args, |_| {})
     }
 
+    /// `migrate` as it is typed with neither `--plan` nor `--yes`.
+    fn migrate_without_consent(&self) -> Output {
+        self.migrate_configured(&[], |command| {
+            let kept: Vec<_> = command
+                .get_args()
+                .filter(|argument| *argument != "--yes")
+                .map(std::ffi::OsStr::to_os_string)
+                .collect();
+            let mut bare = Command::new(env!("CARGO_BIN_EXE_clyote-ops"));
+            bare.args(kept);
+            if let Some(directory) = command.get_current_dir() {
+                bare.current_dir(directory);
+            }
+            *command = bare;
+        })
+    }
+
     /// `migrate` with `configure` applied to the command before it runs (an environment, say).
     fn migrate_configured(&self, args: &[&str], configure: impl FnOnce(&mut Command)) -> Output {
         let documents = fixture_pipeline::PipelineFixture::new(
@@ -286,6 +303,8 @@ impl Workspace {
             .arg("--pipeline")
             .arg(&documents.pipeline)
             .args(args)
+            // No test has a terminal to agree at.
+            .args((!args.contains(&"--plan")).then_some("--yes"))
             .arg("--json")
             .current_dir(&self.dir);
         configure(&mut command);
@@ -312,7 +331,7 @@ fn json_of(output: &Output) -> Value {
 #[test]
 fn a_destination_that_holds_nothing_is_refused_and_not_created() {
     let workspace = Workspace::new();
-    for args in [&[][..], &["--dry-run"][..]] {
+    for args in [&[][..], &["--plan"][..]] {
         let output = workspace.migrate(args);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         assert_eq!(json_of(&output)["code"], "pipeline_not_found");
@@ -328,7 +347,7 @@ fn a_destination_without_identity_records_is_refused_before_any_write() {
     let workspace = Workspace::new();
     workspace.commit_unversioned();
     let before = workspace.listing();
-    for args in [&[][..], &["--dry-run"][..]] {
+    for args in [&[][..], &["--plan"][..]] {
         let output = workspace.migrate(args);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         let refusal = json_of(&output);
@@ -357,7 +376,7 @@ fn a_destination_at_the_current_version_is_reported_as_current_and_left_alone() 
     workspace.commit_unversioned();
     workspace.record_current();
     let before = workspace.listing();
-    for args in [&[][..], &["--dry-run"][..]] {
+    for args in [&[][..], &["--plan"][..]] {
         let output = workspace.migrate(args);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         let report = json_of(&output);
@@ -388,7 +407,7 @@ fn expired_run() -> ActiveRun {
 
 fn assert_refused_as_newer_and_unchanged(workspace: &Workspace) {
     let before = workspace.listing();
-    for args in [&[][..], &["--dry-run"][..]] {
+    for args in [&[][..], &["--plan"][..]] {
         let output = workspace.migrate(args);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         let refusal = json_of(&output);
@@ -596,6 +615,18 @@ fn stage_entry<'a>(report: &'a Value, pipeline_id: &str) -> &'a Value {
 }
 
 #[test]
+fn a_migration_is_not_started_without_a_terminal_or_yes() {
+    let workspace = Workspace::new();
+    workspace.commit_unversioned();
+    let before = workspace.listing();
+    let output = workspace.migrate_without_consent();
+    assert_eq!(output.status.code(), Some(64), "{output:?}");
+    let refusal: Value = serde_json::from_slice(&output.stderr).expect("one JSON object");
+    assert_eq!(refusal["error"], "usage", "{refusal}");
+    assert_eq!(workspace.listing(), before, "a refused migration wrote");
+}
+
+#[test]
 fn a_file_without_a_stage_reports_no_stage_pipelines() {
     let workspace = Workspace::new();
     workspace.commit_unversioned();
@@ -618,7 +649,7 @@ fn a_stage_and_its_output_that_the_earlier_release_wrote_are_migrated_and_a_seco
     let before = workspace.listing();
 
     // The dry run lists the stage's own pipeline and the output, and writes nothing.
-    let output = workspace.migrate(&["--dry-run"]);
+    let output = workspace.migrate(&["--plan"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let report = json_of(&output);
     assert_eq!(report["status"], "current");
@@ -667,14 +698,14 @@ fn a_stage_that_never_ran_is_reported_as_holding_nothing_and_a_dry_run_writes_no
     workspace.commit_unversioned();
     workspace.record_current();
     let before = workspace.listing();
-    for args in [&["--dry-run"][..], &[][..]] {
+    for args in [&["--plan"][..], &[][..]] {
         let output = workspace.migrate(args);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         let report = json_of(&output);
         assert_eq!(report["status"], "current");
         assert_eq!(stage_entry(&report, STAGE)["status"], "new");
         assert_eq!(stage_entry(&report, OUTPUT)["status"], "new");
-        if args.contains(&"--dry-run") {
+        if args.contains(&"--plan") {
             assert_eq!(workspace.listing(), before);
         }
     }
@@ -687,7 +718,7 @@ fn a_stage_output_without_an_identity_record_stops_the_migration_and_names_its_p
     workspace.record_current();
     workspace.commit_output_unversioned(false);
     let before = workspace.listing();
-    for args in [&["--dry-run"][..], &[][..]] {
+    for args in [&["--plan"][..], &[][..]] {
         let output = workspace.migrate(args);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         let refusal = json_of(&output);

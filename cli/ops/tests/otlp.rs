@@ -7,7 +7,14 @@ use std::process::Command;
 fn command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-ops"));
     otlp::clean_environment(&mut command);
-    command.args(["gc", "--min-age-hours", "0"]);
+    command.args([
+        "clean",
+        "--pipeline",
+        "missing.yaml",
+        "--plan",
+        "--min-age-hours",
+        "0",
+    ]);
     command
 }
 
@@ -19,7 +26,7 @@ fn configured_receiver_gets_all_three_signals() {
         b"",
     );
     assert_eq!(result.status.code(), Some(2), "{result:?}");
-    receiver.assert_signals("clyote-ops", "clyote-ops.gc");
+    receiver.assert_signals("clyote-ops", "clyote-ops.clean");
 }
 
 #[test]
@@ -113,12 +120,22 @@ fn a_refused_attachments_inventory_exports_its_span_and_count() {
 #[test]
 fn a_command_with_its_own_span_is_counted_once() {
     let receiver = otlp::Receiver::start();
-    let output = run_command(&receiver, &["gc", "--min-age-hours", "0"]);
+    let output = run_command(
+        &receiver,
+        &[
+            "clean",
+            "--pipeline",
+            "missing.yaml",
+            "--plan",
+            "--min-age-hours",
+            "0",
+        ],
+    );
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let commands = |label: Option<(&str, &str)>| {
         receiver.metric_total("clyote-ops", "clyote-ops.commands", label)
     };
-    assert_eq!(commands(Some(("operation", "clyote-ops.gc"))), 1);
+    assert_eq!(commands(Some(("operation", "clyote-ops.clean"))), 1);
     assert_eq!(commands(None), 1, "one command, one count");
 }
 

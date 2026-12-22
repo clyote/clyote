@@ -944,6 +944,95 @@ fn destination_describe(
     Ok(command_report(clyote(server, id, admitted, argv)?))
 }
 
+/// `clyote ops clean`, which removes with `--yes` and only lists with `--plan`: the tool's `delete`
+/// says which.
+fn ops_gc(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["clean", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.path("pipeline")));
+    arguments.flag("files", "--files", &mut argv);
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    let delete = arguments.value("delete") == Some(&Value::Bool(true));
+    argv.push(if delete { "--yes" } else { "--plan" }.into());
+    Ok(command_report(companion_run(
+        server,
+        id,
+        admitted,
+        Companion::Ops,
+        argv,
+        None,
+    )?))
+}
+
+/// `clyote ops migrate`. A dry run is `--plan`; the change itself is agreed to with `--yes`, which
+/// the call reaches only after its typed `confirm`.
+fn ops_migrate(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["migrate", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.path("pipeline")));
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    let plan = arguments.value("dry_run") == Some(&Value::Bool(true));
+    argv.push(if plan { "--plan" } else { "--yes" }.into());
+    Ok(command_report(companion_run(
+        server,
+        id,
+        admitted,
+        Companion::Ops,
+        argv,
+        None,
+    )?))
+}
+
+/// `clyote ops repartition --plan`, which saves the plan in the file the tool names.
+fn ops_repartition_plan(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["repartition", "--plan", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.path("pipeline")));
+    argv.push(path_flag("--out", admitted.path("plan")));
+    arguments.flag("stream", "--stream", &mut argv);
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    Ok(command_report(companion_run(
+        server,
+        id,
+        admitted,
+        Companion::Ops,
+        argv,
+        None,
+    )?))
+}
+
+/// `clyote ops repartition --from-plan`: the typed confirmation of the tool is its `--yes`.
+fn ops_repartition_apply(
+    server: &Server,
+    _: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["repartition", "--yes", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.path("pipeline")));
+    argv.push(path_flag("--from-plan", admitted.path("plan")));
+    Ok(command_report(companion_run(
+        server,
+        id,
+        admitted,
+        Companion::Ops,
+        argv,
+        None,
+    )?))
+}
+
 fn destination_check(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -1513,6 +1602,18 @@ mod tests {
     /// that has a tool or that no tree lists.
     const EXCLUDED: &[(&str, &str)] = &[
         (
+            "clyote remove pipeline",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote remove manifest",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote remove stage",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
             "clyote completions",
             "Shell setup is performed outside MCP.",
         ),
@@ -1592,8 +1693,13 @@ mod tests {
             &["repair_plan", "repair_run", "repair_abandon"],
         ),
         ("clyote reset state", &["state_reset"]),
+        ("clyote ops clean", &["ops_gc", "enrich_cache_prune"]),
         ("clyote ops export", &["ops_export"]),
         ("clyote ops iceberg", &["iceberg_maintain"]),
+        (
+            "clyote ops repartition",
+            &["ops_repartition_plan", "ops_repartition_apply"],
+        ),
     ];
 
     /// The leaf commands of `clyote`, `clyote transform`, `clyote enrich` and `clyote ops` against
