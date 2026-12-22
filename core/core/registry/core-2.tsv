@@ -95,7 +95,7 @@ CLY-MANIFEST-DYNAMIC-RESOLUTION-REQUIRES-PORTS	manifest	clyote-core	HTTP dynamic
 CLY-MANIFEST-DYNAMIC-STREAM-INVALID	manifest	clyote-core	Resolved dynamic streams require a non-empty name.	Make the resolver return a non-empty name for every dynamic stream.
 CLY-MANIFEST-INVALID	manifest	clyote-core	The manifest cannot be parsed, does not match its schema, or has inconsistent fields.	Correct the field identified by the diagnostic.
 CLY-MANIFEST-LOADING-UNSUPPORTED	manifest	clyote-core	Registered source type does not support its own source-document format.	Use a source type that reads its own source-document format, or select another source type.
-CLY-MANIFEST-NOT-FOUND	manifest	clyote-core	No manifest has the id a Pipeline names.	Put the manifest at <bundle>/manifests/<id>/manifest.yaml, or name a destination that is compiled into the binary.
+CLY-MANIFEST-NOT-FOUND	manifest	clyote-core	No manifest has the id a Pipeline names.	Check the id. clyote list destinations shows the destinations; a source manifest is <bundle>/manifests/<id>/manifest.yaml.
 CLY-MANIFEST-PLAN-INVALID	manifest	clyote-core	Source type returned an invalid compiled plan.	Use a build of the source type that returns a valid plan; keep the log of the failure.
 CLY-MANIFEST-PLAN-TOO-LARGE	manifest	clyote-core	Source type execution plan exceeds the 1 MiB limit.	Select fewer streams or simplify the manifest so that the execution plan fits the 1 MiB limit.
 CLY-MANIFEST-REFERENCE-INVALID	manifest	clyote-core	Local reference is missing, cyclic, or exceeds graph limits.	Fix the local reference at the reported path: it must exist, must not form a cycle and must stay within the graph limits.
@@ -188,7 +188,7 @@ CLY-SCHEMA-FILE-READ	schema	clyote-core	Bundled JSON schema file could not be re
 CLY-SCHEMA-FILE-TOO-LARGE	schema	clyote-core	Bundled JSON schema exceeds the 1 MiB limit.	Reduce the schema file to 1 MiB or less, or split it into several files.
 CLY-SCHEMA-FILE-UNSUPPORTED	schema	clyote-core	Bundled JSON schema loader uses unsupported options.	Remove the unsupported option from the declaration of the schema file, and name only its relative path.
 CLY-SECRET-ENV-RESERVED	secret	clyote-core	A secret given as env: names a variable that holds a serve token (clyote serve), which a document may not read.	Reference another variable or a secret manager entry; see docs/reference/cli.md for the four reserved names.
-CLY-SECRET-REFERENCE-INVALID	secret	clyote-core	A source names each secret by its config field name, not by a dotted path.	Name each secret by its config field name, such as api_key, not by a dotted path.
+CLY-SECRET-REFERENCE-INVALID	secret	clyote-core	An entry of secrets is not a reference that can be read under that key.	Write each secret as a reference, such as env:NAME, under its config field name. The message says what is wrong with this one.
 CLY-SECRET-REFERENCE-REQUIRED	secret	clyote-core	API key authentication must take its config field from secrets.	Take the config field of the API key from secrets, not from a plain config value.
 CLY-SOURCE-BUDGET-GROUP-INVALID	source	clyote-core	budget_group is not a lowercase name of at most 64 bytes: a letter, then letters, digits, hyphens or underscores.	Write budget_group as a name such as example-api-main.
 CLY-SOURCE-BUDGET-GROUP-WITHOUT-BUDGET	source	clyote-core	The source names a budget_group but its manifest declares no api_budget, so there is no window to share.	Remove budget_group, or use a manifest that declares an api_budget.

@@ -773,7 +773,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MANIFEST-INFER-NO-RECORDS` | Schema inference found no JSON object records at the stream record selector. | Check the stream record selector or provide a sample containing at least one object record. |
 | `CLY-MANIFEST-INVALID` | The manifest cannot be parsed, does not match its schema, or has inconsistent fields. | Correct the field identified by the diagnostic. |
 | `CLY-MANIFEST-LOADING-UNSUPPORTED` | Registered source type does not support its own source-document format. | Use a source type that reads its own source-document format, or select another source type. |
-| `CLY-MANIFEST-NOT-FOUND` | No manifest has the id a Pipeline names. | Put the manifest at <bundle>/manifests/<id>/manifest.yaml, or name a destination that is compiled into the binary. |
+| `CLY-MANIFEST-NOT-FOUND` | No manifest has the id a Pipeline names. | Check the id. clyote list destinations shows the destinations; a source manifest is <bundle>/manifests/<id>/manifest.yaml. |
 | `CLY-MANIFEST-PLAN-INVALID` | Source type returned an invalid compiled plan. | Use a build of the source type that returns a valid plan; keep the log of the failure. |
 | `CLY-MANIFEST-PLAN-TOO-LARGE` | Source type execution plan exceeds the 1 MiB limit. | Select fewer streams or simplify the manifest so that the execution plan fits the 1 MiB limit. |
 | `CLY-MANIFEST-REFERENCE-INVALID` | Local reference is missing, cyclic, or exceeds graph limits. | Fix the local reference at the reported path: it must exist, must not form a cycle and must stay within the graph limits. |
@@ -1242,7 +1242,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-SECRET-BACKEND-UNAVAILABLE` | The secret backend cannot be opened, or an env: reference names a variable with no value. | Set the variable named by each env: reference, or fix CLYOTE_LOCAL_SECRETS_FILE. |
 | `CLY-SECRET-ENV-RESERVED` | A secret given as env: names a variable that holds a serve token (clyote serve), which a document may not read. | Reference another variable or a secret manager entry; see docs/reference/cli.md for the four reserved names. |
-| `CLY-SECRET-REFERENCE-INVALID` | A source names each secret by its config field name, not by a dotted path. | Name each secret by its config field name, such as api_key, not by a dotted path. |
+| `CLY-SECRET-REFERENCE-INVALID` | An entry of secrets is not a reference that can be read under that key. | Write each secret as a reference, such as env:NAME, under its config field name. The message says what is wrong with this one. |
 | `CLY-SECRET-REFERENCE-REQUIRED` | API key authentication must take its config field from secrets. | Take the config field of the API key from secrets, not from a plain config value. |
 | `CLY-SECRET-WRITER-UNAVAILABLE` | The plan needs coordinated secret rotation, which the local secret backend cannot write. | Use a secret backend that can be written, or rotate the secrets by hand and run again. |
 

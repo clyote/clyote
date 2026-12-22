@@ -116,7 +116,10 @@ fn describe(id: &str, json: bool) -> Result<(), String> {
         clyote_core::diagnostic_text_line(
             "CLY-MANIFEST-NOT-FOUND",
             "destination",
-            "No destination has this id: run `clyote list destinations` to see the ids.",
+            &format!(
+                "No destination has this id. The destinations of this build are: {}.",
+                clyote_core::destinations::catalog_ids().join(", ")
+            ),
             "",
         )
     })?;
