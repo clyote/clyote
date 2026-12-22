@@ -28,9 +28,11 @@ streams:
     url: https://feed.example.com:443
     streaming:
       form: grpc
-      records_path: [readings]
+      records_path:
+        - readings
       position:
-        field: [seq]
+        field:
+          - seq
         start: "0"
       grpc:
         method: example.feed.v1.Feed/Subscribe
@@ -38,7 +40,8 @@ streams:
         request:
           message:
             topic: "{{ config['topic'] }}"
-          position_field: [after]
+          position_field:
+            - after
         connect_timeout_seconds: 10
         keep_alive:
           interval_seconds: 30

@@ -64,24 +64,26 @@ the refusal is always on (see [What a run does](#what-a-run-does)).
 api_version: clyote/v1
 kind: pipeline
 id: snowflake-prod
-source:
-  manifest: orders-api
-destination:
-  manifest: snowflake
-  config:
-    account: myorg-myaccount
-    database: ANALYTICS
-    target_schema: PUBLIC
-    warehouse: COMPUTE_WH
-    user: CLYOTE_SVC
-    public_key_fingerprint: "<base64-sha256-spki-fingerprint>"
-  secrets:
-    private_key_secret: env:SNOWFLAKE_PRIVATE_KEY_PEM
-output:
-  write_mode: append
-streams:
-  - name: orders
-    sync_mode: full_refresh
+
+extract:
+  source:
+    manifest: orders-api
+  destination:
+    manifest: snowflake
+    config:
+      account: myorg-myaccount
+      database: ANALYTICS
+      target_schema: PUBLIC
+      warehouse: COMPUTE_WH
+      user: CLYOTE_SVC
+      public_key_fingerprint: "<base64-sha256-spki-fingerprint>"
+    secrets:
+      private_key_secret: env:SNOWFLAKE_PRIVATE_KEY_PEM
+  streams:
+    - name: orders
+      sync_mode: full_refresh
+  output:
+    write_mode: append
 ```
 
 The role needs `USAGE` on the database, the schema and the warehouse, `CREATE TABLE` on the

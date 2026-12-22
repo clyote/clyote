@@ -17,27 +17,29 @@ kind: pipeline
 id: transit-feeds
 schedule: "* * * * *"
 interval_seconds: 20
-source:
-  manifest: gtfs-realtime
-  config:
-    vehicle_positions_url: https://feeds.example.com/vehicle-positions
-    trip_updates_url: https://feeds.example.com/trip-updates
-    alerts_url: https://feeds.example.com/alerts
-    # A publisher that asks for a key: set `auth_mode: api_key` and give `api_key` as a secret
-    # reference under `source.secrets`, never as a value.
-    auth_mode: none
-destination:
-  manifest: gcs
-  config:
-    bucket: example-bucket
-    format: parquet
-streams:
-  - name: vehicle_positions
-    sync_mode: incremental
-  - name: trip_updates
-    sync_mode: incremental
-  - name: alerts
-    sync_mode: incremental
-output:
-  prefix: transit/
-  write_mode: append
+
+extract:
+  source:
+    manifest: gtfs-realtime
+    config:
+      vehicle_positions_url: https://feeds.example.com/vehicle-positions
+      trip_updates_url: https://feeds.example.com/trip-updates
+      alerts_url: https://feeds.example.com/alerts
+      # A publisher that asks for a key: set `auth_mode: api_key` and give `api_key` as a secret
+      # reference under `source.secrets`, never as a value.
+      auth_mode: none
+  destination:
+    manifest: gcs
+    config:
+      bucket: example-bucket
+      format: parquet
+  streams:
+    - name: vehicle_positions
+      sync_mode: incremental
+    - name: trip_updates
+      sync_mode: incremental
+    - name: alerts
+      sync_mode: incremental
+  output:
+    prefix: transit/
+    write_mode: append

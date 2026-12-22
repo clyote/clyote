@@ -151,9 +151,11 @@ must fit under that maximum. Workers share run limits and buffer output so
 records and cursor candidates retain manifest order and one publication
 boundary.
 
-Concurrent execution currently requires independent streams. With a level above
-one, parent-derived partition streams and dynamic schema/property resolution
-fail before source or secret effects. `stream_groups` and their
+Streams are read at once only when they are independent. A stream that reads a parent
+stream first, or resolves its schema or properties at run time, makes the selected streams
+run one after another, whatever the level. A Pipeline sets the level with
+[`extract.parallel`](../reference/cli.md#parallel-requests-and-writes), never above the
+maximum the manifest declares. `stream_groups` and their
 `BlockParallelRuns` are rejected during manifest validation with
 `CLY-MANIFEST-COMPONENT-UNSUPPORTED`; they are not silently run without their
 mutual-exclusion semantics. There is no separate Cargo feature to enable or

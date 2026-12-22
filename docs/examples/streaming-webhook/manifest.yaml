@@ -11,7 +11,8 @@ version: 0.1.0
 config_schema:
   type: object
   additionalProperties: false
-  required: [signing_secret]
+  required:
+    - signing_secret
   properties:
     signing_secret:
       type: string
@@ -27,7 +28,8 @@ streams:
     streaming:
       form: webhook
       # Each request body is a JSON object; its `readings` array holds the records.
-      records_path: [readings]
+      records_path:
+        - readings
       # A batch is committed at 500 records or one second after its first record.
       batch:
         max_records: 500
@@ -38,7 +40,8 @@ streams:
       webhook:
         path: /hooks/readings
         # The sender numbers its requests; the last number of a committed batch is the stream's position.
-        position_field: [sequence]
+        position_field:
+          - sequence
         auth:
           scheme: hmac
           secret: "{{ config.signing_secret }}"
@@ -54,10 +57,12 @@ streams:
         # The sender confirms a new subscription with a signed request that asks for an echo.
         handshake:
           when:
-            field: [type]
+            field:
+              - type
             equals: url_verification
           challenge:
-            field: [challenge]
+            field:
+              - challenge
           respond:
             as: json
             field: challenge
@@ -74,4 +79,6 @@ streams:
           type: string
         value:
           type: number
-      required: [sensor, value]
+      required:
+        - sensor
+        - value

@@ -255,7 +255,7 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_raw_folder_refused`, `clyote_flat_parts_publication_pending`,
 `clyote_store_etag_unreadable`, `clyote_partition_states_evicted`,
 `clyote_partition_state_budget_exceeded`, `clyote_cursor_beyond_ceiling`, `clyote_response_ignored`,
-`clyote_more_pages`,
+`clyote_more_pages`, `clyote_parallel_adjusted`,
 `clyote_file_retry`,
 `clyote_secret_rotation_failed`, `clyote_telemetry_exporter_failed`,
 `clyote_destination_retry`, `clyote_destination_cleanup_failed`, `clyote_step_failed`,
@@ -301,6 +301,7 @@ like every other event. Before, each was written straight to stderr and never ex
 | Event | Severity | Fields | When |
 | --- | --- | --- | --- |
 | `clyote_serve_stage_not_run` | `NOTICE` | `pipeline_id`, `stage` | `clyote serve` will not run an enrich stage, which does not say `serve: true`; once for each, at start |
+| `clyote_parallel_adjusted` | `WARNING` | `pipeline_id`, `reason`, `notice` | a run with `extract.parallel` or `--parallel` reads or writes something one at a time, or fewer at once than asked; `reason` is a closed token and `notice` the sentence. `clyote serve` forwards `pipeline_id` and `reason` |
 | `clyote_serve_listening` | `NOTICE` | `address`, `port` | `clyote serve` bound its listener, once per process; with `--port 0` it holds the port the system chose |
 | `clyote_serve_unauthorized` | `WARNING` | `method`, `route`, `reason` (`token_rejected`), `suppressed` | a request failed the token check |
 | `clyote_store_etag_unreadable` | `ERROR` | `provider`, `operation`, `object`, `reason` | an object store client refused an ETag; the line goes to the process's event sink, the one the run index warnings use |
@@ -876,8 +877,12 @@ A stream with no `pagination` sends one request for each read. When its response
 more (a `Link` header with `rel=next`, a total or a page count above what was read, a next link or
 token, or a has-more flag), `clyote run` still succeeds and says so: one event for each stream, and
 at the end of the run a `Warning:` line. `clyote sample` and `clyote check` print the same warning,
-and add it to `warnings` with `--json`. It is a warning only; the command reads what it read. An
+and all three add it to `warnings` with `--json`. It is a warning only; the command reads what it read. An
 empty, null or false sign says nothing, and nor does a total equal to the rows read.
+
+A stream with `pagination` gets the same warning when its read ended on a page shorter than its
+`page_size` while the response still says there is more: the size is probably not the one the API
+keeps.
 
 The signs are looked for in the objects of the response down to three keys, outside the records, such
 as `info.next`, `meta.pagination.total` or `response_metadata.next_cursor`. A total or a page count
@@ -1418,7 +1423,7 @@ The command starts the OpenTelemetry providers like `run`, `check`, `sample` and
 
 | Binary | Span | Attributes |
 | --- | --- | --- |
-| `clyote-transform` | `transform.run`, `transform.serve`, `transform.develop`, `transform.sample`, `transform.validate`, `transform.describe` | `outcome`, and `code` for a failure of `develop`, `sample`, `validate` or `describe` |
+| `clyote-transform` | `transform.run`, `transform.serve`, `transform.develop`, `transform.sample`, `transform.query`, `transform.validate`, `transform.describe` | `outcome`, and `code` for a failure of `develop`, `sample`, `query`, `validate` or `describe` |
 | `clyote enrich` | `enrich.run`, `enrich.plan`, `enrich.eval`, `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.cache.prune`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `outcome`, and `code` for a failure of every command but `run`, `plan` and `eval` |
 | `clyote ops` | `clyote-ops.clean`, `clyote-ops.repartition`, `clyote-ops.export`, `clyote-ops.history`, `clyote-ops.migrate`, `clyote-ops.iceberg`, `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts`, and the child span `clyote.migrate` | `outcome`, and `code` for a failure of `attachments` and `flat-parts`; `clyote.migrate` is a child span of `clyote-ops.migrate` (see below) |
 | `clyote mcp` | `clyote-mcp.tool.call` | `tool.name` (registered name or `unknown`), `tool.effect` (registered effect or `unknown`), `outcome`, `refusal.code` (see below) |
@@ -1506,7 +1511,7 @@ The process of each command surface starts the shared OpenTelemetry providers on
 
 | Surface | Observed span | Command | Own span (unchanged) | Skipped |
 |---|---|---|---|---|
-| `clyote-transform` (prefix `transform`) | `transform.develop`, `transform.sample`, `transform.validate`, `transform.describe` | `develop`, `sample`, `validate`, `describe` | `transform.run` (`run`), `transform.serve` (`serve`) | `completions`, `help` |
+| `clyote-transform` (prefix `transform`) | `transform.develop`, `transform.sample`, `transform.query`, `transform.validate`, `transform.describe` | `develop`, `sample`, `query`, `validate`, `describe` | `transform.run` (`run`), `transform.serve` (`serve`) | `completions`, `help` |
 | `clyote enrich` (prefix `enrich`) | `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `status`, `validate`, `describe`, `ledger release`, `taxonomy propose`, `taxonomy approve`, `taxonomy drift` | `enrich.run` (`run`), `enrich.plan` (`plan`), `enrich.eval` (`eval`), `enrich.cache.prune` (the child `ops clean --cache` starts) | `completions`, `help` |
 | `clyote ops` (prefix `clyote-ops`) | `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts` | `attachments inventory`, `attachments sync`, `flat-parts` | `clyote-ops.export` (`export`), `clyote-ops.clean` (`clean`), `clyote-ops.history` (`history audit` and `history index`), `clyote-ops.iceberg` (`iceberg`), `clyote-ops.migrate` (`migrate`), `clyote-ops.repartition` (`repartition`) | `completions`, `help` |
 

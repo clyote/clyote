@@ -57,21 +57,23 @@ The control location is an object store or a directory of another destination ty
 api_version: clyote/v1
 kind: pipeline
 id: orders-sheet
-source:
-  manifest: orders-api
-destination:
-  manifest: sheets
-  config:
-    spreadsheet_id: 1AbCdEfGhIjKlMnOpQrStUvWxYz
-    control:
-      type: gcs
-      bucket: acme-clyote-control
-      prefix: sheets/orders
-streams:
-  - name: orders
-    sync_mode: incremental
-output:
-  write_mode: append
+
+extract:
+  source:
+    manifest: orders-api
+  destination:
+    manifest: sheets
+    config:
+      spreadsheet_id: 1AbCdEfGhIjKlMnOpQrStUvWxYz
+      control:
+        type: gcs
+        bucket: acme-clyote-control
+        prefix: sheets/orders
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    write_mode: append
 ```
 
 The write of the rows has the time the lease leaves, and no more: before each request the run checks its cancellation and the time left, sends no further request once the run is cancelled or that time is spent, and cuts the timeout of each request to the time left. A spent budget ends the run with `destination_write_failed`, and a cancel ends it as cancelled. The rows already sent stay in the tabs and the cursor stays where it was, so a retry appends them again.

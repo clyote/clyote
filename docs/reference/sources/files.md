@@ -32,7 +32,8 @@ format: parquet
 streams:
   - name: orders
     path: gs://raw-bucket/exports/orders/
-    primary_key: [order_id]
+    primary_key:
+      - order_id
     columns:
       - name: order_id
         type: integer
@@ -45,7 +46,8 @@ streams:
         type: timestamp
   - name: customers
     path: gs://raw-bucket/exports/customers/
-    primary_key: [customer_id]
+    primary_key:
+      - customer_id
 ```
 
 - `kind` is `files`.
@@ -114,21 +116,23 @@ the destination document of that store. There is no other mechanism: a `source` 
 
 ```yaml
 # The source block of a Pipeline that reads s3://raw-bucket/exports/orders/
-source:
-  manifest: raw-orders
-  config:
-    region: eu-west-1
+extract:
+  source:
+    manifest: raw-orders
+    config:
+      region: eu-west-1
 ```
 
 ```yaml
 # The source block of a Pipeline that reads az://raw-container/exports/orders/
-source:
-  manifest: raw-orders
-  config:
-    account: rawaccount
-    auth: shared_key
-  secrets:
-    secret: env:AZURE_STORAGE_KEY
+extract:
+  source:
+    manifest: raw-orders
+    config:
+      account: rawaccount
+      auth: shared_key
+    secrets:
+      secret: env:AZURE_STORAGE_KEY
 ```
 
 The settings are checked by the destination's own rules when the store is opened, so the same value is

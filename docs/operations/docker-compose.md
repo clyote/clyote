@@ -1,6 +1,6 @@
 # Docker Compose: load PokeAPI into PostgreSQL
 
-[`deploy/compose/compose.yaml`](../../deploy/compose/compose.yaml) runs PostgreSQL 17 and one `clyote` load of the bundled [PokeAPI source](../../sources/pokeapi/0.1.0/manifest.yaml) into it. `clyote` alone does the load; no companion tool runs.
+[`deploy/compose/compose.yaml`](../../deploy/compose/compose.yaml) runs PostgreSQL 17 and one `clyote` load of the bundled [PokeAPI source](../../sources/pokeapi/0.1.1/manifest.yaml) into it. `clyote` alone does the load; no companion tool runs.
 
 > **Validated as a file, not run.** The file was checked against the Compose specification schema. It has not been run: its image is built by [`deploy/Dockerfile`](../../deploy/Dockerfile) in the release profile, and that build was not made for this example. Neither `docker compose config` nor `podman compose config` was available on the host that checked it. Expect to fix details when you run it for the first time, and [open an issue](https://github.com/clyote/clyote-cli/issues) if the file is wrong.
 

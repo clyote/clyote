@@ -33,23 +33,25 @@ Azure SQL and TLS to a real server.
 api_version: clyote/v1
 kind: pipeline
 id: entries-sql
-source:
-  manifest: entries-api
-destination:
-  manifest: mssql
-  config:
-    host: sql.example.invalid
-    port: 1433
-    database: entries
-    target_schema: dbo
-    username: writer
-  secrets:
-    password_secret: env:MSSQL_PASSWORD
-output:
-  write_mode: append
-streams:
-  - name: entries
-    sync_mode: full_refresh
+
+extract:
+  source:
+    manifest: entries-api
+  destination:
+    manifest: mssql
+    config:
+      host: sql.example.invalid
+      port: 1433
+      database: entries
+      target_schema: dbo
+      username: writer
+    secrets:
+      password_secret: env:MSSQL_PASSWORD
+  streams:
+    - name: entries
+      sync_mode: full_refresh
+  output:
+    write_mode: append
 ```
 
 TLS is required by default and the driver verifies the server certificate.

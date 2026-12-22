@@ -37,7 +37,8 @@ streams:
     method: GET
     streaming:
       form: event_stream
-      records_path: [readings]
+      records_path:
+        - readings
       position:
         event_id: true
         send_as: header
@@ -62,7 +63,9 @@ streams:
           type: number
         at:
           type: string
-      required: [sensor, value]
+      required:
+        - sensor
+        - value
 ```
 
 ### Fields, defaults, and hard ranges

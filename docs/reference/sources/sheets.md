@@ -15,6 +15,20 @@
 
 Clyote's Google Sheets source family, in `clyote-sheets` (`sources/sheets`) behind the `sheets` feature.
 
+The manifest is a document of `kind: sheets` that declares each tab and its columns. A Pipeline names it by its id and
+gives `spreadsheet` in `source.config`.
+
+```yaml
+api_version: clyote/v1
+kind: sheets
+sheets:
+  - name: Orders
+    columns:
+      - order_id
+      - customer
+      - total
+```
+
 What it does:
 
 - One spreadsheet per pipeline, given as its ID or its URL. Each tab is one stream.

@@ -396,7 +396,9 @@ that were last written at least `--min-age-hours` ago, the same rule as the obje
 is alive is therefore never touched, and neither is anything outside that folder, another pipeline's staging
 included. Each object is deleted at the generation listed, so one rewritten since is `skipped`. The store
 directory is read as a store: an entry that is a link, not a regular file, is skipped and never followed.
-`--files` adds the landed files. The command reads the `file://` paths, lists with `--plan` and removes with
+`--files` adds the landed files. For a Pipeline with a `transform` or `enrich` stage they are listed and never removed,
+because a table of a stage may name a file that no extracted row names any more; the maintenance of `clyote serve` leaves
+them too. Without a stage, a file that only a table of another Pipeline names is removed. The command reads the `file://` paths, lists with `--plan` and removes with
 `--yes`, refuses a directory that holds no commit pointer of the pipeline (`pipeline_not_found`), and with
 `--json` prints `{"path": ..., "staging": {...}, "files": {...}}`, where `files` is null without `--files`. Each
 object list (`found`, `deleted`, `skipped`, `failed`, `not_attempted`) carries `path`, `generation` and

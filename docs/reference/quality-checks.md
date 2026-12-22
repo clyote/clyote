@@ -10,20 +10,23 @@ A stream can declare checks on what a run is about to commit. Clyote evaluates t
 A stream selection of a Pipeline takes a `quality` block:
 
 ```yaml
-streams:
-  - name: orders
-    sync_mode: incremental
-    quality:
-      min_records:
-        count: 100
-        on_fail: warn
-      not_null:
-        fields: [id, /customer/email]
-      freshness:
-        field: updated_at
-        max_age: PT6H
-      valid_records:
-        max_invalid_ratio: 0.01
+extract:
+  streams:
+    - name: orders
+      sync_mode: incremental
+      quality:
+        min_records:
+          count: 100
+          on_fail: warn
+        not_null:
+          fields:
+            - id
+            - /customer/email
+        freshness:
+          field: updated_at
+          max_age: PT6H
+        valid_records:
+          max_invalid_ratio: 0.01
 ```
 
 A manifest stream takes the same block as a default for every Pipeline that selects it. A check that the Pipeline declares replaces the manifest's check of the same name, as a whole: `on_fail` is not merged. The two schemas, `schemas/clyote-pipeline.schema.json` and `schemas/clyote-manifest.schema.json`, describe the block. A malformed block is refused by `clyote validate` with `CLY-QUALITY-CONFIG-INVALID`, and its path names the field.
@@ -47,15 +50,16 @@ A block declares at least one check and no other key.
 `valid_records` judges the records against the stream's declared `schema`, the validation a run counts in the [schema validation](../operations/run-status-and-logs.md#schema-validation-of-a-run) of the stream. A record is invalid when it does not match the declared schema (the source observation) or when the mapper wrote a value of it as null because its JSON type is not the one its column declares. A value written as null comes from a type the schema rejects, so such a record is normally counted by both; the check takes the larger of the two counts as the invalid records, so it never counts one record twice. The ratio is the invalid records over the records the unit was judged on: those the destination received, or those the schema examined when more (a pipeline filter drops records after they are examined).
 
 ```yaml
-streams:
-  - name: orders
-    quality:
-      valid_records: {}                # no record may be invalid
-  - name: events
-    quality:
-      valid_records:
-        max_invalid_ratio: 0.01        # up to 1 % of the unit's records
-        on_fail: warn
+extract:
+  streams:
+    - name: orders
+      quality:
+        valid_records: {}                # no record may be invalid
+    - name: events
+      quality:
+        valid_records:
+          max_invalid_ratio: 0.01        # up to 1 % of the unit's records
+          on_fail: warn
 ```
 
 Without the check a run that finds a type that changed (a number sent as text, for example) still succeeds and writes a null in the typed column, and only the counts of the run's result, the `clyote_schema_validation` event and the metrics show it. With the check a unit above the ratio stops before its commit, with `CLY-QUALITY-VALID-RECORDS-FAILED`, and the cursor stays. The check reads counters the run keeps, so it adds no per-record work. A stream with no declared schema has nothing to match: its records never mismatch, and only the values the mapper wrote as null count. A run resumed from a continuation carries the source observations of the earlier attempt but not its values written as null.

@@ -10,11 +10,12 @@
 | Change capture | Yes. `replication_method: cdc`, by logical replication. Experimental: one test runs against a real server. |
 | What a stream is | One table. |
 | Required settings | `host`, `database`, `username`. |
+| Transform and enrich stages, `clyote query` | Not over this source yet (`CLY-SOURCE-TYPE-UNSUPPORTED`, `CLY-QUERY-SOURCE-UNSUPPORTED`). The extraction runs; `clyote export` writes its rows as files. |
 | Against a real server | Run against disposable PostgreSQL 17 servers in this repository's tests. Change capture has one live test. Not run against a managed service. |
 
 
 > [!NOTE]
-> **Experimental (`replication_method: cdc`).** Change capture on the PostgreSQL source is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service beyond a single live capture test; behaviour and settings may change before 0.1.0.
+> **Experimental (`replication_method: cdc`).** Change capture on the PostgreSQL source is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service beyond a single live capture test; behaviour and settings may change.
 
 The `postgres` source type reads relational tables. It is a built-in source type beside `api`
 (HTTP APIs described by a manifest), with its own document (`kind: postgres`); it does not
@@ -28,7 +29,8 @@ streams:
   - name: orders
     schema: public
     table: orders
-    primary_key: [id]
+    primary_key:
+      - id
     cursor_field: updated_id
     json_schema:
       type: object
@@ -50,26 +52,28 @@ its secret reference and its host policy, and the `destination` block names wher
 api_version: clyote/v1
 kind: pipeline
 id: orders-prod
-source:
-  manifest: orders-db
-  config:
-    host: db.example.internal
-    port: 5432
-    database: commerce
-    username: clyote_reader
-    ssl_mode: verify-full
-  secrets:
-    password: projects/example/secrets/postgres-reader/versions/latest
-destination:
-  manifest: local
-  config:
-    path: data
-    format: parquet
-output:
-  write_mode: append
-streams:
-  - name: orders
-    sync_mode: incremental
+
+extract:
+  source:
+    manifest: orders-db
+    config:
+      host: db.example.internal
+      port: 5432
+      database: commerce
+      username: clyote_reader
+      ssl_mode: verify-full
+    secrets:
+      password: projects/example/secrets/postgres-reader/versions/latest
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    write_mode: append
 ```
 
 `verify-full` is the default. TLS is required and the system TLS verifier checks
@@ -94,7 +98,8 @@ streams:
   - name: orders
     schema: public
     table: orders
-    primary_key: [id]
+    primary_key:
+      - id
     cursor_field: updated_at
     cursor_kind: datetime
     json_schema:

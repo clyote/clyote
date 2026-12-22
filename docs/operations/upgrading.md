@@ -2,15 +2,46 @@
 
 ## From 0.2.0 to 0.3.0
 
-Your data, state and documents stay as they are: the output contract version is still 3 and `api_version` is still `clyote/v1`. What changes is what you type and what a schedule does.
+Your data and state stay as they are, and your documents are still read: the output contract version is still 3 and `api_version` is still `clyote/v1`. What changes is what you type, what a schedule does and how a new Pipeline is laid out.
 
 ### Check your schedules first
 
-1. **`run` and `serve` now run the `transform:` stages.** Remove a job that starts `transform run` after them, or pass `--no-stages` to `run` to keep the two apart. While both exist, a stage started twice at once commits once; the other start exits 75 (`pipeline_active`).
+1. **`run` and `serve` now run the `transform:` stages.** Remove a job that starts `transform run` after them, or pass `--step extract` to `run` to keep the two apart. While both exist, a stage started twice at once commits once; the other start exits 75 (`pipeline_active`).
 2. **Enrich stages still wait for you.** `run` starts them only with `--with-enrich`, and `serve` only when the stage says `serve: true`.
 3. **Add `--yes` to jobs that delete or rewrite committed data:** `repair` (also with `--abandon`), `reset state`, `ops clean`, `ops iceberg`, `ops migrate`, `ops repartition --from-plan`, `ops history index --collect`, `enrich ledger release`, and `ops flat-parts` with `--prune` or `--compact`. They ask first; without a terminal they stop with exit 64 and change nothing.
 4. **`ops clean` deletes.** `ops gc` only listed unless you gave `--delete`. Write `ops clean --plan` for the list, and `ops clean --yes` to delete in a job.
 5. **Start `clyote` and nothing else.** The archives and the image hold one executable. A job that started another file starts `clyote` with the word as its first argument, such as `clyote ops history`. The image has no `-ops` tag: pass `ops` as the first argument.
+
+### Move the extraction under `extract`
+
+A Pipeline now has one block for each step: `extract`, `transform` and `enrich`. The keys of the extraction move under `extract`, indented by two spaces:
+
+```yaml
+api_version: clyote/v1
+kind: pipeline
+id: orders
+schedule: "0 6 * * *"
+
+extract:
+  source:
+    manifest: orders
+  destination:
+    manifest: local
+    config:
+      format: parquet
+      path: data
+  streams:
+    - name: orders
+      sync_mode: full_refresh
+  output:
+    write_mode: overwrite
+```
+
+- **What moves:** `source`, `destination`, `streams`, `output`, `limits`, `resources`, `commit_granularity`, `async_download_origins` and `source_identity`.
+- **What stays at the top:** `api_version`, `kind`, `id`, `schedule`, `interval_seconds`, `maintenance`, `transform` and `enrich`.
+- **A stage that reads another stage** names it in its input: `stage: orders-clean` and `table: orders`, in place of `pipeline: orders-clean--orders` and `stream: orders`. The old form still runs.
+- **A file with those keys at the top still runs,** and `validate` reminds you to move them. A file with both is refused.
+- **State does not move.** The Pipeline keeps its `id`, so the next run goes on from the last commit. If you pin the file with `CLYOTE_PIPELINE_CONFIG_SHA256`, set the new digest.
 
 ### Old and new names
 

@@ -12,26 +12,27 @@ snapshot is published after the commit.
 Configuration. The `destination` and `output` blocks of the Pipeline, for a GCS destination:
 
 ```yaml
-destination:
-  manifest: gcs
-  config:
-    bucket: example-bucket
-    table: iceberg
-    format: parquet
-    iceberg:
-      catalog:
-        type: biglake
-        uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
-        warehouse: "bl://projects/PROJECT/catalogs/CATALOG"
-      namespace: name
-      table: name
-output:
-  write_mode: append             # or overwrite, overwrite_deduped, append_deduped
-  schema:
-    type: object
-    properties:
-      id:
-        type: string
+extract:
+  destination:
+    manifest: gcs
+    config:
+      bucket: example-bucket
+      table: iceberg
+      format: parquet
+      iceberg:
+        catalog:
+          type: biglake
+          uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
+          warehouse: "bl://projects/PROJECT/catalogs/CATALOG"
+        namespace: name
+        table: name
+  output:
+    write_mode: append             # or overwrite, overwrite_deduped, append_deduped
+    schema:
+      type: object
+      properties:
+        id:
+          type: string
 ```
 
 Implemented:
@@ -189,25 +190,26 @@ and is not supported.
 Polaris, Lakekeeper or Nessie on an `s3` destination (**unverified** as to the catalog's side; the Clyote side is tested with fake transports):
 
 ```yaml
-destination:
-  manifest: s3
-  config:
-    bucket: example-bucket
-    region: us-east-1
-    table: iceberg
-    format: parquet
-    iceberg:
-      catalog:
-        type: rest
-        uri: https://catalog.example.com/api/catalog
-        warehouse: example-catalog
-        auth:
-          type: oauth2
-          scope: "PRINCIPAL_ROLE:ALL"
-        credentials_ref: env:CATALOG_CLIENT
-      namespace: raw
-      table: records
-      table_location: s3://example-bucket/records
+extract:
+  destination:
+    manifest: s3
+    config:
+      bucket: example-bucket
+      region: us-east-1
+      table: iceberg
+      format: parquet
+      iceberg:
+        catalog:
+          type: rest
+          uri: https://catalog.example.com/api/catalog
+          warehouse: example-catalog
+          auth:
+            type: oauth2
+            scope: "PRINCIPAL_ROLE:ALL"
+          credentials_ref: env:CATALOG_CLIENT
+        namespace: raw
+        table: records
+        table_location: s3://example-bucket/records
 ```
 
 A catalog on this machine, over plain http, for a test:
@@ -225,25 +227,26 @@ A catalog on this machine, over plain http, for a test:
 AWS Glue (**unverified** as to Glue's side; the signing and the validation rules are tested with fake transports, and the signer's published vector is copied from memory):
 
 ```yaml
-destination:
-  manifest: s3
-  config:
-    bucket: example-bucket
-    region: us-east-1
-    table: iceberg
-    format: parquet
-    iceberg:
-      catalog:
-        type: rest
-        uri: https://glue.us-east-1.amazonaws.com/iceberg
-        warehouse: "123456789012"
-        auth:
-          type: sigv4
-          region: us-east-1
-          service: glue
-      namespace: raw
-      table: records
-      table_location: s3://example-bucket/raw/records
+extract:
+  destination:
+    manifest: s3
+    config:
+      bucket: example-bucket
+      region: us-east-1
+      table: iceberg
+      format: parquet
+      iceberg:
+        catalog:
+          type: rest
+          uri: https://glue.us-east-1.amazonaws.com/iceberg
+          warehouse: "123456789012"
+          auth:
+            type: sigv4
+            region: us-east-1
+            service: glue
+        namespace: raw
+        table: records
+        table_location: s3://example-bucket/raw/records
 ```
 
 The Glue profile is a set of validation rules, with the code `CLY-DESTINATION-ICEBERG-GLUE-INVALID`: the `warehouse` is a 12-digit
@@ -253,24 +256,25 @@ account ID, the destination is `s3`, `table_location` is given, and the namespac
 Amazon S3 Tables (**unverified** and probably unfit; the signing, the host pin and the warehouse rule are tested with fake transports):
 
 ```yaml
-destination:
-  manifest: s3
-  config:
-    bucket: example-bucket
-    region: us-east-1
-    table: iceberg
-    format: parquet
-    iceberg:
-      catalog:
-        type: rest
-        uri: https://s3tables.us-east-1.amazonaws.com/iceberg
-        warehouse: arn:aws:s3tables:us-east-1:123456789012:bucket/example-table-bucket
-        auth:
-          type: sigv4
-          region: us-east-1
-          service: s3tables
-      namespace: raw
-      table: records
+extract:
+  destination:
+    manifest: s3
+    config:
+      bucket: example-bucket
+      region: us-east-1
+      table: iceberg
+      format: parquet
+      iceberg:
+        catalog:
+          type: rest
+          uri: https://s3tables.us-east-1.amazonaws.com/iceberg
+          warehouse: arn:aws:s3tables:us-east-1:123456789012:bucket/example-table-bucket
+          auth:
+            type: sigv4
+            region: us-east-1
+            service: s3tables
+        namespace: raw
+        table: records
 ```
 
 The S3 Tables profile is a set of validation rules, reported as `CLY-DESTINATION-ICEBERG-CATALOG-INVALID`: `warehouse` is a table bucket ARN,
@@ -289,26 +293,27 @@ check this; it is not a supported way to publish.
 Iceberg on Azure Blob Storage (**experimental**; no storage account has run it, and no emulator serves the `abfss://` endpoint):
 
 ```yaml
-destination:
-  manifest: azure_blob
-  config:
-    container: warehouse
-    account: examplestorage
-    auth: managed_identity
-    table: iceberg
-    format: parquet
-    iceberg:
-      catalog:
-        type: rest
-        uri: https://catalog.example.com/api/catalog
-        warehouse: example-catalog
-        auth:
-          type: oauth2
-          scope: "PRINCIPAL_ROLE:ALL"
-        credentials_ref: env:CATALOG_CLIENT
-      namespace: raw
-      table: records
-      table_location: abfss://warehouse@examplestorage.dfs.core.windows.net/records
+extract:
+  destination:
+    manifest: azure_blob
+    config:
+      container: warehouse
+      account: examplestorage
+      auth: managed_identity
+      table: iceberg
+      format: parquet
+      iceberg:
+        catalog:
+          type: rest
+          uri: https://catalog.example.com/api/catalog
+          warehouse: example-catalog
+          auth:
+            type: oauth2
+            scope: "PRINCIPAL_ROLE:ALL"
+          credentials_ref: env:CATALOG_CLIENT
+        namespace: raw
+        table: records
+        table_location: abfss://warehouse@examplestorage.dfs.core.windows.net/records
 ```
 
 - The table's location is `abfss://CONTAINER@ACCOUNT.dfs.core.windows.net/PATH`: the container and the storage account of the destination

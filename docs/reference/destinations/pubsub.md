@@ -59,22 +59,24 @@ The control location is an object store or a directory of another destination ty
 api_version: clyote/v1
 kind: pipeline
 id: orders-events
-source:
-  manifest: orders-api
-destination:
-  manifest: pubsub
-  config:
-    project: acme-gcp
-    topic: raw-events
-    control:
-      type: gcs
-      bucket: acme-clyote-control
-      prefix: pubsub/raw-events
-streams:
-  - name: orders
-    sync_mode: incremental
-output:
-  write_mode: append
+
+extract:
+  source:
+    manifest: orders-api
+  destination:
+    manifest: pubsub
+    config:
+      project: acme-gcp
+      topic: raw-events
+      control:
+        type: gcs
+        bucket: acme-clyote-control
+        prefix: pubsub/raw-events
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    write_mode: append
 ```
 
 The publication has the time the lease leaves, and no more: before each batch the run checks its cancellation and the time left, publishes no further batch once the run is cancelled or that time is spent, and cuts the timeout of each request to the time left. A spent budget ends the run with `destination_write_failed`, and a cancel ends it as cancelled. The batches already published stay in the topic and the cursor stays where it was, so a retry publishes them again.

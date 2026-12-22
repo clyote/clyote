@@ -75,27 +75,31 @@ Settings the destination does not offer, and why:
 api_version: clyote/v1
 kind: pipeline
 id: orders-events
-source:
-  manifest: orders-api
-destination:
-  manifest: kafka
-  config:
-    bootstrap_servers: ["broker-1.example:9093", "broker-2.example:9093"]
-    topic: raw-events
-    sasl_mechanism: scram-sha-512
-    sasl_username: clyote
-    compression: gzip
-    control:
-      type: gcs
-      bucket: acme-clyote-control
-      prefix: kafka/raw-events
-  secrets:
-    sasl_password_secret: env:KAFKA_PASSWORD
-streams:
-  - name: orders
-    sync_mode: incremental
-output:
-  write_mode: append
+
+extract:
+  source:
+    manifest: orders-api
+  destination:
+    manifest: kafka
+    config:
+      bootstrap_servers:
+        - "broker-1.example:9093"
+        - "broker-2.example:9093"
+      topic: raw-events
+      sasl_mechanism: scram-sha-512
+      sasl_username: clyote
+      compression: gzip
+      control:
+        type: gcs
+        bucket: acme-clyote-control
+        prefix: kafka/raw-events
+    secrets:
+      sasl_password_secret: env:KAFKA_PASSWORD
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    write_mode: append
 ```
 
 ## The client

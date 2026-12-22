@@ -18,9 +18,9 @@ sources/*
 !sources/index.json
 !sources/pokeapi/
 sources/pokeapi/*
-!sources/pokeapi/0.1.0/
-sources/pokeapi/0.1.0/*
-!sources/pokeapi/0.1.0/manifest.yaml
+!sources/pokeapi/0.1.1/
+sources/pokeapi/0.1.1/*
+!sources/pokeapi/0.1.1/manifest.yaml
 .github/
 docs/*
 !docs/compatibility/

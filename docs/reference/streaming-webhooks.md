@@ -42,7 +42,8 @@ streams:
   - name: readings
     streaming:
       form: webhook
-      records_path: [readings]
+      records_path:
+        - readings
       batch:
         max_records: 500
         window_seconds: 5
@@ -50,7 +51,8 @@ streams:
       max_duration_seconds: 3600
       webhook:
         path: /hooks/readings
-        position_field: [sequence]
+        position_field:
+          - sequence
         auth:
           scheme: hmac
           secret: "{{ config.signing_secret }}"
@@ -64,10 +66,12 @@ streams:
           signed_payload: "{timestamp}.{body}"
         handshake:
           when:
-            field: [type]
+            field:
+              - type
             equals: url_verification
           challenge:
-            field: [challenge]
+            field:
+              - challenge
           respond:
             as: json
             field: challenge
@@ -120,10 +124,11 @@ is read. A secret is never written in the manifest. `secret` names a field of `c
 pipeline supplies its value by reference in `source.secrets`:
 
 ```yaml
-source:
-  manifest: webhook-feed
-  secrets:
-    signing_secret: env:EXAMPLE_SIGNING_SECRET
+extract:
+  source:
+    manifest: webhook-feed
+    secrets:
+      signing_secret: env:EXAMPLE_SIGNING_SECRET
 ```
 
 A secret that is missing or empty stops the start with `CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE`.
@@ -173,10 +178,12 @@ The manifest declares how to recognise it and what to echo.
 handshake:
   method: POST              # POST (default) or GET
   when:
-    field: [type]
+    field:
+      - type
     equals: url_verification
   challenge:
-    field: [challenge]
+    field:
+      - challenge
   respond:
     as: json              # or text, without `field`
     field: challenge

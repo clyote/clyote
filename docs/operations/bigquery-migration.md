@@ -20,20 +20,22 @@ writes the `name` and `url` fields returned by the list endpoint.
 api_version: clyote/v1
 kind: pipeline
 id: pokeapi-bigquery-example
-source:
-  manifest: pokeapi
-destination:
-  manifest: bigquery
-  config:
-    project_id: replace-with-your-gcp-project
-    dataset_id: clyote
-    location: US
-streams:
-  - name: pokemon
-    sync_mode: full_refresh
-output:
-  write_mode: overwrite
-  table_prefix: clyote
+
+extract:
+  source:
+    manifest: pokeapi
+  destination:
+    manifest: bigquery
+    config:
+      project_id: replace-with-your-gcp-project
+      dataset_id: clyote
+      location: US
+  streams:
+    - name: pokemon
+      sync_mode: full_refresh
+  output:
+    write_mode: overwrite
+    table_prefix: clyote
 ```
 
 The stream is written with the schema its manifest declares (`name` and `url`); add

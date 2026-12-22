@@ -25,8 +25,8 @@ creates a Scheduler job or a role for an orchestrator.
 
 Batch jobs without an HTTP endpoint: [`deploy/gcp/cloud-run-job.yaml`](../../deploy/gcp/cloud-run-job.yaml) runs
 `clyote run` as a Cloud Run Job, and [`deploy/gcp/cloud-run-job-stages.yaml`](../../deploy/gcp/cloud-run-job-stages.yaml)
-runs `clyote run` and `clyote run --with-enrich` the same way (example only, not run; see
-[scheduled transform and enrich jobs](deployment-contract.md#scheduled-transform-and-enrich-jobs)). Cloud Run reads
+runs one Pipeline as three jobs, `--step extract`, `--step transform` and `--step enrich` (example only, not run; see
+[One job or three](transform.md#one-job-or-three)). Cloud Run reads
 Artifact Registry, not ghcr.io: [`deploy/resolve-image.sh --mirror`](deployment-contract.md#resolve-a-release-image)
 verifies the release image and copies it to a registry you name.
 

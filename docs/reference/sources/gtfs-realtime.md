@@ -44,15 +44,16 @@ feed sends it. Nested messages stay nested in the record; the destination stores
 ## Configuration
 
 ```yaml
-source:
-  manifest: gtfs-realtime
-  config:
-    vehicle_positions_url: https://feeds.example.com/vehicle-positions
-    trip_updates_url: https://feeds.example.com/trip-updates
-    alerts_url: https://feeds.example.com/alerts
-    auth_mode: api_key
-  secrets:
-    api_key: projects/123/secrets/transit-api-key/versions/latest
+extract:
+  source:
+    manifest: gtfs-realtime
+    config:
+      vehicle_positions_url: https://feeds.example.com/vehicle-positions
+      trip_updates_url: https://feeds.example.com/trip-updates
+      alerts_url: https://feeds.example.com/alerts
+      auth_mode: api_key
+    secrets:
+      api_key: projects/123/secrets/transit-api-key/versions/latest
 ```
 
 The key is sent in the `x-api-key` header; a publisher that uses another header or a query

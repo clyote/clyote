@@ -84,17 +84,18 @@ Clyote records each stream's definition (key, cursor field and cursor type) besi
 Set `schema_drift` in the pipeline's `output`, and override it for one stream under the stream's own `schema_drift`. A stream's key wins over the pipeline's. This is the only place the policy is written.
 
 ```yaml
-output:
-  schema_drift:
-    additive: apply     # apply (default) | refuse
-    removal: keep       # keep (default) | refuse
-    widening: refuse    # refuse (default) | apply
-    undeclared: ignore  # ignore (default) | warn | refuse
-streams:
-  - name: orders
+extract:
+  streams:
+    - name: orders
+      schema_drift:
+        widening: apply
+        undeclared: refuse
+  output:
     schema_drift:
-      widening: apply
-      undeclared: refuse
+      additive: apply     # apply (default) | refuse
+      removal: keep       # keep (default) | refuse
+      widening: refuse    # refuse (default) | apply
+      undeclared: ignore  # ignore (default) | warn | refuse
 ```
 
 | Class | Values | Default | Meaning |

@@ -49,24 +49,28 @@ Name the host in the `network` block of the Pipeline's `source` block:
 api_version: clyote/v1
 kind: pipeline
 id: orders-private
-source:
-  manifest: orders-api
-  network:
-    allow_hosts: [intranet.example.com, 10.1.2.3]
-destination:
-  manifest: local
-  config:
-    path: data
-    format: parquet
-output:
-  write_mode: append
-streams:
-  - name: orders
-    sync_mode: full_refresh
+
+extract:
+  source:
+    manifest: orders-api
+    network:
+      allow_hosts:
+        - intranet.example.com
+        - 10.1.2.3
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: orders
+      sync_mode: full_refresh
+  output:
+    write_mode: append
 ```
 
-The `network` block belongs inside `source`. A `network` key beside `source`, at the top of the
-Pipeline, is not a field of the Pipeline and fails validation.
+The `network` block belongs inside `source`. A `network` key beside `source`, under
+`extract` or at the top of the Pipeline, is not a field and fails validation.
 
 - The list holds at most 16 entries. Each entry is a DNS name or an IP address, with no
   scheme, port, path, brackets, wildcard or whitespace.
@@ -101,21 +105,25 @@ reaches its network and both are read before the pipeline loads.
 api_version: clyote/v1
 kind: pipeline
 id: assets-private
-source:
-  manifest: assets-api
-  network:
-    insecure_http_hosts: [assets.example.internal:8080]
-    allow_hosts: [assets.example.internal]
-destination:
-  manifest: local
-  config:
-    path: data
-    format: parquet
-output:
-  write_mode: append
-streams:
-  - name: assets
-    sync_mode: full_refresh
+
+extract:
+  source:
+    manifest: assets-api
+    network:
+      insecure_http_hosts:
+        - assets.example.internal:8080
+      allow_hosts:
+        - assets.example.internal
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: assets
+      sync_mode: full_refresh
+  output:
+    write_mode: append
 ```
 
 - The list holds at most 16 entries. Each is a DNS name or an IP address, with an optional port:
@@ -184,20 +192,22 @@ The certificates are added to the platform's trusted roots for `https://` reques
 api_version: clyote/v1
 kind: pipeline
 id: orders-private-ca
-source:
-  manifest: orders-api
-  network:
-    extra_ca_file: /etc/clyote/private-ca.pem
-destination:
-  manifest: local
-  config:
-    path: data
-    format: parquet
-output:
-  write_mode: append
-streams:
-  - name: orders
-    sync_mode: full_refresh
+
+extract:
+  source:
+    manifest: orders-api
+    network:
+      extra_ca_file: /etc/clyote/private-ca.pem
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: orders
+      sync_mode: full_refresh
+  output:
+    write_mode: append
 ```
 
 - It adds roots and never turns verification off: the server's host name and the certificate's
@@ -238,6 +248,6 @@ refuses every private host even in a debug build.
 
 ## When a run refuses a host
 
-A refused request fails the run with `CLY-EXECUTION-UNSAFE-REQUEST`. The request is not sent,
-and it is not retried. To reach the host, add it to `network.allow_hosts` in the `source` block of the Pipeline.
+A refused request fails the run with `CLY-EXECUTION-EGRESS-REFUSED`, and the message names the host. The
+request is not sent, and it is not retried. To reach the host, add it to `network.allow_hosts` in the `source` block of the Pipeline.
 Do not point the source at a different host to avoid the refusal.

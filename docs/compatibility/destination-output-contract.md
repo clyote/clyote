@@ -448,7 +448,8 @@ stream_overrides:
   orders:
     write_mode: append_deduped
     date_partitioning:
-      source_path: [updated_at]
+      source_path:
+        - updated_at
       source_type: date-time
   order_comments:
     write_mode: overwrite

@@ -32,18 +32,20 @@ Step 2 prints `Pipeline pokeapi-raw is valid. Source pokeapi and destination loc
 api_version: clyote/v1
 kind: pipeline
 id: pokeapi-raw
-source:
-  manifest: pokeapi
-destination:
-  manifest: local
-  config:
-    format: parquet
-    path: data/raw
-streams:
-  - name: pokemon
-    sync_mode: full_refresh
-output:
-  write_mode: append
+
+extract:
+  source:
+    manifest: pokeapi
+  destination:
+    manifest: local
+    config:
+      format: parquet
+      path: data/raw
+  streams:
+    - name: pokemon
+      sync_mode: full_refresh
+  output:
+    write_mode: append
 ```
 
 The command also copied the manifest to `manifests/pokeapi/manifest.yaml` and pinned it in `product.lock`. The write mode and an optional `prefix` below the directory belong to the Pipeline's `output` block, as for every destination.
@@ -52,7 +54,7 @@ The command also copied the manifest to `manifests/pokeapi/manifest.yaml` and pi
 
 | Code | When |
 |---|---|
-| `CLY-VALUE-REQUIRED` | `path` is missing, at `/destination/config/path` |
+| `CLY-VALUE-REQUIRED` | `path` is missing, at `/extract/destination/config/path` |
 | `CLY-DESTINATION-PATH-INVALID` | a path with a parent, empty or dot segment, a trailing slash, a backslash or a control character; a leading `./` is allowed |
 
 A local destination has no `bucket` and no `table: iceberg`, and its Pipeline has no `output.events` block; each is refused as an unknown field. The control state lives in the same directory, so `CLYOTE_CONTROL_BUCKET` does not apply. A run record URI is a `file://` URI, for example `file:///srv/lake/raw/runs/<pipeline>/<run>.json`.
@@ -104,7 +106,9 @@ transform:
       pokemon:
         sql: sql/pokemon.sql
         # No primary key to use: these are the required columns. Keep those that identify a row.
-        primary_key: [name, url]
+        primary_key:
+          - name
+          - url
         schema:
           type: object
           properties:
@@ -113,7 +117,9 @@ transform:
             url:
               type: string
               format: uri
-          required: [name, url]
+          required:
+            - name
+            - url
 ```
 
 and `pipelines/pokeapi-raw/sql/pokemon.sql` holds a query to edit: rename, cast and filter the columns of the relation `pokemon`, which is the raw rows.
@@ -180,24 +186,26 @@ cargo build --release --locked -p clyote --no-default-features --features local
 
 # 2. Copy the PokeAPI manifest into a bundle and write the Pipeline document.
 mkdir -p target/quickstart/manifests/pokeapi target/quickstart/pipelines/pokeapi-duckdb
-cp sources/pokeapi/0.1.0/manifest.yaml target/quickstart/manifests/pokeapi/manifest.yaml
+cp sources/pokeapi/0.1.1/manifest.yaml target/quickstart/manifests/pokeapi/manifest.yaml
 
 cat > target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml <<'EOF'
 api_version: clyote/v1
 kind: pipeline
 id: pokeapi-duckdb
-source:
-  manifest: pokeapi
-destination:
-  manifest: duckdb
-  config:
-    path: target/pokeapi.duckdb
-streams:
-  - name: pokemon
-    sync_mode: full_refresh
-output:
-  write_mode: overwrite
-  table_prefix: clyote
+
+extract:
+  source:
+    manifest: pokeapi
+  destination:
+    manifest: duckdb
+    config:
+      path: target/pokeapi.duckdb
+  streams:
+    - name: pokemon
+      sync_mode: full_refresh
+  output:
+    write_mode: overwrite
+    table_prefix: clyote
 EOF
 
 # 3. Validate the Pipeline and the manifest offline.
@@ -222,7 +230,7 @@ The PokeAPI manifest, written for Clyote from the [public documentation of the A
 api_version: clyote/v1
 kind: manifest
 id: pokeapi
-version: 0.1.0
+version: 0.1.1
 config_schema:
   type: object
   additionalProperties: false
@@ -240,7 +248,8 @@ streams:
   - name: pokemon
     path: pokemon
     method: GET
-    records_path: [results]
+    records_path:
+      - results
     pagination:
       type: offset
       page_size: "{{ config.page_size }}"
@@ -249,9 +258,14 @@ streams:
     schema:
       type: object
       properties:
-        name: {type: string}
-        url: {type: string, format: uri}
-      required: [name, url]
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+      required:
+        - name
+        - url
 ```
 
 ## Guarantees

@@ -21,7 +21,7 @@ Clyote is an open source command-line tool that loads data from APIs into storag
   <img src="docs/assets/readme-run-light.svg" alt="A YAML manifest that describes the PokeAPI, a line labelled clyote run, and the first eight of the 1351 rows it wrote, with the columns name, _clyote_raw_id and _clyote_loaded_at." width="880">
 </picture>
 
-*Part of the bundled [PokeAPI manifest](sources/pokeapi/0.1.0/manifest.yaml), and the first rows a run wrote. The ids are shortened.*
+*Part of the bundled [PokeAPI manifest](sources/pokeapi/0.1.1/manifest.yaml), and the first rows a run wrote. The ids are shortened.*
 
 - **The integration is a file.** Keep it in Git; a change to it is a pull request.
 - **One executable, nothing to host.** No server and no database of its own. State and run history live in storage you own.
@@ -86,7 +86,7 @@ For your own API, run `clyote create pipeline <name>` with no options: it asks w
 
 ## One file, from the API to the table
 
-Extraction, transformation and enrichment live in the same pipeline file. The source lands as it came, and each stage reads tables that are already there and writes new ones beside them:
+A pipeline has one block for each step: `extract`, `transform` and `enrich`. The source lands as it came, and each stage reads tables that are already there and writes new ones beside them:
 
 ```text
 PokeAPI ──> pokeapi-raw ──> pokeapi-transform ──> pokeapi-enrich
@@ -98,86 +98,105 @@ PokeAPI ──> pokeapi-raw ──> pokeapi-transform ──> pokeapi-enrich
 api_version: clyote/v1
 kind: pipeline
 id: pokeapi-raw
-source:
-  manifest: pokeapi                        # which API: the name of its manifest
-destination:                               # which type of storage, and its settings
-  manifest: local                          # or gcs; `clyote list destinations` shows the types
-  config:
-    format: parquet
-    path: data
-streams:
-  - name: pokemon
-    sync_mode: full_refresh
-output:
-  write_mode: overwrite
+
+extract:
+  source:
+    manifest: pokeapi                # which API: the name of its manifest
+  destination:                       # which type of storage, and its settings
+    manifest: local                  # or gcs; `clyote list destinations` shows the types
+    config:
+      format: parquet
+      path: data
+  streams:
+    - name: pokemon
+      sync_mode: full_refresh
+  output:
+    write_mode: overwrite
 
 transform:
   pokeapi-transform:
     inputs:
-      - stream: pokemon                    # the rows as they came
+      - stream: pokemon              # the rows as they came
     outputs:
       pokemon_clean:
-        sql: sql/pokemon_clean.sql         # SELECT name, url FROM pokemon LIMIT 40
-        primary_key: [name]
+        sql: sql/pokemon_clean.sql   # SELECT name, url FROM pokemon LIMIT 40
+        primary_key:
+          - name
         schema:
           type: object
-          required: [name]
+          required:
+            - name
           properties:
             name:
               type: string
             url:
               type: string
+    output:
+      write_mode: overwrite          # each run replaces the tables
 
 enrich:
   pokeapi-enrich:
-    # What pokeapi-transform wrote. To read the rows as they came, leave `pipeline` out
-    # and write `stream: pokemon`.
-    input:
-      pipeline: pokeapi-transform--pokemon_clean
-      stream: pokemon_clean
+    input:                           # or `stream: pokemon`, for the rows as they came
+      stage: pokeapi-transform
+      table: pokemon_clean
     model:
-      provider: vertex                     # signs in with your Google credentials
+      provider: vertex               # signs in with your Google credentials
       project: example-project
       location: us-central1
       name: gemini-2.5-flash
     budget:
-      max_tokens: 2000000                  # the stage stops here
+      max_tokens: 2000000            # the stage stops here
     outputs:
       pokemon_enriched:
-        primary_key: [name]
+        primary_key:
+          - name
         operations:
           summary:
             kind: summary
             from: input.name
 ```
 
-Every table stays in the destination of the pipeline. `clyote export --out DIR` writes the extracted ones as plain files, one folder for each table, and `--stage pokeapi-transform` or `--stage pokeapi-enrich` those of a stage. Stages run on a `local` or `gcs` destination; other destinations take the extraction alone.
+Every table goes to the destination of `extract`, unless a stage names a `destination` of its own, for example another bucket. `clyote export --out DIR` writes the extracted ones as plain files, one folder for each table, and `--stage pokeapi-transform` or `--stage pokeapi-enrich` those of a stage. Stages run on a `local` or `gcs` destination; other destinations take the extraction alone.
 
 | Command | What it does with that file |
 |---|---|
 | `clyote validate` | Checks it offline |
 | `clyote run` | Loads the source, then runs the [`transform`](docs/operations/transform.md) stages over what it committed |
 | `clyote run --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages: each row goes to a model, which costs money. `clyote run --plan` says the most it can cost first. Experimental |
+| `clyote run --step transform` | Runs one step alone: `extract`, `transform` or `enrich` |
 | `clyote serve` | Keeps running and starts the pipeline when a request asks. With a [serve project](docs/operations/cloud-run-scheduling.md#several-pipelines-in-one-service), starts each pipeline on its `schedule` |
 | `clyote status` | Shows the last runs, stage by stage |
+
+One command runs the steps in turn, in one job. To give each step a job of its own, for example three Cloud Run Jobs, start the same file three times, one after the other:
+
+```sh
+clyote run pokeapi-raw --step extract
+clyote run pokeapi-raw --step transform
+clyote run pokeapi-raw --step enrich --with-enrich
+```
+
+Separate jobs share no disk, so their destination is a bucket. [One job or three](docs/operations/transform.md#one-job-or-three) has the files for Cloud Run and Google Workflows.
+
+`parallel: 4` under `extract`, or `clyote run --parallel 4`, sends up to four requests to the API at once and uploads up to four files at once to a bucket. The rate limits of the source still hold, and one commit publishes everything.
 
 ## Secrets stay out of the file
 
 PokeAPI needs no key. When a source or a destination does, the pipeline names the variable that holds it, never the value:
 
 ```yaml
-source:
-  manifest: orders                         # an API that asks for a bearer token
-  secrets:
-    api_token: env:ORDERS_API_TOKEN
-destination:
-  manifest: postgres
-  config:
-    host: db.example.com
-    database: lake
-    username: clyote
-  secrets:
-    password_secret: env:LAKE_PASSWORD
+extract:
+  source:
+    manifest: orders   # an API that asks for a bearer token
+    secrets:
+      api_token: env:ORDERS_API_TOKEN
+  destination:
+    manifest: postgres
+    config:
+      host: db.example.com
+      database: lake
+      username: clyote
+    secrets:
+      password_secret: env:LAKE_PASSWORD
 ```
 
 Keep the values in a `.env` file, add that file to `.gitignore`, and load it before the run. Clyote reads the environment, not the file:

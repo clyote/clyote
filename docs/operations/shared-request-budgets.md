@@ -12,21 +12,23 @@ The `source` block of a Pipeline can name a request budget group:
 api_version: clyote/v1
 kind: pipeline
 id: example-api-orders
-source:
-  manifest: example-api
-  config:
-    requests_per_minute: 60
-  budget_group: example-api-main
-destination:
-  manifest: local
-  config:
-    path: data
-    format: parquet
-output:
-  write_mode: append
-streams:
-  - name: orders
-    sync_mode: full_refresh
+
+extract:
+  source:
+    manifest: example-api
+    config:
+      requests_per_minute: 60
+    budget_group: example-api-main
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: orders
+      sync_mode: full_refresh
+  output:
+    write_mode: append
 ```
 
 `budget_group` is a name the operator chooses: a lowercase letter, then lowercase letters, digits,
@@ -53,7 +55,7 @@ with other limits stops before its first request with `CLY-EXECUTION-BUDGET-GROU
 
 `clyote validate` refuses a name outside the pattern (`CLY-SOURCE-BUDGET-GROUP-INVALID`) and a group
 on a source whose manifest declares no `api_budget` (`CLY-SOURCE-BUDGET-GROUP-WITHOUT-BUDGET`). A
-`budget_group` at the top of the Pipeline, beside `source`, is not a field of the Pipeline and is refused.
+`budget_group` beside `source`, under `extract` or at the top of the Pipeline, is not a field and is refused.
 
 ## One process only
 

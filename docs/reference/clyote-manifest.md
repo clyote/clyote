@@ -36,7 +36,8 @@ streams:
   - name: pokemon
     path: pokemon
     method: GET
-    records_path: [results]
+    records_path:
+      - results
     pagination:
       type: offset
       page_size: "{{ config.page_size }}"
@@ -50,7 +51,9 @@ streams:
         url:
           type: string
           format: uri
-      required: [name, url]
+      required:
+        - name
+        - url
 ```
 
 ### 2. Fixed-Window Incremental (Date Cursor)
@@ -69,7 +72,9 @@ config_schema:
     end_date:
       type: string
       format: date
-  required: [start_date, end_date]
+  required:
+    - start_date
+    - end_date
 base_url: https://api.nasa.gov/
 auth:
   type: none
@@ -77,7 +82,8 @@ streams:
   - name: nasa_apod
     path: planetary/apod
     method: GET
-    primary_key: [date]
+    primary_key:
+      - date
     records_path: []
     incremental:
       cursor_field: date
@@ -99,7 +105,9 @@ streams:
           type: string
         url:
           type: string
-      required: [date, title]
+      required:
+        - date
+        - title
 ```
 
 A datetime cursor ends its window at the run clock. To end it earlier, so records the API has not indexed yet are read by the next run, set `end` to the clock minus a span: `end: "{{ now_utc() - duration('PT10M') }}"`.
@@ -123,13 +131,17 @@ streams:
   - name: surveys
     path: surveys
     method: GET
-    primary_key: [id]
-    records_path: [items]
+    primary_key:
+      - id
+    records_path:
+      - items
   - name: messages
     path: "surveys/{{ stream_partition.survey_id }}/messages"
     method: GET
-    primary_key: [id]
-    records_path: [messages]
+    primary_key:
+      - id
+    records_path:
+      - messages
     partitions:
       resolve:
         parent_stream: surveys
@@ -179,23 +191,31 @@ streams:
       poll:
         request:
           path: "snapshots/{{ creation_response.id }}"
-        status_path: [status]
+        status_path:
+          - status
         statuses:
-          running: [QUEUED]
-          completed: [READY]
-          failed: [ERROR]
-          timeout: [EXPIRED]
+          running:
+            - QUEUED
+          completed:
+            - READY
+          failed:
+            - ERROR
+          timeout:
+            - EXPIRED
         timeout_minutes: 15
-      target_path: [result_id]
+      target_path:
+        - result_id
       download:
         request:
           base_url: https://api.example.invalid/
           path: "results/{{ download_target }}"
-        records_path: [items]
+        records_path:
+          - items
         decoder: json
         pagination:
           type: cursor
-          cursor_path: [next]
+          cursor_path:
+            - next
           param: cursor
       abort:
         path: "snapshots/{{ creation_response.id }}/abort"
@@ -223,9 +243,12 @@ base_url: https://api.example.invalid/
 streams:
   - name: artifacts
     path: artifacts
-    records_path: [items]
+    records_path:
+      - items
     files:
-      url_path: [file, url]
+      url_path:
+        - file
+        - url
       filename: "{{ record.id }}.bin"
 ```
 
@@ -322,7 +345,9 @@ streams:
       start: "2026-01-01T00:00:00Z"
       is_data_feed: true
     partitions:
-      values: [us, eu]
+      values:
+        - us
+        - eu
       param: region
       inject_into: header
     transformations:
@@ -362,9 +387,12 @@ retry:
         factor: 2
   rules:
     - action: retry
-      http_codes: [429, 503]
+      http_codes:
+        - 429
+        - 503
     - action: ignore
-      http_codes: [404]
+      http_codes:
+        - 404
 streams:
   - name: records
     path: records
@@ -387,7 +415,8 @@ Five details of the retry block that a reader tends to get wrong:
           delay_seconds: 10
     rules:
       - action: retry
-        http_codes: [202]
+        http_codes:
+          - 202
   ```
 
   The rule applies to every request that reads the retry block: a stream, a child stream's partition, a parent read for its children, and the `poll` and download requests of a job. A file a `files` block names has its own policy, which already waits and asks again on a `202`. The body of a retried `2xx` is never read as a page. When the attempts or the retry budget run out, the request fails as a transient error (`transient_error`, status `202`, `retry_exhausted`), the same as a `503` that never recovered, so the next attempt may continue the saved pages. Only `ignore` is not honoured on a `2xx`: an ignored `2xx` is still read as a page.
@@ -402,7 +431,8 @@ version: 0.1.0
 base_url: https://api.example.com/v1/
 auth:
   type: selective
-  selection_path: [auth_mode]
+  selection_path:
+    - auth_mode
   authenticators:
     jwt:
       type: jwt
@@ -431,8 +461,12 @@ streams:
     path: contacts
     method: GET
     query_properties:
-      properties: [id, name, email]
-      always_include: [id]
+      properties:
+        - id
+        - name
+        - email
+      always_include:
+        - id
       chunking:
         limit_type: property_count
         limit: 2
@@ -448,7 +482,8 @@ version: 0.1.0
 base_url: https://api.example.com/v1/
 stream_groups:
   - name: exclusive
-    streams: [users]
+    streams:
+      - users
 streams:
   - name: users
     when: "{{ config.enable_users }}"
@@ -458,8 +493,10 @@ streams:
       from_endpoint:
         path: schema/users
         method: GET
-        key_path: [name]
-        type_path: [type]
+        key_path:
+          - name
+        type_path:
+          - type
         types_map:
           varchar: string
 ```
@@ -480,7 +517,8 @@ auth:
     method: POST
     body:
       user: "{{ config.user }}"
-  session_token_path: [token]
+  session_token_path:
+    - token
   expiration_duration: PT1H
   inject:
     header: X-Session
@@ -520,7 +558,8 @@ base_url: https://api.example.invalid/
 streams:
   - name: artifacts
     path: artifacts
-    records_path: [items]
+    records_path:
+      - items
     files:
       request:
         url: "https://media.example.invalid/files/{{ record.id }}"
@@ -560,12 +599,15 @@ base_url: https://api.example.invalid/
 streams:
   - name: artifacts
     path: artifacts
-    records_path: [items]
+    records_path:
+      - items
     auth:
       type: bearer
       token: "{{ config.api_token }}"
     files:
-      url_path: [file, url]
+      url_path:
+        - file
+        - url
       filename: "{{ record.id }}.bin"
       auth: inherit
 ```
@@ -603,12 +645,15 @@ dynamic_streams:
     instances:
       request:
         path: boards
-        records_path: [boards]
+        records_path:
+          - boards
     template:
       name: "cards_{{ instance.slug }}"
       path: "boards/{{ instance.id }}/cards"
-      records_path: [cards]
-      primary_key: [id]
+      records_path:
+        - cards
+      primary_key:
+        - id
       schema:
         type: object
         properties:
@@ -619,7 +664,8 @@ dynamic_streams:
 streams:
   - name: boards
     path: boards
-    records_path: [boards]
+    records_path:
+      - boards
     schema:
       type: object
       properties:
@@ -677,10 +723,12 @@ api_budget:
 streams:
   - name: items
     path: items
-    records_path: [data]
+    records_path:
+      - data
     pagination:
       type: cursor
-      cursor_path: [next]
+      cursor_path:
+        - next
       param: cursor
     schema:
       type: object
@@ -708,7 +756,8 @@ config_normalization:
   - add_fields:
       organization: "{{ config.get('org') }}"
     when: "{{ config.get('organization') is none and config.get('org') is not none }}"
-  - remove_fields: [org]
+  - remove_fields:
+      - org
   - remap:
       field: region
       values:
@@ -743,7 +792,8 @@ streams:
     method: GET
     streaming:
       form: event_stream
-      records_path: [readings]
+      records_path:
+        - readings
       position:
         event_id: true
         send_as: header
@@ -765,7 +815,9 @@ streams:
           type: string
         value:
           type: number
-      required: [sensor, value]
+      required:
+        - sensor
+        - value
 ```
 
 ## Parent streams and further keys
@@ -974,10 +1026,14 @@ streams:
       descriptor: feed.pb
       message: feed.v1.Feed
       carry:
-        - from: [header, taken_at]
-          into: [entity]
+        - from:
+            - header
+            - taken_at
+          into:
+            - entity
           as: snapshot_time
-    records_path: [entity]
+    records_path:
+      - entity
 ```
 
 - `descriptor` is the path, beside the manifest, of a serialized `FileDescriptorSet`, as
@@ -1072,13 +1128,18 @@ streams:
     decoder:
       type: xml
       namespaces: strip
-    records_path: [Envelope, Body, ListItemsResponse, Item]
+    records_path:
+      - Envelope
+      - Body
+      - ListItemsResponse
+      - Item
     transformations:
       keys:
         replace:
           old: "@"
           new: ""
-    primary_key: [id]
+    primary_key:
+      - id
     schema:
       type: object
       properties:
@@ -1137,8 +1198,11 @@ streams:
       params:
         limit: 100
       id: 1
-    records_path: [result, items]
-    primary_key: [id]
+    records_path:
+      - result
+      - items
+    primary_key:
+      - id
     schema:
       type: object
       properties:
@@ -1264,7 +1328,8 @@ auth:
 streams:
   - name: items
     path: items
-    records_path: [data]
+    records_path:
+      - data
     schema:
       type: object
       properties:
@@ -1316,7 +1381,8 @@ auth:
 streams:
   - name: items
     path: items
-    records_path: [data]
+    records_path:
+      - data
     schema:
       type: object
       properties:
@@ -1352,7 +1418,8 @@ auth:
 streams:
   - name: items
     path: items
-    records_path: [data]
+    records_path:
+      - data
     schema:
       type: object
       properties:
@@ -1392,8 +1459,10 @@ streams:
   - name: items
     path: items/query
     method: POST
-    primary_key: [id]
-    records_path: [entities]
+    primary_key:
+      - id
+    records_path:
+      - entities
     body:
       paging:
         sortOrder: asc
@@ -1401,10 +1470,14 @@ streams:
         status: open
     pagination:
       type: page_number
-      page_param: [paging, pageNumber]
+      page_param:
+        - paging
+        - pageNumber
       start_page: 1
       page_size: 100
-      limit_param: [paging, pageSize]
+      limit_param:
+        - paging
+        - pageSize
       inject_into: body_json
       limit_inject_into: body_json
     schema:
@@ -1412,7 +1485,8 @@ streams:
       properties:
         id:
           type: string
-      required: [id]
+      required:
+        - id
 ```
 
 ### Quality checks on a stream
@@ -1437,7 +1511,8 @@ auth:
 streams:
   - name: orders
     path: orders
-    primary_key: [id]
+    primary_key:
+      - id
     quality:
       valid_records: {}
     schema:
@@ -1449,7 +1524,8 @@ streams:
           type: number
   - name: events
     path: events
-    primary_key: [id]
+    primary_key:
+      - id
     quality:
       valid_records:
         max_invalid_ratio: 0.01

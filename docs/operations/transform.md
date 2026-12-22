@@ -44,7 +44,8 @@ format: parquet
 streams:
   - name: orders
     path: gs://raw-bucket/exports/orders/
-    primary_key: [order_id]
+    primary_key:
+      - order_id
     columns:                      # the columns the SQL reads, as a projection; `clyote validate` plans the SQL against them
       - name: order_id
         type: integer
@@ -62,16 +63,19 @@ streams:
 api_version: clyote/v1
 kind: pipeline
 id: orders-derived
-source:
-  manifest: raw-orders            # manifests/raw-orders/manifest.yaml
-destination:
-  manifest: gcs
-  config:
-    bucket: derived-bucket
-    format: parquet
-streams:
-  - name: orders
-    sync_mode: incremental
+
+extract:
+  source:
+    manifest: raw-orders            # manifests/raw-orders/manifest.yaml
+  destination:
+    manifest: gcs
+    config:
+      bucket: derived-bucket
+      format: parquet
+  streams:
+    - name: orders
+      sync_mode: incremental
+
 transform:
   orders-derived:                 # the stage id: over a files or view source it may be the Pipeline's own id
     inputs:  # the streams the stage reads, each a relation of the same name
@@ -79,7 +83,8 @@ transform:
     outputs:
       orders_clean:
         sql: sql/orders_clean.sql
-        primary_key: [order_id]
+        primary_key:
+          - order_id
         order_by: updated_at      # optional: the greatest value of a key wins
         schema:                   # the table's own schema; its rows are written to match it
           type: object
@@ -93,7 +98,8 @@ transform:
             updated_at:
               type: string
               format: date-time
-          required: [order_id]
+          required:
+            - order_id
     output:
       prefix: derived/            # where the stage writes its tables
 ```
@@ -208,7 +214,8 @@ format: parquet
 streams:
   - name: survey_details_query   # the relation the example SQL reads
     path: gs://example-bucket/herbarium/raw/herbarium/surveys/
-    primary_key: [_clyote_raw_id]
+    primary_key:
+      - _clyote_raw_id
 ```
 
 The listing takes every object under the folder, so all the `dt=` folders are read; the `dt` value is a folder
@@ -226,7 +233,7 @@ A Pipeline that extracts may hold its transform work itself, as named stages und
 stage id to a stage, so one file says what is extracted and what is made of it:
 
 ```yaml
-# pipelines/tickets-raw/pipeline.yaml, after the extraction's own keys
+# pipelines/tickets-raw/pipeline.yaml, after the `extract` block
 transform:
   tickets-raw-transform:
     inputs:
@@ -234,21 +241,25 @@ transform:
     outputs:
       tickets:
         sql: sql/tickets.sql          # relative to the Pipeline file; reads the relation `tickets`
-        primary_key: [id]
+        primary_key:
+          - id
         schema:
           type: object
-          required: [id]
+          required:
+            - id
           properties:
             id:
               type: string
             subject:
-              type: [string, "null"]
+              type:
+                - string
+                - "null"
 ```
 
 - **What a stage reads.** `inputs` lists the streams, and is always written: it is never filled from `streams`. Each
-  input is a stream of this Pipeline (`{stream: tickets}`), or a stream of another Pipeline of the same bundle that
-  writes to the same destination store and prefix (`{pipeline: customers-raw, stream: customers, as: crm_customers}`).
-  `pipeline` may also name an output of a stage by its id, `<stage>--<table>`. Each input is a relation named by `as`,
+  input is a stream of this Pipeline (`stream: tickets`), or a stream of another Pipeline of the same bundle that
+  writes to the same destination store and prefix (`pipeline: customers-raw`, `stream: customers` and `as: crm_customers`).
+  `stage: tickets-mask` with `table: tickets_masked` reads a table that another stage of the same file wrote. Each input is a relation named by `as`,
   else by its stream. An input that is not in the bundle, does not select the stream, or is written elsewhere is refused
   with `CLY-STAGE-INPUT-ELSEWHERE`.
 - **Where it reads.** A stage reads the committed view of its Pipeline: the Pipeline's own `id`, its destination's
@@ -305,13 +316,109 @@ refused with `CLY-STAGE-BELONGS-IN-ORIGIN`: the stage is written in the Pipeline
   run that holds it, or the next one, does its work.
 - **Enrich stages** call a model, which costs money, so they run only with `--with-enrich`. Without it the run ends by
   naming them and the `clyote run --plan --stage ID` command that counts their calls.
-- **`--no-stages`** runs the extraction alone. A `view` or `files` source has no extraction: `clyote run` runs its stages
-  over the source as it is, and `--no-stages` is refused (`CLY-RUN-NO-EXTRACTION`).
+- **`--step`** runs one step alone: `extract`, `transform` or `enrich`. See
+  [One job or three](#one-job-or-three). A `view` or `files` source has no extraction: `clyote run` runs its stages over
+  the source as it is, and `--step extract` is refused (`CLY-RUN-NO-EXTRACTION`).
 - **`--json`** prints one object: the extraction's fields, unchanged, and `stages`, one entry for each stage with
   `stage`, `tool` and `status` (`succeeded`, `failed`, `cancelled`, `busy`, `skipped` for a stage whose input stage did not
-  finish, `pending` for an enrich stage that was not run), the stage's `run_id` and, when it did not finish, the
+  finish, `pending` for an enrich stage that was not run, `waiting` for a stage that reads one
+  whose taxonomy is not approved yet or that never wrote a table), the stage's `run_id` and, when it did not finish, the
   `command` for it. A failed stage run also says `retryable` and `retry_class`: `retryable` is `false` when a repeat
-  cannot succeed, as for a row that does not fit its table (`ENR-OUTPUT-INVALID`).
+  cannot succeed, as for a row that does not fit its table (`ENR-OUTPUT-INVALID`). A stage that a check refused says its
+  `code`, and `limit` when it passed one, such as `CLY-TRANSFORM-LIMIT-EXCEEDED` with `max_memory_bytes`.
+
+### Replacing the tables of a stage
+
+A stage merges its rows into its tables, so a row that the source no longer has stays in them. With
+`output.write_mode: overwrite`, a transform stage replaces its tables in each run with what the SQL gives:
+
+```yaml
+transform:
+  pokeapi-transform:
+    output:
+      write_mode: overwrite
+```
+
+- **When it is accepted.** Every input is a stream of this Pipeline's own extraction, and that stream is written with
+  `overwrite` or `overwrite_deduped`. Anything else is refused (`CLY-STAGE-OUTPUT-INVALID`). `clyote create stage` writes
+  the key when this holds.
+- **What a run does.** It reads every input whole and writes every table again, also when nothing changed.
+- **When it changes nothing.** An input with no committed rows stops the run before any table changes
+  (`CLY-TRANSFORM-REPLACE-INCOMPLETE`), and so does an output with no row. For a table that may rightly be empty, set
+  `reject_empty_overwrite: false` on the destination. That also applies to the extraction, unless the stage has a
+  `destination` of its own.
+- **Several tables.** They are replaced one after another. If one fails, those before it are already new, and the next run
+  replaces them all.
+
+An enrich stage always merges. `validate` and `run --plan` name the stages whose tables keep such rows
+(`kept_rows_notice` with `--json`).
+
+### Where each stage writes
+
+A stage writes to the destination of `extract` unless it names its own, so raw, transformed and enriched tables can live in
+three places:
+
+```yaml
+extract:
+  destination:
+    manifest: gcs
+    config:
+      bucket: example-raw
+      format: parquet
+  # source, streams and output
+
+transform:
+  orders-clean:
+    destination:
+      manifest: gcs
+      config:
+        bucket: example-clean
+        format: parquet
+    # inputs and outputs
+
+enrich:
+  orders-enrich:
+    destination:
+      manifest: gcs
+      config:
+        bucket: example-enriched
+        format: parquet
+    # input, model, budget and outputs
+```
+
+- **Types.** `gcs` and `local`, the ones that stages write to. The block has the form and the checks of `extract.destination`.
+- **Reading.** Each input is read from the place it was written to; the stage does not name it again. All the inputs of one
+  stage must be in one store and under one `output.prefix` (`CLY-STAGE-INPUT-ELSEWHERE` names the two that differ).
+- **Changing it later starts the stage again.** A stage keeps its state where it writes. With a new destination it reads its
+  input from the start there, an enrich stage calls the model again and pays again, and the old tables stay where they are.
+- **Cleaning.** `ops clean` removes what the extraction left staged. It does not clean what the stages left, and it names
+  the stage destinations it did not reach. `ops clean --cache` covers the model answers of every enrich stage.
+
+### One job or three
+
+One command runs the three steps in turn:
+
+```sh
+clyote run orders --with-enrich
+```
+
+The same Pipeline file also runs as three commands, for example as three Cloud Run Jobs, so each step has its own
+memory, time limit and service account:
+
+```sh
+clyote run orders --step extract
+clyote run orders --step transform
+clyote run orders --step enrich --with-enrich
+```
+
+- **Order is yours.** A step reads what is committed when it starts, so start it after the one before it succeeded.
+- **One key.** Give the three the same `--idempotency-key`: the runs then have the keys that one whole run gives them.
+- **A shared store.** Three jobs have no disk in common. The destination of each step must be a store that the next one
+  reaches, such as a bucket. Local folders work only when the commands run on the same machine.
+- **Paying is still asked for.** `--step enrich` without `--with-enrich` is refused (`CLY-RUN-ENRICH-NOT-ALLOWED`).
+
+Ready files, not run: [the three Cloud Run Jobs](../../deploy/gcp/cloud-run-job-stages.yaml) and
+[a Google Workflows definition](../../deploy/orchestrators/google-workflows/clyote-steps.yaml) that starts them in order.
 
 ## Running one stage
 
@@ -321,7 +428,7 @@ clyote run pipelines/pokeapi-derived/pipeline.yaml --stage pokeapi-derived --ide
 
 `run --stage` runs one stage over what is committed, without extracting. It takes the same document as `clyote run`: a Pipeline whose `source` and `destination` blocks name
 their manifests in the bundle. The Pipeline must hold a
-`transform` stage on a `files` or `view` source with a GCS destination.
+`transform` stage, and the stage must write to a `gcs` or `local` destination.
 
 | Flag | Meaning |
 | --- | --- |
@@ -704,7 +811,8 @@ registered code and a pointer that names the output (and column):
 Then each output table is written, in table order, by a nested run of its
 own. The nested run is a normal run of a synthetic pipeline `<stage>--<table>` (checked against the
 pipeline ID pattern, `CLY-TRANSFORM-OUTPUT-PIPELINE-INVALID`): one stream named for the table, from a
-source family that reads the table's rows from the run's spool a page at a time, written with `append_deduped` on the output's `primary_key`, to the pipeline's own
+source family that reads the table's rows from the run's spool a page at a time, written with `append_deduped`
+(`overwrite_deduped` for a stage with `output.write_mode: overwrite`) on the output's `primary_key`, to the pipeline's own
 destination and control store, with the output's `schema` as its schema. The input run commits
 last, with no object of its own, and its commit advances the source cursor (the origin cursor of a `clyote-view`
 source, the consumed objects of a `files` source).

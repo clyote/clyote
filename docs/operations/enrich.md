@@ -28,7 +28,7 @@ is found: a missing one exits 2 with `CLY-COMPANION-NOT-FOUND`, one of another r
 ## Stages in the Pipeline
 
 A Pipeline holds its `clyote enrich` work as named stages under `enrich`, a map from a stage id to a stage.
-A stage names the stream it reads in `input: {stream: <name>}` and holds the keys described below.
+A stage names what it reads in `input`, `stream: <name>` for the rows `extract` committed, and holds the keys described below.
 `outputs.<table>.schema` is optional. Without it the table has the columns `clyote show pipeline --stage` prints, with the key
 columns typed from the input stream. A declared schema is compared with those columns by `validate`, by `plan` and at
 the start of `run`, before any model call: a column with another type (`ENR-STREAM-SCHEMA-TYPE-MISMATCH`), a required
@@ -50,7 +50,8 @@ enrich:
       period: month
     outputs:
       tickets_enriched:
-        primary_key: [id]
+        primary_key:
+          - id
         operations:
           topic:
             kind: classification
@@ -69,7 +70,7 @@ served Pipeline after each commit only when the stage says `serve: true`.
 
 The stage reads the committed view of its Pipeline (its own `id`, destination store, `output.prefix` and format), so
 `clyote run` must have committed first; `input` may also name a stream of another Pipeline of the bundle in the same
-store and prefix (`{pipeline: <id>, stream: <name>}`). It writes its own tables through the output pipelines
+store and prefix (`pipeline: <id>` and `stream: <name>`). It writes its own tables through the output pipelines
 `<stage>--<table>`, never the table of the stream it reads. The stage id names its state, its spend records and its
 token limit, so each stage has a limit of its own, and editing a stage does not change what identifies the extraction.
 The rules of stage ids, inputs and placement are the ones of [transform stages](transform.md#stages-in-the-pipeline).
@@ -79,9 +80,15 @@ version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote o
 document that declares the stage, has moved them (see [Stages](../reference/output-contract.md#stages)). The run
 checks every output pipeline before its first model call, so a refusal costs no token and commits nothing.
 
-A stage can read the output of a `transform` stage: name the output id `<transform stage>--<table>` as the
-pipeline and the table as the stream, `input: {pipeline: <transform stage>--<table>, stream: <table>}`. The check of
-the bundle accepts that input when the transform stage writes to this Pipeline's store and prefix, and refuses an output no stage
+A stage can read the table a `transform` stage of the same file wrote: name the stage and the table.
+
+```yaml
+input:
+  stage: tickets-mask
+  table: tickets_masked
+```
+
+The check of the bundle accepts that input when the transform stage writes to this Pipeline's store and prefix, and refuses an output no stage
 writes or a stream that is not the output's table with `CLY-STAGE-INPUT-ELSEWHERE`; the
 test `an_output_of_a_stage_is_an_input_by_its_output_id` in `core/core/tests/unit/transform/stage/tests.rs` covers it.
 The tests in `cli/clyote/tests/stages.rs` run `clyote run --with-enrich` over such a Pipeline with a fake model.
@@ -364,7 +371,8 @@ enrich:
       period: day
     outputs:
       tickets_enriched:
-        primary_key: [id]
+        primary_key:
+          - id
         operations:
           topic:
             kind: classification
@@ -448,7 +456,10 @@ enrich:
   tickets-raw-enrich:
     input:
       stream: tickets
-    allow_input: [body, payload.customer.note, channel]
+    allow_input:
+      - body
+      - payload.customer.note
+      - channel
 ```
 
 An entry is an input column (`body`) or a path of names joined by dots into a JSON column
@@ -475,16 +486,19 @@ transform:
     outputs:
       tickets_masked:
         sql: sql/tickets_masked.sql
-        primary_key: [id]
+        primary_key:
+          - id
         schema:
           type: object
-          required: [id]
+          required:
+            - id
 enrich:
   tickets-enrich:
     input:
-      pipeline: tickets-mask--tickets_masked
-      stream: tickets_masked
-    allow_input: [body]
+      stage: tickets-mask
+      table: tickets_masked
+    allow_input:
+      - body
 ```
 
 ```sql
@@ -540,17 +554,22 @@ together. The full design is `docs/architecture/enrich-analysis-operation-2026-1
 cx:
   kind: analysis
   from: audio
-  automatic: [summary]
+  automatic:
+    - summary
   fields:
     tone:
       type: string
-      enum: [calm, upset]
+      enum:
+        - calm
+        - upset
       instructions:  # or inline text
         file: ../prompts/tone.md
     had_survey:
       type: boolean
   groups:
-    survey: [had_survey, tone]
+    survey:
+      - had_survey
+      - tone
 ```
 
 - Each field is cached on its own under its digest (name, properties, required flags, instruction text, model,
@@ -585,7 +604,7 @@ keys, columns and digests do not move, and an upgrade re-asks nothing.
 
 ## Taxonomies: propose and approve
 
-A smart classification (`taxonomy: {file: taxonomies/x.yaml}`) has no labels until a person approves a taxonomy.
+A smart classification (a `taxonomy` with a `file`) has no labels until a person approves a taxonomy.
 `clyote validate` warns `ENR-TAXONOMY-NOT-APPROVED-YET` while the file is missing, and refuses a file that is still a
 draft (`ENR-TAXONOMY-DRAFT`). Both commands load the pipeline offline like `clyote validate`, take `--operation` when
 the pipeline has several smart classifications, and exit with `0` done, `2` refused before anything changed (invalid

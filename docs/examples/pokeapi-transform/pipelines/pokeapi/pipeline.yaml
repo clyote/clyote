@@ -5,20 +5,23 @@
 api_version: clyote/v1
 kind: pipeline
 id: pokeapi
-source:
-  manifest: pokeapi
-  config:
-    page_size: 200
-destination:
-  manifest: local
-  config:
-    path: data
-    format: parquet
-output:
-  write_mode: overwrite
-streams:
-  - name: pokemon
-    sync_mode: full_refresh
+
+extract:
+  source:
+    manifest: pokeapi
+    config:
+      page_size: 200
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: pokemon
+      sync_mode: full_refresh
+  output:
+    write_mode: overwrite
+
 # Runs after each extraction, over what it committed.
 transform:
   species:
@@ -27,12 +30,18 @@ transform:
     outputs:
       species:
         sql: sql/species.sql
-        primary_key: [id]
+        primary_key:
+          - id
         schema:
           type: object
-          required: [id, name]
+          required:
+            - id
+            - name
           properties:
             id:
               type: integer
             name:
               type: string
+    # Each run replaces the stage's tables with what the SQL gives.
+    output:
+      write_mode: overwrite
