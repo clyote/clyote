@@ -46,25 +46,27 @@ All on Linux `arm64`.
 
 ### The installer, without a login
 
-On 2026-12-22, `clyote mcp install` from a build of commit `9022b93e5` ran with each client in a temporary home, with no login and no model call. The server only read.
+On 2026-12-22, `clyote mcp install` ran with each client in a temporary home, with no login and no model call, from a build of commit `9022b93e5` and again from a build of commit `9671b04a1`. The server only read.
 
 | Client and version | Written and removed, user and `--project` | Did the client reach the server? |
 |---|---|---|
 | Claude Code 2.1.354 | yes | yes: `claude mcp list` says connected; a project entry only after approval |
 | Codex 0.179.0 | yes | yes: through `codex app-server`, the tools were listed and called |
-| OpenCode 2.4.4 | yes | yes: `opencode mcp list` says connected |
+| OpenCode 2.4.4 | yes | yes: `opencode mcp list` says connected, a few seconds after the install |
 | Antigravity CLI 1.6.1 | yes | not proven, configuration only: `agy mcp list` starts no server, and no way to connect without a login was found |
 | VS Code 1.146.0 | yes; the files have the `servers` format VS Code documents | not proven: it needs the window |
 
-- A second run changed nothing, an entry that differed was kept until `--force`, and no copy of a file was left behind.
-- `remove` gave each file back as it was, byte for byte, with two exceptions: `claude` rewrites the layout of its project file, and where VS Code had no file, one stays with an empty `servers` and `inputs`.
-- A variable named with `--secret-env` reached the server with Claude Code, Codex and OpenCode. With Antigravity CLI and VS Code only the written entry was checked.
-- Without `code` on `PATH`, `install vscode` prints the entry and writes nothing.
-- The Claude Code plugin, added from a copy of the repository, passed `claude plugin validate --strict` with one warning (no icon), installed and connected. The icon was added afterwards, and the same check then passed without the warning. It was not added from GitHub.
+- A second run changed nothing and no copy of a file was left behind.
+- `remove` gave each file back as it was, byte for byte, with these exceptions: `claude` may rewrite the layout of its project file; `agy` rewrites a file written by hand in its own layout (an empty `args` goes, a final newline comes); and where there was no file before, one stays, empty of servers.
+- With the first of the two builds: an entry that differed was kept until `--force`; a variable named with `--secret-env` reached the server with Claude Code, Codex and OpenCode (with Antigravity CLI and VS Code only the written entry was checked); and without `code` on `PATH`, `install vscode` printed the entry and wrote nothing.
+- The Claude Code plugin, added from a copy of the repository at version 0.3.0, passed `claude plugin validate --strict` with no warning, installed, connected and uninstalled. It was not added from GitHub.
 
 ### The tools, with a scripted client
 
-With the same build and no model, the tools took two public APIs from documentation to exported rows, one from an OpenAPI document (with two corrections by hand) and one from an address (with none), and ran a `transform` stage. An `enrich` run over the server failed in that build. It was fixed afterwards and is covered by a test with a stand-in model; no client has run it.
+With the build of commit `9671b04a1` and no model:
+
+- One public API, from its OpenAPI document (a downloaded file, with `url`, `stream`, `records_path` and `primary_key`) and from its address, to exported rows with no correction by hand. Pagination was detected, the schema inferred, a `transform` stage run and its status read. The export of a Pipeline with two streams named the one it did not reach.
+- An `enrich` stage with a stand-in model and source on loopback: the plan, the typed confirmation, rows with their answers, a second run that called no model, a proposed and approved taxonomy, and the labels applied. The run needs the digest the operator approves (`--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256`). The key was in no answer, log or document.
 
 ### Sessions with a model, registered by hand
 
@@ -82,7 +84,7 @@ On 2026-12-21, with release 0.2.0 written into each client by hand.
 - A model using the tools through an entry the installer wrote.
 - VS Code with the server: nothing but its files and its add command was run.
 - Antigravity CLI connecting to the server, its project file and its variables.
-- An `enrich` run through a client, or with a real model provider.
+- An `enrich` run started by one of these clients, or with a real model provider.
 - GitHub Copilot CLI, Cursor and Gemini CLI were not installed, so nothing was run with them. Their places come from their documentation.
 - How long each client waits for a tool was not measured.
 
