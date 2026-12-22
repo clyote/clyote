@@ -42,6 +42,8 @@ mod page_size_reduction;
 pub(super) mod parallel_capacity;
 #[path = "tests/parallel_delivery.rs"]
 mod parallel_delivery;
+#[path = "tests/parallel_report.rs"]
+mod parallel_report;
 #[path = "tests/parent_rows.rs"]
 mod parent_rows;
 #[path = "tests/partition_composition_selection.rs"]
