@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_set_that_is_not_read_is_refused_by_the_column_that_has_it() {
-        let columns = vec![
+        let columns = [
             ("id".to_owned(), "int".to_owned()),
             ("kind".to_owned(), column("enum('a','b')", Some("sjis"))),
             ("title".to_owned(), column("varchar(20)", Some("utf8mb4"))),
