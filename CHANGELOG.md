@@ -38,7 +38,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **Enrich provider `chat_completions`** (experimental): any endpoint that answers the common chat-completions request, a local model included. Its address is part of the cache identity. An answer without `usage` is charged as the estimated input plus the maximum output.
 - **`pagination.start_cursor`,** and `--param` and `--header` on `create manifest`.
 - **A warning when the source has pages the run did not read,** from `run`, `sample` and `check`, which names `detect pagination`. With `--json` it is in `warnings`.
-- **`export --stage`** reads the tables a transform or enrich stage wrote. `export` says on standard error when it leaves rows out, and how many.
+- **`export --stage`** reads the tables a transform or enrich stage wrote. `export` says on standard error when it leaves rows out, how many, and which streams it did not reach.
 - **A mistyped command names the one it meant.**
 - **Output for people at a terminal.** `run` ends with the rows of each stream and stage, `sample` and `export NAME` show rows as a table without the control columns, and `status`, `show pipeline` and every `list` are aligned. `--verbose` adds the record paths and counters. An enrich stage says every few seconds how many rows are done and which rate holds it. Without a terminal, and with `--json`, the output is for programs.
 
@@ -77,6 +77,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - `infer schema` failed when its sample reached a limit.
 - A required transform column was refused although none of its values was null.
 - `help --json` listed no options for `serve`.
+- `show pipeline` left out the names of the destination's secrets, in text and in the `secrets` of `--json`.
 - A transform or enrich stage wrote a run record each time its Pipeline ran and found nothing new. It is `idle` now and writes none.
 
 ### Documentation
