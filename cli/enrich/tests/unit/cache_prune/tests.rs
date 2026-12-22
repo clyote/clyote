@@ -206,11 +206,13 @@ fn a_plan_writes_nothing() {
 #[test]
 fn the_store_a_stage_names_for_itself_is_one_of_the_pipelines() {
     let project = Project::new("stage-store");
-    // A second stage of the first pipeline, which keeps its results in a directory of its own.
+    // A second stage of the first pipeline, which keeps its results in a directory of its own, under
+    // the prefix the example's stage writes to: the cache is below it.
     let stage = format!(
         "enrich:
   memo-kinds:
     input: {{stream: survey_memos}}
+    output: {{prefix: enrich/}}
     destination:
       manifest: local
       config: {{path: {}, format: parquet}}
