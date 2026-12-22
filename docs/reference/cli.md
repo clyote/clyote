@@ -368,7 +368,8 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   [Create a connector from documentation](../operations/connector-from-documentation.md).
 - `clyote create manifest NAME --from-openapi FILE|URL` derives a draft manifest from the GET
   operations of an OpenAPI 3 document, a file or an `https://` address. What the draft could not carry
-  over goes to stderr, one `openapi gap:` line each. It is written where the other form writes, under the
+  over goes to stderr, one `openapi gap:` line each. A relative `servers[0].url` of a document read from
+  an address is resolved against that address. It is written where the other form writes, under the
   same `--dir`, `--out`, `--plan` and `--force`, and ends by naming the next command. An address that
   holds a credential is not requested: download the document and give the file.
 - `clyote infer schema NAME` reads a bounded sample from the API of a manifest, infers each stream's

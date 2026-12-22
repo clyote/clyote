@@ -71,3 +71,20 @@ fn a_base_url_is_one_the_runtime_parser_reads_as_https_with_a_host() {
         assert_eq!(base_url(url), Err(BASE_URL_MESSAGE), "{url}");
     }
 }
+
+#[test]
+fn a_relative_reference_is_resolved_against_the_address_of_its_document() {
+    let document = "https://api.example.test/api/v3/openapi.json";
+    for (reference, resolved) in [
+        ("/api/v3", "https://api.example.test/api/v3"),
+        ("v4", "https://api.example.test/api/v3/v4"),
+        ("//other.example.test/v1", "https://other.example.test/v1"),
+    ] {
+        assert_eq!(
+            resolved_address(document, reference).as_deref(),
+            Some(resolved),
+            "{reference}"
+        );
+    }
+    assert_eq!(resolved_address("openapi.json", "/api"), None);
+}

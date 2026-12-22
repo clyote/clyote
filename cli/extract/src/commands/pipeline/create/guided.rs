@@ -310,14 +310,16 @@ fn draft_from_openapi(
     let file = fetched
         .as_ref()
         .map_or_else(|| PathBuf::from(location), |found| found.file.clone());
-    let (_, bytes, gaps) = openapi::bootstrap_manifest(&file, Some(id)).map_err(|message| {
-        vec![Problem::new(
-            "CLY-MANIFEST-INVALID",
-            "source",
-            "/source",
-            format!("{location}: {message}"),
-        )]
-    })?;
+    let address = fetched.as_ref().map(|_| location);
+    let (_, bytes, gaps) =
+        openapi::bootstrap_manifest(&file, Some(id), address).map_err(|message| {
+            vec![Problem::new(
+                "CLY-MANIFEST-INVALID",
+                "source",
+                "/source",
+                format!("{location}: {message}"),
+            )]
+        })?;
     for gap in gaps {
         prompter.tell(&format!("openapi gap: {gap}"));
     }
