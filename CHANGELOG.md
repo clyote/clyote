@@ -20,6 +20,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **`ops clean`** replaces `ops gc` and `enrich cache prune`. It deletes: `ops gc` listed unless it got `--delete`, and `--plan` is the list now. With `--cache` it refuses when a Pipeline of the project that it was not given shares the destination. The span `clyote-ops.gc` is `clyote-ops.clean`.
 - **`create manifest`, `detect pagination` and `infer schema` write the manifest;** they printed it before. They add what is missing, keep comments and layout, and never replace what the file declares without `--force`.
 - **A new Pipeline replaces its rows.** When every stream is a full refresh, `create pipeline` writes `write_mode: overwrite`; it wrote `append`, which added every row again on each run. A run that returns no rows then fails with `empty_overwrite_rejected` and keeps the previous data, unless the destination sets `reject_empty_overwrite: false`. Pipelines you already have do not change.
+- **`create stage --stream` names the streams a stage reads,** for both kinds of stage. `--transform-input` is gone.
 - **`run --stage` on an enrich stage needs `--with-enrich`.** Without it the command is refused with `CLY-RUN-ENRICH-NOT-ALLOWED`: naming a stage is not consent to pay for it.
 - **A Pipeline's values and secrets are used only for the manifest file that it reads.** Another file with the same `id` no longer gets them.
 - **MCP tools carry the words of the commands,** one tool for each verb. `ops_gc` and `enrich_cache_prune` are `ops_clean`, the two repartition tools are `ops_repartition`, and `ops_migrate` takes `plan` in place of `dry_run`. A repair that writes, or that is abandoned, needs `confirm`. The prompt `create_connector` is `create_manifest`.
@@ -52,6 +53,8 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - `run` and `status` count the rows each stage wrote; `run --json` has them as the `outputs` of the stage.
 - Without `model.pricing` the cost of an enrich stage is said to be unknown, not zero; JSON adds `cost_unknown`.
 - `--backfill` takes classifications beside analysis fields. It writes the rows again and pays only for results that are not cached; a name it cannot fill is refused (`ENR-BACKFILL-NAME`).
+- `create manifest --from-registry` takes the published manifest as it is, and refuses the options that it would ignore.
+- `serve NAME` says at a terminal that it starts no run on a timer, when the Pipeline has a `schedule` or an interval. `serve --serve-project FILE` starts them.
 - A refusal names the field, with the closest name when one is misspelled.
 - MCP results start with the status, the rows, the cause and the next step, and the tool list is much shorter. `run` with enrich returns the plan, with the host and the cost, until it is confirmed, and so does `enrich_taxonomy_propose`. A stage that another run holds is `busy`, not failed. The status tools read a local destination inside the working directory, and `export` returns a bounded list of rows with the total.
 - Enrich column types are checked before any model call, and the `schema` of an enrich output is optional. A row that does not fit ends the run with `ENR-OUTPUT-INVALID`, which is not retryable and names the column and both types. Results already paid for stay in the cache.
