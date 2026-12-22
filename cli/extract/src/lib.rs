@@ -566,9 +566,18 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (&["create", "pipeline"], observed("clyote.create.pipeline")),
     (&["create", "manifest"], observed("clyote.create.manifest")),
     (&["create", "stage"], observed("clyote.create.stage")),
-    (&["remove", "pipeline"], observed("clyote.remove.pipeline")),
-    (&["remove", "manifest"], observed("clyote.remove.manifest")),
-    (&["remove", "stage"], observed("clyote.remove.stage")),
+    (
+        &["remove", "pipeline"],
+        observed(clyote_core::product::telemetry::REMOVE_PIPELINE),
+    ),
+    (
+        &["remove", "manifest"],
+        observed(clyote_core::product::telemetry::REMOVE_MANIFEST),
+    ),
+    (
+        &["remove", "stage"],
+        observed(clyote_core::product::telemetry::REMOVE_STAGE),
+    ),
     (&["list", "pipelines"], observed("clyote.list.pipelines")),
     (&["list", "manifests"], observed("clyote.list.manifests")),
     (

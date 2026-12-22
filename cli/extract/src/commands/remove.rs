@@ -608,10 +608,10 @@ fn plan_stage(path: &Path, id: &str) -> Result<Removal, Refusal> {
     let mut expected = document.clone();
     if let Some(all) = expected.get_mut(tool.key()).and_then(Value::as_object_mut) {
         all.remove(id);
-        if all.is_empty() {
-            if let Some(map) = expected.as_object_mut() {
-                map.remove(tool.key());
-            }
+        if all.is_empty()
+            && let Some(map) = expected.as_object_mut()
+        {
+            map.remove(tool.key());
         }
     }
     let actual: Value = serde_saphyr::from_str(&shorter).map_err(|_| by_hand())?;
@@ -701,8 +701,8 @@ fn remove_stage(text: &str, tool: &str, id: &str) -> Option<String> {
     })?;
     // The stage's lines are the deeper ones under its id; blank lines between them go with it.
     let mut last = start;
-    for index in start + 1..end {
-        let (indent, line) = content(lines[index]);
+    for (index, text) in lines.iter().enumerate().take(end).skip(start + 1) {
+        let (indent, line) = content(text);
         if line.is_empty() {
             continue;
         }
