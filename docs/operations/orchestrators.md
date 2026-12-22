@@ -305,7 +305,7 @@ It is read-only and never starts a run (unlike `POST /run`). It has the same aut
 
 The files of the end-to-end jobs are in [`deploy/orchestrators/e2e/`](../../deploy/orchestrators/e2e/README.md). The requirements files pin the versions. A change to the Rust sources does not start the workflow.
 
-[Run 51074489193](https://github.com/clyote/clyote-cli/actions/runs/51074489193) passed the eight jobs the workflow had then, on the release branch of 0.3.0. The jobs `prefect` and `dbt` and the checks of the steps and dbt files are newer than that run.
+[Run 51074489193](https://github.com/clyote/clyote/actions/runs/51074489193) passed the eight jobs the workflow had then, on the release branch of 0.3.0. The jobs `prefect` and `dbt` and the checks of the steps and dbt files are newer than that run.
 
 None of this shows that a DAG, an asset or a flow works in a deployed Airflow, Composer, Dagster or Prefect. The kind cluster is a throwaway one with a host path in place of shared storage. The Dagster jobs do not materialize a failed run, because the retry policy of the example waits 60 seconds between tries; the classifier job covers that outcome.
 
@@ -319,7 +319,7 @@ The files under `deploy/orchestrators/` and `deploy/systemd/` are examples. This
 | Exit `2` (invalid source) and exit `3` (unreachable source host) | The CLI | `cli/extract/tests/exit_codes.rs` |
 | `GET /status` on a DuckDB destination: known run `200`, unknown `404`, malformed id `400`, other path `404` | A real `clyote serve` | Local, no orchestrator |
 | Cloud Scheduler to `clyote serve` on Cloud Run at 30 s, 60 s and hourly | Measured (`us-central1`, 2026-11-20 and 21) | [Cloud Run scheduling](cloud-run-scheduling.md#measured-a-60-second-cadence-on-cloud-run) |
-| Exit `4` after SIGTERM | Implemented from the same terminal state. `cli/extract/tests/sigterm_exit.rs` sends SIGTERM to a real `clyote run` that waits on a slow loopback source and asserts exit `4`, the `cancelled` terminal event and the stored outcome under the same key. It passed in [Gate run 51074489105](https://github.com/clyote/clyote-cli/actions/runs/51074489105). The streaming-source test sends SIGTERM to a real run too and asserts only that the exit is not a success | `cli/extract/tests/sigterm_exit.rs`, in the Gate |
+| Exit `4` after SIGTERM | Implemented from the same terminal state. `cli/extract/tests/sigterm_exit.rs` sends SIGTERM to a real `clyote run` that waits on a slow loopback source and asserts exit `4`, the `cancelled` terminal event and the stored outcome under the same key. It passed in [Gate run 51074489105](https://github.com/clyote/clyote/actions/runs/51074489105). The streaming-source test sends SIGTERM to a real run too and asserts only that the exit is not a success | `cli/extract/tests/sigterm_exit.rs`, in the Gate |
 | `GET /status` on a GCS or BigQuery destination, and the Cloud Run authentication path | Not run | Not run |
 | Airflow DAGs (including the repair DAG) | Imported and their keys rendered. No task of these DAGs ran | Job `airflow` |
 | Dagster assets, the repair job and the example package | Materialized against a fake `clyote`; the serve asset only loaded | Job `dagster` |

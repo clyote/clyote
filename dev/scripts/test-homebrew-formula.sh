@@ -22,7 +22,7 @@ done
 # Each archive is named with its own sha256, on the line below it.
 digit=1
 for platform in linux-amd64 linux-arm64 darwin-arm64; do
-  url="https://github.com/clyote/clyote-cli/releases/download/v1.2.3/clyote-1.2.3-$platform.tar.gz"
+  url="https://github.com/clyote/clyote/releases/download/v1.2.3/clyote-1.2.3-$platform.tar.gz"
   expected=$(printf 'sha256 "%064d"' "$digit")
   found=$(grep -A1 -F "url \"$url\"" "$work/clyote.rb" | tail -1 | sed 's/^ *//')
   [[ $found == "$expected" ]] || fail "$platform: expected $expected below its url, found '$found'"

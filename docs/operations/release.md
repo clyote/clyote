@@ -86,7 +86,7 @@ The image is `ghcr.io/clyote/clyote` in lower case. The release asset `image-dig
 
 ```
 cosign verify ghcr.io/clyote/clyote@sha256:<digest> \
-  --certificate-identity-regexp '^https://github.com/clyote/clyote-cli/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-identity-regexp '^https://github.com/clyote/clyote/.github/workflows/release.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -102,7 +102,7 @@ The provenance attestation is read the same way with `--format '{{ json .Provena
 
 ## Decisions
 
-- **Registry.** The workflow pushes to GitHub Container Registry, `ghcr.io/clyote/clyote`, with the job's `GITHUB_TOKEN` (`packages: write`). The maintainers chose this registry and image name. To change it, edit the `REGISTRY` and `IMAGE_REPOSITORY` values in `release.yml` and the login step that uses them; the image name is pinned there and does not follow the name of the repository, which is `clyote/clyote-cli`.
+- **Registry.** The workflow pushes to GitHub Container Registry, `ghcr.io/clyote/clyote`, with the job's `GITHUB_TOKEN` (`packages: write`). The maintainers chose this registry and image name. To change it, edit the `REGISTRY` and `IMAGE_REPOSITORY` values in `release.yml` and the login step that uses them; the image name is pinned there and does not follow the name of the repository, which is `clyote/clyote`.
 - **No floating tags.** The workflow never pushes `latest` or any other moving tag. Each image is tagged `<version>` (the index) and `<version>-amd64`, `<version>-arm64`, and is deployed by digest. `release_workflow.rs` fails when the workflow contains the text `:latest`, or a push or an index creation without a version tag.
 - **Attestation of the files.** `assemble` uses `actions/attest-build-provenance`, pinned by commit, and `publish` checks it with `gh attestation verify`. For a public repository the attestation is also recorded in the public Sigstore transparency log, dry runs included.
 - **Cosign.** The workflow installs cosign with `go install github.com/sigstore/cosign/v2/cmd/cosign@v2.6.5` (released 2026-08-06), so no third-party action is trusted. The Go module proxy and the checksum database pin the code. Move to a newer v2 release by editing `COSIGN_VERSION`, after the release is at least 14 days old.

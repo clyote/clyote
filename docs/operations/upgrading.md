@@ -86,6 +86,10 @@ An old command does not run. It prints the new one and exits 64. The one excepti
 - The span `clyote-ops.gc` is `clyote-ops.clean`.
 - A Pipeline gives its secrets only to the manifest file it reads. A second file with the same `id` needs its own values.
 
+### The repository address
+
+The repository moved from `clyote/clyote-cli` to `clyote/clyote`. GitHub redirects links, downloads and `git` to the new address, and the image keeps its name, `ghcr.io/clyote/clyote`. The image of 0.2.0 carries the old name in its signature: set `CLYOTE_SOURCE_REPOSITORY=clyote/clyote-cli` when you check it with `deploy/resolve-image.sh`.
+
 ### Enrich stages that waited for labels
 
 Rows that 0.2 wrote with an empty classification are not picked up by themselves. After you approve the taxonomy, run this once:
@@ -105,7 +109,7 @@ Restart the client so that it reads the new tool list, and change the approvals 
 
 > **This section is new in Clyote 0.2.0.** Everything below the rule that closes this section is the upgrade history of the releases 0.1.0 to 0.1.11, kept as it was written, under the product's former name (Runnel). Read it only if you run one of those releases.
 
-Clyote is the new name of Runnel, and the change is a **hard cut**. There are no aliases, no fallback reads of an old name and no migration of data: a name that changed is changed everywhere, and Clyote does not accept the old spelling. The first release under the new name is 0.2.0, from the repository `clyote/clyote-cli`. The 0.1.x releases stay available where they were published, as history.
+Clyote is the new name of Runnel, and the change is a **hard cut**. There are no aliases, no fallback reads of an old name and no migration of data: a name that changed is changed everywhere, and Clyote does not accept the old spelling. The first release under the new name is 0.2.0, from the repository `clyote/clyote-cli`, which is `clyote/clyote` since 0.3.0. The 0.1.x releases stay available where they were published, as history.
 
 What this means for you: install Clyote beside the old binaries, rename what the table lists in your own files, and give Clyote a destination of its own.
 

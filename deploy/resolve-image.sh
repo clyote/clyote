@@ -17,7 +17,8 @@
 #                             that value in lower case on ghcr.io. The image name is pinned in release.yml and
 #                             does not follow the name of the source repository.
 #   CLYOTE_SOURCE_REPOSITORY  the GitHub repository whose release workflow signed the image, `<owner>/<name>` as
-#                             GitHub writes it. Default clyote/clyote-cli. The signature identity is built from it.
+#                             GitHub writes it. Default clyote/clyote. The signature identity is built from it.
+#                             Release 0.2.0 was signed under the former name: set clyote/clyote-cli for it.
 #   DOCKER                   the docker command (needs `buildx imagetools`); default `docker`.
 #   COSIGN                   the cosign command; default `cosign`.
 #
@@ -71,7 +72,7 @@ if [[ ! $repository =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
   echo "resolve-image: CLYOTE_IMAGE_REPOSITORY must look like <owner>/<name>" >&2
   exit 2
 fi
-source_repository=${CLYOTE_SOURCE_REPOSITORY:-clyote/clyote-cli}
+source_repository=${CLYOTE_SOURCE_REPOSITORY:-clyote/clyote}
 if [[ ! $source_repository =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
   echo "resolve-image: CLYOTE_SOURCE_REPOSITORY must look like <owner>/<name>" >&2
   exit 2

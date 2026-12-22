@@ -36,7 +36,7 @@ With `--project`, every client also gets the skill that teaches an agent the pat
 To use the plugin in Claude Code instead, which holds the same skill, subagent and server:
 
 ```sh
-claude plugin marketplace add clyote/clyote-cli
+claude plugin marketplace add clyote/clyote
 claude plugin install clyote@clyote
 ```
 

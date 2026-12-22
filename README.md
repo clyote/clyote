@@ -8,7 +8,7 @@
 <p align="center"><strong>Describe the API. Load the data.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/clyote/clyote-cli/actions/workflows/gate.yml"><img src="https://github.com/clyote/clyote-cli/actions/workflows/gate.yml/badge.svg?branch=main" alt="Gate workflow status"></a>
+  <a href="https://github.com/clyote/clyote/actions/workflows/gate.yml"><img src="https://github.com/clyote/clyote/actions/workflows/gate.yml/badge.svg?branch=main" alt="Gate workflow status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
 </p>
 
@@ -33,7 +33,7 @@ Clyote is an open source command-line tool that loads data from APIs, databases 
 On Linux (glibc 2.34 or later) and macOS with Apple silicon:
 
 ```sh
-curl -fsSL https://github.com/clyote/clyote-cli/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/clyote/clyote/releases/latest/download/install.sh | sh
 ```
 
 The script checks the download against its SHA-256, puts one executable in `~/.local/bin`, with a small record of what it installed (`.clyote-install`), and changes nothing else. With Homebrew: `brew install clyote/tap/clyote`.
@@ -41,9 +41,9 @@ The script checks the download against its SHA-256, puts one executable in `~/.l
 <details>
 <summary>Other ways: archive, container image, from source</summary>
 
-- **Archive.** Take the one for your platform from a [release](https://github.com/clyote/clyote-cli/releases), check it with its `.sha256` file and unpack it.
+- **Archive.** Take the one for your platform from a [release](https://github.com/clyote/clyote/releases), check it with its `.sha256` file and unpack it.
 - **Container image.** `ghcr.io/clyote/clyote:X.Y.Z`, signed; there is no `latest` tag. [Verify it](docs/operations/release.md#verify-a-published-image) before you pin it.
-- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --git https://github.com/clyote/clyote-cli --tag vX.Y.Z --locked clyote`. This is also how you [add features](docs/operations/build-features.md).
+- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --git https://github.com/clyote/clyote --tag vX.Y.Z --locked clyote`. This is also how you [add features](docs/operations/build-features.md).
 
 </details>
 
@@ -339,7 +339,7 @@ Check the [delivery guarantees and known gaps](docs/reference/delivery-guarantee
 
 [Browse the documentation](docs/README.md), read the [changelog](CHANGELOG.md) or [upgrade from an earlier release](docs/operations/upgrading.md).
 
-- **Questions and bugs:** open an [issue](https://github.com/clyote/clyote-cli/issues). Choose the template that fits.
+- **Questions and bugs:** open an [issue](https://github.com/clyote/clyote/issues). Choose the template that fits.
 - **Contributions:** [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and open a pull request. Commits carry a `Signed-off-by` line under the [Developer Certificate of Origin](https://developercertificate.org/); there is no CLA.
 - **Security:** [report vulnerabilities privately](SECURITY.md); do not open an issue.
 - **How the project is run:** [GOVERNANCE.md](GOVERNANCE.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).

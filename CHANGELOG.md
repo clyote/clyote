@@ -61,6 +61,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 
 ### Changed
 
+- **The repository is `clyote/clyote`**, before `clyote/clyote-cli`. GitHub redirects the old address. The image of 0.2.0 was signed under the old one: [Upgrading](docs/operations/upgrading.md#the-repository-address) says how to check it.
 - Requests to a source send `User-Agent: clyote/<version>` unless the manifest sets one.
 - Progress counts the pages requested from the source.
 - **A Pipeline has one block for each step: `extract`, `transform` and `enrich`.** `source`, `destination`, `streams`, `output` and the limits of the extraction go under `extract`. A file with them at the top is still read, with the same state, and `validate` says to move them. Messages and `values[].path` point to the keys under `/extract`. [Upgrading](docs/operations/upgrading.md) shows how.

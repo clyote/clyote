@@ -17,7 +17,7 @@ if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
   echo "homebrew-formula: '$version' is not a version such as 0.3.0" >&2
   exit 2
 fi
-base=${CLYOTE_DOWNLOAD_BASE:-https://github.com/clyote/clyote-cli/releases/download}
+base=${CLYOTE_DOWNLOAD_BASE:-https://github.com/clyote/clyote/releases/download}
 
 sha_of() {
   local file="$directory/clyote-$version-$1.tar.gz.sha256" sha
@@ -35,10 +35,10 @@ linux_arm=$(sha_of linux-arm64)
 linux_intel=$(sha_of linux-amd64)
 
 cat <<FORMULA
-# Written by dev/scripts/homebrew-formula.sh of clyote/clyote-cli for the release v$version.
+# Written by dev/scripts/homebrew-formula.sh of clyote/clyote for the release v$version.
 class Clyote < Formula
   desc "Load data from APIs into files, object storage and databases"
-  homepage "https://github.com/clyote/clyote-cli"
+  homepage "https://github.com/clyote/clyote"
   version "$version"
   license "Apache-2.0"
 

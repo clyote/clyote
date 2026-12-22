@@ -2,7 +2,7 @@
 # Install Clyote: download the release archive for this system, check it against its sha256 and put
 # the `clyote` executable in one directory. See docs/operations/install.md.
 #
-#   curl -fsSL https://github.com/clyote/clyote-cli/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/clyote/clyote/releases/latest/download/install.sh | sh
 #   sh install.sh [--uninstall] [--help]
 #
 # Environment:
@@ -17,7 +17,7 @@ set -eu
 # The release workflow writes the version of the release here.
 release_version=''
 
-repository='https://github.com/clyote/clyote-cli'
+repository='https://github.com/clyote/clyote'
 
 say() {
   printf '%s\n' "$*"

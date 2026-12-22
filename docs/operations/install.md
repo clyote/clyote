@@ -3,7 +3,7 @@
 `install.sh` puts the `clyote` executable of a release on Linux (x86_64 and arm64, glibc 2.34 or later: Debian 12, Ubuntu 22.04 and newer) or on macOS with Apple silicon.
 
 ```sh
-curl -fsSL https://github.com/clyote/clyote-cli/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/clyote/clyote/releases/latest/download/install.sh | sh
 ```
 
 `wget -qO-` works in place of `curl -fsSL`. To read the script first, download it and run `sh install.sh`.
@@ -20,7 +20,7 @@ The script downloads the archive of the system, checks it against the sha256 fil
 The sha256 file comes from the same place as the archive, so it finds a damaged download, not a replaced release. To check who built an archive, verify its attestation with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh attestation verify clyote-0.3.0-linux-amd64.tar.gz --repo clyote/clyote-cli
+gh attestation verify clyote-0.3.0-linux-amd64.tar.gz --repo clyote/clyote
 ```
 
 ## Homebrew
@@ -38,7 +38,7 @@ The formula installs the release archive and the bash, zsh and fish completions.
 There is no archive for musl (Alpine), Intel Macs or Windows. Use the container image `ghcr.io/clyote/clyote`, or build from source with Rust 1.98.1 or later:
 
 ```sh
-cargo install --git https://github.com/clyote/clyote-cli --locked clyote
+cargo install --git https://github.com/clyote/clyote --locked clyote
 ```
 
 For Windows see the [operator commands](../reference/windows-ops.md).
