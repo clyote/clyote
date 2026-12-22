@@ -775,7 +775,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MANIFEST-INFER-NO-RECORDS` | Schema inference found no JSON object records at the stream record selector. | Check the stream record selector or provide a sample containing at least one object record. |
 | `CLY-MANIFEST-INVALID` | The manifest cannot be parsed, does not match its schema, or has inconsistent fields. | Correct the field identified by the diagnostic. |
 | `CLY-MANIFEST-LOADING-UNSUPPORTED` | Registered source type does not support its own source-document format. | Use a source type that reads its own source-document format, or select another source type. |
-| `CLY-MANIFEST-NOT-FOUND` | No manifest has the id a Pipeline names. | Check the id. clyote list destinations shows the destinations; a source manifest is <bundle>/manifests/<id>/manifest.yaml. |
+| `CLY-MANIFEST-NOT-FOUND` | No manifest has the id a Pipeline names. | Check the id. clyote list destinations shows the destinations; the manifest of a source is <bundle>/manifests/<id>/manifest.yaml. |
 | `CLY-MANIFEST-PLAN-INVALID` | Source type returned an invalid compiled plan. | Use a build of the source type that returns a valid plan; keep the log of the failure. |
 | `CLY-MANIFEST-PLAN-TOO-LARGE` | Source type execution plan exceeds the 1 MiB limit. | Select fewer streams or simplify the manifest so that the execution plan fits the 1 MiB limit. |
 | `CLY-MANIFEST-REFERENCE-INVALID` | Local reference is missing, cyclic, or exceeds graph limits. | Fix the local reference at the reported path: it must exist, must not form a cycle and must stay within the graph limits. |
