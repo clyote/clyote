@@ -1134,6 +1134,7 @@ pub(super) fn compile_with_declarations(
         budget_groups: None,
         source_document_plan: None,
         continuation: None,
+        resume_from: None,
         client_certificate,
         insecure_http_hosts,
         interval: None,

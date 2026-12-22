@@ -948,9 +948,10 @@ pub fn start_failure_class(code: &str, has_details: bool) -> &'static str {
         "configuration_invalid"
         | "manifest_config_mismatch"
         | "CLY-RUN-PIPELINE-CONFIG-MISMATCH" => "configuration",
-        "CLY-RUN-IDEMPOTENCY-KEY-INVALID" | "deadline_invalid" | "CLY-RUN-MAX-RUNS-INVALID" => {
-            "arguments"
-        }
+        "CLY-RUN-IDEMPOTENCY-KEY-INVALID"
+        | "deadline_invalid"
+        | "CLY-RUN-ENRICH-NOT-ALLOWED"
+        | "CLY-RUN-MAX-RUNS-INVALID" => "arguments",
         "CLY-SECRET-BACKEND-UNAVAILABLE" | "CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE" => "secrets",
         "CLY-RUN-WEBHOOK-NOT-CONFIGURED" | "CLY-RUN-WEBHOOK-LISTENER-FAILED" => "webhook",
         "resources_invalid" => "resources",

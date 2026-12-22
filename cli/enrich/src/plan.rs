@@ -10,6 +10,7 @@
 //! a local estimate, and the output is priced at the most each call
 //! may return, so the dollar figure is an upper bound.
 
+use crate::run::waiting;
 use clyote_core::destinations::DestinationStore;
 pub(crate) use clyote_runtime::derived::overlay::Overlay;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
@@ -137,7 +138,7 @@ impl OutputProducer for PlanProducer {
             None => window.items,
             Some(_) => {
                 let needed = executor
-                    .analysis_needs_call(&window.items, self.cache.as_ref())
+                    .backfill_visits(&window.items, self.cache.as_ref())
                     .map_err(|_| {
                         notice::stopped(Stop::INPUT_FAILED, None, Some("backfill"));
                         ExecutionError::Sink
@@ -253,7 +254,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         stage: args.stage.clone(),
         json: false,
     };
-    let valid = match validate::check(&documents) {
+    let mut valid = match validate::check(&documents) {
         Ok(valid) => valid,
         Err(failure) => {
             return start_failed(
@@ -267,15 +268,36 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         }
     };
     crate::validate::warn_if_unpriced(&valid, console);
-    let loaded = &valid.loaded;
-    notice::begin(&loaded.pipeline_id, None);
+    if let Err(diagnostic) = crate::run::backfill::check_names(&tables(&valid), &args.backfill) {
+        return start_failed(
+            console,
+            json,
+            None,
+            None,
+            "configuration_invalid",
+            Some(failure_of(validate::Failure(vec![diagnostic]))),
+        );
+    }
+    notice::begin(&valid.loaded.pipeline_id, None);
     let limits = limits::run_limits(&clyote_core::read_pipeline_limits(args.pipeline.as_deref()));
-    let (bucket, prefix) = loaded
+    let (bucket, prefix) = valid
+        .loaded
         .plan
         .destination()
         .map(|destination| (destination.bucket.clone(), destination.prefix.clone()))
         .unwrap_or_default();
-    crate::store::remember_prefix(loaded, &prefix);
+    crate::store::remember_prefix(&valid.loaded, &prefix);
+    // A backfill reads from the start by itself, whatever waits.
+    let standing = if args.backfill.is_empty() {
+        waiting::standing(&mut valid, &limits, &bucket, &prefix)
+    } else {
+        waiting::Standing::default()
+    };
+    let loaded = &valid.loaded;
+    if standing.nothing_can_run {
+        report_blocked(console, args, &valid.block, &loaded.pipeline_id, &standing);
+        return EXIT_SUCCESS;
+    }
     let (real, cache): (Option<DestinationStore>, Arc<dyn ResultCache>) =
         match ProcessStores::open_existing(loaded, &bucket, &prefix) {
             Err(code) => return start_failed(console, json, None, None, code, None),
@@ -397,6 +419,11 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
     let input_items = input_items.load(Ordering::Relaxed);
     if found.is_empty() && input_items <= item_limit(&valid.block) {
         let note = "the pipeline has no new input rows: nothing would be called";
+        if !json {
+            for line in waiting_note(args, &standing) {
+                console.out(&line);
+            }
+        }
         if json {
             console.out(&json!({"pipeline": loaded.pipeline_id, "items": 0, "skipped": 0, "skipped_reasons": Skips::default().to_json(), "max_items_per_run": item_limit(&valid.block), "input_items": 0, "over_max_items_per_run": false, "max_calls_per_run": valid.block.limits.as_ref().and_then(|l| l.max_calls_per_run), "max_tokens": valid.block.budget.as_ref().and_then(|b| b.max_tokens), "estimated_tokens": 0, "calls": 0, "cache_hits": 0, "estimated_usd": 0.0, "tables": [], "note": note}).to_string());
         } else {
@@ -411,8 +438,68 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         &loaded.pipeline_id,
         input_items,
         &found,
+        &standing,
     );
     EXIT_SUCCESS
+}
+
+/// What `plan` says when no operation of the stage can run: the run would read and call nothing.
+fn report_blocked(
+    console: &mut dyn Console,
+    args: &PlanArgs,
+    block: &EnrichBlock,
+    pipeline: &str,
+    standing: &waiting::Standing,
+) {
+    let limit = item_limit(block);
+    if args.json {
+        console.out(
+            &json!({
+                "pipeline": pipeline,
+                "items": 0,
+                "calls": 0,
+                "cache_hits": 0,
+                "estimated_usd": 0.0,
+                "tables": [],
+                "max_items_per_run": limit,
+                "waiting_operations": standing.operations,
+                "rows_waiting": standing.rows_waiting,
+                "over_max_items_per_run": standing.rows_waiting.is_some_and(|rows| rows > limit),
+                "note": "every operation waits for a taxonomy: nothing would be called",
+            })
+            .to_string(),
+        );
+        return;
+    }
+    console.out(&format!("Plan for {pipeline}: nothing would be called."));
+    let wait = waiting::Wait {
+        operations: &standing.operations,
+        rows: standing.rows_waiting,
+        stage_id: pipeline,
+        max_items_per_run: limit,
+        pipeline: args.pipeline.as_deref(),
+        stage: args.stage.as_deref(),
+    };
+    for line in wait.lines(true) {
+        console.out(&line);
+    }
+}
+
+/// The lines about operations that wait beside others that run.
+fn waiting_note(args: &PlanArgs, standing: &waiting::Standing) -> Vec<String> {
+    if standing.operations.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![format!(
+        "  Waiting for a taxonomy: {}. A run leaves its columns empty, and fills them after the approval.",
+        standing.operations.join(", ")
+    )];
+    lines.extend(waiting::next_steps(
+        args.pipeline.as_deref(),
+        args.stage.as_deref(),
+        &standing.operations,
+    ));
+    lines
 }
 
 fn report(
@@ -422,6 +509,7 @@ fn report(
     pipeline: &str,
     input_items: u64,
     found: &[TableEstimate],
+    standing: &waiting::Standing,
 ) {
     let calls: u64 = found.iter().map(|f| f.estimate.calls()).sum();
     let hits: u64 = found.iter().map(|f| f.estimate.cache_hits()).sum();
@@ -451,8 +539,7 @@ fn report(
     let run_cap = block.limits.as_ref().and_then(|l| l.max_calls_per_run);
     let limit = item_limit(block);
     if args.json {
-        console.out(
-            &json!({
+        let mut value = json!({
                 "pipeline": pipeline,
                 "items": items,
                 "skipped": skips.total(),
@@ -473,9 +560,18 @@ fn report(
                 "max_calls_per_run": run_cap,
                 "over_max_calls_per_run": run_cap.is_some_and(|cap| calls > cap),
                 "tables": found.iter().map(|table| table_value(block, pipeline, table)).collect::<Vec<_>>(),
-            })
-            .to_string(),
-        );
+        });
+        if !standing.operations.is_empty() {
+            value["waiting_operations"] = json!(standing.operations);
+        }
+        if let Some((waited, new)) = standing.catching_up {
+            value["waited_rows"] = json!(waited);
+            value["new_rows"] = json!(new);
+        }
+        if block.model.pricing.is_none() {
+            value["cost_unknown"] = json!(true);
+        }
+        console.out(&value.to_string());
         return;
     }
     console.out(&format!("Plan for {pipeline}:"));
@@ -497,9 +593,17 @@ fn report(
             console.out(&format!("    {reason}: {count}"));
         }
     }
+    if let Some((waited, new)) = standing.catching_up {
+        console.out(&format!(
+            "  {waited} row(s) that waited for a taxonomy, plus {new} new: the run reads both."
+        ));
+    }
     console.out(&format!(
         "  {calls} model call(s), {hits} result(s) already in the cache."
     ));
+    for line in waiting_note(args, standing) {
+        console.out(&line);
+    }
     // A chat-completions endpoint counts no tokens before a call: the input is an estimate.
     let (inputs, most) = if block.model.provider == Provider::ChatCompletions {
         ("About ", "about")
@@ -509,7 +613,13 @@ fn report(
     console.out(&format!(
         "  {inputs}{input} input token(s), at most {output} output token(s)."
     ));
-    console.out(&format!("  Estimated cost: {most} ${usd:.6}."));
+    let unpriced = block.model.pricing.is_none();
+    let estimated = crate::cost::amount(usd, unpriced);
+    console.out(&if unpriced {
+        format!("  Estimated {estimated}.")
+    } else {
+        format!("  Estimated cost: {most} {estimated}.")
+    });
     if let Some(cap) = total
         && tokens > cap
     {
@@ -541,8 +651,12 @@ fn report(
     for found in found {
         for op in &found.estimate.operations {
             console.out(&format!(
-                "  {}.{}: {} call(s), {} cache hit(s), ${:.6}",
-                found.table, op.operation, op.calls, op.cache_hits, op.usd
+                "  {}.{}: {} call(s), {} cache hit(s), {}",
+                found.table,
+                op.operation,
+                op.calls,
+                op.cache_hits,
+                crate::cost::amount(op.usd, unpriced)
             ));
             if let Some(cost) = operation_cost(block, pipeline, &found.table, &op.operation) {
                 console.out(&format!("    model and cost: {}", cost.line()));

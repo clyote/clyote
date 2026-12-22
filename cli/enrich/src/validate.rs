@@ -204,7 +204,7 @@ fn explain_missing(valid: &Valid, pipeline: &Value, found: &mut [Diagnostic]) {
 /// Gives each output table that declares no schema the one `describe` prints, with the key columns
 /// typed from the input. A table with a key column of unknown type keeps none, and the check of
 /// the schemas says so.
-fn derive_schemas(
+pub(crate) fn derive_schemas(
     loaded: &mut ValidatedConfiguration,
     block: &EnrichBlock,
     inputs: Option<&crate::types::InputColumns>,

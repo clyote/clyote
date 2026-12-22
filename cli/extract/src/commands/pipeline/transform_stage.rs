@@ -1,6 +1,7 @@
 //! The `transform` stage `create stage --kind transform` writes: the streams it reads, one output table
 //! for each with a starter SQL file, the primary key, and the table's schema.
 use super::{Built, Problem, StreamInfo};
+use clyote_runtime::table::clean;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 
@@ -88,15 +89,53 @@ fn key_columns(stream: &StreamInfo, columns: &[String]) -> Option<(Vec<String>, 
     usable(&required).then_some((required, true))
 }
 
-fn starter_sql(relation: &str, columns: &[String]) -> String {
+/// The schema of a table that holds the columns of a stream: a column the raw relation keeps as
+/// JSON text (an array, an object or several types) is declared as that text, since a table column
+/// holds one scalar type. The second value names those columns.
+fn table_schema(stream_schema: &Value) -> (Value, Vec<String>) {
+    let mut schema = stream_schema.clone();
+    let mut texts = Vec::new();
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        for (name, property) in properties {
+            if let Some(text) = clyote_core::mapping::json_text_column(stream_schema, property) {
+                *property = text;
+                texts.push(name.clone());
+            }
+        }
+        schema["type"] = json!("object");
+    }
+    (schema, texts)
+}
+
+fn starter_sql(relation: &str, columns: &[String], texts: &[String]) -> String {
     let list: Vec<String> = columns
         .iter()
         .map(|column| format!("  {}", quoted(column)))
         .collect();
+    let note = if texts.is_empty() {
+        String::new()
+    } else {
+        let names: Vec<String> = texts
+            .iter()
+            .map(|name| format!("`{}`", clean(name)))
+            .collect();
+        format!(
+            "-- {}: arrays, objects and mixed types arrive as JSON text, and the schema declares them as strings.\n",
+            names.join(", ")
+        )
+    };
+    // Names come from the source's own keys: a line break would end a `--` comment and leave
+    // the rest of the name as SQL.
+    let shown = clean(relation);
+    let from = if valid_table(relation) {
+        relation.to_owned()
+    } else {
+        quoted(relation)
+    };
     format!(
-        "-- Starter SQL of a transform stage for stream `{relation}`. Edit freely: rename, cast and filter columns.\n\
-         -- `{relation}` is the raw relation: the rows the raw pipeline committed.\n\
-         SELECT\n{}\nFROM {relation}\n",
+        "-- Starter SQL of a transform stage for stream `{shown}`. Edit freely: rename, cast and filter columns.\n\
+         -- `{shown}` is the raw relation: the rows the raw pipeline committed.\n\
+         {note}SELECT\n{}\nFROM {from}\n",
         list.join(",\n")
     )
 }
@@ -243,11 +282,12 @@ pub(super) fn build(
             }
         };
         let sql = format!("sql/{table}.sql");
+        let (schema, texts) = table_schema(&schema);
         outputs.insert(
             table.clone(),
             json!({"sql": sql, "primary_key": key, "schema": schema}),
         );
-        files.push((PathBuf::from(sql), starter_sql(relation, &columns)));
+        files.push((PathBuf::from(sql), starter_sql(relation, &columns, &texts)));
     }
     Ok(Built {
         id,
@@ -260,6 +300,9 @@ pub(super) fn build(
         ],
         notes,
         files,
-        table: None,
     })
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/pipeline/transform_stage.rs"]
+mod tests;

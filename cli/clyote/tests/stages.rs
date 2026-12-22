@@ -249,6 +249,11 @@ fn run_extracts_and_transforms_and_enriches_only_when_told() {
         "{first} {stderr}"
     );
     assert_eq!(generate_calls(&bundle.model), 0);
+    assert_eq!(
+        first["stages"][0]["outputs"],
+        json!([{"stream": "species", "records": 2}]),
+        "{first}"
+    );
 
     // The same key extracts nothing again and reuses the transform; the model is called once a row.
     let (code, enriched, stderr) = bundle.run("key-1", &["--with-enrich"]);
@@ -261,6 +266,14 @@ fn run_extracts_and_transforms_and_enriches_only_when_told() {
         "{enriched} {stderr}"
     );
     assert_eq!(generate_calls(&bundle.model), 2, "{enriched}");
+    assert_eq!(
+        enriched["stages"][1]["outputs"],
+        json!([{"stream": "species_notes", "records": 2}]),
+        "{enriched}"
+    );
+    let (code, status, stderr) = bundle.clyote(&["status"]);
+    assert_eq!(code, Some(0), "{status} {stderr}");
+    assert_eq!(status.matches("  rows 2  ").count(), 2, "{status}");
 
     let (code, again, stderr) = bundle.run("key-1", &["--with-enrich"]);
     assert_eq!(code, Some(0), "{again} {stderr}");
@@ -432,6 +445,8 @@ fn one_stage_is_run_shown_sampled_and_asked_for_its_status() {
     let (code, _, stderr) = bundle.clyote(&["run", "--stage", "species-notes"]);
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.contains("add --with-enrich, or --plan"), "{stderr}");
+    assert!(stderr.contains("CLY-RUN-ENRICH-NOT-ALLOWED"), "{stderr}");
+    assert!(!stderr.contains("failed validation"), "{stderr}");
     let (code, _, stderr) = bundle.clyote(&["sample", "--stage", "species-notes"]);
     assert_eq!(code, Some(2), "{stderr}");
     let (code, _, stderr) = bundle.clyote(&["run", "--stage", "nothing"]);
@@ -620,8 +635,10 @@ fn a_service_names_once_the_enrich_stage_it_will_not_run() {
     let bundle = Bundle::new("serve-left", "SELECT id, name FROM items", "string", "");
     let service = serve_port::Serve::start(serve(&bundle));
     let log = service.stderr_text();
+    // One line: its `message` repeats the event's name, so the count is of the field.
     assert_eq!(
-        log.matches("clyote_serve_stage_not_run").count(),
+        log.matches("\"event\":\"clyote_serve_stage_not_run\"")
+            .count(),
         1,
         "{log}"
     );

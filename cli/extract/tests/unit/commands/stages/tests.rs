@@ -182,3 +182,135 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
     );
     std::fs::remove_file(succeeds).unwrap();
 }
+
+/// A stage that waits for a taxonomy and has written nothing: what reads it is not run, and says
+/// that it waits, so no missing input is reported as a failure.
+#[cfg(unix)]
+#[test]
+fn a_stage_that_reads_a_waiting_stage_waits_with_it() {
+    use crate::commands::run::hosted_run_args;
+    use clyote_runtime::companion::LocationSource;
+    use std::os::unix::fs::PermissionsExt;
+
+    let blocked = std::env::temp_dir().join(format!("stage-{}", Uuid::new_v4()));
+    std::fs::write(
+        &blocked,
+        "#!/bin/sh\necho '{\"status\":\"waiting_for_taxonomy\",\"outputs\":[],\"outputs_written\":false,\"waiting_operations\":[\"kind\"]}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let step = |id: &str, tool, after: &[&str]| Step {
+        id: id.to_owned(),
+        tool,
+        after: after.iter().map(|id| (*id).to_owned()).collect(),
+    };
+    let stages = Stages {
+        steps: vec![
+            step("notes", Tool::Enrich, &[]),
+            step("summary", Tool::Transform, &["notes"]),
+            step("report", Tool::Transform, &["summary"]),
+        ],
+        served: BTreeSet::new(),
+        in_place: true,
+    };
+    let mut args = hosted_run_args("orders".into(), "key".to_owned(), Default::default());
+    args.json = false;
+    args.serve_stages = false;
+    args.with_enrich = true;
+    let telemetry = crate::commands::telemetry::Telemetry::disabled();
+    let host = RunHost {
+        cancellation: &clyote_core::execution::NeverCancelled,
+        telemetry: &telemetry,
+        pipeline_pin: None,
+        runs_sharing: 1,
+        request_observer: None,
+        process_context: false,
+        service: None,
+    };
+    let located = |path: &Path| Located {
+        path: path.to_owned(),
+        source: LocationSource::Beside,
+    };
+    // The two that read it would fail if they ran.
+    let programs = [
+        ("notes".to_owned(), located(&blocked)),
+        ("summary".to_owned(), located(Path::new("/bin/false"))),
+        ("report".to_owned(), located(Path::new("/bin/false"))),
+    ];
+    let mut terminal = Terminal::default();
+    let outcome = apply(&stages, &args, &programs, "key", &mut terminal, &host);
+
+    assert_eq!(outcome.exit, EXIT_SUCCESS, "{:?}", terminal.0);
+    let statuses: Vec<&str> = outcome
+        .entries
+        .iter()
+        .filter_map(|entry| entry["status"].as_str())
+        .collect();
+    assert_eq!(statuses, ["waiting_for_taxonomy", "waiting", "waiting"]);
+    assert_eq!(
+        terminal.0,
+        [
+            "Stage notes (enrich): waiting for a taxonomy: kind. Nothing was read or written.".to_owned(),
+            format!(
+                "Stage notes needs approved labels for kind: {CLI} enrich taxonomy propose orders --stage notes --operation kind (it ends with the approve command)."
+            ),
+            "Stage summary (transform): not run: it reads stage notes, which waits for a taxonomy and has written nothing yet.".to_owned(),
+            "Stage report (transform): not run: it reads stage summary, which waits for a taxonomy and has written nothing yet.".to_owned(),
+        ]
+    );
+    std::fs::remove_file(blocked).unwrap();
+}
+
+/// At a terminal the lines for people come from the parent: a child's events are not printed as
+/// JSON between them.
+#[test]
+fn a_child_event_reaches_a_person_as_words_or_not_at_all() {
+    let said = |line: &str| for_a_person(line);
+
+    assert_eq!(
+        said(r#"{"severity":"INFO","event":"clyote_enrich_started","message":"x"}"#),
+        None
+    );
+    assert_eq!(
+        said(r#"{"severity":"WARNING","event":"clyote_enrich_warning","reason":"no prices"}"#)
+            .map(|line| line.contains("enrich warning: no prices") && !line.contains('{')),
+        Some(true)
+    );
+    assert_eq!(said("plain text"), Some("plain text".to_owned()));
+}
+
+#[test]
+fn a_stage_without_its_taxonomy_file_names_the_propose_command() {
+    let path = document(
+        "labels",
+        "enrich:\n  tag:\n    outputs:\n      t:\n        operations:\n          topic: {kind: classification, taxonomy: {file: no-such-labels.yaml}}\n          note: {kind: summary}\n",
+    );
+
+    let said = label_steps_of(&path, "tag");
+
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("needs approved labels for topic")
+            && said[0].contains("enrich taxonomy propose ")
+            && said[0].contains("--stage tag --operation topic"),
+        "{said:?}"
+    );
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_cost_without_a_price_list_is_not_shown_as_zero() {
+    let answer = json!({
+        "status": "succeeded",
+        "provider_calls": 3,
+        "cost_usd": 0.0,
+        "cost_unknown": true,
+    });
+
+    let said = summary(&answer);
+
+    assert!(
+        said.ends_with(" 3 model call(s), cost unknown: no model.pricing.") && !said.contains('$'),
+        "{said}"
+    );
+}

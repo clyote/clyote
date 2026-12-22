@@ -4,6 +4,7 @@ use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::table;
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 #[derive(clap::Args)]
@@ -198,7 +199,19 @@ fn stage_runs(
         .map(|step| {
             let mut entry = serde_json::json!({"stage": step.id, "tool": step.tool.key()});
             match last_run(&path, step, cancellation) {
-                Ok(run) => entry["last_run"] = run,
+                Ok(mut run) => {
+                    // A stage's own run commits no row: its tables do, each by a run of its own
+                    // that starts and ends within it.
+                    let at = |key: &str| run[key].as_str()?.parse::<DateTime<Utc>>().ok();
+                    if let (Some(from), Some(to)) = (at("started_at"), at("finished_at")) {
+                        let outputs = stage_outputs(&path, step, from, to, cancellation);
+                        if !outputs.is_empty() {
+                            run["rows"] = serde_json::json!(records_of(&outputs));
+                            entry["outputs"] = serde_json::Value::Array(outputs);
+                        }
+                    }
+                    entry["last_run"] = run;
+                }
                 Err(code) => entry["code"] = serde_json::json!(code),
             }
             entry
@@ -211,8 +224,85 @@ fn stage_runs(
 fn last_run(
     path: &std::path::Path,
     step: &clyote_core::transform::Step,
-    cancellation: &impl clyote_core::execution::CancellationPort,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
 ) -> Result<serde_json::Value, &'static str> {
+    let runs = stage_history(path, step, &[None], 1, cancellation)?;
+    Ok(runs
+        .into_iter()
+        .flatten()
+        .next()
+        .map_or(serde_json::Value::Null, |list| {
+            runs_value(&list)["runs"]
+                .get(0)
+                .cloned()
+                .unwrap_or(serde_json::Value::Null)
+        }))
+}
+
+/// The rows each table of the stage `step` got from the runs that started between `from` and
+/// `to`, as `outputs` of a result. Empty when no run wrote one, or the history cannot be read.
+pub(super) fn stage_outputs(
+    path: &std::path::Path,
+    step: &clyote_core::transform::Step,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
+) -> Vec<serde_json::Value> {
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return Vec::new();
+    };
+    let tables: Vec<&str> = document[step.tool.key()][step.id.as_str()]["outputs"]
+        .as_object()
+        .map(|outputs| outputs.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+    let ids: Vec<Option<&str>> = tables.iter().copied().map(Some).collect();
+    let Ok(lists) = stage_history(
+        path,
+        step,
+        &ids,
+        clyote_core::commit::MAX_RECENT_RUNS,
+        cancellation,
+    ) else {
+        return Vec::new();
+    };
+    tables
+        .iter()
+        .zip(lists)
+        .filter_map(|(table, list)| {
+            let records = rows_between(&list?.runs, from, to)?;
+            Some(serde_json::json!({"stream": table, "records": records}))
+        })
+        .collect()
+}
+
+/// The rows the runs of `runs` that started between `from` and `to` committed; `None` without one.
+fn rows_between(
+    runs: &[clyote_core::commit::RunSummary],
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Option<u64> {
+    runs.iter()
+        .filter(|run| run.state == "succeeded" && run.started_at >= from && run.started_at <= to)
+        .map(|run| run.rows)
+        .reduce(u64::saturating_add)
+}
+
+/// The rows of the `outputs` of a result, added up.
+pub(super) fn records_of(outputs: &[serde_json::Value]) -> u64 {
+    outputs
+        .iter()
+        .filter_map(|output| output["records"].as_u64())
+        .sum()
+}
+
+/// The newest runs of the stage (`None`) or of its tables (`Some`), in the order asked.
+fn stage_history(
+    path: &std::path::Path,
+    step: &clyote_core::transform::Step,
+    tables: &[Option<&str>],
+    limit: usize,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
+) -> Result<Vec<Option<clyote_core::commit::RunList>>, &'static str> {
     const UNAVAILABLE: &str = "CLY-STATUS-UNAVAILABLE";
     crate::register_destinations().map_err(|_| crate::ADAPTER_REGISTRATION_FAILED)?;
     let loaded = clyote_runtime::load::load_stage(Some(path), step.tool, Some(&step.id), || {})
@@ -227,24 +317,27 @@ fn last_run(
     let Some(mut control) =
         clyote_core::destinations::open_control(request).map_err(|_| UNAVAILABLE)?
     else {
-        return Ok(serde_json::Value::Null);
+        return Ok(tables.iter().map(|_| None).collect());
     };
     let mut history =
         clyote_core::commit::HistoryReadContext::new(Duration::from_secs(30), Some(cancellation));
-    let list = clyote_core::commit::list_recent_runs(
-        &mut control,
-        &loaded.pipeline_id,
-        1,
-        Duration::from_secs(10),
-        &mut history,
-    )
-    .map_err(|_| UNAVAILABLE)?;
-    Ok(list.map_or(serde_json::Value::Null, |list| {
-        runs_value(&list)["runs"]
-            .get(0)
-            .cloned()
-            .unwrap_or(serde_json::Value::Null)
-    }))
+    tables
+        .iter()
+        .map(|table| {
+            let id = match table {
+                Some(table) => format!("{}--{table}", loaded.pipeline_id),
+                None => loaded.pipeline_id.clone(),
+            };
+            clyote_core::commit::list_recent_runs(
+                &mut control,
+                &id,
+                limit,
+                Duration::from_secs(10),
+                &mut history,
+            )
+            .map_err(|_| UNAVAILABLE)
+        })
+        .collect()
 }
 
 /// The line of one stage in a run listing.

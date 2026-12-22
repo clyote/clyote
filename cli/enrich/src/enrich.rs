@@ -60,6 +60,8 @@ pub struct Totals {
     pub items_skipped_too_large: u64,
     /// The retries of the model calls, by the reason of each.
     pub retries: RetryReasons,
+    /// The stage sets no `model.pricing`, so `cost_usd` says nothing about what was paid.
+    pub unpriced: bool,
 }
 
 impl Totals {
@@ -86,6 +88,11 @@ impl SharedTotals {
 
     pub fn get(&self) -> Totals {
         *self.lock()
+    }
+
+    /// Notes that the run has no price list.
+    pub fn set_unpriced(&self, unpriced: bool) {
+        self.lock().unpriced = unpriced;
     }
 }
 
@@ -577,7 +584,7 @@ impl EnrichProducer {
             .count() as u64
     }
 
-    /// A backfill visits only the rows that lack a named field.
+    /// The rows a backfill visits (see [`Executor::backfill_visits`]).
     fn backfill_items(
         &self,
         executor: &Executor,
@@ -585,7 +592,7 @@ impl EnrichProducer {
     ) -> Result<Vec<ExecItem>, ExecutionError> {
         if self.backfill.is_some() {
             let needed = executor
-                .analysis_needs_call(&items, self.cache.as_ref())
+                .backfill_visits(&items, self.cache.as_ref())
                 .map_err(|_| {
                     notice::stopped(Stop::INPUT_FAILED, None, Some("backfill"));
                     ExecutionError::Sink

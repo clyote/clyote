@@ -1,7 +1,6 @@
 //! The `clyote enrich` stage `create stage --kind enrich` writes: one classification operation over a text
 //! column or a landed file of one stream, one output table, the model, and the token limit. The
-//! output schema is the one `clyote enrich validate --print-schema` prints for the stage, so the schema
-//! `create stage` writes is the one the engine computes.
+//! output declares no schema: the engine computes its columns from the operations.
 use super::{Built, Problem, StreamInfo};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -98,6 +97,93 @@ fn check_taxonomy(directory: &Path, file: &str) -> Result<(), Problem> {
     Ok(())
 }
 
+/// The options the stage cannot be written without and `flags` does not give, all of them at once,
+/// with an example of the line that gives them.
+fn check_required(
+    streams: &[StreamInfo],
+    selected: &[String],
+    flags: &Flags,
+) -> Result<(), Problem> {
+    let chat = flags.provider.as_deref() == Some("chat_completions");
+    let only = match selected {
+        [only] => Some(only),
+        _ => None,
+    };
+    let stream = flags
+        .stream
+        .as_ref()
+        .or(only)
+        .and_then(|name| streams.iter().find(|stream| &stream.name == name));
+    let columns = stream
+        .and_then(|stream| stream.schema.as_ref())
+        .and_then(|schema| schema["properties"].as_object());
+    let text = columns
+        .and_then(|columns| columns.iter().find(|(_, schema)| is_text(schema)))
+        .map_or("COLUMN", |(name, _)| name.as_str());
+    // Each missing option: how to write it, and what the example gives it.
+    let mut missing: Vec<(&str, String)> = Vec::new();
+    if flags.stream.is_none() && only.is_none() {
+        let first = selected.first().map_or("NAME", String::as_str);
+        missing.push(("--stream NAME", format!("--stream {first}")));
+    }
+    if flags.input.is_none() {
+        missing.push((
+            "--enrich-input text:COLUMN, file or files:CONTENT_TYPE_PREFIX (what the model reads)",
+            format!("--enrich-input text:{text}"),
+        ));
+    }
+    if chat && flags.endpoint.is_none() {
+        missing.push((
+            "--enrich-endpoint URL",
+            "--enrich-endpoint https://models.example.com/v1".to_owned(),
+        ));
+    }
+    if flags.model.is_none() {
+        missing.push(if chat {
+            ("--enrich-model NAME", "--enrich-model my-model".to_owned())
+        } else {
+            (
+                "--enrich-model PROJECT/LOCATION/NAME",
+                "--enrich-model my-project/us-central1/gemini-2.5-flash".to_owned(),
+            )
+        });
+    }
+    if flags.max_tokens.is_none() {
+        missing.push((
+            "--enrich-max-tokens N (the most tokens, input plus output, the stage may use)",
+            "--enrich-max-tokens 1000000".to_owned(),
+        ));
+    }
+    let keyless = stream.is_some_and(|stream| {
+        stream.primary_key.is_empty() || stream.primary_key.iter().any(|path| path.len() != 1)
+    });
+    if flags.key.is_none() && keyless {
+        let first = columns
+            .and_then(|columns| columns.keys().next())
+            .map_or("COLUMN", String::as_str);
+        missing.push((
+            "--enrich-key COLUMN (the stream has no primary key)",
+            format!("--enrich-key {first}"),
+        ));
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let (options, example): (Vec<&str>, Vec<String>) = missing.into_iter().unzip();
+    let message = format!(
+        "create stage --kind enrich also needs: {}. For example, add: {}",
+        options.join("; "),
+        example.join(" ")
+    );
+    Err(
+        if options.len() == 1 && options[0].starts_with("--enrich-max-tokens") {
+            Problem::coded("ENR-TOKEN-LIMIT-REQUIRED", message)
+        } else {
+            Problem::refused(message)
+        },
+    )
+}
+
 fn number(flag: &str, text: &str) -> Result<f64, Problem> {
     text.parse::<f64>()
         .ok()
@@ -111,12 +197,12 @@ pub(super) fn build(
     streams: &[StreamInfo],
     selected: &[String],
     flags: &Flags,
-    schema: Option<&Value>,
 ) -> Result<Built, Problem> {
     let id = flags
         .stage
         .clone()
         .unwrap_or_else(|| format!("{pipeline_id}-enrich"));
+    check_required(streams, selected, flags)?;
     let stream_name = match (&flags.stream, selected) {
         (Some(stream), _) if selected.contains(stream) => stream.clone(),
         (Some(stream), _) if stream.contains(':') => {
@@ -260,7 +346,6 @@ pub(super) fn build(
     let output = json!({
         "primary_key": key,
         "operations": {operation_name: Value::Object(classification)},
-        "schema": schema.cloned().unwrap_or_else(|| json!({"type": "object"})),
     });
     let mut fields = vec![("input".to_owned(), json!({"stream": stream_name}))];
     let mut notes = vec![("input", "The stream the stage reads.")];
@@ -281,7 +366,7 @@ pub(super) fn build(
         ),
         (
             "outputs",
-            "The table the stage writes: its key, what the model decides and its columns.",
+            "The table the stage writes: its key and what the model decides. Its columns are computed.",
         ),
     ]);
     let notes = notes
@@ -294,6 +379,9 @@ pub(super) fn build(
         fields,
         notes,
         files,
-        table: Some(table),
     })
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/pipeline/enrich_stage.rs"]
+mod tests;

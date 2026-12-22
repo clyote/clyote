@@ -31,7 +31,7 @@ pub(crate) fn surface_of(tool: Tool) -> &'static companion::Tool {
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -55,6 +55,8 @@ use super::run::{RunArgs, RunHost, Tail};
 
 /// The code of a run whose extraction committed and a stage failed.
 const STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
+/// The code of `--stage` on a stage that costs money without `--with-enrich`.
+const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
 /// The code of `--no-stages` on a source that only the stages read.
 const NO_EXTRACTION: &str = "CLY-RUN-NO-EXTRACTION";
 
@@ -170,7 +172,7 @@ pub(crate) fn asked(
         };
         if !args.backfill.is_empty() && !kind::of(step.tool).costs_money {
             console.err(&format!(
-                "--backfill fills analysis fields of an enrich stage; {} has none.",
+                "--backfill fills analysis fields and classifications of an enrich stage; {} has none.",
                 name(step)
             ));
             return refuse(console, args, host, "configuration_invalid");
@@ -180,7 +182,7 @@ pub(crate) fn asked(
                 "{} calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
                 name(step)
             ));
-            return refuse(console, args, host, "configuration_invalid");
+            return refuse(console, args, host, ENRICH_NOT_ALLOWED);
         }
     }
     if args.plan {
@@ -469,6 +471,45 @@ fn stage_command(pipeline: &str, step: &Step, plan: bool) -> String {
     format!("{CLI} run {pipeline} --stage {}{option}", step.id)
 }
 
+/// The classifications of the enrich stage `id` of `document` whose taxonomy file is not written:
+/// their labels are still to be proposed and approved. `directory` is the Pipeline's.
+fn unlabelled<'a>(document: &'a Value, directory: &Path, id: &str) -> Vec<&'a str> {
+    document["enrich"][id]["outputs"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(_, output)| output["operations"].as_object().into_iter().flatten())
+        .filter(|(_, operation)| {
+            operation["kind"] == "classification"
+                && operation["taxonomy"]["file"]
+                    .as_str()
+                    .is_some_and(|file| !directory.join(file).exists())
+        })
+        .map(|(name, _)| name.as_str())
+        .collect()
+}
+
+/// The line that says the labels of `operation` of the stage `id` come first, with the command.
+fn label_step(pipeline: &Path, id: &str, operation: &str) -> String {
+    format!(
+        "Stage {id} needs approved labels for {operation}: {CLI} enrich taxonomy propose {} --stage {id} --operation {operation} (it ends with the approve command).",
+        quoted(pipeline)
+    )
+}
+
+/// [`label_step`] for each classification of the stage `id` that has no labels yet; nothing for
+/// another stage, or a Pipeline that cannot be read.
+pub(crate) fn label_steps_of(pipeline: &Path, id: &str) -> Vec<String> {
+    let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
+        return Vec::new();
+    };
+    let directory = pipeline.parent().unwrap_or_else(|| Path::new(""));
+    unlabelled(&document, directory, id)
+        .into_iter()
+        .map(|operation| label_step(pipeline, id, operation))
+        .collect()
+}
+
 /// Runs the stages in order and says what each did.
 fn apply<'a>(
     stages: &'a Stages,
@@ -487,6 +528,9 @@ fn apply<'a>(
     // The stages that did not finish: what reads them is not run.
     let mut unfinished: BTreeSet<&str> = BTreeSet::new();
     let mut pending: Vec<&str> = Vec::new();
+    // The stages whose tables no run has written, because a taxonomy is not approved: what reads
+    // them waits too.
+    let mut unwritten: BTreeSet<&str> = BTreeSet::new();
     let mut failed: Option<&Step> = None;
     let (mut busy, mut cancelled) = (false, false);
     for step in stages.listed(args) {
@@ -528,6 +572,27 @@ fn apply<'a>(
             entries.push(Value::Object(entry));
             continue;
         }
+        let waits: Vec<&str> = step
+            .after
+            .iter()
+            .map(String::as_str)
+            .filter(|id| unwritten.contains(id))
+            .collect();
+        if !waits.is_empty() {
+            unwritten.insert(&step.id);
+            if !args.json {
+                console.out(&format!(
+                    "{}: not run: it reads stage {}, which waits for a taxonomy and has written nothing yet.",
+                    name(step),
+                    waits.join(", ")
+                ));
+            }
+            entry.insert("status".to_owned(), json!("waiting"));
+            entry.insert("after".to_owned(), json!(waits));
+            entries.push(Value::Object(entry));
+            continue;
+        }
+        let began = chrono::Utc::now();
         let ran = execute(
             step,
             program,
@@ -536,7 +601,7 @@ fn apply<'a>(
             args,
             host,
         );
-        let (code, answer) = match &ran {
+        let (code, mut answer) = match &ran {
             Ok(output) => (output.status.code(), answer(&output.stdout)),
             Err(error) => {
                 console.err(&format!("{} could not be started: {error}", name(step)));
@@ -545,8 +610,33 @@ fn apply<'a>(
         };
         copy(&answer, &mut entry);
         if code == Some(i32::from(EXIT_SUCCESS)) {
+            if answer["outputs_written"] == false {
+                unwritten.insert(&step.id);
+            }
+            // The stage's own run commits no row: its tables do, each by a run of its own.
+            if answer["idle"] != true && answer["reused"] != true {
+                let outputs = super::status::stage_outputs(
+                    pipeline,
+                    step,
+                    began,
+                    chrono::Utc::now(),
+                    host.cancellation,
+                );
+                if !outputs.is_empty() {
+                    entry.insert("outputs".to_owned(), Value::Array(outputs.clone()));
+                    answer["outputs"] = Value::Array(outputs);
+                }
+            }
             if !args.json {
                 console.out(&format!("{}: {}", name(step), summary(&answer)));
+                for operation in answer["waiting_operations"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    console.out(&label_step(pipeline, &step.id, operation));
+                }
             }
             entry.entry("status").or_insert_with(|| json!("succeeded"));
             entries.push(Value::Object(entry));
@@ -602,6 +692,11 @@ fn apply<'a>(
             "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run {shown} --plan --stage {first}`, then run with --with-enrich.",
             pending.join(", ")
         ));
+        for id in &pending {
+            for line in label_steps_of(pipeline, id) {
+                console.out(&line);
+            }
+        }
     }
     let exit = if failed.is_some() {
         EXIT_RUN_FAILED
@@ -652,6 +747,8 @@ fn answer(stdout: &[u8]) -> Value {
 fn copy(answer: &Value, entry: &mut Map<String, Value>) {
     for field in [
         "status",
+        "waiting_operations",
+        "rows_waiting",
         "run_id",
         "reused",
         "idle",
@@ -662,6 +759,7 @@ fn copy(answer: &Value, entry: &mut Map<String, Value>) {
         "provider_calls",
         "cache_hits",
         "cost_usd",
+        "cost_unknown",
     ] {
         if let Some(value) = answer.get(field).filter(|value| !value.is_null()) {
             entry.insert(field.to_owned(), value.clone());
@@ -671,6 +769,19 @@ fn copy(answer: &Value, entry: &mut Map<String, Value>) {
 
 /// One line about a stage that ended with exit code 0.
 fn summary(answer: &Value) -> String {
+    // A stage none of whose operations can run says `outputs_written`: it read and wrote nothing.
+    if answer["outputs_written"].is_boolean() {
+        let waiting: Vec<&str> = answer["waiting_operations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        return format!(
+            "waiting for a taxonomy: {}. Nothing was read or written.",
+            waiting.join(", ")
+        );
+    }
     let mut text = if answer["reused"] == true {
         "already done with this idempotency key.".to_owned()
     } else if answer["idle"] == true {
@@ -695,7 +806,13 @@ fn summary(answer: &Value) -> String {
         answer["provider_calls"].as_u64(),
         answer["cost_usd"].as_f64(),
     ) {
-        text.push_str(&format!(" {calls} model call(s), ${cost:.6}."));
+        // Without `model.pricing` the number is zero whatever was paid.
+        let cost = if answer["cost_unknown"] == true {
+            "cost unknown: no model.pricing".to_owned()
+        } else {
+            format!("${cost:.6}")
+        };
+        text.push_str(&format!(" {calls} model call(s), {cost}."));
     }
     text
 }
@@ -737,12 +854,36 @@ fn execute(
     }
 }
 
-/// Runs `command` with its standard error on this process's, and passes a cancellation on to it.
+/// A line the child of a stage wrote on standard error, as a person reads it: an event as this
+/// process words it, or not at all when it says nothing to a person, and any other text as it is.
+fn for_a_person(line: &str) -> Option<String> {
+    match serde_json::from_str::<Value>(line) {
+        Ok(event) if event["severity"].is_string() => view::line_of(&event),
+        _ => Some(line.to_owned()),
+    }
+}
+
+/// Runs `command` and passes a cancellation on to it. Its standard error is this process's; for a
+/// person, this process writes it, since a child writes its events as a program reads them.
 fn wait(command: &mut Command, cancellation: &dyn CancellationPort) -> std::io::Result<Output> {
+    let people = view::for_people();
     let mut child = command
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(if people {
+            Stdio::piped()
+        } else {
+            Stdio::inherit()
+        })
         .spawn()?;
+    let relay = child.stderr.take().map(|stderr| {
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
+                if let Some(line) = for_a_person(&String::from_utf8_lossy(&line)) {
+                    eprintln!("{line}");
+                }
+            }
+        })
+    });
     let mut stdout = child.stdout.take().expect("stdout is piped");
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -760,6 +901,9 @@ fn wait(command: &mut Command, cancellation: &dyn CancellationPort) -> std::io::
         }
         std::thread::sleep(Duration::from_millis(20));
     };
+    if let Some(relay) = relay {
+        let _ = relay.join();
+    }
     Ok(Output {
         status,
         stdout: reader.join().unwrap_or_default(),

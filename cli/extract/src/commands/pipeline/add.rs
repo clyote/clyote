@@ -155,6 +155,9 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                     done.pipeline.display(),
                     next_step(&done)
                 );
+                for line in crate::commands::stages::label_steps_of(&done.pipeline, &done.stage) {
+                    println!("{line}");
+                }
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -287,7 +290,6 @@ fn build(
     pipeline_id: &str,
     directory: &Path,
     streams: &[StreamInfo],
-    schema: Option<&Value>,
 ) -> Result<Built, Problem> {
     let selected: Vec<String> = streams.iter().map(|stream| stream.name.clone()).collect();
     if args.kind == "transform" {
@@ -326,7 +328,6 @@ fn build(
                 max_output_tokens_per_item: args.enrich_max_output_tokens_per_item,
                 pricing: args.enrich_pricing.clone(),
             },
-            schema,
         )
     }
 }
@@ -343,31 +344,6 @@ fn child_args(pipeline: &Path, stage: &str) -> Vec<OsString> {
         "--stage".into(),
         stage.into(),
     ]
-}
-
-/// The output schema `clyote enrich` computes for the stage's table, or why it could not be read.
-fn computed_schema(pipeline: &Path, stage: &str, table: &str) -> Result<Option<Value>, Problem> {
-    let Ok(enrich) = companion::installed(&companion::ENRICH) else {
-        return Ok(None);
-    };
-    let mut command = enrich.command();
-    command
-        .arg("validate")
-        .args(child_args(pipeline, stage))
-        .args(["--print-schema", table]);
-    let output = companion::output_with_candidate(&mut command)
-        .map_err(|error| Problem::refused(format!("could not start enrich: {error}")))?;
-    if !output.status.success() {
-        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-        text.push_str(&String::from_utf8_lossy(&output.stderr));
-        return Err(Problem::refused(format!(
-            "clyote enrich refused the stage: {}",
-            text.trim()
-        )));
-    }
-    serde_json::from_slice(&output.stdout)
-        .map(Some)
-        .map_err(|_| Problem::refused("clyote enrich did not print a table schema"))
 }
 
 fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
@@ -397,8 +373,8 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         .to_path_buf();
     let streams = streams_of(&loaded);
 
-    let first = build(args, &loaded.pipeline_id, &directory, &streams, None)
-        .map_err(|problem| vec![problem])?;
+    let first =
+        build(args, &loaded.pipeline_id, &directory, &streams).map_err(|problem| vec![problem])?;
     if !clyote_core::valid_document_id(&first.id) {
         return Err(vec![Problem::coded(
             "CLY-STAGE-ID-INVALID",
@@ -451,33 +427,8 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     let hold_pipeline = |inserted: &str| {
         clyote_core::candidate::hold([(path.to_path_buf(), inserted.as_bytes().to_vec())])
     };
-    let mut inserted = insert(&first)?;
+    let inserted = insert(&first)?;
     let mut warning = None;
-    let mut built = first;
-    if let Some(table) = built.table.clone() {
-        let held = hold_pipeline(&inserted);
-        let schema = computed_schema(path, &built.id, &table).map_err(|problem| vec![problem])?;
-        drop(held);
-        match schema {
-            Some(schema) => {
-                built = build(
-                    args,
-                    &loaded.pipeline_id,
-                    &directory,
-                    &streams,
-                    Some(&schema),
-                )
-                .map_err(|problem| vec![problem])?;
-                inserted = insert(&built)?;
-            }
-            None => {
-                warning = Some(
-                    "clyote enrich is not installed: the output schema of the stage is the placeholder {type: object}; remove the `schema` key, or write the one `clyote show pipeline FILE --stage ID` prints in its place".to_owned(),
-                );
-            }
-        }
-    }
-
     let held = hold_pipeline(&inserted);
     clyote_core::load_pipeline(path, clyote_core::LoadScope::All, None)
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
@@ -486,7 +437,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     } else {
         &companion::ENRICH
     };
-    match companion::validate_quietly(companion_tool, &child_args(path, &built.id)) {
+    match companion::validate_quietly(companion_tool, &child_args(path, &first.id)) {
         ToolValidation::Passed => {}
         ToolValidation::Skipped(reason) => {
             let skipped = format!(
@@ -514,7 +465,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     };
     Ok(Done {
         pipeline: path.to_path_buf(),
-        stage: built.id,
+        stage: first.id,
         files: written,
         warning,
         planned,

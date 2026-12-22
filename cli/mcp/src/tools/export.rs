@@ -1,7 +1,7 @@
 //! `export`: the committed rows of a pipeline, few enough for an agent to read. The command
 //! reads and counts; this keeps the rows inside a size bound, leaves the control columns out
 //! unless the call asks for them, and says how many of how many are here.
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 
 use clyote_core::output_contract::{PAYLOAD_COLUMN, is_reserved_column};
 use serde_json::{Map, Value};
@@ -22,12 +22,7 @@ pub(super) fn export(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["export", "--jsonl", "--json"]);
-    arguments.flag("stream", "--stream", &mut argv);
-    let rows = arguments.number("max_records").unwrap_or(DEFAULT_ROWS);
-    argv.push(OsString::from(format!("--max-records={rows}")));
-    argv.push("--".into());
-    argv.push(admitted.pipeline().into());
+    let argv = command(arguments, admitted.pipeline().as_os_str());
     let mut reply = command_report(clyote(server, id, admitted, argv)?);
     shape(
         &mut reply,
@@ -35,6 +30,18 @@ pub(super) fn export(
         arguments.value(CONTROL_COLUMNS) == Some(&Value::Bool(true)),
     );
     Ok(reply)
+}
+
+/// The words of the `clyote export` that answers a call.
+fn command(arguments: &Arguments<'_>, pipeline: &OsStr) -> Vec<OsString> {
+    let mut argv = words(&["export", "--jsonl", "--json"]);
+    arguments.flag("stage", "--stage", &mut argv);
+    arguments.flag("stream", "--stream", &mut argv);
+    let rows = arguments.number("max_records").unwrap_or(DEFAULT_ROWS);
+    argv.push(OsString::from(format!("--max-records={rows}")));
+    argv.push("--".into());
+    argv.push(pipeline.into());
+    argv
 }
 
 /// Turn the lines the command printed into `records`, and add `rows_total`.
@@ -141,6 +148,25 @@ mod tests {
             body,
             is_error: false,
         }
+    }
+
+    #[test]
+    fn the_stage_and_the_stream_of_a_call_reach_the_command() {
+        let given = json!({"stage": "facts", "stream": "items"});
+        let arguments = Arguments(given.as_object().unwrap());
+        assert_eq!(
+            command(&arguments, OsStr::new("pipeline.yaml")),
+            words(&[
+                "export",
+                "--jsonl",
+                "--json",
+                "--stage=facts",
+                "--stream=items",
+                "--max-records=20",
+                "--",
+                "pipeline.yaml",
+            ])
+        );
     }
 
     #[test]

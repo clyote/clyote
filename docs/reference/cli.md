@@ -636,12 +636,16 @@ clyote export pipeline.yaml --jsonl --max-records 5
 
 # Export committed Parquet, Avro, CSV, ORC or JSON Lines parts as plain files, grouped in one folder per stream
 clyote export pipeline.yaml --out ./exported
+
+# Print what a transform or enrich stage wrote
+clyote export pipeline.yaml --stage tag --jsonl
 ```
 
 | Flag | Contract |
 |---|---|
 | `PATH` (argument) | Path to the Pipeline document, or the pipeline's name. |
 | `--stream STREAM` | Limit export to one committed stream: its name, `namespace/name`, or raw stream key. An unknown stream exits 64 and lists the streams that exist. |
+| `--stage ID` | Export the tables a transform or enrich stage wrote instead of the Pipeline's own streams. `--stream` then names one table. |
 | `--out DIR` | Write each committed part as a plain `.parquet`, `.avro`, `.csv`, `.orc` or `.jsonl` file under `<DIR>/<stream>/part-NNNNNNNN.<ext>` and print a summary (streams, parts, bytes, and committed records; add `--json` for JSON summary output). Refuses to overwrite an existing file (exits 2). Mutually exclusive with `--jsonl`. |
 | `--jsonl` | Decode committed records and print them as JSON Lines on standard output in a stable order (streams sorted by label, parts in committed view order, rows in file order). Nothing else is written to standard output in this mode. Mutually exclusive with `--out`. A terminal gets this without `--out`; a pipe or a file needs `--jsonl` or `--out`. |
 | `--max-records N` | Stop after printing at most `N` records (default: `100`; `0` exits 64). When rows are left, standard error says how many of how many were printed and how to get all. |

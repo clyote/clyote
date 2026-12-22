@@ -312,14 +312,17 @@ impl ExecutionPlan {
             return Err(CommittedExecutionError::Execution(ExecutionError::Deadline));
         };
         execution_limits.elapsed = execution_limits.elapsed.min(remaining_work);
-        let cursor_states = preflights
-            .iter()
-            .filter_map(|(index, _, _, checkpoint, _, _)| {
-                checkpoint
-                    .as_ref()
-                    .map(|value| (*index, value.value.clone()))
-            })
-            .collect();
+        // `read_from` replaces what the pointer says was read; the commit moves it as always.
+        let cursor_states = self.resume_from.clone().unwrap_or_else(|| {
+            preflights
+                .iter()
+                .filter_map(|(index, _, _, checkpoint, _, _)| {
+                    checkpoint
+                        .as_ref()
+                        .map(|value| (*index, value.value.clone()))
+                })
+                .collect()
+        });
         let (
             execution_result,
             mut committed_generation,
@@ -769,6 +772,11 @@ impl ExecutionPlan {
                     ExecutionError::CheckpointCommit => {
                         (crate::commit::TerminalStatus::Failed, "commit_failed")
                     }
+                    // A stage produces its outputs while the input run finishes.
+                    ExecutionError::OutputRowsInvalid => (
+                        crate::commit::TerminalStatus::Failed,
+                        crate::execution::CODE_OUTPUT_ROWS_INVALID,
+                    ),
                     ExecutionError::Mapping(mapping)
                         if mapping.run_code().is_some()
                             && error.source_http_diagnostic().is_none() =>

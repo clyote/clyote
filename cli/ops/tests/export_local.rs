@@ -548,6 +548,45 @@ fn jsonl_max_records_returns_exact_count_in_stable_order() {
     assert!(zero.stdout.is_empty());
 }
 
+/// The tables of a stage are pipelines of their own, `<stage>--<table>`, which `--stage` reads.
+#[test]
+fn a_stage_exports_the_tables_it_wrote() {
+    let fixture = Fixture::new("stage", DestinationFormat::Parquet, &["alpha"]);
+    let path = fixture.pipeline_path();
+    let pipeline = fs::read_to_string(&path).unwrap();
+    // What a run of the stage leaves: the rows of table `alpha` under `tidy--alpha`.
+    fixture.write(
+        "pipelines/pipeline.yaml",
+        &pipeline.replace(&format!("id: {PIPELINE_ID}"), "id: tidy--alpha"),
+    );
+    fixture.commit(
+        "run-1",
+        vec![json!({"items": [{"id": 1, "label": "a", "active": true}]})],
+        100,
+    );
+    fixture.write(
+        "pipelines/pipeline.yaml",
+        &format!(
+            "{pipeline}transform:\n  tidy:\n    inputs: [{{stream: alpha}}]\n    outputs:\n      alpha:\n        sql: sql/alpha.sql\n        primary_key: [id]\n        schema: {{type: object, required: [id], properties: {{id: {{type: integer}}}}}}\n"
+        ),
+    );
+
+    let output = fixture.export(&["--stage", "tidy", "--jsonl"]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let rows: Vec<Value> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(project_alpha(&rows), [(1, "a".to_owned(), true)]);
+
+    let other = fixture.export(&["--stage", "tidy", "--stream", "gamma", "--jsonl"]);
+    let stderr = String::from_utf8_lossy(&other.stderr);
+    assert_eq!(other.status.code(), Some(64), "{stderr}");
+    assert!(stderr.contains("Stage tidy writes: alpha."), "{stderr}");
+}
+
 #[test]
 fn unknown_stream_exits_with_usage_code_and_lists_existing_streams() {
     let fixture = Fixture::new(

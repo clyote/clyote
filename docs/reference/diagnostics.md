@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-914 codes in 108 families.
+917 codes in 109 families.
 
 ## adapter
 
@@ -101,6 +101,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-AUTH-SESSION-UNSUPPORTED` | A session token authenticator uses a field or login form outside the supported subset. | Use a session login form inside the supported subset that the message lists. |
 | `CLY-AUTH-SIGV4-UNSUPPORTED` | A SigV4 signer is refused where Clyote cannot sign every request it sends. | Set access_key_id, secret_access_key, region and service, optionally session_token and content_type, and no other field; service is never s3. |
 | `CLY-AUTH-TOKEN-POOL-UNSUPPORTED` | A token pool uses a field, a credential or a place outside the supported subset. | Give two to sixteen different secret config keys as credentials, set only header, prefix and default_rest_seconds, and keep the pool off jobs and files. |
+
+## backfill
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `ENR-BACKFILL-NAME` | A --backfill name is not an analysis field or a classification that can run, so there is nothing it could fill. | Name an analysis field or a classification whose taxonomy is approved; the detail lists them. |
 
 ## batch
 
@@ -1170,6 +1176,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-RUN-BUDGET` | A declared or measured count, size, or memory use exceeds a Clyote limit, so the run or compile stops. | Raise the limit the message names, such as the memory limit, or reduce the page size or the work of the run, then run again. |
+| `CLY-RUN-ENRICH-NOT-ALLOWED` | run --stage named an enrich stage without --with-enrich. It calls a model, which costs money, and naming it is not consent to pay. | Add --with-enrich to run the stage, or --plan to see what it would call. |
 | `CLY-RUN-IDEMPOTENCY-KEY-INVALID` | --idempotency-key is not 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`, so the run did not start. | Pass a key in that form, or leave it out to have one generated. |
 | `CLY-RUN-MAX-RUNS-INVALID` | --max-runs is outside 1 to 1000, so the run did not start. | Pass a --max-runs from 1 to 1000. |
 | `CLY-RUN-NO-EXTRACTION` | --no-stages was given for a view or files source, which only its stages read: there is no extraction to run alone. | Leave --no-stages out, or run one stage with --stage. |
@@ -1393,6 +1400,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-TRANSFORM-CANCELLED` | A transform query was cancelled before any output committed. | Retry the run once the cancellation reason (such as shutdown) clears. |
+| `CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED` | The schema of an output declares a column as a type that a table column cannot hold, such as an array or an object. | Declare the column as string to keep its JSON text, or leave it out of the SQL and the schema. |
 | `CLY-TRANSFORM-DEADLINE-EXCEEDED` | The run deadline left too little time for the next output table, so the run stopped without committing it. | Raise the run deadline. Outputs already committed stay committed, and the next run reads the same window and skips them. |
 | `CLY-TRANSFORM-ENGINE-FAILED` | The SQL engine failed for a reason that is not the SQL or the input, so no output was written. | Retry the run; if it repeats, report the code with the pipeline document. |
 | `CLY-TRANSFORM-FIELD-ID-INVALID` | A destination table field has no Iceberg field ID, a non-positive or duplicate one, or one in the clyote reserved range. | Give every destination field a unique positive field ID below the clyote reserved range. |
