@@ -539,10 +539,12 @@ cx:
   On a local destination, pruning removes the cache entry from the index. A checkpoint can still hold
   its bytes while the checkpoint is referenced by other results or billed usage.
 - `clyote run --stage ID --with-enrich --backfill tone` fills a field for the rows that lack it: one call per such row, with only the missing
-  named fields. It reads the input from its start and does not move the pipeline's cursor. A row that has the
-  fields makes no call and produces no row. `clyote run --stage ID --plan --backfill tone` gives the rows affected, the calls, the input
-  tokens and an upper bound in USD before any spend; the token limits stop a backfill like a run, and the next run
-  resumes from the cache.
+  named fields. It reads the input from its start and does not move the pipeline's cursor. It writes the rows again;
+  a row whose results are all cached costs no call, so a backfill that stopped at a token limit leaves no row without
+  the field after the next one. A row is left as it is when writing it would empty another analysis field, whose
+  result is no longer cached. `clyote run --stage ID --plan --backfill tone` gives the rows affected, the calls, the input
+  tokens and an upper bound in USD before any spend; the token limits stop a backfill like a run, and the next
+  backfill resumes from the cache.
 - `clyote run --stage ID --with-enrich --backfill topic`, naming a classification whose taxonomy is approved, writes
   every row of the input again: a result that is cached is not paid for, and a row with none is classified.
   `--backfill` refuses a name it can fill nothing for (`ENR-BACKFILL-NAME`).

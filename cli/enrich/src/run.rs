@@ -103,9 +103,8 @@ pub struct RunArgs {
     #[arg(long, default_value_t = 1)]
     pub max_runs: u32,
     /// Backfill these analysis fields or classifications (comma-separated): the input is read from
-    /// its start, and only a result that is not cached is asked of the model. An analysis field
-    /// writes the rows that lack it; a classification writes every row. The cursor of the pipeline
-    /// is not moved.
+    /// its start, its rows are written again, and only a result that is not cached is asked of the
+    /// model. The cursor of the pipeline is not moved.
     #[arg(long, value_delimiter = ',')]
     pub backfill: Vec<String>,
 }

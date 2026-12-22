@@ -330,7 +330,7 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
     let unit_digest = crate::run::tables(&valid)["memo_analysis"].operations[0]
         .digest
         .clone();
-    // Build a valid cached hit so backfill_visits returns false for all rows and execute() is skipped.
+    // Every result is a cached hit: each row is visited and written again, and no model is called.
     let units =
         clyote_enrich::analysis_units(&valid.block.model, &valid.block.outputs[0].operations[0])
             .unwrap();
@@ -388,7 +388,7 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
             &mut progress,
         )
         .unwrap();
-    assert!(batches.is_empty());
+    assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 4);
     let seen = cache.seen_during_get.lock().unwrap();
     assert!(
         seen.last().copied().unwrap_or(0) >= 3,

@@ -397,3 +397,117 @@ enrich:
     assert_eq!(ran["items"], 2, "{ran}");
     assert_eq!(generated.load(Ordering::SeqCst), 2, "{ran}");
 }
+
+/// A backfill that stops at a token limit publishes nothing; its answers are cached. The next one
+/// writes those rows too, so no row is left without the field.
+#[test]
+fn a_backfill_after_one_that_stopped_leaves_no_field_empty() {
+    let stage = "surveys-tone";
+    let world = world("tone");
+    let (fake, generated) = responder::start(Script::default());
+    let mut settings = Settings::new(stage, &fake.endpoint);
+    settings.ops = Ops::Summaries;
+    let pipeline = world.write_pipeline(&settings);
+    let write = |max_tokens: u64, tone: bool| {
+        let (fields, property) = if tone {
+            (
+                "            fields:\n              tone: {type: string, enum: [calm, upset]}\n",
+                "            analysis_tone: {type: [string, \"null\"]}\n",
+            )
+        } else {
+            ("", "")
+        };
+        let text = format!(
+            "api_version: clyote/v1
+kind: pipeline
+id: {stage}
+source:
+  manifest: origin-view
+destination:
+  manifest: local
+  config:
+    path: {}
+    format: parquet
+streams:
+  - name: survey_memos
+    sync_mode: incremental
+enrich:
+  {stage}:
+    input: {{stream: survey_memos}}
+    model:
+      provider: vertex
+      project: example-project
+      location: us-central1
+      name: gemini-2.5-flash
+      thinking_budget: 0
+      endpoint: {}
+      pricing: {{input_text: 0.30, input_audio: 1.00, output: 2.50}}
+    rate:
+      max_concurrency: 1
+    budget:
+      max_tokens: {max_tokens}
+      period: day
+    outputs:
+      memo_enrichment:
+        primary_key: [survey_id, memo_id]
+        order_by: _clyote_enrich_enriched_at
+        operations:
+          analysis:
+            kind: analysis
+            from: audio
+            automatic: [summary]
+{fields}        schema:
+          type: object
+          required: [survey_id, memo_id, _clyote_enrich_status]
+          properties:
+            survey_id: {{type: string}}
+            memo_id: {{type: string}}
+            analysis_summary: {{type: [string, \"null\"]}}
+{property}            _clyote_enrich_status: {{type: string}}
+            _clyote_enrich_enriched_at: {{type: string, format: date-time}}
+",
+            world.destination().display(),
+            fake.endpoint
+        );
+        std::fs::write(&pipeline, text).expect("write the pipeline");
+    };
+    let backfill = |key: &str| {
+        let args = RunArgs {
+            pipeline: Some(pipeline.clone()),
+            idempotency_key: Some(key.to_owned()),
+            json: true,
+            max_runs: 1,
+            backfill: vec!["tone".to_owned()],
+            ..RunArgs::default()
+        };
+        let mut printed = Printed::default();
+        let code = execute(&args, &NeverCancelled, &mut printed);
+        assert_eq!(code, 0, "{:?} {:?}", printed.out, printed.err);
+        serde_json::from_str::<Value>(printed.out.last().expect("a result")).expect("JSON")
+    };
+
+    write(1_000_000_000, false);
+    assert_eq!(result(&pipeline, "key-1")["status"], "succeeded");
+
+    // The day's 2,200 billed tokens, and room to reserve one call of about 8,300 but not two.
+    write(11_450, true);
+    let stopped = backfill("backfill-1");
+    assert_eq!(stopped["status"], "limit_reached", "{stopped}");
+    assert_eq!(generated.load(Ordering::SeqCst), 3, "{stopped}");
+
+    write(1_000_000_000, true);
+    let filled = backfill("backfill-2");
+    assert_eq!(filled["status"], "succeeded", "{filled}");
+    assert_eq!(filled["items"], 2, "{filled}");
+    assert_eq!(generated.load(Ordering::SeqCst), 4, "{filled}");
+    let rows = view_rows(
+        &world.destination(),
+        &format!("{stage}--memo_enrichment"),
+        "memo_enrichment",
+    );
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(
+        rows.iter().all(|row| row["analysis_tone"].is_string()),
+        "{rows:?}"
+    );
+}
