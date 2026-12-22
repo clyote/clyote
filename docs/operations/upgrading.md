@@ -8,13 +8,13 @@ Your data, state and documents stay as they are: the output contract version is 
 
 1. **`run` and `serve` now run the `transform:` stages.** Remove a job that starts `transform run` after them, or pass `--no-stages` to `run` to keep the two apart. While both exist, a stage started twice at once commits once; the other start exits 75 (`pipeline_active`).
 2. **Enrich stages still wait for you.** `run` starts them only with `--with-enrich`, and `serve` only when the stage says `serve: true`.
-3. **Add `--yes` to jobs that delete or rewrite committed data:** `repair` (also with `--abandon`), `reset state`, `ops clean`, `ops iceberg`, `ops migrate`, `ops repartition --from-plan`, and `ops flat-parts` with `--prune` or `--compact`. They ask first; without a terminal they stop with exit 64 and change nothing.
+3. **Add `--yes` to jobs that delete or rewrite committed data:** `repair` (also with `--abandon`), `reset state`, `ops clean`, `ops iceberg`, `ops migrate`, `ops repartition --from-plan`, `ops history index --collect`, `enrich ledger release`, and `ops flat-parts` with `--prune` or `--compact`. They ask first; without a terminal they stop with exit 64 and change nothing.
 4. **`ops clean` deletes.** `ops gc` only listed unless you gave `--delete`. Write `ops clean --plan` for the list, and `ops clean --yes` to delete in a job.
 5. **Start `clyote` and nothing else.** The archives and the image hold one executable. A job that started another file starts `clyote` with the word as its first argument, such as `clyote ops history`. The image has no `-ops` tag: pass `ops` as the first argument.
 
 ### Old and new names
 
-An old command does not run. It prints the new one and exits 64.
+An old command does not run. It prints the new one and exits 64. The one exception is `--pipeline PATH`: it still works, hidden from the help, until 0.4.0. Write the name instead: `clyote run orders`.
 
 | 0.2.0 | 0.3.0 |
 |---|---|
@@ -54,9 +54,19 @@ An old command does not run. It prints the new one and exits 64.
 - The span `clyote-ops.gc` is `clyote-ops.clean`.
 - A Pipeline gives its secrets only to the manifest file it reads. A second file with the same `id` needs its own values.
 
+### Enrich stages that waited for labels
+
+Rows that 0.2 wrote with an empty classification are not picked up by themselves. After you approve the taxonomy, run this once:
+
+```sh
+clyote run <pipeline> --stage <stage> --with-enrich --backfill <operation>
+```
+
+It writes the rows of the stage again and pays only for results that are not cached. From 0.3.0 on, the first run after the approval classifies the rows that waited.
+
 ### AI clients
 
-Restart the client so that it reads the new tool list, and change the approvals you saved: `ops_gc` and `enrich_cache_prune` are `ops_clean`, and every repair that writes needs `confirm`.
+Restart the client so that it reads the new tool list, and change the approvals you saved: `ops_gc` and `enrich_cache_prune` are `ops_clean`, every repair that writes needs `confirm`, and the prompt `create_connector` is `create_manifest`.
 
 <!-- command-check: off -->
 ## Coming from Runnel 0.1.x
