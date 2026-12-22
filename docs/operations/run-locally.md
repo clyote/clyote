@@ -25,7 +25,7 @@ clyote create pipeline pokeapi-raw --source pokeapi \
 clyote validate pipelines/pokeapi-raw/pipeline.yaml
 ```
 
-Step 2 prints `Pipeline pokeapi-raw is valid.`, `1 stream selected.` and `Source type: api`; through a pipe, or with `--verbose`, the digests of the documents follow. The file the first command wrote is `pipelines/pokeapi-raw/pipeline.yaml`:
+Step 2 prints `Pipeline pokeapi-raw is valid. Source pokeapi and destination local are valid too.`, `1 stream selected.` and `Source type: api`; through a pipe, or with `--verbose`, the digests of the documents follow. The file the first command wrote is `pipelines/pokeapi-raw/pipeline.yaml`:
 
 ```yaml
 # yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json

@@ -169,26 +169,27 @@ fn refusal_text(failure: &clyote_core::ValidationFailure) -> String {
     }
 }
 
-/// The first line of a valid Pipeline: what was checked.
-fn checked_line(loaded: &clyote_core::ValidatedConfiguration) -> String {
-    let document = clyote_core::parse_config_yaml(&loaded.pipeline_bytes).ok();
-    let manifest_of = |block: &str| {
-        document
-            .as_ref()
-            .and_then(|document| document.get(block)?.get("manifest")?.as_str())
-    };
+/// The first line of a valid Pipeline: what was checked. The load merges the `source` and
+/// `destination` blocks away, so the names they give are read from the document as written. A
+/// destination is named only when the load checked one.
+fn checked_line(pipeline: Option<&Path>, loaded: &clyote_core::ValidatedConfiguration) -> String {
+    let written = super::selected_pipeline(pipeline)
+        .ok()
+        .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok());
+    let manifest_of = |block: &str| written.as_ref()?.get(block)?.get("manifest")?.as_str();
     let id = &loaded.pipeline_id;
-    match (manifest_of("source"), manifest_of("destination")) {
-        (Some(source), Some(destination)) => format!(
-            "Pipeline {id} is valid. Source {source} and destination {destination} are valid too."
-        ),
-        (Some(source), None) => format!(
+    let Some(source) = manifest_of("source") else {
+        return format!("Pipeline {id} is valid.");
+    };
+    if loaded.destination_type.is_empty() {
+        return format!(
             "Pipeline {id} is valid. Source {source} is valid too. It has no destination block, \
              which `{} run` needs.",
             clyote_core::product::command::CLI
-        ),
-        (None, _) => format!("Pipeline {id} is valid."),
+        );
     }
+    let destination = manifest_of("destination").unwrap_or(&loaded.destination_type);
+    format!("Pipeline {id} is valid. Source {source} and destination {destination} are valid too.")
 }
 
 /// The digests of what was checked: what a deployment pins, and what a person at a terminal asks
@@ -246,7 +247,7 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
             stages_exit(pipeline, json, stage)
         }
         Ok(loaded) => {
-            println!("{}", checked_line(&loaded));
+            println!("{}", checked_line(pipeline, &loaded));
             let report = loaded.report;
             println!("{} selected.", counted(report.selected_streams, "stream"));
             println!("Source type: {}", report.source_type);
@@ -506,3 +507,7 @@ fn tool_diagnostic_line(diagnostic: &serde_json::Value) -> String {
     }
     line
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/validate/tests.rs"]
+mod tests;

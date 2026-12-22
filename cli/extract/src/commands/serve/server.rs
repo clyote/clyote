@@ -59,7 +59,7 @@ pub(super) const MAX_IN_FLIGHT_REQUESTS: usize = 64;
 
 /// Most status lookups at once, counted apart from [`MAX_IN_FLIGHT_REQUESTS`]. A stalled push holds a
 /// handler until its client gives up, so the status answer must not wait behind it. Each lookup starts
-/// a `clyote status` child, so this stays small.
+/// a child process, so this stays small.
 pub(super) const MAX_IN_FLIGHT_STATUS: usize = 8;
 
 /// Most health-probe answers at once. `GET /healthz` and `GET /readyz` have a pool of their own, apart
