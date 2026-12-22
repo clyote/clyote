@@ -205,6 +205,11 @@ pub fn output_specs(
     Ok(specs)
 }
 
+/// Whether the outputs are identified by content: the input of a `files` source.
+pub(crate) fn content_identity(loaded: &ValidatedConfiguration) -> bool {
+    loaded.source_type == clyote_files::SOURCE_TYPE
+}
+
 /// The planned operations of each output table of the block.
 pub fn tables(valid: &Valid) -> BTreeMap<String, TablePlan> {
     valid
@@ -267,7 +272,7 @@ where
         producer,
     } = invocation;
     let specs = output_specs(loaded, valid).map_err(refused_start)?;
-    let content_identity = loaded.source_type == clyote_files::SOURCE_TYPE;
+    let content_identity = content_identity(loaded);
     let outputs = output_configurations(Block::ENRICH, loaded, &specs, content_identity)
         .map_err(refused_start)?;
     let mut prepared_catalogs = Catalogs::new();

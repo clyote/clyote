@@ -25,7 +25,7 @@ mod responder;
 use fixture::{Memo, Ops, Settings, World, view_rows};
 use responder::Script;
 
-const TAXONOMY: &str = "api_version: clyote/v1
+const TAXONOMY: &str = "api_version: enrich/v1
 kind: taxonomy
 name: growth-topic
 version: 1

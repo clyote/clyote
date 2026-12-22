@@ -1816,7 +1816,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "With --stage, fill these analysis fields (comma-separated) of an enrich stage for the rows that lack them, from the start of its input"
+          "help": "With --stage, fill these analysis fields or classifications (comma-separated) of an enrich stage, from the start of its input"
         },
         {
           "long": "--webhook-bind",

@@ -262,7 +262,7 @@ pub(crate) fn count_input(
     limits: &Limits,
     real: Option<DestinationStore>,
 ) -> Option<u64> {
-    let content_identity = loaded.source_type == clyote_files::SOURCE_TYPE;
+    let content_identity = crate::run::content_identity(loaded);
     let outputs = output_configurations(Block::ENRICH, loaded, &specs, content_identity).ok()?;
     let mut secrets = composition::secrets().ok()?;
     let found = Arc::new(Mutex::new(None));
