@@ -317,11 +317,14 @@ fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
     )))
 }
 
+/// The streams the Pipeline selects: a stage reads no other stream of the source.
 fn streams_of(loaded: &clyote_core::ValidatedConfiguration) -> Vec<StreamInfo> {
     loaded
         .plan
         .discover_streams()
         .into_iter()
+        // Only a selected stream has a sync mode.
+        .filter(|stream| stream.source_mode.is_some())
         .map(|stream| StreamInfo {
             name: stream.name,
             schema: stream.json_schema,
