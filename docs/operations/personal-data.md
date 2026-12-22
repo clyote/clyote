@@ -32,7 +32,7 @@ A field of an API record cannot be left out before it is written: `_clyote_recor
 
 Also look at:
 
-- the plain files that `clyote export --out` wrote, and the recordings of `clyote sample --record`;
+- the plain files that `clyote export --out` wrote, and the answers that `clyote sample --record` kept;
 - the cached model answers: `clyote ops clean --cache`;
 - the logs and backups of the systems around Clyote.
 

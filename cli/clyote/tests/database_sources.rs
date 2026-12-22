@@ -1,12 +1,12 @@
 //! `create pipeline`, `check`, `run` and `export` of the `clyote` binary over a real database
-//! server: whole tables, a `cursor_field`, and change capture.
+//! server: whole tables, a `cursor_field` of integers and of dates, and change capture.
 //!
 //! Every test is ignored by default: it needs a disposable server, which the `mysql`, `mssql` and
 //! `postgres` jobs of .github/workflows/gate.yml start. `dev/scripts/test-mysql-local.sh`,
 //! `test-mssql-local.sh` and `test-postgres-local.sh` run them by name.
 
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
@@ -88,8 +88,8 @@ impl Bundle {
         bundle
     }
 
-    /// Runs the binary in the bundle, requires success and returns its standard output.
-    fn clyote(&self, args: &[&str]) -> String {
+    /// Runs the binary in the bundle.
+    fn output(&self, args: &[&str]) -> Output {
         let mut command = Command::new(BINARY);
         command
             .args(args)
@@ -102,7 +102,12 @@ impl Bundle {
         }
         command.env(PASSWORD, &self.password);
         command.env(PROTECT_KEY, "e2e-protect-key-0123456789abcdef");
-        let output = command.output().expect("the binary starts");
+        command.output().expect("the binary starts")
+    }
+
+    /// Runs the binary in the bundle, requires success and returns its standard output.
+    fn clyote(&self, args: &[&str]) -> String {
+        let output = self.output(args);
         assert!(
             output.status.success(),
             "{args:?}: {}\n{}{}",
@@ -111,6 +116,14 @@ impl Bundle {
             text(&output.stderr)
         );
         text(&output.stdout)
+    }
+
+    /// Runs the binary in the bundle, requires a failure and returns all it printed.
+    fn refused(&self, args: &[&str]) -> String {
+        let output = self.output(args);
+        let printed = format!("{}{}", text(&output.stdout), text(&output.stderr));
+        assert!(!output.status.success(), "{args:?} passed: {printed}");
+        printed
     }
 
     fn pipeline(&self) -> PathBuf {
@@ -125,14 +138,21 @@ impl Bundle {
         self.clyote(&["run", "shop"]);
     }
 
-    /// The source rows of the committed records, oldest first, as `export` reads them.
+    /// The source rows of the committed records, oldest first, as `export` reads them: the
+    /// columns the Pipeline declares, and the others from the record column.
     fn rows(&self) -> Vec<Value> {
         self.clyote(&["export", "shop", "--jsonl", "--max-records", "1000"])
             .lines()
             .map(|line| {
                 let record: Value = serde_json::from_str(line).expect("one record a line");
                 let source = record["_clyote_record_json"].as_str().expect("the record");
-                serde_json::from_str(source).expect("a JSON record")
+                let mut row: Value = serde_json::from_str(source).expect("a JSON record");
+                for (name, value) in record.as_object().expect("an object") {
+                    if !name.starts_with("_clyote_") {
+                        row[name] = value.clone();
+                    }
+                }
+                row
             })
             .collect()
     }
@@ -208,6 +228,19 @@ fn operations(rows: &[Value]) -> Vec<(String, i64)> {
     operations
 }
 
+/// The id and the status of each row, sorted.
+fn versions(rows: &[Value]) -> Vec<(i64, String)> {
+    let mut versions: Vec<(i64, String)> = rows
+        .iter()
+        .map(|row| {
+            let status = row["status"].as_str().unwrap_or_default();
+            (id(row), status.to_owned())
+        })
+        .collect();
+    versions.sort();
+    versions
+}
+
 /// Each run replaces the rows with the table as it is.
 fn whole_tables(server: &mut dyn Orders) -> Bundle {
     let bundle = Bundle::create("whole", server, &[]);
@@ -237,6 +270,95 @@ fn by_cursor(server: &mut dyn Orders) {
     ));
     bundle.run();
     assert_eq!(ids(&bundle.rows()), [1, 2, 3, 4]);
+}
+
+/// A run reads the rows at or past the last date it read and leaves out those it delivered, and
+/// a deduplicating write keeps the last version of each row. `column` is the type of the date
+/// column, and `last` the latest date the first run reads.
+fn by_date(server: &mut dyn Orders, column: &str, last: &str) {
+    let table = server.table();
+    server.sql(&format!("ALTER TABLE {table} ADD updated_at {column} NULL"));
+    server.sql(&format!(
+        "UPDATE {table} SET updated_at = '2026-01-01 10:00:00'"
+    ));
+    server.sql(&format!(
+        "UPDATE {table} SET updated_at = '{last}' WHERE id = 3"
+    ));
+    let cursor = format!("{}=updated_at", server.stream());
+    let appended = Bundle::create("dated", server, &["--cursor", &cursor]);
+    let written = appended.written();
+    assert!(
+        written.contains("cursor_kind: datetime") && written.contains("write_mode: append"),
+        "{written}"
+    );
+    let latest = Bundle::create(
+        "latest",
+        server,
+        &["--cursor", &cursor, "--write-mode", "append_deduped"],
+    );
+    let written = latest.written();
+    assert!(
+        written.contains("primary_key") && written.contains("write_mode: append_deduped"),
+        "{written}"
+    );
+    appended.run();
+    latest.run();
+    appended.run();
+    assert_eq!(
+        ids(&appended.rows()),
+        [1, 2, 3],
+        "a run with nothing new adds no row"
+    );
+
+    // A row that moves to a later date, and a new one at the last date read.
+    server.sql(&format!(
+        "UPDATE {table} SET status = 'shipped', updated_at = '2026-01-03 10:00:00' WHERE id = 1"
+    ));
+    server.sql(&format!(
+        "INSERT INTO {table} (id, status, updated_at) VALUES (4, 'new', '{last}')"
+    ));
+    appended.run();
+    latest.run();
+    let version = |id: i64, status: &str| (id, status.to_owned());
+    assert_eq!(
+        versions(&appended.rows()[3..]),
+        [version(1, "shipped"), version(4, "new")]
+    );
+
+    // A row that changes again while its date stays.
+    server.sql(&format!(
+        "UPDATE {table} SET status = 'returned' WHERE id = 1"
+    ));
+    appended.run();
+    latest.run();
+    assert_eq!(versions(&appended.rows()[5..]), [version(1, "returned")]);
+    appended.run();
+    assert_eq!(
+        appended.rows().len(),
+        6,
+        "a run with nothing new adds no row"
+    );
+
+    assert_eq!(
+        versions(&latest.rows()),
+        [
+            version(1, "returned"),
+            version(2, "paid"),
+            version(3, "sent"),
+            version(4, "new")
+        ]
+    );
+
+    // A row without a date refuses every later run: no cursor would ever read it.
+    server.sql(&format!(
+        "INSERT INTO {table} (id, status) VALUES (5, 'new')"
+    ));
+    let printed = appended.refused(&["run", "shop"]);
+    assert!(
+        printed.contains("CLY-SOURCE-CURSOR-NULL") && printed.contains("1 row holds NULL"),
+        "{printed}"
+    );
+    assert_eq!(appended.rows().len(), 6, "a refused run adds no row");
 }
 
 /// The first run takes a snapshot; each later run appends one row for each change.
@@ -325,7 +447,9 @@ fn hashed_key(server: &mut dyn Orders) {
 mod mysql {
     use mysql_async::{Conn, Opts, OptsBuilder, prelude::Queryable};
 
-    use super::{Orders, by_cursor, changes, disposable_port, hashed_key, required, whole_tables};
+    use super::{
+        Orders, by_cursor, by_date, changes, disposable_port, hashed_key, required, whole_tables,
+    };
 
     /// A database of the test's own, dropped whatever the outcome.
     struct Mysql {
@@ -422,6 +546,13 @@ mod mysql {
 
     #[test]
     #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_reads_by_date() {
+        // Whole seconds, so two changes of a row can hold one date.
+        by_date(&mut Mysql::new("date"), "DATETIME", "2026-01-02 10:00:00");
+    }
+
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
     fn mysql_captures_changes() {
         changes(&mut Mysql::new("changes"));
     }
@@ -438,7 +569,9 @@ mod mssql {
     use tiberius::{AuthMethod, Client, Config, EncryptionLevel};
     use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
-    use super::{Orders, by_cursor, changes, disposable_port, hashed_key, required, whole_tables};
+    use super::{
+        Orders, by_cursor, by_date, changes, disposable_port, hashed_key, required, whole_tables,
+    };
 
     /// A database of the test's own with Change Tracking and snapshot isolation, dropped whatever
     /// the outcome.
@@ -561,6 +694,14 @@ mod mssql {
 
     #[test]
     #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
+    fn mssql_reads_by_date() {
+        // Seven fraction digits, one more than the state keeps.
+        let last = "2026-01-02 10:00:00.1234567";
+        by_date(&mut SqlServer::new("date"), "datetime2(7)", last);
+    }
+
+    #[test]
+    #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
     fn mssql_captures_changes() {
         changes(&mut SqlServer::new("changes"));
     }
@@ -579,7 +720,8 @@ mod postgresql {
     use serde_json::{Value, json};
 
     use super::{
-        Bundle, Orders, by_cursor, changes, disposable_port, hashed_key, required, whole_tables,
+        Bundle, Orders, by_cursor, by_date, changes, disposable_port, hashed_key, required,
+        whole_tables,
     };
 
     /// A schema of the test's own, dropped whatever the outcome.
@@ -732,6 +874,13 @@ transform:
     #[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
     fn postgres_reads_by_cursor() {
         by_cursor(&mut Postgres::shared("cursor"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
+    fn postgres_reads_by_date() {
+        let last = "2026-01-02 10:00:00.123456";
+        by_date(&mut Postgres::shared("date"), "timestamp", last);
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use clyote_core::transform::Tool;
 use clyote_transform::{LimitKind, TransformError};
 
-use super::{Place, QueryArgs, Table, chosen, execute, printed_columns, refusal_of};
+use super::{Place, Table, chosen, printed_columns, refusal_of};
 
 fn stream(name: &str) -> Table {
     Table {
@@ -133,115 +133,120 @@ fn a_passed_limit_and_a_passed_deadline_have_their_codes() {
     assert!(limit(LimitKind::MemoryBytes).ran);
 }
 
-/// What a command wrote.
-#[derive(Default)]
-struct Written {
-    out: String,
-    err: String,
-}
-
-impl clyote_runtime::result::Console for Written {
-    fn out(&mut self, line: &str) {
-        self.out.push_str(line);
-        self.out.push('\n');
-    }
-
-    fn err(&mut self, line: &str) {
-        self.err.push_str(line);
-        self.err.push('\n');
-    }
-
-    fn err_raw(&mut self, text: &str) {
-        self.err.push_str(text);
-    }
-}
-
-/// A Pipeline over the database source `kind`, with a transform stage over its one table, is
-/// loaded by the stage check and by `query`, which compile the source and open no connection: the
-/// query gets as far as finding that no run committed the table.
+/// A stage and a query over a database source, in the builds that read one.
 #[cfg(any(
     feature = "bigquery",
     feature = "mssql",
     feature = "mysql",
     feature = "postgres"
 ))]
-fn a_database_source_loads(kind: &str, source: &str) {
-    let dir = std::env::temp_dir().join(format!("clyote-query-{kind}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let folder = dir.join("pipelines/orders");
-    std::fs::create_dir_all(&folder).expect("a directory");
-    std::fs::create_dir_all(dir.join("manifests").join(kind)).expect("a directory");
-    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../sources/{kind}/manifest.yaml"));
-    std::fs::copy(
-        shipped,
-        dir.join("manifests").join(kind).join("manifest.yaml"),
-    )
-    .expect("the shipped manifest");
-    let pipeline = folder.join("pipeline.yaml");
-    std::fs::write(
+mod over_a_database {
+    use super::super::{QueryArgs, execute};
+
+    /// What a command wrote.
+    #[derive(Default)]
+    struct Written {
+        out: String,
+        err: String,
+    }
+
+    impl clyote_runtime::result::Console for Written {
+        fn out(&mut self, line: &str) {
+            self.out.push_str(line);
+            self.out.push('\n');
+        }
+
+        fn err(&mut self, line: &str) {
+            self.err.push_str(line);
+            self.err.push('\n');
+        }
+
+        fn err_raw(&mut self, text: &str) {
+            self.err.push_str(text);
+        }
+    }
+
+    /// A Pipeline over the database source `kind`, with a transform stage over its one table, is
+    /// loaded by the stage check and by `query`, which compile the source and open no connection: the
+    /// query gets as far as finding that no run committed the table.
+    fn a_database_source_loads(kind: &str, source: &str) {
+        let dir = std::env::temp_dir().join(format!("clyote-query-{kind}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("pipelines/orders");
+        std::fs::create_dir_all(&folder).expect("a directory");
+        std::fs::create_dir_all(dir.join("manifests").join(kind)).expect("a directory");
+        let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../sources/{kind}/manifest.yaml"));
+        std::fs::copy(
+            shipped,
+            dir.join("manifests").join(kind).join("manifest.yaml"),
+        )
+        .expect("the shipped manifest");
+        let pipeline = folder.join("pipeline.yaml");
+        std::fs::write(
         &pipeline,
         format!(
             "api_version: clyote/v1\nkind: pipeline\nid: orders\nsource:\n  manifest: {kind}\n{source}destination:\n  manifest: local\n  config:\n    path: data\n    format: parquet\nstreams:\n  - name: orders\n    sync_mode: full_refresh\noutput:\n  write_mode: overwrite\n  schema: {{type: object}}\ntransform:\n  counted:\n    inputs:\n      - stream: orders\n    outputs:\n      counted:\n        sql: counted.sql\n        primary_key: [total]\n        schema: {{type: object, required: [total], properties: {{total: {{type: integer}}}}}}\n    output:\n      write_mode: overwrite\n"
         ),
     )
     .expect("a Pipeline");
-    std::fs::write(
-        folder.join("counted.sql"),
-        "SELECT COUNT(*) AS total FROM orders\n",
-    )
-    .expect("the SQL of the stage");
+        std::fs::write(
+            folder.join("counted.sql"),
+            "SELECT COUNT(*) AS total FROM orders\n",
+        )
+        .expect("the SQL of the stage");
 
-    crate::command::load_documents_offline(Some(&pipeline), Some("counted"))
-        .unwrap_or_else(|failure| panic!("{kind}: the stage does not load: {failure}"));
+        crate::command::load_documents_offline(Some(&pipeline), Some("counted"))
+            .unwrap_or_else(|failure| panic!("{kind}: the stage does not load: {failure}"));
 
-    let args = QueryArgs {
-        pipeline: Some(pipeline),
-        sql: Some("SELECT * FROM orders".to_owned()),
-        ..QueryArgs::default()
-    };
-    let mut written = Written::default();
+        let args = QueryArgs {
+            pipeline: Some(pipeline),
+            sql: Some("SELECT * FROM orders".to_owned()),
+            ..QueryArgs::default()
+        };
+        let mut written = Written::default();
 
-    let code = execute(&args, &mut written);
+        let code = execute(&args, &mut written);
 
-    assert_eq!(code, 2, "{kind}: {}", written.err);
-    assert!(
-        written.err.contains("CLY-QUERY-TABLE-NOT-COMMITTED"),
-        "{kind}: {}",
-        written.err
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
+        assert_eq!(code, 2, "{kind}: {}", written.err);
+        assert!(
+            written.err.contains("CLY-QUERY-TABLE-NOT-COMMITTED"),
+            "{kind}: {}",
+            written.err
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
-#[cfg(feature = "postgres")]
-#[test]
-fn a_stage_and_a_query_load_over_a_postgres_source() {
-    a_database_source_loads(
-        "postgres",
-        "  config: {host: db.example.test, database: app, username: reader}\n  secrets: {password: env:EXAMPLE_PASSWORD}\n",
-    );
-}
+    #[cfg(feature = "postgres")]
+    #[test]
+    fn a_stage_and_a_query_load_over_a_postgres_source() {
+        a_database_source_loads(
+            "postgres",
+            "  config: {host: db.example.test, database: app, username: reader}\n  secrets: {password: env:EXAMPLE_PASSWORD}\n",
+        );
+    }
 
-#[cfg(feature = "mysql")]
-#[test]
-fn a_stage_and_a_query_load_over_a_mysql_source() {
-    a_database_source_loads(
-        "mysql",
-        "  config: {host: db.example.test, database: app, username: reader}\n  secrets: {password: env:EXAMPLE_PASSWORD}\n",
-    );
-}
+    #[cfg(feature = "mysql")]
+    #[test]
+    fn a_stage_and_a_query_load_over_a_mysql_source() {
+        a_database_source_loads(
+            "mysql",
+            "  config: {host: db.example.test, database: app, username: reader}\n  secrets: {password: env:EXAMPLE_PASSWORD}\n",
+        );
+    }
 
-#[cfg(feature = "mssql")]
-#[test]
-fn a_stage_and_a_query_load_over_a_sql_server_source() {
-    a_database_source_loads(
-        "mssql",
-        "  config: {host: db.example.test, database: app, username: reader}\n  secrets: {password: env:EXAMPLE_PASSWORD}\n",
-    );
-}
+    #[cfg(feature = "mssql")]
+    #[test]
+    fn a_stage_and_a_query_load_over_a_sql_server_source() {
+        a_database_source_loads(
+            "mssql",
+            "  config: {host: db.example.test, database: app, username: reader}\n  secrets: {password: env:EXAMPLE_PASSWORD}\n",
+        );
+    }
 
-#[cfg(feature = "bigquery")]
-#[test]
-fn a_stage_and_a_query_load_over_a_bigquery_source() {
-    a_database_source_loads("bigquery", "  config: {project: example, dataset: app}\n");
+    #[cfg(feature = "bigquery")]
+    #[test]
+    fn a_stage_and_a_query_load_over_a_bigquery_source() {
+        a_database_source_loads("bigquery", "  config: {project: example, dataset: app}\n");
+    }
 }

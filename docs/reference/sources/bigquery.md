@@ -1,6 +1,6 @@
 # BigQuery source
 
-The `bigquery` source type reads tables of a BigQuery dataset. A stream with a `cursor_field` can run `incremental`; with `replication_method: cdc` it reads `CHANGES()` intervals.
+The `bigquery` source type reads tables of a BigQuery dataset. A stream with a `cursor_field` can run `incremental`; with `replication_method: cdc` it reads `CHANGES()` intervals. How the cursor column is read: [database cursor columns](README.md#cursor-columns-of-database-sources).
 
 - [Change capture](../change-capture.md): the table option and the time-travel window BigQuery needs.
 - [BigQuery destination](../destinations/bigquery.md).

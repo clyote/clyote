@@ -1,6 +1,7 @@
 use super::*;
 use crate::bigquery_planner::tests::*;
 use crate::bigquery_planner::*;
+use chrono::DateTime;
 use serde_json::{Value, json};
 
 const ITEMS: &str = "[null,\"items\"]";
@@ -395,4 +396,12 @@ fn metadata_timestamps_respect_bigquery_bounds_after_utc_normalization() {
             "{timestamp}"
         );
     }
+}
+
+#[test]
+fn a_timestamp_with_a_compact_offset_is_the_same_instant() {
+    assert_eq!(
+        normalize_timestamp("2026-01-01T02:00:00+0200"),
+        Some(json!("2026-01-01 00:00:00"))
+    );
 }

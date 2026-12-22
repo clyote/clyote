@@ -154,6 +154,7 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
                 ExecutionError::Protect(fault) => fault.code,
                 ExecutionError::SourceOriginMismatch => "CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH",
                 ExecutionError::CursorBeyondCeiling => "CLY-EXECUTION-CURSOR-BEYOND-CEILING",
+                ExecutionError::SourceRefused(refusal) => refusal.code,
                 ExecutionError::RepairCursorMissing => "CLY-REPAIR-CURSOR-MISSING",
                 ExecutionError::RepairDedupMemory(_) => "CLY-REPAIR-DEDUP-MEMORY",
                 ExecutionError::RepairDedupRead => "CLY-REPAIR-DEDUP-READ",
@@ -529,6 +530,7 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
                 | ExecutionError::RepairDedupRead
                 | ExecutionError::RepairReplaceMemory(_)
                 | ExecutionError::RepairReplaceRead
+                | ExecutionError::SourceRefused(_)
                 | ExecutionError::QualityCheckFailed
                 | ExecutionError::Protect(_),
             ),

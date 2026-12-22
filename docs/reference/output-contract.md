@@ -339,7 +339,7 @@ Each element of `field_changes` has exactly the keys `change_type`, `field_name`
 
 | `reason_type` | Meaning |
 | --- | --- |
-| `type_mismatch` | The value's JSON type is not the type of its column. |
+| `type_mismatch` | The value is not of the type of its column: another JSON type, or a text that is not the date, time or date-time its column declares. |
 
 Example, a row whose `amount` held text in a numeric column:
 

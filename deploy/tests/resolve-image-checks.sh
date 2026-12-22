@@ -64,7 +64,7 @@ err_has() { grep -q -- "$1" "$work/err"; }
 check "a version exits 0" run 0 0.1.9
 check "a version prints one pinned reference" out_is "ghcr.io/clyote/clyote@$digest"
 check "the signature is checked with the release workflow identity" log_has \
-  "^cosign verify ghcr.io/clyote/clyote@$digest --certificate-identity-regexp ^https://github.com/clyote/clyote-cli/.github/workflows/release.yml@refs/tags/v --certificate-oidc-issuer https://token.actions.githubusercontent.com\$"
+  "^cosign verify ghcr.io/clyote/clyote@$digest --certificate-identity-regexp ^https://github.com/clyote/clyote/.github/workflows/release.yml@refs/tags/v --certificate-oidc-issuer https://token.actions.githubusercontent.com\$"
 
 check "there is one image: --ops is refused" run 2 --ops 0.1.9
 check "a refused option resolves nothing" log_lacks "imagetools"

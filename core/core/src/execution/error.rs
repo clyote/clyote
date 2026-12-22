@@ -664,6 +664,9 @@ pub enum ExecutionError {
     /// The origin a view source reads does not write the column profile and record layout its source
     /// document declares, or writes columns the view cannot read. The run refuses before it emits a row.
     SourceOriginMismatch,
+    /// A database source does not read a table as it is configured: its cursor column, the rows
+    /// of it or a server setting. Nothing was emitted.
+    SourceRefused(super::database_cursor::SourceRefusal),
     /// A raw-file landing refusal: the destination's object at a record's key does not fit the
     /// stream's rules, or the destination could not read, record or write it. Carries its own
     /// registered code and the key, never a URL.
@@ -757,7 +760,9 @@ impl ExecutionError {
             Self::CheckpointCommit
             | Self::CheckpointOutcomeUnknown
             | Self::CheckpointWriteNotApplied => FailureKind::Checkpoint,
-            Self::Configuration | Self::BudgetGroupMismatch => FailureKind::Configuration,
+            Self::Configuration | Self::BudgetGroupMismatch | Self::SourceRefused(_) => {
+                FailureKind::Configuration
+            }
             Self::Deadline => FailureKind::Deadline,
             Self::DedupSpillCapExceeded => FailureKind::DedupSpillCapExceeded,
             Self::DedupSpillUnusable => FailureKind::DedupSpillUnusable,
@@ -792,6 +797,7 @@ impl ExecutionError {
             Self::Mapping(mapping) => mapping.code(),
             Self::FileLanding(fault) => fault.code,
             Self::Protect(fault) => fault.code,
+            Self::SourceRefused(refusal) => refusal.code,
             Self::RefreshTokenUpdater => "CLY-AUTH-OAUTH-REFRESH-TOKEN-UPDATER",
             Self::SourceHttp(_) => "CLY-SOURCE-HTTP",
             Self::RequestWindowSplitNoProgress(_) => {
@@ -938,6 +944,7 @@ impl std::fmt::Display for ExecutionError {
             Self::SourceHttp(diagnostic) => write!(f, "{}: {diagnostic}", self.code()),
             Self::FileLanding(fault) => fault.fmt(f),
             Self::Protect(fault) => fault.fmt(f),
+            Self::SourceRefused(refusal) => refusal.fmt(f),
             Self::EgressRefused(host) => write!(
                 f,
                 "{}: the egress rules refuse the host {host}. A private, loopback, link-local or local-name host is reached only when network.allow_hosts of the source lists it, and a cloud metadata address never.",
@@ -1023,6 +1030,14 @@ pub fn retry_class(
             | "CLY-COMMIT-OUTCOME-UNKNOWN",
         ) => "transient",
         Some("configuration_invalid" | CODE_OUTPUT_ROWS_INVALID) => "input",
+        // The column, its rows or a server setting stays until somebody changes it.
+        Some(
+            super::CURSOR_NEEDS_DATETIME_CODE
+            | super::CURSOR_NEEDS_INCREMENTING_CODE
+            | super::CURSOR_NULL_CODE
+            | super::CURSOR_TYPE_CODE,
+        ) => "input",
+        Some("CLY-MYSQL-CDC-SETTINGS" | "CLY-MYSQL-CDC-PRIVILEGE") => "config",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
         Some("CLY-PROTECT-KEY-INVALID") => "config",
         Some("CLY-PROTECT-FIELD-MISMATCH") => "input",

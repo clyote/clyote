@@ -7,9 +7,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use clyote_core::execution::{ExecutionError, ExecutionOutcome, SyncMode};
+use clyote_core::execution::{
+    CursorColumn, ExecutionError, ExecutionOutcome, SyncMode, check_cursor_column,
+    check_cursor_nulls, parse_cursor_time,
+};
 use clyote_core::postgres_contract::{
-    CursorKind, CursorValue, PostgresJsonKind, PostgresSslMode, parse_datetime, valid_identifier,
+    CursorKind, CursorValue, PostgresJsonKind, PostgresSslMode, valid_identifier,
 };
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
@@ -56,6 +59,10 @@ impl SourceAdapter for PostgresSource {
 
     fn record_shape(&self) -> clyote_core::sources::RecordShape {
         clyote_core::sources::RecordShape::Table
+    }
+
+    fn reads_oldest_first(&self) -> bool {
+        true
     }
 
     fn specification(&self) -> Option<Value> {
@@ -789,6 +796,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     statement.columns(),
                     Some(cursor_field),
                     query_cursor_kind(query_plan)?,
+                    &shown_table(query_plan),
                 )?;
             }
             outcome.report.checked_streams += 1;
@@ -851,8 +859,17 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .map(|column| column.name()),
         )?;
         let cursor_kind = query_cursor_kind(query_plan)?;
-        let cursor_sql = ensure_cursor_type(schema_statement.columns(), cursor_field, cursor_kind)?;
+        let cursor_sql = ensure_cursor_type(
+            schema_statement.columns(),
+            cursor_field,
+            cursor_kind,
+            &shown_table(query_plan),
+        )?;
         let incremental = selected.source_mode == clyote_core::commit::SourceSyncMode::Incremental;
+        if incremental && let Some(field) = cursor_field {
+            let rows = null_rows(&mut client, query_plan, &from_sql, field)?;
+            check_cursor_nulls(rows, &shown_table(query_plan), field)?;
+        }
         let committed_cursor = if incremental {
             context
                 .committed_cursor_states
@@ -881,12 +898,19 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                                 CursorValue::Datetime(value) => match cursor_sql {
                                     Some("timestamp") => (Box::new(value.naive_utc()), "timestamp"),
                                     Some("timestamptz") => (Box::new(*value), "timestamptz"),
+                                    Some("date") => (Box::new(value.date_naive()), "date"),
                                     _ => return Err(ExecutionError::Configuration),
                                 },
                             };
+                        // A date or time takes the committed instant again: rows that share it
+                        // may have been written since, and the ones delivered are dropped.
+                        let above = match cursor_value {
+                            CursorValue::Integer(_) => ">",
+                            CursorValue::Datetime(_) => ">=",
+                        };
                         (
                             format!(
-                                "SELECT row_to_json(clyote_table)::text AS encoded_row, clyote_table.{cursor} AS cursor_value FROM {from_sql} AS clyote_table WHERE clyote_table.{cursor} > $1::{cast}"
+                                "SELECT row_to_json(clyote_table)::text AS encoded_row, clyote_table.{cursor} AS cursor_value FROM {from_sql} AS clyote_table WHERE clyote_table.{cursor} {above} $1::{cast}"
                             ),
                             vec![parameter],
                         )
@@ -925,6 +949,20 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         let mut batch_bytes = 0usize;
         let batch_byte_limit = context.limits.response_bytes;
         let mut max_cursor = committed_cursor.clone();
+        let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
+            let committed = match &committed_cursor {
+                Some(CursorValue::Datetime(value)) => Some(*value),
+                _ => None,
+            };
+            let delivered = context
+                .lease_supervisor
+                .as_deref_mut()
+                .map(|lease| lease.take_cursor_boundary(selected.source_index))
+                .unwrap_or_default();
+            context
+                .sink
+                .date_cursor(selected.source_index, committed, delivered)
+        });
         while let Some(row) = fallible_iterator::FallibleIterator::next(&mut rows)
             .map_err(|_| ExecutionError::Http)?
         {
@@ -961,25 +999,33 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             let record = json::parse_record(&encoded_record)?;
             validate_json_record_types(&record, schema_statement.columns())?;
             if incremental && let Some(field) = cursor_field {
-                let value = match cursor_kind {
-                    CursorKind::Incrementing => record
-                        .get(field)
-                        .and_then(Value::as_i64)
-                        .map(CursorValue::Integer),
-                    CursorKind::Datetime => record
-                        .get(field)
-                        .and_then(Value::as_str)
-                        .and_then(parse_datetime)
-                        .map(CursorValue::Datetime),
+                let value = record.get(field).ok_or(ExecutionError::Response)?;
+                // A row written between the count of NULL rows and this read.
+                if value.is_null() {
+                    check_cursor_nulls(1, &shown_table(query_plan), field)?;
                 }
-                .ok_or(ExecutionError::Response)?;
-                if committed_cursor
-                    .as_ref()
-                    .is_some_and(|lower| !value.follows(lower))
-                {
-                    return Err(ExecutionError::Response);
+                if let Some(dates) = dates.as_mut() {
+                    let at = value
+                        .as_str()
+                        .and_then(parse_cursor_time)
+                        .ok_or(ExecutionError::Response)?;
+                    if !dates.admit(at, &record)? {
+                        continue;
+                    }
+                } else {
+                    let value = value
+                        .as_i64()
+                        .map(CursorValue::Integer)
+                        .ok_or(ExecutionError::Response)?;
+                    if committed_cursor
+                        .as_ref()
+                        .is_some_and(|lower| !value.follows(lower))
+                    {
+                        return Err(ExecutionError::Response);
+                    }
+                    max_cursor =
+                        Some(max_cursor.map_or(value.clone(), |previous| previous.max(value)));
                 }
-                max_cursor = Some(max_cursor.map_or(value.clone(), |previous| previous.max(value)));
             }
             if !batch.is_empty() && batch_bytes.saturating_add(record_bytes) > batch_byte_limit {
                 if pages_used >= page_limit {
@@ -1020,16 +1066,14 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             outcome.report.pages += 1;
             pages_used += 1;
         }
-        if incremental && let Some(cursor_value) = max_cursor {
-            use clyote_core::commit::CursorStateKind;
-            let (kind, value) = match cursor_value {
-                CursorValue::Integer(value) => (CursorStateKind::Incrementing, json!(value)),
-                CursorValue::Datetime(value) => (
-                    CursorStateKind::Datetime,
-                    json!(value.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
-                ),
-            };
-            outcome.set_cursor_candidate(selected.source_index, kind, value)?;
+        if let Some(dates) = dates {
+            dates.finish(selected.source_index, &mut outcome)?;
+        } else if incremental && let Some(CursorValue::Integer(value)) = max_cursor {
+            outcome.set_cursor_candidate(
+                selected.source_index,
+                clyote_core::commit::CursorStateKind::Incrementing,
+                json!(value),
+            )?;
         }
     }
     Ok(outcome)
@@ -1071,26 +1115,65 @@ fn ensure_columns_exist(
     }
 }
 
+/// `schema.table` of a stream, as a refusal names it.
+fn shown_table(plan: &Value) -> String {
+    format!(
+        "{}.{}",
+        plan["schema"].as_str().unwrap_or_default(),
+        plan["table"].as_str().unwrap_or_default()
+    )
+}
+
+/// How many rows hold NULL in the cursor column: a cursor reads none of them. A column declared
+/// NOT NULL is not counted.
+fn null_rows(
+    client: &mut postgres::Client,
+    plan: &Value,
+    from_sql: &str,
+    field: &str,
+) -> Result<u64, ExecutionError> {
+    let declared = client
+        .query_opt(
+            "SELECT a.attnotnull FROM pg_catalog.pg_attribute AS a JOIN pg_catalog.pg_class AS c ON c.oid = a.attrelid JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND a.attname = $3",
+            &[&plan["schema"].as_str(), &plan["table"].as_str(), &field],
+        )
+        .map_err(|_| ExecutionError::Http)?;
+    if declared.is_some_and(|row| row.get::<_, bool>(0)) {
+        return Ok(0);
+    }
+    let column = quote_identifier(field);
+    let row = client
+        .query_one(
+            &format!("SELECT COUNT(*) FROM {from_sql} AS counted WHERE counted.{column} IS NULL"),
+            &[],
+        )
+        .map_err(|_| ExecutionError::Http)?;
+    u64::try_from(row.get::<_, i64>(0)).map_err(|_| ExecutionError::Response)
+}
+
 /// Validate the cursor column and return the SQL cast its parameter uses.
 fn ensure_cursor_type(
     columns: &[postgres::Column],
     cursor_field: Option<&str>,
     kind: CursorKind,
+    table: &str,
 ) -> Result<Option<&'static str>, ExecutionError> {
     let Some(cursor) = cursor_field else {
         return Ok(None);
     };
-    let column = columns
+    let type_name = columns
         .iter()
         .find(|column| column.name() == cursor)
-        .ok_or(ExecutionError::Unsupported)?;
-    let type_ = column.type_();
-    if type_.schema() != "pg_catalog" {
-        return Err(ExecutionError::Unsupported);
-    }
-    kind.sql_parameter_type(type_.name())
-        .map(Some)
-        .ok_or(ExecutionError::Unsupported)
+        .map(postgres::Column::type_)
+        .filter(|type_| type_.schema() == "pg_catalog")
+        .map(Type::name);
+    let found = match type_name {
+        Some("int2" | "int4" | "int8") => CursorColumn::Integer,
+        Some("date" | "timestamp" | "timestamptz") => CursorColumn::Time,
+        _ => CursorColumn::Other,
+    };
+    check_cursor_column(kind == CursorKind::Datetime, found, table, cursor)?;
+    Ok(type_name.and_then(|name| kind.sql_parameter_type(name)))
 }
 
 fn parse_cursor_value(value: &Value, kind: CursorKind) -> Result<CursorValue, ExecutionError> {

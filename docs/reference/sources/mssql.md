@@ -1,6 +1,6 @@
 # SQL Server source
 
-The `mssql` source type reads tables of a SQL Server database. A stream with a `cursor_field` can run `incremental`; with `replication_method: cdc` it reads Change Tracking.
+The `mssql` source type reads tables of a SQL Server database. A stream with a `cursor_field` can run `incremental`; with `replication_method: cdc` it reads Change Tracking. How the cursor column is read: [database cursor columns](README.md#cursor-columns-of-database-sources).
 
 - [Change capture](../change-capture.md): what SQL Server needs for Change Tracking.
 - [SQL Server destination](../destinations/mssql.md).

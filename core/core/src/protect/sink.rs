@@ -8,10 +8,11 @@ use serde_json::Value;
 use super::{CODE_FIELD_MISMATCH, Protection};
 use crate::dedup::DeduplicationInput;
 use crate::execution::{
-    AdmissionRefusal, BudgetRefusal, CommittedObject, CursorBeyondCeiling, DeduplicationProgress,
-    DestinationBufferMetrics, DestinationFormat, ExecutionError, FileSinkProvider, MemoryBudget,
-    MemoryPermit, PartitionEvictions, ProtectFault, RecordSink, RepairWindowCommit,
-    RepairWindowCommitted, SchemaValidation, SecretPort, SourceSchemaObservation,
+    AdmissionRefusal, BudgetRefusal, CommittedObject, CursorBeyondCeiling, DateCursor,
+    DeduplicationProgress, DestinationBufferMetrics, DestinationFormat, ExecutionError,
+    FileSinkProvider, MemoryBudget, MemoryPermit, PartitionEvictions, ProtectFault, RecordSink,
+    RepairWindowCommit, RepairWindowCommitted, SchemaValidation, SecretPort,
+    SourceSchemaObservation,
 };
 use crate::output_contract::COLUMN_PREFIX;
 use crate::sources::RecordShape;
@@ -66,6 +67,18 @@ impl<'a> SourceSink<'a> {
         };
         self.protection = resolved;
         Ok(Some(version))
+    }
+
+    /// The read of this stream by a date or time column. It digests each row as this sink
+    /// protects it, so a source builds its cursor here and nowhere else.
+    #[must_use]
+    pub fn date_cursor(
+        &self,
+        stream_index: usize,
+        committed: Option<chrono::DateTime<chrono::Utc>>,
+        delivered: BTreeMap<String, u32>,
+    ) -> DateCursor {
+        DateCursor::resume(committed, delivered).protected_by(&self.protection, stream_index)
     }
 
     /// Whether a table source names its columns before the rows of this stream: it is protected.

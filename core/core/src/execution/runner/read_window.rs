@@ -917,10 +917,25 @@ pub(super) struct Delivered {
     pub(super) cursor_candidate: Option<Value>,
 }
 
+/// The destination's schema for the records `window` delivers, or the stream's own where no
+/// destination maps them: a parent read, or a destination that converts records itself.
+pub(super) fn column_schema<'a>(
+    plan: &'a execution::ExecutionPlan,
+    window: &Window<'a>,
+) -> Option<&'a Value> {
+    plan.mapper_of(window.index)
+        .filter(|_| !window.parent)
+        .and_then(crate::mapping::Mapper::declared_schema)
+        .or(window.stream.schema_document.as_deref())
+}
+
 /// Judges a page's records one at a time: the client-side window, the record filter and the
 /// transformations, and the split-reset bookkeeping.
 pub(super) struct Judge<'a> {
     pub(super) stream: &'a Stream,
+    /// The schema that declares the columns the kept records are written in; see
+    /// [`column_schema`].
+    pub(super) columns: Option<&'a Value>,
     pub(super) client_window:
         Option<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)>,
     pub(super) repair: Option<super::repair::RepairFilter<'a>>,
@@ -1038,6 +1053,7 @@ impl Judge<'_> {
             for transformation in &stream.transformations {
                 transformation.apply(
                     record,
+                    self.columns,
                     filter_context,
                     json,
                     headers,
@@ -1166,6 +1182,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             };
             let judge = Judge {
                 stream: window.stream,
+                columns: column_schema(self.plan, window),
                 client_window: window.client_window,
                 repair: window.repair,
                 context: &context,

@@ -838,6 +838,8 @@ fn placeholder(value: &Value) -> String {
         "project_id" => "example-project".to_owned(),
         "dataset_id" => "example_dataset".to_owned(),
         "location" => "EU".to_owned(),
+        // The `sheets` type takes an id of at least 20 characters, or the URL of one.
+        "spreadsheet" => "example-spreadsheet-id".to_owned(),
         // The ClickHouse url: its schema describes an https URL without a pattern.
         "url" => "https://example.invalid".to_owned(),
         // The Kafka brokers: a JSON array of `host:port`.

@@ -497,6 +497,56 @@ fn mixed_compaction_failure_does_not_return_a_partial_completion() {
 }
 
 #[test]
+fn a_cursor_timestamp_without_an_offset_is_refused_by_stream_and_field() {
+    let store = Store::default();
+    let mut destination = destination(DestinationFormat::Avro, WriteMode::Overwrite);
+    destination.stream_overrides.insert(
+        1,
+        StreamDestinationOverride {
+            write_mode: Some(WriteMode::AppendDeduped),
+            ..Default::default()
+        },
+    );
+    let mut sink = ConfiguredRecordSink::new(
+        store,
+        &destination,
+        "conn".into(),
+        "run".into(),
+        "attempt".into(),
+        BatchLimits::run_default(),
+    )
+    .unwrap();
+    sink.page(
+        1,
+        &[json!({"id":1,"updated_at":"2026-01-01T00:00:00","_clyote_record_json":"{}"})],
+    )
+    .unwrap();
+    let result = sink.finish_deduplicated_supervised_with_metrics(
+        DeduplicationInput {
+            committed_objects: BTreeMap::new(),
+            primary_keys: BTreeMap::from([(1, vec![vec!["id".into()]])]),
+            cursors: BTreeMap::from([(
+                1,
+                clyote_core::dedup::CursorColumn {
+                    field: "updated_at".into(),
+                    kind: clyote_core::dedup::CursorType::DateTime,
+                },
+            )]),
+            max_records: 10,
+            max_bytes: 65536,
+        },
+        &mut NoopDeduplicationProgress,
+    );
+    let Err(ExecutionError::Mapping(error)) = result else {
+        panic!("the naive cursor was not refused");
+    };
+    assert_eq!(
+        (error.code(), error.stream_index(), error.path()),
+        ("CLY-MAPPING-INCOMPATIBLE", 1, "/updated_at")
+    );
+}
+
+#[test]
 fn many_small_streams_keep_aggregate_buffers_bounded_and_finish_exactly() {
     for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
         let store = Store::default();

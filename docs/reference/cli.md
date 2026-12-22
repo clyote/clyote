@@ -40,7 +40,7 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
 | `clyote list repairs [pipeline]` | The open and complete repairs of a pipeline ([repair](repair.md)). | nothing |
 | `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, the names of the secrets of the source and of the destination, and the checks. At a terminal also the source, destination, write mode and stages, with the settings and checks as `name: value` lines and settings named like a secret left out. Offline; a file path works too. | nothing |
-| `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. Offline. | nothing |
+| `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. A manifest that `validate` refuses is refused, not described. Offline. | nothing |
 | `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
 | `clyote show state [pipeline]` | The committed state of each stream. | nothing |
 | `clyote show run <run-id> [--pipeline P]` | One run; the file of a run record works too. | nothing |
@@ -134,8 +134,8 @@ step, and its last line is ``Run `clyote explain <code>` for what this code mean
 when the error holds more than one code). A code that is not registered gets neither line. The JSON forms
 do not carry these lines: a JSON error keeps its fields, and its `hint` is the same next step.
 
-`clyote show` prints what a file holds, offline: `show manifest <path>` a manifest, `show pipeline <path>`
-a Pipeline and `show run <path>` a run record. For a
+`clyote show` prints what a file holds, offline: `show manifest <path>` a manifest that `validate`
+accepts, `show pipeline <path>` a Pipeline and `show run <path>` a run record. For a
 Pipeline it prints the number of selected streams, the config as the source manifest's
 `config_normalization` leaves it (the normalized form that the checks and the run read, with every
 value that the manifest's `config_schema` marks secret shown as `[redacted]`) and the names of the
@@ -173,7 +173,17 @@ clyote create pipeline pokemon --source pokeapi --destination local
 ```
 
 A database is read the same way. Name each table with `--stream SCHEMA.TABLE`; at a terminal the command
-lists the tables of the database and asks which, and whether to read whole tables or only what changed.
+lists the tables of the database and asks which, and then whether to read whole tables, only new or
+updated rows, or changes from the log. For new or updated rows it asks the column of each table and offers
+the ones with a fitting type; `--cursor NAME=COLUMN` gives the same answer without a prompt:
+
+```sh
+clyote create pipeline shop --source mysql \
+  --source-value host=db.example.com --source-value database=shop --source-value username=reader \
+  --source-secret password=env:SHOP_DB_PASSWORD --stream shop.orders \
+  --cursor shop.orders=updated_at --write-mode append_deduped --destination local --yes
+```
+
 With `replication_method=cdc` the Pipeline is `sync_mode: incremental` and `write_mode: append`, so each
 change is a row:
 
@@ -221,7 +231,8 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
 | `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
 | `--all` | Select every static stream. This is also the default when no `--stream` is given. |
-| `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. A database table read by a cursor names `cursor_field` in the Pipeline, which no flag gives. |
+| `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. |
+| `--cursor NAME=COLUMN[:datetime\|:incrementing]` | Read the database table of the selected stream `NAME` incrementally by `COLUMN`: only new or updated rows. Writes `sync_mode: incremental`, `cursor_field` and, for a date or time column, `cursor_kind: datetime`. The kind is read from the table, as are the `primary_key` and the key columns of `output.schema` that `append_deduped` needs; where the table cannot be read, as without a secret, write the kind after the column. Repeatable. See [database cursor columns](sources/README.md#cursor-columns-of-database-sources). |
 | `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default `overwrite` when every stream is a full refresh and the destination has it, else `append`; the output says which. |
 | `--dir PATH` | The bundle directory; defaults to the current directory. No git command is run. |
 | `--force` | Replace generated files that already exist. A path that holds a link is always refused. |

@@ -3812,6 +3812,98 @@ fn a_record_filter_that_is_not_a_boolean_keeps_the_record_unless_it_is_empty_or_
     );
 }
 
+/// A `FieldAdd` of `path` that copies the record's `c`, or a null.
+fn added_c(path: Value, value_type: Option<&str>) -> Value {
+    let mut field =
+        json!({"type":"FieldSpec","path":path,"value":"{{ record.c if record.c else none }}"});
+    if let Some(value_type) = value_type {
+        field["value_type"] = value_type.into();
+    }
+    field
+}
+
+#[test]
+fn an_added_null_is_null_whatever_the_value_type() {
+    let (mut source, pipeline) = documents();
+    source["streams"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("schema_source");
+    let fields =
+        ["string", "integer", "number", "boolean"].map(|kind| added_c(json!([kind]), Some(kind)));
+    source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":fields}]);
+    let plan = compile(&source, &pipeline).unwrap();
+    let mut http = Http::new(vec![(200, json!({"items":[{"id":1,"c":null}]}))]);
+    let (result, sink) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+    result.unwrap();
+    assert_eq!(
+        sink.pages,
+        vec![(
+            0,
+            vec![
+                json!({"id":1,"c":null,"string":null,"integer":null,"number":null,"boolean":null})
+            ]
+        )]
+    );
+}
+
+#[test]
+fn an_untyped_added_text_stays_text_in_a_column_that_takes_only_text() {
+    let (mut source, pipeline) = documents();
+    source["streams"][0]["schema_source"]["schema"] = json!({"type":"object","properties":{
+        "text":{"type":["string","null"]},
+        "number":{"type":["number","null"]},
+        "either":{"type":["string","integer"]},
+        "nested":{"type":"object","properties":{"code":{"type":"string"}}}
+    }});
+    let fields = [
+        json!(["text"]),
+        json!(["number"]),
+        json!(["either"]),
+        json!(["nested", "code"]),
+        json!(["undeclared"]),
+    ]
+    .map(|path| added_c(path, None));
+    source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":fields}]);
+    let plan = compile(&source, &pipeline).unwrap();
+    let mut http = Http::new(vec![(
+        200,
+        json!({"items":[{"c":"123"},{"c":"true"},{"c":"null"}]}),
+    )]);
+    let (result, sink) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+    result.unwrap();
+    assert_eq!(
+        sink.pages[0].1,
+        vec![
+            json!({"c":"123","text":"123","number":123,"either":123,"nested":{"code":"123"},"undeclared":123}),
+            json!({"c":"true","text":"true","number":true,"either":"true","nested":{"code":"true"},"undeclared":true}),
+            json!({"c":"null","text":"null","number":null,"either":"null","nested":{"code":"null"},"undeclared":null}),
+        ]
+    );
+}
+
+/// The destination's column decides where it maps the records, over what the stream declares.
+#[test]
+fn the_destination_column_decides_whether_an_added_text_is_kept() {
+    let (mut source, pipeline) = documents();
+    source["streams"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("schema_source");
+    source["streams"][0]["transformations"] =
+        json!([{"type":"FieldAdd","fields":[added_c(json!(["text"]), None)]}]);
+    let mapper = crate::mapping::Mapper::compile(
+        &json!({"type":"object","properties":{"text":{"type":"string"}}}),
+        "parquet",
+    )
+    .unwrap();
+    let plan = super::compile_with_mapper(&source, &pipeline, Some(mapper), None).unwrap();
+    let mut http = Http::new(vec![(200, json!({"items":[{"c":"1.0"}]}))]);
+    let (result, sink) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+    result.unwrap();
+    assert_eq!(sink.pages[0].1[0]["text"], "1.0");
+}
+
 #[test]
 fn record_filter_runs_before_transformations_and_unsupported_templates_fail_offline() {
     let (mut source, pipeline) = documents();
@@ -7162,7 +7254,7 @@ fn explicit_success_filters_admit_the_matching_response() {
 }
 
 #[test]
-fn composite_error_handlers_continue_after_a_child_fail() {
+fn composite_error_handlers_stop_at_the_first_matching_rule() {
     let (mut s, c) = documents();
     s["streams"][0]["reader"]["request"]["error_rules"] = json!({
         "type":"ErrorRuleChain",
@@ -7174,8 +7266,9 @@ fn composite_error_handlers_continue_after_a_child_fail() {
     let plan = compile(&s, &c).unwrap();
     let mut http = Http::new(vec![(429, json!({})), (200, json!({"items":[{"id":1}]}))]);
     let (result, _) = run(&plan, &mut http, Mode::Extract, &Limits::default());
-    assert_eq!(result.unwrap().report.records, 1);
-    assert_eq!(http.requests.len(), 2);
+    // The first handler says FAIL, so the RETRY of the second is never reached.
+    assert!(result.is_err());
+    assert_eq!(http.requests.len(), 1);
 }
 
 #[test]

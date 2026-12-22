@@ -1,7 +1,8 @@
-//! The time readers the crate shares: the ISO 8601 duration grammar, and the offset-free
-//! timestamp and time-of-day readers. Each reader owns one rule. A caller keeps the branches
-//! around it (an offset, a date-only form, a zone) and their order.
-use chrono::{NaiveDateTime, NaiveTime};
+//! The time readers the crate shares: the ISO 8601 duration grammar, the offset-free timestamp
+//! and time-of-day readers, and the readers of the `date`, `time` and `date-time` columns. Each
+//! reader owns one rule. A caller keeps the branches around it (an offset, a date-only form, a
+//! zone) and their order.
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 
 /// A span of time: calendar months (`isodate` years and months) and exact microseconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,9 +122,65 @@ pub fn parse_naive_timestamp(text: &str) -> Option<NaiveDateTime> {
         .find_map(|format| NaiveDateTime::parse_from_str(text, format).ok())
 }
 
+/// The time a database column is read or compared as: RFC 3339, or an offset-free `T` form taken as
+/// UTC.
+pub fn parse_datetime(text: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|value| value.to_utc())
+        .or_else(|| {
+            NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
+                .ok()
+                .map(|value| value.and_utc())
+        })
+}
+
 /// A time of day with an optional fraction of a second: `%H:%M:%S%.f`.
 pub fn parse_naive_time(text: &str) -> Option<NaiveTime> {
     NaiveTime::parse_from_str(text, "%H:%M:%S%.f").ok()
+}
+
+/// A date-time with an offset: RFC 3339, or the same with the offset written without its colon
+/// (`+0000`).
+pub fn parse_zoned_timestamp(text: &str) -> Option<DateTime<FixedOffset>> {
+    if let Ok(at) = DateTime::parse_from_rfc3339(text) {
+        return Some(at);
+    }
+    let sign = text.len().checked_sub(5)?;
+    let offset = text.as_bytes().get(sign..)?;
+    if !matches!(offset.first(), Some(b'+' | b'-')) || !offset[1..].iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    // The last four bytes are ASCII digits, so the text splits between them.
+    let (head, minutes) = text.split_at(text.len() - 2);
+    DateTime::parse_from_rfc3339(&format!("{head}:{minutes}")).ok()
+}
+
+// What a destination writes in a `date`, `time` or `date-time` column is read by the three
+// functions below. The mapper asks them which values a column cannot hold, and the file encoders
+// convert with them, so the two cannot disagree.
+
+/// The value of a `date` column: `%Y-%m-%d`.
+pub fn parse_date(text: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()
+}
+
+/// The value of a `time` column: a time of day, or one with an offset, read as UTC.
+pub fn parse_time_of_day(text: &str) -> Option<NaiveTime> {
+    if let Some(time) = parse_naive_time(text) {
+        return Some(time);
+    }
+    DateTime::parse_from_str(&format!("1970-01-01T{text}"), "%Y-%m-%dT%H:%M:%S%.f%:z")
+        .ok()
+        .map(|at| at.with_timezone(&Utc).time())
+}
+
+/// The value of a `date-time` column: [`parse_zoned_timestamp`], or a timestamp without an offset
+/// (`timestamp_without_timezone`), read as UTC.
+pub fn parse_instant(text: &str) -> Option<DateTime<Utc>> {
+    parse_zoned_timestamp(text)
+        .map(|at| at.with_timezone(&Utc))
+        .or_else(|| parse_naive_timestamp(text).map(|naive| naive.and_utc()))
 }
 
 #[cfg(test)]

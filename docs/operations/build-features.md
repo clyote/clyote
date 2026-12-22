@@ -350,7 +350,7 @@ There is one image: its entrypoint is `clyote`, and an operator command is run w
 
 ### Hosted release binaries
 
-Every release measures its own files and publishes the numbers beside them, so they are not copied to this page. On the [releases page](https://github.com/clyote/clyote-cli/releases), the assets `release-numbers-<tag>.md`, `binary-size-amd64.txt` and `binary-size-arm64.txt` state the sizes ([Release procedure](release.md)).
+Every release measures its own files and publishes the numbers beside them, so they are not copied to this page. On the [releases page](https://github.com/clyote/clyote/releases), the assets `release-numbers-<tag>.md`, `binary-size-amd64.txt` and `binary-size-arm64.txt` state the sizes ([Release procedure](release.md)).
 
 The sections below are measurements of older builds on a different machine and stay as the history they are.
 

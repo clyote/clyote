@@ -1,7 +1,9 @@
 //! Native PostgreSQL contracts shared with the source adapter.
 
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::Value;
+
+pub use crate::time::parse_datetime;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PostgresSslMode {
@@ -37,12 +39,13 @@ pub enum CursorKind {
 }
 
 impl CursorKind {
-    /// The parameter type for the exclusive lower bound of a native incremental query.
+    /// The parameter type for the lower bound of a native incremental query.
     pub fn sql_parameter_type(self, column_type: &str) -> Option<&'static str> {
         match (self, column_type) {
             (Self::Incrementing, "int2" | "int4" | "int8") => Some("bigint"),
             (Self::Datetime, "timestamp") => Some("timestamp"),
             (Self::Datetime, "timestamptz") => Some("timestamptz"),
+            (Self::Datetime, "date") => Some("date"),
             _ => None,
         }
     }
@@ -73,17 +76,6 @@ impl CursorValue {
             _ => false,
         }
     }
-}
-
-pub fn parse_datetime(text: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(text)
-        .ok()
-        .map(|value| value.to_utc())
-        .or_else(|| {
-            NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
-                .ok()
-                .map(|value| value.and_utc())
-        })
 }
 
 /// JSON representation produced by PostgreSQL's row_to_json.
@@ -174,7 +166,11 @@ mod tests {
             CursorKind::Datetime.sql_parameter_type("timestamptz"),
             Some("timestamptz")
         );
-        assert_eq!(CursorKind::Datetime.sql_parameter_type("date"), None);
+        assert_eq!(
+            CursorKind::Datetime.sql_parameter_type("date"),
+            Some("date")
+        );
+        assert_eq!(CursorKind::Datetime.sql_parameter_type("time"), None);
         assert_eq!(CursorKind::Incrementing.sql_parameter_type("numeric"), None);
     }
 

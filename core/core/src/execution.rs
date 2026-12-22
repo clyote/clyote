@@ -47,6 +47,12 @@ pub use conditional_get::take_not_modified;
 mod continuation;
 mod cursor;
 mod cursor_boundary;
+mod database_cursor;
+pub use database_cursor::{
+    CURSOR_NEEDS_DATETIME_CODE, CURSOR_NEEDS_INCREMENTING_CODE, CURSOR_NULL_CODE, CURSOR_TYPE_CODE,
+    CursorColumn, DateCursor, SourceRefusal, check_cursor_column, check_cursor_nulls,
+    entry_cursor_is_datetime, parse_cursor_time,
+};
 pub(crate) mod cursor_meaning;
 mod decode;
 pub(crate) mod destination_secret;

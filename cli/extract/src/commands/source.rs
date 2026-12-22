@@ -57,62 +57,111 @@ fn foreign_kind(_document: &Value) -> String {
     "unsupported".to_owned()
 }
 
-/// The manifest of each source type that has no published version of its own: the database, file
-/// and spreadsheet readers. Each is named after its type and, but for `files`, which every build
-/// reads, after the Cargo feature that compiles it. The second field says whether this build has it.
+/// A source type that has no published manifest of its own: the database, file and spreadsheet
+/// readers. This table is the one place that says what each is; the commands ask it and spell no
+/// type.
+pub(crate) struct SourceTypeEntry {
+    /// The type, the `kind` of its manifest and, but for `files`, which every build reads, the
+    /// Cargo feature that compiles it.
+    id: &'static str,
+    built: bool,
+    manifest: &'static [u8],
+    /// Reads the tables of a database, which a Pipeline names by itself.
+    pub(crate) tables: bool,
+    /// Takes `schema.table`, or `database.table`, as the namespace and the name of a table.
+    pub(crate) dotted_tables: bool,
+    /// Reads a table by a date or time column as well as by an integer one.
+    pub(crate) time_cursor: bool,
+    /// The one mode it reads in, when it has one: a `files` source reads the files it has not
+    /// read yet, and a tab of a spreadsheet is read whole.
+    pub(crate) only_mode: Option<&'static str>,
+}
+
 /// The `view` and `derived` types are internal to the stages and are not listed.
-const TYPE_MANIFESTS: [(&str, bool, &[u8]); 7] = [
-    (
-        "bigquery",
-        cfg!(feature = "bigquery"),
-        include_bytes!("../../packaged/sources/bigquery/manifest.yaml"),
-    ),
-    (
-        "duckdb",
-        cfg!(feature = "duckdb"),
-        include_bytes!("../../packaged/sources/duckdb/manifest.yaml"),
-    ),
-    (
-        "files",
-        true,
-        include_bytes!("../../packaged/sources/files/manifest.yaml"),
-    ),
-    (
-        "mssql",
-        cfg!(feature = "mssql"),
-        include_bytes!("../../packaged/sources/mssql/manifest.yaml"),
-    ),
-    (
-        "mysql",
-        cfg!(feature = "mysql"),
-        include_bytes!("../../packaged/sources/mysql/manifest.yaml"),
-    ),
-    (
-        "postgres",
-        cfg!(feature = "postgres"),
-        include_bytes!("../../packaged/sources/postgres/manifest.yaml"),
-    ),
-    (
-        "sheets",
-        cfg!(feature = "sheets"),
-        include_bytes!("../../packaged/sources/sheets/manifest.yaml"),
-    ),
+const SOURCE_TYPES: [SourceTypeEntry; 7] = [
+    SourceTypeEntry {
+        id: "bigquery",
+        built: cfg!(feature = "bigquery"),
+        manifest: include_bytes!("../../packaged/sources/bigquery/manifest.yaml"),
+        tables: true,
+        dotted_tables: false,
+        time_cursor: true,
+        only_mode: None,
+    },
+    SourceTypeEntry {
+        id: "duckdb",
+        built: cfg!(feature = "duckdb"),
+        manifest: include_bytes!("../../packaged/sources/duckdb/manifest.yaml"),
+        tables: true,
+        dotted_tables: false,
+        time_cursor: false,
+        only_mode: None,
+    },
+    SourceTypeEntry {
+        id: "files",
+        built: true,
+        manifest: include_bytes!("../../packaged/sources/files/manifest.yaml"),
+        tables: false,
+        dotted_tables: false,
+        time_cursor: false,
+        only_mode: Some("incremental"),
+    },
+    SourceTypeEntry {
+        id: "mssql",
+        built: cfg!(feature = "mssql"),
+        manifest: include_bytes!("../../packaged/sources/mssql/manifest.yaml"),
+        tables: true,
+        dotted_tables: true,
+        time_cursor: true,
+        only_mode: None,
+    },
+    SourceTypeEntry {
+        id: "mysql",
+        built: cfg!(feature = "mysql"),
+        manifest: include_bytes!("../../packaged/sources/mysql/manifest.yaml"),
+        tables: true,
+        dotted_tables: true,
+        time_cursor: true,
+        only_mode: None,
+    },
+    SourceTypeEntry {
+        id: "postgres",
+        built: cfg!(feature = "postgres"),
+        manifest: include_bytes!("../../packaged/sources/postgres/manifest.yaml"),
+        tables: true,
+        dotted_tables: true,
+        time_cursor: true,
+        only_mode: None,
+    },
+    SourceTypeEntry {
+        id: "sheets",
+        built: cfg!(feature = "sheets"),
+        manifest: include_bytes!("../../packaged/sources/sheets/manifest.yaml"),
+        tables: false,
+        dotted_tables: false,
+        time_cursor: false,
+        only_mode: Some("full_refresh"),
+    },
 ];
+
+/// What the table says of the source type `kind`, built or not.
+pub(crate) fn source_type(kind: &str) -> Option<&'static SourceTypeEntry> {
+    SOURCE_TYPES.iter().find(|entry| entry.id == kind)
+}
 
 /// The manifests of the source types this build reads, as (id, bytes).
 fn built_types() -> impl Iterator<Item = (&'static str, &'static [u8])> {
-    TYPE_MANIFESTS
+    SOURCE_TYPES
         .iter()
-        .filter(|(_, built, _)| *built)
-        .map(|(id, _, bytes)| (*id, *bytes))
+        .filter(|entry| entry.built)
+        .map(|entry| (entry.id, entry.manifest))
 }
 
 /// What to say of a source type that this build lacks, naming its Cargo feature; `None` for a
 /// type this build reads and for a name that is no type.
 pub(crate) fn not_built(id: &str) -> Option<String> {
-    TYPE_MANIFESTS
-        .iter()
-        .any(|(known, built, _)| *known == id && !built)
+    source_type(id)
+        .is_some_and(|entry| !entry.built)
         .then(|| {
             format!(
                 "The {id} source type is not compiled into this build; rebuild with the Cargo feature `{id}`."
@@ -514,6 +563,11 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
         )
     })?;
     let schema = schema_of(&document)?;
+    // A source kind such as `postgres` is not a manifest `validate` reads; a manifest is.
+    if document["kind"] == "manifest" {
+        super::validate::check_manifest(&document)
+            .map_err(|failure| failure.to_string().trim_end().to_owned())?;
+    }
     let values = values_of(&schema, Role::Source);
     let streams = streams_of(&document);
     if json {

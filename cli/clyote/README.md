@@ -6,6 +6,6 @@ Clyote loads data from HTTP APIs and other sources into files, object storage an
 cargo install --locked clyote
 ```
 
-Release archives, the install script and the documentation are in [the repository](https://github.com/clyote/clyote-cli).
+Release archives, the install script and the documentation are in [the repository](https://github.com/clyote/clyote).
 
 The other `clyote-*` crates are parts of this command. They have no stability promise: depend on the command, not on them.

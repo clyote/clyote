@@ -264,7 +264,8 @@ fn u12_t20_golden_help_json() {
         .find(|a| a["long"] == "--mode")
         .expect("create pipeline --mode");
     assert_eq!(mode["value_type"], "string");
-    assert_eq!(mode["default"], "full_refresh");
+    // No default: it follows the source, and the help says which.
+    assert_eq!(mode["default"], Value::Null);
     assert_eq!(
         mode["possible_values"],
         serde_json::json!(["full_refresh", "incremental"])
@@ -276,6 +277,11 @@ fn u12_t20_golden_help_json() {
     assert_eq!(value["value_name"], "NAME=VALUE");
     assert_eq!(value["value_type"], "key_value");
     assert_eq!(value["repeatable"], true);
+    let dir = create_args
+        .iter()
+        .find(|a| a["long"] == "--dir")
+        .expect("create pipeline --dir");
+    assert_eq!(dir["default"], ".");
 
     let import = find(&["create", "manifest"]);
     assert_eq!(import["effect"], "writes_files");

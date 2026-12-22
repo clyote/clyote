@@ -1,6 +1,6 @@
 # End-to-end checks
 
-These files run the real `clyote` binary from an orchestrator, in the hosted jobs `binary`, `airflow-e2e`, `dagster-e2e`, `kubernetes` and `dbt` of [`.github/workflows/orchestrators.yml`](../../../.github/workflows/orchestrators.yml). The jobs `binary`, `airflow-e2e`, `dagster-e2e` and `kubernetes` passed on a release branch ([run 51074489193](https://github.com/clyote/clyote-cli/actions/runs/51074489193)). The job `dbt` is newer than that run. A statement about an outside product that a job does not exercise is unverified.
+These files run the real `clyote` binary from an orchestrator, in the hosted jobs `binary`, `airflow-e2e`, `dagster-e2e`, `kubernetes` and `dbt` of [`.github/workflows/orchestrators.yml`](../../../.github/workflows/orchestrators.yml). The jobs `binary`, `airflow-e2e`, `dagster-e2e` and `kubernetes` passed on a release branch ([run 51074489193](https://github.com/clyote/clyote/actions/runs/51074489193)). The job `dbt` is newer than that run. A statement about an outside product that a job does not exercise is unverified.
 
 | Job | What it does | What it asserts |
 |---|---|---|

@@ -2765,10 +2765,9 @@ impl<S: clyote_core::execution::CompletingRecordSink> clyote_core::execution::Co
 #[cfg(all(feature = "gcs", feature = "http"))]
 /// GCS dedup threads the stream's typed cursor through the
 /// committed run, so a newest-first API keeps its newest row and an untyped
-/// cursor fails validation. An unparseable cursor fails before publication
-/// with the prior view and cursor intact: in full refresh the ranking step
-/// inside compaction rejects it before anything is staged, and in
-/// incremental mode cursor observation rejects it before compaction runs.
+/// cursor fails validation. A cursor that is not a date of its column fails
+/// before publication with the prior view and cursor intact: the mapper refuses
+/// it by stream and field, so compaction never ranks it.
 #[test]
 fn gcs_dedup_keeps_the_highest_cursor_row_and_fails_closed_on_bad_cursors() {
     let source_text = r#"{"api_version":"clyote/v1","kind":"manifest","id":"run-source","version":"0.1.0","base_url":"https://example.invalid/","check":{"stream_names":["items"]},"streams":[{"name":"items","path":"items","records_path":["items"],"primary_key":["id"],"incremental":{"cursor_field":"date","format":"%Y-%m-%d","start":"2020-01-01"},"schema":{"type":"object","required":["id"],"properties":{"id":{"type":"integer"},"date":{"type":"string","format":"date"},"value":{"type":"string"}}}}]}"#;
@@ -2899,21 +2898,20 @@ fn gcs_dedup_keeps_the_highest_cursor_row_and_fails_closed_on_bad_cursors() {
             &Limits::default(),
             &Default::default(),
         );
-        assert_eq!(
-            outcome.err(),
-            Some(clyote_core::execution::CommittedExecutionError::Execution(
-                ExecutionError::Response
-            )),
-            "{write_mode}"
+        let failure = outcome.err();
+        assert!(
+            matches!(
+                &failure,
+                Some(clyote_core::execution::CommittedExecutionError::Execution(
+                    ExecutionError::Mapping(refusal),
+                )) if refusal.code() == "CLY-MAPPING-INCOMPATIBLE" && refusal.path() == "/date"
+            ),
+            "{write_mode} {sync_mode}: {failure:?}"
         );
-        // Mapping accepted the row (an incremental cursor skips a value it cannot read);
-        // compaction ranked it and failed with the ranking error (a writer
-        // failure would be `Sink`).
-        let compaction = compaction.borrow().clone();
         assert_eq!(
-            compaction,
-            Some(Err(ExecutionError::Response)),
-            "{write_mode} {sync_mode}: the ranking step rejects the cursor"
+            *compaction.borrow(),
+            None,
+            "{write_mode} {sync_mode}: the row is refused before compaction"
         );
         assert_eq!(
             store.objects.lock().unwrap().len(),

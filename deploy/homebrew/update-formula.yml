@@ -1,5 +1,5 @@
 # The workflow of the tap repository (clyote/homebrew-tap, as .github/workflows/update-formula.yml).
-# It copies the formula of the latest release of clyote/clyote-cli into the tap, with the tap's own
+# It copies the formula of the latest release of clyote/clyote into the tap, with the tap's own
 # token: no token of the source repository or of a person is stored anywhere. It runs daily; run it
 # by hand right after a release with `gh workflow run update-formula.yml --repo clyote/homebrew-tap`.
 # GitHub stops a schedule after 60 days without a commit; running it by hand turns it on again.
@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 -o clyote.rb \
-            https://github.com/clyote/clyote-cli/releases/latest/download/clyote.rb
+            https://github.com/clyote/clyote/releases/latest/download/clyote.rb
           ruby -c clyote.rb >/dev/null
           if cmp -s clyote.rb Formula/clyote.rb; then
             echo "the formula is current"

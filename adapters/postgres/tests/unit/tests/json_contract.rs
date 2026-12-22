@@ -136,8 +136,9 @@ fn local_postgres_datetime_cursor_resumes_with_typed_bounds() {
         .unwrap();
         assert_eq!(sink.0.len(), 2);
         sink.0.clear();
+        // Row 3 shares the committed value and arrives after it was read.
         db.batch_execute(&format!(
-            "INSERT INTO {table} VALUES (3, '2026-01-02 03:04:07')"
+            "INSERT INTO {table} VALUES (3, '2026-01-02 03:04:06'), (4, '2026-01-02 03:04:07')"
         ))
         .unwrap();
         execute_with(
@@ -148,8 +149,10 @@ fn local_postgres_datetime_cursor_resumes_with_typed_bounds() {
             &mut sink,
         )
         .unwrap();
-        assert_eq!(sink.0.len(), 1);
-        assert_eq!(sink.0[0]["id"], 3);
+        // Without a saved boundary, which only a committed run keeps, row 2 is read again.
+        let mut ids: Vec<i64> = sink.0.iter().filter_map(|row| row["id"].as_i64()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, [2, 3, 4]);
     }
 }
 
@@ -202,13 +205,17 @@ fn local_postgres_integer_cursor_boundaries() {
         );
     }
     db.batch_execute("DROP TABLE IF EXISTS clyote_json_cursor_wrong, clyote_json_cursor_null; CREATE TABLE clyote_json_cursor_wrong (id timestamp, doc json); CREATE TABLE clyote_json_cursor_null (id bigint, doc json); INSERT INTO clyote_json_cursor_null VALUES (NULL, '{}')").unwrap();
+    let refused = |table: &str| {
+        let error = read(table, Incremental, BTreeMap::new()).err();
+        error.as_ref().map(ExecutionError::code)
+    };
     assert_eq!(
-        read("clyote_json_cursor_wrong", Incremental, BTreeMap::new()).err(),
-        Some(ExecutionError::Unsupported)
+        refused("clyote_json_cursor_wrong"),
+        Some("CLY-SOURCE-CURSOR-NEEDS-DATETIME")
     );
     assert_eq!(
-        read("clyote_json_cursor_null", Incremental, BTreeMap::new()).err(),
-        Some(ExecutionError::Response)
+        refused("clyote_json_cursor_null"),
+        Some("CLY-SOURCE-CURSOR-NULL")
     );
     db.batch_execute("DROP TABLE IF EXISTS clyote_json_ties; CREATE TABLE clyote_json_ties (id bigint PRIMARY KEY, seq bigint NOT NULL, doc jsonb); INSERT INTO clyote_json_ties VALUES (1,10,'{}'),(2,10,'{}')").unwrap();
     let mut tied_source = source("clyote_json_ties");

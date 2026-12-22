@@ -2,7 +2,7 @@
 
 One page per source type. Each page opens with the same fact table. The legend is the one of the [README](../../../README.md#what-is-supported): **Tested** ran in this repository's tests against the real engine or service, **Emulator-tested** ran end to end against a local emulator only, **Experimental** is implemented and tested against stand-ins.
 
-Incremental reads need a cursor: a stream declares a `cursor_field`, or a database source reads its change log with `replication_method: cdc` ([change capture](../change-capture.md)).
+Incremental reads need a cursor: a stream declares a `cursor_field` ([database cursor columns](#cursor-columns-of-database-sources)), or a database source reads its change log with `replication_method: cdc` ([change capture](../change-capture.md)).
 
 | Type | Reads | Sync modes | Change capture | Status | Feature |
 |---|---|---|---|---|---|
@@ -18,6 +18,59 @@ Incremental reads need a cursor: a stream declares a `cursor_field`, or a databa
 | [`view`](view.md) | Another pipeline's committed view; read by a transform stage | `incremental` | none | Tested | `view` |
 
 **What a build reads.** The default build of `clyote` reads `api`, `files` (a local directory, `gs://`, `s3://` and `az://`), `bigquery`, `postgres`, `mysql` and `mssql`. `duckdb` and `sheets` are optional Cargo features, and a build without one refuses a Pipeline that uses the type with `CLY-TYPE-NOT-COMPILED` ([build features](../../operations/build-features.md)). A slim build without the transform and enrich stages also leaves out `files` and `view`. `view` is read only by the stages that `clyote run` runs.
+
+## Cursor columns of database sources
+
+A database stream that reads only new or updated rows names a column of its table:
+
+```yaml
+streams:
+  - name: orders
+    namespace: public
+    sync_mode: incremental
+    cursor_field: updated_at
+    cursor_kind: datetime      # leave the line out when the column holds integers
+    primary_key:
+      - id
+```
+
+`clyote create pipeline --cursor orders=updated_at` writes these lines ([CLI reference](../cli.md#clyote-create-pipeline)). It takes the kind and the key from the table when it can read it. A manifest that declares its own `streams` says `cursor_field` and `cursor_kind` there instead.
+
+| Source | Integer cursor | Date cursor (`cursor_kind: datetime`) |
+|---|---|---|
+| `postgres` | `int2`, `int4`, `int8` | `date`, `timestamp`, `timestamptz` |
+| `mysql` | `tinyint` to `bigint`, `year` | `date`, `datetime`, `timestamp` |
+| `mssql` | `tinyint`, `smallint`, `int`, `bigint` | `date`, `datetime`, `smalldatetime`, `datetime2`, `datetimeoffset` |
+| `bigquery` | `INTEGER` | `DATE`, `DATETIME`, `TIMESTAMP` |
+| `duckdb` | integers | not supported |
+
+The kind is written because Clyote compares the saved state with the Pipeline before it connects. A kind that does not fit the column is refused by `check`, and by a run before it reads a row, with `CLY-SOURCE-CURSOR-NEEDS-DATETIME` or `CLY-SOURCE-CURSOR-NEEDS-INCREMENTING`, which name the line to add or remove.
+
+**Integer cursors** read `cursor > committed`. A row that arrives later with a value at or below the committed one is never read, so the column must grow with every change.
+
+**Date cursors** read `cursor >= committed`: a row written later with the same date as the last one read is not lost. The rows the last run delivered at that instant are read again and left out. They are recognised by their whole content, so a row that changed twice within one tick of the column (a MySQL `DATETIME` holds whole seconds) is delivered again. Up to 256 different rows of one instant are remembered; when more rows share it, the next run delivers all of them again. An updated row is delivered as a new version: `append` keeps every version, and `append_deduped` keeps one row for each key, the one read last. Deleted rows are not seen.
+
+`append_deduped` needs `primary_key` on the stream, and the key columns declared in `output.schema`, because the write finds a key among typed columns only. `create pipeline --write-mode append_deduped` writes both:
+
+```yaml
+output:
+  write_mode: append_deduped
+  schema:
+    type: object
+    properties:
+      id:
+        type:
+          - integer
+          - "null"
+```
+
+**Time zones and precision.** A value without a time zone (`timestamp`, `datetime`, `datetime2`, BigQuery `DATETIME`) is taken as it is written and saved as if it were UTC; it is compared with the column in the same way, so the zone of the server does not move rows. A value with a zone is saved in UTC, and the MySQL session runs in UTC. State keeps microseconds: a `datetime2(7)` value is read again from its microsecond, and the rows already delivered are left out.
+
+**NULL.** A comparison never matches NULL, so a cursor would silently leave such rows out. Every incremental run counts them first and refuses with `CLY-SOURCE-CURSOR-NULL` and the number of rows. Read the table whole, read a view that fills the column (`COALESCE(updated_at, created_at) AS updated_at`), or fill the column in the database. The count reads the table unless the column is `NOT NULL`, or the database can answer it from an index.
+
+**A limit of every cursor.** A transaction that commits after a run, with a date (or number) older than the committed one, is not seen by any later run. This happens with long transactions and with a column filled by the application. When that matters, use [change capture](../change-capture.md), which follows the order of commits, or read the table whole.
+
+Put an index on the cursor column of a large table: the bound is sent with the type of the column, so the database can use it.
 
 ## Versions of the official manifests
 

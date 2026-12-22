@@ -107,6 +107,16 @@ pub(crate) fn compile_dynamic_document(
                 ));
             }
         };
+        // Change capture reads the log, whatever cursor the stream names for a table read.
+        let by_time = !cdc_enabled
+            && clyote_core::execution::entry_cursor_is_datetime(entry).ok_or_else(|| {
+                clyote_core::diagnostic(
+                    "CLY-POSTGRES-CURSOR-KIND-INVALID",
+                    "pipeline",
+                    format!("{path}/cursor_kind"),
+                    "cursor_kind must be `datetime` or `incrementing`, beside a cursor_field.",
+                )
+            })?;
         let (cursor_field, cursor_kind, supported_sync_modes) = if cdc_enabled {
             (
                 Some(CDC_CURSOR_COLUMN.to_owned()),
@@ -124,7 +134,11 @@ pub(crate) fn compile_dynamic_document(
             }
             (
                 Some(cf.to_owned()),
-                Some(SourceCursorKind::Incrementing),
+                Some(if by_time {
+                    SourceCursorKind::Datetime
+                } else {
+                    SourceCursorKind::Incrementing
+                }),
                 vec![SyncMode::FullRefresh, SyncMode::Incremental],
             )
         } else {
@@ -176,7 +190,13 @@ pub(crate) fn compile_dynamic_document(
             "table": table,
             "primary_key": primary_key.into_iter().flatten().collect::<Vec<_>>(),
             "cursor_field": cursor_field,
-            "cursor_kind": if cdc_enabled { "sync_token" } else { "incrementing" },
+            "cursor_kind": if cdc_enabled {
+                "sync_token"
+            } else if by_time {
+                "datetime"
+            } else {
+                "incrementing"
+            },
             "json_schema": { "type": "object" },
         }));
     }
@@ -1046,6 +1066,28 @@ mod tests {
     };
     use std::collections::VecDeque;
     use std::time::Duration;
+
+    #[test]
+    fn a_dynamic_stream_reads_by_the_kind_of_cursor_it_names() {
+        let entry = json!({"name":"orders","sync_mode":"incremental","cursor_field":"updated_at","cursor_kind":"datetime"});
+        let plan = compile_dynamic_document(&json!({"streams":[entry]}), false).unwrap();
+        assert_eq!(
+            plan.streams[0].cursor_kind,
+            Some(SourceCursorKind::Datetime)
+        );
+        assert_eq!(plan.adapter_plan["queries"][0]["cursor_kind"], "datetime");
+        // Change capture reads the log, whatever the stream says about a column.
+        let captured = compile_dynamic_document(&json!({"streams":[entry]}), true).unwrap();
+        assert_eq!(
+            captured.streams[0].cursor_kind,
+            Some(SourceCursorKind::SyncToken)
+        );
+        let alone = json!({"streams":[{"name":"orders","cursor_kind":"datetime"}]});
+        assert_eq!(
+            compile_dynamic_document(&alone, false).unwrap_err().code,
+            "CLY-POSTGRES-CURSOR-KIND-INVALID"
+        );
+    }
 
     struct FixedClock;
     impl Clock for FixedClock {

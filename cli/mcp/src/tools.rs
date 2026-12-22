@@ -1165,6 +1165,7 @@ fn create_pipeline(
         "destination_value",
         "destination_secret",
         "stream",
+        "cursor",
         "mode",
         "write_mode",
         "force",

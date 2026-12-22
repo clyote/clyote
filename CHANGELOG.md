@@ -32,6 +32,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **MCP tools carry the words of the commands,** one tool for each verb. `ops_gc` and `enrich_cache_prune` are `ops_clean`, the two repartition tools are `ops_repartition`, and `ops_migrate` takes `plan` in place of `dry_run`. A repair that writes, or that is abandoned, needs `confirm`. The prompt `create_connector` is `create_manifest`.
 - **One image and one archive for each platform.** The image tags that end in `-ops` are gone: pass `ops` as the first argument.
 - **Build features and packages.** The package `clyote` is the product, with the features `transform`, `enrich`, `ops`, `mcp`, `full` (all four, a default) and `ops-http`. A list given with `--no-default-features` keeps only what it names. `CLYOTE_OPS_FEATURES` and `_OPS_FEATURES` are removed. The extract-and-load package is `clyote-extract`.
+- **In `retry.handlers`, the first rule that matches decides,** and the wait follows the `backoff` of that handler alone. A later handler no longer takes over from `fail`, `rate_limited` or `refresh_token_then_retry`, and the backoffs of the handlers are no longer added together. A response no rule matches follows the first handler without `rules`, or else the first one.
 
 ### Added
 
@@ -55,11 +56,13 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **A stage can write somewhere else.** `transform` and `enrich` stages take a `destination` of their own (`gcs` or `local`), so raw, transformed and enriched tables can live in three places. Without it a stage writes where `extract` does, as before.
 - **Parallel calls and writes.** `parallel: 4` under `extract`, or `run --parallel 4` (1 to 32), sends up to four requests to the source at once and uploads up to four files at once to a bucket. Rate limits still hold, one commit publishes everything, and the manifest's own maximum is never passed. What must go one at a time does, such as a stream that reads another first, a deduplicated write or a SQL destination, and `validate`, `run --plan` and `run` say so.
 - **Databases in `create pipeline`.** `create pipeline --source mysql` (and `mssql`, `postgres`, `bigquery`) writes the Pipeline: the executable ships the manifests of its source types. The guided form asks which tables, and whole tables or only what changed. A type that the build lacks is refused with `CLY-TYPE-NOT-COMPILED`.
+- **Read only new or updated rows of a database.** `create pipeline --cursor NAME=COLUMN` (repeatable), and the guided question with three answers, write an incremental stream. A date or time column works, with `cursor_kind: datetime`, on PostgreSQL, MySQL, SQL Server and BigQuery: rows written later with the last date read are not lost, and the rows already delivered are not written again. With `--write-mode append_deduped` the key of each table is written too, and the row read last wins. See [database cursor columns](docs/reference/sources/README.md#cursor-columns-of-database-sources).
 - **The PostgreSQL source is in the default build,** for `run`, the stages and `query`. IAM database authentication (`postgres-iam`) stays opt-in.
 - **One job or three.** `run --step extract`, `--step transform` and `--step enrich` run the steps of one Pipeline file as separate jobs, for example three Cloud Run Jobs; without `--step` one `run` does them in turn. `deploy/gcp/cloud-run-job-stages.yaml` and a Google Workflows file that starts them in order are ready to adapt.
 
 ### Changed
 
+- **The repository is `clyote/clyote`**, before `clyote/clyote-cli`. GitHub redirects the old address. The image of 0.2.0 was signed under the old one: [Upgrading](docs/operations/upgrading.md#the-repository-address) says how to check it.
 - Requests to a source send `User-Agent: clyote/<version>` unless the manifest sets one.
 - Progress counts the pages requested from the source.
 - **A Pipeline has one block for each step: `extract`, `transform` and `enrich`.** `source`, `destination`, `streams`, `output` and the limits of the extraction go under `extract`. A file with them at the top is still read, with the same state, and `validate` says to move them. Messages and `values[].path` point to the keys under `/extract`. [Upgrading](docs/operations/upgrading.md) shows how.
@@ -93,6 +96,8 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - MySQL: `enum`, `set`, `timestamp`, `year`, `bit`, `binary` and geometry values of a change read as those of the table, the snapshot of change capture keeps numbers as numbers, and a `TIMESTAMP` is read in UTC.
 - PostgreSQL change capture: a column whose name the server quotes keeps its name, an array column no longer drops the columns after it, timestamps have the form of a table read, and a large value that an update did not change is no longer written as `unchanged-toast-datum`.
 - SQL Server change capture refuses a table without Change Tracking before its first row.
+- A cursor column of a database that holds NULL refuses the run (`CLY-SOURCE-CURSOR-NULL`, with the number of rows) instead of leaving those rows out, and a column of the wrong type is refused by `check` as well as by `run`.
+- MySQL change capture: `check` and `run` say which server setting does not allow capture (`CLY-MYSQL-CDC-SETTINGS`), and `check` which privilege the user lacks (`CLY-MYSQL-CDC-PRIVILEGE`).
 - The Pipeline schema for editors refused `cursor_field` and `primary_key` on a stream.
 - `ops clean --files` and the maintenance of `serve` could delete a landed file that a table of a stage still names. For a Pipeline with a stage, `ops clean --files` now lists such files and removes none, and `serve` leaves them.
 - A stage over a bucket extraction with `output.prefix` reads the rows under that prefix. It looked at the root of the bucket and found none.
@@ -122,6 +127,12 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - `help --json` listed no options for `serve`.
 - `show pipeline` left out the names of the destination's secrets, in text and in the `secrets` of `--json`.
 - A transform or enrich stage wrote a run record each time its Pipeline ran and found nothing new. It is `idle` now and writes none.
+- A value that is not a date or time of its column (`date`, `time`, `date-time`) ended the whole run in a file destination and named nothing. It is written as null, counted by field and warned about, as a value of the wrong type is. In a key, a cursor or a required column the run is refused with the stream and the field. An offset written `+0000` is read.
+- A cursor timestamp without an offset ended a deduplicating run in a file destination and named nothing. The stream and the field are named.
+- A database or file source that loaded into files wrote a value of the wrong type as null and neither counted it nor warned. It is counted by field and warned about now.
+- An `add_fields` value with a `value_type` and a null result ended the run. It is null.
+- An `add_fields` value without `value_type` turned a text such as `123` or `true` into a number or a boolean, which a text column then lost. The text is kept when the column takes text and not the other type.
+- A manifest with an unknown key was refused without naming it. The key is named, and `show manifest` refuses the manifests that `validate` refuses.
 
 ### Documentation
 

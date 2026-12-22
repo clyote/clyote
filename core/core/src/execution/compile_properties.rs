@@ -491,7 +491,15 @@ fn configured_schema_fields(
     let mut schema_properties = Value::Object(std::mem::take(&mut properties));
     let empty = Value::Null;
     for transformation in transformations {
-        transformation.apply(&mut schema_properties, context, &empty, &empty, &empty, 0)?;
+        transformation.apply(
+            &mut schema_properties,
+            None,
+            context,
+            &empty,
+            &empty,
+            &empty,
+            0,
+        )?;
     }
     let properties = schema_properties
         .as_object()
@@ -856,7 +864,7 @@ pub(super) fn build_dynamic_schema(
     let mut properties = Value::Object(properties);
     let empty = Value::Null;
     for transformation in &plan.transformations {
-        transformation.apply(&mut properties, context, &empty, &empty, &empty, 0)?;
+        transformation.apply(&mut properties, None, context, &empty, &empty, &empty, 0)?;
     }
     let schema = serde_json::json!({
         "$schema":"https://json-schema.org/draft-07/schema#",

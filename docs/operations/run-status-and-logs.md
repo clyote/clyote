@@ -692,9 +692,12 @@ Old records without observations remain readable and do not invent counts.
 
 ### Schema validation of a run
 
-The mapper writes a value as null when its JSON type is not the one its optional column declares
-(see the [output contract](../reference/output-contract.md)); the row keeps the value in
-`_clyote_record_json` and lists the change in `_clyote_metadata_json`. A run counts these values
+The mapper writes a value as null when its optional column cannot hold it: its JSON type is not the
+one the column declares, or the column has `format: date`, `time` or `date-time` and the text is not
+one (see the [output contract](../reference/output-contract.md)). The row keeps the value in
+`_clyote_record_json` and lists the change in `_clyote_metadata_json`. A required column, the
+primary key and the cursor are never written as null: such a value fails the run with
+`CLY-MAPPING-INCOMPATIBLE`, naming the stream and the field. A run counts the values written as null
 beside the observations, and `clyote run --json` reports both as `schema_validation`, by stream key:
 
 ```json
@@ -720,6 +723,9 @@ metrics report the same counts (see [Observability](observability.md)), and the
 [`valid_records`](../reference/quality-checks.md) check stops a commit that holds too many invalid
 records. A run with a record that did not match or a value written as null prints a line naming the
 stream and the counts.
+
+A database or file source declares no schema that its records are examined against. Its streams
+report the values written as null, with `examined`, `matching` and `mismatching` at 0.
 
 ## Deduplicating finish failures
 

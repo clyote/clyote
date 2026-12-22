@@ -1377,10 +1377,14 @@ fn gcs_compaction_fails_before_staging_on_an_unparseable_cursor() {
         json!({"id":2,"updated_at":"yesterday","name":"bad","_clyote_record_json":"{}"}),
     ];
     for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
-        assert_eq!(
-            compact_through_sink(format, &schema, &[], &current, Some(cursor.clone())),
-            Err(ExecutionError::Response),
-            "{format:?}"
+        let result = compact_through_sink(format, &schema, &[], &current, Some(cursor.clone()));
+        assert!(
+            matches!(
+                &result,
+                Err(ExecutionError::Mapping(error))
+                    if error.code() == "CLY-MAPPING-INCOMPATIBLE" && error.path() == "/updated_at"
+            ),
+            "{format:?}: {result:?}"
         );
     }
 }
@@ -2904,15 +2908,15 @@ fn a_present_cursor_that_does_not_parse_fails_the_ranking() {
     };
     // A present value that does not parse fails the ranking, so a deduplicating run fails closed
     // before it publishes anything.
-    assert_eq!(
-        WinnerRank::of(
-            &json!({"id": 1, "date": "not-a-date"}),
-            Some(&cursor),
-            true,
-            0
-        )
-        .err(),
-        Some(ExecutionError::Response)
+    let refused = WinnerRank::of(
+        &json!({"id": 1, "date": "not-a-date"}),
+        Some(&cursor),
+        true,
+        0,
+    );
+    assert!(
+        matches!(&refused, Err(ExecutionError::Mapping(error)) if error.path() == "/date"),
+        "{refused:?}"
     );
     assert!(
         WinnerRank::of(

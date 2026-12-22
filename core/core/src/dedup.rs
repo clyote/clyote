@@ -214,8 +214,9 @@ impl WinnerRank {
     /// response order.
     ///
     /// # Errors
-    /// [`ExecutionError::Response`] when a present cursor value does not
-    /// parse under its declared type, so the run fails before publication.
+    /// `CLY-MAPPING-INCOMPATIBLE`, naming the cursor field, when a present cursor value does not
+    /// parse under its declared type, so the run fails before publication. A rank knows no
+    /// stream: the caller names it with [`crate::mapping::MappingError::in_stream`].
     pub fn of(
         record: &Value,
         cursor: Option<&CursorColumn>,
@@ -223,7 +224,14 @@ impl WinnerRank {
         position: usize,
     ) -> Result<Self, ExecutionError> {
         let cursor = match cursor {
-            Some(column) => cursor_value(column.kind, record.get(&column.field))?,
+            Some(column) => cursor_value(column.kind, record.get(&column.field)).map_err(|_| {
+                ExecutionError::Mapping(crate::mapping::MappingError::new(
+                    "CLY-MAPPING-INCOMPATIBLE",
+                    0,
+                    position,
+                    format!("/{}", crate::mapping::json_pointer_escape(&column.field)),
+                ))
+            })?,
             None => None,
         };
         Ok(Self {
@@ -270,7 +278,7 @@ pub fn cursor_value(
             .map(|date| i64::from(date.num_days_from_ce())),
         CursorType::DateTime => value
             .as_str()
-            .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
+            .and_then(crate::time::parse_zoned_timestamp)
             .map(|instant| instant.timestamp_micros()),
     };
     parsed.map(Some).ok_or(ExecutionError::Response)

@@ -4,7 +4,7 @@
 
 Do not report a suspected vulnerability in a public issue, pull request or discussion.
 
-Report it privately through GitHub private vulnerability reporting for [`clyote/clyote-cli`](https://github.com/clyote/clyote-cli): open the repository's **Security** tab and choose **Report a vulnerability**. It is the only private channel: the project publishes no email address for security reports. If the button is missing, private reporting is not switched on for the repository yet; open a public issue that asks for a private channel and says nothing about the problem.
+Report it privately through GitHub private vulnerability reporting for [`clyote/clyote`](https://github.com/clyote/clyote): open the repository's **Security** tab and choose **Report a vulnerability**. It is the only private channel: the project publishes no email address for security reports. If the button is missing, private reporting is not switched on for the repository yet; open a public issue that asks for a private channel and says nothing about the problem.
 
 Include:
 

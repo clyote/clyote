@@ -876,6 +876,24 @@ const CLI_DESTINATION_TYPE_NAMES: &[&str] = &["gcs", "bigquery", "duckdb", "iceb
 /// Recorded CLI type literals: (file, literal, exact count, unit that removes them).
 const CLI_TYPE_LITERAL_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
     (
+        "cli/extract/src/commands/source.rs",
+        "bigquery",
+        1,
+        "the registry of the source types this binary ships: the id of one",
+    ),
+    (
+        "cli/extract/src/commands/source.rs",
+        "duckdb",
+        1,
+        "the registry of the source types this binary ships: the id of one",
+    ),
+    (
+        "cli/extract/src/commands/source.rs",
+        "mysql",
+        1,
+        "the registry of the source types this binary ships: the id of one",
+    ),
+    (
         "cli/extract/src/commands/open.rs",
         "bigquery",
         1,
@@ -1650,12 +1668,14 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
         "snowflake",
         "clickhouse",
     ];
-    // The `clyote` executable ships every stable destination; its libraries stay minimal.
-    let stable_destinations = [
+    // The `clyote` executable ships every stable destination and the database sources; its
+    // libraries stay minimal.
+    let shipped_by_clyote = [
         "azure",
         "bigquery",
         "mssql",
         "mysql",
+        "postgres",
         "postgres-destination",
         "s3",
     ];
@@ -1672,6 +1692,7 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
                 "mssql",
                 "mysql",
                 "otel-otlp",
+                "postgres",
                 "postgres-destination",
                 "s3",
                 "secrets",
@@ -1700,7 +1721,7 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
         let closure = feature_closure(&table, &default);
         let opt_in: Vec<&str> = opt_in
             .into_iter()
-            .filter(|feature| name != "clyote" || !stable_destinations.contains(feature))
+            .filter(|feature| name != "clyote" || !shipped_by_clyote.contains(feature))
             .collect();
         for feature in &opt_in {
             assert!(
@@ -1710,8 +1731,8 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
         }
         for feature in &default {
             let entries = table.get(feature).cloned().unwrap_or_default();
-            // A stable destination of the executable is a default feature of its own, never a part
-            // of another one.
+            // An adapter the executable ships is a default feature of its own, never a part of
+            // another one.
             for off in &opt_in {
                 assert!(
                     !entries.contains(&(*off).to_owned()),
@@ -4758,6 +4779,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "events",
     "execution::bounded_json",
     "execution::continuation",
+    "execution::database_cursor",
     "execution::destination_secret",
     "execution::error",
     "execution::execute_commit",
@@ -4898,6 +4920,7 @@ const CONTRACT_TO_INTERPRETER: &[(&str, &str, usize)] = &[
     ("execution::continuation", "execution::pagination", 1),
     ("execution::continuation", "execution::plan", 3),
     ("execution::continuation", "execution::request", 1),
+    ("execution::database_cursor", "execution::runner", 1),
     ("execution::execute_commit", "execution::cursor", 3),
     ("execution::execute_commit", "execution::plan", 3),
     ("execution::execute_commit", "execution::runner", 2),
@@ -4977,7 +5000,6 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::read_pipeline_limits",
     "clyote_core::read_pipeline_transport",
     "clyote_core::read_stage_limits",
-    "clyote_core::resolve_pipeline_blocks",
     "clyote_core::secrets",
     "clyote_core::serve_auth",
     "clyote_core::serve_contract",

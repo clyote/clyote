@@ -414,6 +414,13 @@ pub trait SourceAdapter: Send + Sync {
         None
     }
 
+    /// Whether a run gives the rows of one key oldest first, as a table read by its cursor does.
+    /// The row read last is then the current one: a deduplicating write ranks by the order of the
+    /// read, and the cursor need not be a typed column of the destination. `false` by default.
+    fn reads_oldest_first(&self) -> bool {
+        false
+    }
+
     /// Execute the selected source streams. Implementations must honor the
     /// supplied limits, cancellation, and lease supervisor, and leave all
     /// durable state changes to the shared destination commit path. Resolve only
@@ -539,6 +546,11 @@ pub(crate) fn supports(source_type: &str) -> bool {
 /// The committed-record key of a registered family, if it has one.
 pub(crate) fn committed_record_key_of(source_type: &str) -> Option<&'static str> {
     registered(source_type)?.committed_record_key()
+}
+
+/// Whether a registered family reads the rows of one key oldest first.
+pub(crate) fn reads_oldest_first(source_type: &str) -> bool {
+    registered(source_type).is_some_and(|adapter| adapter.reads_oldest_first())
 }
 
 pub(crate) fn specification(source_type: &str) -> Result<Value, Diagnostic> {

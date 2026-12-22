@@ -33,7 +33,7 @@
 //! match the prefix already delivered before any more records can reach the sink.
 use super::super as execution;
 use super::Runner;
-use super::read_window::{Batch, Judge, PageView, Window};
+use super::read_window::{Batch, Judge, PageView, Window, column_schema};
 use super::reset::SplitCursor;
 use super::stream::StreamedResponse;
 use crate::digest::BodyDigest;
@@ -512,6 +512,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             };
             let judge = Judge {
                 stream: window.stream,
+                columns: column_schema(self.plan, window),
                 client_window: window.client_window,
                 repair: window.repair,
                 context: &context,

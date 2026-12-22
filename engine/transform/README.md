@@ -162,4 +162,4 @@ The tests use synthetic data only. The golden table `cli/transform/tests/golden/
 checked by the `clyote sample --stage` test in `clyote-transform-cli`, which reads this crate's `sql/` and `tests/common`.
 Regenerate it only after a reviewed change, with `CLYOTE_TRANSFORM_UPDATE_GOLDEN=1`.
 
-This crate is a part of [Clyote](https://github.com/clyote/clyote-cli) and has no stability promise: its interface changes between releases without notice.
+This crate is a part of [Clyote](https://github.com/clyote/clyote) and has no stability promise: its interface changes between releases without notice.
