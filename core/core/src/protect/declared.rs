@@ -169,6 +169,10 @@ impl Declared {
                         "{keeper} declares no schema and shares output.schema, which loses {path}. Drop it in {keeper} too, or use two Pipelines."
                     ),
                 };
+                let message = crate::dynamic_message(
+                    message,
+                    "This protect changes a column of the output.schema another stream shares. Protect it there too, or use two Pipelines.",
+                );
                 errors.push(diagnostic(
                     CODE_FIELD_IN_USE,
                     "pipeline",

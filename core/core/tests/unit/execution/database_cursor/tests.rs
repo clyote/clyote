@@ -111,6 +111,7 @@ fn more_rows_at_one_instant_than_are_kept_are_delivered_again_and_not_lost() {
 fn a_protected_row_is_digested_as_protect_leaves_it() {
     let rules = Rules {
         stream: "people".to_owned(),
+        namespace: None,
         fields: vec![
             Field::new("email", Action::Hash),
             Field::new("card", Action::Drop),
