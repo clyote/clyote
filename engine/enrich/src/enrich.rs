@@ -610,6 +610,20 @@ fn read_audio_list(
 /// The longest `model.endpoint`, in bytes.
 const MAX_ENDPOINT_BYTES: usize = 256;
 
+/// A token cap written beside the model belongs to the budget: the key, and how the budget
+/// writes it.
+const MODEL_TOKEN_CAPS: &[(&str, &str)] = &[
+    (
+        "max_input_tokens_per_item",
+        "enrich.<stage>.budget.max_input_tokens_per_item",
+    ),
+    (
+        "max_output_tokens_per_item",
+        "enrich.<stage>.budget.max_output_tokens_per_item",
+    ),
+    ("max_tokens", "enrich.<stage>.budget.max_tokens"),
+];
+
 fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig> {
     let at = "/enrich/model";
     let Some(value) = value else {
@@ -633,7 +647,7 @@ fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig>
     if provider == Some(Provider::ChatCompletions) {
         return read_chat_model(reader, map);
     }
-    reader.only(
+    reader.only_near(
         map,
         &[
             "provider",
@@ -645,6 +659,7 @@ fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig>
             "endpoint",
             "allow_custom_endpoint",
         ],
+        MODEL_TOKEN_CAPS,
         at,
     );
     let project = reader.required_string(
@@ -709,7 +724,7 @@ fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig>
 /// secret reference of its key.
 fn read_chat_model(reader: &mut Reader, map: &Map<String, Value>) -> Option<ModelConfig> {
     let at = "/enrich/model";
-    reader.only(
+    reader.only_near(
         map,
         &[
             "provider",
@@ -720,6 +735,7 @@ fn read_chat_model(reader: &mut Reader, map: &Map<String, Value>) -> Option<Mode
             // Refused below as a capability the provider does not have.
             "thinking_budget",
         ],
+        MODEL_TOKEN_CAPS,
         at,
     );
     if map.contains_key("thinking_budget") {

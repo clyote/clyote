@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::Value;
 
-use crate::confine::{ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, Use, Workdir};
+use crate::confine::{ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir};
 use crate::tools::{Arguments, Kind, Server, Tool, pointer};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
@@ -152,6 +152,8 @@ fn digest_of(path: &Path) -> Option<String> {
 pub(crate) struct Admitted {
     pipelines: Vec<(PathBuf, Use)>,
     paths: Vec<(&'static str, PathBuf)>,
+    /// The other Pipelines a call named, resolved.
+    kept: Vec<PathBuf>,
     pins: Vec<Pinned>,
 }
 
@@ -161,6 +163,22 @@ impl Admitted {
         Self {
             pipelines: Vec::new(),
             paths: Vec::new(),
+            kept: Vec::new(),
+            pins: Vec::new(),
+        }
+    }
+
+    /// A call whose paths a test gives, without the checks of [`admit`].
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        pipelines: Vec<(PathBuf, Use)>,
+        paths: Vec<(&'static str, PathBuf)>,
+        kept: Vec<PathBuf>,
+    ) -> Self {
+        Self {
+            pipelines,
+            paths,
+            kept,
             pins: Vec::new(),
         }
     }
@@ -180,6 +198,11 @@ impl Admitted {
             .find(|(argument, _)| *argument == name)
             .map(|(_, path)| path.as_path())
             .unwrap_or_else(|| Path::new(""))
+    }
+
+    /// The other Pipelines of the call, after its own.
+    pub(crate) fn kept(&self) -> impl Iterator<Item = &Path> {
+        self.kept.iter().map(PathBuf::as_path)
     }
 
     /// Resolve the same paths again and compare them with what the guard admitted: the files, their
@@ -315,22 +338,77 @@ fn allowed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> 
     Ok(())
 }
 
-/// The `confirm` a call must carry: the Pipeline's id, the effect, and the stream when the tool
-/// has one, joined by `:`. Anything else, a boolean among it, is refused.
-fn confirmed(
-    pipeline: &Path,
-    arguments: &Arguments<'_>,
-    effect: &str,
-    scope: Option<&str>,
+/// The manifest a call names without a Pipeline: an id under `manifests/`, or a file. The command
+/// is given the file, and no project directory, so it can take the values and secrets of no
+/// Pipeline: only those of the call. A server started with `--allow-pipeline` refuses it, since
+/// only its listed Pipelines say what may be read.
+fn manifest_alone(
+    server: &Server,
+    text: &str,
+    argument: &str,
+    admitted: &mut Admitted,
 ) -> Result<(), Refusal> {
-    let id = clyote_core::read_document_value(pipeline, "pipeline")
+    if !server.policy.pipelines.is_empty() {
+        return Err(Refusal::new(
+            NOT_ALLOWED,
+            argument,
+            "This server allows the Pipelines it was started with: give `pipeline`, not `manifest`.",
+        ));
+    }
+    let file = if is_file_spelling(&server.workdir, text) {
+        text.to_owned()
+    } else if clyote_core::valid_document_id(text) {
+        format!("manifests/{text}/manifest.yaml")
+    } else {
+        return Err(Refusal::new(
+            ARGUMENT_INVALID,
+            argument,
+            "Give the id of a manifest under manifests/, or its file.",
+        ));
+    };
+    not_the_audit_log(server, &file, argument)?;
+    let path = server.workdir.file(&file, argument)?;
+    let kind = clyote_core::read_document_value(&path, "source")
+        .ok()
+        .and_then(|document| {
+            document
+                .get("kind")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
+    if kind.is_some_and(|kind| kind != "manifest") {
+        return Err(Refusal::new(
+            SOURCE_TYPE_REFUSED,
+            argument,
+            "This server reads only from a source of type `api`.",
+        ));
+    }
+    admitted.pins.push(Pinned::take(path.clone()));
+    admitted.paths.push(("manifest", path));
+    Ok(())
+}
+
+/// The id of the Pipeline at `pipeline`, the first word of every `confirm`.
+pub(crate) fn pipeline_id(pipeline: &Path) -> Option<String> {
+    clyote_core::read_document_value(pipeline, "pipeline")
         .ok()
         .and_then(|document| {
             document
                 .get("id")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
-        });
+        })
+}
+
+/// The `confirm` a call must carry: the Pipeline's id, the effect, and the stream when the tool
+/// has one, joined by `:`. Anything else, a boolean among it, is refused.
+pub(crate) fn confirmed(
+    pipeline: &Path,
+    arguments: &Arguments<'_>,
+    effect: &str,
+    scope: Option<&str>,
+) -> Result<(), Refusal> {
+    let id = pipeline_id(pipeline);
     let mut expected = format!("{}:{effect}", id.as_deref().unwrap_or_default());
     if let Some(scope) = scope {
         expected.push(':');
@@ -434,7 +512,7 @@ fn bundle(
             "The bundle directory must exist.",
         ));
     }
-    let listing_pipelines = tool.name == "pipeline_list";
+    let listing_pipelines = tool.name == "list_pipelines";
     let (folder, leaf) = if listing_pipelines {
         ("pipelines", "pipeline.yaml")
     } else {
@@ -468,26 +546,28 @@ fn bundle(
             }
         }
     }
-    if tool.name == "pipeline_create" {
+    if tool.name == "create_pipeline" {
         create_paths(server, arguments, admitted, &dir)?;
     }
-    if tool.name == "source_pull" {
+    if tool.name == "create_manifest"
+        && arguments.value("from_registry") == Some(&Value::Bool(true))
+    {
         pull_paths(server, arguments, admitted, &dir)?;
     }
     admitted.paths.push(("dir", dir));
     Ok(())
 }
 
-/// The one file `source_pull` writes, `manifests/<id>/manifest.yaml` of the bundle: its folder and
-/// the file are pinned like the files of `pipeline_create`, and a link in the way is refused.
+/// The one file `create_manifest` writes with `from_registry`, `manifests/<name>/manifest.yaml` of
+/// the bundle: its folder and the file are pinned like the files of `create_pipeline`, and a link in the way is refused.
 fn pull_paths(
     server: &Server,
     arguments: &Arguments<'_>,
     admitted: &mut Admitted,
     dir: &Path,
 ) -> Result<(), Refusal> {
-    let at = &pointer("id");
-    let text = arguments.text("id").unwrap_or_default();
+    let at = &pointer("name");
+    let text = arguments.text("name").unwrap_or_default();
     let id = text.split_once('@').map_or(text, |(id, _)| id);
     if !clyote_core::valid_document_id(id) {
         return Err(Refusal::new(
@@ -512,10 +592,10 @@ fn create_paths(
     dir: &Path,
 ) -> Result<(), Refusal> {
     let workdir = &server.workdir;
-    let at = &pointer("pipeline");
-    let pipeline = arguments.text("pipeline").unwrap_or_default();
+    let at = &pointer("name");
+    let pipeline = arguments.text("name").unwrap_or_default();
     let source = arguments.text("source").unwrap_or_default();
-    for (name, value) in [("pipeline", pipeline), ("source", source)] {
+    for (name, value) in [("name", pipeline), ("source", source)] {
         if !clyote_core::valid_document_id(value) {
             return Err(Refusal::new(
                 ARGUMENT_INVALID,
@@ -688,6 +768,93 @@ fn serve_project(
     Ok(())
 }
 
+/// The Pipelines of the list argument `name`, each its id under `pipelines/` or its file, checked
+/// like the Pipeline of the call. It comes after that one, which stays the first.
+fn other_pipelines(
+    server: &Server,
+    tool: &Tool,
+    arguments: &Arguments<'_>,
+    name: &str,
+    admitted: &mut Admitted,
+) -> Result<(), Refusal> {
+    let entries = arguments.value(name).and_then(Value::as_array);
+    for (index, text) in entries
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .enumerate()
+    {
+        let argument = format!("{}/{index}", pointer(name));
+        let file = if is_file_spelling(&server.workdir, text) {
+            text.to_owned()
+        } else if clyote_core::valid_document_id(text) {
+            format!("pipelines/{text}/pipeline.yaml")
+        } else {
+            return Err(Refusal::new(
+                ARGUMENT_INVALID,
+                &argument,
+                "Give the id of a Pipeline under pipelines/, or its file.",
+            ));
+        };
+        not_the_audit_log(server, &file, &argument)?;
+        let path = server.workdir.file(&file, &argument)?;
+        for usage in uses(tool, arguments, Use::Destination) {
+            server.workdir.pipeline(&path, &argument, usage)?;
+            admitted.pipelines.push((path.clone(), usage));
+        }
+        allowed(server, &path, &argument)?;
+        admitted.pins.push(Pinned::take(path.clone()));
+        for linked in server.workdir.bundle_documents(&path) {
+            admitted.pins.push(Pinned::take(linked));
+        }
+        admitted.kept.push(path);
+    }
+    Ok(())
+}
+
+/// Whether a command reads `text`, its positional value, as a file and not as a name. It takes in
+/// every spelling `clyote show` reads as a file, a path separator or a document extension, so no
+/// value the guard passes on as a name is opened as a file.
+fn is_file_spelling(workdir: &Workdir, text: &str) -> bool {
+    text.contains('/')
+        || text.contains(std::path::MAIN_SEPARATOR)
+        || [".yaml", ".yml", ".json"]
+            .iter()
+            .any(|extension| text.ends_with(extension))
+        || workdir.root().join(text).is_file()
+}
+
+/// The ways a call uses its Pipeline. A call about one stage reads and writes as its stage tool
+/// does; a run that may spend is judged as both.
+fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {
+    if arguments.text("stage").is_some() {
+        vec![Use::Companion]
+    } else if (tool.name == "run" && arguments.value("with_enrich") == Some(&Value::Bool(true)))
+        // The cache of model answers is read and written by `clyote enrich`.
+        || (tool.name == "ops_clean" && arguments.value("cache") == Some(&Value::Bool(true)))
+    {
+        vec![usage, Use::Companion]
+    } else {
+        vec![usage]
+    }
+}
+
+/// Whether the call can send a request to the model endpoint a Pipeline names without being a
+/// spending run, which is checked as it starts: an estimate, a sample or a status of a stage.
+fn asks_a_model(tool: &Tool, arguments: &Arguments<'_>) -> bool {
+    let stage = arguments.text("stage").is_some();
+    match tool.name {
+        "run" => {
+            stage
+                || ["plan", "with_enrich"]
+                    .iter()
+                    .any(|name| arguments.value(name) == Some(&Value::Bool(true)))
+        }
+        "sample" | "status" => stage,
+        _ => false,
+    }
+}
+
 /// Let a call through, or refuse it before anything starts.
 pub(crate) fn admit(
     server: &Server,
@@ -701,6 +868,10 @@ pub(crate) fn admit(
             bundle(server, tool, arguments, &mut admitted)?;
             continue;
         }
+        if matches!(property.kind, Kind::Pipelines { .. }) {
+            other_pipelines(server, tool, arguments, property.name, &mut admitted)?;
+            continue;
+        }
         let Some(text) = arguments.text(property.name) else {
             continue;
         };
@@ -712,6 +883,24 @@ pub(crate) fn admit(
             not_the_audit_log(server, text, &argument)?;
         }
         match property.kind {
+            Kind::NameOrFile if property.name == "manifest" => {
+                manifest_alone(server, text, &argument, &mut admitted)?;
+            }
+            Kind::NameOrFile => {
+                if is_file_spelling(&server.workdir, text) {
+                    not_the_audit_log(server, text, &argument)?;
+                    let path = server.workdir.file(text, &argument)?;
+                    admitted.pins.push(Pinned::take(path.clone()));
+                    admitted.paths.push((property.name, path));
+                } else if tool.name == "show_run" && arguments.text("pipeline").is_none() {
+                    // Without it the command would pick a Pipeline this guard has not seen.
+                    return Err(Refusal::new(
+                        ARGUMENT_INVALID,
+                        &pointer("pipeline"),
+                        "Give the pipeline of the run, or the file of a run record.",
+                    ));
+                }
+            }
             Kind::Path => {
                 let path = server.workdir.file(text, &argument)?;
                 admitted.pins.push(Pinned::take(path.clone()));
@@ -721,7 +910,7 @@ pub(crate) fn admit(
                 let path = server
                     .workdir
                     .inside(server.workdir.root(), text, &argument)?;
-                if path.exists() && (!path.is_file() || tool.name == "transform_develop") {
+                if path.exists() && !path.is_file() {
                     return Err(Refusal::new(
                         ARGUMENT_INVALID,
                         &argument,
@@ -757,15 +946,18 @@ pub(crate) fn admit(
             }
             Kind::Pipeline(usage) => {
                 let path = server.workdir.file(text, &argument)?;
-                server.workdir.pipeline(&path, &argument, usage)?;
+                let uses = uses(tool, arguments, usage);
+                for usage in &uses {
+                    server.workdir.pipeline(&path, &argument, *usage)?;
+                }
                 allowed(server, &path, &argument)?;
-                if matches!(tool.name, "enrich_plan" | "enrich_status") {
+                if asks_a_model(tool, arguments) {
                     let document =
                         clyote_core::read_document_value(&path, "pipeline").map_err(|_| {
                             Refusal::new(
                                 ARGUMENT_INVALID,
                                 &argument,
-                                "The `clyote enrich` Pipeline could not be read.",
+                                "The Pipeline could not be read.",
                             )
                         })?;
                     crate::companion::check_enrich(&document, &argument)?;
@@ -775,13 +967,16 @@ pub(crate) fn admit(
                     admitted.pins.push(Pinned::take(linked));
                 }
                 admitted.paths.push((property.name, path.clone()));
-                admitted.pipelines.push((path, usage));
+                for usage in uses {
+                    admitted.pipelines.push((path.clone(), usage));
+                }
             }
             Kind::Bundle
             | Kind::Boolean
             | Kind::TextList { .. }
             | Kind::Text
             | Kind::Texts { .. }
+            | Kind::Pipelines { .. }
             | Kind::Integer { .. }
             | Kind::Choice(_)
             | Kind::Confirm => {}
@@ -902,6 +1097,22 @@ mod tests {
             admitted.verify(&workdir).unwrap_err().code,
             DOCUMENT_CHANGED
         );
+    }
+
+    #[test]
+    fn a_value_the_command_would_open_as_a_file_is_checked_as_a_file() {
+        let (_, workdir) = sandbox("spelling");
+        for file in ["sources/a", "a.yaml", "a.yml", "record.json"] {
+            assert!(is_file_spelling(&workdir, file), "{file}");
+        }
+        for name in [
+            "github",
+            "local",
+            "yaml",
+            "0190b7c4-2f3a-7c11-9d52-5f1e8a1b2c3d",
+        ] {
+            assert!(!is_file_spelling(&workdir, name), "{name}");
+        }
     }
 
     #[cfg(unix)]

@@ -414,6 +414,7 @@ pub(super) fn extract(
         let _ = clyote_core::schema_drift::take_coerced();
         let _ = clyote_core::commit::identity_change::take_changed();
         let _ = clyote_core::run_progress::take();
+        let _ = clyote_core::more_pages::take();
         let result = (|| {
             // Validation rejects a destination this build left out, so this fails closed only if
             // that guarantee is ever broken.
@@ -455,6 +456,18 @@ pub(super) fn extract(
             &run_id,
             &loaded.pipeline_id,
             &clyote_core::commit::identity_change::take_changed(),
+        );
+        // Streams that do not paginate and whose response said there is more.
+        let more_pages = clyote_core::more_pages::take();
+        let shown_pipeline = args.pipeline.as_deref().map_or_else(
+            || loaded.pipeline_id.clone(),
+            |path| path.display().to_string(),
+        );
+        super::telemetry::emit_more_pages(
+            &run_id,
+            &loaded.pipeline_id,
+            &shown_pipeline,
+            &more_pages,
         );
         let undeclared_warnings = drift_undeclared
             .into_iter()
@@ -617,6 +630,12 @@ pub(super) fn extract(
                             progress: progress.as_ref(),
                         },
                     );
+                }
+                // Last, so it is not one line in the middle of the run's output.
+                if !args.json {
+                    for stream in &more_pages {
+                        console.err(&format!("Warning: {}", stream.message(&shown_pipeline)));
+                    }
                 }
                 // A stored outcome returned for the same key keeps its own status.
                 let outcome = match manifest.status {

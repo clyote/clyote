@@ -32,6 +32,7 @@ fn the_list_carries_the_events_the_relay_added_once_each() {
         "clyote_stream_definition_changed",
         "clyote_run_no_progress",
         "clyote_child_window_partial",
+        "clyote_more_pages",
     ] {
         assert_eq!(
             FORWARDED_EVENTS

@@ -273,7 +273,7 @@ fn infer_schema_merges_types_nullability_dates_nested_and_omits_values() {
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -385,7 +385,9 @@ fn infer_schema_keeps_two_streams_of_one_name_in_different_namespaces_apart() {
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
-        "--output",
+        // Both streams declare a schema; it is replaced only when told.
+        "--force",
+        "--out",
         output.to_str().unwrap(),
     ])
     .output()
@@ -436,7 +438,7 @@ fn detect_pagination_needs_the_namespace_when_two_streams_share_a_name() {
             conn.to_str().unwrap(),
             "--stream",
             stream,
-            "--output",
+            "--out",
             output.to_str().unwrap(),
         ])
         .output()
@@ -502,6 +504,7 @@ fn infer_schema_respects_max_records_and_rejects_excessive_caps() {
         "1",
         "--max-records",
         "2",
+        "--plan",
     ])
     .output()
     .unwrap();
@@ -513,6 +516,12 @@ fn infer_schema_respects_max_records_and_rejects_excessive_caps() {
     assert_eq!(server.hit_count(), 1);
     let stdout = String::from_utf8_lossy(&bounded.stdout);
     assert!(!stdout.contains("page2_only"));
+    // Reaching a bound is not a failure: the schema is of what was read, and it says so.
+    let stderr = String::from_utf8_lossy(&bounded.stderr);
+    assert!(
+        stderr.contains("the sample stopped at its limit"),
+        "{stderr}"
+    );
 
     let bad_pages = clyote(&[
         "infer",
@@ -523,6 +532,7 @@ fn infer_schema_respects_max_records_and_rejects_excessive_caps() {
         conn.to_str().unwrap(),
         "--max-pages",
         "11",
+        "--plan",
     ])
     .output()
     .unwrap();
@@ -545,6 +555,7 @@ fn detect_pagination_refuses_post_stream_before_any_request() {
         conn.to_str().unwrap(),
         "--stream",
         "items",
+        "--plan",
     ])
     .output()
     .unwrap();
@@ -583,7 +594,7 @@ fn detect_pagination_link_header_next() {
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -625,7 +636,7 @@ fn detect_pagination_body_next_url() {
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -671,7 +682,7 @@ fn detect_pagination_cursor_token() {
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -717,7 +728,7 @@ fn detect_pagination_offset_limit() {
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -764,7 +775,7 @@ fn detect_pagination_page_increment() {
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -805,7 +816,7 @@ fn detect_pagination_unknown_envelope_writes_gap_without_guessing() {
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()

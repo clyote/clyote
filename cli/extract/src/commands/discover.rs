@@ -1,4 +1,4 @@
-//! `clyote discover`: emit available streams and resolved manifest schemas.
+//! `clyote list streams`: emit available streams and resolved manifest schemas.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
 use std::{path::PathBuf, process::ExitCode};
 

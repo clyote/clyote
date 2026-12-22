@@ -8,7 +8,7 @@ not a production-support claim.
 
 ## Configure a project
 
-Start from `clyote create pipeline --pipeline pokeapi-bigquery-example --source pokeapi
+Start from `clyote create pipeline pokeapi-bigquery-example --source pokeapi
 --destination bigquery` with `--destination-value` for `project_id`, `dataset_id` and `location`
 (see [`clyote create pipeline`](../reference/cli.md#clyote-create-pipeline)), then set the write
 mode and `output.table_prefix` in the generated `pipeline.yaml` to the intended BigQuery resources.

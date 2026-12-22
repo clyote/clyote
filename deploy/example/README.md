@@ -15,7 +15,7 @@ The image runs as UID and GID 65532 (`deploy/Dockerfile`), and `mktemp -d` makes
 ```sh
 work="$(mktemp -d)"
 user="$(id -u):$(id -g)"
-docker run --rm --user "$user" --volume "$work:/work" clyote:local create pipeline --pipeline pokemon --source pokeapi --destination gcs --destination-value bucket=example-bucket --destination-value format=parquet --dir /work/pipelines-repo --yes
+docker run --rm --user "$user" --volume "$work:/work" clyote:local create pipeline pokemon --source pokeapi --destination gcs --destination-value bucket=example-bucket --destination-value format=parquet --dir /work/pipelines-repo --yes
 docker run --rm --user "$user" --volume "$work:/work:ro" clyote:local validate --pipeline /work/pipelines-repo/pipelines/pokemon/pipeline.yaml
 ```
 
@@ -23,7 +23,7 @@ docker run --rm --user "$user" --volume "$work:/work:ro" clyote:local validate -
 
 ```sh
 work="$(mktemp -d)"
-cargo run --locked -p clyote -- create pipeline --pipeline pokemon --source pokeapi --destination gcs --destination-value bucket=example-bucket --destination-value format=parquet --dir "$work/pipelines-repo" --yes
+cargo run --locked -p clyote -- create pipeline pokemon --source pokeapi --destination gcs --destination-value bucket=example-bucket --destination-value format=parquet --dir "$work/pipelines-repo" --yes
 cargo run --locked -p clyote -- validate --pipeline "$work/pipelines-repo/pipelines/pokemon/pipeline.yaml"
 ```
 

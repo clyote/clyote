@@ -401,7 +401,9 @@ impl ClientPolicies {
             root_certificate: self.root.clone(),
             client_identity: identity.cloned(),
             egress: Some(self.egress.clone()),
-        });
+        })
+        // A default: a request that carries its own `User-Agent` keeps it.
+        .user_agent(clyote_core::product::USER_AGENT);
         for root in &self.extra_roots {
             builder = builder.add_root_certificate(root.clone());
         }

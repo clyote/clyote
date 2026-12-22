@@ -18,5 +18,5 @@ enum DetectCommand {
 
 pub(crate) fn run(args: DetectArgs) -> ExitCode {
     let DetectCommand::Pagination(args) = args.command;
-    manifest::finish(manifest::detect_pagination::run(args))
+    manifest::finish(manifest::detect_pagination::run(args).map(manifest::say_written))
 }

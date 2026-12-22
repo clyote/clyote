@@ -27,6 +27,10 @@ pub const NAME: &str = "clyote";
 /// The product name as it is written in titles.
 pub const DISPLAY_NAME: &str = "Clyote";
 
+/// The `User-Agent` of a request to a source, unless the manifest sets its own header: the
+/// product name and version, nothing about the machine or its user.
+pub const USER_AGENT: &str = concat!("clyote/", env!("CARGO_PKG_VERSION"));
+
 pub mod env;
 
 /// What a user types for each surface. A surface states this as its identity with `--version`, which
@@ -76,6 +80,12 @@ pub mod diagnostic {
     pub fn has_prefix(text: &str) -> bool {
         text.starts_with(PREFIX)
     }
+}
+
+/// Names of structured events that more than one place spells.
+pub mod event {
+    /// A stream that does not paginate got a response that says there is more.
+    pub const MORE_PAGES: &str = "clyote_more_pages";
 }
 
 /// The telemetry names.
@@ -130,6 +140,23 @@ pub mod mcp {
 macro_rules! resource_uri {
     ($path:literal) => {
         concat!("clyote://", $path)
+    };
+}
+
+/// The path of the agent skill below a directory of agent files. A macro so that `include_str!`
+/// can build with it.
+#[macro_export]
+macro_rules! skill_path {
+    () => {
+        "skills/clyote/SKILL.md"
+    };
+}
+
+/// The path of the subagent file below a directory of agent files.
+#[macro_export]
+macro_rules! subagent_path {
+    () => {
+        "agents/clyote.md"
     };
 }
 

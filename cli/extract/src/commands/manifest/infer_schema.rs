@@ -13,27 +13,30 @@ const MAX_SCHEMA_DEPTH: usize = 32;
 
 #[derive(clap::Args)]
 pub(crate) struct InferSchemaArgs {
-    /// The Pipeline document: the manifest it names, under `manifests/<id>/manifest.yaml` of its bundle, is read and annotated.
+    #[command(flatten)]
+    pub(crate) subject: super::subject::SubjectArgs,
+    /// Infer schema only for this stream: its name, or NAMESPACE/NAME. Default: every stream.
     #[arg(long)]
-    pipeline: PathBuf,
-    /// Infer schema only for this stream: its name, or NAMESPACE/NAME (defaults to all selected streams).
-    #[arg(long)]
-    stream: Option<String>,
+    pub(crate) stream: Option<String>,
     /// Maximum pages to read per stream (default 3, max 10).
     #[arg(long, default_value_t = 3)]
-    max_pages: usize,
+    pub(crate) max_pages: usize,
     /// Maximum total records to sample (default 500, max 5000).
     #[arg(long, default_value_t = 500)]
-    max_records: usize,
-    /// Update the Pipeline's manifest in place.
-    #[arg(long, conflicts_with = "output")]
-    write: bool,
-    /// Write the updated manifest to this path instead of stdout.
+    pub(crate) max_records: usize,
+    /// Replace the schema a stream already declares.
     #[arg(long)]
-    output: Option<PathBuf>,
+    pub(crate) force: bool,
+    /// Say what would be written, and write nothing. The manifest goes to standard output.
+    #[arg(long)]
+    pub(crate) plan: bool,
+    /// Write the completed manifest to this file, not over the manifest read.
+    #[arg(long, conflicts_with = "plan")]
+    pub(crate) out: Option<PathBuf>,
 }
 
-pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
+/// Sample and write. `Ok` names the file written; `None` with `--plan`.
+pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
     if args.max_pages == 0 || args.max_pages > MAX_PAGES_CAP {
         return Err(format!(
             "CLY-MANIFEST-INFER-LIMIT: --max-pages must be between 1 and {MAX_PAGES_CAP}."
@@ -45,7 +48,11 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
         ));
     }
 
-    let (source, pipeline) = super::pipeline_manifest(&args.pipeline)?;
+    let super::subject::Subject {
+        manifest: source,
+        pipeline,
+        pipeline_file,
+    } = super::subject::open(&args.subject)?;
     let mut manifest =
         read_document_value(&source, "source").map_err(|failure| failure.to_string())?;
     clyote_core::adapters::require_clyote_manifest(&manifest).map_err(|error| {
@@ -54,6 +61,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
             .trim_end()
             .to_owned()
     })?;
+    let before = manifest.clone();
     // `--stream` names one stream, or NAMESPACE/NAME; a bare name that streams of several namespaces
     // share names all of them, each inferred from its own records.
     let targets = args
@@ -61,49 +69,108 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
         .as_deref()
         .map(|target| super::locate_streams(&manifest, target))
         .transpose()?;
+    let asked = targets.unwrap_or_else(|| {
+        super::every_declared_stream(&manifest)
+            .into_iter()
+            .filter(|(namespace, name, _)| selects(&pipeline, namespace.as_deref(), name))
+            .collect()
+    });
+    // What a stream declares is kept: the command completes a manifest, and replaces only when told.
+    let mut wanted = Vec::new();
+    let mut kept = 0;
+    for (namespace, name, position) in asked {
+        if args.force || !declares_schema(&manifest, position) {
+            wanted.push((namespace, name, position));
+            continue;
+        }
+        let label = namespace.map_or(name.clone(), |namespace| format!("{namespace}/{name}"));
+        if args.stream.is_some() {
+            return Err(super::already_declared(&label, "a schema"));
+        }
+        eprintln!(
+            "stream '{label}' already declares a schema: left as it is, and no request was sent for it"
+        );
+        kept += 1;
+    }
+    if wanted.is_empty() && kept > 0 {
+        eprintln!("Nothing to do: every stream already declares its schema.");
+        return super::write_completed(
+            &source,
+            args.out,
+            args.plan,
+            super::Completed {
+                before: &before,
+                after: &before,
+                header: "",
+            },
+            &pipeline,
+        );
+    }
 
-    let limits = Limits {
-        pages: args.max_pages,
-        records: args.max_records,
-        ..Limits::default()
-    };
-
-    let mut http =
-        crate::commands::source_client(clyote_core::read_pipeline_transport(Some(&args.pipeline)))
-            .map_err(|error| error.to_string())?;
+    let mut http = crate::commands::source_client(clyote_core::read_pipeline_transport(
+        pipeline_file.as_deref(),
+    ))
+    .map_err(|error| error.to_string())?;
     let mut secrets = crate::commands::composition::secrets().map_err(|error| error.to_string())?;
     let mut clock = clyote_core::execution::SystemClock::default();
 
-    let loaded = clyote_core::load_source_read_with_ports(
-        &source,
-        pipeline.clone(),
-        &mut http,
-        &mut secrets,
-        &mut clock,
-        &limits,
-    )
-    .map_err(|failure| failure.to_string())?;
-    crate::commands::insecure_transport::warn_on_stderr(loaded.plan.insecure_http_hosts());
-
-    let records_out = sample_records(
-        &loaded.plan,
-        &loaded.resolver_secret_pins,
-        loaded.remaining_execution_limits(&limits),
-        &mut http,
-        &mut secrets,
-        &mut clock,
-    )?;
+    // Each selected stream is sampled on its own: one read of all of them would spend the pages
+    // of the sample on the first.
+    let selections = selections(&pipeline, &wanted);
+    let mut records_out = Vec::new();
+    // The streams whose sample ended at a limit, by key.
+    let mut stopped = BTreeSet::new();
+    let mut warned = false;
+    for (position, selection) in selections.iter().enumerate() {
+        let left = args.max_records.saturating_sub(records_out.len());
+        if left == 0 {
+            break;
+        }
+        let limits = Limits {
+            pages: args.max_pages,
+            records: left.div_ceil(selections.len() - position),
+            ..Limits::default()
+        };
+        let loaded = clyote_core::load_source_read_with_ports(
+            &source,
+            selection.clone(),
+            &mut http,
+            &mut secrets,
+            &mut clock,
+            &limits,
+        )
+        .map_err(|failure| failure.to_string())?;
+        if !warned {
+            crate::commands::insecure_transport::warn_on_stderr(loaded.plan.insecure_http_hosts());
+            warned = true;
+        }
+        let (records, at_limit) = sample_records(
+            &loaded.plan,
+            &loaded.resolver_secret_pins,
+            loaded.remaining_execution_limits(&limits),
+            &mut http,
+            &mut secrets,
+            &mut clock,
+        )?;
+        if at_limit {
+            stopped.extend(records.iter().map(|(key, _)| key.clone()));
+        }
+        records_out.extend(records);
+    }
 
     // Records are grouped by the stream's full key, its namespace and its name: two streams of one
     // name in different namespaces have schemas of their own.
     let mut grouped: BTreeMap<(Option<String>, String), Vec<Value>> = BTreeMap::new();
+    let stopped: BTreeSet<(Option<String>, String)> = stopped
+        .iter()
+        .map(|key| crate::commands::read::decode_stream_key(key))
+        .collect();
     for (key, record) in records_out {
         let (namespace, name) = crate::commands::read::decode_stream_key(&key);
-        if targets.as_ref().is_some_and(|targets| {
-            !targets
-                .iter()
-                .any(|(own, declared, _)| *own == namespace && *declared == name)
-        }) {
+        if !wanted
+            .iter()
+            .any(|(own, declared, _)| *own == namespace && *declared == name)
+        {
             continue;
         }
         grouped.entry((namespace, name)).or_default().push(record);
@@ -129,51 +196,139 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
         .and_then(Value::as_array_mut)
         .ok_or_else(|| "CLY-MANIFEST-INVALID: manifest must contain a streams array.".to_owned())?;
 
-    for stream in streams.iter_mut() {
-        let Some(name) = stream
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-        else {
-            continue;
-        };
-        let namespace = stream
-            .get("namespace")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+    for (namespace, name, position) in &wanted {
         let Some(records) = grouped.get(&(namespace.clone(), name.clone())) else {
             continue;
         };
-        let schema = infer_stream_schema(records);
-        let prop_count = schema
+        let inferred = infer_stream_schema(records);
+        let prop_count = inferred
             .get("properties")
             .and_then(Value::as_object)
             .map_or(0, Map::len);
-        stream["schema"] = schema;
-        let label = namespace.map_or(name.clone(), |namespace| format!("{namespace}.{name}"));
-        summaries.push((label, records.len(), prop_count));
+        let schema = if args.force {
+            inferred
+        } else {
+            completed_schema(super::stream_at(&before, *position).get("schema"), inferred)
+        };
+        streams[*position]["schema"] = schema;
+        let at_limit = stopped.contains(&(namespace.clone(), name.clone()));
+        let label = namespace
+            .as_ref()
+            .map_or(name.clone(), |namespace| format!("{namespace}.{name}"));
+        summaries.push((label, records.len(), prop_count, at_limit));
     }
 
-    let yaml_text = super::serialize_yaml_clean(&manifest)?;
-    super::validate_manifest_offline(&yaml_text, &pipeline)?;
-    super::write_or_print_manifest(&source, args.output.as_deref(), args.write, &yaml_text)?;
+    let written = super::write_completed(
+        &source,
+        args.out,
+        args.plan,
+        super::Completed {
+            before: &before,
+            after: &manifest,
+            header: "",
+        },
+        &pipeline,
+    )?;
 
-    for (name, record_count, prop_count) in summaries {
+    for (name, record_count, prop_count, at_limit) in summaries {
+        let more = if at_limit {
+            "; the sample stopped at its limit, so the source may have more"
+        } else {
+            ""
+        };
         eprintln!(
-            "inferred schema for stream '{name}' from {record_count} records ({prop_count} top-level properties)"
+            "inferred schema for stream '{name}' from {record_count} records ({prop_count} top-level properties){more}"
         );
     }
-    Ok(())
+    Ok(written)
 }
 
-fn sample_records(
+/// Whether the Pipeline reads the stream: it lists it, or lists none.
+fn selects(pipeline: &Value, namespace: Option<&str>, name: &str) -> bool {
+    pipeline
+        .get("streams")
+        .and_then(Value::as_array)
+        .is_none_or(|entries| {
+            entries.iter().any(|entry| {
+                entry["name"].as_str() == Some(name)
+                    && entry["namespace"]
+                        .as_str()
+                        .is_none_or(|own| namespace == Some(own))
+            })
+        })
+}
+
+/// Whether the stream at `position` has a schema a person or a document wrote: a file, a reference,
+/// or one that says what a record holds. `{type: object}` says nothing.
+fn declares_schema(manifest: &Value, position: usize) -> bool {
+    match super::stream_at(manifest, position).get("schema") {
+        None => false,
+        Some(Value::String(_)) => true,
+        Some(schema) => {
+            [
+                "$ref",
+                "allOf",
+                "anyOf",
+                "oneOf",
+                "items",
+                "patternProperties",
+            ]
+            .iter()
+            .any(|key| schema.get(key).is_some())
+                || schema
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .is_some_and(|properties| !properties.is_empty())
+        }
+    }
+}
+
+/// `declared`, a schema that names no property, with what `inferred` adds to it: nothing it says
+/// is replaced.
+fn completed_schema(declared: Option<&Value>, inferred: Value) -> Value {
+    let (Some(Value::Object(declared)), Value::Object(found)) = (declared, &inferred) else {
+        return inferred;
+    };
+    let mut schema = declared.clone();
+    for (key, value) in found {
+        if key == "properties" || !schema.contains_key(key) {
+            schema.insert(key.clone(), value.clone());
+        }
+    }
+    Value::Object(schema)
+}
+
+/// The Pipeline once for each stream it selects among `wanted`, so that each is read with its own
+/// bounds. A Pipeline that lists no stream is read as it is.
+fn selections(pipeline: &Value, wanted: &[(Option<String>, String, usize)]) -> Vec<Value> {
+    let Some(entries) = pipeline.get("streams").and_then(Value::as_array) else {
+        return vec![pipeline.clone()];
+    };
+    let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
+    entries
+        .iter()
+        .filter(|entry| {
+            wanted.iter().any(|(namespace, name, _)| {
+                text(entry, "namespace").is_none_or(|own| namespace.as_ref() == Some(&own))
+                    && Some(name.as_str()) == text(entry, "name").as_deref()
+            })
+        })
+        .map(|entry| {
+            let mut one = pipeline.clone();
+            one["streams"] = json!([entry]);
+            one
+        })
+        .collect()
+}
+
+pub(crate) fn sample_records(
     plan: &clyote_core::execution::ExecutionPlan,
     resolver_secret_pins: &BTreeMap<String, String>,
     remaining_limits: Limits,
     http: &mut dyn clyote_core::execution::HttpPort,
     secrets: &mut dyn clyote_core::execution::SecretPort,
     clock: &mut dyn clyote_core::execution::Clock,
-) -> Result<Vec<(String, Value)>, String> {
+) -> Result<(Vec<(String, Value)>, bool), String> {
     let stream_descriptors = plan.selected_stream_descriptors();
     let stream_names: BTreeMap<usize, &str> = stream_descriptors
         .iter()
@@ -198,21 +353,35 @@ fn sample_records(
         cancellation: None,
     };
     let outcome = clyote_core::sources::execute_selected(plan, plan.source_type(), context);
-    match outcome {
-        Ok(_) => {}
-        Err(
-            clyote_core::execution::ExecutionError::Budget
-            | clyote_core::execution::ExecutionError::Sink,
-        ) if sink.hit_limit && !sink.records.is_empty() => {}
-        Err(err) => return Err(err.to_string()),
-    }
+    // A sample ends where its page or record bound does: what was read by then is the sample.
+    let at_limit = match outcome {
+        Ok(_) => false,
+        Err(error)
+            if matches!(
+                error.primary_error(),
+                clyote_core::execution::ExecutionError::Budget
+            ) || (sink.hit_limit
+                && matches!(
+                    error.primary_error(),
+                    clyote_core::execution::ExecutionError::Sink
+                )) =>
+        {
+            if sink.records.is_empty() {
+                return Err(format!(
+                    "{error} The sample read no record within its limits: raise --max-pages."
+                ));
+            }
+            true
+        }
+        Err(error) => return Err(error.to_string()),
+    };
     let mut out = Vec::new();
     for (index, record) in sink.records {
         if let Some(key) = stream_names.get(&index) {
             out.push(((*key).to_owned(), record));
         }
     }
-    Ok(out)
+    Ok((out, at_limit))
 }
 
 struct SampleSink {

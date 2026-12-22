@@ -1,0 +1,12 @@
+{
+  "name": "clyote",
+  "owner": { "name": "Clyote" },
+  "description": "Clyote for Claude Code.",
+  "plugins": [
+    {
+      "name": "clyote",
+      "source": "./cli/mcp/agent",
+      "description": "The Clyote MCP server, skill and agent."
+    }
+  ]
+}

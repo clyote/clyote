@@ -106,4 +106,4 @@ The native manifest is Clyote's contract. It has one raw component: `auth.type: 
 
 ## Authoring tools
 
-`clyote create manifest --from-openapi`, `clyote infer schema` and `clyote detect pagination` write and edit `kind: manifest` documents.
+`clyote create manifest NAME --from-openapi FILE`, `clyote infer schema` and `clyote detect pagination` write and edit `kind: manifest` documents.

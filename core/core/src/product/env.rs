@@ -50,7 +50,7 @@ pub const OAUTH_COORDINATION_BUCKET: &str = "CLYOTE_OAUTH_COORDINATION_BUCKET";
 pub const CONFIG_DIR: &str = "CLYOTE_CONFIG_DIR";
 /// A file of local secrets, for a run on a developer's machine.
 pub const LOCAL_SECRETS_FILE: &str = "CLYOTE_LOCAL_SECRETS_FILE";
-/// The address of the sources index `source pull` reads.
+/// The address of the sources index `create manifest --from-registry` reads.
 pub const SOURCES_URL: &str = "CLYOTE_SOURCES_URL";
 
 // --- Pins an operator sets so a run uses the documents they approved. ---

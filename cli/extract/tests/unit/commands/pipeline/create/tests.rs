@@ -1,4 +1,4 @@
-//! The questions `pipeline create` asks on a terminal, and the cases where it asks none.
+//! The questions `create pipeline` asks on a terminal, and the cases where it asks none.
 //!
 //! The bundle of these tests writes to the `local` destination, which the `localfs` feature
 //! compiles; a build without it has no destination of that type to ask about.
@@ -17,6 +17,7 @@ struct Wrapper {
 struct Script {
     answers: Vec<(&'static str, Vec<&'static str>)>,
     asked: Vec<String>,
+    told: Vec<String>,
 }
 
 impl Script {
@@ -27,6 +28,7 @@ impl Script {
                 .map(|(name, given)| (*name, given.iter().rev().copied().collect()))
                 .collect(),
             asked: Vec::new(),
+            told: Vec::new(),
         }
     }
 }
@@ -44,7 +46,9 @@ impl Prompter for Script {
                 .to_owned(),
         )
     }
-    fn tell(&mut self, _line: &str) {}
+    fn tell(&mut self, line: &str) {
+        self.told.push(line.to_owned());
+    }
 }
 
 const TICKETS: &str = "\
@@ -97,7 +101,6 @@ impl Bundle {
         let path = format!("path={}/data", self.0.display());
         let mut argv = vec![
             "create",
-            "--pipeline",
             "support",
             "--source",
             "tickets",
@@ -253,4 +256,320 @@ fn interactive_without_a_terminal_is_refused() {
         .err()
         .expect("interactive needs a terminal");
     assert_eq!(problems[0].code, "CLY-PIPELINE-INTERACTIVE-REFUSED");
+}
+
+#[test]
+fn the_pipeline_file_is_block_yaml_that_reads_back_as_the_values_given() {
+    let fields = json!({
+        "id": "support",
+        "source": {"manifest": "tickets", "config": {
+            "date": "2026-01-01", "number_text": "0123", "word": "true", "empty": "",
+            "note": "a: b # c", "template": "{{ now }}", "url": "https://example.test/v1/",
+            "tags": ["a", "b"], "nested": [{"x": 1}, []], "none": {}, "limit": 250, "on": false
+        }},
+        "streams": [{"sync_mode": "full_refresh", "name": "tickets"}],
+    });
+    let text = render_pipeline(&fields);
+    assert!(
+        text.starts_with("# yaml-language-server: $schema="),
+        "{text}"
+    );
+    assert!(
+        text.contains("\nid: support\nsource:\n  manifest: tickets\n  config:\n"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("\nstreams:\n  - name: tickets\n    sync_mode: full_refresh\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n    url: https://example.test/v1/\n"),
+        "{text}"
+    );
+    let mut read: Value = serde_saphyr::from_str(&text).unwrap();
+    let document = read.as_object_mut().unwrap();
+    document.remove("api_version");
+    document.remove("kind");
+    assert_eq!(read, fields, "{text}");
+}
+
+/// `create pipeline` with these arguments in the bundle, and nothing else.
+fn bare(bundle: &Bundle, arguments: &[&str]) -> CreateArgs {
+    let dir = bundle.0.to_string_lossy().into_owned();
+    let mut argv = vec!["create", "--dir", &dir];
+    argv.extend_from_slice(arguments);
+    Wrapper::parse_from(argv).args
+}
+
+fn refusal(result: Result<Done, Vec<Problem>>) -> String {
+    result.err().expect("a refusal")[0].text()
+}
+
+#[test]
+fn without_a_terminal_a_missing_name_or_source_names_its_option() {
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[]);
+    let text = refusal(create(bare(&bundle, &[]), &mut script, false));
+    assert!(text.contains("create pipeline NAME"), "{text}");
+    let text = refusal(create(bare(&bundle, &["support"]), &mut script, false));
+    assert!(text.contains("--from-openapi FILE|URL"), "{text}");
+    let text = refusal(create(
+        bare(
+            &bundle,
+            &["support", "--url", "https://api.example.test/v1/orders"],
+        ),
+        &mut script,
+        false,
+    ));
+    assert!(text.contains("--stream NAME"), "{text}");
+    assert!(script.asked.is_empty());
+    assert!(!bundle.0.join("pipelines").exists());
+}
+
+#[test]
+fn a_manifest_of_that_name_is_not_written_over() {
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[]);
+    let text = refusal(create(
+        bare(
+            &bundle,
+            &["tickets", "--url", "https://api.example.test/v1/orders"],
+        ),
+        &mut script,
+        false,
+    ));
+    assert!(text.contains("--source tickets"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(bundle.0.join("manifests/tickets/manifest.yaml")).unwrap(),
+        TICKETS
+    );
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
+    let bundle = Bundle::new();
+    let path: &'static str = bundle.0.join("data").display().to_string().leak();
+    let mut script = Script::new(&[
+        ("Name of the pipeline", &["support"]),
+        ("Source:", &["tickets"]),
+        ("Destination, or none", &[""]),
+        ("destination path", &[path]),
+        ("destination format", &["parquet"]),
+        ("api_key", &["env:TICKETS_API_KEY"]),
+        ("start_date", &["2026-01-01"]),
+    ]);
+    let done = create(bare(&bundle, &[]), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert!(written(&bundle).contains("manifest: local"));
+    let text = summary(&done);
+    assert!(
+        text.contains("manifests/tickets/manifest.yaml  the source"),
+        "{text}"
+    );
+    assert!(
+        text.contains("pipelines/support/pipeline.yaml  connects tickets to local"),
+        "{text}"
+    );
+    assert!(text.contains(" sample support\n"), "{text}");
+    assert!(text.ends_with(" run support\n"), "{text}");
+    let command = done.equivalent.expect("the equivalent command is printed");
+    assert!(
+        command.starts_with("clyote create pipeline support --source tickets"),
+        "{command}"
+    );
+    assert!(command.contains("--destination local"), "{command}");
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_plan_says_what_would_be_written_and_writes_nothing() {
+    let bundle = Bundle::new();
+    let args = bundle.args(&[
+        "--source-secret",
+        "api_key=env:TICKETS_API_KEY",
+        "--source-value",
+        "start_date=2026-01-01",
+        "--plan",
+    ]);
+    let done = create(args, &mut Script::new(&[]), false)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let document = done.planned.as_deref().expect("a plan holds the Pipeline");
+    let text = plan_summary(&done, document);
+    assert!(text.starts_with("Nothing was written."), "{text}");
+    assert!(
+        text.contains("\n  pipelines/support/pipeline.yaml\n"),
+        "{text}"
+    );
+    assert!(text.contains("\nid: support\n"), "{text}");
+    assert!(!bundle.0.join("pipelines").exists());
+    assert!(!bundle.0.join("product.lock").exists());
+}
+
+#[cfg(all(feature = "http", feature = "localfs"))]
+#[test]
+fn a_draft_whose_api_does_not_answer_is_written_only_when_the_person_says_so() {
+    // Nothing listens on port 1: the sample fails.
+    const URL: &str = "https://127.0.0.1:1/v1/orders";
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[]);
+    let text = refusal(create(
+        bare(
+            &bundle,
+            &["shop", "--url", URL, "--stream", "orders", "--yes"],
+        ),
+        &mut script,
+        true,
+    ));
+    assert!(text.contains("CLY-PIPELINE-SAMPLE-FAILED"), "{text}");
+    assert!(!bundle.0.join("manifests/shop").exists());
+    assert!(!bundle.0.join("pipelines").exists());
+
+    let mut script = Script::new(&[
+        ("Write the files without a sample?", &["y"]),
+        ("Destination, or none", &["none"]),
+    ]);
+    let done = create(bare(&bundle, &["shop", "--url", URL]), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let manifest = std::fs::read_to_string(bundle.0.join("manifests/shop/manifest.yaml")).unwrap();
+    assert!(manifest.contains("https://127.0.0.1:1/v1/"), "{manifest}");
+    assert!(bundle.0.join("pipelines/shop/pipeline.yaml").is_file());
+    let text = summary(&done);
+    assert!(text.contains("it has no destination yet"), "{text}");
+    assert!(!text.contains(" run shop"), "{text}");
+
+    // With `--stream NAME=PATH` the URL is the base, as `create manifest` reads it.
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[
+        ("Write the files without a sample?", &["y"]),
+        ("Destination, or none", &["none"]),
+    ]);
+    let declared = [
+        "shop",
+        "--url",
+        "https://127.0.0.1:1/v1",
+        "--stream",
+        "orders=open/orders",
+    ];
+    create(bare(&bundle, &declared), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let manifest = std::fs::read_to_string(bundle.0.join("manifests/shop/manifest.yaml")).unwrap();
+    assert!(manifest.contains("https://127.0.0.1:1/v1/"), "{manifest}");
+    assert!(manifest.contains("path: open/orders"), "{manifest}");
+}
+
+#[test]
+fn a_url_splits_into_its_base_and_the_path_of_its_list() {
+    for (url, base, path) in [
+        (
+            "https://api.example.test/v1/orders?status=open&tags=a/b#top",
+            "https://api.example.test/v1/",
+            "orders?status=open&tags=a/b",
+        ),
+        (
+            "https://api.example.test/orders/",
+            "https://api.example.test/",
+            "orders/",
+        ),
+    ] {
+        assert_eq!(
+            guided::split_url(url),
+            Some((base.to_owned(), path.to_owned())),
+            "{url}"
+        );
+    }
+    for url in [
+        "https://api.example.test",
+        "https://api.example.test/",
+        "orders",
+    ] {
+        assert_eq!(guided::split_url(url), None, "{url}");
+    }
+}
+
+#[test]
+fn the_field_that_holds_the_records_is_found_in_a_response() {
+    let found = |body: Value| guided::records_field(&body);
+    assert_eq!(found(json!([{"id": 1}])), Ok(None));
+    assert_eq!(
+        found(json!({"data": [{"id": 1}], "next": null})),
+        Ok(Some("data".to_owned()))
+    );
+    assert_eq!(
+        found(json!({"response": {"orders": [{"id": 1}]}})),
+        Ok(Some("response.orders".to_owned()))
+    );
+    assert_eq!(
+        found(json!({"items": [], "total": 0})),
+        Ok(Some("items".to_owned()))
+    );
+    // One record with an id of its own is the record.
+    assert_eq!(found(json!({"id": 7, "lines": [{"sku": "a"}]})), Ok(None));
+    assert_eq!(
+        found(json!({"results": [{}], "errors": [{}]})),
+        Ok(Some("results".to_owned()))
+    );
+    assert_eq!(
+        found(json!({"orders": [{}], "users": [{}]})),
+        Err(vec!["orders".to_owned(), "users".to_owned()])
+    );
+}
+
+#[cfg(all(feature = "http", feature = "localfs"))]
+#[test]
+fn a_credential_in_an_address_is_refused_before_any_request_and_not_repeated() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let bundle = Bundle::new();
+    for (flag, address) in [
+        (
+            "--from-openapi",
+            format!("http://reader:s3cret@127.0.0.1:{port}/openapi.yaml"),
+        ),
+        (
+            "--from-openapi",
+            format!("http://127.0.0.1:{port}/openapi.yaml?access_token=s3cret"),
+        ),
+        (
+            "--from-openapi",
+            format!("http://127.0.0.1:{port}/openapi.yaml?X-Amz-Signature=s3cret"),
+        ),
+        (
+            "--url",
+            format!("https://reader:s3cret@127.0.0.1:{port}/v1/orders"),
+        ),
+        (
+            "--url",
+            format!("https://127.0.0.1:{port}/v1/orders?api_key=s3cret"),
+        ),
+        (
+            "--url",
+            format!("https://127.0.0.1:{port}/v1/orders?X-Amz-Signature=s3cret"),
+        ),
+    ] {
+        let mut argv = vec!["shop", flag, address.as_str(), "--yes"];
+        if flag == "--url" {
+            argv.extend(["--stream", "orders"]);
+        }
+        let mut script = Script::new(&[]);
+        let text = refusal(create(bare(&bundle, &argv), &mut script, false));
+        assert!(!text.contains("s3cret"), "{address}: {text}");
+        assert!(
+            !script.told.iter().any(|line| line.contains("s3cret")),
+            "{:?}",
+            script.told
+        );
+        let asked = listener.accept().map(|_| ()).map_err(|error| error.kind());
+        assert_eq!(
+            asked,
+            Err(std::io::ErrorKind::WouldBlock),
+            "{address} was requested"
+        );
+    }
+    assert!(!bundle.0.join("manifests/shop").exists());
 }

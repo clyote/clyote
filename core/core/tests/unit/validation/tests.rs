@@ -205,6 +205,22 @@ fn the_token_limits_of_an_enrich_block_are_not_credentials() {
     assert_eq!(errors[0].path, "/enrich/api_token");
 }
 
+#[test]
+fn a_number_under_a_tokens_key_is_a_count_for_the_block_to_judge() {
+    let scan = |pipeline: Value| {
+        let mut errors = Vec::new();
+        inspect_inline_secrets(&pipeline, "pipeline", "", &mut errors);
+        errors
+    };
+    // A key that does not exist is the enrich reader's to refuse, by its name.
+    assert!(scan(json!({"enrich": {"model": {"max_output_tokens": 32}}})).is_empty());
+    // Text under the same key may be a credential.
+    assert_eq!(
+        scan(json!({"enrich": {"model": {"max_output_tokens": "abc"}}}))[0].code,
+        "CLY-INLINE-SECRET"
+    );
+}
+
 fn oauth_secret_paths(source: &Value) -> Vec<String> {
     let mut errors = Vec::new();
     inspect_inline_secrets(source, "source", "", &mut errors);

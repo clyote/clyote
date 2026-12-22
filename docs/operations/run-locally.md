@@ -17,7 +17,7 @@ A Pipeline holds its destination as a block: `manifest` names the destination ty
 ```sh
 # 1. A bundle for this guide, and one Pipeline that reads the PokeAPI manifest shipped inside the binary.
 mkdir -p target/local-guide && cd target/local-guide
-clyote create pipeline --pipeline pokeapi-raw --source pokeapi \
+clyote create pipeline pokeapi-raw --source pokeapi \
   --destination local --destination-value path=data/raw --destination-value format=parquet \
   --write-mode append --yes
 
@@ -31,11 +31,19 @@ Step 2 prints `Pipeline pokeapi-raw is valid. Source pokeapi and destination loc
 # yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json
 api_version: clyote/v1
 kind: pipeline
-destination: {"config":{"format":"parquet","path":"data/raw"},"manifest":"local"}
-id: "pokeapi-raw"
-output: {"write_mode":"append"}
-source: {"manifest":"pokeapi"}
-streams: [{"name":"pokemon","sync_mode":"full_refresh"}]
+id: pokeapi-raw
+source:
+  manifest: pokeapi
+destination:
+  manifest: local
+  config:
+    format: parquet
+    path: data/raw
+streams:
+  - name: pokemon
+    sync_mode: full_refresh
+output:
+  write_mode: append
 ```
 
 The command also copied the manifest to `manifests/pokeapi/manifest.yaml` and pinned it in `product.lock`. The write mode and an optional `prefix` below the directory belong to the Pipeline's `output` block, as for every destination.

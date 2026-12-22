@@ -1,50 +1,5 @@
-//! The tools that print a manifest and report on standard error: `manifest_import` and
-//! `manifest_create`.
+//! The reply of a command that prints a manifest and reports on standard error.
 use super::*;
-
-pub(super) fn manifest_import(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["create", "manifest", "--report-json"]);
-    argv.push(path_flag("--from-openapi", admitted.path("input")));
-    push_name(arguments, &mut argv);
-    Ok(manifest_with_report(clyote(server, id, admitted, argv)?))
-}
-
-pub(super) fn manifest_create(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["create", "manifest", "--report-json"]);
-    arguments.flag("base_url", "--url", &mut argv);
-    for name in [
-        "stream",
-        "records_path",
-        "primary_key",
-        "auth",
-        "auth_header",
-        "auth_param",
-        "documentation",
-    ] {
-        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
-    }
-    push_name(arguments, &mut argv);
-    Ok(manifest_with_report(clyote(server, id, admitted, argv)?))
-}
-
-/// The manifest's id is the command's NAME: after `--`, a text that starts with a dash is never a
-/// flag.
-fn push_name(arguments: &Arguments<'_>, argv: &mut Vec<OsString>) {
-    if let Some(name) = arguments.text("id") {
-        argv.push("--".into());
-        argv.push(name.into());
-    }
-}
 
 /// The reply of a command that prints a manifest and, with `--report-json`, one JSON object on
 /// standard error: the manifest text, and that object as `report`. Any other structured event of

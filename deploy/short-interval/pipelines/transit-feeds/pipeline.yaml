@@ -9,8 +9,8 @@
 #
 # Replace the three URLs with the publisher's and the bucket with your own. The manifest
 # `gtfs-realtime` is a version folder of `sources/gtfs-realtime/` of this repository, written to
-# `manifests/gtfs-realtime/` of the bundle with its `gtfs-realtime.pb` by `clyote create manifest --from-registry
-# gtfs-realtime`, so that this file is
+# `manifests/gtfs-realtime/` of the bundle with its `gtfs-realtime.pb` by `clyote create
+# manifest gtfs-realtime --from-registry`, so that this file is
 # `pipelines/transit-feeds/pipeline.yaml` beside `manifests/`.
 api_version: clyote/v1
 kind: pipeline

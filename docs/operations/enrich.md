@@ -296,7 +296,9 @@ service or local model has been run.
   the request allows (`budget.max_output_tokens_per_item`). Budgets, the token ledger and the usage totals count that
   figure, and no field marks it as estimated: with such an endpoint, read the token counts and the cost as an upper
   estimate, not as a bill.
-- The MCP server does not run these stages: it sends model requests only to Google's Vertex origin.
+- The MCP server runs these stages under the same conditions as `vertex` ones: `run` with `with_enrich`, after the person
+  confirms, against the Pipeline digest the operator approved ([MCP server](mcp.md)). The endpoint's key reaches them only
+  when the operator starts the server with `--secret-env` for that variable.
 
 ### One model per task
 
@@ -665,7 +667,7 @@ tokens used in the period at the stage and installation levels, the batch state 
 the failed calls), each batch job (id, table, model, phase, attempt, calls, the estimate it held and the ledger entry that
 holds it) and every record of the installation ledger for the period, told apart as `batch_job` or `run`. It
 reads and writes nothing, calls no model, and an unreachable store or ledger is a refusal (`ENR-SPEND-STORE-FAILED`,
-`ENR-TOKEN-LEDGER-UNREACHABLE`, exit code 2). The MCP tool `enrich_status` runs the same command.
+`ENR-TOKEN-LEDGER-UNREACHABLE`, exit code 2). The MCP tool `status`, with `stage`, gives the same.
 
 **Taxonomy commands.** `clyote enrich taxonomy propose` counts against all three limits like a run: before each model call
 it measures the input, reserves the call's worst case, and refuses the call with `ENR-TOKEN-LIMIT-REACHED` (or

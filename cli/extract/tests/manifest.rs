@@ -1,17 +1,21 @@
-//! `clyote create manifest [NAME] --from-openapi`: where the manifest it derives goes, what names it
-//! and which names it refuses.
+//! `clyote create manifest --from-openapi`: where the manifest it derives goes, what names it and which names it
+//! refuses. The only format it reads is an OpenAPI 3 document.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::Value;
 
+/// The import with `options`; without `--out` it is a plan, so the manifest is on standard output.
 fn import(input: &Path, options: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
+    command
         .args(["create", "manifest", "--from-openapi"])
         .arg(input)
-        .args(options)
-        .output()
-        .unwrap()
+        .args(options);
+    if !options.contains(&"--out") {
+        command.arg("--plan");
+    }
+    command.output().unwrap()
 }
 
 fn temp_dir(label: &str) -> PathBuf {
@@ -70,7 +74,7 @@ fn spec(dir: &Path, name: &str) -> PathBuf {
 }
 
 #[test]
-fn manifest_import_writes_a_manifest_to_stdout() {
+fn a_planned_import_prints_the_manifest() {
     let dir = temp_dir("stdout");
     let output = import(&spec(&dir, "creatures.json"), &[]);
     assert!(
@@ -121,7 +125,7 @@ fn imported_id(input: &Path, options: &[&str]) -> Value {
 }
 
 #[test]
-fn manifest_import_names_the_manifest_after_its_file_or_name_argument() {
+fn manifest_import_names_the_manifest_after_its_file_or_name() {
     let dir = temp_dir("names");
     // The file name says what the manifest is called, lowercased and with spaces made hyphens.
     assert_eq!(imported_id(&spec(&dir, "creatures.json"), &[]), "creatures");

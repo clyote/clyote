@@ -33,7 +33,7 @@ const INVALID_PARAMS: i64 = -32602;
 /// The code the protocol gives a resource that does not exist.
 const RESOURCE_NOT_FOUND: i64 = -32002;
 
-const INSTRUCTIONS: &str = "Use tools/list to find the commands this server offers. All tool paths are confined to the working directory. Credentials are supplied as references, with their values configured by the operator. Tools with effects require the operator to start the server with --allow-effects and an audit log. Tools that delete or reset require typed confirmation. Use help to read the Clyote command tree and explain to describe a diagnostic code. To set up a new API, work in this order: manifest_create, or manifest_import when the API publishes an OpenAPI 3 document; write the returned manifest into the working directory; pipeline_create; manifest_detect_pagination; manifest_infer_schema; validate; check; discover; read; then run when effects are allowed. The prompt create_connector starts from documentation of the API; the server fetches nothing, so you read the documentation yourself.";
+const INSTRUCTIONS: &str = "A manifest describes one API, which is the source. A destination says where data goes. A pipeline connects the two and names the streams; `create_pipeline` writes it. Each tool carries the words of one `clyote` command, and a verb has one tool: `run`, `validate`, `sample` and `status` cover the `transform` and `enrich` stages too, with `stage`. For a new API, work in this order: create_manifest (with `from_openapi` when the API publishes an OpenAPI 3 document); save the returned manifest in the working directory; create_pipeline; detect_pagination; infer_schema; validate; sample; check; then run, when effects are allowed. A result starts with `status`, then `rows`, `cause` (file, key, fix) and `next`; `details: true` adds digests and estimates. Ask the person before anything that writes to a shared place, spends or deletes; the tools with effects need a server started with --allow-effects and an audit log, those that delete, reset or pay for an enrich stage need a typed confirmation, and `plan: true` says what would happen and writes nothing. Credentials are references whose values the operator sets: never ask for or write a value. All paths are inside the working directory. `help` gives the commands, `explain` a diagnostic code, and the prompt create_connector starts from documentation of the API, which you read yourself: the server fetches nothing.";
 
 enum Incoming {
     Message(Value),
@@ -152,6 +152,25 @@ fn initialize(version: &'static str) -> Value {
     })
 }
 
+/// The text of a result: compact JSON with what the agent decides on first.
+fn leading_text(body: &Value) -> String {
+    let Some(object) = body.as_object() else {
+        return body.to_string();
+    };
+    let first = tools::LEADING
+        .iter()
+        .filter_map(|key| object.get(*key).map(|value| (*key, value)));
+    let rest = object
+        .iter()
+        .map(|(key, value)| (key.as_str(), value))
+        .filter(|(key, _)| !tools::LEADING.contains(key));
+    let members: Vec<String> = first
+        .chain(rest)
+        .map(|(key, value)| format!("{}:{value}", Value::from(key)))
+        .collect();
+    format!("{{{}}}", members.join(","))
+}
+
 /// The `tools/call` response of `called`, or `None` for a cancelled request.
 fn tool_result(id: Value, called: Called, mask: &crate::redact::Mask) -> Option<Value> {
     match called {
@@ -160,7 +179,7 @@ fn tool_result(id: Value, called: Called, mask: &crate::redact::Mask) -> Option<
         Called::Invalid(reason) => Some(error(id, INVALID_PARAMS, reason)),
         Called::Reply(reply) => {
             let body = mask.value(reply.body);
-            let text = serde_json::to_string_pretty(&body).unwrap_or_default();
+            let text = leading_text(&body);
             Some(result(
                 id,
                 json!({
@@ -440,7 +459,7 @@ mod tests {
 
     #[test]
     fn the_list_hides_the_tools_that_write_unless_they_are_allowed() {
-        let names = |allow: bool| -> Vec<String> {
+        let listed = |allow: bool| -> Vec<Value> {
             let mut lines = handshake();
             lines.push(request(2, "tools/list", json!({})));
             let mut server = server(allow, &[]);
@@ -451,51 +470,52 @@ mod tests {
             server
                 .companions
                 .set(Companion::Enrich, beside("/nonexistent/clyote-enrich"));
-            let responses = exchange(&server, &lines);
-            responses[1]["result"]["tools"]
+            exchange(&server, &lines)[1]["result"]["tools"]
                 .as_array()
                 .unwrap()
-                .iter()
-                .map(|tool| {
-                    assert_eq!(
-                        tool["annotations"]["readOnlyHint"].as_bool().unwrap(),
-                        ![
-                            "run",
-                            "state_reset",
-                            "pipeline_add",
-                            "transform_run",
-                            "enrich_run",
-                            "destination_check",
-                            "pipeline_create",
-                            "source_pull",
-                            "repair_run",
-                            "repair_abandon",
-                            "enrich_cache_prune",
-                            "enrich_taxonomy_propose",
-                            "enrich_taxonomy_approve",
-                            "enrich_taxonomy_drift",
-                        ]
-                        .contains(&tool["name"].as_str().unwrap())
-                    );
-                    tool["name"].as_str().unwrap().to_owned()
-                })
-                .collect()
+                .clone()
         };
-        let default = names(false);
-        assert!(default.contains(&"validate".to_owned()));
-        for writing in [
-            "run",
-            "state_reset",
-            "pipeline_add",
-            "transform_run",
-            "enrich_run",
-        ] {
-            assert!(!default.contains(&writing.to_owned()), "{writing}");
+        let named = |tools: &[Value], name: &str| -> Option<Value> {
+            tools.iter().find(|tool| tool["name"] == name).cloned()
+        };
+        let default = listed(false);
+        for tool in &default {
+            assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+            assert!(tool["annotations"]["destructiveHint"] != true, "{tool}");
         }
-        let allowed = names(true);
-        assert_eq!(allowed.len(), default.len() + 14);
-        assert!(allowed.contains(&"run".to_owned()));
-        assert!(allowed.contains(&"enrich_run".to_owned()));
+        assert!(named(&default, "validate").is_some());
+        for writing in ["create_stage", "create_pipeline", "enrich_taxonomy_approve"] {
+            assert!(named(&default, writing).is_none(), "{writing}");
+        }
+        // A tool that writes and has a form that does not is offered in that form only.
+        for name in ["run", "repair", "reset_state"] {
+            let tool = named(&default, name).expect("the read form of a tool");
+            assert_eq!(tool["inputSchema"]["properties"]["plan"]["const"], true);
+            let required = tool["inputSchema"]["required"].as_array().unwrap();
+            assert!(required.contains(&json!("plan")), "{tool}");
+        }
+        let allowed = listed(true);
+        assert_eq!(allowed.len(), default.len() + 5);
+        let writes: Vec<&str> = allowed
+            .iter()
+            .filter(|tool| tool["annotations"]["readOnlyHint"] == false)
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        for name in [
+            "create_manifest",
+            "create_pipeline",
+            "run",
+            "repair",
+            "reset_state",
+        ] {
+            assert!(writes.contains(&name), "{name}");
+        }
+        let run = named(&allowed, "run").unwrap();
+        assert!(
+            run["inputSchema"]["properties"]["plan"]
+                .get("const")
+                .is_none()
+        );
     }
 
     #[test]
@@ -505,7 +525,7 @@ mod tests {
         lines.push(request(
             3,
             "tools/call",
-            json!({"name": "enrich_run", "arguments": {"pipeline": "pipeline.yaml", "max_runs": 1}}),
+            json!({"name": "enrich_taxonomy_propose", "arguments": {"pipeline": "pipeline.yaml"}}),
         ));
         let responses = exchange(&server(true, &[]), &lines);
         let offered: Vec<&str> = responses[1]["result"]["tools"]
@@ -514,8 +534,8 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
-        assert!(!offered.contains(&"transform_run"));
-        assert!(!offered.contains(&"enrich_run"));
+        assert!(!offered.contains(&"enrich_taxonomy_propose"));
+        assert!(!offered.contains(&"ops_clean"));
         let result = &responses[2]["result"];
         assert_eq!(result["isError"], true);
         assert_eq!(
@@ -535,7 +555,7 @@ mod tests {
         lines.push(request(
             3,
             "tools/call",
-            json!({"name": "state_reset", "arguments": {}}),
+            json!({"name": "reset_state", "arguments": {}}),
         ));
         let responses = exchange(&server(false, &[]), &lines);
         for response in &responses[1..] {
@@ -661,6 +681,36 @@ mod tests {
     }
 
     #[test]
+    fn the_tools_that_read_are_listed_in_at_most_40_kilobytes() {
+        let mut server = server(false, &[]);
+        for companion in Companion::ALL {
+            server.companions.set(companion, beside("/nonexistent/x"));
+        }
+        server
+            .feature_commands
+            .extend(tools::FEATURE_COMMANDS.iter().map(|(name, _, _, _)| *name));
+        let listed = tools::list(&server, true);
+        let size = serde_json::to_string(&listed).unwrap().len();
+        assert!(size <= 40 * 1000, "{size} bytes");
+        for tool in listed["tools"].as_array().unwrap() {
+            assert_eq!(
+                tool["outputSchema"]["required"],
+                json!(["status"]),
+                "{tool}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_result_starts_with_what_the_agent_decides_on() {
+        let body = json!({"cause": {"code": "C"}, "attempts": 1, "status": "failed", "rows": 2, "next": "n"});
+        assert_eq!(
+            leading_text(&body),
+            r#"{"status":"failed","rows":2,"cause":{"code":"C"},"next":"n","attempts":1}"#
+        );
+    }
+
+    #[test]
     fn explain_answers_from_the_registry() {
         let mut lines = handshake();
         lines.push(request(
@@ -701,6 +751,12 @@ mod tests {
             "tools/call",
             json!({"name": "explain", "arguments": {secret: 1}}),
         ));
+        // And in the file that the cause of a refusal names.
+        lines.push(request(
+            4,
+            "tools/call",
+            json!({"name": "validate", "arguments": {"pipeline": format!("../{secret}.yaml")}}),
+        ));
         let mut output = Vec::new();
         let mut input = String::new();
         for line in &lines {
@@ -714,8 +770,9 @@ mod tests {
         )
         .unwrap();
         let output = String::from_utf8(output).unwrap();
-        assert_eq!(output.lines().count(), 3);
+        assert_eq!(output.lines().count(), 4);
         assert!(!output.contains(secret), "{output}");
+        assert!(output.contains(r#""cause""#), "{output}");
         assert!(output.contains(crate::redact::MASK));
     }
 

@@ -268,12 +268,9 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
         Ann {
             path: &["create", "manifest"],
             takes_documents: &["source_manifest:writes"],
-            effect: Effect::None,
-            effect_flags: &[
-                ("--out", Effect::WritesFiles),
-                ("--from-registry", Effect::WritesFiles),
-            ],
-            reaches: &[],
+            effect: Effect::WritesFiles,
+            effect_flags: &[],
+            reaches: &[Reach::Source],
             unavailable_feature: None,
         },
         Ann {
@@ -403,11 +400,8 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
                 "source_manifest:writes",
                 "pipeline:reads",
             ],
-            effect: Effect::None,
-            effect_flags: &[
-                ("--write", Effect::WritesFiles),
-                ("--output", Effect::WritesFiles),
-            ],
+            effect: Effect::WritesFiles,
+            effect_flags: &[],
             reaches: &[Reach::Source],
             unavailable_feature: None,
         },
@@ -418,11 +412,8 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
                 "source_manifest:writes",
                 "pipeline:reads",
             ],
-            effect: Effect::None,
-            effect_flags: &[
-                ("--write", Effect::WritesFiles),
-                ("--output", Effect::WritesFiles),
-            ],
+            effect: Effect::WritesFiles,
+            effect_flags: &[],
             reaches: &[Reach::Source],
             unavailable_feature: None,
         },
@@ -763,7 +754,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         return code;
     }
     // The exporters start once per process: through the wrapper for a command it observes, through
-    // `source pull` for itself, and only as the log export otherwise (`run` and `serve` start
+    // `create manifest --from-registry` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
     let telemetry = telemetry_of(&invoked_path(&args));
     let own = starts_own_telemetry(&cli.command);

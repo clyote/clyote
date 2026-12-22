@@ -191,7 +191,9 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 38] = [
 
 /// Calls of the emitter in non-test CLI and runtime source. A new call site must be reviewed:
 /// its event is run-scoped or listed in `PROCESS_SCOPED_EVENTS`, and this count changes with it.
-const EMIT_SITES: usize = 57;
+/// One of them names its event with `product::event::MORE_PAGES`, which the scan of literals below
+/// does not see: it is run-scoped, as `every_run_scoped_event_carries_run_id` asserts.
+const EMIT_SITES: usize = 58;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {

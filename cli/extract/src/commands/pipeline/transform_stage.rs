@@ -1,4 +1,4 @@
-//! The `clyote transform` stage `pipeline add --with transform` writes: the streams it reads, one output table
+//! The `clyote transform` stage `create stage --kind transform` writes: the streams it reads, one output table
 //! for each with a starter SQL file, the primary key, and the table's schema.
 use super::{Built, Problem, StreamInfo};
 use serde_json::{Map, Value, json};

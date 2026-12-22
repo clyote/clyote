@@ -498,7 +498,7 @@ fn compile_source_execution_documents(
         ValidationFailure(vec![diagnostic(
             compile_failure_code(&error),
             "source",
-            compile_failure_path(failed_stream),
+            compile_failure_path(&source, &pipeline, failed_stream, native),
             compile_failure_message(&error),
         )])
     })?;
@@ -879,7 +879,7 @@ fn load_resolved_documents(
         ValidationFailure(vec![diagnostic(
             compile_failure_code(&error),
             "source",
-            compile_failure_path(failed_stream),
+            compile_failure_path(&source, &pipeline, failed_stream, native),
             compile_failure_message(&error),
         )])
     })?;

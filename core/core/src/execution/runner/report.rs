@@ -133,6 +133,10 @@ pub struct ExecutionReport {
     /// when that response is one the run counts elsewhere (a `304` to a conditional request).
     #[serde(skip)]
     pub(crate) last_ignored_status: Option<u16>,
+    /// Streams that do not paginate and whose response said there is more, by source index, with
+    /// what said so.
+    #[serde(skip)]
+    pub(crate) more_pages_by_stream: BTreeMap<usize, String>,
     pub incomplete_sampling: bool,
     /// A checkpointed stream read the windows its run could hold and left the rest for the
     /// next run, which continues from this run's cursor.
@@ -236,8 +240,14 @@ impl ExecutionReport {
         );
     }
 
-    /// Add what a worker's reads saw of ignored responses.
+    /// Add what a worker's reads saw of ignored responses, and of responses that said there are
+    /// more pages.
     pub(in crate::execution) fn merge_ignored(&mut self, other: &Self) {
+        for (stream, evidence) in &other.more_pages_by_stream {
+            self.more_pages_by_stream
+                .entry(*stream)
+                .or_insert_with(|| evidence.clone());
+        }
         self.ignored_responses = self
             .ignored_responses
             .saturating_add(other.ignored_responses);

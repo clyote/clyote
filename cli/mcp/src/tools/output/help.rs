@@ -1,10 +1,9 @@
-//! The command tree that `help --json` prints, for the four binaries: `clyote`, `clyote transform`,
-//! `clyote enrich` and `clyote ops`. The shape is `clyote_runtime::help::HelpTree`.
+//! What the `help` tool returns, cut from the command tree that `help --json` prints.
 use serde_json::json;
 
-use super::{Success, counter, document, object};
+use super::{Success, document, object};
 
-pub(super) const NAMES: &[&str] = &["help", "transform_help", "enrich_help", "ops_help"];
+pub(super) const NAMES: &[&str] = &["help"];
 
 fn argument() -> serde_json::Value {
     object(
@@ -27,51 +26,31 @@ fn argument() -> serde_json::Value {
     )
 }
 
+/// What the `help` tool returns: one command with its arguments, or the commands below a group.
 fn tree() -> serde_json::Value {
-    let mut tree = object(
+    let command = object(
         json!({
-            "schema_version": counter(),
-            "binary": {"type": "string"},
-            "version": {"type": "string"},
-            "global_arguments": {"type": "array", "items": argument()},
-            "commands": {
-                "type": "array",
-                "items": object(
-                    json!({
-                        "path": {"type": "array", "items": {"type": "string"}},
-                        "about": {"type": "string"},
-                        "takes_documents": {"type": "array", "items": {"type": "string"}},
-                        "effect": {"type": "string", "description": "What the command does to what is committed: `none`, `writes_files`, `writes_destination`, `changes_state`, `deletes` or `spends`."},
-                        "effect_flags": {"type": "object", "additionalProperties": {"type": "string"}},
-                        "reaches": {"type": "array", "items": {"type": "string"}},
-                        "available": {"type": "boolean"},
-                        "feature": {"type": "string"},
-                        "arguments": {"type": "array", "items": argument()},
-                        "conflicts": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}
-                    }),
-                    &["path", "about", "takes_documents", "effect", "arguments"],
-                )
-            },
-            "companions": {
-                "type": "array",
-                "items": object(
-                    json!({
-                        "binary": {"type": "string"},
-                        "available": {"type": "boolean"},
-                        "path": {"type": "string"},
-                        "version": {"type": "string"},
-                        "install": {"type": "string"}
-                    }),
-                    &["binary", "available"],
-                )
-            }
+            "command": {"type": "string"},
+            "about": {"type": "string"},
+            "subcommands": {"type": "array", "items": {"type": "string"}}
         }),
-        &["schema_version", "binary", "version", "commands"],
+        &["command"],
     );
-    tree["description"] = json!(
-        "The command tree of the binary: its global arguments, every visible command with its arguments and effect, and, for `clyote`, whether each companion executable was found."
-    );
-    tree
+    json!({
+        "type": "object",
+        "description": "One command (`command`, `arguments`, its effect), or `commands`: the commands one level down.",
+        "properties": {
+            "command": {"type": "string"},
+            "about": {"type": "string"},
+            "effect": {"type": "string", "description": "What the command does to what is committed: `none`, `writes_files`, `writes_destination`, `changes_state`, `deletes` or `spends`."},
+            "effect_flags": {"type": "object", "additionalProperties": {"type": "string"}},
+            "conflicts": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+            "arguments": {"type": "array", "items": argument()},
+            "commands": {"type": "array", "items": command},
+            "more": {"type": "string"}
+        },
+        "anyOf": [{"required": ["commands"]}, {"required": ["command", "arguments"]}]
+    })
 }
 
 pub(super) fn success(name: &str) -> Option<Success> {

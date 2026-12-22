@@ -1,5 +1,7 @@
-//! `clyote create pipeline`: write one Pipeline from flags and from what each manifest's
-//! `config_schema` says must be filled.
+//! `clyote create pipeline`: connect a source to a destination, from flags and from what each
+//! manifest's `config_schema` says must be filled. At a terminal it asks for what is missing
+//! (`guided`), and it writes the source's manifest first when the source is an OpenAPI document or
+//! the address of an API.
 //!
 //! Every refusal happens before a file is written: the files are staged in a scratch directory, the
 //! Pipeline is loaded from there as `validate` loads it, and only then are they installed.
@@ -7,6 +9,8 @@ use super::install::{self, Stage};
 use super::interactive::{Prompter, Terminal, ask_with_attempts};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems};
+mod guided;
+
 use crate::commands::{
     assets,
     source::{self, SourceManifest},
@@ -16,6 +20,7 @@ use clyote_core::{
     ValueRole,
     digest::{BodyDigest, sha256_hex},
     execution::valid_secret_reference,
+    product::binary::CLI,
     valid_document_id,
 };
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
@@ -31,13 +36,35 @@ const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwr
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
-    #[arg(long)]
-    pipeline: String,
-    /// A manifest id `source list` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`.
-    #[arg(long)]
-    source: String,
-    /// A destination id `destination list` shows as available. Optional for a Pipeline used only
-    /// with `validate`, `read`, `discover`, `check` and `sample`.
+    #[arg(value_name = "NAME")]
+    name: Option<String>,
+    /// A manifest id `list manifests` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`.
+    #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
+    source: Option<String>,
+    /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.
+    #[arg(long = "from-openapi", value_name = "FILE|URL", conflicts_with = "url")]
+    from_openapi: Option<String>,
+    /// The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH:
+    /// the manifest is written first.
+    #[arg(long, value_name = "URL")]
+    url: Option<String>,
+    /// With --url: how the API authenticates a request. Default none.
+    #[arg(long, value_parser = ["none", "bearer", "api_key", "basic"])]
+    auth: Option<String>,
+    /// With `--auth api_key`: the header that carries the key.
+    #[arg(long = "auth-header", value_name = "HEADER")]
+    auth_header: Option<String>,
+    /// With `--auth api_key`: the query parameter that carries the key.
+    #[arg(long = "auth-param", value_name = "PARAMETER")]
+    auth_param: Option<String>,
+    /// With --url: a header every request sends, NAME=VALUE. Repeatable.
+    #[arg(long = "header", value_name = "NAME=VALUE")]
+    header: Vec<String>,
+    /// With --url: the field of the response that holds the records, when it is not found.
+    #[arg(long = "records-path", value_name = "FIELD[.FIELD]")]
+    records_path: Option<String>,
+    /// A destination id `list destinations` shows as available. Optional for a Pipeline that only
+    /// reads: `validate`, `check`, `sample` and `list streams`.
     #[arg(long)]
     destination: Option<String>,
     /// A non-secret value of the source, NAME=VALUE; NAME is dotted for a nested property. Repeatable.
@@ -52,7 +79,8 @@ pub(crate) struct CreateArgs {
     /// A secret of the destination, given as a reference, NAME=REFERENCE. Repeatable.
     #[arg(long = "destination-secret", value_name = "NAME=REFERENCE")]
     destination_secret: Vec<String>,
-    /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable.
+    /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With --url, NAME=PATH also says
+    /// where the list is under it.
     #[arg(long = "stream", value_name = "NAME[:MODE]")]
     stream: Vec<String>,
     /// Select every static stream (also the default).
@@ -76,13 +104,22 @@ pub(crate) struct CreateArgs {
     /// Never ask: a missing required value is an error.
     #[arg(long)]
     yes: bool,
+    /// Say what would be written, and write nothing.
+    #[arg(long)]
+    plan: bool,
 }
 
 /// What a successful run reports.
 struct Done {
+    name: String,
+    source: String,
+    destination: Option<String>,
+    dir: PathBuf,
     pipeline: String,
     files: Vec<String>,
     equivalent: Option<String>,
+    /// With `--plan`: the Pipeline document that was not written.
+    planned: Option<String>,
 }
 
 pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
@@ -90,24 +127,28 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     match create(args, &mut Terminal, terminal) {
         Ok(done) => {
             if json {
+                let mut report = serde_json::json!({
+                    "schema_version": 1,
+                    "pipeline": done.pipeline,
+                    "files": done.files,
+                    "equivalent_command": done.equivalent,
+                });
+                if let Some(document) = &done.planned {
+                    report["plan"] = json!(true);
+                    report["content"] = json!(document);
+                }
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "schema_version": 1,
-                        "pipeline": done.pipeline,
-                        "files": done.files,
-                        "equivalent_command": done.equivalent,
-                    }))
-                    .expect("a creation result serializes")
+                    serde_json::to_string_pretty(&report).expect("a creation result serializes")
                 );
             } else {
                 if let Some(command) = &done.equivalent {
                     println!("{command}");
                 }
-                println!(
-                    "Created {0}. Next: review the values and secret references, run `clyote validate --pipeline {0}`, then commit.",
-                    done.pipeline
-                );
+                match &done.planned {
+                    Some(document) => print!("{}", plan_summary(&done, document)),
+                    None => print!("{}", summary(&done)),
+                }
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -116,6 +157,52 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
             ExitCode::from(EXIT_NOT_STARTED)
         }
     }
+}
+
+/// The files `--plan` would write, and the Pipeline among them.
+fn plan_summary(done: &Done, document: &str) -> String {
+    let place = if done.dir == Path::new(".") {
+        String::new()
+    } else {
+        format!(" in {}", done.dir.display())
+    };
+    let files: String = done
+        .files
+        .iter()
+        .map(|file| format!("  {file}\n"))
+        .collect();
+    format!(
+        "Nothing was written. Without --plan this writes{place}:\n{files}\n{}:\n{document}",
+        done.pipeline
+    )
+}
+
+/// Which file is which, and the commands that come next.
+fn summary(done: &Done) -> String {
+    let Done {
+        name,
+        source,
+        pipeline,
+        ..
+    } = done;
+    let manifest = format!("manifests/{source}/manifest.yaml");
+    let width = manifest.len().max(pipeline.len());
+    let joins = match &done.destination {
+        Some(destination) => format!("connects {source} to {destination}"),
+        None => format!("reads {source}; it has no destination yet"),
+    };
+    let place = if done.dir == Path::new(".") {
+        String::new()
+    } else {
+        format!(" in {}", done.dir.display())
+    };
+    let mut text = format!(
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\nNext{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
+    );
+    if done.destination.is_some() {
+        text.push_str(&format!("  {CLI} run {name}\n"));
+    }
+    text
 }
 
 const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate --pipeline pipelines/<id>/pipeline.yaml`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
@@ -408,14 +495,6 @@ fn create(
     prompter: &mut dyn Prompter,
     terminal: bool,
 ) -> Result<Done, Vec<Problem>> {
-    if !valid_document_id(&args.pipeline) {
-        return Err(vec![Problem::new(
-            "CLY-PIPELINE-ID-INVALID",
-            "pipeline",
-            "/id",
-            "A Pipeline id starts with a lowercase letter, uses lowercase letters, digits, '-' or '_', and has at most 64 characters.",
-        )]);
-    }
     if args.interactive && !terminal {
         return Err(vec![Problem::new(
             "CLY-PIPELINE-INTERACTIVE-REFUSED",
@@ -423,6 +502,23 @@ fn create(
             "",
             "--interactive needs a terminal on stdin.",
         )]);
+    }
+    let asking = !args.yes && terminal;
+    let (id, mut asked) = guided::name(&args, prompter, asking)?;
+    if !valid_document_id(&id) {
+        return Err(vec![Problem::new(
+            "CLY-PIPELINE-ID-INVALID",
+            "pipeline",
+            "/id",
+            "A Pipeline id starts with a lowercase letter, uses lowercase letters, digits, '-' or '_', and has at most 64 characters.",
+        )]);
+    }
+    args.name = Some(id.clone());
+    // Refused before any question, as the installation would refuse it at the end.
+    if args.dir.join("pipelines").join(&id).exists() && !args.force {
+        return Err(refused(format!(
+            "pipeline {id} already exists; use --force to replace it"
+        )));
     }
     for (_, expected, bytes) in assets::CATALOG {
         if sha256_hex(bytes) != *expected {
@@ -432,12 +528,26 @@ fn create(
         }
     }
 
-    // The source: a manifest of the bundle, or a shipped one. A local manifest under a shipped id
-    // with other bytes would make the id mean two things, so it is refused until one is renamed.
-    let manifests = source::collect(&args.dir).map_err(refused)?;
+    // The source: a manifest of the bundle, a shipped one, or one drafted now. A local manifest
+    // under a shipped id with other bytes would make the id mean two things, so it is refused until
+    // one is renamed.
+    let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
+    asked |= chosen_at_terminal;
+    let (source_id, manifests) = match &origin {
+        guided::Origin::Manifest(source_id) => (
+            source_id.clone(),
+            source::collect(&args.dir).map_err(refused)?,
+        ),
+        drafted => {
+            let drafted = guided::draft(&mut args, &id, drafted, prompter, asking)?;
+            asked |= drafted.asked;
+            (id.clone(), vec![drafted.manifest])
+        }
+    };
+    args.source = Some(source_id.clone());
     let manifest: &SourceManifest = manifests
         .iter()
-        .find(|manifest| manifest.id == args.source)
+        .find(|manifest| manifest.id == source_id)
         .ok_or_else(|| {
             vec![Problem::new(
                 "CLY-MANIFEST-NOT-FOUND",
@@ -481,6 +591,10 @@ fn create(
     };
 
     // The destination, when one is named: a manifest of the compiled catalog this build can run.
+    if args.destination.is_none() && asking {
+        args.destination = guided::destination(prompter)?;
+        asked |= args.destination.is_some();
+    }
     let write_mode = args
         .write_mode
         .clone()
@@ -553,7 +667,6 @@ fn create(
 
     // The values: parsed as each schema types them, refused as each schema allows, asked for on a
     // terminal when required ones are missing.
-    let asking = !args.yes && terminal;
     let mut problems = Vec::new();
     let mut source_block = read_flags(
         Role::Source,
@@ -579,7 +692,6 @@ fn create(
     if !problems.is_empty() {
         return Err(problems);
     }
-    let mut asked = false;
     let mut pending: Vec<(Role, &Resolved)> = vec![(Role::Source, &source_side)];
     pending.extend(
         destination_side
@@ -645,24 +757,15 @@ fn create(
     // ones named with `--stream`.
     let built_in = document.get("kind").and_then(Value::as_str) != Some("manifest");
     let (discovered, offered) = if !built_in {
-        let mut discovery = source_block.config.clone();
-        if let Some(properties) = source_side.schema["properties"].as_object() {
-            for (key, field) in properties {
-                let secret = source_side
-                    .descriptions
-                    .iter()
-                    .any(|value| value.secret && value.name.split('.').next() == Some(key));
-                if !secret && let Some(default) = field.get("default") {
-                    discovery
-                        .entry(key.clone())
-                        .or_insert_with(|| default.clone());
-                }
-            }
-        }
+        let discovery = with_schema_defaults(
+            &source_side.schema,
+            &source_side.descriptions,
+            &source_block.config,
+        );
         let loaded = clyote_core::load_source_execution(
             &staged_manifest,
             json!({
-                "id": args.pipeline,
+                "id": id,
                 "streams": [],
                 "config": discovery,
                 "secrets": source_block.secrets,
@@ -727,7 +830,7 @@ fn create(
         value
     };
     let mut pipeline = json!({
-        "id": args.pipeline,
+        "id": id,
         "source": block_of(&source_side.id, &source_block),
         "streams": streams,
     });
@@ -740,7 +843,7 @@ fn create(
     if built_in && pipeline.get("output").is_some() {
         pipeline["output"]["schema"] = json!({"type": "object"});
     }
-    let pipeline_relative = format!("pipelines/{}/pipeline.yaml", args.pipeline);
+    let pipeline_relative = format!("pipelines/{id}/pipeline.yaml");
 
     let mut files = Files::new();
     files.insert(manifest_relative.clone(), manifest.bytes.clone());
@@ -801,8 +904,7 @@ fn create(
         .into_bytes(),
     );
     files.insert(PathBuf::from("README.md"), README.as_bytes().to_vec());
-    install::preflight(&args.dir, &files, &[args.pipeline.as_str()], args.force)
-        .map_err(refused)?;
+    install::preflight(&args.dir, &files, &[id.as_str()], args.force).map_err(refused)?;
     stage.write(&files).map_err(refused)?;
     crate::commands::load_pipeline_for_source(Some(&stage.0.join(&pipeline_relative)))
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
@@ -814,14 +916,86 @@ fn create(
         .map(|(relative, _)| relative.to_string_lossy().into_owned())
         .collect();
     written.sort();
-    install::publish(&args.dir, &files).map_err(refused)?;
+    let planned = if args.plan {
+        files
+            .get(Path::new(&pipeline_relative))
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+    } else {
+        install::publish(&args.dir, &files).map_err(refused)?;
+        None
+    };
     args.write_mode = Some(write_mode);
     let equivalent = asked.then(|| equivalent_command(&args, &source_block, &destination_block));
     Ok(Done {
+        name: id,
+        source: source_id,
+        destination: args.destination,
+        dir: args.dir,
         pipeline: pipeline_relative,
         files: written,
         equivalent,
+        planned,
     })
+}
+
+/// The values the source is read with: those given, and the schema's default of every other value
+/// that is not a secret, so that the templates of the manifest render.
+fn with_schema_defaults(
+    schema: &Value,
+    descriptions: &[ValueDescription],
+    given: &Map<String, Value>,
+) -> Map<String, Value> {
+    let mut values = given.clone();
+    if let Some(properties) = schema["properties"].as_object() {
+        for (key, field) in properties {
+            let secret = descriptions
+                .iter()
+                .any(|value| value.secret && value.name.split('.').next() == Some(key));
+            if !secret && let Some(default) = field.get("default") {
+                values.entry(key.clone()).or_insert_with(|| default.clone());
+            }
+        }
+    }
+    values
+}
+
+/// The `config` and `secrets` of a source block.
+pub(crate) type SourceValues = (Map<String, Value>, Map<String, Value>);
+
+/// The `config` and `secrets` a manifest alone is read with, from `--source-value` and
+/// `--source-secret`: checked against its schema as a Pipeline's would be.
+pub(crate) fn source_values_of_flags(
+    manifest_id: &str,
+    document: &Value,
+    values: &[String],
+    secrets: &[String],
+) -> Result<SourceValues, Vec<Problem>> {
+    let schema = source::schema_of(document).map_err(refused)?;
+    let descriptions = values_of(&schema, Role::Source);
+    let mut problems = Vec::new();
+    let block = read_flags(
+        Role::Source,
+        manifest_id,
+        &descriptions,
+        values,
+        secrets,
+        &mut problems,
+    );
+    if problems.is_empty() {
+        let (found, lacking) =
+            check_block(Role::Source, manifest_id, &schema, &descriptions, &block);
+        problems.extend(found);
+        problems.extend(
+            lacking
+                .iter()
+                .map(|value| missing_problem(manifest_id, value)),
+        );
+    }
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let config = with_schema_defaults(&schema, &descriptions, &block.config);
+    Ok((config, block.secrets))
 }
 
 /// The streams a built-in source kind offers: the ones named, each able to run in either mode.
@@ -882,16 +1056,105 @@ fn offered_streams(
         .collect()
 }
 
-/// One YAML document: the editor modeline for the Pipeline schema, the version line, the kind and
-/// the sorted fields. JSON values are YAML values too, and sorted keys give reproducible bytes.
+/// One YAML document a person can edit: the editor modeline for the Pipeline schema, the version
+/// line, the kind and the fields in block style, in one fixed order so the bytes are reproducible.
 fn render_pipeline(fields: &Value) -> String {
     let mut yaml = String::from(
         "# yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json\napi_version: clyote/v1\nkind: pipeline\n",
     );
-    for (key, value) in fields.as_object().expect("a Pipeline is an object") {
-        yaml.push_str(&format!("{key}: {value}\n"));
-    }
+    block_yaml(fields, 0, &mut yaml);
     yaml
+}
+
+/// The keys a reader looks for first, in this order; any other key follows, sorted.
+const KEY_ORDER: [&str; 11] = [
+    "id",
+    "source",
+    "destination",
+    "streams",
+    "output",
+    "manifest",
+    "config",
+    "secrets",
+    "name",
+    "namespace",
+    "sync_mode",
+];
+
+/// The lines of a non-empty mapping or list, indented by `indent` spaces.
+fn block_yaml(value: &Value, indent: usize, out: &mut String) {
+    let pad = " ".repeat(indent);
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            entries.sort_by_key(|(key, _)| {
+                let rank = KEY_ORDER.iter().position(|known| known == key);
+                (rank.unwrap_or(KEY_ORDER.len()), key.as_str())
+            });
+            for (key, value) in entries {
+                out.push_str(&pad);
+                out.push_str(&scalar_text(key));
+                out.push(':');
+                if holds_entries(value) {
+                    out.push('\n');
+                    block_yaml(value, indent + 2, out);
+                } else {
+                    out.push(' ');
+                    out.push_str(&scalar_yaml(value));
+                    out.push('\n');
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                out.push_str(&pad);
+                out.push_str("- ");
+                if holds_entries(item) {
+                    // The item's first line shares the line of its dash.
+                    let mut nested = String::new();
+                    block_yaml(item, indent + 2, &mut nested);
+                    out.push_str(&nested[indent + 2..]);
+                } else {
+                    out.push_str(&scalar_yaml(item));
+                    out.push('\n');
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn holds_entries(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => !map.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        _ => false,
+    }
+}
+
+/// A value on one line: a string as `scalar_text`, anything else as JSON, which YAML reads.
+fn scalar_yaml(value: &Value) -> String {
+    match value {
+        Value::String(text) => scalar_text(text),
+        other => other.to_string(),
+    }
+}
+
+/// A string without quotes when YAML can only read it back as that string, quoted otherwise.
+fn scalar_text(text: &str) -> String {
+    let plain = text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '/')
+        && !text.ends_with(':')
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_./:-".contains(c))
+        && !["true", "false", "null", "yes", "no", "on", "off", "y", "n"]
+            .iter()
+            .any(|word| word.eq_ignore_ascii_case(text));
+    if plain {
+        text.to_owned()
+    } else {
+        Value::String(text.to_owned()).to_string()
+    }
 }
 
 fn quote(text: &str) -> String {
@@ -926,8 +1189,11 @@ fn leaves(map: &Map<String, Value>, prefix: &str, out: &mut Vec<String>) {
 fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) -> String {
     let mut parts = vec![
         "clyote create pipeline".to_owned(),
-        format!("--pipeline {}", quote(&args.pipeline)),
-        format!("--source {}", quote(&args.source)),
+        quote(args.name.as_deref().unwrap_or_default()),
+        format!(
+            "--source {}",
+            quote(args.source.as_deref().unwrap_or_default())
+        ),
     ];
     if let Some(id) = &args.destination {
         parts.push(format!("--destination {}", quote(id)));

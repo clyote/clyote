@@ -4008,12 +4008,12 @@ const PRODUCT_TELEMETRY_SERVICES: &[&str] = &["-ops", "-transform", "-enrich", "
 const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     (
         "env",
-        29,
+        27,
         "an environment variable name (`clyote_core::product::env`); what is left is prose that names a variable, the JSON pointers of enrich, and the variable of the crate that cannot reach clyote-core",
     ),
     (
         "diagnostic",
-        43,
+        42,
         "a message that quotes a diagnostic code, or the prefix of the codes (`clyote_core::product::diagnostic`); a whole code is a literal that the registry names and `diagnostic_registry` checks, so it is not counted",
     ),
     (
@@ -4048,7 +4048,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        268,
+        256,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -4765,6 +4765,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "load::pipeline_document",
     "load::values",
     "mapping",
+    "more_pages",
     "object_failure",
     "output_contract",
     "overlay",
@@ -5824,6 +5825,9 @@ fn neutral_scan_errors_on_a_member_without_sources_and_tolerates_a_planned_crate
     );
 }
 
+/// A Pipeline over a manifest that exists is written offline. `pipeline/create/guided.rs` is the one
+/// part that reads an API: it runs only when the manifest is written first, from `--from-openapi` or
+/// `--url`, and is left out of this list for that reason.
 #[test]
 fn pipeline_create_has_no_socket_client_or_secret_resolution_path() {
     let root = workspace_root();

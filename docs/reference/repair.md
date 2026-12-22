@@ -9,7 +9,7 @@
 > [Support by destination and operation](#support-by-destination-and-operation) lists all of it, and a test keeps it equal to what the
 > destination manifests declare.
 
-Status: `plan` (`--count metadata|data|source`), `run` (`--dedup replace|skip_existing|when_changed` for `write_mode: append`; none for `write_mode: append_deduped`, which merges by the stream's own rule), `list`, `abandon`, and their MCP tools (`repair_plan`, `repair_run`, `repair_list`, `repair_abandon`) are implemented for object-store destinations and for the table destinations listed in [Repair on table destinations](#repair-on-table-destinations), with the limits in [Limits of this release](#limits-of-this-release). The state the commands keep is specified in [Repair state contract](repair-state.md), and the design and its reasons in [the repair design note](../architecture/repair-design-2026-12-05.md).
+Status: `plan` (`--count metadata|data|source`), `run` (`--dedup replace|skip_existing|when_changed` for `write_mode: append`; none for `write_mode: append_deduped`, which merges by the stream's own rule), `list`, `abandon`, and their MCP tools (`repair`, with `plan` or `abandon`, and `list_repairs`) are implemented for object-store destinations and for the table destinations listed in [Repair on table destinations](#repair-on-table-destinations), with the limits in [Limits of this release](#limits-of-this-release). The state the commands keep is specified in [Repair state contract](repair-state.md), and the design and its reasons in [the repair design note](../architecture/repair-design-2026-12-05.md).
 
 A repair extracts a named period of one stream again and adds what is missing to the place the stream already
 writes to. Readers then see one stream: the same folder, the same file names and numbering, the same schema and
@@ -28,8 +28,8 @@ A repair never resets the live cursor, never runs the pipeline from zero, and ne
 
 ## Support by destination and operation
 
-The repair has four commands, `plan`, `run`, `list` and `abandon` (and the MCP tools `repair_plan`, `repair_run`,
-`repair_list` and `repair_abandon`). A repair that stopped is resumed by running the same `run` again, which
+The repair has four commands, `plan`, `run`, `list` and `abandon` (and the MCP tools `repair`, with `plan` or
+`abandon`, and `list_repairs`). A repair that stopped is resumed by running the same `run` again, which
 continues at the first window that is not committed; there is no separate command. A destination declares its repair
 once, in the `repair` block of its manifest and in its runtime, so every command takes part together or is refused
 together: no destination plans a repair that it cannot run.
@@ -889,16 +889,16 @@ always `null`: an abandon is not a run.
 
 ## MCP tools
 
-`clyote mcp` offers one tool per command, with the command's arguments as the tool's arguments:
+`clyote mcp` offers two tools, with the command's arguments as the tools' arguments:
 
 | Tool | Command | Kind | Needs `--allow-effects` |
 | --- | --- | --- | --- |
-| `repair_plan` | `clyote repair --plan … --json` | Read-only; Network with `count: source` | No |
-| `repair_run` | `clyote repair … --json` | Write | Yes |
-| `repair_list` | `clyote list repairs … --json` | Read-only | No |
-| `repair_abandon` | `clyote repair --abandon … --json` | Write | Yes |
+| `repair` with `plan` | `clyote repair … --plan --json` | Read-only; Network with `count: source` | No |
+| `repair` | `clyote repair … --json` | Write | Yes |
+| `list_repairs` | `clyote list repairs … --json` | Read-only | No |
+| `repair` with `abandon` | `clyote repair … --abandon ID --json` | Write | Yes |
 
-For `dedup: replace` and `dedup: when_changed`, `repair_run` also requires the MCP confirmation `<pipeline id>:repair_replace:<stream>` and uses one destructive call. See [the MCP guard](../operations/mcp.md#the-guard).
+The command asks a person before every repair that writes or is ended, so `repair` without `plan` requires the MCP confirmation and uses one destructive call: `<pipeline id>:repair_replace:<stream>` for `dedup: replace`, `when_changed` or none, `<pipeline id>:repair:<stream>` for `skip_existing`, and `<pipeline id>:repair_abandon` with `abandon`. See [the MCP guard](../operations/mcp.md#the-guard).
 
 `clyote ops flat-parts --adopt` has no MCP tool, like every `clyote ops` command.
 
