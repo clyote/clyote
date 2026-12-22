@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-932 codes in 111 families.
+938 codes in 111 families.
 
 ## adapter
 
@@ -1293,7 +1293,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SOURCE-CONFIG-INVALID` | A source-declared configuration validation failed. | Fix the config value the message names so that it satisfies the config_schema of the manifest. |
 | `CLY-SOURCE-CURSOR-NEEDS-DATETIME` | The cursor column of an incremental database stream holds dates or times, and the stream does not say cursor_kind: datetime. | Add the line cursor_kind: datetime beside cursor_field in the stream of the Pipeline. |
 | `CLY-SOURCE-CURSOR-NEEDS-INCREMENTING` | The cursor column of an incremental database stream holds integers, and the stream says cursor_kind: datetime. | Remove the line cursor_kind: datetime from the stream of the Pipeline. |
-| `CLY-SOURCE-CURSOR-NULL` | The cursor column of an incremental database stream holds NULL, and a cursor never reads such a row, so nothing was read. | Read the table whole (remove cursor_field and cursor_kind, or set sync_mode: full_refresh), or read a view that fills the column, such as COALESCE(updated_at, created_at) AS updated_at, or fill the column in the database. |
+| `CLY-SOURCE-CURSOR-NULL` | The cursor column of an incremental database stream holds NULL, and a cursor never reads such a row, so nothing was read. | Read the table whole with sync_mode: full_refresh, or read a view that fills the column, as COALESCE(updated_at, created_at) does, or fill it in the database. |
 | `CLY-SOURCE-CURSOR-TYPE-UNSUPPORTED` | The cursor column of an incremental database stream does not exist, or its type cannot be a cursor. | Name an integer, date or timestamp column of the table as cursor_field, or read the table whole. |
 | `CLY-SOURCE-DEDUPLICATION-REQUIRED` | A source that can deliver a record again needs each selected stream written with a deduplicating mode keyed only on its record column. | Set write_mode to append_deduped for the stream, with the record column as its only primary key. |
 | `CLY-SOURCE-HTTP` | A source HTTP request failed; the message gives its status, failure category, retry action and attempts. | Read the status, category and attempts in the message: fix the credentials on a 401 or 403, or run again later on a 429 or a 5xx. |
