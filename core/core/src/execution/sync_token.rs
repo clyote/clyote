@@ -192,6 +192,11 @@ pub(super) fn compile(
 }
 
 impl TokenCursor {
+    /// Where in the response the token is read, which the state keeps.
+    pub(super) fn token_path(&self) -> &[String] {
+        &self.token_path
+    }
+
     /// Refuse a token that cannot be safely sent on a later pass.
     pub(super) fn validate_token(&self, token: &str) -> Result<()> {
         if token.len() > MAX_TOKEN_BYTES {

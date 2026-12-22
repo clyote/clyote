@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::super::compile::compile;
-use super::super::tests::documents;
+use super::super::tests::{documents, parent_config, stream};
 use super::super::{ExecutionPlan, SecretRefs, SyncMode};
 use crate::commit::WriteMode;
 use crate::protect::{
@@ -59,6 +59,7 @@ fn a_schema_that_no_longer_compiles_is_refused_and_never_dropped() {
     plan.streams.get_mut(0).expect("a stream").schema_document = Some(Arc::new(schema));
     let rules = Rules {
         stream: "items".to_owned(),
+        namespace: None,
         fields: vec![Field::new("email", Action::Drop)],
     };
     plan.protection = Protection::new(BTreeMap::from([(0, rules)]), None);
@@ -137,4 +138,162 @@ fn a_family_stream_is_bound_by_either_name_and_never_skipped() {
             [code]
         );
     }
+}
+
+/// The codes `protect` of `field` is refused with when a full refresh continues.
+fn continued_refusals(cursor: &str, field: &str) -> Vec<&'static str> {
+    let (mut source, mut pipeline) = documents();
+    source["streams"][0]["schema_source"]["schema"]["properties"][field] =
+        json!({"type": "string"});
+    source["streams"][0]["reader"]["paging_rule"] = json!({
+        "type": "Paginator",
+        "paging_mode": {"type": "CursorPaging", "cursor_value": cursor},
+        "paging_token": {
+            "type": "RequestOption", "inject_into": "request_parameter", "field_name": "after"
+        }
+    });
+    pipeline["streams"][0]["protect"] = json!({field: "drop"});
+    let declared = Declared::parse(&pipeline).expect("a well formed protect");
+    let mut plan = compile(&source, &pipeline).expect("a plan");
+    let destination = json!({"resume_full_refresh": true});
+    match plan.bind_protection(declared, &source, &pipeline, Some(&destination)) {
+        Ok(()) => Vec::new(),
+        Err(errors) => errors.into_iter().map(|error| error.code).collect(),
+    }
+}
+
+#[test]
+fn a_continued_read_refuses_a_token_that_may_hold_a_protected_value() {
+    for cursor in ["{{ response['next'] }}", "{{ response['meta']['cursor'] }}"] {
+        assert!(continued_refusals(cursor, "email").is_empty(), "{cursor}");
+    }
+    for cursor in [
+        "{{ last_record['email'] }}",
+        "{{ response['items'][-1]['email'] }}",
+        "{{ response }}",
+    ] {
+        assert_eq!(
+            continued_refusals(cursor, "email"),
+            [CODE_FIELD_IN_USE],
+            "{cursor}"
+        );
+    }
+}
+
+#[test]
+fn a_stream_does_not_protect_what_partitions_it() {
+    let (mut source, pipeline) = documents();
+    for field in ["email", "customer_email", "note"] {
+        source["streams"][0]["schema_source"]["schema"]["properties"][field] =
+            json!({"type": "string"});
+    }
+    source["streams"][0]["reader"]["partition_by"] = json!({
+        "type": "ParentPartitions",
+        "parent_links": [parent_config("parent_a", "email", "customer_email")]
+    });
+    source["streams"]
+        .as_array_mut()
+        .expect("streams")
+        .push(stream("parent_a"));
+    for (field, refused) in [("email", true), ("customer_email", true), ("note", false)] {
+        let mut pipeline = pipeline.clone();
+        pipeline["streams"][0]["protect"] = json!({field: "drop"});
+        let expected: &[&str] = if refused { &[CODE_FIELD_IN_USE] } else { &[] };
+        assert_eq!(refusals(&source, &pipeline), expected, "{field}");
+    }
+}
+
+#[test]
+fn an_added_field_neither_reads_nor_writes_a_protected_one() {
+    let (mut source, mut pipeline) = documents();
+    for field in ["email", "note", "domain"] {
+        source["streams"][0]["schema_source"]["schema"]["properties"][field] =
+            json!({"type": "string"});
+    }
+    pipeline["streams"][0]["protect"] = json!({"email": "drop"});
+    for (path, value, refused) in [
+        ("domain", "{{ record['email'] }}", true),
+        ("email", "{{ record['note'] }}", true),
+        ("domain", "{{ record['note'] }}", false),
+    ] {
+        source["streams"][0]["transformations"] = json!([{
+            "type": "FieldAdd",
+            "fields": [{"type": "FieldSpec", "path": [path], "value": value}]
+        }]);
+        let expected: &[&str] = if refused { &[CODE_FIELD_IN_USE] } else { &[] };
+        assert_eq!(refusals(&source, &pipeline), expected, "{path} {value}");
+    }
+}
+
+#[test]
+fn a_dotted_path_does_not_go_into_a_column_that_is_one_text() {
+    let flat = |protect: Value| {
+        let mut plan = table_plan();
+        let streams = &mut plan
+            .source_document_plan
+            .as_mut()
+            .expect("a family")
+            .streams;
+        streams[0].json_schema = Some(json!({"type": "object", "properties": {
+            "id": {"type": "integer"},
+            "seq": {"type": "integer"},
+            "address": {"type": "string"},
+            "geo.city": {"type": "string"}
+        }}));
+        let pipeline = json!({"streams": [{"name": "orders", "protect": protect}]});
+        let mut declared = Declared::parse(&pipeline).expect("a well formed protect");
+        declared.flat = true;
+        match plan.bind_family_protection(declared, None) {
+            Ok(()) => Vec::new(),
+            Err(errors) => errors.into_iter().map(|error| error.code).collect(),
+        }
+    };
+    assert_eq!(
+        flat(json!({"address.street": "drop"})),
+        [CODE_FIELD_UNKNOWN]
+    );
+    assert!(flat(json!({"address": "drop"})).is_empty());
+    assert!(flat(json!({"geo.city": "drop"})).is_empty());
+}
+
+#[test]
+fn a_position_inside_the_records_of_an_event_is_found_in_the_record() {
+    let path = |parts: &[&str]| {
+        parts
+            .iter()
+            .map(|part| (*part).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let records = path(&["data"]);
+    for position in [&["data", "email"][..], &["data", "0", "email"], &["email"]] {
+        assert_eq!(
+            super::in_record(&path(position), &records),
+            path(&["email"]),
+            "{position:?}"
+        );
+    }
+    assert_eq!(
+        super::in_record(&path(&["resume", "seq"]), &records),
+        path(&["resume", "seq"])
+    );
+}
+
+#[test]
+fn a_sync_token_read_from_a_protected_field_is_refused() {
+    let (mut source, mut pipeline) = documents();
+    pipeline["streams"][0]["sync_mode"] = json!("incremental");
+    source["version"] = json!("7.45.0");
+    for field in ["email", "sync"] {
+        source["streams"][0]["schema_source"]["schema"]["properties"][field] =
+            json!({"type": "string"});
+    }
+    source["streams"][0]["cursor_sync"] = json!({
+        "type": "TokenCursor", "token_path": ["meta", "sync"], "initial_token": "*",
+        "token_option": {"type": "RequestOption", "inject_into": "request_parameter",
+            "field_name": "sync"}
+    });
+    pipeline["streams"][0]["protect"] = json!({"email": "drop"});
+    assert!(refusals(&source, &pipeline).is_empty());
+    pipeline["streams"][0]["protect"] = json!({"sync": "drop"});
+    assert!(refusals(&source, &pipeline).contains(&CODE_CURSOR));
 }

@@ -9,28 +9,35 @@ use serde_json::{Map, Value};
 use crate::columns::Declared;
 use crate::decode::{DecodeBudget, DecodeError};
 use crate::decode_tabular::{TableData, table_to_batches, table_to_declared_batches};
+use crate::format::FormatOptions;
 
 pub(crate) fn decode_json(
     bytes: Vec<u8>,
     stream: Option<&SchemaRef>,
+    options: &FormatOptions,
     budget: DecodeBudget,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), DecodeError> {
     let held = bytes.len();
-    let table = parse_json_objects(&bytes, budget)?;
+    let table = parse_json_objects(&bytes, &options.text, budget)?;
     table_to_batches(table, stream, held, budget)
 }
 
 pub(crate) fn decode_json_declared(
     bytes: Vec<u8>,
     declared: &Declared,
+    options: &FormatOptions,
     budget: DecodeBudget,
 ) -> Result<Vec<RecordBatch>, DecodeError> {
     let held = bytes.len();
-    let table = parse_json_objects(&bytes, budget)?;
+    let table = parse_json_objects(&bytes, &options.text, budget)?;
     table_to_declared_batches(table, declared, held, budget)
 }
 
-fn parse_json_objects(bytes: &[u8], budget: DecodeBudget) -> Result<TableData, DecodeError> {
+fn parse_json_objects(
+    bytes: &[u8],
+    text_columns: &BTreeSet<String>,
+    budget: DecodeBudget,
+) -> Result<TableData, DecodeError> {
     if bytes.len() > budget.max_bytes {
         return Err(DecodeError::Budget);
     }
@@ -84,7 +91,13 @@ fn parse_json_objects(bytes: &[u8], budget: DecodeBudget) -> Result<TableData, D
         .map(|mut obj| {
             headers
                 .iter()
-                .map(|h| obj.remove(h).unwrap_or(Value::Null))
+                .map(|h| match obj.remove(h) {
+                    // As written: a column of numbers would otherwise be read as a float.
+                    Some(Value::Number(number)) if text_columns.contains(h) => {
+                        Value::String(number.to_string())
+                    }
+                    value => value.unwrap_or(Value::Null),
+                })
                 .collect()
         })
         .collect();

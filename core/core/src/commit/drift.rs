@@ -212,10 +212,10 @@ pub fn record_stream_definition(
     };
 }
 
-/// Make the record of `stream` say what `definition` says of `protect`, keeping what it holds of
-/// the key and the cursor; a stream with no record gets `definition`. Unlike
-/// [`record_stream_definition`], a record that cannot be written is an error: the next run
-/// compares the protection of its rows with this one.
+/// Make the record of `stream` say what `definition` says of `protect`, the pending one
+/// included, keeping what it holds of the key and the cursor; a stream with no record gets
+/// `definition`. Unlike [`record_stream_definition`], a record that cannot be written is an
+/// error: the next run compares the protection of its rows with this one.
 pub fn record_stream_protection(
     store: &mut impl CommitControlPort,
     pipeline_id: &str,
@@ -230,7 +230,8 @@ pub fn record_stream_protection(
     let (generation, updated) = match recorded {
         Some((_, old))
             if old.protect == definition.protect
-                && old.protect_key_check == definition.protect_key_check =>
+                && old.protect_key_check == definition.protect_key_check
+                && old.pending == definition.pending =>
         {
             return Ok(());
         }
@@ -239,6 +240,7 @@ pub fn record_stream_protection(
             StreamDefinition {
                 protect: definition.protect.clone(),
                 protect_key_check: definition.protect_key_check.clone(),
+                pending: definition.pending.clone(),
                 ..old
             },
         ),

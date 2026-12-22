@@ -695,7 +695,7 @@ impl std::fmt::Display for ProtectFault {
             ),
             (Some(stream), None) => write!(
                 f,
-                ": stream {stream}: a row holds a column the table did not name before it was read, so nothing was written. Run again; if the table changed, reset the stream."
+                ": stream {stream}: a row holds a column the table did not name before it was read, so nothing was written. If a column was dropped or renamed, list the columns to read with the stream's `columns`, or reset the stream."
             ),
             _ => f.write_str(
                 ": protect_key holds fewer than 32 bytes, so nothing was written. Point it to a random secret of 32 bytes or more.",

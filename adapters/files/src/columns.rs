@@ -138,6 +138,17 @@ impl Declared {
         Self { columns, schema }
     }
 
+    /// The columns with each of `text` declared as a string.
+    pub(crate) fn as_text(&self, text: &BTreeSet<String>) -> Self {
+        let columns = self.columns.iter().cloned().map(|mut column| {
+            if text.contains(&column.name) {
+                column.column_type = ColumnType::String;
+            }
+            column
+        });
+        Self::new(columns.collect())
+    }
+
     /// The columns as the adapter plan carries them to the run.
     pub fn plan(&self) -> Value {
         Value::Array(

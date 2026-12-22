@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{CODE_FIELD_MISMATCH, Protection};
+use super::{Action, CODE_FIELD_MISMATCH, Protection};
 use crate::dedup::DeduplicationInput;
 use crate::execution::{
     AdmissionRefusal, BudgetRefusal, CommittedObject, CursorBeyondCeiling, DateCursor,
@@ -74,6 +74,19 @@ impl<'a> SourceSink<'a> {
         Ok(Some(version))
     }
 
+    /// The columns of a stream whose values are hashed, by the names `protect` writes. A source
+    /// that reads its rows from text keeps these as the text, before a type is read into them.
+    #[must_use]
+    pub fn hashed_columns(&self, stream_index: usize) -> BTreeSet<String> {
+        self.protection
+            .rules(stream_index)
+            .into_iter()
+            .flat_map(|rules| &rules.fields)
+            .filter(|field| field.action == Action::Hash)
+            .map(|field| field.path.clone())
+            .collect()
+    }
+
     /// The read of this stream by a date or time column. It digests each row as this sink
     /// protects it, so a source builds its cursor here and nowhere else.
     #[must_use]
@@ -112,7 +125,7 @@ impl<'a> SourceSink<'a> {
         if let Some(field) = rules.fields.iter().find(|field| {
             !names.contains(&field.source[0]) && !names.contains(&field.source.join("."))
         }) {
-            return Err(fault(&rules.stream, Some(&field.path)));
+            return Err(fault(&rules.label(), Some(&field.path)));
         }
         self.columns.insert(stream_index, names);
         Ok(())
@@ -138,7 +151,7 @@ impl<'a> SourceSink<'a> {
         if named {
             Ok(())
         } else {
-            Err(fault(&rules.stream, None))
+            Err(fault(&rules.label(), None))
         }
     }
 

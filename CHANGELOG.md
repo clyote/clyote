@@ -14,7 +14,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Changed
 
-- A change to `protect` or `protect_key` on a stream with written rows is refused unless an overwrite or a state reset takes it. Table destinations are not checked after a reset, and ClickHouse, Kafka, Pub/Sub and Google Sheets destinations are not checked at all.
+- A change to `protect` or `protect_key` on a stream with written rows is refused unless an overwrite or a state reset takes it. Table destinations are not checked after a reset, and ClickHouse, Kafka, Pub/Sub and Google Sheets destinations are not checked at all. A run that changed it and failed keeps the stream to that `protect` until one commits.
 - A `drop` or `hash` that would remove or retype a column another stream keeps in a shared `output.schema` is refused.
 
 ## [0.3.0] - 2026-12-22

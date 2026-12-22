@@ -284,6 +284,38 @@ impl Template {
         // A read no node shows is one this cannot follow: refuse rather than guess.
         (!paths.is_empty()).then_some(paths)
     }
+    /// The object keys named by each read of the page's `response` or last record, indexes left
+    /// out; `None` when a read cannot be followed (the engine, or one that names no key).
+    pub(crate) fn page_record_keys(&self) -> Option<Vec<Vec<String>>> {
+        if !self.may_read_response() && !self.may_read_last_record() {
+            return Some(Vec::new());
+        }
+        if self.uses_engine() {
+            return None;
+        }
+        let mut reads = Vec::new();
+        for node in self.nodes() {
+            if let Expr::Page(
+                PageRoot::Response | PageRoot::LastRecord | PageRoot::Record,
+                segments,
+            ) = node
+            {
+                let keys: Vec<String> = segments
+                    .iter()
+                    .filter_map(|segment| match segment {
+                        Segment::Key(key) | Segment::KeyOr(key, _) => Some(key.clone()),
+                        Segment::Index(_) | Segment::FromEnd(_) => None,
+                    })
+                    .collect();
+                if keys.is_empty() {
+                    return None;
+                }
+                reads.push(keys);
+            }
+        }
+        // A read no node shows is one this cannot follow.
+        (!reads.is_empty()).then_some(reads)
+    }
     /// Whether the template may read the page's last record (`last_record`, or `record` where
     /// the page grammar binds it to the last record).
     pub(crate) fn may_read_last_record(&self) -> bool {

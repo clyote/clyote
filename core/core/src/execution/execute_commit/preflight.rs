@@ -37,6 +37,7 @@ impl ExecutionPlan {
             }),
             protect: std::collections::BTreeMap::new(),
             protect_key_check: None,
+            pending: None,
         }
     }
 
@@ -177,7 +178,11 @@ impl ExecutionPlan {
             let recorded =
                 crate::commit::read_stream_definition(store, pipeline_id, stream_key, timeout)?
                     .map(|(_, recorded)| recorded);
+            let pending = recorded
+                .as_ref()
+                .and_then(|recorded| recorded.pending.clone());
             let protects = !definition.protect.is_empty()
+                || pending.is_some()
                 || recorded
                     .as_ref()
                     .is_some_and(|recorded| !recorded.protect.is_empty());
@@ -199,16 +204,29 @@ impl ExecutionPlan {
                     &definition,
                     hashed_key,
                 )? {
-                    // A view the operator reset takes the column changes of `protect`.
-                    if committed.released {
+                    // A view the operator reset takes the column changes of `protect`, and so
+                    // does the run that goes on with a reload that did not finish.
+                    let reset = committed.released
+                        || pending
+                            .as_ref()
+                            .is_some_and(|pending| pending.reset && pending.matches(&definition));
+                    if reset {
                         policy.widening = crate::schema_drift::WideningPolicy::Apply;
                         policy.removal = crate::schema_drift::RemovalPolicy::Keep;
                     }
                     protection_updates.push((stream_key.clone(), definition.clone()));
-                    // Until this run commits, the record says what the committed rows hold.
+                    // Until this run commits, the record says what the committed rows hold, and
+                    // that this run may publish rows under another protection. It is written
+                    // before any row is read.
                     let before = recorded.unwrap_or_default();
-                    definition.protect = before.protect;
-                    definition.protect_key_check = before.protect_key_check;
+                    definition.pending = Some(crate::schema_drift::PendingProtect {
+                        protect: std::mem::replace(&mut definition.protect, before.protect),
+                        protect_key_check: std::mem::replace(
+                            &mut definition.protect_key_check,
+                            before.protect_key_check,
+                        ),
+                        reset,
+                    });
                 }
             }
             // The drift policy decides before the protocol's own identity check, so a refusal

@@ -786,3 +786,50 @@ fn local_rewrite_with_the_same_length_and_modification_time_is_a_new_generation(
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_hashed_column_of_a_text_format_is_read_as_the_file_writes_it() {
+    let options = FormatOptions {
+        text: ["phone".to_owned(), "card".to_owned()].into(),
+        ..FormatOptions::default()
+    };
+    let budget = crate::decode::DecodeBudget {
+        max_bytes: 1 << 20,
+        max_records: 10,
+        memory_bytes: 1 << 20,
+    };
+    let declared = crate::columns::Declared::new(
+        ["phone", "card"]
+            .map(|name| crate::columns::Column {
+                name: name.to_owned(),
+                column_type: crate::columns::ColumnType::Integer,
+                nullable: true,
+            })
+            .to_vec(),
+    )
+    .as_text(&options.text);
+    let expected = json!({"phone": "+5511999990000", "card": "12345678901234567890123"});
+    for (format, body) in [
+        (
+            crate::format::Format::Csv,
+            "phone,card\n+5511999990000,12345678901234567890123\n",
+        ),
+        (
+            crate::format::Format::Jsonl,
+            "{\"phone\":\"+5511999990000\",\"card\":12345678901234567890123}\n",
+        ),
+    ] {
+        let read = |batches: Vec<RecordBatch>| {
+            crate::decode_tabular::batch_to_json_records(&batches[0]).expect("rows")
+        };
+        let body = body.as_bytes().to_vec();
+        let (_, inferred) =
+            crate::decode::decode_format(format, body.clone(), None, &options, budget)
+                .expect("an inferred read");
+        assert_eq!(read(inferred)[0], expected, "{format:?}");
+        let typed =
+            crate::decode::decode_declared_format(format, body, &declared, &options, budget)
+                .expect("a declared read");
+        assert_eq!(read(typed)[0], expected, "{format:?}");
+    }
+}

@@ -20,6 +20,8 @@ pub(crate) struct DeclaredStream {
 pub(crate) struct Declared {
     pub(crate) streams: Vec<DeclaredStream>,
     pub(crate) key_reference: Option<String>,
+    /// The source writes a nested value as one text column.
+    pub(crate) flat: bool,
     /// The number of items of `streams`, protected or not.
     selections: usize,
 }

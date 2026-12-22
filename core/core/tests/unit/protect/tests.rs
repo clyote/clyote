@@ -11,6 +11,7 @@ const KEY: &str = "0123456789abcdef0123456789abcdef";
 fn protection(fields: &[(&str, Action)]) -> Protection {
     let rules = Rules {
         stream: "customers".to_owned(),
+        namespace: None,
         fields: fields
             .iter()
             .map(|(path, action)| Field::new(path, *action))
@@ -147,6 +148,7 @@ fn a_name_filled_by_a_rename_is_refused() {
 fn a_key_under_32_bytes_is_refused() {
     let rules = Rules {
         stream: "customers".to_owned(),
+        namespace: None,
         fields: vec![Field::new("email", Action::Hash)],
     };
     let protection = Protection::new(BTreeMap::from([(0, rules)]), Some("env:HASH_KEY"));
@@ -429,6 +431,7 @@ fn a_continuation_is_named_by_the_fields_and_the_key() {
     let with = |fields: &[(&str, Action)], key: &str| {
         let rules = Rules {
             stream: "people".to_owned(),
+            namespace: None,
             fields: fields
                 .iter()
                 .map(|(path, action)| Field::new(path, *action))
@@ -457,4 +460,29 @@ fn a_continuation_is_named_by_the_fields_and_the_key() {
     with(&[("email", Action::Drop)], &first).describe(0, &mut definition);
     assert_eq!(definition.protect["email"], "drop");
     assert_eq!(definition.protect_key_check, None);
+}
+
+#[test]
+fn streams_of_one_name_in_two_namespaces_are_described_apart() {
+    let rules = |namespace: &str, field: &str| Rules {
+        stream: "users".to_owned(),
+        namespace: Some(namespace.to_owned()),
+        fields: vec![Field::new(field, Action::Drop)],
+    };
+    let protection = Protection::new(
+        BTreeMap::from([(0, rules("sales", "email")), (1, rules("staff", "phone"))]),
+        None,
+    );
+    let lines: Vec<String> = protection
+        .described()
+        .iter()
+        .map(ProtectedStream::line)
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "Protected: sales.users: email (drop)",
+            "Protected: staff.users: phone (drop)"
+        ]
+    );
 }

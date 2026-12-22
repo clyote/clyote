@@ -132,6 +132,7 @@ impl ExecutionPlan {
             }
             let stream = Rules {
                 stream: entry.stream.name.clone(),
+                namespace: entry.stream.namespace.clone(),
                 fields,
             };
             let mut refusals = Refusals {
@@ -139,21 +140,17 @@ impl ExecutionPlan {
                 errors: &mut errors,
             };
             self.refuse_compiled(index, &stream, &mut refusals);
+            if continues {
+                self.refuse_saved_token(index, &stream, &mut refusals);
+            }
             if let Some(declaration) = crate::validation::declared_stream(source, &entry.stream) {
                 let selection = pipeline
                     .get("streams")
                     .and_then(|streams| streams.get(entry.position));
-                self.refuse_declared(
-                    index,
-                    &stream,
-                    declaration,
-                    selection,
-                    continues,
-                    &mut refusals,
-                );
+                self.refuse_declared(index, &stream, declaration, selection, &mut refusals);
             }
             if let Some(destination) = destination {
-                refuse_written(&stream, destination, &mut refusals);
+                refuse_written(&stream, &stream.stream, destination, &mut refusals);
             }
             positions.insert(index, entry.position);
             rules.insert(index, stream);
@@ -206,6 +203,20 @@ impl ExecutionPlan {
                 };
                 let stream = &plan.streams[index];
                 for field in &entry.fields {
+                    if declared.flat
+                        && field.source.len() > 1
+                        && stream
+                            .json_schema
+                            .as_ref()
+                            .and_then(|schema| schema.get("properties")?.get(&field.path))
+                            .is_none()
+                    {
+                        refusals.refuse(
+                            field,
+                            CODE_FIELD_UNKNOWN,
+                            "This source writes a nested value as one text column. Protect the whole column; declare a column whose name holds the dot.",
+                        );
+                    }
                     if stream
                         .json_schema
                         .as_ref()
@@ -247,11 +258,12 @@ impl ExecutionPlan {
                         != Some(true);
                 }
                 let bound = Rules {
-                    stream: entry.stream.name.clone(),
+                    stream: stream.name.clone(),
+                    namespace: stream.namespace.clone(),
                     fields,
                 };
                 if let Some(destination) = destination {
-                    refuse_written(&bound, destination, &mut refusals);
+                    refuse_written(&bound, &entry.stream.name, destination, &mut refusals);
                 }
                 rules.insert(index, bound);
             }
@@ -313,15 +325,34 @@ impl ExecutionPlan {
             let cursor = stream.cursor.as_ref().map(|cursor| dotted(&cursor.field));
             let position = stream.streaming.as_ref().and_then(|streaming| {
                 match &streaming.settings.position {
-                    crate::streaming::PositionSource::Field(path) => Some(path.clone()),
+                    crate::streaming::PositionSource::Field(path) => {
+                        Some(in_record(path, &streaming.settings.records_path))
+                    }
                     _ => None,
                 }
             });
+            let sync_token = stream
+                .cursor
+                .as_ref()
+                .and_then(|cursor| cursor.sync_token.as_ref())
+                .map(|token| token.token_path().to_vec());
             let reads_page = stream
                 .transformations
                 .iter()
                 .any(RecordTransform::reads_whole_page);
+            let partitioned_by = stream
+                .partition
+                .as_ref()
+                .map(partition_names)
+                .unwrap_or_default();
             for field in &rules.fields {
+                if partitioned_by.iter().any(|path| touches(field, path)) {
+                    refusals.refuse(
+                        field,
+                        CODE_FIELD_IN_USE,
+                        "The stream is partitioned by this field, and the state keeps what identifies each partition.",
+                    );
+                }
                 if !(flattens && field.output.len() > 1)
                     && stream
                         .schema_document
@@ -347,6 +378,9 @@ impl ExecutionPlan {
                     .iter()
                     .chain(&position)
                     .any(|path| touches(field, path))
+                    || sync_token
+                        .as_ref()
+                        .is_some_and(|path| holds_value(path, field))
                 {
                     refusals.refuse(
                         field,
@@ -384,34 +418,70 @@ impl ExecutionPlan {
         }
     }
 
-    /// The uses that show in the manifest's text: the record filter, the file landing, the
-    /// paginator of a stream that continues, and the quality checks.
+    /// A continued read saves the token of its next page, which may be a value of a record.
+    fn refuse_saved_token(&self, index: usize, rules: &Rules, refusals: &mut Refusals<'_>) {
+        let reads: Vec<Option<Vec<Vec<String>>>> = self
+            .forms(index)
+            .filter_map(|stream| stream.pagination.as_ref())
+            .map(super::pagination::Pagination::token_reads)
+            .collect();
+        for field in &rules.fields {
+            if reads.iter().any(|reads| {
+                reads
+                    .as_ref()
+                    .is_none_or(|reads| reads.iter().any(|keys| holds_value(keys, field)))
+            }) {
+                refusals.refuse(
+                    field,
+                    CODE_FIELD_IN_USE,
+                    "The paginator may read this field, and resume_full_refresh saves its position.",
+                );
+            }
+        }
+    }
+
+    /// The uses that show in the manifest's text: the record filter, the added fields, the file
+    /// landing and the quality checks.
     fn refuse_declared(
         &self,
         index: usize,
         rules: &Rules,
         declaration: &Value,
         selection: Option<&Value>,
-        continues: bool,
         refusals: &mut Refusals<'_>,
     ) {
         let filtered = self
             .forms(index)
             .any(|stream| stream.record_filter.is_some());
-        let paginates_on_records = self.forms(index).any(|stream| {
+        let adds = self.forms(index).any(|stream| {
             stream
-                .pagination
-                .as_ref()
-                .is_some_and(super::pagination::Pagination::reads_last_record)
+                .transformations
+                .iter()
+                .any(|transform| matches!(transform, RecordTransform::FieldAdd { .. }))
         });
+        let mut added = Vec::new();
+        of_type(declaration, "FieldAdd", &mut added);
         let filter = find(declaration, "record_filter");
-        let paginator = find(declaration, "paginator");
         let lands =
             selection.is_some_and(|selection| selection.get(crate::files::FILES_FIELD).is_some());
         let uploader = find(declaration, crate::files::FILE_UPLOADER_FIELD).filter(|_| lands);
         for field in &rules.fields {
             let names = [&field.source[0], &field.output[0]];
             let named = |value: &Value| names.iter().any(|name| mentions(value, name));
+            // An added field is made from the record as protected, or writes over it with a
+            // value that is not.
+            if adds
+                && (added.is_empty()
+                    || added
+                        .iter()
+                        .any(|transform| adds_from_or_to(transform, field, &named)))
+            {
+                refusals.refuse(
+                    field,
+                    CODE_FIELD_IN_USE,
+                    "An added field of this stream reads or writes this field, or its condition does.",
+                );
+            }
             if filtered && filter.is_none_or(named) {
                 refusals.refuse(
                     field,
@@ -443,19 +513,6 @@ impl ExecutionPlan {
                         field,
                         CODE_FIELD_IN_USE,
                         "A quality check of the stream reads this field.",
-                    );
-                }
-            }
-        }
-        // A continued read saves its paginator's token, which a record's value may be.
-        if continues && paginates_on_records {
-            for field in &rules.fields {
-                let names = [&field.source[0], &field.output[0]];
-                if paginator.is_none_or(|value| names.iter().any(|name| mentions(value, name))) {
-                    refusals.refuse(
-                        field,
-                        CODE_FIELD_IN_USE,
-                        "The paginator reads this field and resume_full_refresh saves its position.",
                     );
                 }
             }
@@ -549,10 +606,10 @@ fn named_streams(plan: &SourceDocumentPlan, wanted: &StreamDescriptor) -> Vec<us
 }
 
 /// The destination's date partitioning reads one field of each record.
-fn refuse_written(rules: &Rules, destination: &Value, refusals: &mut Refusals<'_>) {
+fn refuse_written(rules: &Rules, written: &str, destination: &Value, refusals: &mut Refusals<'_>) {
     let own = destination
         .get("stream_overrides")
-        .and_then(|overrides| overrides.get(&rules.stream))
+        .and_then(|overrides| overrides.get(written))
         .and_then(|own| own.get("date_partitioning"));
     let policy = own.or_else(|| destination.get("date_partitioning"));
     let Some(path) = policy
@@ -582,6 +639,16 @@ fn touches(field: &Field, path: &[String]) -> bool {
         && [&field.source, &field.output]
             .into_iter()
             .any(|own| own.starts_with(path) || path.starts_with(own))
+}
+
+/// Where a streaming position, whose path starts at the event, is in a record of that event.
+fn in_record(position: &[String], records: &[String]) -> Vec<String> {
+    let mut rest = position.strip_prefix(records).unwrap_or(position);
+    // The records of an event may be a list, reached by an index.
+    while rest.len() > 1 && rest[0].parse::<usize>().is_ok() {
+        rest = &rest[1..];
+    }
+    rest.to_vec()
 }
 
 fn dotted(name: &str) -> Vec<String> {
@@ -619,6 +686,63 @@ fn parent_reads(partition: &Partition, parent: usize) -> Vec<Vec<String>> {
         }
     }
     read
+}
+
+/// The names a stream's partitions are identified by: the field each router fills, and the key
+/// it reads of its parents.
+fn partition_names(partition: &Partition) -> Vec<Vec<String>> {
+    let mut names = Vec::new();
+    for router in partition.routers() {
+        names.extend(router.field().map(dotted));
+        if let Partition::Parent { key, others, .. }
+        | Partition::ParentGrouped { key, others, .. } = router
+        {
+            names.push(dotted(key));
+            names.extend(others.iter().map(|(_, key)| dotted(key)));
+        }
+    }
+    names
+}
+
+/// Whether a read of the object keys `keys` may give the value of `field`: it names the field
+/// itself, or ends at something that holds it.
+fn holds_value(keys: &[String], field: &Field) -> bool {
+    [&field.source, &field.output].into_iter().any(|own| {
+        own.last().is_some_and(|leaf| keys.contains(leaf))
+            || keys.last().is_some_and(|last| own.contains(last))
+    })
+}
+
+/// Whether the `FieldAdd` transformation writes `field`, or names it in a value or its condition.
+fn adds_from_or_to(transform: &Value, field: &Field, named: &impl Fn(&Value) -> bool) -> bool {
+    let added = transform.get("fields").and_then(Value::as_array);
+    transform.get("condition").is_some_and(named)
+        || added.into_iter().flatten().any(|added| {
+            let path: Vec<String> = added
+                .get("path")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|part| part.as_str().map(str::to_owned))
+                .collect();
+            touches(field, &path) || added.get("value").is_some_and(named)
+        })
+}
+
+/// Every object under `value` whose `type` is `kind`.
+fn of_type<'a>(value: &'a Value, kind: &str, found: &mut Vec<&'a Value>) {
+    match value {
+        Value::Object(object) => {
+            if object.get("type").and_then(Value::as_str) == Some(kind) {
+                found.push(value);
+            }
+            object
+                .values()
+                .for_each(|child| of_type(child, kind, found));
+        }
+        Value::Array(items) => items.iter().for_each(|item| of_type(item, kind, found)),
+        _ => {}
+    }
 }
 
 /// Whether a quality block's `not_null` reads a dropped field, or its `freshness` a protected

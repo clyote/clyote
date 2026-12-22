@@ -131,6 +131,10 @@ impl SourceAdapter for FilesSource {
         clyote_core::sources::RecordShape::Document
     }
 
+    fn nested_values_are_text(&self) -> bool {
+        true
+    }
+
     fn specification(&self) -> Option<Value> {
         Some(json!({
             "type": "Spec",
@@ -576,7 +580,11 @@ fn stream_plans(adapter_plan: &Value) -> Result<Vec<StreamPlan>, ExecutionError>
                 bucket: text("bucket")?,
                 prefix: text("prefix")?,
                 format,
-                options: FormatOptions { delimiter, sheet },
+                options: FormatOptions {
+                    delimiter,
+                    sheet,
+                    ..FormatOptions::default()
+                },
                 columns: match stream.get("columns") {
                     None => None,
                     Some(plan) => {
@@ -668,6 +676,20 @@ fn execute_steps(
     for selected in &selected_streams {
         let index = selected.source_index;
         let stream = plans.get(index).ok_or(ExecutionError::Configuration)?;
+        // A hashed column of a text format is hashed as the file writes it.
+        let text = if stream.format.is_read_from_text() {
+            sink.hashed_columns(index)
+        } else {
+            BTreeSet::new()
+        };
+        let columns = stream
+            .columns
+            .as_ref()
+            .map(|declared| declared.as_text(&text));
+        let options = FormatOptions {
+            text,
+            ..stream.options.clone()
+        };
         let path = format!("/streams/{index}");
         at.set(step::CURSOR_READ);
         let committed = committed_cursor_states
@@ -759,22 +781,14 @@ fn execute_steps(
                 Err(_) => return Err(ExecutionError::Sink),
             };
             at.set(step::OBJECT_DECODE);
-            let decoded = match &stream.columns {
-                Some(declared) => decode::decode_declared_format(
-                    stream.format,
-                    bytes,
-                    declared,
-                    &stream.options,
-                    budget,
-                )
-                .map(|batches| (declared.schema.clone(), batches)),
-                None => decode::decode_format(
-                    stream.format,
-                    bytes,
-                    schema.as_ref(),
-                    &stream.options,
-                    budget,
-                ),
+            let decoded = match &columns {
+                Some(declared) => {
+                    decode::decode_declared_format(stream.format, bytes, declared, &options, budget)
+                        .map(|batches| (declared.schema.clone(), batches))
+                }
+                None => {
+                    decode::decode_format(stream.format, bytes, schema.as_ref(), &options, budget)
+                }
             };
             let (object_schema, batches) = match decoded {
                 Ok(decoded) => decoded,

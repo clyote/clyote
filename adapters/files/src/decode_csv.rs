@@ -20,7 +20,7 @@ pub(crate) fn decode_csv(
     budget: DecodeBudget,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), DecodeError> {
     let held = bytes.len();
-    let table = parse_csv(&bytes, options.delimiter, budget)?;
+    let table = parse_csv(&bytes, options, budget)?;
     table_to_batches(table, stream, held, budget)
 }
 
@@ -31,18 +31,22 @@ pub(crate) fn decode_csv_declared(
     budget: DecodeBudget,
 ) -> Result<Vec<RecordBatch>, DecodeError> {
     let held = bytes.len();
-    let table = parse_csv(&bytes, options.delimiter, budget)?;
+    let table = parse_csv(&bytes, options, budget)?;
     table_to_declared_batches(table, declared, held, budget)
 }
 
-fn parse_csv(bytes: &[u8], delimiter: u8, budget: DecodeBudget) -> Result<TableData, DecodeError> {
+fn parse_csv(
+    bytes: &[u8],
+    options: &FormatOptions,
+    budget: DecodeBudget,
+) -> Result<TableData, DecodeError> {
     if bytes.len() > budget.max_bytes {
         return Err(DecodeError::Budget);
     }
     // Strip optional UTF-8 BOM so spreadsheets exported from Excel/Office parse cleanly.
     let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     let mut reader = csv::ReaderBuilder::new()
-        .delimiter(delimiter)
+        .delimiter(options.delimiter)
         .has_headers(true)
         .flexible(true)
         .from_reader(Cursor::new(slice));
@@ -55,6 +59,10 @@ fn parse_csv(bytes: &[u8], delimiter: u8, budget: DecodeBudget) -> Result<TableD
     if headers.is_empty() || headers.iter().any(String::is_empty) {
         return Err(DecodeError::Unreadable);
     }
+    let verbatim: Vec<bool> = headers
+        .iter()
+        .map(|header| options.text.contains(header))
+        .collect();
     let mut rows = Vec::new();
     for record in reader.records() {
         let record = record.map_err(|_| DecodeError::Unreadable)?;
@@ -63,6 +71,9 @@ fn parse_csv(bytes: &[u8], delimiter: u8, budget: DecodeBudget) -> Result<TableD
         }
         let row: Vec<Value> = (0..headers.len())
             .map(|idx| match record.get(idx) {
+                Some(cell) if verbatim[idx] && !cell.trim().is_empty() => {
+                    Value::String(cell.to_owned())
+                }
                 Some(cell) => parse_scalar_cell(cell),
                 None => Value::Null,
             })

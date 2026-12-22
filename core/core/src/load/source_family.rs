@@ -691,10 +691,13 @@ fn declared_protection(
         }
         return crate::protect::Declared::default();
     }
-    crate::protect::Declared::parse(pipeline).unwrap_or_else(|found| {
+    let mut declared = crate::protect::Declared::parse(pipeline).unwrap_or_else(|found| {
         errors.extend(found);
         crate::protect::Declared::default()
-    })
+    });
+    declared.flat =
+        sources::registered(source_type).is_some_and(|adapter| adapter.nested_values_are_text());
+    declared
 }
 
 /// The Pipeline as a source family reads it: the core applies what it protects, and a family

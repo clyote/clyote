@@ -421,6 +421,12 @@ pub trait SourceAdapter: Send + Sync {
         false
     }
 
+    /// Whether a nested value of this source's records is one text, so that no path goes into
+    /// it.
+    fn nested_values_are_text(&self) -> bool {
+        false
+    }
+
     /// Execute the selected source streams. Implementations must honor the
     /// supplied limits, cancellation, and lease supervisor, and leave all
     /// durable state changes to the shared destination commit path. Resolve only

@@ -40,6 +40,11 @@ impl Format {
         }
     }
 
+    /// Whether a value of this format is text that a type is read into.
+    pub(crate) const fn is_read_from_text(self) -> bool {
+        matches!(self, Self::Csv | Self::Json | Self::Jsonl | Self::Xlsx)
+    }
+
     /// Canonical format name written in `kind: files`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -85,6 +90,9 @@ pub struct FormatOptions {
     pub delimiter: u8,
     /// Worksheet name for Excel `.xlsx` files (default: first worksheet).
     pub sheet: Option<String>,
+    /// Columns read as the text a CSV or JSON file writes, so that no digit of it is lost: the
+    /// ones the Pipeline hashes.
+    pub text: std::collections::BTreeSet<String>,
 }
 
 impl Default for FormatOptions {
@@ -92,6 +100,7 @@ impl Default for FormatOptions {
         Self {
             delimiter: b',',
             sheet: None,
+            text: std::collections::BTreeSet::new(),
         }
     }
 }

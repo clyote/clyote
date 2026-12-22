@@ -93,7 +93,18 @@ impl Field {
 #[derive(Debug)]
 pub(crate) struct Rules {
     pub(crate) stream: String,
+    pub(crate) namespace: Option<String>,
     pub(crate) fields: Vec<Field>,
+}
+
+impl Rules {
+    /// The stream as a message names it: `namespace.name`, or the name alone.
+    pub(crate) fn label(&self) -> String {
+        match &self.namespace {
+            Some(namespace) => format!("{namespace}.{}", self.stream),
+            None => self.stream.clone(),
+        }
+    }
 }
 
 /// Note for the tool that started the run that no record of `stream` held `field`.
@@ -323,7 +334,7 @@ impl Protection {
                     .iter()
                     .enumerate()
                     .filter(|(position, _)| found & (1 << position) == 0)
-                    .map(|(_, field)| (rules.stream.clone(), field.path.clone())),
+                    .map(|(_, field)| (rules.label(), field.path.clone())),
             );
         }
         unseen
@@ -419,7 +430,7 @@ impl Guard<'_> {
 fn mismatch(rules: &Rules, field: &Field) -> ExecutionError {
     ExecutionError::Protect(ProtectFault {
         code: CODE_FIELD_MISMATCH,
-        stream: Some(rules.stream.clone()),
+        stream: Some(rules.label()),
         field: Some(field.path.clone()),
     })
 }

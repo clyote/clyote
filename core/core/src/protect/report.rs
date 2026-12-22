@@ -10,6 +10,9 @@ use super::{Action, CODE_FIELD_UNDECLARED, Protection};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProtectedStream {
     pub stream: String,
+    /// The namespace of the stream, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
     /// Each field by its path as the Pipeline writes it, with `hash` or `drop`.
     pub fields: BTreeMap<String, &'static str>,
     /// The secret reference of the key, when a field is hashed.
@@ -36,7 +39,14 @@ impl ProtectedStream {
             .as_ref()
             .map(|reference| format!("; key {reference}"))
             .unwrap_or_default();
-        format!("Protected: {}: {fields}{key}", self.stream)
+        format!("Protected: {}: {fields}{key}", self.label())
+    }
+
+    fn label(&self) -> String {
+        match &self.namespace {
+            Some(namespace) => format!("{namespace}.{}", self.stream),
+            None => self.stream.clone(),
+        }
     }
 
     /// The warning for the fields the schema does not declare.
@@ -45,7 +55,7 @@ impl ProtectedStream {
         (!self.undeclared.is_empty()).then(|| {
             format!(
                 "{CODE_FIELD_UNDECLARED}: stream {}: the schema does not declare {}. Check the spelling with a sample.",
-                self.stream,
+                self.label(),
                 self.undeclared.join(", ")
             )
         })
@@ -53,7 +63,7 @@ impl ProtectedStream {
 }
 
 impl Protection {
-    /// The protected streams, one for each name, in the order of their names.
+    /// The protected streams, one for each name in each namespace, ordered by both.
     #[must_use]
     pub fn described(&self) -> Vec<ProtectedStream> {
         let mut streams = BTreeMap::new();
@@ -75,9 +85,10 @@ impl Protection {
                 .iter()
                 .any(|field| field.action == Action::Hash);
             streams.insert(
-                rules.stream.clone(),
+                (rules.namespace.clone(), rules.stream.clone()),
                 ProtectedStream {
                     stream: rules.stream.clone(),
+                    namespace: rules.namespace.clone(),
                     fields,
                     key: hashes
                         .then(|| self.key_reference.as_deref().map(str::to_owned))

@@ -54,7 +54,7 @@ extract:
     protect_key: env:CUSTOMERS_HASH_KEY
 ```
 
-- A path is names joined by dots, as the source sends them. An array on the way applies to each element.
+- A path is names joined by dots, as the source sends them. An array on the way applies to each element. A `files` source writes a nested value as one text column, so protect the whole column. A column whose name holds a dot must be declared in the source's `columns`.
 - `drop` removes the field. A field of the primary key cannot be dropped.
 - `hash` writes HMAC-SHA-256 of the value as 64 hexadecimal digits. `output.protect_key` is a secret reference, never the key itself. The key holds at least 32 bytes: `openssl rand -base64 32` makes one.
 
@@ -64,7 +64,7 @@ extract:
 
 A keyed hash is pseudonymization. Equal values give equal hashes, in every stream and Pipeline that uses the key, so joins still work and rows about one person still link. **Whoever has the key can test guesses:** hash a known email address and look for it. Keep the key away from the people who read the data.
 
-The same hash needs the same text. Upper and lower case differ, a number written as text differs from the number, and a date or a binary value is hashed as the source writes it.
+The same hash needs the same text. Upper and lower case differ. A number is hashed as its plain decimal spelling, so the number `10.50` and the text `"10.5"` give one hash, and the text `"10.50"` another. A date or a binary value is hashed as the source writes it. In a CSV or JSON file a hashed column is hashed as the file writes it, so `+5511999990000` keeps its `+` and a long identifier keeps every digit. Excel keeps 15 digits of a number: store identifiers as text there.
 
 ### Change `protect` later
 
@@ -75,6 +75,8 @@ A change to `protect` on a stream with written rows is refused with `CLY-PROTECT
 - A run with `write_mode: overwrite` or `overwrite_deduped` into files replaces the rows. Earlier versions of the table keep the original values.
 - After `clyote reset state <pipeline> --stream <stream>`, a run into files takes the change in any write mode. The rows written before keep the original values.
 
+A run that changed `protect` may have written rows before it failed. Until a run commits, the stream takes only the same `protect`, an overwrite into files, or a change made after another reset.
+
 Know these before you rely on the refusal:
 
 - **A table destination is not checked after a reset.** The run goes on without a warning, and the old originals stay beside the new rows. Empty the table first.
@@ -84,7 +86,11 @@ Know these before you rely on the refusal:
 
 ### What `protect` refuses and does not cover
 
-`clyote validate` refuses a protected field that something else reads or keeps, such as a cursor, date partitioning, a filter, the paginator or a quality check, and names that use. A view and a `transform` or `enrich` stage cannot protect: add `protect` to the Pipeline that writes the rows. Streams that share one `output.schema` must not lose or retype a column another one keeps. `clyote sample --record` and `clyote check --record` refuse a Pipeline with `protect`, because a recording keeps what the source sent.
+`clyote validate` refuses a protected field that something else reads or keeps, such as a cursor, date partitioning, a filter, an added field, the paginator or a quality check, and names that use. A view and a `transform` or `enrich` stage cannot protect: add `protect` to the Pipeline that writes the rows. Streams that share one `output.schema` must not lose or retype a column another one keeps. `clyote sample --record` and `clyote check --record` refuse a Pipeline with `protect`, because a recording keeps what the source sent.
+
+A child stream keeps a digest of each partition value in its state, and `partition_retry` keeps the value itself. `clyote validate` refuses a protected field with the name of the partition field or of the parent key. It cannot tell when a record holds the same value under another name, so do not protect a field that partitions its stream.
+
+With change capture on PostgreSQL, a change logged before a column was dropped still holds the column, and a protected stream stops. List the columns to read with the stream's [`columns`](../reference/sources/postgres.md#column-selection), or reset the stream.
 
 A protected field that is not there does not always stop a run:
 

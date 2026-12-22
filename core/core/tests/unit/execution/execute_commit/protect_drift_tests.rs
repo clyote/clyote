@@ -156,3 +156,86 @@ fn another_key_warns_unless_it_would_write_a_row_twice() {
         }
     }
 }
+
+/// `before` with a run under `pending` that did not commit.
+fn unfinished(
+    before: &StreamDefinition,
+    pending: &StreamDefinition,
+    reset: bool,
+) -> StreamDefinition {
+    StreamDefinition {
+        pending: Some(crate::schema_drift::PendingProtect {
+            protect: pending.protect.clone(),
+            protect_key_check: pending.protect_key_check.clone(),
+            reset,
+        }),
+        ..before.clone()
+    }
+}
+
+#[test]
+fn a_reload_after_a_reset_that_did_not_finish_goes_on_under_the_same_protect() {
+    let hashed = written(&[("email", "hash")], Some("aaaa"));
+    let none = written(&[], None);
+    for (before, pending) in [(&none, &hashed), (&hashed, &none)] {
+        let record = unfinished(before, pending, true);
+        for mode in MODES {
+            // The first checkpoint cleared the reset mark.
+            let again = check(
+                "items",
+                mode,
+                &committed(false, false),
+                Some(&record),
+                pending,
+                false,
+            );
+            assert_eq!(again, Ok(true), "{mode:?}");
+            // Putting the earlier protect back would mix with what that run published.
+            let back = check(
+                "items",
+                mode,
+                &committed(false, false),
+                Some(&record),
+                before,
+                false,
+            );
+            let expected = if overwrites(mode) {
+                Ok(true)
+            } else {
+                Err(CommitError::ProtectChanged)
+            };
+            assert_eq!(back, expected, "{mode:?}");
+        }
+    }
+    let noted = take_refused();
+    assert!(
+        noted
+            .iter()
+            .any(|note| note.message.contains("did not finish")),
+        "{noted:?}"
+    );
+}
+
+#[test]
+fn an_overwrite_that_did_not_finish_opens_no_other_write_mode() {
+    let hashed = written(&[("email", "hash")], Some("aaaa"));
+    let none = written(&[], None);
+    let record = unfinished(&none, &hashed, false);
+    for mode in MODES {
+        let result = check(
+            "items",
+            mode,
+            &committed(false, false),
+            Some(&record),
+            &hashed,
+            false,
+        );
+        let expected = if overwrites(mode) {
+            Ok(true)
+        } else {
+            Err(CommitError::ProtectChanged)
+        };
+        assert_eq!(result, expected, "{mode:?}");
+    }
+    let _ = take_refused();
+}
