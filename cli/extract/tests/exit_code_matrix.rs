@@ -99,7 +99,7 @@ fn rows() -> Vec<Row> {
         Row {
             args: &["show", "run", "r", "--pipeline", "c.yaml", "--json"],
             code: 2,
-            stdout: "{\"code\":\"CLY-STATUS-RUN-ID-INVALID\",\"hint\":\"Pass the run id as a UUID, as run prints it.\"}\n",
+            stdout: "{\"code\":\"CLY-STATUS-RUN-ID-INVALID\",\"hint\":\"Pass the id as run prints it: `clyote show run RUN_ID --pipeline FILE`. `clyote list runs` lists the ids.\"}\n",
             stderr: "Status unavailable: CLY-STATUS-RUN-ID-INVALID\n",
         },
         Row {

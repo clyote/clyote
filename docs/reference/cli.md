@@ -518,7 +518,8 @@ prints the error object of the failing run with the same `run_ids`, so the runs 
 the first instead of running twice. The key has 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`.
 
 `clyote validate` first says what it checked, as in
-`Pipeline orders is valid.`, then `<n> stream(s) selected.`, `Source type: <type>` and, through a pipe
+`Pipeline orders is valid. Source orders and destination local are valid too.`, then
+`<n> stream(s) selected.`, `Source type: <type>` and, through a pipe
 or with `--verbose`, the digests of the Pipeline, its source and its destination. When the destination type is
 declared `experimental` in its manifest, it then prints one line that starts with `Notice:` and names
 the destination page, and `--json` adds an `experimental_destination` block with the same sentence.
