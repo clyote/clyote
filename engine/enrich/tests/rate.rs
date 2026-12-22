@@ -24,6 +24,17 @@ fn a_bucket_starts_full_and_refills_at_the_per_minute_rate() {
 }
 
 #[test]
+fn a_bucket_says_once_that_it_made_a_caller_wait() {
+    let clock = VirtualClock::new();
+    let bucket = TokenBucket::new(2, clock.now());
+    bucket.acquire(2, &clock);
+    assert!(!bucket.take_held());
+    bucket.acquire(1, &clock);
+    assert!(bucket.take_held());
+    assert!(!bucket.take_held());
+}
+
+#[test]
 fn requests_per_minute_hold_over_a_long_run() {
     let clock = VirtualClock::new();
     let bucket = TokenBucket::new(2, clock.now());
