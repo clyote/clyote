@@ -150,6 +150,26 @@ fn an_unknown_key_is_refused_at_its_pointer() {
 }
 
 #[test]
+fn an_unknown_key_that_is_close_to_a_known_one_names_it() {
+    let detail = |parent: &str, key: &str| {
+        let pipeline = edited(|c| {
+            c.pointer_mut(parent).unwrap()[key] = json!(1);
+        });
+        let diagnostics = parse(&pipeline).expect_err("refused");
+        diagnostics[0].detail.clone()
+    };
+    assert_eq!(
+        detail("/enrich/model", "max_output_tokens").as_deref(),
+        Some("set enrich.<stage>.budget.max_output_tokens_per_item")
+    );
+    assert_eq!(
+        detail("/enrich/model", "projetc").as_deref(),
+        Some("did you mean `project`?")
+    );
+    assert_eq!(detail("/enrich/model", "zzz"), None);
+}
+
+#[test]
 fn a_taxonomy_block_with_an_unknown_key_is_refused() {
     let pipeline = edited(|c| {
         c["enrich"]["outputs"]["memo_enrichment"]["operations"]["visit_reason"]["taxonomy"]["zzz"] =

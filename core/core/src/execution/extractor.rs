@@ -81,6 +81,18 @@ impl RecordExtractor {
         matches!(self, Self::Dpath { path, .. } if path.is_empty())
     }
 
+    /// Whether the records are inside a field of the response, so that the rest of the response is
+    /// about them. A response that is the record, or whose own values are the records, is not.
+    pub(super) fn reads_a_field(&self) -> bool {
+        match self {
+            Self::Dpath { path, .. } | Self::ObjectValues { path, .. } => {
+                path.first().is_some_and(|key| key != "*")
+            }
+            Self::Combined { extractors, .. } => extractors.iter().all(Self::reads_a_field),
+            Self::Mapped { inner, .. } => inner.reads_a_field(),
+        }
+    }
+
     /// The path an ordinary JSON document is walked at to find this extractor's records, when
     /// the records can be read selectively: a static `Dpath`. A wildcard segment fans out across
     /// the document and a combined extractor reads it several ways, so those need it whole.

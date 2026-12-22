@@ -2,7 +2,7 @@
 
 A connector is a native manifest (`kind: manifest`) for one HTTP API, and a Pipeline that reads it. When the API is documented, the documentation is the input: a file the person received, or a public page. Clyote contains no language model. The agent reads the documentation with its own file and web tools, and the Clyote tools write, check and test what the agent extracted.
 
-This page is the authoring guide that `clyote mcp` serves as the resource `clyote://docs/operations/connector-from-documentation.md`, and that its prompt `create_connector` points to. The same steps work from a shell with `clyote create manifest` or `clyote create manifest --from-openapi`; see [the CLI reference](../reference/cli.md).
+This page is the authoring guide that `clyote mcp` serves as the resource `clyote://docs/operations/connector-from-documentation.md`, and that its prompt `create_connector` points to. The same steps work from a shell with `clyote create manifest` or `clyote create manifest NAME --from-openapi FILE`; see [the CLI reference](../reference/cli.md).
 
 ## The server reads and fetches nothing
 

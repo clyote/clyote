@@ -1,4 +1,4 @@
-//! The `clyote enrich` stage `pipeline add --with enrich` writes: one classification operation over a text
+//! The `clyote enrich` stage `create stage --kind enrich` writes: one classification operation over a text
 //! column or a landed file of one stream, one output table, the model, and the token limit. The
 //! output schema is the one `clyote enrich validate --print-schema` prints for the stage, so the schema
 //! `create stage` writes is the one the engine computes.
@@ -84,20 +84,20 @@ pub(super) fn build(
             return Err(Problem::coded(
                 "CLY-STAGE-INPUT-ELSEWHERE",
                 format!(
-                    "--enrich-stream {stream:?}: this command checks the column and the key against this Pipeline's own streams; for a stream of another Pipeline, write the stage's input by hand"
+                    "--stream {stream:?}: this command checks the column and the key against this Pipeline's own streams; for a stream of another Pipeline, write the stage's input by hand"
                 ),
             ));
         }
         (Some(stream), _) => {
             return Err(Problem::coded(
                 "CLY-STAGE-INPUT-INVALID",
-                format!("--enrich-stream {stream:?} is not a stream this Pipeline selects"),
+                format!("--stream {stream:?} is not a stream this Pipeline selects"),
             ));
         }
         (None, [only]) => only.clone(),
         (None, _) => {
             return Err(Problem::refused(
-                "the Pipeline selects several streams: name the one the stage reads with --enrich-stream",
+                "the Pipeline selects several streams: name the one the stage reads with --stream",
             ));
         }
     };

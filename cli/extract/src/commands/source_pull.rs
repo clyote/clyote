@@ -1,4 +1,4 @@
-//! `clyote source pull <id>[@<version>]`: download one published version of an official source
+//! `clyote create manifest <id>[@<version>] --from-registry`: download one published version of an official source
 //! manifest into a bundle.
 //!
 //! The index and the files of a version come from the public repository (or from
@@ -124,6 +124,21 @@ impl Pulled {
         })
     }
 
+    /// What `--plan` says: the same files and versions, with nothing written.
+    pub(crate) fn plan_text(&self) -> String {
+        if self.unchanged {
+            return self.text();
+        }
+        let verb = if self.replaced { "replace" } else { "write" };
+        format!(
+            "Would {verb} {} {} in {}{}; nothing was written",
+            self.id,
+            self.version,
+            self.manifest_path(),
+            self.sidecars()
+        )
+    }
+
     pub(crate) fn text(&self) -> String {
         let path = self.manifest_path();
         let sidecars = self.sidecars();
@@ -164,6 +179,8 @@ pub(crate) enum FetchFault {
 pub(crate) struct Request {
     pub(crate) id: String,
     pub(crate) version: Option<Version>,
+    /// Everything is read and checked, and nothing reaches the bundle.
+    pub(crate) plan: bool,
 }
 
 impl Request {
@@ -184,6 +201,7 @@ impl Request {
         Ok(Self {
             id: id.to_owned(),
             version,
+            plan: false,
         })
     }
 }
@@ -475,6 +493,9 @@ pub(crate) fn pull(
         }
         pulled.replaced = true;
     }
+    if request.plan {
+        return Ok(pulled);
+    }
     let ordered: Vec<(&str, &[u8])> = files
         .iter()
         .rev()
@@ -544,6 +565,7 @@ pub(crate) fn download(
         clyote_http::hardened_blocking_client(&options).map_err(|_| FetchFault::Unreachable)?;
     let response = client
         .get(url)
+        .header("User-Agent", clyote_core::product::USER_AGENT)
         .timeout(Duration::from_secs(30))
         .send()
         .map_err(|_| FetchFault::Unreachable)?;

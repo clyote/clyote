@@ -295,7 +295,7 @@ fn t51_each_refusal_comes_before_any_write() {
                 "10",
                 "--enrich-key",
                 "name",
-                "--enrich-stream",
+                "--stream",
                 "nope",
             ],
             "CLY-STAGE-INPUT-INVALID",
@@ -312,7 +312,7 @@ fn t51_each_refusal_comes_before_any_write() {
                 "10",
                 "--enrich-key",
                 "name",
-                "--enrich-stream",
+                "--stream",
                 "other:pokemon",
             ],
             "CLY-STAGE-INPUT-ELSEWHERE",
@@ -355,4 +355,23 @@ fn t51_each_refusal_comes_before_any_write() {
         );
         assert_eq!(bundle.files(), before, "{flags:?} wrote");
     }
+}
+
+#[test]
+fn a_planned_stage_shows_its_lines_and_writes_nothing() {
+    let bundle = Bundle::new();
+    let before = bundle.files();
+    let output = bundle.add(&["--kind", "transform", "--plan"]);
+    succeeded(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["plan"], true);
+    assert!(
+        report["content"]
+            .as_str()
+            .unwrap()
+            .contains("pokemon-transform:"),
+        "{report}"
+    );
+    assert_eq!(bundle.files(), before, "--plan wrote");
+    assert!(!bundle.0.join("pipelines/pokemon/sql").exists());
 }

@@ -1,32 +1,21 @@
 //! `clyote create manifest NAME --from-openapi`: derive a draft Clyote manifest from an OpenAPI 3 document.
-use std::path::PathBuf;
+use clyote_core::product::command::CLI;
+use std::path::{Path, PathBuf};
 
 /// What `create manifest --from-openapi` asks of the import.
 pub(crate) struct ImportArgs {
     /// Path to the file to convert.
-    input: PathBuf,
-    /// The `id` of the manifest written.
-    id: Option<String>,
-    /// Write the manifest YAML to this path instead of stdout.
-    out: Option<PathBuf>,
+    pub(crate) input: PathBuf,
+    /// The `id` of the manifest written; without it the id comes from the file name.
+    pub(crate) id: Option<String>,
+    /// The bundle whose `manifests` folder takes the manifest.
+    pub(crate) dir: PathBuf,
+    /// The file to write instead.
+    pub(crate) out: Option<PathBuf>,
+    pub(crate) force: bool,
+    pub(crate) plan: bool,
     /// Emit a JSON report to stderr, keeping stdout available for YAML.
-    report_json: bool,
-}
-
-impl ImportArgs {
-    pub(crate) fn openapi(
-        input: PathBuf,
-        id: Option<String>,
-        out: Option<PathBuf>,
-        report_json: bool,
-    ) -> Self {
-        Self {
-            input,
-            id,
-            out,
-            report_json,
-        }
-    }
+    pub(crate) report_json: bool,
 }
 
 /// Accepts a manifest `id` as the manifest schema defines it.
@@ -59,19 +48,58 @@ fn report_error(args: &ImportArgs, message: String) -> String {
 }
 
 /// Derive a draft manifest from an OpenAPI 3 document, offline. What the draft could not carry over
-/// goes to stderr, one `openapi gap:` line each, so stdout stays the manifest.
+/// goes to stderr, one `openapi gap:` line each, so stdout stays clear for `--plan`.
 fn import_openapi(args: &ImportArgs) -> Result<(), String> {
     let (id, bytes, gaps) = super::openapi::bootstrap_manifest(&args.input, args.id.as_deref())?;
     for gap in &gaps {
         eprintln!("openapi gap: {gap}");
     }
     let yaml = String::from_utf8(bytes).map_err(|_| "the draft manifest is not text".to_owned())?;
-    super::write_or_print_manifest(&args.input, args.out.as_deref(), false, &yaml)?;
+    let target = super::create::target(&args.dir, args.out.as_deref(), &id);
+    super::create::deliver(&target, &yaml, args.force, args.plan).map_err(|undelivered| {
+        match undelivered.problem(&target) {
+            Ok(problem) => problem.text(),
+            Err(message) => message,
+        }
+    })?;
     if args.report_json {
         eprintln!(
             "{}",
             serde_json::json!({"status": "ok", "id": id, "gaps": gaps.len()})
         );
+    } else if args.plan {
+        eprintln!("{}", super::create::planned(&target, args.force));
+    } else {
+        eprintln!("{}", next_step(&target, &id));
     }
     Ok(())
 }
+
+/// The last line of `create manifest`: where the manifest is and the command that makes a Pipeline
+/// of it. A draft reads one page, so the line also says how to find the rest.
+pub(crate) fn next_step(target: &Path, id: &str) -> String {
+    let home = Path::new("manifests").join(id).join("manifest.yaml");
+    let (copy, dir) = if target.ends_with(&home) {
+        let dir = target
+            .ancestors()
+            .nth(3)
+            .filter(|dir| !dir.as_os_str().is_empty() && *dir != Path::new("."));
+        (
+            String::new(),
+            dir.map_or_else(String::new, |dir| format!(" --dir {}", dir.display())),
+        )
+    } else {
+        (
+            format!("copy it to {} of a bundle, then ", home.display()),
+            String::new(),
+        )
+    };
+    format!(
+        "Wrote {}. Next: {copy}run `{CLI} create pipeline {id} --source {id}{dir}`. If the API answers in pages, then `{CLI} detect pagination {id}{dir}`.",
+        target.display()
+    )
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/manifest/import/tests.rs"]
+mod tests;

@@ -160,6 +160,32 @@ fn without_a_version_the_newest_supported_one_is_pulled() {
 }
 
 #[test]
+fn a_plan_reads_and_checks_the_version_and_writes_nothing() {
+    let bundle = Bundle::new();
+    let mut request = Request::parse("items").unwrap();
+    request.plan = true;
+    let answers = mirror();
+    let fetch = |url: &str, _limit: usize| match answers.get(url) {
+        Some(Ok(bytes)) => Ok(bytes.clone()),
+        _ => Err(FetchFault::Unreachable),
+    };
+    let planned = pull(
+        &request,
+        &bundle.0,
+        false,
+        BASE,
+        Version::parse("0.1.8").unwrap(),
+        &fetch,
+    )
+    .unwrap();
+    assert_eq!(
+        planned.plan_text(),
+        "Would write items 0.2.0 in manifests/items/manifest.yaml; nothing was written"
+    );
+    assert!(!bundle.0.join("manifests").exists());
+}
+
+#[test]
 fn a_pinned_version_is_pulled_even_when_it_is_not_the_newest() {
     let bundle = Bundle::new();
     let pulled = pull_from(&mirror(), "items@0.1.0", &bundle, false).unwrap();

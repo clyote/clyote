@@ -233,7 +233,17 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "stream",
                 Kind::Texts { max: MAX_STREAMS },
-                "With `url`, one entry for each stream, `NAME=PATH`: its name and its request path relative to the base URL.",
+                "With `url`, one entry for each stream, `NAME=PATH`: its name and its request path relative to the base URL, which may end in a query.",
+            ),
+            optional(
+                "param",
+                Kind::Texts { max: MAX_STREAMS },
+                "Query parameters every stream sends, `KEY=VALUE`, as written. A credential is refused: use `auth`.",
+            ),
+            optional(
+                "header",
+                Kind::Texts { max: MAX_STREAMS },
+                "Headers every request sends, `NAME=VALUE`, as written. A credential is refused: use `auth`.",
             ),
             optional(
                 "records_path",
@@ -536,7 +546,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "detect_pagination",
         title: "Detect pagination",
-        description: "`clyote detect pagination`: probe streams with a few GET requests and return the manifest YAML with the pagination found. Writes no file. Give `pipeline` or `manifest`.",
+        description: "`clyote detect pagination`: probe streams with a few GET requests and return the manifest YAML, comments kept, with the pagination found. A stream that declares one is left as it is, or refused when named, unless `force`. Writes no file. Give `pipeline` or `manifest`.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -567,7 +577,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "infer_schema",
         title: "Infer stream schemas",
-        description: "`clyote infer schema`: sample the source and return the manifest YAML with the schema of each stream. Writes no file. Give `pipeline` or `manifest`.",
+        description: "`clyote infer schema`: sample the source and return the manifest YAML, comments kept, with a schema for each stream that declares none; `force` replaces one. Writes no file. Give `pipeline` or `manifest`.",
         class: Class::Read,
         network: true,
         companion: None,

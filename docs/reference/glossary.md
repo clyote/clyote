@@ -22,7 +22,7 @@ One term for each concept. This page is a review rule: a change to a schema, a c
 | **secret** | A sensitive value, always given by reference: `secrets` in the source, `secret: true` in the `config_schema`. | secret reference as the name of the field or of the concept, `secret_references` |
 | **transform stage** | One entry of the `transform` key of a `kind: pipeline` document, a map from stage id to stage: the streams it reads and the SQL files that `clyote transform` runs over the pipeline's committed rows, one output table each. The stage id names its state. | |
 | **enrich stage** | One entry of the `enrich` key of a `kind: pipeline` document, a map from stage id to stage: the stream it reads, the operations that `clyote enrich` runs over each input row and the output tables that hold the results. The stage id names its state. | |
-| **import** | To derive a draft manifest from an external description (`clyote create manifest --from-openapi`). | lower, overlay, adaptation, `manifest_policy`, legacy |
+| **import** | To derive a draft manifest from an external description (`clyote create manifest NAME --from-openapi FILE`). | lower, overlay, adaptation, `manifest_policy`, legacy |
 
 "Connection" is not a name for this document. It means a network or database connection (a TCP, TLS or HTTP connection, a database session) and nothing else: a source can have a connection to its API, a destination one to its database, and neither is the pipeline. The review rule here is the reverse of the old one, so no test bans the word; a use of "connection" for the document is a defect.
 

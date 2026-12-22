@@ -36,7 +36,7 @@ fn import_and_create(
     let described: serde_json::Value = serde_json::from_slice(&described.stdout).unwrap();
     let mut command = clyote();
     command
-        .args(["create", "pipeline", "--pipeline", id, "--source", id])
+        .args(["create", "pipeline", id, "--source", id])
         .args([
             "--destination",
             "local",

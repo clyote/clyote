@@ -7,7 +7,7 @@ use clyote_runtime::log::HTTP_ERROR_FIELDS;
 
 /// The structured events a `run` child writes that the service forwards to its own log. Every other
 /// event of the child is dropped, so a child's free text never reaches the service log.
-pub(super) const FORWARDED_EVENTS: [&str; 42] = [
+pub(super) const FORWARDED_EVENTS: [&str; 43] = [
     "clyote_run_lifecycle",
     "clyote_run_terminal",
     "clyote_serve_backoff_skipped",
@@ -38,6 +38,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 42] = [
     "clyote_partition_state_budget_exceeded",
     "clyote_cursor_beyond_ceiling",
     "clyote_response_ignored",
+    clyote_core::product::event::MORE_PAGES,
     "clyote_file_retry",
     "clyote_secret_rotation_failed",
     "clyote_telemetry_exporter_failed",
@@ -123,6 +124,7 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
         "clyote_partition_states_evicted" | "clyote_partition_state_budget_exceeded"
     );
     let ignored_event = event_name == "clyote_response_ignored";
+    let more_pages = event_name == clyote_core::product::event::MORE_PAGES;
     let etag_event = event_name == "clyote_store_etag_unreadable";
     let beyond_event = event_name == "clyote_cursor_beyond_ceiling";
     let telemetry_event = event_name == "clyote_telemetry_exporter_failed";
@@ -240,6 +242,7 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
             ) || (eviction_event && EVICTION_EVENT_FIELDS.contains(&key.as_str()))
                 || (beyond_event && key == "action")
                 || (ignored_event && IGNORED_RESPONSE_FIELDS.contains(&key.as_str()))
+                || (more_pages && key == "warning")
                 || (telemetry_event && TELEMETRY_EVENT_FIELDS.contains(&key.as_str()))
                 || (enrich_stop && ENRICH_STOP_FIELDS.contains(&key.as_str()))
                 || (definition_change && DEFINITION_CHANGE_FIELDS.contains(&key.as_str()))

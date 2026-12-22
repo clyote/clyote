@@ -18,9 +18,9 @@ Use the tools of the `clyote` MCP server when they are listed, otherwise the `cl
 ## From API documentation to data
 
 1. Read the documentation yourself. Find the base URL, the authentication, the list endpoints, where the records are in a response, and the pagination.
-2. Write the manifest: `clyote create manifest NAME --from-openapi <file or URL>` when there is an OpenAPI 3 document, else `clyote create manifest NAME --url <base URL> --stream orders=orders`. The `create_manifest` tool returns the YAML instead: save it at the path above.
+2. Write the manifest: `clyote create manifest NAME --from-openapi <file or URL>` when there is an OpenAPI 3 document, else `clyote create manifest NAME --url <base URL> --stream orders=orders`. It never replaces an existing manifest without `--force`. The `create_manifest` tool returns the YAML instead: save it at the path above, and ask before you save over a manifest that exists.
 3. Connect it: `clyote create pipeline NAME --source <manifest> --destination <destination>`. At a terminal it asks what is missing. A secret is a reference such as `env:API_TOKEN`, never a value.
-4. `clyote detect pagination <manifest>`, then `clyote infer schema <manifest>`. Each completes the manifest. The tools of these names take `pipeline`, or `manifest` with its `source_value` and `source_secret`, and write nothing: save what they return.
+4. `clyote detect pagination <manifest>`, then `clyote infer schema <manifest>`. Each completes the manifest: it adds what a stream lacks, keeps what one declares and keeps your comments. `--force` replaces; use it only when the person asks. The tools of these names take `pipeline`, or `manifest` with its `source_value` and `source_secret`, and write nothing: save what they return.
 5. `clyote validate NAME`, then `clyote sample NAME`. A sample reads from the API and writes nothing to the destination.
 6. Compare the record count with what the API documents. A count equal to one page usually means pagination is missing.
 7. `clyote check NAME` reaches the source and the destination. `clyote run NAME --plan` says what a run would do; `clyote run NAME` does it; `clyote status NAME` shows the result.

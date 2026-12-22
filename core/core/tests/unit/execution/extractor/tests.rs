@@ -730,3 +730,15 @@ fn dotnet_dates_traversal_skips_array_strings() {
         ])
     );
 }
+
+#[test]
+fn only_records_inside_a_field_leave_the_rest_of_the_response_to_describe_them() {
+    let at = |path: &[&str]| RecordExtractor::Dpath {
+        path: path.iter().map(|key| (*key).to_owned()).collect(),
+        expander: None,
+    };
+    assert!(at(&["data"]).reads_a_field());
+    assert!(at(&["data", "*"]).reads_a_field());
+    assert!(!at(&[]).reads_a_field());
+    assert!(!at(&["*"]).reads_a_field());
+}

@@ -384,6 +384,7 @@ impl ExecutionPlan {
                             write_sink_page(http_sink, &self.streams[index], index, records)
                         }
                         buffer::Event::Complete(output) => {
+                            http_sink.api_pages(output.boundary.0, output.report.pages);
                             boundary.insert(output.boundary.0, output.boundary.1);
                             report.requests += output.report.requests;
                             report.pages += output.report.pages;
@@ -1218,6 +1219,12 @@ impl ExecutionPlan {
             }
             for (index, beyond) in &report.cursor_beyond_by_stream {
                 sink.cursor_beyond_ceiling(*index, *beyond);
+            }
+            for (&index, evidence) in &report.more_pages_by_stream {
+                crate::more_pages::note(crate::more_pages::MorePages {
+                    stream: self.streams[index].metric_stream.clone(),
+                    evidence: evidence.clone(),
+                });
             }
             for (index, classes) in &report.ignored_responses_by_stream {
                 for (class, count) in classes {

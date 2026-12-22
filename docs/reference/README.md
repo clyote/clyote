@@ -2,7 +2,7 @@
 
 - [Glossary](glossary.md): one term for each concept; a review rule.
 - **Documents**: a Pipeline document (`kind: pipeline`) holds its `source` and `destination` blocks inline, and `source.manifest` names a manifest of the bundle (`manifests/<id>/manifest.yaml`). See [JSON Schemas](../../schemas/README.md).
-- [Manifest reference](clyote-manifest.md): `kind: manifest` (`api_version: clyote/v1`), a first manifest from flags with `clyote create manifest` ([guide](../operations/connector-from-documentation.md)), and a draft from an OpenAPI 3 document with `clyote create manifest --from-openapi`.
+- [Manifest reference](clyote-manifest.md): `kind: manifest` (`api_version: clyote/v1`), a first manifest from flags with `clyote create manifest` ([guide](../operations/connector-from-documentation.md)), and a draft from an OpenAPI 3 document with `clyote create manifest NAME --from-openapi FILE`.
 - [Native manifest coverage](native-manifest-coverage.md): what a `kind: manifest` document can express today, in part, only through a raw component, or not yet.
 - [Schema drift](schema-drift.md): experimental. How a change in a stream's schema is classified (additive, removal, widening, breaking), the `schema_drift` policy (including `undeclared`, for fields the schema does not declare), typed columns and the support of each destination.
 - [Change capture](change-capture.md): experimental. What PostgreSQL, MySQL, SQL Server and BigQuery need before `replication_method: cdc` runs, and the limits of each.

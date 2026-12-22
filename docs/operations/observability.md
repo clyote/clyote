@@ -255,6 +255,7 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_raw_folder_refused`, `clyote_flat_parts_publication_pending`,
 `clyote_store_etag_unreadable`, `clyote_partition_states_evicted`,
 `clyote_partition_state_budget_exceeded`, `clyote_cursor_beyond_ceiling`, `clyote_response_ignored`,
+`clyote_more_pages`,
 `clyote_file_retry`,
 `clyote_secret_rotation_failed`, `clyote_telemetry_exporter_failed`,
 `clyote_destination_retry`, `clyote_destination_cleanup_failed`, `clyote_step_failed`,
@@ -866,6 +867,19 @@ request is not counted: it is `not_modified` in the report.
 means some parents answered an error the manifest chose to ignore. Check whether those parents are
 gone for good (then drop them from the parent) or the manifest hides a real failure (then stop
 ignoring that status). The data of the skipped partitions is not read until the source answers.
+
+### A response that shows more pages
+
+A stream with no `pagination` sends one request for each read. When its response says there is
+more (a `Link` header with `rel=next`, a next link or token, `has_more`, or a total above the
+records read), `clyote run` still succeeds and says so: one event for each stream, and at the end
+of the run a `Warning:` line. It is a warning only; the run reads what it read. The body is read for
+this only when the records are in a field of it (`records_path`); a response that is itself the
+record says it only with its `Link` header.
+
+| Event | Severity | Fields |
+| --- | --- | --- |
+| `clyote_more_pages` | WARNING | `run_id`, `pipeline_id`, `stream`, `warning` (what in the response said so, and the command that detects the pagination) |
 
 ### Commit failure classes
 

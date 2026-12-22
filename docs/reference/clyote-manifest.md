@@ -1148,6 +1148,10 @@ pagination:
   a bad response; build the token with an `expression` that writes the composite value as text.
   A token longer than 16 KiB stops the run with `CLY-RUN-BUDGET`, and a token seen twice in one
   read stops it with `CLY-EXECUTION-PAGE-TOKEN-REPEATED`.
+- `start_cursor` is the cursor the first request sends, for an API that expects one from the
+  start: `pagination: {type: cursor, cursor_path: [next], param: cursor, start_cursor: "*"}`. It is
+  sent as written, goes where `param` goes, and needs `type: cursor`. An API that hands it back as
+  the next cursor stops the read with `CLY-EXECUTION-PAGE-TOKEN-REPEATED`.
 - A response header that appears more than once reaches `headers` joined with `, `, in the order it
   arrived. A header whose own values hold a comma (a date, a quoted string) cannot be told from
   two values; `Link` is parsed as a list and keeps each `rel`.

@@ -203,7 +203,7 @@ fn u1_t2_the_retired_kinds_are_refused_with_what_to_do() {
 }
 
 /// The bundle is the parent of the nearest folder named `pipelines`: the layout
-/// `pipeline create` writes, the flat configuration directory, the `gs://` snapshot's
+/// `create pipeline` writes, the flat configuration directory, the `gs://` snapshot's
 /// `_clyote/config/` and a deeper nesting all find `manifests/<id>/manifest.yaml`; a Pipeline
 /// outside a `pipelines` folder is refused.
 #[test]

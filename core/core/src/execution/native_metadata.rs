@@ -76,6 +76,10 @@ impl RecordSink for NativeMetadataSink<'_> {
         self.sink.wants_record_contexts()
     }
 
+    fn api_pages(&mut self, stream_index: usize, count: usize) {
+        self.sink.api_pages(stream_index, count);
+    }
+
     fn set_record_contexts(&mut self, contexts: BTreeMap<String, RecordContext>) {
         self.contexts = contexts.clone();
         self.ordinals.clear();

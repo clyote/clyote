@@ -369,6 +369,10 @@ impl<'a> Arguments<'a> {
                 ("input", "stage"),
             ],
             "create_manifest" => &[("force", "from_registry")],
+            // A Pipeline has its own values.
+            "detect_pagination" | "infer_schema" => {
+                &[("source_value", "manifest"), ("source_secret", "manifest")]
+            }
             "run" => &[("backfill", "stage")],
             "ops_clean" => &[("keep", "cache"), ("retention_days", "cache")],
             // `--from-plan` takes what the plan file says.
@@ -1046,7 +1050,6 @@ fn create_pipeline(
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["create", "pipeline", "--json", "--yes"]);
     argv.push(path_flag("--dir", admitted.path("dir")));
-    arguments.flag("name", "--pipeline", &mut argv);
     for name in [
         "source",
         "destination",
@@ -1060,6 +1063,11 @@ fn create_pipeline(
         "force",
     ] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+    }
+    // The name is the command's NAME: after `--`, a text that starts with a dash is never a flag.
+    if let Some(name) = arguments.text("name") {
+        argv.push("--".into());
+        argv.push(name.into());
     }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
     for variable in ["TMPDIR", "TMP", "TEMP"] {
@@ -1104,6 +1112,8 @@ fn create_manifest(
             "stream",
             "records_path",
             "primary_key",
+            "param",
+            "header",
             "auth",
             "auth_header",
             "auth_param",
@@ -1347,7 +1357,12 @@ fn create_stage(
     let mut argv = words(&["create", "stage", "--json", "--pipeline"]);
     argv.push(path.into());
     for name in STAGE_OPTIONS {
-        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+        // The stream a stage reads is `--stream` for both kinds of stage.
+        let flag = match *name {
+            "enrich_stream" => "--stream".to_owned(),
+            other => format!("--{}", other.replace('_', "-")),
+        };
+        arguments.flag(name, &flag, &mut argv);
     }
     if let Some(name) = arguments.text("name") {
         argv.push("--".into());
@@ -1966,6 +1981,11 @@ mod tests {
                 "force",
             ),
             ("run", json!({"pipeline": "c", "backfill": "a"}), "backfill"),
+            (
+                "infer_schema",
+                json!({"pipeline": "c", "source_secret": ["t=env:T"]}),
+                "source_secret",
+            ),
             (
                 "run",
                 json!({"pipeline": "c", "with_enrich": true, "confirm": "c:enrich"}),

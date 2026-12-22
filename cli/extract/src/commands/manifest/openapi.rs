@@ -1,6 +1,6 @@
 //! Offline OpenAPI 3 manifest bootstrap for `clyote create manifest --from-openapi`.
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clyote_core::{read_document_value, valid_document_id};
 use serde_json::{Map, Value, json};
@@ -11,9 +11,65 @@ const MAX_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
 const MAX_JSON_DEPTH: usize = 64;
 const MAX_REF_DEPTH: usize = 32;
 
+/// Whether a document is named by its address and not by a file.
+pub(crate) fn is_address(location: &str) -> bool {
+    location.starts_with("https://") || location.starts_with("http://")
+}
+
+/// Refuses an address that carries a credential, before it is requested or printed: the message
+/// does not repeat it.
+pub(crate) fn check_address(url: &str) -> Result<(), String> {
+    if clyote_core::authoring::address_holds_credential(url) {
+        return Err(
+            "The address of the document holds a credential (user information, or a parameter such as a token or a signature), so it was not requested. Download the document and give the file to --from-openapi."
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// A document read from an address, in a folder of its own that is removed with this value.
+pub(crate) struct Fetched {
+    folder: PathBuf,
+    pub(crate) file: PathBuf,
+}
+
+impl Drop for Fetched {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// The OpenAPI document at `url`, under the rules of a download of a published manifest.
+#[cfg(feature = "http")]
+pub(crate) fn fetch(url: &str) -> Result<Fetched, String> {
+    use crate::commands::source_pull::{FetchFault, download};
+    check_address(url)?;
+    let bytes = download(url, MAX_MANIFEST_BYTES, true).map_err(|fault| match fault {
+        FetchFault::Unreachable => format!("{url} could not be read"),
+        FetchFault::Status(status) => format!("{url} answered with status {status}"),
+        FetchFault::TooLarge => format!("{url} is larger than 16 MiB"),
+    })?;
+    let json = bytes
+        .iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        .is_some_and(|first| *first == b'{');
+    let folder = std::env::temp_dir().join(format!(".openapi-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&folder).map_err(|_| "the OpenAPI document could not be staged")?;
+    let file = folder.join(if json { "openapi.json" } else { "openapi.yaml" });
+    let fetched = Fetched { folder, file };
+    std::fs::write(&fetched.file, bytes).map_err(|_| "the OpenAPI document could not be staged")?;
+    Ok(fetched)
+}
+
+#[cfg(not(feature = "http"))]
+pub(crate) fn fetch(_url: &str) -> Result<Fetched, String> {
+    Err("this build reads no URL: download the document and give the file".to_owned())
+}
+
 /// A draft manifest from an OpenAPI 3 document, and what the draft could not carry over. `id` names
 /// the manifest; without it the id comes from the file name.
-pub(super) fn bootstrap_manifest(
+pub(crate) fn bootstrap_manifest(
     path: &Path,
     id: Option<&str>,
 ) -> Result<(String, Vec<u8>, Vec<String>), String> {

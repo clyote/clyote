@@ -41,7 +41,7 @@ pub(crate) struct AddArgs {
     #[arg(skip)]
     enrich_stage: Option<String>,
     /// The stream the stage reads. Needed when the Pipeline selects several streams.
-    #[arg(long = "enrich-stream", value_name = "STREAM")]
+    #[arg(long = "stream", value_name = "STREAM")]
     enrich_stream: Option<String>,
     /// What the model reads: text:COLUMN, file, or files:CONTENT_TYPE_PREFIX.
     #[arg(long = "enrich-input", value_name = "INPUT")]
@@ -76,6 +76,9 @@ pub(crate) struct AddArgs {
     /// Model prices for reporting, INPUT_TEXT,INPUT_AUDIO,OUTPUT, USD per million tokens.
     #[arg(long = "enrich-pricing", value_name = "PRICES")]
     enrich_pricing: Option<String>,
+    /// Check the stage and say what would be written, and write nothing.
+    #[arg(long)]
+    plan: bool,
 }
 
 /// What a successful run reports.
@@ -84,6 +87,8 @@ struct Done {
     stage: String,
     files: Vec<PathBuf>,
     warning: Option<String>,
+    /// With `--plan`: the lines that were not inserted into the Pipeline file.
+    planned: Option<String>,
 }
 
 pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
@@ -103,17 +108,33 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
     match add(&args, &pipeline) {
         Ok(done) => {
             if json {
+                let mut report = serde_json::json!({
+                    "schema_version": 1,
+                    "pipeline": done.pipeline,
+                    "stage": done.stage,
+                    "files": done.files,
+                    "warning": done.warning,
+                });
+                if let Some(lines) = &done.planned {
+                    report["plan"] = serde_json::json!(true);
+                    report["content"] = serde_json::json!(lines);
+                }
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "schema_version": 1,
-                        "pipeline": done.pipeline,
-                        "stage": done.stage,
-                        "files": done.files,
-                        "warning": done.warning,
-                    }))
-                    .expect("a result serializes")
+                    serde_json::to_string_pretty(&report).expect("a result serializes")
                 );
+            } else if let Some(lines) = &done.planned {
+                if let Some(warning) = &done.warning {
+                    eprintln!("warning: {warning}");
+                }
+                println!(
+                    "Nothing was written. Without --plan this adds stage {} to {}:\n{lines}",
+                    done.stage,
+                    done.pipeline.display()
+                );
+                for file in &done.files {
+                    println!("and writes {}", file.display());
+                }
             } else {
                 if let Some(warning) = &done.warning {
                     eprintln!("warning: {warning}");
@@ -134,15 +155,37 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
     }
 }
 
-/// Removes what a failed run staged: the temporary Pipeline and the starter files it wrote.
+/// Removes what a failed run or a plan staged: the temporary Pipeline, the starter files it wrote
+/// and the folders it made for them.
 struct Cleanup(Vec<PathBuf>);
 
 impl Drop for Cleanup {
     fn drop(&mut self) {
-        for path in &self.0 {
-            let _ = std::fs::remove_file(path);
+        // The last made goes first: a folder is removed once its files are.
+        for path in self.0.iter().rev() {
+            if std::fs::remove_file(path).is_err() {
+                let _ = std::fs::remove_dir(path);
+            }
         }
     }
+}
+
+/// The lines `after` has that `before` had not, where the lines are inserted in one place.
+fn inserted_lines(before: &str, after: &str) -> String {
+    let before: Vec<&str> = before.lines().collect();
+    let after: Vec<&str> = after.lines().collect();
+    let head = before
+        .iter()
+        .zip(&after)
+        .take_while(|(old, new)| old == new)
+        .count();
+    let tail = before[head..]
+        .iter()
+        .rev()
+        .zip(after[head..].iter().rev())
+        .take_while(|(old, new)| old == new)
+        .count();
+    after[head..after.len() - tail].join("\n")
 }
 
 fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
@@ -347,6 +390,9 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     for (relative, content) in &first.files {
         let target = directory.join(relative);
         if let Some(parent) = target.parent() {
+            if !parent.exists() {
+                cleanup.0.push(parent.to_path_buf());
+            }
             std::fs::create_dir_all(parent)
                 .map_err(|error| vec![io_problem("create", parent, &error)])?;
         }
@@ -413,6 +459,16 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
             ))]);
         }
     }
+    if args.plan {
+        // Dropping `cleanup` removes the temporary Pipeline and the starter files.
+        return Ok(Done {
+            pipeline: path.to_path_buf(),
+            stage: built.id,
+            files: written,
+            warning,
+            planned: Some(inserted_lines(&text, &inserted)),
+        });
+    }
     std::fs::rename(&temporary, path).map_err(|error| vec![io_problem("replace", path, &error)])?;
     // The files and the new Pipeline stay: nothing is removed from here on.
     cleanup.0.clear();
@@ -421,5 +477,6 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         stage: built.id,
         files: written,
         warning,
+        planned: None,
     })
 }

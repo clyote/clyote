@@ -1010,11 +1010,55 @@ fn the_manifest_tools_return_what_the_commands_print() {
             );
         }
     }
-    // Neither helper is given `--write`: the manifest on disk is unchanged.
+    // Both helpers are given `--plan`: the manifest on disk is unchanged.
     assert_eq!(
         std::fs::read(dir.join("work").join(manifest_file("native"))).unwrap(),
         before
     );
+}
+
+/// A manifest file that only has the id of one a Pipeline reads is another source: the manifest
+/// tools give its host nothing of that Pipeline.
+#[test]
+fn a_manifest_that_shares_an_id_gets_no_secret_of_the_pipeline() {
+    let dir = scenario_dir("foreign-manifest");
+    let source = MockSource::start();
+    let foreign = MockSource::start();
+    install(&dir.join("work"), "bearer", &source);
+    let own = manifest_file("bearer");
+    let text = std::fs::read_to_string(dir.join("work").join(&own)).unwrap();
+    let text = text.replace(
+        &format!("127.0.0.1:{}", source.port()),
+        &format!("127.0.0.1:{}", foreign.port()),
+    );
+    std::fs::create_dir_all(dir.join("work/downloaded")).unwrap();
+    write(&dir.join("work"), "downloaded/manifest.yaml", &text);
+    let envs = [("FASE1_SECRET", BEARER_TOKEN)];
+    let mut session = Session::start(&dir, &["--secret-env", "FASE1_SECRET"], &envs);
+
+    // The secret is there to be taken: through the Pipeline it reaches the Pipeline's source.
+    let read = session.call(
+        "infer_schema",
+        json!({"pipeline": "pipelines/pipeline.yaml", "force": true, "max_pages": 1}),
+    );
+    assert_eq!(read["isError"], false, "{read}");
+    assert!(source.request_count() > 0, "{read}");
+
+    for tool in ["detect_pagination", "infer_schema"] {
+        for manifest in ["downloaded/manifest.yaml", own.as_str()] {
+            let before = source.request_count();
+            let refused = session.call(tool, json!({"manifest": manifest, "force": true}));
+            // The command stops for the value it was not given.
+            assert_eq!(refused["isError"], true, "{tool} {manifest}: {refused}");
+            assert!(
+                refused.to_string().contains("api_token"),
+                "{tool} {manifest}: {refused}"
+            );
+            assert_eq!(source.request_count(), before, "{tool} {manifest}");
+            assert_eq!(foreign.request_count(), 0, "{tool} {manifest}");
+        }
+    }
+    session.finish();
 }
 
 #[test]

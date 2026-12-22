@@ -278,8 +278,7 @@ fn u12_t20_golden_help_json() {
     assert_eq!(value["repeatable"], true);
 
     let import = find(&["create", "manifest"]);
-    assert_eq!(import["effect"], "none");
-    assert_eq!(import["effect_flags"]["--out"], "writes_files");
+    assert_eq!(import["effect"], "writes_files");
 
     let run = find(&["run"]);
     assert_eq!(run["effect"], "writes_destination");

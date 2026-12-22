@@ -43,7 +43,6 @@ impl Workspace {
         vec![
             "--source".into(),
             "pokeapi".into(),
-            "--pipeline".into(),
             "pokemon".into(),
             "--destination".into(),
             "local".into(),
@@ -171,7 +170,6 @@ streams:
 fn tickets(workspace: &Workspace, extra: &[&str]) -> Output {
     let path = format!("path={}", workspace.0.join("data").display());
     let mut flags = vec![
-        "--pipeline",
         "support",
         "--source",
         "tickets",
@@ -236,7 +234,7 @@ fn a_default_is_written_only_when_the_command_line_gave_it() {
     success(&tickets(&other, &flags));
     let text =
         std::fs::read_to_string(other.repo().join("pipelines/support/pipeline.yaml")).unwrap();
-    assert!(text.contains(r#""page_size":250"#), "{text}");
+    assert!(text.contains("\n    page_size: 250\n"), "{text}");
 }
 
 #[test]
@@ -366,7 +364,6 @@ fn every_missing_required_value_is_named_with_its_flag() {
     let workspace = Workspace::new();
     workspace.manifest("tickets", TICKETS);
     let output = workspace.create(&[
-        "--pipeline",
         "support",
         "--source",
         "tickets",
@@ -387,7 +384,6 @@ fn every_missing_required_value_is_named_with_its_flag() {
     assert!(!workspace.repo().join("pipelines").exists());
     // With --json the list has the shape of `show manifest --json` values.
     let output = workspace.create(&[
-        "--pipeline",
         "support",
         "--source",
         "tickets",
@@ -410,7 +406,6 @@ fn every_missing_required_value_is_named_with_its_flag() {
 fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
     let workspace = Workspace::new();
     let text = refused(&workspace.create(&[
-        "--pipeline",
         "x",
         "--source",
         "nothing",
@@ -420,7 +415,6 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
     ]));
     assert!(text.contains("CLY-MANIFEST-NOT-FOUND"), "{text}");
     let text = refused(&workspace.create(&[
-        "--pipeline",
         "x",
         "--source",
         "pokeapi",
@@ -471,7 +465,6 @@ fn a_write_mode_the_manifest_does_not_list_is_refused_at_creation_and_nothing_is
     let text = refused(&workspace.create(&[
         "--source",
         "pokeapi",
-        "--pipeline",
         "pokemon",
         "--destination",
         "devnull",
@@ -544,10 +537,9 @@ fn schema_pin<'a>(schemas: impl IntoIterator<Item = (&'a String, &'a Vec<u8>)>) 
     digest.finalize_hex()
 }
 
-const GCS: [&str; 10] = [
+const GCS: [&str; 9] = [
     "--source",
     "pokeapi",
-    "--pipeline",
     "pokemon",
     "--destination",
     "gcs",
@@ -634,7 +626,7 @@ fn the_json_result_names_the_pipeline_and_the_files_written() {
     assert_eq!(result, golden);
     // A second run writes nothing new on top of the same bundle with another Pipeline.
     let mut flags = GCS.to_vec();
-    flags[3] = "another";
+    flags[2] = "another";
     flags.extend(["--json", "--yes"]);
     let output = workspace.create(&flags);
     success(&output);
@@ -666,7 +658,7 @@ fn a_manifest_that_declares_dynamic_streams_or_is_invalid_leaves_existing_files_
         };
         let mut flags = workspace.local();
         flags[1] = id.into();
-        flags[3] = "another".into();
+        flags[2] = "another".into();
         let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
         assert_eq!(workspace.create(&flags).status.code(), Some(2), "{id}");
         assert_eq!(before, files(&workspace.repo()), "{id}");
@@ -681,7 +673,7 @@ fn adding_a_pipeline_preserves_existing_files_and_force_replaces_only_owned_file
     let repo = workspace.repo();
     let before = files(&repo);
     let mut flags = workspace.local();
-    flags[3] = "another".into();
+    flags[2] = "another".into();
     let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
     success(&workspace.create(&flags));
     for (path, bytes) in before {
@@ -716,7 +708,7 @@ fn pipeline_create_never_contacts_the_manifest_endpoint_or_proxy() {
     workspace.manifest("offline", &source);
     let mut flags = workspace.local();
     flags[1] = "offline".into();
-    flags[3] = "offline".into();
+    flags[2] = "offline".into();
     let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
     success(&workspace.create(&flags));
     if let Some(listener) = listener {
@@ -892,8 +884,7 @@ fn unpublished_alternative(destination: &str) -> &'static [&'static str] {
 #[cfg(feature = "azure")]
 #[test]
 fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
-    const VALUES: [&str; 14] = [
-        "--pipeline",
+    const VALUES: [&str; 13] = [
         "blobs",
         "--source",
         "pokeapi",
@@ -972,7 +963,6 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
             success(&described);
             let described: Value = serde_json::from_slice(&described.stdout).unwrap();
             let mut flags = vec![
-                "--pipeline".to_owned(),
                 "pair".to_owned(),
                 "--source".to_owned(),
                 source.to_owned(),
@@ -1030,7 +1020,7 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
             .expect("run clyote")
     };
     let workspace = Workspace::new();
-    let created = workspace.create(&["--pipeline", "sample", "--source", "pokeapi", "--yes"]);
+    let created = workspace.create(&["sample", "--source", "pokeapi", "--yes"]);
     success(&created);
     let path = workspace.repo().join("pipelines/sample/pipeline.yaml");
     let text = std::fs::read_to_string(&path).unwrap();
@@ -1138,7 +1128,6 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
     let created = workspace.create(&[
         "--source",
         "local-postgres",
-        "--pipeline",
         "from-postgres",
         "--destination",
         "local",
@@ -1172,4 +1161,85 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
         assert!(stderr.contains("CLY-SOURCE-TYPE-UNSUPPORTED"), "{stderr}");
         assert!(!written.exists());
     }
+}
+
+/// A TLS server on loopback that answers every request with one page of two orders, and the file of
+/// its certificate.
+fn api(directory: &Path) -> (u16, PathBuf) {
+    use std::io::{Read, Write};
+    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let pem = directory.join("ca.pem");
+    std::fs::write(&pem, certificate.cert.pem()).unwrap();
+    let key = rustls::pki_types::PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());
+    let config = std::sync::Arc::new(
+        rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate.cert.der().clone()], key.into())
+        .unwrap(),
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    // The thread ends with the test process.
+    std::thread::spawn(move || {
+        for socket in listener.incoming().flatten() {
+            let mut tls = rustls::StreamOwned::new(
+                rustls::ServerConnection::new(config.clone()).unwrap(),
+                socket,
+            );
+            let mut request = Vec::new();
+            let mut byte = [0; 1];
+            while !request.ends_with(b"\r\n\r\n") && request.len() < 16_384 {
+                if tls.read_exact(&mut byte).is_err() {
+                    break;
+                }
+                request.push(byte[0]);
+            }
+            let body = r#"{"data":[{"id":1,"status":"open"},{"id":2,"status":"paid"}]}"#;
+            let _ = write!(
+                tls,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = tls.flush();
+        }
+    });
+    (port, pem)
+}
+
+#[test]
+fn the_address_of_a_list_becomes_a_source_a_pipeline_and_a_sample_in_one_command() {
+    let workspace = Workspace::new();
+    let (port, certificate) = api(&workspace.0);
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args([
+            "create", "pipeline", "orders", "--stream", "orders", "--yes",
+        ])
+        .args(["--url", &format!("https://localhost:{port}/v1/orders")])
+        .args(["--destination", "local", "--destination-value"])
+        .arg(format!("path={}", workspace.0.join("data").display()))
+        .args(["--destination-value", "format=jsonl", "--dir"])
+        .arg(workspace.repo())
+        .env("CLYOTE_TEST_CA_CERT", &certificate)
+        .env_remove("CLYOTE_CONFIG_DIR")
+        .output()
+        .unwrap();
+    success(&output);
+    let told = String::from_utf8_lossy(&output.stderr);
+    assert!(told.contains("The records are under `data`"), "{told}");
+    assert!(told.contains("2 record(s) from one page"), "{told}");
+    assert!(told.contains("Fields: id, status"), "{told}");
+    assert!(!told.contains("paid"), "a value was shown unasked: {told}");
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert!(printed.contains("connects orders to local"), "{printed}");
+    let manifest =
+        std::fs::read_to_string(workspace.repo().join("manifests/orders/manifest.yaml")).unwrap();
+    assert!(manifest.contains("records_path"), "{manifest}");
+    assert!(manifest.contains("status"), "{manifest}");
+    success(&validate(
+        &workspace.repo().join("pipelines/orders/pipeline.yaml"),
+    ));
 }
