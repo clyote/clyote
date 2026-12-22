@@ -14,6 +14,7 @@ use std::process::ExitCode;
 use clyote_core::ValidatedConfiguration;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
+use clyote_runtime::table;
 use serde_json::{Value, json};
 
 use crate::command::{check_pipeline, load_documents_offline};
@@ -158,11 +159,8 @@ fn describe_text(stages: &[Stage], console: &mut dyn Console) {
                 console.out(&format!("    Order by: {order}"));
             }
             if output.spec.schema.is_object() {
-                console.out("    Schema:");
-                let text =
-                    serde_json::to_string_pretty(&output.spec.schema).expect("schema serializes");
-                for line in text.lines() {
-                    console.out(&format!("      {line}"));
+                for line in table::schema_lines(&output.spec.schema, table::at_terminal()) {
+                    console.out(&format!("    {line}"));
                 }
             }
         }

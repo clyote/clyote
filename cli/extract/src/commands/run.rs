@@ -791,7 +791,8 @@ fn summary_lines(
     let destination = if place.is_empty() {
         kind.to_owned()
     } else {
-        format!("{kind} {place}")
+        let current = std::env::current_dir().ok();
+        format!("{kind} {}", from_here(place, current.as_deref()))
     };
     lines.push(format!(
         "Finished in {:.1} s. Destination: {destination}.",
@@ -801,6 +802,15 @@ fn summary_lines(
         lines.push(format!("Next: {next}"));
     }
     lines
+}
+
+/// `place` as a person standing in `current` would type it: relative when it is a directory
+/// inside that one, and as it is otherwise.
+fn from_here(place: &str, current: Option<&std::path::Path>) -> String {
+    current
+        .and_then(|current| std::path::Path::new(place).strip_prefix(current).ok())
+        .filter(|inside| !inside.as_os_str().is_empty())
+        .map_or_else(|| place.to_owned(), |inside| inside.display().to_string())
 }
 
 /// What a person does after a run in which nothing failed: look at the first rows where they can
@@ -828,11 +838,7 @@ pub(super) fn status_command(path: &std::path::Path) -> String {
 
 /// What the next command calls the pipeline at `path`: its name when it has one, else its file.
 pub(super) fn status_argument(path: &std::path::Path) -> String {
-    clyote_runtime::pipeline_arg::Places::of_process()
-        .pipelines()
-        .into_iter()
-        .find(|(_, known)| known == path)
-        .map_or_else(|| path.display().to_string(), |(name, _)| name)
+    clyote_runtime::pipeline_arg::shown(path)
 }
 
 /// The exit code of a run that could not start: `2`, after its failure is printed, logged as an

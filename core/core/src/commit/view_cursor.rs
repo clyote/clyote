@@ -33,7 +33,8 @@ pub struct ViewCursor {
     pub schema_version: u32,
     /// The origin pointer generation the cursor was taken at. It is recorded for diagnosis only:
     /// the consumed digest decides whether the view is an append or a rewrite, so a later
-    /// generation that keeps the same prefix is an append.
+    /// generation that keeps the same prefix is an append. A read that finds nothing new keeps
+    /// the cursor it was given, generation included.
     pub pointer_generation: u64,
     /// How many view objects, oldest first, the reader consumed.
     pub consumed_objects: u64,
@@ -144,9 +145,23 @@ where
         // can type an empty relation for the stream.
         visit(store, &identity, &[])?;
     }
+    // A run of the origin that commits no row still writes its pointer. A cursor that changed for
+    // the generation alone would be new state, and the reader would commit a run that read nothing.
+    let cursor = match cursor {
+        Some(held)
+            if *held
+                == (ViewCursor {
+                    pointer_generation: held.pointer_generation,
+                    ..scan.cursor.clone()
+                }) =>
+        {
+            held.clone()
+        }
+        _ => scan.cursor,
+    };
     Ok(Some(ViewStep {
         rewritten: scan.rewritten,
-        cursor: scan.cursor,
+        cursor,
     }))
 }
 
