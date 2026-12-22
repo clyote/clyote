@@ -19,7 +19,7 @@ Clyote is an open source command-line tool that loads data from APIs into storag
   <img src="docs/assets/readme-run-light.svg" alt="A YAML manifest that describes the PokeAPI, a line labelled clyote run, and the first eight of the 1351 rows it wrote, with the columns name, _clyote_raw_id and _clyote_loaded_at." width="880">
 </picture>
 
-*Part of the bundled [PokeAPI manifest](sources/pokeapi/0.1.0/manifest.yaml), and the first rows a run of Clyote 0.2.0 wrote. The ids are shortened.*
+*Part of the bundled [PokeAPI manifest](sources/pokeapi/0.1.0/manifest.yaml), and the first rows a run wrote. The ids are shortened.*
 
 - **The integration is a file.** Keep it in Git; a change to it is a pull request.
 - **One executable, nothing to host.** No server and no database of its own. State and run history live in storage you own.
@@ -64,7 +64,19 @@ clyote sample pokeapi-local
 clyote run pokeapi-local
 ```
 
-<!-- TODO 0.3.0: output of steps 2 and 3, copied from a real run -->
+Step 2 shows the first rows and step 3 what it loaded:
+
+```text
+Read 200 records from 1 page. All match the schema.
+Nothing was written. The destination was not checked.
+```
+
+```text
+Run 7737f327: succeeded
+  pokemon: 1351 rows
+Finished in 0.3 s. Destination: local pipelines/pokeapi-local/data.
+Next: clyote export pokeapi-local --max-records 10
+```
 
 The rows are Parquet files in `pipelines/pokeapi-local/data`, a [local store](docs/operations/run-locally.md) that also keeps state and run history. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
 
