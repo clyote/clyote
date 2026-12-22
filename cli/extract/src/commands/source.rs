@@ -98,7 +98,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "files",
-        built: cfg!(feature = "files"),
+        built: clyote_destinations::READS_FILES,
         manifest: include_bytes!("../../packaged/sources/files/manifest.yaml"),
         tables: false,
         dotted_tables: false,

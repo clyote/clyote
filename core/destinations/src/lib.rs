@@ -175,6 +175,10 @@ pub fn register() -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Whether this build reads the `files` source. Transform, enrich and ops link it, so a binary that
+/// holds one of them reads it with its own `files` feature off.
+pub const READS_FILES: bool = cfg!(feature = "files");
+
 /// The URI schemes a `files` source reads in this build: a local directory always, and a store
 /// when the feature of its destination is on (`gs` with `cloud-control`, `s3`, and `az` with
 /// `azure`).

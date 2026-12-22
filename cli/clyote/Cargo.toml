@@ -23,14 +23,12 @@ path = "src/main.rs"
 default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp", "s3", "azure", "bigquery", "postgres", "postgres-destination", "mysql", "mssql"]
 # Every command surface beside extract and load.
 full = ["transform", "enrich", "ops", "mcp"]
-# Transform, enrich and ops link the `files` source, so each turns its feature on: extract reads it and
-# lists it too.
 # `clyote-transform`: Clyote Transform, with its SQL engine.
-transform = ["dep:clyote-transform-cli", "files"]
+transform = ["dep:clyote-transform-cli"]
 # `clyote enrich`: Clyote Enrich, with its model adapter.
-enrich = ["dep:clyote-enrich-cli", "files"]
+enrich = ["dep:clyote-enrich-cli"]
 # `clyote ops`: the operator commands.
-ops = ["dep:clyote-ops", "files"]
+ops = ["dep:clyote-ops"]
 # `clyote mcp`: the Model Context Protocol server.
 mcp = ["dep:clyote-mcp"]
 

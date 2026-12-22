@@ -122,7 +122,7 @@ fn built_types() -> Vec<&'static str> {
     [
         ("bigquery", cfg!(feature = "bigquery")),
         ("duckdb", cfg!(feature = "duckdb")),
-        ("files", cfg!(feature = "files")),
+        ("files", clyote_destinations::READS_FILES),
         ("mssql", cfg!(feature = "mssql")),
         ("mysql", cfg!(feature = "mysql")),
         ("postgres", cfg!(feature = "postgres")),
