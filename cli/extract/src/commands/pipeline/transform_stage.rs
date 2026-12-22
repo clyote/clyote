@@ -52,6 +52,12 @@ fn quoted(identifier: &str) -> String {
     format!("\"{}\"", identifier.replace('"', "\"\""))
 }
 
+/// A name as a `--` comment holds it: names come from the source's own keys, and a line break would
+/// end the comment and leave the rest of the name as SQL.
+fn in_comment(name: &str) -> String {
+    name.replace(char::is_control, " ")
+}
+
 fn property_names(schema: &Value) -> Vec<String> {
     schema["properties"]
         .as_object()
@@ -114,16 +120,25 @@ fn starter_sql(relation: &str, columns: &[String], texts: &[String]) -> String {
     let note = if texts.is_empty() {
         String::new()
     } else {
-        let names: Vec<String> = texts.iter().map(|name| format!("`{name}`")).collect();
+        let names: Vec<String> = texts
+            .iter()
+            .map(|name| format!("`{}`", in_comment(name)))
+            .collect();
         format!(
             "-- {}: arrays, objects and mixed types arrive as JSON text, and the schema declares them as strings.\n",
             names.join(", ")
         )
     };
+    let shown = in_comment(relation);
+    let from = if valid_table(relation) {
+        relation.to_owned()
+    } else {
+        quoted(relation)
+    };
     format!(
-        "-- Starter SQL of a transform stage for stream `{relation}`. Edit freely: rename, cast and filter columns.\n\
-         -- `{relation}` is the raw relation: the rows the raw pipeline committed.\n\
-         {note}SELECT\n{}\nFROM {relation}\n",
+        "-- Starter SQL of a transform stage for stream `{shown}`. Edit freely: rename, cast and filter columns.\n\
+         -- `{shown}` is the raw relation: the rows the raw pipeline committed.\n\
+         {note}SELECT\n{}\nFROM {from}\n",
         list.join(",\n")
     )
 }
