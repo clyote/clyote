@@ -377,8 +377,14 @@ type Rejection = (u16, &'static str);
 /// `announced` is the length the request declares.
 fn admit(parts: &Parts, announced: u64, auth: Option<&ServeAuth>) -> Result<(), Rejection> {
     // The caller counts and logs every refusal.
-    if auth.is_some_and(|auth| !auth.authorizes(&parts.headers)) {
-        return Err((401, "unauthorized"));
+    match auth {
+        Some(auth) if !auth.authorizes(&parts.headers) => return Err((401, "unauthorized")),
+        // Without a token only the address says who calls, and a page open in a browser on this
+        // machine reaches it too. A browser names that page in `Origin`.
+        None if parts.headers.contains_key(hyper::header::ORIGIN) => {
+            return Err((403, "origin_refused"));
+        }
+        _ => {}
     }
     if parts.uri.path_and_query().map(|path| path.as_str()) != Some("/commit") {
         return Err((404, "not_found"));
@@ -629,6 +635,24 @@ mod tests {
         let response = read_all(sent(address, raw_request));
         server.stop();
         response
+    }
+
+    /// Without a token, a page open in a browser on the same machine reaches the loopback port;
+    /// the `Origin` its browser adds is refused.
+    #[test]
+    fn without_a_token_a_request_from_a_web_page_is_refused() {
+        let request = |origin: Option<&str>| {
+            let mut request = hyper::Request::post("/commit");
+            if let Some(origin) = origin {
+                request = request.header("Origin", origin);
+            }
+            request.body(()).unwrap().into_parts().0
+        };
+        assert_eq!(admit(&request(None), 0, None), Ok(()));
+        assert_eq!(
+            admit(&request(Some("https://page.example")), 0, None),
+            Err((403, "origin_refused"))
+        );
     }
 
     #[test]
