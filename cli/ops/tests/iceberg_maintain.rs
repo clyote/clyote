@@ -98,7 +98,7 @@ fn iceberg_maintain_refuses_a_destination_that_does_not_declare_an_iceberg_table
         &workspace,
         r#"{"bucket":"warehouse-bucket","format":"parquet"}"#,
     );
-    let output = maintain(&["--pipeline", pipeline.to_str().unwrap()]);
+    let output = maintain(&["--yes", "--pipeline", pipeline.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -118,7 +118,7 @@ fn iceberg_maintain_reports_an_unreachable_rest_catalog_by_its_code() {
         &workspace,
         r#"{"bucket":"warehouse-bucket","format":"parquet","table":"iceberg","iceberg":{"catalog":{"type":"rest","uri":"https://catalog.invalid/api/catalog"},"namespace":"raw","table":"example_records"}}"#,
     );
-    let output = maintain(&["--pipeline", pipeline.to_str().unwrap()]);
+    let output = maintain(&["--yes", "--pipeline", pipeline.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(

@@ -105,7 +105,7 @@ A new key is safe for an incremental stream with a cursor and not for `full_refr
 An orchestrator's backfill, `catchup` or partition range does not select data (see [Keys and retries](#keys-and-retries)). To extract a named period of one stream again, run [`clyote repair`](../reference/repair.md), which is stable on the destinations with a proof in the Gate ([evidence](../reference/repair.md#evidence-per-destination)) and experimental on `snowflake` and `redshift`:
 
 1. `clyote repair --plan --pipeline <file> --stream <name> --from <instant> --to <instant>` resolves the defaults and prints the `run_arguments`.
-2. `clyote repair` with those arguments commits the range one window at a time and never moves the live cursor.
+2. `clyote repair` with those arguments and `--yes` commits the range one window at a time and never moves the live cursor. A repair asks first at a terminal; without one it needs `--yes`.
 3. The same command, run again, continues the repair and reports `complete` when nothing is left. A different range or `--dedup` is a different repair. A repair has no idempotency key, so a task retry is safe.
 
 Expect these refusals before anything runs: `CLY-REPAIR-TO-AHEAD-OF-CURSOR` (`to` is later than the live cursor), `CLY-REPAIR-BEFORE-START-DATE` (`from` is before the stream's start date), and `CLY-REPAIR-DESTINATION-UNSUPPORTED`. The repair refuses full-refresh streams, id and sync-token cursors, streams with a `files` block and the overwrite write modes; child streams, partitioned streams and asynchronous job streams are repaired (see [Streams with partitions](../reference/repair.md#streams-with-partitions)). An `append_deduped` stream is repaired without `--dedup`; any value is refused.

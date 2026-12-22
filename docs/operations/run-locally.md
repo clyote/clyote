@@ -276,5 +276,5 @@ The argument is written out in the [crate documentation](../../adapters/local/sr
 - **Throughput.** Each write syncs the file and the directory, so a local run is bound by the speed of `fsync`, not
   of the network.
 - **Not supported for a local destination:** Iceberg tables, domain events and `clyote ops repartition`. `clyote status`,
-  `clyote reset state` and `clyote ops gc` work on it; the [destination page](../reference/destinations/local.md) lists
-  the operations. Staged objects of an interrupted run stay in the directory until `clyote ops gc --delete` removes them.
+  `clyote reset state` and `clyote ops clean` work on it; the [destination page](../reference/destinations/local.md) lists
+  the operations. Staged objects of an interrupted run stay in the directory until `clyote ops clean` removes them.

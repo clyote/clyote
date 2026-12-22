@@ -184,7 +184,7 @@ fn u12_t19_help_json_subtree_filtering_and_unknown_help_path() {
     let old = clyote(&["help", "gc"]);
     assert_eq!(old.status.code(), Some(64));
     assert!(
-        stderr(&old).contains("`gc` is now `ops gc`"),
+        stderr(&old).contains("`gc` is now `ops clean`"),
         "stderr: {}",
         stderr(&old)
     );

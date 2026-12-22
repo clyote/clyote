@@ -1,7 +1,8 @@
 //! Source-independent maintenance of one pointer-visible object stream.
 #[cfg(feature = "gcs")]
 use super::repartition_refusal::Refusal;
-use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE, Exit};
+use clyote_runtime::pipeline_arg::PipelineName;
 use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
@@ -12,34 +13,38 @@ use clyote_core::commit::CommitControlPort as _;
 use serde::{Deserialize, Serialize};
 
 #[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
 pub(crate) struct RepartitionArgs {
-    #[command(subcommand)]
-    command: RepartitionCommand,
-}
-
-#[derive(clap::Subcommand)]
-enum RepartitionCommand {
-    /// Inspect the current committed view and write a create-only local plan.
-    Plan(PlanArgs),
-    /// Revalidate and execute a previously saved maintenance plan.
-    Apply(ApplyArgs),
-}
-
-#[derive(clap::Args)]
-struct ConfigArgs {
+    #[command(flatten)]
+    name: PipelineName,
     /// The Pipeline document, as `run` takes it.
     #[arg(long)]
     pipeline: Option<PathBuf>,
-}
-
-#[derive(clap::Args)]
-struct PlanArgs {
-    #[command(flatten)]
-    config: ConfigArgs,
-    /// Local path to create; an existing file is never overwritten.
+    /// Inspect the current committed view and say what would be rewritten, writing nothing to the
+    /// destination; --out saves the plan.
+    #[arg(long, conflicts_with_all = ["from_plan", "yes"])]
+    plan: bool,
+    /// With --plan: the local file to save the plan in; an existing file is never overwritten.
+    #[arg(long, value_name = "FILE", requires = "plan")]
+    out: Option<PathBuf>,
+    /// Revalidate a saved plan against the destination and execute it.
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = [
+            "stream",
+            "max_objects",
+            "max_object_bytes",
+            "max_input_bytes",
+            "max_records",
+            "memory_bytes",
+            "max_output_objects",
+            "timeout_seconds"
+        ]
+    )]
+    from_plan: Option<PathBuf>,
+    /// With --from-plan: rewrite without asking. Needed without a terminal.
     #[arg(long)]
-    plan: PathBuf,
+    yes: bool,
     /// The selected stream: its name, or `namespace/name` for a stream with a namespace.
     #[arg(long)]
     stream: Option<String>,
@@ -68,13 +73,34 @@ struct PlanArgs {
     json: bool,
 }
 
-#[derive(clap::Args)]
-struct ApplyArgs {
-    #[command(flatten)]
+#[cfg_attr(not(feature = "gcs"), allow(dead_code))]
+struct ConfigArgs {
+    pipeline: Option<PathBuf>,
+}
+
+/// What `--plan` asks for.
+#[cfg_attr(not(feature = "gcs"), allow(dead_code))]
+struct PlanArgs {
     config: ConfigArgs,
-    #[arg(long)]
+    /// Where the plan is saved, when it is.
+    out: Option<PathBuf>,
+    stream: Option<String>,
+    max_objects: usize,
+    max_object_bytes: usize,
+    max_input_bytes: u64,
+    max_records: u64,
+    memory_bytes: usize,
+    max_output_objects: usize,
+    timeout_seconds: u64,
+    json: bool,
+}
+
+/// What `--from-plan` asks for.
+#[cfg_attr(not(feature = "gcs"), allow(dead_code))]
+struct ApplyArgs {
+    config: ConfigArgs,
     plan: PathBuf,
-    #[arg(long)]
+    yes: bool,
     json: bool,
 }
 
@@ -205,10 +231,43 @@ impl Deadline {
     }
 }
 
+const COMMAND: &str = "ops repartition";
+
 pub(crate) fn repartition(args: RepartitionArgs) -> ExitCode {
-    let result = match args.command {
-        RepartitionCommand::Plan(args) => plan(args),
-        RepartitionCommand::Apply(args) => apply(args),
+    let mut pipeline = args.pipeline.clone();
+    // Without a pipeline the loader refuses, after a plan file that cannot be read.
+    if let Err(code) = args.name.apply(&mut pipeline, COMMAND, args.json) {
+        return code;
+    }
+    let config = ConfigArgs { pipeline };
+    let result = if let Some(file) = args.from_plan {
+        apply(ApplyArgs {
+            config,
+            plan: file,
+            yes: args.yes,
+            json: args.json,
+        })
+    } else if args.plan {
+        plan(PlanArgs {
+            config,
+            out: args.out,
+            stream: args.stream,
+            max_objects: args.max_objects,
+            max_object_bytes: args.max_object_bytes,
+            max_input_bytes: args.max_input_bytes,
+            max_records: args.max_records,
+            memory_bytes: args.memory_bytes,
+            max_output_objects: args.max_output_objects,
+            timeout_seconds: args.timeout_seconds,
+            json: args.json,
+        })
+    } else {
+        let cli = clyote_core::product::command::CLI;
+        eprintln!(
+            "error: `{cli} {COMMAND}` runs from a saved plan: make one with `{cli} {COMMAND} \
+             --plan --out FILE`, read it, then run `{cli} {COMMAND} --from-plan FILE`."
+        );
+        return ExitCode::from(EXIT_USAGE);
     };
     match result {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
@@ -596,15 +655,22 @@ fn plan(args: PlanArgs) -> Result<(), Exit> {
         evidence,
     };
     deadline.remaining().map_err(|code| fail(args.json, code))?;
-    super::repartition_plan_file::write_new(&args.plan, &file)
-        .map_err(|code| fail(args.json, code))?;
+    if let Some(out) = &args.out {
+        super::repartition_plan_file::write_new(out, &file)
+            .map_err(|code| fail(args.json, code))?;
+    }
     if args.json {
         println!(
             "{}",
             serde_json::json!({"status":"planned","input_objects":objects,"input_bytes":bytes,"records":records})
         );
-    } else {
+    } else if args.out.is_some() {
         println!("Plan saved: {objects} input objects, {bytes} bytes, {records} records.");
+    } else {
+        println!(
+            "Would rewrite {objects} input objects, {bytes} bytes, {records} records. Nothing \
+             was written; --out FILE saves the plan to run."
+        );
     }
     Ok(())
 }
@@ -614,6 +680,16 @@ fn apply(args: ApplyArgs) -> Result<(), Exit> {
     let file: PlanFile =
         super::repartition_plan_file::read(&args.plan).map_err(|code| fail(args.json, code))?;
     file.validate().map_err(|code| fail(args.json, code))?;
+    clyote_runtime::consent::require(
+        args.yes,
+        &format!(
+            "This rewrites {} committed objects of pipeline {} as the plan says. Continue?",
+            file.evidence.source_object_count(),
+            file.evidence.pipeline_id
+        ),
+        COMMAND,
+        args.json,
+    )?;
     let binding = file
         .binding_sha256()
         .map_err(|code| fail(args.json, code))?;

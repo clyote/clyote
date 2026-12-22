@@ -1,8 +1,8 @@
-//! `clyote ops gc` for a local destination. It collects the staged objects under
+//! The collection of `clyote ops clean` for a local destination. It collects the staged objects under
 //! `_clyote/staging/<pipeline>/` that no committed view or history references and that no live
 //! run owns (`LocalObjectStore::collect_staging_garbage`), and with `--files` also the landed raw
 //! files under `<path>/raw/<raw_path>/_files/<raw_name>/` that no committed row references
-//! (`clyote_local::files_gc`). Without `--delete` both are only listed.
+//! (`clyote_local::files_gc`). With `--plan` both are only listed.
 use clyote_runtime::exit::operator_commit_error;
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS, Exit};
 use std::{process::ExitCode, time::Duration};

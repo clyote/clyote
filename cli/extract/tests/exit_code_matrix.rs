@@ -106,13 +106,13 @@ fn rows() -> Vec<Row> {
             args: &["gc", "--min-age-hours", "0", "--json"],
             code: 64,
             stdout: "",
-            stderr: "{\"error\":\"usage\",\"help\":[\"ops\",\"gc\"],\"message\":\"`gc` is now `ops gc`\"}\n",
+            stderr: "{\"error\":\"usage\",\"help\":[\"ops\",\"clean\"],\"message\":\"`gc` is now `ops clean`\"}\n",
         },
         Row {
             args: &["repartition", "apply", "--plan", "missing.json", "--json"],
             code: 64,
             stdout: "",
-            stderr: "{\"error\":\"usage\",\"help\":[\"ops\",\"repartition\"],\"message\":\"`repartition` is now `ops repartition`\"}\n",
+            stderr: "{\"error\":\"usage\",\"help\":[\"ops\",\"repartition\"],\"message\":\"`repartition apply` is now `ops repartition --from-plan`\"}\n",
         },
         Row {
             args: &[

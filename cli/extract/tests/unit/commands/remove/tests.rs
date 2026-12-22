@@ -1,0 +1,159 @@
+use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
+
+struct TestDir(PathBuf);
+
+impl TestDir {
+    fn new() -> Self {
+        let serial = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("clyote-remove-{}-{serial}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn write(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const PLAIN: &str = "kind: pipeline\nid: orders\nsource:\n  manifest: shop\n";
+
+fn with_stages() -> String {
+    format!(
+        "{PLAIN}transform:\n  # first\n  one:\n    inputs: [{{stream: orders}}]\n\n  two:\n    inputs: [{{stream: orders}}]\n# the end\n"
+    )
+}
+
+#[test]
+fn a_stage_leaves_with_its_lines_and_nothing_else() {
+    assert_eq!(
+        remove_stage(&with_stages(), "transform", "one").unwrap(),
+        format!(
+            "{PLAIN}transform:\n  # first\n\n  two:\n    inputs: [{{stream: orders}}]\n# the end\n"
+        )
+    );
+    assert_eq!(
+        remove_stage(&with_stages(), "transform", "two").unwrap(),
+        format!(
+            "{PLAIN}transform:\n  # first\n  one:\n    inputs: [{{stream: orders}}]\n\n# the end\n"
+        )
+    );
+}
+
+#[test]
+fn the_only_stage_takes_its_key_with_it() {
+    let text = format!("{PLAIN}enrich:\n  label:\n    input:\n      stream: orders\n");
+    assert_eq!(remove_stage(&text, "enrich", "label").unwrap(), PLAIN);
+}
+
+#[test]
+fn a_stage_written_in_flow_style_is_left_to_the_person() {
+    let text = format!("{PLAIN}transform: {{one: {{}}}}\n");
+    assert_eq!(remove_stage(&text, "transform", "one"), None);
+    let text = format!("{PLAIN}transform:\n  one: {{inputs: []}}\n");
+    assert_eq!(remove_stage(&text, "transform", "one"), None);
+}
+
+#[test]
+fn a_manifest_in_use_stays_and_an_unused_one_takes_its_pin() {
+    let dir = TestDir::new();
+    let manifest = dir.write("manifests/shop/manifest.yaml", "kind: manifest\n");
+    let notes = dir.write("manifests/shop/NOTES.md", "mine\n");
+    let pipeline = dir.write("pipelines/orders/pipeline.yaml", PLAIN);
+    dir.write(
+        "product.lock",
+        "{\"manifests\":{\"manifests/shop/manifest.yaml\":\"abc\"}}",
+    );
+
+    let Refusal(message) = plan_manifest(&dir.0, "shop").unwrap_err();
+    assert!(message.contains("used by: orders"), "{message}");
+
+    std::fs::remove_file(pipeline).unwrap();
+    let removal = plan_manifest(&dir.0, "shop").unwrap();
+    assert_eq!(removal.delete, vec![manifest.clone()]);
+    assert_eq!(removal.kept, vec![notes.clone()]);
+    carry_out(&removal).unwrap();
+    assert!(!manifest.exists() && notes.exists());
+    let lock = std::fs::read_to_string(dir.0.join("product.lock")).unwrap();
+    assert!(!lock.contains("shop"), "{lock}");
+}
+
+#[test]
+fn a_pipeline_leaves_alone_and_keeps_the_files_beside_it() {
+    let dir = TestDir::new();
+    let pipeline = dir.write("pipelines/orders/pipeline.yaml", PLAIN);
+    let sql = dir.write("pipelines/orders/sql/one.sql", "SELECT 1\n");
+    let reader = dir.write(
+        "pipelines/report/pipeline.yaml",
+        "kind: pipeline\nid: report\nsource:\n  manifest: shop\ntransform:\n  sum:\n    inputs: [{pipeline: orders, stream: orders}]\n",
+    );
+    let target = pipeline.to_str().unwrap().to_owned();
+
+    let Refusal(message) = plan_pipeline(&dir.0, &target).unwrap_err();
+    assert!(message.contains("stage sum of"), "{message}");
+
+    std::fs::remove_file(reader).unwrap();
+    let removal = plan_pipeline(&dir.0, &target).unwrap();
+    assert_eq!(removal.delete, vec![pipeline.clone()]);
+    carry_out(&removal).unwrap();
+    assert!(!pipeline.exists() && sql.exists());
+}
+
+#[test]
+fn a_stage_another_stage_reads_stays() {
+    let dir = TestDir::new();
+    let pipeline = dir.write(
+        "pipelines/orders/pipeline.yaml",
+        &format!(
+            "{PLAIN}transform:\n  one:\n    inputs: [{{stream: orders}}]\nenrich:\n  label:\n    input: {{pipeline: one--orders, stream: orders}}\n"
+        ),
+    );
+    let Refusal(message) = plan_stage(&pipeline, "one").unwrap_err();
+    assert!(message.contains("remove label first"), "{message}");
+    let Refusal(message) = plan_stage(&pipeline, "none").unwrap_err();
+    assert!(message.contains("Its stages: one, label."), "{message}");
+}
+
+#[test]
+fn a_pipeline_beside_one_that_cannot_be_read_stays() {
+    let dir = TestDir::new();
+    let pipeline = dir.write("pipelines/orders/pipeline.yaml", PLAIN);
+    dir.write("pipelines/broken/pipeline.yaml", "source: [\n");
+    let Refusal(message) = plan_pipeline(&dir.0, pipeline.to_str().unwrap()).unwrap_err();
+    assert!(message.contains("broken"), "{message}");
+    assert!(message.contains("cannot be read"), "{message}");
+}
+
+#[test]
+fn a_manifest_whose_lock_cannot_be_read_stays() {
+    let dir = TestDir::new();
+    dir.write("manifests/shop/manifest.yaml", "kind: manifest\n");
+    dir.write("product.lock", "{not json");
+    let Refusal(message) = plan_manifest(&dir.0, "shop").unwrap_err();
+    assert!(message.contains("product.lock"), "{message}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_pipeline_stays_a_link() {
+    let dir = TestDir::new();
+    let real = dir.write("shared/orders.yaml", &with_stages());
+    let link = dir.0.join("pipeline.yaml");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let removal = plan_stage(&link, "two").unwrap();
+    carry_out(&removal).unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(!std::fs::read_to_string(&real).unwrap().contains("two:"));
+}

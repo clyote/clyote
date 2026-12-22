@@ -65,6 +65,8 @@ def clyote_repair_run(context: OpExecutionContext, config: RepairConfig) -> None
         "--step",
         config.step,
         "--json",
+        # There is no terminal to ask at: the person who launches the job agrees.
+        "--yes",
     ]
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=os.environ.copy()

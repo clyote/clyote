@@ -84,6 +84,9 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote create pipeline` | `pipeline_create` |
 | `clyote create manifest` | `manifest_create`, `manifest_import`, `source_pull` |
 | `clyote create stage` | `pipeline_add` |
+| `clyote remove pipeline` | None. It removes files of the person's project, which the person does or confirms. |
+| `clyote remove manifest` | None. It removes files of the person's project, which the person does or confirms. |
+| `clyote remove stage` | None. It removes files of the person's project, which the person does or confirms. |
 | `clyote list pipelines` | `pipeline_list` |
 | `clyote list manifests` | `source_list` |
 | `clyote list destinations` | `destination_list` |
@@ -126,7 +129,6 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote enrich eval` | None. It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell. |
 | `clyote enrich validate` | `enrich_validate` |
 | `clyote enrich describe` | `enrich_describe` |
-| `clyote enrich cache prune` | `enrich_cache_prune` |
 | `clyote enrich ledger release` | None. The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell. |
 | `clyote enrich taxonomy propose` | `enrich_taxonomy_propose` |
 | `clyote enrich taxonomy approve` | `enrich_taxonomy_approve` |
@@ -137,13 +139,12 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote ops attachments sync` | `ops_attachments_sync` |
 | `clyote ops export` | `ops_export` |
 | `clyote ops flat-parts` | `ops_flat_parts` |
-| `clyote ops gc` | `ops_gc` |
+| `clyote ops clean` | `ops_gc`, `enrich_cache_prune` |
 | `clyote ops history audit` | `ops_history_audit` |
 | `clyote ops history index` | `ops_history_index` |
 | `clyote ops iceberg` | `iceberg_maintain` |
 | `clyote ops migrate` | `ops_migrate` |
-| `clyote ops repartition plan` | `ops_repartition_plan` |
-| `clyote ops repartition apply` | `ops_repartition_apply` |
+| `clyote ops repartition` | `ops_repartition_plan`, `ops_repartition_apply` |
 | `clyote ops completions` | None. Shell setup is performed outside MCP. |
 | `clyote ops help` | `ops_help` |
 
@@ -155,7 +156,7 @@ The tools accept named arguments in closed JSON schemas. Each tool's schema desc
 
 `pipeline_create` accepts lists such as `source_value` and `destination_value` for `NAME=VALUE` entries, and `source_secret` and `destination_secret` for `NAME=REFERENCE` entries. References use `env:VARIABLE` or `projects/PROJECT/secrets/NAME/versions/VERSION`. Creation runs without a prompt, writes only inside the working directory, and requires `force` to replace generated files or update an existing `product.lock`. A Pipeline allow-list applies to the new Pipeline path, and a destination allow-list requires the creation values to specify an allowed location.
 
-destination_check requires effects because the CLI probes write access and can create local store files or write probe objects. enrich_cache_prune also requires effects because opening a local cache can create its store. `ops_migrate` moves the data of a Pipeline's destination to the current output contract version, in place (`clyote ops migrate`): it rewrites committed data, so it is of the delete class and takes the typed `confirm` `<pipeline id>:migrate`. `dry_run` reports what would be rewritten or renamed and writes, renames and deletes nothing; a call with `dry_run` true needs no `confirm`, is the read class and does not count against `--max-destructive-calls`. `timeout_seconds` is 1 to 900 (the server stops any tool after 900 seconds, while the command's own bound is longer); a migration that stopped halfway is finished by calling the tool again. The tool takes the arguments of the command and validates them as it does: the Pipeline document, a deadline in seconds and the boolean. A destination that cannot be migrated, or a Pipeline whose run is active, is refused by the command, with its own code. `run` takes `max_runs` (1 to 1000, default 1, as the command's `--max-runs`): it runs again while each run succeeds leaving windows for the next, and a streaming source ignores it. ops_history_index normally rebuilds an index. Its collect mode lists candidates and its apply flag deletes them. Deletion or reset flags require typed confirm in addition to the flag. `transform_run` and `enrich_run` take `stage` when the Pipeline holds more than one stage of the tool, and `pipeline_add` inserts a `clyote transform` or `clyote enrich` stage into an existing Pipeline without contacting a source, destination or model.
+destination_check requires effects because the CLI probes write access and can create local store files or write probe objects. enrich_cache_prune also requires effects because it can delete entries; it refuses when a pipeline of the project that it was not given shares the cache. `ops_migrate` moves the data of a Pipeline's destination to the current output contract version, in place (`clyote ops migrate`): it rewrites committed data, so it is of the delete class and takes the typed `confirm` `<pipeline id>:migrate`. `dry_run` reports what would be rewritten or renamed and writes, renames and deletes nothing; a call with `dry_run` true needs no `confirm`, is the read class and does not count against `--max-destructive-calls`. `timeout_seconds` is 1 to 900 (the server stops any tool after 900 seconds, while the command's own bound is longer); a migration that stopped halfway is finished by calling the tool again. The tool takes the arguments of the command and validates them as it does: the Pipeline document, a deadline in seconds and the boolean. A destination that cannot be migrated, or a Pipeline whose run is active, is refused by the command, with its own code. `run` takes `max_runs` (1 to 1000, default 1, as the command's `--max-runs`): it runs again while each run succeeds leaving windows for the next, and a streaming source ignores it. ops_history_index normally rebuilds an index. Its collect mode lists candidates and its apply flag deletes them. Deletion or reset flags require typed confirm in addition to the flag. `transform_run` and `enrich_run` take `stage` when the Pipeline holds more than one stage of the tool, and `pipeline_add` inserts a `clyote transform` or `clyote enrich` stage into an existing Pipeline without contacting a source, destination or model.
 
 validate accepts either pipeline or serve_project. Every Pipeline named in a serve project goes through confinement and allow-list checks. Network and paid operations use credentials configured by the operator. `clyote enrich` plan makes no model calls. `clyote enrich` taxonomy proposal uses the same approval digest and model restrictions as enrich_run.
 

@@ -232,9 +232,12 @@ How `--count metadata` reads the view:
 ```text
 clyote repair --pipeline <file> --stream <name>
     --from <instant> --to <instant> [--dedup replace|skip_existing|when_changed] --step <duration>
-    [--allow-before-start-date] [--client-side-range] [--max-runs <n>] [--json]
+    [--allow-before-start-date] [--client-side-range] [--max-runs <n>] [--yes] [--json]
     [limit flags] [resource flags]
 ```
+
+At a terminal the command asks before it writes. Anywhere else, such as a scheduler, it needs `--yes`; without it
+the command is refused with exit 64 and nothing is read or written.
 
 Run extracts and commits. `--from`, `--to` and `--step` are required, and so is `--dedup` for an `append` stream whose
 default you do not want: copy the arguments from the plan's `run_arguments`, which lists `--dedup` for an `append`
@@ -274,8 +277,10 @@ Exit 0, or 2 when the pipeline has no commit pointer (`pipeline_not_found`).
 ### `clyote repair --abandon`
 
 ```text
-clyote repair --abandon --pipeline <file> <id> [--json]
+clyote repair --abandon --pipeline <file> <id> [--plan] [--yes] [--json]
 ```
+
+It asks first; without a terminal it needs `--yes`. `--plan` says which repair would end, and writes nothing.
 
 Ends a repair. Its committed windows stay committed: abandon removes no row of the view and no committed file. It does delete what the repair left that no view holds: the objects a replacing window superseded and had not yet deleted (see [Replacing the period](#replacing-the-period)), and the staged parts of windows that failed or were cut off before their commit (for a repair of an `append_deduped` stream the staged parts are left, because its merged views leave earlier parts out of the view while the history names them). The cleanup is best effort for the staged parts: what it could not delete is counted in `cleanup_failed` and stays in the store until it is removed. Its range no longer
 blocks an overlapping repair, and the same `run` command starts a new repair. Abandon is one conditional write of

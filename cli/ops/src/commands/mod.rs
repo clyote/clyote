@@ -1,8 +1,9 @@
 //! One module per operator command, plus the pipeline loading the commands share.
 pub(crate) mod attachments;
+pub(crate) mod clean;
 pub(crate) mod export;
 pub(crate) mod flat_parts;
-pub(crate) mod gc;
+mod gc;
 pub(crate) mod history;
 pub(crate) mod iceberg;
 pub(crate) mod migrate;

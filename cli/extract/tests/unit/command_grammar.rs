@@ -13,6 +13,7 @@ use crate::{COMMAND_ANNOTATIONS, Cli};
 /// The first word of every command.
 const VERBS: &[&str] = &[
     "create",
+    "remove",
     "list",
     "show",
     "detect",
@@ -48,9 +49,6 @@ const SYNONYMS: &[&str] = &[
     "discover",
     "dry-run",
 ];
-
-/// Commands that still carry such a word, until one `ops` command takes both.
-const PENDING: &[&str] = &["ops gc", "enrich cache prune"];
 
 /// Vendors, clouds and storage formats, which shared help does not name. A command may say its own
 /// words.
@@ -100,21 +98,19 @@ const SHARED: &[&str] = &[
 
 /// Where one of them is written another way: `--stream NAME=PATH` declares a stream of a new
 /// manifest.
-const WRITTEN_APART: &[(&str, &str)] = &[
-    ("create manifest", "--stream"),
-    // The file of a repartition plan, until `ops` takes `--plan` as the rest do.
-    ("ops repartition plan", "--plan"),
-    ("ops repartition apply", "--plan"),
-];
+const WRITTEN_APART: &[(&str, &str)] = &[("create manifest", "--stream")];
 
-/// Commands whose second word is a thing that is spelled like a verb: one run.
-const THINGS: &[&str] = &["show run"];
+/// Commands whose second word is spelled like a verb and is in the grammar's table: one run, and
+/// taking the server out of a client.
+const THINGS: &[&str] = &["show run", "mcp remove"];
 
 /// One command: its words, and what `help --json` says of it.
 struct Entry {
     words: Vec<String>,
     about: String,
     arguments: Vec<Value>,
+    /// The effect of the command, and what a flag of it raises the effect to.
+    effects: Vec<String>,
 }
 
 impl Entry {
@@ -139,6 +135,16 @@ fn entries(surface: Option<&str>, tree: &Value, listed: impl Fn(&[String]) -> bo
                 words: surface.map(str::to_owned).into_iter().chain(path).collect(),
                 about: command["about"].as_str().unwrap_or_default().to_owned(),
                 arguments: command["arguments"].as_array().cloned().unwrap_or_default(),
+                effects: std::iter::once(&command["effect"])
+                    .chain(
+                        command["effect_flags"]
+                            .as_object()
+                            .into_iter()
+                            .flat_map(serde_json::Map::values),
+                    )
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect(),
             })
         })
         .collect()
@@ -161,7 +167,7 @@ fn tree() -> Vec<Entry> {
     ))
     .expect("the golden of enrich");
     all.extend(entries(Some("enrich"), &enrich, |path| {
-        matches!(path[0].as_str(), "eval" | "taxonomy" | "ledger" | "cache")
+        matches!(path[0].as_str(), "eval" | "taxonomy" | "ledger")
     }));
     all
 }
@@ -185,8 +191,7 @@ fn no_command_says_a_verb_with_another_word() {
             found.insert(entry.path());
         }
     }
-    let pending: BTreeSet<String> = PENDING.iter().map(|path| (*path).to_owned()).collect();
-    assert_eq!(found, pending);
+    assert_eq!(found, BTreeSet::new());
 }
 
 #[test]
@@ -288,4 +293,102 @@ fn each_old_name_answers_with_a_command_that_exists() {
             "`{old}` is in the table and is still a command"
         );
     }
+}
+
+#[test]
+fn plan_is_the_only_option_that_writes_nothing() {
+    let tree = tree();
+    for entry in &tree {
+        for argument in &entry.arguments {
+            assert_ne!(
+                argument["long"].as_str(),
+                Some("--dry-run"),
+                "{}",
+                entry.path()
+            );
+        }
+    }
+    for (command, old, new) in clyote_runtime::renamed::RENAMED_OPTIONS {
+        let entry = tree
+            .iter()
+            .find(|entry| entry.path() == *command)
+            .unwrap_or_else(|| panic!("no command `{command}`"));
+        let has = |long: &str| {
+            entry
+                .arguments
+                .iter()
+                .any(|argument| argument["long"].as_str() == Some(long))
+        };
+        assert!(has(new) && !has(old), "`{command} {old}`");
+    }
+}
+
+/// The effects of a command that changes what is stored.
+const CHANGES: &[&str] = &["writes_destination", "changes_state", "deletes"];
+
+/// `run` and `serve` are what writes; `create` asks its own questions and overwrites nothing
+/// without `--force`; `enrich` and `ops` alone only start the commands below them.
+const NOT_ASKING: &[&str] = &["run", "serve", "enrich", "ops"];
+
+/// Commands that change something and lack `--plan` or `--yes`: which, and why.
+const WITHOUT: &[(&str, &[&str], &str)] = &[
+    (
+        "enrich ledger release",
+        &["--plan", "--yes"],
+        "takes back the token reservation of the one entry named, and touches no data",
+    ),
+    (
+        "ops attachments sync",
+        &["--plan", "--yes"],
+        "copies the attachments of one pinned generation, as `run` copies rows: it deletes nothing",
+    ),
+    (
+        "ops flat-parts",
+        &["--plan"],
+        "what it would copy, delete or merge is known only by doing it; --prune and --compact ask",
+    ),
+    (
+        "ops history index",
+        &["--plan", "--yes"],
+        "writes nothing with --collect until --apply, which deletes only index objects no pointer reaches",
+    ),
+];
+
+#[test]
+fn a_command_that_changes_something_has_a_plan_and_asks() {
+    let mut listed = BTreeSet::new();
+    for entry in tree() {
+        let path = entry.path();
+        let changes = entry
+            .effects
+            .iter()
+            .any(|effect| CHANGES.contains(&effect.as_str()));
+        if !changes || NOT_ASKING.contains(&path.as_str()) || entry.words[0] == "create" {
+            continue;
+        }
+        let missing: Vec<&str> = ["--plan", "--yes"]
+            .into_iter()
+            .filter(|long| {
+                !entry
+                    .arguments
+                    .iter()
+                    .any(|argument| argument["long"].as_str() == Some(long))
+            })
+            .collect();
+        let allowed = WITHOUT.iter().find(|(command, ..)| *command == path);
+        assert_eq!(
+            missing,
+            allowed.map_or(&[][..], |(_, without, _)| without),
+            "`{path}`"
+        );
+        if let Some((command, _, why)) = allowed {
+            assert!(!why.is_empty());
+            listed.insert(*command);
+        }
+    }
+    let all: BTreeSet<&str> = WITHOUT.iter().map(|(command, ..)| *command).collect();
+    assert_eq!(
+        listed, all,
+        "an exception names no command that changes something"
+    );
 }

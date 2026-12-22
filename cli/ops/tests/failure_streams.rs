@@ -37,29 +37,36 @@ const ROWS: &[Row] = &[
         code: "CLY-CONFIGURATION-INVALID",
     },
     Row {
-        args: &["gc", "--pipeline", "missing.yaml"],
+        args: &["clean", "--pipeline", "missing.yaml", "--plan"],
         exit: 2,
         code: GC_CODE,
     },
     Row {
-        args: &["gc", "--min-age-hours", "0"],
+        args: &[
+            "clean",
+            "--pipeline",
+            "missing.yaml",
+            "--plan",
+            "--min-age-hours",
+            "0",
+        ],
         exit: 2,
         code: "gc_scope_invalid",
     },
     Row {
         args: &[
             "repartition",
-            "plan",
             "--pipeline",
             "missing.yaml",
             "--plan",
+            "--out",
             "p.json",
         ],
         exit: 2,
         code: GCS_CODE,
     },
     Row {
-        args: &["repartition", "apply", "--plan", "missing.json"],
+        args: &["repartition", "--from-plan", "missing.json"],
         exit: 2,
         code: if cfg!(feature = "gcs") {
             "repartition_plan_read_failed"

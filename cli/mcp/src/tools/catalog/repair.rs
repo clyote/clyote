@@ -125,7 +125,7 @@ pub(super) const REPAIR_RUN: Tool = command_tool!(
         ),
     ],
     [],
-    ["--json"]
+    ["--json", "--yes"]
 );
 
 pub(super) const REPAIR_LIST: Tool = command_tool!(
@@ -167,7 +167,7 @@ fn abandon(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["repair", "--json"]);
+    let mut argv = words(&["repair", "--json", "--yes"]);
     argv.push(path_flag("--pipeline", admitted.pipeline()));
     // The `=` form keeps an id that starts with a dash a value.
     arguments.flag("id", "--abandon", &mut argv);

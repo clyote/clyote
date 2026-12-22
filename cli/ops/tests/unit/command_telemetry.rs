@@ -33,14 +33,13 @@ fn the_commands_that_had_a_span_keep_it_and_three_are_newly_observed() {
         paths_where(COMMAND_TELEMETRY, |telemetry| *telemetry
             == CommandTelemetry::Own),
         [
+            "clean",
             "export",
-            "gc",
             "history audit",
             "history index",
             "iceberg",
             "migrate",
-            "repartition apply",
-            "repartition plan"
+            "repartition"
         ]
     );
     assert_eq!(
@@ -84,7 +83,7 @@ fn the_wrapper_observes_the_command_clap_selects() {
     );
     // The commands that had a span are left to it, so they are counted once.
     for words in [
-        &["clyote-ops", "gc"][..],
+        &["clyote-ops", "clean"][..],
         &["clyote-ops", "migrate", "--pipeline", "p.yaml"],
         &["clyote-ops", "history", "audit", "--pipeline", "p.yaml"],
     ] {
@@ -115,7 +114,7 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
     let main = include_str!("../../src/lib.rs");
     for operation in [
         "clyote-ops.export",
-        "clyote-ops.gc",
+        "clyote-ops.clean",
         "clyote-ops.history",
         "clyote-ops.iceberg",
         "clyote-ops.migrate",

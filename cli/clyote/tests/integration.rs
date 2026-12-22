@@ -214,7 +214,7 @@ fn help_json_lists_the_commands_of_every_surface() {
         ("serve token-digest", false),
         ("export", false),
         ("enrich eval", true),
-        ("ops gc", false),
+        ("ops clean", false),
         ("ops iceberg", false),
     ] {
         assert!(
@@ -230,7 +230,7 @@ fn help_json_lists_the_commands_of_every_surface() {
         "{commands:?}"
     );
 
-    let one = run(&clyote, &["help", "ops", "gc", "--json"], &[]);
+    let one = run(&clyote, &["help", "ops", "clean", "--json"], &[]);
     assert_eq!(one.status.code(), Some(0), "{}", text(&one.stderr));
     let one: serde_json::Value = serde_json::from_slice(&one.stdout).expect("JSON");
     assert_eq!(one["commands"].as_array().expect("commands").len(), 1);

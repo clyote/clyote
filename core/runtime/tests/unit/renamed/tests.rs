@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 
-use super::{RENAMED, find};
+use super::{RENAMED, find, find_option};
 
 fn args(words: &[&str]) -> Vec<OsString> {
     std::iter::once("clyote")
@@ -42,4 +42,20 @@ fn a_command_of_this_release_is_not_an_old_name() {
     }
     assert_eq!(find(&args(&["check", "read"])), None);
     assert_eq!(find(&args(&["run", "--pipeline", "state"])), None);
+}
+
+#[test]
+fn an_old_option_is_answered_with_its_new_name() {
+    let renamed = Some((
+        "ops migrate --dry-run".to_owned(),
+        "ops migrate --plan".to_owned(),
+    ));
+    for line in [
+        &["ops", "migrate", "--pipeline", "p.yaml", "--dry-run"][..],
+        &["--json", "ops", "migrate", "--dry-run"],
+    ] {
+        assert_eq!(find_option(&args(line)), renamed, "{line:?}");
+    }
+    assert_eq!(find_option(&args(&["ops", "migrate", "--plan"])), None);
+    assert_eq!(find_option(&args(&["check", "--dry-run"])), None);
 }

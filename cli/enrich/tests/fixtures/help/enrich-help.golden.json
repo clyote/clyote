@@ -408,57 +408,6 @@
     },
     {
       "path": [
-        "cache",
-        "prune"
-      ],
-      "about": "List the analysis field entries that no pipeline references, and with `--delete`, remove the unreferenced ones stored before the retention. Nothing is deleted without the flag",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "none",
-      "effect_flags": {
-        "--delete": "deletes"
-      },
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "long": "--pipeline",
-          "value_name": "PATH",
-          "value_type": "path",
-          "required": true,
-          "repeatable": true,
-          "help": "A pipeline whose analysis fields keep their entries. Repeat it for each pipeline"
-        },
-        {
-          "long": "--delete",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Remove the unreferenced entries stored before the retention"
-        },
-        {
-          "long": "--retention-days",
-          "value_name": "RETENTION_DAYS",
-          "value_type": "integer",
-          "default": "30",
-          "required": false,
-          "repeatable": false,
-          "help": "Days an unreferenced entry is kept before it may be deleted"
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Print the plan as JSON"
-        }
-      ],
-      "experimental": true
-    },
-    {
-      "path": [
         "ledger",
         "release"
       ],

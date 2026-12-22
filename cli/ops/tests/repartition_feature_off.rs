@@ -7,9 +7,10 @@ use std::process::Command;
 fn repartition_refuses_before_plan_io_without_gcs() {
     let path = std::env::temp_dir().join(format!("clyote-feature-off-{}", std::process::id()));
     assert!(!path.exists());
-    for action in ["plan", "apply"] {
+    for action in [&["--plan", "--out"][..], &["--from-plan"][..]] {
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
-            .args(["repartition", action, "--plan"])
+            .arg("repartition")
+            .args(action)
             .arg(&path)
             .arg("--json")
             .output()

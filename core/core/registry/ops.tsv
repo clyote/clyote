@@ -73,7 +73,7 @@ repartition_deadline_exceeded	repartition	clyote-ops	Repartition ran out of time
 repartition_input_unsupported	repartition	clyote-ops	The committed input cannot be safely repartitioned.	Check that the selected stream has a supported committed object view.
 repartition_limit_exceeded	repartition	clyote-ops	The committed view exceeds a repartition limit.	Review the input size and adjust the applicable repartition limit.
 repartition_limits_invalid	repartition	clyote-ops	The requested repartition limits are invalid.	Use valid positive values for the operation's limits.
-repartition_plan_invalid	repartition	clyote-ops	The repartition plan is invalid.	Generate a fresh plan with clyote ops repartition plan.
+repartition_plan_invalid	repartition	clyote-ops	The repartition plan is invalid.	Generate a fresh plan with clyote ops repartition --plan --out FILE.
 repartition_plan_read_failed	repartition	clyote-ops	The repartition plan file could not be read.	Check the plan path and read permissions.
 repartition_plan_stale	repartition	clyote-ops	The committed input no longer matches the plan.	Generate a fresh plan against the current committed view.
 repartition_plan_too_large	repartition	clyote-ops	The repartition plan file exceeds its size limit.	Generate a new plan for a smaller operation.
