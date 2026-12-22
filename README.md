@@ -69,7 +69,7 @@ clyote run pokeapi-local
 Step 2 shows the first rows and step 3 what it loaded:
 
 ```text
-Read 200 records from 1 page. All match the schema.
+Read 200 records from 1 page of stream `pokemon`. All match the schema.
 Nothing was written. The destination was not checked.
 ```
 
