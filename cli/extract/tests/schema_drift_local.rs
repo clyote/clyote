@@ -579,7 +579,10 @@ fn a_cursor_change_is_not_drift_and_the_run_continues_and_names_the_change() {
         "{message}"
     );
     let action = warned[0]["action"].as_str().unwrap();
-    assert!(action.contains("clyote repair plan"), "{action}");
+    assert!(
+        action.contains("clyote repair <pipeline.yaml> --plan"),
+        "{action}"
+    );
     assert!(action.contains("clyote reset state"), "{action}");
     // Every object the stream had committed is still in its view, in place.
     let after = flow.committed();

@@ -67,7 +67,7 @@ fn name_of(path: &Path) -> String {
 }
 
 /// The manifest of a source folder: its `manifest.yaml`, or, for a versioned source, the one of the
-/// newest `x.y.z` folder (the one `clyote source pull` takes without a version).
+/// newest `x.y.z` folder (the one `clyote create manifest --from-registry` takes without a version).
 fn manifest_of(source: &Path) -> PathBuf {
     let flat = source.join("manifest.yaml");
     if flat.is_file() {

@@ -1,7 +1,7 @@
 // Its helper serves the tests that write a Pipeline to the local destination.
 #![cfg_attr(not(all(feature = "http", feature = "localfs")), allow(dead_code))]
-//! `clyote create manifest --from-openapi` derives a draft manifest offline, and `clyote pipeline
-//! create` then writes a Pipeline over it that validates.
+//! `clyote create manifest --from-openapi` derives a draft manifest offline, and `clyote create
+//! pipeline` then writes a Pipeline over it that validates.
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -16,7 +16,7 @@ fn import_and_create(
     id: &str,
 ) -> std::process::Output {
     let imported = clyote()
-        .args(["manifest", "import", "--from", "openapi"])
+        .args(["create", "manifest", "--from-openapi"])
         .arg(spec)
         .arg("-o")
         .arg(repo.join(format!("manifests/{id}/manifest.yaml")))
@@ -29,14 +29,14 @@ fn import_and_create(
     );
     // The draft asks for whatever secret its security scheme needs; the person gives a reference.
     let described = clyote()
-        .args(["source", "describe", id, "--json", "--dir"])
+        .args(["show", "manifest", id, "--json", "--dir"])
         .arg(repo)
         .output()
         .unwrap();
     let described: serde_json::Value = serde_json::from_slice(&described.stdout).unwrap();
     let mut command = clyote();
     command
-        .args(["pipeline", "create", "--pipeline", id, "--source", id])
+        .args(["create", "pipeline", "--pipeline", id, "--source", id])
         .args([
             "--destination",
             "local",
@@ -307,7 +307,7 @@ fn openapi_ref_cycle_and_swagger2_fail_cleanly() {
     )
     .unwrap();
     let cycle_out = clyote()
-        .args(["manifest", "import", "--from", "openapi"])
+        .args(["create", "manifest", "--from-openapi"])
         .arg(&cycle_path)
         .output()
         .unwrap();
@@ -325,7 +325,7 @@ fn openapi_ref_cycle_and_swagger2_fail_cleanly() {
     )
     .unwrap();
     let swagger_out = clyote()
-        .args(["manifest", "import", "--from", "openapi"])
+        .args(["create", "manifest", "--from-openapi"])
         .arg(&swagger2_path)
         .output()
         .unwrap();

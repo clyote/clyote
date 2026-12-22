@@ -83,7 +83,7 @@ fn help_succeeds_and_invalid_arguments_are_usage_errors() {
 fn inspect_command_outputs_json_for_pipeline_file() {
     let repository = PipelinesRepository::new();
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["--json", "inspect", "--file"])
+        .args(["--json", "show", "pipeline"])
         .arg(repository.0.join(PIPELINE_PATH))
         .output()
         .unwrap();
@@ -211,7 +211,7 @@ streams:
     for flags in [&["--json"][..], &[][..]] {
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(flags)
-            .args(["inspect", "--file"])
+            .args(["show", "pipeline"])
             .arg(repository.0.join(path))
             .output()
             .unwrap();
@@ -234,7 +234,7 @@ fn inspection_parse_errors_use_a_generic_message() {
     for flags in [&["--json"][..], &[][..]] {
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(flags)
-            .args(["inspect", "--file"])
+            .args(["show", "pipeline"])
             .arg(repository.0.join(path))
             .output()
             .unwrap();

@@ -68,8 +68,8 @@ streams:
         ),
         (
             [
-                "inspect",
-                "--file",
+                "show",
+                "manifest",
                 "../manifests/native-items/manifest.yaml",
             ],
             "kind: manifest\nstreams: 1\n  - items",

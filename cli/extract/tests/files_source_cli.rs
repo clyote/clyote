@@ -1,6 +1,6 @@
 #![cfg(all(feature = "files", feature = "localfs"))]
 //! End-to-end `clyote` CLI proof of the multi-format `files` source (`kind: files`):
-//! `validate`, `discover`, `read`, and `run` over local `file:///` CSV, JSONL, and Microsoft
+//! `validate`, `list streams`, `sample --all`, and `run` over local `file:///` CSV, JSONL, and Microsoft
 //! Excel (`.xlsx`) files into a `local` destination.
 
 use std::io::Write;
@@ -228,7 +228,8 @@ fn cli_validates_discovers_reads_and_runs_local_csv_and_xlsx() {
 
     // 2. Discover Excel .xlsx schema
     let out = run_cli(&[
-        "discover",
+        "list",
+        "streams",
         "--pipeline",
         xlsx_conn.to_str().unwrap(),
         "--json",
@@ -240,7 +241,7 @@ fn cli_validates_discovers_reads_and_runs_local_csv_and_xlsx() {
     assert!(text.contains("region"), "missing region column: {text}");
 
     // 3. Read Excel .xlsx records to stdout
-    let out = run_cli(&["read", "--pipeline", xlsx_conn.to_str().unwrap()]);
+    let out = run_cli(&["sample", "--all", "--pipeline", xlsx_conn.to_str().unwrap()]);
     assert!(out.status.success(), "read failed: {}", rendered(&out));
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(

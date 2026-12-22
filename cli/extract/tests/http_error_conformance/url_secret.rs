@@ -112,9 +112,11 @@ fn run_against(
         .unwrap(),
     )
     .unwrap();
-    let mut command_args: Vec<String> = Vec::new();
+    let mut command_args: Vec<String> = super::command_words(operation)
+        .iter()
+        .map(|word| (*word).to_owned())
+        .collect();
     command_args.extend([
-        operation.to_owned(),
         "--pipeline".to_owned(),
         fixture
             .dir

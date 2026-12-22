@@ -86,6 +86,18 @@ pub fn find(args: &[OsString]) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// The command that prints the arguments of the command `path`. The text help of another surface's
+/// command is that surface's own, so it is asked there.
+fn help_of(path: &[&str]) -> String {
+    let cli = clyote_core::product::command::CLI;
+    let words = path.join(" ");
+    if path.len() > 1 && matches!(path[0], "enrich" | "ops" | "mcp") {
+        format!("{cli} {words} --help")
+    } else {
+        format!("{cli} help {words}")
+    }
+}
+
 /// Refuses an old command name with the usage code, saying the new one. `None` when `args`, the
 /// program name first, name no old command.
 #[must_use]
@@ -103,9 +115,8 @@ pub fn refusal(args: &[OsString]) -> Option<ExitCode> {
         );
     } else {
         eprintln!(
-            "error: {message}\n\nRun '{} help {}' for its arguments.",
-            clyote_core::product::command::CLI,
-            path.join(" ")
+            "error: {message}\n\nRun '{}' for its arguments.",
+            help_of(&path)
         );
     }
     Some(ExitCode::from(EXIT_USAGE))

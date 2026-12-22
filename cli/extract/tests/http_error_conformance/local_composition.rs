@@ -79,13 +79,18 @@ fn local_cli_persists_output_reuses_run_and_inspects_control_without_cloud() {
     drop(database);
     let status = bounded_output(
         Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["status", "--pipeline"])
+            .args([
+                "show",
+                "run",
+                second["run_id"].as_str().unwrap(),
+                "--pipeline",
+            ])
             .arg(
                 super::document_args::last_documents()
                     .expect("the run composed a pipeline")
                     .1,
             )
-            .args(["--run-id", second["run_id"].as_str().unwrap(), "--json"]),
+            .arg("--json"),
     );
     assert!(status.status.success(), "{}", safe_output(&status));
     assert_eq!(
@@ -104,10 +109,10 @@ fn local_cli_persists_output_reuses_run_and_inspects_control_without_cloud() {
             .arg(fixture.dir.join("data.duckdb"))
             .arg("--json"),
     );
-    // `history` left the runtime binary; `clyote ops` owns the audit.
-    assert_eq!(history.status.code(), Some(2));
+    // `history` is an old name here; `clyote ops history` owns the audit.
+    assert_eq!(history.status.code(), Some(64));
     assert!(
-        safe_output(&history).contains("CLY-COMMAND-MOVED"),
+        safe_output(&history).contains("`history` is now `ops history`"),
         "{}",
         safe_output(&history)
     );
@@ -116,40 +121,42 @@ fn local_cli_persists_output_reuses_run_and_inspects_control_without_cloud() {
 #[cfg(not(feature = "gcs"))]
 #[test]
 fn local_cli_rejects_cloud_control_and_missing_secrets_before_effects() {
-    for (args, marker) in [
+    for (args, code, marker) in [
         (
             vec![
-                "status",
+                "show",
+                "run",
+                "00000000-0000-4000-8000-000000000001",
                 "--pipeline",
                 "pipeline.yaml",
-                "--run-id",
-                "00000000-0000-4000-8000-000000000001",
                 "--json",
             ],
+            2,
             "CLY-CONFIGURATION-INVALID",
         ),
-        // `history` and `gc` left the runtime binary: it refuses them before any effect.
+        // `history` and `gc` are old names: each is refused with the new one before any effect.
         (
             vec!["history", "audit", "--pipeline", "pipeline.yaml", "--json"],
-            "CLY-COMMAND-MOVED",
+            64,
+            "`history` is now `ops history`",
         ),
         (
             vec![
-                "state",
                 "reset",
+                "state",
                 "--pipeline",
                 "pipeline.yaml",
-                "--stream-key",
+                "--stream",
                 "items",
-                "--confirm",
-                "items",
+                "--yes",
             ],
+            2,
             "CLY-CONFIGURATION-INVALID",
         ),
-        (vec!["gc", "--json"], "CLY-COMMAND-MOVED"),
+        (vec!["gc", "--json"], 64, "`gc` is now `ops gc`"),
     ] {
         let output = bounded_output(Command::new(env!("CARGO_BIN_EXE_clyote-extract")).args(&args));
-        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
         assert!(
             format!(
                 "{}{}",

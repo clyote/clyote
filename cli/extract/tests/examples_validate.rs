@@ -282,7 +282,7 @@ paths:
 "##,
     );
     let import_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["manifest", "import", "--from", "openapi"])
+        .args(["create", "manifest", "--from-openapi"])
         .arg(&spec_path)
         .arg("-o")
         .arg(out_dir.join("manifests/openapi/manifest.yaml"))
@@ -295,8 +295,8 @@ paths:
     );
     let init_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args([
-            "pipeline",
             "create",
+            "pipeline",
             "--pipeline",
             "openapi",
             "--source",

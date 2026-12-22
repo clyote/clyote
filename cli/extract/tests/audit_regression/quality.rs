@@ -198,21 +198,21 @@ fn a_failed_check_leaves_the_cursor_and_the_previous_result_untouched() {
     }
 }
 
-/// The configured checks show in `inspect`, and the result of the last run in `status`.
+/// The configured checks show in `show pipeline`, and the result of the run in `show run`.
 #[test]
-fn inspect_and_status_show_the_checks_and_the_last_result() {
+fn show_pipeline_and_show_run_give_the_checks_and_the_result() {
     let scenario = Scenario::new("q-show", Backend::Local, Fixture::Bearer);
     declare(
         &scenario,
         FULL_REFRESH,
         "min_records:\n  count: 26\nnot_null:\n  fields: [id]",
     );
-    let inspect = scenario.exec(&[], &["inspect", "--file", "pipeline.yaml", "--json"]);
-    assert_eq!(inspect.exit, Some(0), "{inspect:?}");
-    let quality: Value = inspect.json()["quality"].clone();
+    let shown = scenario.exec(&[], &["show", "pipeline", "pipeline.yaml", "--json"]);
+    assert_eq!(shown.exit, Some(0), "{shown:?}");
+    let quality: Value = shown.json()["quality"].clone();
     assert_eq!(
         quality["[null,\"items\"]"]["min_records"]["count"], 26,
-        "{inspect:?}"
+        "{shown:?}"
     );
     let run = scenario.run_env(&SECRET, &[]);
     run.assert_failed_with(FAILED, "show");
@@ -226,11 +226,11 @@ fn inspect_and_status_show_the_checks_and_the_last_result() {
     let status = scenario.exec(
         &SECRET,
         &[
-            "status",
+            "show",
+            "run",
+            &run_id,
             "--pipeline",
             "pipeline.yaml",
-            "--run-id",
-            &run_id,
             "--json",
         ],
     );
