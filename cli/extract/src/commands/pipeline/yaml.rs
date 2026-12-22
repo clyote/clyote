@@ -1,5 +1,6 @@
 //! The block YAML `create pipeline` and `create stage` write. One writer serves both, so a file
-//! reads the same whichever command wrote its lines.
+//! reads the same whichever command wrote its lines. A mapping with entries is written one key to
+//! a line, never as `{key: value}`.
 
 use serde_json::Value;
 
@@ -46,14 +47,14 @@ const STAGE_ORDER: [&str; 21] = [
     "required",
 ];
 
-/// The longest value kept on the line of its key.
+/// The longest list kept on the line of its key.
 const ONE_LINE: usize = 80;
 
 struct Layout<'a> {
     order: &'a [&'a str],
     /// The spaces of one level.
     step: usize,
-    /// Whether a short list of plain values, and the type of a column, stay on one line.
+    /// Whether a short list of plain values stays on one line.
     compact: bool,
     notes: &'a [Note],
 }
@@ -154,7 +155,7 @@ fn entry(
         out.push(' ');
         out.push_str(&scalar_yaml(value));
         out.push('\n');
-    } else if let Some(line) = one_line(value, layout, path) {
+    } else if let Some(line) = one_line(value, layout) {
         out.push(' ');
         out.push_str(&line);
         out.push('\n');
@@ -164,35 +165,17 @@ fn entry(
     }
 }
 
-/// The value on the line of its key, when the layout keeps it there and it is short: a list of
-/// plain values, or the description of one column of a schema.
-fn one_line(value: &Value, layout: &Layout<'_>, parent: &str) -> Option<String> {
-    let plain_list = value
-        .as_array()
-        .is_some_and(|items| items.iter().all(|item| !holds_entries(item)));
-    if !layout.compact || !(plain_list || parent.ends_with("/properties")) {
+/// A short list of plain values as it stands on the line of its key, when the layout keeps it
+/// there.
+fn one_line(value: &Value, layout: &Layout<'_>) -> Option<String> {
+    let Value::Array(items) = value else {
+        return None;
+    };
+    if !layout.compact || items.iter().any(holds_entries) {
         return None;
     }
-    Some(flow_yaml(value, layout)).filter(|line| line.len() <= ONE_LINE)
-}
-
-fn flow_yaml(value: &Value, layout: &Layout<'_>) -> String {
-    match value {
-        Value::Object(map) => {
-            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            entries.sort_by_key(|(key, _)| (rank(layout.order, key), key.as_str()));
-            let entries: Vec<String> = entries
-                .iter()
-                .map(|(key, value)| format!("{}: {}", scalar_text(key), flow_yaml(value, layout)))
-                .collect();
-            format!("{{{}}}", entries.join(", "))
-        }
-        Value::Array(items) => {
-            let items: Vec<String> = items.iter().map(|item| flow_yaml(item, layout)).collect();
-            format!("[{}]", items.join(", "))
-        }
-        other => scalar_yaml(other),
-    }
+    let items: Vec<String> = items.iter().map(scalar_yaml).collect();
+    Some(format!("[{}]", items.join(", "))).filter(|line| line.len() <= ONE_LINE)
 }
 
 fn rank(order: &[&str], key: &str) -> usize {
@@ -219,7 +202,7 @@ fn scalar_yaml(value: &Value) -> String {
 }
 
 /// A string without quotes when YAML can only read it back as that string, quoted otherwise. No
-/// plain string holds a character that means something inside `[]` or `{}`.
+/// plain string holds a character that means something inside `[]`.
 fn scalar_text(text: &str) -> String {
     let plain = text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '/')
         && !text.ends_with(':')

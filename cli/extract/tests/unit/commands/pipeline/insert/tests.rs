@@ -113,8 +113,8 @@ fn crlf_files_keep_their_line_endings() {
     assert!(after[text.len()..].replace("\r\n", "").find('\n').is_none());
 }
 
-/// A stage is written the way a person writes one: a block, commented, with a short list and the
-/// type of a column on the line of its key.
+/// A stage is written the way a person writes one: a block, commented, with every key of a mapping
+/// on its own line and a short list on the line of its key.
 #[test]
 fn a_stage_is_block_yaml_with_its_comments() {
     let fields = vec![(
@@ -136,8 +136,25 @@ fn a_stage_is_block_yaml_with_its_comments() {
     let after = insert_stage("id: x\n", "transform", "s", &fields, &notes).unwrap();
     assert_eq!(
         after,
-        "id: x\ntransform:\n  s:\n    outputs:\n      tickets:\n        sql: sql/tickets.sql\n        # Keep those that identify a row.\n        primary_key: [id]\n        schema:\n          type: object\n          properties:\n            id: {type: integer}\n            state: {type: [string, \"null\"]}\n          required: [id, state]\n"
+        "id: x\ntransform:\n  s:\n    outputs:\n      tickets:\n        sql: sql/tickets.sql\n        # Keep those that identify a row.\n        primary_key: [id]\n        schema:\n          type: object\n          properties:\n            id:\n              type: integer\n            state:\n              type: [string, \"null\"]\n          required: [id, state]\n"
     );
     let read: Value = serde_saphyr::from_str(&after).unwrap();
     assert_eq!(read["transform"]["s"]["outputs"], fields[0].1);
+}
+
+/// What a person wrote on one line stays as they wrote it: only the new stage is written a key to
+/// a line.
+#[test]
+fn a_column_the_file_writes_on_one_line_stays_as_written() {
+    let text = "id: x\ntransform:\n  first:\n    # the columns\n    outputs:\n      a:\n        schema:\n          properties:\n            id: {type: integer}   # the key\n";
+    let fields = vec![(
+        "outputs".to_owned(),
+        json!({"tickets": {"schema": {"properties": {"id": {"type": "integer"}}}}}),
+    )];
+    let after = insert_stage(text, "transform", "second", &fields, &[]).unwrap();
+    assert!(after.starts_with(text), "{after}");
+    assert_eq!(
+        &after[text.len()..],
+        "  second:\n    outputs:\n      tickets:\n        schema:\n          properties:\n            id:\n              type: integer\n"
+    );
 }

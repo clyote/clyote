@@ -328,6 +328,7 @@ fn a_prompt_that_is_not_a_template_fails() {
 fn a_taxonomy_file_that_is_a_draft_is_refused() {
     let project = Project::new("taxonomy-draft");
     let text = project.read("taxonomies/growth-topic.yaml");
+    assert!(text.contains("status: approved"), "{text}");
     project.write(
         "taxonomies/growth-topic.yaml",
         &text.replace("status: approved", "status: draft"),
@@ -341,6 +342,7 @@ fn a_taxonomy_file_that_is_a_draft_is_refused() {
 fn an_invalid_taxonomy_file_fails_with_the_taxonomy_pointer() {
     let project = Project::new("taxonomy-invalid");
     let text = project.read("taxonomies/growth-topic.yaml");
+    assert!(text.contains("id: opening_hours"), "{text}");
     project.write(
         "taxonomies/growth-topic.yaml",
         &text.replace("id: opening_hours", "id: other"),

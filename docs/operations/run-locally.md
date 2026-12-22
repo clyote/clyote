@@ -108,8 +108,11 @@ transform:
         schema:
           type: object
           properties:
-            name: {type: string}
-            url: {type: string, format: uri}
+            name:
+              type: string
+            url:
+              type: string
+              format: uri
           required: [name, url]
 ```
 

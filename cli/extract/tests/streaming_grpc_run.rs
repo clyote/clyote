@@ -542,6 +542,7 @@ impl Bundle {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("pipelines")).unwrap();
         std::fs::create_dir_all(root.join("manifests/grpc-feed")).unwrap();
+        assert!(EXAMPLE.contains("https://feed.example.com:443"));
         let mut manifest = EXAMPLE.replace(
             "https://feed.example.com:443",
             &format!("http://127.0.0.1:{port}"),
@@ -899,6 +900,7 @@ fn changing_a_grpc_position_field_warns_and_does_not_stop_the_stream() {
 
     let path = bundle.root.join("manifests/grpc-feed/manifest.yaml");
     let manifest = std::fs::read_to_string(&path).unwrap();
+    assert!(manifest.contains("field: [seq]"), "{manifest}");
     std::fs::write(
         &path,
         manifest.replace("field: [seq]", "field: [readings, '0', value]"),

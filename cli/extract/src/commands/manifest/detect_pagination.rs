@@ -343,8 +343,8 @@ fn seen(signs: &Signs, items: usize) -> Option<String> {
 fn by_hand(stream: &str, seen: &str, items: usize) -> String {
     format!(
         "Warning: {seen}. A run would read only those. Add the pagination of stream '{stream}' to \
-         its manifest by hand, with the parameter the API documents, for example:\n  pagination: \
-         {{type: page_number, page_param: page, page_size: {items}}}\n\
+         its manifest by hand, with the parameter the API documents, for example:\n  pagination:\n    \
+         type: page_number\n    page_param: page\n    page_size: {items}\n\
          or type offset or cursor (see the manifest reference, pagination)."
     )
 }

@@ -52,6 +52,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - Requests to a source send `User-Agent: clyote/<version>` unless the manifest sets one.
 - Progress counts the pages requested from the source.
 - Pipelines and stages are written as block YAML, a stage with comments.
+- The files `clyote create` writes put each key on its own line, the columns of a stage included. A published manifest is copied as it is.
 - `create pipeline` shows the choices of a setting and takes what the destination suggests (`local`: `parquet`, in `data`). In a project that has files of its own it writes no `README.md` and no `.gitattributes`, and only adds lines to `.gitignore`.
 - `create stage --kind enrich` names every missing option at once. `create stage`, `validate` and `run` say when labels must be approved, with the command; `enrich taxonomy propose` always writes the draft as a file.
 - `run` and `status` count the rows each stage wrote; `run --json` has them as the `outputs` of the stage.

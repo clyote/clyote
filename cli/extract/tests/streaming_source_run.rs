@@ -292,6 +292,7 @@ impl Bundle {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("pipelines")).unwrap();
         std::fs::create_dir_all(root.join("manifests/event-feed")).unwrap();
+        assert!(EXAMPLE.contains("https://events.example.com/v1/"));
         let mut manifest = EXAMPLE.replace(
             "https://events.example.com/v1/",
             &format!("http://127.0.0.1:{port}/v1/"),
@@ -2732,6 +2733,14 @@ streams:
     /// The example manifest of the event stream, pointed at the test server and made quick. With
     /// `keyed`, the stream declares `sensor` as its primary key.
     fn sse_manifest(port: u16, keyed: bool) -> String {
+        for anchor in [
+            "https://events.example.com/v1/",
+            "window_seconds: 5",
+            "max_duration_seconds: 3600",
+            "initial_delay_ms: 1000",
+        ] {
+            assert!(EXAMPLE.contains(anchor), "the example has no `{anchor}`");
+        }
         let manifest = EXAMPLE
             .replace(
                 "https://events.example.com/v1/",
@@ -2981,8 +2990,9 @@ streams:
             script.end_after_id = Some(4);
         }
         // Two records to a batch, so that the four events make several commits.
-        let manifest =
-            sse_manifest(server.port, false).replace("max_records: 500", "max_records: 2");
+        let manifest = sse_manifest(server.port, false);
+        assert!(manifest.contains("max_records: 500"), "{manifest}");
+        let manifest = manifest.replace("max_records: 500", "max_records: 2");
         let flow = Flow::new(server.port, &manifest, "append", TYPED);
         let mut command = flow.bundle.command(&[
             "run",
