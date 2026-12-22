@@ -99,10 +99,9 @@ const SHARED: &[&str] = &[
 ];
 
 /// Where one of them is written another way: `--stream NAME=PATH` declares a stream of a new
-/// manifest, and `create pipeline` still takes the new pipeline's name as `--pipeline`.
+/// manifest.
 const WRITTEN_APART: &[(&str, &str)] = &[
     ("create manifest", "--stream"),
-    ("create pipeline", "--pipeline"),
     // The file of a repartition plan, until `ops` takes `--plan` as the rest do.
     ("ops repartition plan", "--plan"),
     ("ops repartition apply", "--plan"),
