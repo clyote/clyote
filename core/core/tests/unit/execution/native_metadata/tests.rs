@@ -216,3 +216,50 @@ fn native_date_projection_uses_context_without_requiring_metadata_columns() {
         assert!(rows.0.is_empty());
     }
 }
+
+#[test]
+fn native_values_written_as_null_are_counted_and_published_by_field() {
+    let mut plan = plan(true, true);
+    let schema = json!({"type":"object","properties":{
+        "id":{"type":"integer"},
+        "amount":{"type":"number"},
+        "day":{"type":"string","format":"date"}
+    }});
+    plan.mapper = Some(Mapper::compile_with_metadata(&schema, "parquet").unwrap());
+    let mut rows = Rows::default();
+    let mut bridge = NativeMetadataSink::new(&plan, &mut rows, context(&plan));
+    bridge
+        .page(
+            0,
+            &[
+                json!({"id":1,"amount":"bad","day":"yesterday"}),
+                json!({"id":2,"amount":1.5,"day":"2026-10-01"}),
+            ],
+        )
+        .unwrap();
+    bridge.page(0, &[json!({"id":3,"amount":true})]).unwrap();
+
+    let validation = plan.schema_validation().last().remove(&0).unwrap();
+    // No schema of the source examined these rows, so none is said to match or not.
+    assert_eq!(
+        (
+            validation.examined,
+            validation.matching,
+            validation.mismatching
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(validation.rows_with_nulled_values, 2);
+    assert_eq!(
+        validation.nulled_by_field,
+        BTreeMap::from([("amount".to_owned(), 2), ("day".to_owned(), 1)])
+    );
+    let mut report = crate::execution::ExecutionReport::default();
+    bridge.report_nulled(&mut report);
+    assert_eq!(report.nulled_values[&0].rows, 2);
+
+    // The next run of the plan starts from nothing.
+    let mut bridge = NativeMetadataSink::new(&plan, &mut rows, context(&plan));
+    bridge.page(0, &[json!({"id":4,"amount":2})]).unwrap();
+    assert!(plan.schema_validation().last().is_empty());
+}

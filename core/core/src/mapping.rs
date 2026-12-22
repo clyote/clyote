@@ -223,6 +223,12 @@ impl MappingError {
     pub fn code(&self) -> &'static str {
         self.code
     }
+    /// The same refusal in stream `stream_index`, for a caller that learns it after the record.
+    #[must_use]
+    pub fn in_stream(mut self, stream_index: usize) -> Self {
+        self.stream_index = stream_index;
+        self
+    }
     pub fn stream_index(&self) -> usize {
         self.stream_index
     }

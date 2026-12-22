@@ -66,3 +66,24 @@ fn the_result_names_each_stream_and_an_empty_run_adds_nothing() {
     assert_eq!(stream["nulled_by_field"], json!({"amount": 1}));
     assert!(stream.get("nulled_in_other_fields").is_none());
 }
+
+#[test]
+fn the_warning_speaks_of_a_declared_schema_only_when_records_were_examined() {
+    let line = |validated: SchemaValidation| {
+        let mut console = clyote_runtime::result::Collect::default();
+        print_lines(
+            &mut console,
+            &BTreeMap::from([("[null,\"items\"]".to_owned(), validated)]),
+        );
+        console.stdout
+    };
+    assert!(line(validation(10, 2, 2)).contains(
+        "2 of 10 record(s) did not match the declared schema; 2 record(s) had a value written as null"
+    ));
+    let unexamined = line(validation(0, 0, 3));
+    assert!(
+        unexamined.contains("3 record(s) had a value written as null (3 value(s))."),
+        "{unexamined}"
+    );
+    assert!(!unexamined.contains("declared schema"), "{unexamined}");
+}

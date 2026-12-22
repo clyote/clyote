@@ -361,6 +361,10 @@ by: it must be `INT64`, `DATE`, or `TIMESTAMP`, nullable or not.
 Validation and planning therefore cannot disagree. Append and overwrite modes do
 not rank rows and are unaffected.
 
+In a file destination a `date-time` cursor value needs an offset. A value without
+one cannot be ranked, so the run fails before it publishes, with
+`CLY-MAPPING-INCOMPATIBLE` naming the stream and the field.
+
 **Epoch cursors.** A `%s` cursor needs an `integer` column, and its values must
 be JSON integers. Epoch values sent as strings (`"1717232400"`) are not integers,
 so the destination mapper rejects them: `%s` epoch-string cursors cannot use a

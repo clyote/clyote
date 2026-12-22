@@ -724,6 +724,9 @@ metrics report the same counts (see [Observability](observability.md)), and the
 records. A run with a record that did not match or a value written as null prints a line naming the
 stream and the counts.
 
+A database or file source declares no schema that its records are examined against. Its streams
+report the values written as null, with `examined`, `matching` and `mismatching` at 0.
+
 ## Deduplicating finish failures
 
 A run whose deduplicating finish fails ends `execution_failed` and names the failing step in the

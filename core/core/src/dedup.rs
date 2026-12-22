@@ -214,8 +214,9 @@ impl WinnerRank {
     /// response order.
     ///
     /// # Errors
-    /// [`ExecutionError::Response`] when a present cursor value does not
-    /// parse under its declared type, so the run fails before publication.
+    /// `CLY-MAPPING-INCOMPATIBLE`, naming the cursor field, when a present cursor value does not
+    /// parse under its declared type, so the run fails before publication. A rank knows no
+    /// stream: the caller names it with [`crate::mapping::MappingError::in_stream`].
     pub fn of(
         record: &Value,
         cursor: Option<&CursorColumn>,
@@ -223,7 +224,14 @@ impl WinnerRank {
         position: usize,
     ) -> Result<Self, ExecutionError> {
         let cursor = match cursor {
-            Some(column) => cursor_value(column.kind, record.get(&column.field))?,
+            Some(column) => cursor_value(column.kind, record.get(&column.field)).map_err(|_| {
+                ExecutionError::Mapping(crate::mapping::MappingError::new(
+                    "CLY-MAPPING-INCOMPATIBLE",
+                    0,
+                    position,
+                    format!("/{}", crate::mapping::json_pointer_escape(&column.field)),
+                ))
+            })?,
             None => None,
         };
         Ok(Self {

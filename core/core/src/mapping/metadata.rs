@@ -24,9 +24,9 @@ pub(super) const METADATA_POLICY: &str = "clyote-control-columns-v2:durable-gene
 
 impl Mapper {
     /// Map a record with its generated metadata columns. With a meta column, a top-level
-    /// value of the wrong JSON type in an optional column that is not one of `key_fields`
-    /// (the stream's primary key and cursor, which rank deduplicated rows) is written as null
-    /// and recorded in the meta; see
+    /// value its column cannot hold (another JSON type, or a text that is not its date or time),
+    /// in an optional column that is not one of `key_fields` (the stream's primary key and cursor,
+    /// which rank deduplicated rows), is written as null and recorded in the meta; see
     /// [`null_mistyped_values`](Self::null_mistyped_values).
     pub fn map_record_with_metadata(
         &self,

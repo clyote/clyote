@@ -213,16 +213,25 @@ fn cursor_values_compare_as_typed_values_never_as_raw_strings() {
             "{kind:?} {invalid}"
         );
     }
-    // An unparseable cursor fails ranking, so the run fails before publication.
-    assert_eq!(
-        WinnerRank::of(
-            &json!({"updated_at": "yesterday"}),
+    // An unparseable cursor fails ranking, so the run fails before publication. The refusal
+    // names the field, and a timestamp without an offset is one of the values it refuses.
+    for text in ["yesterday", "2024-06-01T09:00:00"] {
+        let refused = WinnerRank::of(
+            &json!({"updated_at": text}),
             Some(&date_time_cursor()),
             true,
-            0
-        ),
-        Err(ExecutionError::Response)
-    );
+            3,
+        );
+        let Err(ExecutionError::Mapping(error)) = refused else {
+            panic!("{text}: {refused:?}");
+        };
+        assert_eq!(
+            (error.code(), error.record_index(), error.path()),
+            ("CLY-MAPPING-INCOMPATIBLE", 3, "/updated_at"),
+            "{text}"
+        );
+        assert_eq!(error.in_stream(2).stream_index(), 2);
+    }
 }
 
 #[test]

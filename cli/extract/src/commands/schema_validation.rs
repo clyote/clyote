@@ -75,13 +75,23 @@ pub(crate) fn print_lines(
         .iter()
         .filter(|(_, validation)| validation.found_problems())
     {
-        console.out(&format!(
-            "Schema validation warning: {}: {} of {} record(s) did not match the declared schema; {} record(s) had a value written as null ({} value(s)).",
-            clyote_core::commit::stream_label(stream),
-            validation.mismatching,
-            validation.examined,
+        let nulled = format!(
+            "{} record(s) had a value written as null ({} value(s))",
             validation.rows_with_nulled_values,
             validation.nulled_values(),
+        );
+        // A database or file source declares no schema its records are examined against.
+        let examined = if validation.examined == 0 {
+            String::new()
+        } else {
+            format!(
+                "{} of {} record(s) did not match the declared schema; ",
+                validation.mismatching, validation.examined,
+            )
+        };
+        console.out(&format!(
+            "Schema validation warning: {}: {examined}{nulled}.",
+            clyote_core::commit::stream_label(stream),
         ));
     }
 }
