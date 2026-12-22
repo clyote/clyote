@@ -279,16 +279,23 @@ refused with `CLY-STAGE-BELONGS-IN-ORIGIN`: the stage is written in the Pipeline
 - **Idle.** A run that extracts nothing new still runs a stage that has not read the last commit. A stage with nothing
   new is idle.
 - **A failed stage.** The extraction is not undone. The run exits `3` (`CLY-RUN-STAGE-FAILED` in `--json`), names the
-  stage and the command that runs it again alone, does not run the stages that read it, and runs the others. A stage
-  that another run holds exits `75`; a cancelled run exits `4`.
+  stage and the command that runs it again alone, does not run the stages that read it, and runs the others. A
+  cancelled run exits `4`.
+- **`clyote serve`.** A served Pipeline runs its transform stages after each commit, and its enrich stages that say
+  `serve: true`. At its start the service checks each of those as a run does, and refuses to start when one is not
+  valid; it says once which enrich stages it will not run (`clyote_serve_stage_not_run`).
+- **A busy stage.** A stage that another run holds is `busy`: the two starts give one commit. `clyote run` exits `75`
+  (`pipeline_active` in `--json`). A run of `clyote serve` succeeds all the same, with the stage listed as `busy`: the
+  run that holds it, or the next one, does its work.
 - **Enrich stages** call a model, which costs money, so they run only with `--with-enrich`. Without it the run ends by
   naming them and the `clyote run --plan --stage ID` command that counts their calls.
 - **`--no-stages`** runs the extraction alone. A `view` or `files` source has no extraction: `clyote run` runs its stages
   over the source as it is, and `--no-stages` is refused (`CLY-RUN-NO-EXTRACTION`).
 - **`--json`** prints one object: the extraction's fields, unchanged, and `stages`, one entry for each stage with
-  `stage`, `tool` and `status` (`succeeded`, `failed`, `cancelled`, `skipped` for a stage whose input stage did not
+  `stage`, `tool` and `status` (`succeeded`, `failed`, `cancelled`, `busy`, `skipped` for a stage whose input stage did not
   finish, `pending` for an enrich stage that was not run), the stage's `run_id` and, when it did not finish, the
-  `command` for it.
+  `command` for it. A failed stage run also says `retryable` and `retry_class`: `retryable` is `false` when a repeat
+  cannot succeed, as for a row that does not fit its table (`ENR-OUTPUT-INVALID`).
 
 ## Running one stage
 
@@ -305,7 +312,7 @@ their manifests in the bundle. The Pipeline must hold a
 | `--pipeline` | The Pipeline document, as for `clyote run`. |
 | `--idempotency-key` | Names the run: a run started again with the same key returns the outcome of the first. Without it a key is generated and printed. The logical run ID is the UUID v5 of the pipeline and the key, the same derivation as `clyote run`. |
 | `--json` | Print the result, or the failure, as one JSON object. |
-| `--memory-limit-bytes` | The memory budget of the process, as for `clyote run`. Run limits (`limits.*`) and batching resources (`resources.batch_records`, `resources.batch_bytes`, `resources.record_bytes`, `resources.parent_cache_bytes`) live in the Pipeline document (`clyote transform` defaults `limits.max_records` to 1000000 and `limits.max_total_bytes` to 256 MiB). |
+| `--memory-limit-bytes` | The memory budget of the process, as for `clyote run`. Run limits (`limits.*`) and batching resources (`resources.batch_records`, `resources.batch_bytes`, `resources.record_bytes`, `resources.parent_cache_bytes`) live in the Pipeline document (a transform stage defaults `limits.max_records` to 1000000 and `limits.max_total_bytes` to 256 MiB). |
 | `--max-runs` | Run again, up to this many runs in all (1 to 1000, default 1), while each succeeds leaving windows for the next (`windows_remaining`): a backlog continues in this process. The first run has the ID of the key, the next ones IDs derived from it, so the same key retried later finds every run of the chain; the `--json` result of a chain adds `runs`. |
 | `--log-level` | `error`, `warn`, `info` (default) or `debug`; overrides `CLYOTE_TRANSFORM_LOG_LEVEL`. |
 

@@ -580,6 +580,18 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
             return refuse(&message);
         }
     }
+    // The stages an extraction entry runs itself: those the project does not list as entries.
+    for entry in &project.entries {
+        if let Some(loaded) = entry.loaded()
+            && let Err(message) = super::check_stages(
+                &entry.pipeline,
+                &loaded.pipeline_id,
+                &project.listed_stages(&entry.pipeline),
+            )
+        {
+            return refuse(&message);
+        }
+    }
     let mut maintenance_passes = Vec::new();
     for entry in &project.entries {
         match entry.loaded().map(super::maintenance_pass).transpose() {

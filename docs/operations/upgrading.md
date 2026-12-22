@@ -4,7 +4,10 @@
 
 0.3.0 keeps one spelling for each command, and there are no aliases:
 
-- `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` are words of `clyote`. The release archives and the image hold the file `clyote` and no other: a job that started another file starts `clyote` with the word as its first argument.
+- `clyote enrich`, `clyote ops` and `clyote mcp` are words of `clyote`. The release archives and the image hold the file `clyote` and no other: a job that started another file starts `clyote` with the word as its first argument.
+- `transform` is no longer a command word, and `enrich` keeps only the commands of its own. The verbs take the stages: `transform run` is `run --stage ID`, `transform serve` is `serve --rules`, `transform develop` and `transform sample` are `sample --stage ID`, `enrich run` is `run --with-enrich`, `enrich plan` is `run --plan`, `enrich status` is `status --stage ID`, and `validate` and `show pipeline --stage ID` do the rest. An old name answers with the new one and exits `64`.
+- `clyote run` now runs the `transform` stages of the Pipeline after the extraction. A job that started `transform run` after `run` drops that step, or passes `--no-stages` to keep them apart.
+- **`clyote serve` now runs the stages too.** 0.2.0 ran the extraction alone; 0.3.0 also runs each `transform` stage after its commit, and each `enrich` stage that says `serve: true`. If you schedule `transform run` beside `serve`, remove that schedule. While both exist, a stage started twice at once commits once: the other start is busy (exit `75`, `pipeline_active`), and a run of the service that finds a stage busy still succeeds. At its start `serve` checks every stage it will run and refuses to start when one is not valid.
 - The image tags that ended in `-ops` are gone. Use the one image and pass `ops` as the first argument.
 - `dry-run` is now `sample`.
 
@@ -34,7 +37,7 @@ What this means for you: install Clyote beside the old binaries, rename what the
 
 Any other name that carried the old word changed the same way, one for one.
 
-One command line is new rather than renamed: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the command of that name ([commands of the other surfaces](../reference/cli.md#commands-of-the-other-surfaces)). `runnel` 0.1.x refused `transform` and `enrich`. The names `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` work too.
+One command line is new rather than renamed: `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the command of that name ([commands of the other surfaces](../reference/cli.md#commands-of-the-other-surfaces)). `runnel` 0.1.x refused `transform` and `enrich`. Up to 0.2.0 `clyote transform ...` ran the same way; [from 0.3.0](#from-020-to-030) the verbs of `clyote` run the stages.
 
 ### Convert your own files
 

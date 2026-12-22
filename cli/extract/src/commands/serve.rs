@@ -236,6 +236,12 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
         eprintln!("CLYOTE_MANIFEST_SHA256 does not match the manifest bytes");
         return ExitCode::from(EXIT_NOT_STARTED);
     }
+    if let Some(path) = args.pipeline.as_deref()
+        && let Err(message) = check_stages(path, &loaded.pipeline_id, &[])
+    {
+        eprintln!("{message}");
+        return ExitCode::from(EXIT_NOT_STARTED);
+    }
     let pipeline =
         clyote_core::transform::pipeline_document(&loaded.pipeline_bytes).unwrap_or_default();
     args.resources = args.resources.with_pipeline_defaults(&pipeline);
@@ -355,6 +361,28 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
         return ExitCode::from(code);
     }
     ExitCode::from(EXIT_SUCCESS)
+}
+
+/// Checks the stages the service will run for the Pipeline at `path`, and says once which enrich
+/// stages it will not run.
+fn check_stages(
+    path: &std::path::Path,
+    pipeline_id: &str,
+    listed: &[String],
+) -> Result<(), String> {
+    let left = super::stages::check_served(path, listed).map_err(|message| {
+        let cli = clyote_core::product::command::CLI;
+        format!("{cli} serve configuration is invalid\n{message}")
+    })?;
+    for stage in left {
+        log::emit(&serde_json::json!({
+            "severity": "NOTICE",
+            "message": clyote_core::product::telemetry::SERVE_STAGE_NOT_RUN_EVENT,
+            "pipeline_id": pipeline_id,
+            "stage": stage,
+        }));
+    }
+    Ok(())
 }
 
 /// Check the destination's control-store contract before starting the service.
@@ -835,9 +863,10 @@ fn run_command(exe: PathBuf, idempotency_key: &str, args: &ServeArgs) -> Option<
     // input the service accepted.
     let pipeline = args.pipeline.as_ref()?;
     command.arg("--pipeline").arg(pipeline);
-    // The enrich stages that say `serve: true` run after the commit; no other one does.
+    // The stages run after the commit as the service runs them: of the enrich stages only those
+    // that say `serve: true`, and a stage another run holds is no failure of this one.
     if clyote_core::read_document_value(pipeline, "pipeline")
-        .is_ok_and(|document| !super::stages::served(&document).is_empty())
+        .is_ok_and(|document| super::stages::has_stages(&document))
     {
         command.arg("--serve-stages");
     }

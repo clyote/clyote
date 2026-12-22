@@ -4,6 +4,9 @@
 //!
 //! The key is a secret reference, read at the first call and sent only to the block's endpoint.
 //! Redirects are not followed, a request is never sent twice and no provider text is kept.
+//!
+//! An answer without `usage` is charged as the estimated input and the whole output the request
+//! allows, so no call passes a budget unseen.
 
 use std::io::Read;
 use std::time::{Duration, Instant, SystemTime};
@@ -226,19 +229,42 @@ fn answer(response: &Value, validator: &jsonschema::Validator) -> Result<Value, 
     Ok(output)
 }
 
+/// The input tokens of `request`, estimated from its bytes.
+fn estimated_input(request: &ModelRequest) -> Result<u64, ModelError> {
+    let bytes = user_text(request)?.len()
+        + request.system_instruction.len()
+        + request.response_schema.to_string().len();
+    Ok((bytes as u64).div_ceil(ESTIMATE_BYTES_PER_TOKEN))
+}
+
+/// What an answer without `usage` is charged: the estimated input and the whole output the request
+/// allows.
+fn assumed_charge(request: &ModelRequest, pricing: Pricing) -> Result<Charge, ModelError> {
+    let usage = Usage {
+        input_tokens: estimated_input(request)?,
+        input_audio_tokens: 0,
+        output_tokens: request.max_output_tokens,
+        thoughts_tokens: 0,
+    };
+    let cost_usd = usage
+        .cost_usd(&pricing)
+        .ok_or_else(|| ModelError::new(ModelErrorKind::InvalidRequest))?;
+    Ok(Charge { usage, cost_usd })
+}
+
 /// The answer and its cost. A billed answer that cannot be used keeps its charge.
 pub(crate) fn parse_response(
     response: &Value,
     validator: &jsonschema::Validator,
     pricing: Pricing,
     model: &str,
+    assumed: Charge,
 ) -> Result<ModelResponse, ModelError> {
-    let charge = charge(response, pricing);
+    let charge = charge(response, pricing).unwrap_or(assumed);
     let output = answer(response, validator).map_err(|mut error| {
-        error.charge = charge;
+        error.charge = Some(charge);
         error
     })?;
-    let charge = charge.ok_or_else(|| ModelError::new(ModelErrorKind::InvalidOutput))?;
     Ok(ModelResponse {
         output,
         model_version: response["model"]
@@ -255,16 +281,21 @@ impl Model for ChatModel {
     fn generate(&mut self, request: &ModelRequest) -> Result<ModelResponse, ModelError> {
         let validator = response_validator(&request.response_schema)?;
         let body = request_body(request)?;
-        let response = self.post(&body)?;
-        parse_response(&response, &validator, self.config.pricing, &request.model)
+        let pricing = self.config.pricing;
+        let assumed = assumed_charge(request, pricing)?;
+        let response = self.post(&body).map_err(|mut error| {
+            // A successful status with a body that cannot be read was still generated.
+            if error.kind == ModelErrorKind::InvalidOutput {
+                error.charge = Some(assumed);
+            }
+            error
+        })?;
+        parse_response(&response, &validator, pricing, &request.model, assumed)
     }
 
     fn count_tokens(&mut self, request: &ModelRequest) -> Result<TokenCount, ModelError> {
-        let bytes = user_text(request)?.len()
-            + request.system_instruction.len()
-            + request.response_schema.to_string().len();
         Ok(TokenCount {
-            total_tokens: (bytes as u64).div_ceil(ESTIMATE_BYTES_PER_TOKEN),
+            total_tokens: estimated_input(request)?,
             audio_tokens: 0,
         })
     }

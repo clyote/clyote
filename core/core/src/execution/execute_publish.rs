@@ -490,6 +490,10 @@ impl ExecutionPlan {
                             crate::quality::CODE_CHECK_FAILED,
                         )
                     }
+                    ExecutionError::OutputRowsInvalid => (
+                        crate::commit::TerminalStatus::Failed,
+                        crate::execution::CODE_OUTPUT_ROWS_INVALID,
+                    ),
                     ExecutionError::Mapping(mapping)
                         if mapping.code() == crate::schema_drift::CODE_UNDECLARED =>
                     {

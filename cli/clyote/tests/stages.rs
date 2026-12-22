@@ -5,10 +5,14 @@
 mod fake_vertex;
 #[path = "../../enrich/tests/support/responder.rs"]
 mod responder;
+#[allow(dead_code)]
+#[path = "../../extract/tests/support/serve_port.rs"]
+mod serve_port;
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use fake_vertex::{FakeVertex, Reply};
 use responder::{Script, generate_calls};
@@ -31,6 +35,18 @@ const DECLARED: &str = "
           properties:
             id: {type: integer}
             kind: {type: integer}
+            kind_taxonomy_version: {type: [string, \"null\"]}
+            _clyote_enrich_status: {type: string}";
+
+/// An enrich table that declares the input's `name`, a text, as a date and time.
+const DATED: &str = "
+        schema:
+          type: object
+          required: [id, kind_taxonomy_version, _clyote_enrich_status]
+          properties:
+            id: {type: integer}
+            name: {type: string, format: date-time}
+            kind: {type: [string, \"null\"]}
             kind_taxonomy_version: {type: [string, \"null\"]}
             _clyote_enrich_status: {type: string}";
 
@@ -158,8 +174,8 @@ enrich:
         self.typed(&all)
     }
 
-    /// Runs `clyote` with `args` as they are, in the bundle.
-    fn typed(&self, args: &[&str]) -> (Option<i32>, String, String) {
+    /// `clyote` with `args` as they are, in the bundle.
+    fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(BINARY);
         command
             .args(args)
@@ -170,7 +186,12 @@ enrich:
                 command.env_remove(name);
             }
         }
-        let output = command.output().expect("the binary starts");
+        command
+    }
+
+    /// Runs `clyote` with `args` as they are, in the bundle.
+    fn typed(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let output = self.command(args).output().expect("the binary starts");
         (
             output.status.code(),
             String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -320,6 +341,29 @@ fn a_wrong_type_in_an_enrich_stage_is_refused_before_any_request() {
     assert_eq!(code, Some(2), "{result} {stderr}");
     assert!(bundle.source.seen().is_empty(), "{stderr}");
     assert!(bundle.model.seen().is_empty(), "{stderr}");
+}
+
+#[test]
+fn a_row_the_offline_check_cannot_see_fails_the_stage_and_no_repeat_passes() {
+    // A text may hold a date: only the rows say this one does not.
+    let bundle = Bundle::new("unfit", "SELECT id, name FROM items", "string", DATED);
+    let (code, _, stderr) = bundle.clyote(&["validate"]);
+    assert_eq!(code, Some(0), "{stderr}");
+
+    let (code, result, stderr) = bundle.run("key-1", &["--with-enrich"]);
+
+    assert_eq!(code, Some(3), "{result} {stderr}");
+    let stage = &result["stages"][1];
+    assert_eq!(
+        stage["error_code"], "ENR-OUTPUT-INVALID",
+        "{result} {stderr}"
+    );
+    assert_eq!(stage["retryable"], false, "{result}");
+    assert!(
+        stderr.contains("ENR-OUTPUT-INVALID") && stderr.contains("date-time"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("bulbasaur"), "{stderr}");
 }
 
 #[test]
@@ -490,4 +534,107 @@ fn the_extract_and_transform_example_validates() {
         stdout.contains("Stage species (transform): valid."),
         "{stdout}"
     );
+}
+
+/// `clyote serve` over the bundle's Pipeline, on a port the system chooses.
+fn serve(bundle: &Bundle) -> Command {
+    bundle.command(&[
+        "serve",
+        "--port",
+        "0",
+        "--pipeline",
+        "pipelines/items/pipeline.yaml",
+    ])
+}
+
+#[test]
+fn a_service_refuses_a_broken_stage_at_its_start() {
+    let bundle = Bundle::new(
+        "serve-broken",
+        "SELECT id, nothing FROM items",
+        "string",
+        "",
+    );
+    let mut child = serve(&bundle)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let started = Instant::now();
+    while child.try_wait().expect("the child").is_none() {
+        if started.elapsed() > Duration::from_secs(60) {
+            let _ = child.kill();
+            panic!("the service started over a broken stage");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let output = child.wait_with_output().expect("the output");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("Stage species-stage (transform) is not valid"),
+        "{stderr}"
+    );
+    assert!(bundle.source.seen().is_empty(), "{stderr}");
+}
+
+#[test]
+fn a_service_names_once_the_enrich_stage_it_will_not_run() {
+    let bundle = Bundle::new("serve-left", "SELECT id, name FROM items", "string", "");
+    let service = serve_port::Serve::start(serve(&bundle));
+    let log = service.stderr_text();
+    assert_eq!(
+        log.matches("clyote_serve_stage_not_run").count(),
+        1,
+        "{log}"
+    );
+    assert!(log.contains("species-notes"), "{log}");
+}
+
+#[test]
+fn a_stage_started_twice_at_once_commits_once_and_the_other_start_is_busy() {
+    let bundle = Bundle::new("busy", "SELECT id, name FROM items", "string", "");
+    // A model that answers late, so that the first run holds the stage while the others start.
+    let (slow, _) = responder::start(Script {
+        delay: Duration::from_secs(10),
+        ..Script::default()
+    });
+    let path = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&path).expect("the pipeline");
+    let text = text.replace(&bundle.model.endpoint, &slow.endpoint);
+    std::fs::write(&path, text).expect("write");
+
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| bundle.run("key-1", &["--with-enrich"]));
+        let started = Instant::now();
+        while generate_calls(&slow) == 0 {
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "the first run never called the model"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+
+        // A second start of the stage says that it is busy.
+        let (code, alone, stderr) =
+            bundle.run("key-2", &["--with-enrich", "--stage", "species-notes"]);
+        assert_eq!(code, Some(75), "{alone} {stderr}");
+        assert_eq!(alone["code"], "pipeline_active", "{alone}");
+        assert_eq!(statuses(&alone), [("species-notes", "busy")], "{alone}");
+
+        // A run of the service did its own work: a held stage is no failure of it.
+        let (code, served, stderr) = bundle.run("key-3", &["--with-enrich", "--serve-stages"]);
+        assert_eq!(code, Some(0), "{served} {stderr}");
+        assert_eq!(statuses(&served)[1], ("species-notes", "busy"), "{served}");
+        assert!(served.get("code").is_none(), "{served}");
+
+        let (code, first, stderr) = first.join().expect("the first run");
+        assert_eq!(code, Some(0), "{first} {stderr}");
+        assert_eq!(
+            statuses(&first)[1],
+            ("species-notes", "succeeded"),
+            "{first}"
+        );
+    });
+    assert_eq!(generate_calls(&slow), 2);
 }

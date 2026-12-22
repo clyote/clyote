@@ -231,6 +231,7 @@ fn a_failure_names_whether_running_again_can_end_differently() {
     // retryable, as every failed run was before the class existed.
     for (code, class) in [
         ("configuration_invalid", "input"),
+        (ExecutionError::OutputRowsInvalid.code(), "input"),
         ("CLY-MANIFEST-INVALID", "input"),
         ("CLY-EXECUTION-SECRET", "config"),
         ("storage_failed", "transient"),

@@ -58,6 +58,19 @@ pub fn is_chat_base(text: &str) -> bool {
     })
 }
 
+/// One spelling of a base URL [`is_chat_base`] accepts: the host in lower case, no default port and
+/// no trailing slash. The path keeps its case.
+pub(crate) fn normalized_base(text: &str) -> String {
+    let Some((scheme, rest)) = text.split_once("://") else {
+        return text.to_owned();
+    };
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let authority = authority.to_ascii_lowercase();
+    let default_port = if scheme == "https" { ":443" } else { ":80" };
+    let authority = authority.strip_suffix(default_port).unwrap_or(&authority);
+    format!("{scheme}://{authority}{}", path.trim_end_matches('/'))
+}
+
 fn is_vertex(host: &str) -> bool {
     let host = host.to_ascii_lowercase();
     host == VERTEX_HOST

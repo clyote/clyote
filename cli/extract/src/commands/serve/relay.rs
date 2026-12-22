@@ -96,9 +96,17 @@ pub(super) const TELEMETRY_EVENT_FIELDS: [&str; 5] =
     ["signal", "failures", "items_lost", "dropped", "suppressed"];
 
 /// The fields only `clyote_enrich_stopped` carries beyond the shared ones, for a stop that says
-/// what it concerns: the JSON pointer of the pipeline value, a column name and two counts. (`limit`
-/// is shared with other events and checked with them.) Every other forwarded event drops them.
-pub(super) const ENRICH_STOP_FIELDS: [&str; 4] = ["pointer", "column", "count", "needed"];
+/// what it concerns: the JSON pointer of the pipeline value, a column name, the two types of a
+/// value that does not fit it and two counts. (`limit` is shared with other events and checked
+/// with them.) Every other forwarded event drops them.
+pub(super) const ENRICH_STOP_FIELDS: [&str; 6] = [
+    "pointer",
+    "column",
+    "declared_type",
+    "found_type",
+    "count",
+    "needed",
+];
 
 /// The longest pointer and the longest column name an enrich stop forwards, in bytes.
 const POINTER_MAX_BYTES: usize = 256;
@@ -320,8 +328,8 @@ const HISTORY_ERROR_FIELDS: [&str; 4] = [
 ];
 
 /// The fields a forwarded event carries beyond those `project_error_fields` checks. Each value is
-/// kept only in its closed shape: `code`, `provider`, `operation`, `storage_class`, `stage` and
-/// `signal` as safe tokens, `limit` as a safe token or a count, `pointer` and `column` of an enrich
+/// kept only in its closed shape: `code`, `provider`, `operation`, `storage_class`, `stage`,
+/// `signal` and the two types of an enrich stop as safe tokens, `limit` as a safe token or a count, `pointer` and `column` of an enrich
 /// stop as bounded printable names,
 /// counts as unsigned numbers, `spill_configured` as a flag, `object` and `stream` as a printable key, the
 /// advice texts (`remedy`, `operator_action`, `warning`) as bounded printable ASCII, and
@@ -336,6 +344,8 @@ fn project_relay_fields(fields: &mut serde_json::Map<String, serde_json::Value>)
         "signal",
         "status_class",
         "position",
+        "declared_type",
+        "found_type",
     ] {
         let valid = fields
             .get(key)

@@ -73,7 +73,8 @@ pub(crate) struct RunArgs {
     /// rows that lack them, from the start of its input.
     #[arg(long, value_name = "FIELDS", value_delimiter = ',', requires = "stage")]
     pub(super) backfill: Vec<String>,
-    /// Set by `clyote serve`: run the enrich stages that say `serve: true`.
+    /// Set by `clyote serve`: run the enrich stages that say `serve: true`, and take a stage
+    /// that another run holds as no failure.
     #[arg(long, hide = true)]
     pub(super) serve_stages: bool,
     /// The stages `clyote serve` runs as entries of their own.

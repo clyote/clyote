@@ -20,9 +20,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
-use arrow::datatypes::SchemaRef;
+use arrow::datatypes::{DataType, FieldRef, SchemaRef};
 use arrow::json::ReaderBuilder;
-use clyote_core::execution::{DeduplicationProgress, ExecutionError};
+use clyote_core::execution::{CODE_OUTPUT_ROWS_INVALID, DeduplicationProgress, ExecutionError};
 use clyote_enrich::stats::{OperationRows, OperationRunStats};
 use clyote_enrich::{
     Checkpoint, EnrichBlock, EnrichedRow, ExecItem, Executor, GlobalTokens, Level, LimitReached,
@@ -182,6 +182,14 @@ pub fn refuse_row(stage: &str, error: &crate::plans::RowError) -> ExecutionError
     stop_about(Stop::REFUSED, error.code, &concern)
 }
 
+/// Reports rows that do not fit their table. No repeat of the run can succeed until the Pipeline
+/// or its input changes, so the failure is not [`ExecutionError::Configuration`], which a
+/// scheduler may retry.
+fn output_invalid(concern: &Concern) -> ExecutionError {
+    notice::stopped_about(Stop::REFUSED, Some(CODE_OUTPUT_ROWS_INVALID), None, concern);
+    ExecutionError::OutputRowsInvalid
+}
+
 /// Reports the stop of the stage with the registered code that names it, and fails the stage.
 fn stop_with_code(stop: Stop, code: &'static str) -> ExecutionError {
     stop_about(stop, code, &Concern::default())
@@ -288,12 +296,9 @@ impl EnrichProducer {
         let output = self.block.outputs.iter().find(|o| o.table == table);
         match (output, self.tables.get(table), self.targets.get(table)) {
             (Some(output), Some(plan), Some(target)) => Ok((output, plan, target)),
-            _ => Err(refuse(
-                &self.pipeline,
-                "ENR-OUTPUT-INVALID",
-                &format!("/enrich/outputs/{table}"),
-                "The table is not an output of the enrich stage.",
-            )),
+            _ => Err(output_invalid(&Concern::default().pointer(
+                &crate::validate::at_stage(&self.pipeline, &format!("/enrich/outputs/{table}")),
+            ))),
         }
     }
 
@@ -858,38 +863,76 @@ fn output_rows(
         .collect()
 }
 
-/// The column of `target` that `rows` do not fit, the first of them. Looked for only after the
-/// rows were refused as a whole.
-fn unfit_column(target: &SchemaRef, text: &[u8]) -> Option<String> {
+/// The first column of `target` that `rows` do not fit, and the type of the value that does not.
+/// Looked for only after the rows were refused as a whole. A required column that holds nothing
+/// is found as `null`. The value itself is never returned.
+fn unfit_column(target: &SchemaRef, rows: &[Value]) -> Option<(FieldRef, &'static str)> {
     target.fields().iter().find_map(|field| {
         let alone = std::sync::Arc::new(arrow::datatypes::Schema::new(vec![field.clone()]));
-        let fits = ReaderBuilder::new(alone)
-            .with_batch_size(BATCH_ROWS)
-            .build(std::io::Cursor::new(text))
-            .is_ok_and(|mut reader| reader.all(|batch| batch.is_ok()));
-        (!fits).then(|| field.name().clone())
+        let fits = |row: &Value| {
+            let Ok(mut text) = serde_json::to_vec(row) else {
+                return false;
+            };
+            text.push(b'\n');
+            ReaderBuilder::new(alone.clone())
+                .build(std::io::Cursor::new(text))
+                .is_ok_and(|mut reader| reader.all(|batch| batch.is_ok()))
+        };
+        let row = rows.iter().find(|row| !fits(row))?;
+        Some((field.clone(), json_type(&row[field.name().as_str()])))
     })
 }
 
+/// The JSON Schema type of `value`.
+fn json_type(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(number) if number.is_i64() || number.is_u64() => "integer",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+/// The type a table schema declares for a column of this Arrow type, in the words of the schema.
+fn declared_type(data_type: &DataType) -> &'static str {
+    match data_type {
+        DataType::Boolean => "boolean",
+        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => "integer",
+        DataType::Float16 | DataType::Float32 | DataType::Float64 => "number",
+        DataType::Decimal128(..) | DataType::Decimal256(..) => "number",
+        DataType::Date32 | DataType::Date64 => "date",
+        DataType::Timestamp(..) => "date-time",
+        DataType::List(_) | DataType::LargeList(_) => "array",
+        DataType::Struct(_) | DataType::Map(..) => "object",
+        _ => "string",
+    }
+}
+
 /// The rows as Arrow batches typed by the table's declared schema. A row that does not fit it (a
-/// required column that holds nothing) refuses the stage, naming the column.
+/// value of another type, or a required column that holds nothing) refuses the stage, naming the
+/// column, the type it declares and the type found.
 fn to_batches(
     stage: &str,
     target: &SchemaRef,
     table: &str,
     rows: &[Value],
 ) -> Result<Vec<RecordBatch>, ExecutionError> {
-    let invalid = |column: Option<String>| {
+    let invalid = |unfit: Option<(FieldRef, &'static str)>| {
         let mut path = format!("/output/stream_schemas/{table}");
-        if let Some(column) = &column {
+        if let Some((field, _)) = &unfit {
             path.push_str("/properties/");
-            path.push_str(&column.replace('~', "~0").replace('/', "~1"));
+            path.push_str(&field.name().replace('~', "~0").replace('/', "~1"));
         }
         let mut concern = Concern::default().pointer(&crate::validate::at_stage(stage, &path));
-        if let Some(column) = &column {
-            concern = concern.column(column);
+        if let Some((field, found)) = &unfit {
+            concern = concern
+                .column(field.name())
+                .types(declared_type(field.data_type()), *found);
         }
-        stop_about(Stop::REFUSED, "ENR-OUTPUT-INVALID", &concern)
+        output_invalid(&concern)
     };
     // The rows go through their JSON text, not through serde: a number of the workspace's JSON values
     // is not a primitive to a serializer.
@@ -904,7 +947,7 @@ fn to_batches(
         .map_err(|_| invalid(None))?;
     let mut batches = Vec::new();
     for batch in reader {
-        batches.push(batch.map_err(|_| invalid(unfit_column(target, &text)))?);
+        batches.push(batch.map_err(|_| invalid(unfit_column(target, rows)))?);
     }
     Ok(batches)
 }

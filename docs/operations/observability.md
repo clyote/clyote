@@ -280,13 +280,14 @@ its closed shape or the field is dropped (the event stays):
 | `object` | printable ASCII, 1 to 256 bytes (an object path, never a URL) |
 | `pointer` | a JSON pointer: starts with `/`, printable ASCII with no space, 1 to 256 bytes; only on `clyote_enrich_stopped` |
 | `column` | printable ASCII with no space, 1 to 128 bytes; only on `clyote_enrich_stopped` |
+| `declared_type`, `found_type` | a closed token (as above): a JSON Schema type, `date` or `date-time`; only on `clyote_enrich_stopped` |
 | `count`, `needed` | an unsigned whole number; only on `clyote_enrich_stopped` |
 | `field` | a JSON pointer, as `pointer` above; on the failed `clyote_run_terminal` and `clyote_run_lifecycle` events of a refused record |
 | `record_ordinal` | an unsigned whole number; on the same events |
 
 `unresolved`, `oldest`, `state_bytes`, `limit_bytes` and `warning` are kept only on the two
 partition-state events; `signal`, `failures`, `items_lost`, `dropped` and `suppressed` only on
-`clyote_telemetry_exporter_failed`; `pointer`, `column`, `count` and `needed` only on
+`clyote_telemetry_exporter_failed`; `pointer`, `column`, `declared_type`, `found_type`, `count` and `needed` only on
 `clyote_enrich_stopped` (`limit` is shared with the other events). On `clyote_store_etag_unreadable` the `reason` is kept when it is one of
 `missing`, `weak` or `unknown form`. On every other event `reason` stays a closed token. A free-text
 `reason`, such as the one of `clyote_raw_folder_refused`, is dropped. The fields of the existing
@@ -298,6 +299,7 @@ like every other event. Before, each was written straight to stderr and never ex
 
 | Event | Severity | Fields | When |
 | --- | --- | --- | --- |
+| `clyote_serve_stage_not_run` | `NOTICE` | `pipeline_id`, `stage` | `clyote serve` will not run an enrich stage, which does not say `serve: true`; once for each, at start |
 | `clyote_serve_listening` | `NOTICE` | `address`, `port` | `clyote serve` bound its listener, once per process; with `--port 0` it holds the port the system chose |
 | `clyote_serve_unauthorized` | `WARNING` | `method`, `route`, `reason` (`token_rejected`), `suppressed` | a request failed the token check |
 | `clyote_store_etag_unreadable` | `ERROR` | `provider`, `operation`, `object`, `reason` | an object store client refused an ETag; the line goes to the process's event sink, the one the run index warnings use |
@@ -1498,7 +1500,7 @@ names it in the [diagnostics reference](../reference/diagnostics.md).
 
 | Event | Severity | Fields | When |
 | --- | --- | --- | --- |
-| `clyote_enrich_stopped` | `ERROR`; `WARNING` for `token_limit` and `cancelled` | `component` (`enrich`), `reason`, `code` when the stop has a registered code, `step` when it names where, `pipeline_id` and `run_id` when the command has them, and what the stop concerns when it has it: `pointer`, `column`, `count`, `limit`, `needed` (see below) | A command or a stage stopped, or refused. |
+| `clyote_enrich_stopped` | `ERROR`; `WARNING` for `token_limit` and `cancelled` | `component` (`enrich`), `reason`, `code` when the stop has a registered code, `step` when it names where, `pipeline_id` and `run_id` when the command has them, and what the stop concerns when it has it: `pointer`, `column`, `declared_type`, `found_type`, `count`, `limit`, `needed` (see below) | A command or a stage stopped, or refused. |
 | `clyote_enrich_warning` | `WARNING` | `component`, `reason`, `step` when it names where, `pipeline_id`, `run_id` | The work went on, with something that needs a look. |
 | `clyote_enrich_ledger_entry` | `INFO` | `component`, `ledger_entry`, `pipeline_id`, `run_id` | The run opened its token ledger entry, the name `clyote enrich ledger release --entry` takes. |
 | `enrich.limit_reached` | `WARNING` (was unset, read as `INFO`) | `pipeline_id`, `run_id`, `limit` | The run stopped at a token total. It is not a failure: exit code 0. |
@@ -1514,6 +1516,8 @@ start). `step` is a closed token such as `validate`, `plan`, `estimate`, `backfi
 
 What a stop concerns is in fields of the same line, each only when the stop has it: `pointer` is the JSON pointer
 of the pipeline value (`/enrich/<stage>/limits/max_items_per_run`), `column` a column the pipeline or the input names,
+`declared_type` and `found_type` the type a column declares and the type of the value found in it (`ENR-OUTPUT-INVALID`;
+`null` is a required column that holds nothing, and the value is never logged),
 `count` what was counted and `limit` the limit it passed (`ENR-ITEM-LIMIT`: the rows of the window and the item limit;
 `token_limit`: the tokens used and the total; `calls_exhausted`: `limit` alone, the calls one run may make) and `needed`
 the tokens the refused call would have taken. A pointer or a column that is not 1 to 256 (128 for a column)

@@ -920,7 +920,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `ENR-OUTPUT-INVALID` | The enriched rows do not fit the table schema under enrich.<stage>.outputs.<table>.schema, or the table is not an output of the enrich stage. | Declare each column with the type the operation produces, and list required columns every row has. |
+| `ENR-OUTPUT-INVALID` | A produced row does not fit the table schema, so nothing is published and a repeat fails until the pipeline or its input changes. Paid results are cached. | See column, declared_type and found_type, then fix enrich.<stage>.outputs.<table>.schema or the input. The next run does not pay again. |
 
 ## partition
 

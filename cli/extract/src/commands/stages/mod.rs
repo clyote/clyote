@@ -14,6 +14,9 @@
 //!   returns what finished and runs only what did not.
 //! - **Models.** An enrich stage runs only with `--with-enrich`, or in `clyote serve` when it says
 //!   `serve: true`. Otherwise the run names it and the command that counts its calls.
+//! - **Serve.** At its start `clyote serve` checks every stage it will run, as a run does, and says
+//!   once which enrich stages it will not run. A stage that another run holds when the service's
+//!   run reaches it is busy, which is no failure of that run.
 
 mod kind;
 mod plan;
@@ -39,6 +42,7 @@ use clyote_core::transform::{Step, Tool};
 use clyote_runtime::companion::{self, Located};
 use clyote_runtime::exit::{
     EXIT_NOT_STARTED, EXIT_RETRY_LATER, EXIT_RUN_CANCELLED, EXIT_RUN_FAILED, EXIT_SUCCESS,
+    PIPELINE_ACTIVE,
 };
 use clyote_runtime::invocation::logical_run_id;
 use clyote_runtime::result::{self, Console};
@@ -75,6 +79,45 @@ pub(crate) fn served(document: &Value) -> BTreeSet<String> {
         .collect()
 }
 
+/// Whether the Pipeline `document` holds a stage.
+pub(crate) fn has_stages(document: &Value) -> bool {
+    Tool::ALL
+        .iter()
+        .any(|tool| !clyote_core::transform::stages(document, *tool).is_empty())
+}
+
+/// What `clyote serve` does at its start with the stages of the Pipeline at `pipeline`, but those
+/// in `listed`, which a serve project runs as entries of their own. Each stage the service will
+/// run is checked as `run` checks it, so a stage its tool refuses stops the start and not the
+/// first request. Returns the enrich stages the service will not run.
+pub(crate) fn check_served(pipeline: &Path, listed: &[String]) -> Result<Vec<String>, String> {
+    let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
+        // The load of the service reports a document that cannot be read.
+        return Ok(Vec::new());
+    };
+    let served = served(&document);
+    let mut left = Vec::new();
+    for tool in Tool::ALL {
+        for entry in clyote_core::transform::stages(&document, tool) {
+            let id = entry.id.to_owned();
+            if listed.contains(&id) {
+                continue;
+            }
+            if kind::of(tool).costs_money && !served.contains(&id) {
+                left.push(id);
+                continue;
+            }
+            let step = Step {
+                id,
+                tool,
+                after: Vec::new(),
+            };
+            check(&step, pipeline).map_err(|(code, message)| format!("{message}\n{code}"))?;
+        }
+    }
+    Ok(left)
+}
+
 /// The stages the run of `args` has to think about, or `None` for a Pipeline without any. A
 /// Pipeline that does not load is `None` too: the run's own load reports it. With `--plan` or
 /// `--stage`, which never extract, a Pipeline that loads is `Some` with or without stages.
@@ -82,11 +125,7 @@ pub(crate) fn of(args: &RunArgs) -> Option<Stages> {
     let path = args.pipeline.as_deref()?;
     let document = clyote_core::read_document_value(path, "pipeline").ok()?;
     let asked = args.plan || args.stage.is_some();
-    if !asked
-        && Tool::ALL
-            .iter()
-            .all(|tool| clyote_core::transform::stages(&document, *tool).is_empty())
-    {
+    if !asked && !has_stages(&document) {
         return None;
     }
     let loaded = super::load_selected_pipeline(Some(path)).ok()?;
@@ -332,8 +371,11 @@ pub(crate) fn run(
             });
         }
         value["stages"] = Value::Array(outcome.entries);
-        if outcome.exit != EXIT_SUCCESS && outcome.exit != EXIT_RUN_CANCELLED {
-            value["code"] = json!(STAGE_FAILED);
+        match outcome.exit {
+            EXIT_SUCCESS | EXIT_RUN_CANCELLED => {}
+            // Nothing failed: a stage is held by another run.
+            EXIT_RETRY_LATER => value["code"] = json!(PIPELINE_ACTIVE),
+            _ => value["code"] = json!(STAGE_FAILED),
         }
         console.out(&value.to_string());
     }
@@ -441,11 +483,16 @@ fn apply(
         let stopped =
             code == Some(i32::from(EXIT_RUN_CANCELLED)) || host.cancellation.is_cancelled();
         cancelled |= stopped;
-        busy |= code == Some(i32::from(EXIT_RETRY_LATER));
-        failed |= !stopped && code != Some(i32::from(EXIT_RETRY_LATER));
+        let held = !stopped && code == Some(i32::from(EXIT_RETRY_LATER));
+        busy |= held;
+        failed |= !stopped && !held;
         entry.insert(
             "status".to_owned(),
-            json!(if stopped { "cancelled" } else { "failed" }),
+            json!(match (stopped, held) {
+                (true, _) => "cancelled",
+                (_, true) => "busy",
+                _ => "failed",
+            }),
         );
         if let Some(code) = code {
             entry.insert("exit_code".to_owned(), json!(code));
@@ -464,7 +511,11 @@ fn apply(
         console.err(&format!(
             "{} {}{cause}.{extraction} Run this stage again alone: {}",
             name(step),
-            if stopped { "was cancelled" } else { "failed" },
+            match (stopped, held) {
+                (true, _) => "was cancelled",
+                (_, true) => "is busy: another run holds it",
+                _ => "failed",
+            },
             command(false)
         ));
         entries.push(Value::Object(entry));
@@ -481,7 +532,9 @@ fn apply(
         EXIT_RUN_FAILED
     } else if cancelled {
         EXIT_RUN_CANCELLED
-    } else if busy {
+    } else if busy && !args.serve_stages {
+        // The service's run did its own work: the run that holds the stage, or the next one,
+        // does the stage's.
         EXIT_RETRY_LATER
     } else {
         EXIT_SUCCESS
@@ -524,6 +577,8 @@ fn copy(answer: &Value, entry: &mut Map<String, Value>) {
         "idle",
         "error_code",
         "code",
+        "retryable",
+        "retry_class",
         "provider_calls",
         "cache_hits",
         "cost_usd",
@@ -631,6 +686,10 @@ fn wait(command: &mut Command, cancellation: &dyn CancellationPort) -> std::io::
         stderr: Vec::new(),
     })
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/stages/tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "../../../tests/unit/commands/stages/tests.rs"]

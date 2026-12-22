@@ -226,7 +226,9 @@ pub struct ModelConfig {
     pub pricing: Option<Pricing>,
     /// For `vertex`, replaces the provider's own origin, for a fake server or a proxy; for
     /// `chat_completions`, the base URL the request path is added to. Plain `http` is accepted only for
-    /// a loopback host. It does not change what a model returns, so it is not in any digest.
+    /// a loopback host. A `vertex` address is in no digest: a proxy or a fake server answers with the
+    /// same model. A chat-completions address is (see [`crate::digest`]): two servers may serve
+    /// different models under one name.
     pub endpoint: Option<String>,
     /// Allow the Vertex token to be sent to a non-Vertex HTTPS origin.
     pub allow_custom_endpoint: bool,

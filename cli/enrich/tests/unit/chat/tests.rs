@@ -1,4 +1,15 @@
+use std::sync::Arc;
+
+use arrow::array::{Array, RecordBatch, StringArray};
+use arrow::datatypes::{DataType, Field, Schema};
+use clyote_core::execution::ExecutionError;
+use clyote_enrich::MemoryCache;
+use clyote_runtime::derived::output::OutputSpec;
+use clyote_runtime::derived::run::{OutputProducer, Relations};
+
 use super::*;
+use crate::enrich::{EnrichProducer, SharedLimit, SharedTotals};
+use crate::validate::{ValidateArgs, check};
 
 #[path = "../../support/fake_vertex.rs"]
 mod fake_server;
@@ -150,4 +161,216 @@ fn only_https_or_loopback_bases_are_endpoints() {
             "{endpoint}"
         );
     }
+}
+
+fn without_usage(content: &str) -> Value {
+    let mut response = completion(content, "stop");
+    response.as_object_mut().unwrap().remove("usage");
+    response
+}
+
+#[test]
+fn an_answer_without_usage_is_charged_as_the_estimate_and_the_whole_output() {
+    let server = FakeVertex::start(vec![
+        Reply::json(without_usage(r#"{"label":"grass"}"#)),
+        Reply::json(without_usage(r#"{"other":1}"#)),
+        Reply {
+            status: 200,
+            body: "not JSON".into(),
+            headers: Vec::new(),
+        },
+    ]);
+    let mut model = model(&server.endpoint, None);
+    let expected = Usage {
+        input_tokens: model.count_tokens(&request()).unwrap().total_tokens,
+        input_audio_tokens: 0,
+        output_tokens: 256,
+        thoughts_tokens: 0,
+    };
+
+    let response = model.generate(&request()).unwrap();
+
+    assert_eq!(response.output, json!({"label":"grass"}));
+    assert_eq!(response.usage, expected);
+    assert!(response.cost_usd > 0.0);
+    for _ in 0..2 {
+        let error = model.generate(&request()).unwrap_err();
+        assert_eq!(error.kind, ModelErrorKind::InvalidOutput);
+        assert_eq!(error.charge.unwrap().usage, expected);
+    }
+}
+
+/// What one run of a chat stage over `rows` rows did, with `max_tokens` for its budget, against
+/// an endpoint that sends no `usage`. Its table declares the input's `text` column as
+/// `text_type`: the input is a view, so the offline check cannot know the column's type.
+struct StageRun {
+    result: Result<Vec<RecordBatch>, ExecutionError>,
+    calls: usize,
+    totals: crate::enrich::Totals,
+    stopped_at_the_budget: bool,
+}
+
+fn run_stage(rows: usize, max_tokens: u64, text_type: &str) -> StageRun {
+    let server = FakeVertex::start_with(Box::new(|_, _| {
+        Reply::json(without_usage(
+            r#"{"label":"plant","confidence":0.9,"rationale":"A plant."}"#,
+        ))
+    }));
+    let dir = std::env::temp_dir().join(format!("enrich-chat-{}", uuid::Uuid::new_v4()));
+    let destination = dir.join("dest");
+    std::fs::create_dir_all(&destination).unwrap();
+    std::fs::create_dir_all(dir.join("manifests/view")).unwrap();
+    std::fs::create_dir_all(dir.join("pipelines")).unwrap();
+    std::fs::write(
+        dir.join("manifests/view/manifest.yaml"),
+        format!(
+            "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: origin\n  path: {}\n  format: parquet\nstreams:\n  - name: notes\n",
+            destination.display()
+        ),
+    )
+    .unwrap();
+    let schema = json!({
+        "type": "object",
+        "required": ["id", "kind_taxonomy_version", "_clyote_enrich_status"],
+        "properties": {
+            "id": {"type": "string"},
+            "text": {"type": text_type},
+            "kind": {"type": ["string", "null"]},
+            "kind_taxonomy_version": {"type": ["string", "null"]},
+            "_clyote_enrich_status": {"type": "string"}
+        }
+    });
+    let pipeline = dir.join("pipelines/pipeline.yaml");
+    std::fs::write(
+        &pipeline,
+        format!(
+            r#"api_version: clyote/v1
+kind: pipeline
+id: notes-test
+source:
+  manifest: view
+destination:
+  manifest: local
+  config:
+    path: {destination}
+    format: parquet
+streams:
+  - name: notes
+    sync_mode: incremental
+enrich:
+  notes-test:
+    input: {{stream: notes}}
+    model:
+      provider: chat_completions
+      endpoint: {endpoint}/v1
+      name: example-model
+      pricing: {{input_text: 1.0, input_audio: 0.0, output: 2.0}}
+    budget:
+      max_tokens: {max_tokens}
+      max_output_tokens_per_item: 1000
+    rate:
+      max_concurrency: 1
+    outputs:
+      note_kinds:
+        primary_key: [id]
+        operations:
+          kind:
+            kind: classification
+            from: input.text
+            taxonomy: {{name: note-kinds, version: 1}}
+            labels: [{{id: animal, description: An animal.}}, {{id: plant, description: A plant.}}]
+            on_version_change: new_items_only
+        schema: {schema}
+"#,
+            destination = destination.display(),
+            endpoint = server.endpoint,
+        ),
+    )
+    .unwrap();
+    let valid = check(&ValidateArgs {
+        pipeline: Some(pipeline),
+        ..ValidateArgs::default()
+    })
+    .unwrap();
+    let totals = SharedTotals::default();
+    let limit = SharedLimit::default();
+    let mut producer = EnrichProducer::new(
+        valid.block.clone(),
+        "notes-test".to_owned(),
+        crate::run::tables(&valid),
+        Arc::new(MemoryCache::default()),
+        crate::models::factory(&valid.block).unwrap(),
+        totals.clone(),
+    )
+    .with_limits(None, limit.clone());
+    let spec = OutputSpec {
+        table: "note_kinds".to_owned(),
+        sql: String::new(),
+        primary_key: valid.block.outputs[0].primary_key.clone(),
+        order_by: None,
+        schema,
+    };
+    producer.prepare(std::slice::from_ref(&spec)).unwrap();
+    let ids: Vec<String> = (0..rows).map(|row| format!("n{row}")).collect();
+    let texts: Vec<String> = (0..rows)
+        .map(|row| format!("A fern, note {row}."))
+        .collect();
+    let batch = RecordBatch::try_new(
+        Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Utf8, false),
+            Field::new("text", DataType::Utf8, false),
+        ])),
+        vec![
+            Arc::new(StringArray::from(ids)),
+            Arc::new(StringArray::from(texts)),
+        ],
+    )
+    .unwrap();
+    let relations = Relations::from([("notes".to_owned(), vec![batch])]);
+    let result = producer.produce(&relations, &spec, Duration::from_secs(30));
+    let run = StageRun {
+        result,
+        calls: server.seen().len(),
+        totals: totals.get(),
+        stopped_at_the_budget: limit.get().is_some(),
+    };
+    std::fs::remove_dir_all(dir).unwrap();
+    run
+}
+
+#[test]
+fn an_endpoint_without_usage_is_asked_once_a_row_and_counts_against_the_budget() {
+    let run = run_stage(3, 1_000_000, "string");
+
+    let batches = run.result.unwrap();
+    assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 3);
+    let kinds = batches[0]
+        .column_by_name("kind")
+        .and_then(|column| column.as_any().downcast_ref::<StringArray>())
+        .unwrap();
+    assert_eq!(kinds.len() - kinds.null_count(), batches[0].num_rows());
+    assert_eq!(run.calls, 3);
+    assert!(!run.stopped_at_the_budget);
+    assert_eq!(run.totals.output_tokens, 3 * 1000);
+    assert!(run.totals.input_tokens > 0);
+
+    // A budget of one and a half calls: the second one is not made.
+    let one_call = (run.totals.input_tokens + run.totals.output_tokens) / 3;
+    let bounded = run_stage(3, one_call * 3 / 2, "string");
+
+    assert!(bounded.result.is_err());
+    assert!(bounded.stopped_at_the_budget);
+    assert_eq!(bounded.calls, 1);
+}
+
+#[test]
+fn a_row_that_does_not_fit_the_table_fails_as_one_that_no_repeat_can_pass() {
+    // The offline check accepts the document: only the rows say that `text` is no integer.
+    let run = run_stage(2, 1_000_000, "integer");
+
+    let error = run.result.unwrap_err();
+    assert_eq!(error, ExecutionError::OutputRowsInvalid);
+    let class = clyote_core::execution::retry_class(None, Some(error.code()));
+    assert!(!clyote_core::execution::is_retryable(class), "{class}");
+    assert_eq!(run.calls, 2);
 }

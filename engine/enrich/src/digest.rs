@@ -6,9 +6,10 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::block::{
-    Classification, EnrichBlock, ModelConfig, Operation, OperationKind, OutputSpec, Source,
-    TaxonomyRef,
+    Classification, EnrichBlock, ModelConfig, Operation, OperationKind, OutputSpec, Provider,
+    Source, TaxonomyRef,
 };
+use crate::endpoint;
 use crate::taxonomy::{Label, TaxonomyIdentity};
 
 /// The temperature of every call. Fixed, so a result is as repeatable as the model allows.
@@ -99,6 +100,17 @@ pub fn manual_identity(classification: &Classification) -> Option<TaxonomyIdenti
     }
 }
 
+/// The address that is part of what names a model, normalized. Only a chat-completions endpoint has
+/// one: `name` there is whatever the server calls its model (`default`, `local-model`), so two
+/// addresses must not share cached answers. A Vertex name says which model answers, at any address,
+/// so a Vertex digest holds no address.
+pub(crate) fn model_address(model: &ModelConfig) -> Option<String> {
+    match model.provider {
+        Provider::Vertex => None,
+        Provider::ChatCompletions => model.endpoint.as_deref().map(endpoint::normalized_base),
+    }
+}
+
 /// The digest of one operation: its kind and settings, the model, the prompt, the response schema,
 /// the generation settings and the taxonomy. Prices, rates and budgets are not part of it: they do
 /// not change what a model returns.
@@ -165,15 +177,19 @@ pub fn operation_digest(
     if let Some(metadata) = &operation.metadata {
         settings.insert("metadata".to_owned(), json!(metadata));
     }
+    let mut identity = json!({
+        "provider": model.provider.name(),
+        "name": operation.model_name(model),
+        "thinking_budget": model.thinking_budget,
+    });
+    if let Some(address) = model_address(model) {
+        identity["endpoint"] = json!(address);
+    }
     let document = json!({
         "digest_version": DIGEST_VERSION,
         "kind": kind,
         "input": input,
-        "model": {
-            "provider": model.provider.name(),
-            "name": operation.model_name(model),
-            "thinking_budget": model.thinking_budget,
-        },
+        "model": identity,
         "prompt": prompt,
         "response_schema": format!("{kind}@{BUILTIN_VERSION}"),
         "generation": {
@@ -210,3 +226,7 @@ pub fn output_digest(
         .collect();
     text_digest(&canonical_json(&Value::Array(digests)))
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/digest/tests.rs"]
+mod tests;

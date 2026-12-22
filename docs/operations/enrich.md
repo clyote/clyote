@@ -136,8 +136,8 @@ concurrent answers and their billed usage in durable checkpoints under its hidde
 directory. A worker waits for its answer to be checkpointed before making it available to dependent work.
 A retry can recover a checkpoint whose index was only partly published. The `result_id` is the SHA-256 of
 the audio's own SHA-256 (or the input text), the operation's name and its digest, so a rerun, a relanded or
-moved audio file, and a new pipeline over the same input reuse paid results. A change of model, prompt
-or taxonomy changes the digest. `clyote run --plan` shows the effect before a run. The version lock of a taxonomy is written to
+moved audio file, and a new pipeline over the same input reuse paid results. A change of model, prompt,
+taxonomy or chat-completions `endpoint` changes the digest. `clyote run --plan` shows the effect before a run. The version lock of a taxonomy is written to
 `[<prefix>/]_clyote/control/enrich/<pipeline>/taxonomies/<name>/v<N>.lock.json` before the run, and a version whose labels
 changed is refused with `ENR-TAXONOMY-EDITED-WITHOUT-VERSION` (exit code 2).
 
@@ -279,10 +279,18 @@ service or local model has been run.
 - The key is read at the first call and sent as `Authorization: Bearer` to that endpoint only. Redirects are not followed.
   Without `api_key_secret` the request carries no `Authorization`. A Pipeline names where its data and this secret go, so
   review a document you did not write before running it.
+- The address is part of what identifies a cached answer, because two servers may serve different models under one
+  name. Change `endpoint` to another host, port or path and the inputs are evaluated again and paid for again, as after
+  a change of model name. A change of the host's case, the default port or a trailing slash changes nothing. A `vertex`
+  stage keeps no address in its identity.
 - Text goes in and JSON comes out. A stage that reads audio, sets `mode: batch` or sets `thinking_budget` is refused with
   `ENR-PROVIDER-UNSUPPORTED`, which names the providers that can.
-- Token counts before a call are estimated from the length of the request, so a plan and a token limit are approximate
-  until the response reports its usage. A response without `usage` is refused.
+- Token counts before a call are estimated from the length of the request. So a plan says "about", and one request may
+  take a token limit a little past its value before the limit stops the next one.
+- An answer without `usage`, as many local servers send, is used and charged as the estimated input plus the whole output
+  the request allows (`budget.max_output_tokens_per_item`). Budgets, the token ledger and the usage totals count that
+  figure, and no field marks it as estimated: with such an endpoint, read the token counts and the cost as an upper
+  estimate, not as a bill.
 - The MCP server does not run these stages: it sends model requests only to Google's Vertex origin.
 
 ### One model per task

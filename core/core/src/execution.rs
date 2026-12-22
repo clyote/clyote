@@ -144,9 +144,9 @@ pub use continuation::{
 };
 pub use destination_secret::{DestinationSecretPin, resolve_destination_secret};
 pub use error::{
-    ExecutionError, ExecutionFailure, FailureKind, FailureStep, FileLandingFault, SourceHttpAction,
-    SourceHttpDiagnostic, SourceHttpFailureCategory, SourceHttpStopReason, is_retryable,
-    retry_class,
+    CODE_OUTPUT_ROWS_INVALID, ExecutionError, ExecutionFailure, FailureKind, FailureStep,
+    FileLandingFault, SourceHttpAction, SourceHttpDiagnostic, SourceHttpFailureCategory,
+    SourceHttpStopReason, is_retryable, retry_class,
 };
 pub use execute_commit::{CommittedExecution, CommittedExecutionError};
 pub use execute_publish::DestinationRunContext;

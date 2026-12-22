@@ -83,6 +83,8 @@ pub mod telemetry {
     /// The namespace of the instruments, spans and attributes of the runtime executable and the
     /// libraries: every such name is this, then a lower-case dotted path.
     pub const NAMESPACE: &str = "clyote.";
+    /// The event of an enrich stage that `clyote serve` will not run.
+    pub const SERVE_STAGE_NOT_RUN_EVENT: &str = "clyote_serve_stage_not_run";
 }
 
 /// The identifiers of the documents a user writes.

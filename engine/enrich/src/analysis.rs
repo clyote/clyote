@@ -211,6 +211,9 @@ fn plan(
     if model.provider != Provider::Vertex {
         identity["provider"] = json!(model.provider.name());
     }
+    if let Some(address) = crate::digest::model_address(model) {
+        identity["endpoint"] = json!(address);
+    }
     for (index, unit) in analysis.units.iter().enumerate() {
         let planned_unit = &planned[index];
         let digest = hashed(&json!({

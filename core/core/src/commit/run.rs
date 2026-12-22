@@ -175,6 +175,7 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
                 }
                 ExecutionError::EmptyOverwriteRejected => "empty_overwrite_rejected",
                 ExecutionError::QualityCheckFailed => crate::quality::CODE_CHECK_FAILED,
+                ExecutionError::OutputRowsInvalid => crate::execution::CODE_OUTPUT_ROWS_INVALID,
                 _ => "execution_failed",
             }
         }

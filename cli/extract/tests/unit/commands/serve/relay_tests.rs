@@ -831,6 +831,8 @@ fn an_enrich_stop_keeps_what_it_concerns_in_its_closed_shapes() {
         "step": "plan",
         "pointer": "/enrich/columns/0",
         "column": "notes",
+        "declared_type": "date-time",
+        "found_type": "string",
         "count": 12,
         "limit": 10,
         "needed": 14,
@@ -839,6 +841,8 @@ fn an_enrich_stop_keeps_what_it_concerns_in_its_closed_shapes() {
     .expect("the enrich stop is forwarded");
     assert_eq!(event["pointer"], "/enrich/columns/0");
     assert_eq!(event["column"], "notes");
+    assert_eq!(event["declared_type"], "date-time");
+    assert_eq!(event["found_type"], "string");
     assert_eq!(event["count"], 12);
     assert_eq!(event["limit"], 10);
     assert_eq!(event["needed"], 14);
@@ -849,12 +853,22 @@ fn an_enrich_stop_keeps_what_it_concerns_in_its_closed_shapes() {
         "message": "clyote_enrich_stopped",
         "pointer": "not a pointer",
         "column": "a column with spaces",
+        "declared_type": "a type with spaces",
+        "found_type": 7,
         "count": "twelve",
         "limit": "ten tokens",
         "needed": -1,
     }))
     .unwrap();
-    for key in ["pointer", "column", "count", "limit", "needed"] {
+    for key in [
+        "pointer",
+        "column",
+        "declared_type",
+        "found_type",
+        "count",
+        "limit",
+        "needed",
+    ] {
         assert!(wrong.get(key).is_none(), "{key}: {wrong}");
     }
     // Another event never forwards these names.
