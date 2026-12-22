@@ -163,6 +163,8 @@ fn a_budget_refusal_is_an_error_event_naming_the_limit_and_its_settings() {
         3,
         &BudgetRefusal {
             limit: BudgetLimit::Memory,
+            ceiling: None,
+            paired: false,
             memory_limit_bytes: 134_217_728,
             memory_held_bytes: 100_000_000,
             memory_peak_bytes: 120_000_000,

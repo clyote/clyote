@@ -435,11 +435,13 @@ fn format_check_report(report: &ExecutionReport, json: bool, reader: view::Reade
 /// is more: lines after it, or its `warnings` with `--json`.
 fn with_more_pages(report: String, args: &ExecutionArgs) -> String {
     let found = clyote_core::more_pages::take();
-    if found.is_empty() {
+    let over_limit = clyote_core::more_pages::take_over_limit();
+    if found.is_empty() && over_limit.is_none() {
         return report;
     }
     let subject = detect_words(args.pipeline.as_deref());
-    let warnings: Vec<String> = found.iter().map(|one| one.message(&subject)).collect();
+    let mut warnings: Vec<String> = found.iter().map(|one| one.message(&subject)).collect();
+    warnings.extend(over_limit);
     if args.json
         && let Ok(mut value) = serde_json::from_str::<Value>(&report)
     {

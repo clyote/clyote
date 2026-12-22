@@ -201,11 +201,16 @@ pub fn line_of(event: &Value) -> Option<String> {
         .filter_map(text)
         .collect();
     let label = painted(label, tone, std::io::stderr().is_terminal());
-    Some(if why.is_empty() {
+    let mut line = if why.is_empty() {
         format!("{label} {what}")
     } else {
         format!("{label} {what}: {}", why.join(", "))
-    })
+    };
+    // An event that says what to change, such as the limit a run stopped at.
+    if let Some(remedy) = text("remedy") {
+        line.push_str(&format!("\n  What to do: {remedy}"));
+    }
+    Some(line)
 }
 
 /// `1 record`, `2 records`.

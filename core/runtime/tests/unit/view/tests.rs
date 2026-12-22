@@ -67,6 +67,21 @@ fn progress_and_warnings_are_lines_and_what_the_command_says_is_not() {
 }
 
 #[test]
+fn a_stop_at_a_limit_says_which_limit_and_what_to_raise() {
+    let refused = json!({
+        "severity": "ERROR",
+        "message": "clyote_run_budget_refused",
+        "code": "CLY-RUN-BUDGET",
+        "limit": "pages",
+        "remedy": "The run reached limits.max_pages (100). Raise limits.max_pages",
+    });
+    assert_eq!(
+        line_of(&refused).unwrap(),
+        "Error: run budget refused: CLY-RUN-BUDGET\n  What to do: The run reached limits.max_pages (100). Raise limits.max_pages"
+    );
+}
+
+#[test]
 fn a_failure_says_the_cause_then_what_to_do_then_the_code() {
     let text = code_text("CLY-STATE-RESET-SCOPE-INVALID");
     let at = |part: &str| text.find(part).unwrap_or_else(|| panic!("{part}: {text}"));

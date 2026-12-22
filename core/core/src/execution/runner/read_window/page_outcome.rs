@@ -137,6 +137,21 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 .more_pages_by_stream
                 .insert(window.index, (evidence, false));
         }
+        // A check or a sample stops early: keep how many pages the source says it has.
+        if stream.pagination.is_some()
+            && !parent
+            && stream.async_retriever.is_none()
+            && matches!(self.mode, Mode::Check | Mode::Sample { .. })
+        {
+            crate::more_pages::note_pages(
+                &stream.metric_stream,
+                page.json,
+                page.items,
+                stream.extraction.field_path(),
+                self.limits.pages,
+                self.limits.requests,
+            );
+        }
         if (matches!(self.mode, Mode::Check) && !parent) || (schema_sample && !collected.is_empty())
         {
             return Ok(PageFlow::Stop);

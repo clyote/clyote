@@ -464,7 +464,7 @@ fn file_rows() -> Vec<FileRow> {
             files: &TRIO,
             code: 2,
             stdout: "",
-            stderr: "CLY-RUN-BUDGET\n  Action: Raise the limit the message names, such as the memory limit, or reduce the page size or the work of the run, then run again.\nRun `clyote explain CLY-RUN-BUDGET` for what this code means.\n",
+            stderr: "CLY-RUN-BUDGET\n  Action: Raise the limit the run names, such as limits.max_pages. If none is named, check limits.max_records and --memory-limit-bytes, or do less per run.\nRun `clyote explain CLY-RUN-BUDGET` for what this code means.\n",
         },
         FileRow {
             args: &[
@@ -482,7 +482,7 @@ fn file_rows() -> Vec<FileRow> {
             files: &TRIO,
             code: 2,
             stdout: "",
-            stderr: "{\"code\":\"CLY-RUN-BUDGET\",\"hint\":\"Raise the limit the message names, such as the memory limit, or reduce the page size or the work of the run, then run again.\",\"message\":\"CLY-RUN-BUDGET\"}\n",
+            stderr: "{\"code\":\"CLY-RUN-BUDGET\",\"hint\":\"Raise the limit the run names, such as limits.max_pages. If none is named, check limits.max_records and --memory-limit-bytes, or do less per run.\",\"message\":\"CLY-RUN-BUDGET\"}\n",
         },
     ]
 }
