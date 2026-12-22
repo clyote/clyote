@@ -234,7 +234,9 @@ fn on_granularity(cursor: &Cursor, at: DateTime<Utc>) -> bool {
     if cursor.granularity_months > 0 {
         return at.time() == NaiveTime::MIN
             && at.day() == 1
-            && at.month0() % cursor.granularity_months.min(12) == 0;
+            && at
+                .month0()
+                .is_multiple_of(cursor.granularity_months.min(12));
     }
     match cursor.granularity.num_microseconds() {
         Some(unit) if unit >= 86_400_000_000 => at.time() == NaiveTime::MIN,
