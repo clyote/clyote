@@ -407,7 +407,7 @@ async fn run_now(
 /// What a `GET /status` asks: with a `run_id`, one run; without one, the newest runs (`limit` is
 /// optional).
 fn status_selection(
-    parameters: &BTreeMap<String, String>,
+    parameters: &BTreeMap<&str, &str>,
 ) -> Result<(Option<String>, Option<u64>), Reply> {
     let refused = |body: &'static [u8]| Err(Reply::json(400, body));
     let run_id = match parameters.get("run_id") {
