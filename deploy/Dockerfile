@@ -38,6 +38,7 @@ COPY --from=compiled /out/bin/ /usr/local/bin/
 COPY --from=compiled /out/docs/ /usr/share/doc/clyote/
 COPY --from=compiled /out/manifests/ /usr/share/clyote/manifests/
 LABEL org.opencontainers.image.licenses="Apache-2.0"
+LABEL org.opencontainers.image.description="Extract, load, transform and enrich data from APIs, databases and files. One CLI, YAML files, an MCP server."
 WORKDIR /home/clyote
 USER clyote
 
