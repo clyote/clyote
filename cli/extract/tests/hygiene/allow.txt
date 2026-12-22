@@ -19,7 +19,6 @@ docs/architecture/conditional-get-note.md | undated design note written under th
 docs/architecture/idle-run-note.md | undated design note written under the former name; kept as history (judgement of the rename, see dev/tools/rename-clyote/PROTECT.txt)
 docs/architecture/run-index-note.md | undated design note written under the former name; kept as history (judgement of the rename, see dev/tools/rename-clyote/PROTECT.txt)
 docs/operations/upgrading.md | the old-to-new table of the 'Coming from' section and the upgrade history of 0.1.0 to 0.1.11 under the former name: the commands, codes and paths of those releases as they were
-docs/operations/build-features.md | the size table of the `v0.1.0-rc.1` release links the release job and the release page of the old repository, which keep their address
 core/core/tests/golden/schema-snapshot/0.1.7/ | frozen schema snapshot of the released 0.1.7: content and file names are the release's
 core/core/tests/golden/schema-snapshot/0.1.8/ | frozen schema snapshot of the released 0.1.8: content and file names are the release's
 core/core/tests/golden/schema-snapshot/0.1.9/ | frozen schema snapshot of the released 0.1.9: content and file names are the release's
