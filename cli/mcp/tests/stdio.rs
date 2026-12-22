@@ -1130,6 +1130,82 @@ fn a_tool_that_writes_is_refused_unless_the_server_was_started_with_the_option()
     assert!(!dir.join("outside/data").exists());
 }
 
+/// What an agent wrote with `run` it reads back: the status tools take a local destination inside
+/// the working directory, and refuse one that leaves it, by name or through a link.
+#[test]
+fn the_status_tools_read_the_local_destination_a_run_wrote() {
+    let dir = scenario_dir("status-local");
+    let source = MockSource::start();
+    install(&dir.join("work"), "bearer", &source);
+    let mut session = Session::start(
+        &dir,
+        &["--allow-effects", "--secret-env", "FASE1_SECRET"],
+        &[("FASE1_SECRET", BEARER_TOKEN)],
+    );
+    let arguments = json!({"pipeline": "pipelines/pipeline.yaml"});
+    let ran = session.call("run", arguments.clone());
+    assert_eq!(ran["isError"], false, "{ran}");
+
+    for tool in ["status", "list_runs", "show_state"] {
+        let read = session.call(tool, arguments.clone());
+        assert_eq!(read["isError"], false, "{tool}: {read}");
+    }
+    let listed = session.call("list_runs", arguments.clone());
+    let run_id = listed["structuredContent"]["output"]["runs"][0]["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no run listed: {listed}"))
+        .to_owned();
+    let shown = session.call(
+        "show_run",
+        json!({"run": run_id, "pipeline": "pipelines/pipeline.yaml"}),
+    );
+    assert_eq!(shown["isError"], false, "{shown}");
+
+    let pipeline = dir.join("work/pipelines/pipeline.yaml");
+    let calls = [
+        ("status", arguments.clone()),
+        ("list_runs", arguments.clone()),
+        ("show_state", arguments.clone()),
+        (
+            "show_run",
+            json!({"run": run_id, "pipeline": "pipelines/pipeline.yaml"}),
+        ),
+    ];
+    std::fs::create_dir_all(dir.join("outside/data")).unwrap();
+    edit(
+        &pipeline,
+        "path: data",
+        &format!("path: {}", dir.join("outside/data").display()),
+    );
+    for (tool, arguments) in &calls {
+        let refused = session.call(tool, arguments.clone());
+        assert_eq!(
+            codes(&refused),
+            ["CLY-MCP-PATH-OUTSIDE-WORKDIR"],
+            "{tool}: {refused}"
+        );
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.join("outside/data"), dir.join("work/pipelines/away"))
+            .unwrap();
+        edit(
+            &pipeline,
+            &format!("path: {}", dir.join("outside/data").display()),
+            "path: away",
+        );
+        for (tool, arguments) in &calls {
+            let refused = session.call(tool, arguments.clone());
+            assert_eq!(
+                codes(&refused),
+                ["CLY-MCP-PATH-OUTSIDE-WORKDIR"],
+                "{tool}: {refused}"
+            );
+        }
+    }
+    session.finish();
+}
+
 #[test]
 fn no_credential_is_in_any_response_or_in_the_log() {
     let mut places: Vec<(String, Vec<u8>)> = Vec::new();
@@ -2067,30 +2143,28 @@ fn a_companion_version_probe_rejects_output_past_the_cap() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("CLY-MCP-COMPANION-UNAVAILABLE"));
 }
 
-/// `status` of a Pipeline reads the commit pointer of a `gcs` or `bigquery` destination only. A
-/// local destination is refused before `clyote` starts, and the two forms of the tool are exclusive.
+/// `status` of a Pipeline reads the destinations it can read without a secret. A type whose store
+/// needs one is refused before `clyote` starts, and the two forms of the tool are exclusive.
 #[test]
-fn status_reads_a_pipeline_only_when_its_destination_is_gcs_or_bigquery() {
+fn status_refuses_a_destination_that_needs_a_secret_to_read() {
     let dir = scenario_dir("status-pipeline");
     let work = dir.join("work");
     write(
         &work,
         "pipelines/pipeline.yaml",
-        &format!(
-            "api_version: clyote/v1\nkind: pipeline\nid: fase1-bearer\nsource:\n  manifest: probe\n{LOCAL_DESTINATION}"
-        ),
+        "api_version: clyote/v1\nkind: pipeline\nid: fase1-bearer\nsource:\n  manifest: probe\ndestination:\n  manifest: s3\n  config:\n    bucket: offline-example\n    format: parquet\n",
     );
     write(&work, "manifests/probe/manifest.yaml", PROBE_MANIFEST);
     let run_id = "00000000-0000-4000-8000-000000000001";
     let mut session = Session::start(&dir, &[], &[]);
-    let local = session.call(
+    let refused = session.call(
         "status",
         json!({"run_id": run_id, "pipeline": "pipelines/pipeline.yaml"}),
     );
     assert_eq!(
-        codes(&local),
+        codes(&refused),
         ["CLY-MCP-DESTINATION-TYPE-REFUSED"],
-        "{local}"
+        "{refused}"
     );
     let missing_pipeline = session.call("status", json!({"run_id": run_id}));
     assert_eq!(
@@ -3337,8 +3411,7 @@ fn the_audit_line_of_a_failed_run_carries_the_code_of_its_error_object() {
     let work = dir.join("work");
     let source = MockSource::start();
     install(&work, "bearer", &source);
-    // `status` reads the commit pointer of a `gcs`, `bigquery` or `duckdb` destination only, and
-    // refuses a local one before the command starts.
+    // A run id that is no UUID, so `status` fails before it opens any destination.
     write(
         &work,
         "pipelines/gcs-pipeline.yaml",

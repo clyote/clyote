@@ -480,7 +480,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "list_runs",
         title: "List runs",
-        description: "`clyote list runs`: the newest runs of a pipeline, with outcome, rows and exit code. Reads a `gcs`, `bigquery` or `duckdb` destination; for `local`, the result of `run` says it.",
+        description: "`clyote list runs`: the newest runs of a pipeline, with outcome, rows and exit code. Reads a `gcs`, `bigquery`, `duckdb` or `local` destination.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -543,7 +543,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "show_state",
         title: "Committed state of a pipeline",
-        description: "`clyote show state`: the committed state of each stream (`gcs`, `bigquery` or `duckdb`): last run, schema version and cursor kind, never cursor values.",
+        description: "`clyote show state`: the committed state of each stream (`gcs`, `bigquery`, `duckdb` or `local`): last run, schema version and cursor kind, never cursor values.",
         class: Class::Read,
         network: true,
         companion: None,

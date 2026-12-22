@@ -276,7 +276,7 @@ A call the server refuses by itself has `status` `refused`, `cause` and `diagnos
 | `CLY-MCP-ARGUMENT-INVALID` | An argument is unknown, missing, of the wrong type, out of range, or names no file; or a document that a companion reads cannot be read. |
 | `CLY-MCP-PATH-OUTSIDE-WORKDIR` | A path given to a tool, or a file a pipeline names (a linked document, a companion's file, or a CA file), leaves the working directory. |
 | `CLY-MCP-SOURCE-TYPE-REFUSED` | A tool was given a source whose type it does not read: a tool that reads from a source takes only `api`; a call about one stage takes `view`, `files`, `derived`, or a Pipeline that holds stages. |
-| `CLY-MCP-DESTINATION-TYPE-REFUSED` | A tool received an unsupported destination type. For example, `status` accepts `gcs`, `bigquery` and `duckdb`. |
+| `CLY-MCP-DESTINATION-TYPE-REFUSED` | A tool received an unsupported destination type. For example, `status` accepts `gcs`, `bigquery`, `duckdb` and `local`. |
 | `CLY-MCP-EFFECTS-DISABLED` | A tool with an effect was called on a server started without `--allow-effects`. |
 | `CLY-MCP-CONFIRM-REQUIRED` | A tool that deletes or resets was called without `confirm`, or with a value other than the expected text. |
 | `CLY-MCP-DESTRUCTIVE-LIMIT` | The calls of tools that delete or reset that `--max-destructive-calls` allows are used. |
@@ -396,7 +396,7 @@ A client that also has file tools reads and writes the working directory itself,
 
 ## Limits of this version
 
-- `status`, `list_runs`, `show_run` and `show_state` read the commit pointer of a `gcs` or `bigquery` destination, or a local DuckDB database. `clyote status` and `clyote show state` themselves read a `local` store; the limit is the MCP server's: these tools take only `gcs`, `bigquery` and `duckdb` destinations. `list_runs` lists the newest runs (`limit`, default 10, at most 100); `show_state` always hides cursor values. The result of `run` carries the status of that run.
+- `status`, `list_runs`, `show_run` and `show_state` take a `gcs`, `bigquery`, `duckdb` or `local` destination; a `local` directory and a DuckDB file must be inside the working directory. Their command gets no secret value and only the Google Cloud credential settings, so read an `s3`, `azure_blob` or database destination with `clyote status` itself. `list_runs` lists the newest runs (`limit`, default 10, at most 100); `show_state` always hides cursor values. The result of `run` carries the status of that run.
 - `sample` with `all` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `sample` without `all` then gives a count of a few pages, and it returns records only with `show`.
 - `validate` takes a pipeline or a serve project: the server validates a manifest only through a pipeline that reads it.
 - The stdio transport is the only one. There is no HTTP transport and no OAuth authentication, so a client that connects to a remote server cannot reach it.
