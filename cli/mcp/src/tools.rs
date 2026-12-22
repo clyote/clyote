@@ -20,16 +20,22 @@ use crate::report::{Shape, output_codes, report};
 
 mod catalog;
 mod help;
+mod maintenance;
 mod manifest;
 mod output;
 mod refusal;
+mod run;
 mod summary;
 pub(crate) use catalog::TOOLS;
 use catalog::path_flag;
+use maintenance::{
+    command_report, ops_clean, ops_flat_parts, ops_iceberg, ops_migrate, ops_repartition, repair,
+};
 use manifest::manifest_with_report;
 pub(crate) use output::catalog as output_schema_catalog;
 pub(crate) use output::offered as output_schemas_offered;
 use refusal::{Dispatched, NOT_REFUSED, UNKNOWN_TOOL, refuse};
+use run::{approved_enrich, reset_state, run};
 pub(crate) use summary::LEADING;
 use summary::{DETAILS, summarize};
 
@@ -210,6 +216,8 @@ impl Tool {
             },
             "ops_clean" if enabled("delete") && enabled("cache") => deletes("cache_prune"),
             "ops_clean" if enabled("delete") => deletes("gc"),
+            // Opening a local cache can create its store.
+            "ops_clean" if enabled("cache") => Class::Writes("writes_destination"),
             "ops_repartition" if arguments.contains_key("from_plan") => {
                 deletes("repartition_apply")
             }
@@ -1297,351 +1305,6 @@ fn show_state(
     pointer_command(server, id, admitted, argv)
 }
 
-/// `clyote run`. With `with_enrich` it spends, so it needs the typed confirmation: without it the
-/// call is the plan, with the most the enrich stages may cost, and nothing runs. With it, the
-/// operator must also have approved the Pipeline's digest before anything starts, and the run is
-/// pinned to those bytes. The token limits are `clyote enrich`'s own, for every caller.
-fn run(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let asked = arguments.value("plan") == Some(&Value::Bool(true));
-    let enrich = arguments.value("with_enrich") == Some(&Value::Bool(true));
-    let pipeline_id = guard::pipeline_id(admitted.pipeline());
-    let consent = format!(
-        "{}:enrich",
-        pipeline_id.as_deref().unwrap_or("<pipeline id>")
-    );
-    let unconfirmed = enrich
-        && !asked
-        && (pipeline_id.is_none()
-            || arguments.value("confirm").and_then(Value::as_str) != Some(consent.as_str()));
-    let plan = asked || unconfirmed;
-    let pinned = (enrich && !plan)
-        .then(|| approved_enrich(server, admitted.pipeline()))
-        .transpose()?;
-    // `--quiet` keeps the progress events of the run out of the result; errors still come.
-    let mut argv = words(&["run", "--json", "--quiet", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
-    for name in ["stage", "with_enrich", "no_stages", "backfill"] {
-        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
-    }
-    if plan {
-        argv.push("--plan".into());
-    } else {
-        arguments.flag("max_runs", "--max-runs", &mut argv);
-        arguments.flag("idempotency_key", "--idempotency-key", &mut argv);
-    }
-    let mut command = command_for(server, &server.clyote, ChildEnvironment::Clyote);
-    name_stage_tools(server, &mut command);
-    if let Some(pin) = &pinned {
-        command.env(clyote_core::product::env::PIPELINE_CONFIG_SHA256, pin);
-    }
-    let captured = spawn(
-        server,
-        id,
-        admitted,
-        command,
-        argv,
-        CLYOTE_UNAVAILABLE,
-        "The clyote executable",
-    )?;
-    let mut reply = report(captured, Shape::Json);
-    if plan {
-        name_hosts(admitted.pipeline(), &mut reply.body);
-    }
-    if unconfirmed && !reply.is_error {
-        reply.body["ran"] = Value::Bool(false);
-        reply.body["confirm_required"] = Value::from(consent);
-    }
-    Ok(reply)
-}
-
-/// Say in the plan of `body`, for each enrich stage, the host its rows go to.
-fn name_hosts(pipeline: &Path, body: &mut Value) {
-    let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
-        return;
-    };
-    let stages = body
-        .pointer_mut("/output/stages")
-        .and_then(Value::as_array_mut);
-    for entry in stages.into_iter().flatten() {
-        let Some(block) = entry["stage"]
-            .as_str()
-            .and_then(|stage| document["enrich"].get(stage))
-        else {
-            continue;
-        };
-        entry["sends_rows_to"] = Value::from(companion::model_host(block));
-    }
-}
-
-/// `clyote reset state` of one stream. Without `plan` the guard has checked `confirm`, which is
-/// the consent the command asks for with `--yes`.
-fn reset_state(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["reset", "state", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
-    arguments.flag("stream", "--stream", &mut argv);
-    argv.push(
-        if arguments.value("plan") == Some(&Value::Bool(true)) {
-            "--plan"
-        } else {
-            "--yes"
-        }
-        .into(),
-    );
-    Ok(report(
-        clyote(server, id, admitted, argv)?,
-        Shape::Text("output"),
-    ))
-}
-
-fn approved_enrich(server: &Server, path: &Path) -> Result<String, Stop> {
-    let pin = server.environment.iter().find_map(|(name, value)| {
-        (name == clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256)
-            .then_some(value)
-            .and_then(|value| value.to_str())
-    });
-    check_enrich_pipeline(path, &pointer("pipeline"), pin)
-}
-
-/// What a maintenance command is told about writing. The guard lets a call that removes or
-/// rewrites through with its typed confirmation only, so `--yes` is never said without one.
-fn plan_or_yes(plan: bool) -> OsString {
-    if plan { "--plan" } else { "--yes" }.into()
-}
-
-/// The words of `clyote ops <verb> --json` on the Pipeline of the call.
-fn ops_words(verb: &str, admitted: &Admitted) -> Vec<OsString> {
-    let mut argv = words(&[verb, "--json"]);
-    argv.push(path_flag("--pipeline", admitted.pipeline()));
-    argv
-}
-
-fn ops_run(
-    server: &Server,
-    id: &Value,
-    admitted: &Admitted,
-    argv: Vec<OsString>,
-) -> Result<Reply, Stop> {
-    let captured = companion_run(server, id, admitted, Companion::Ops, argv, None)?;
-    Ok(command_report(captured))
-}
-
-/// `clyote ops clean`. Without `delete` it only lists. With `cache`, `clyote ops` runs `clyote
-/// enrich`, which holds the cache, so that tool is named to it.
-fn ops_clean(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let enabled = |name| arguments.value(name) == Some(&Value::Bool(true));
-    let mut argv = ops_words("clean", admitted);
-    for name in ["files", "cache", "retention_days", "timeout_seconds"] {
-        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
-    }
-    argv.extend(admitted.kept().map(|path| path_flag("--keep", path)));
-    argv.push(plan_or_yes(!enabled("delete")));
-    if !enabled("cache") {
-        return ops_run(server, id, admitted, argv);
-    }
-    let Some(program) = server.companions.get(Companion::Ops) else {
-        return Err(Stop::Refused(Refusal::new(
-            companion::UNAVAILABLE,
-            "",
-            companion::install_hint(Companion::Ops),
-        )));
-    };
-    let mut command = command_for(server, program, ChildEnvironment::Companion);
-    name_stage_tools(server, &mut command);
-    let captured = spawn(
-        server,
-        id,
-        admitted,
-        command,
-        argv,
-        companion::UNAVAILABLE,
-        &format!("The {} executable", Companion::Ops.command()),
-    )?;
-    Ok(command_report(captured))
-}
-
-fn ops_migrate(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = ops_words("migrate", admitted);
-    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
-    argv.push(plan_or_yes(
-        arguments.value("plan") == Some(&Value::Bool(true)),
-    ));
-    ops_run(server, id, admitted, argv)
-}
-
-fn ops_iceberg(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["iceberg"]);
-    argv.push(path_flag("--pipeline", admitted.pipeline()));
-    arguments.flag("retain_snapshots", "--retain-snapshots", &mut argv);
-    argv.push(plan_or_yes(
-        arguments.value("plan") == Some(&Value::Bool(true)),
-    ));
-    ops_run(server, id, admitted, argv)
-}
-
-/// `clyote ops flat-parts`, which asks only when it deletes.
-fn ops_flat_parts(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = ops_words("flat-parts", admitted);
-    if arguments.value("prune") == Some(&Value::Bool(true)) {
-        argv.extend(words(&["--prune", "--yes"]));
-    }
-    ops_run(server, id, admitted, argv)
-}
-
-/// `clyote ops repartition`: `--plan --out` writes the plan file and publishes nothing,
-/// `--from-plan` applies it.
-fn ops_repartition(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = ops_words("repartition", admitted);
-    let out = admitted.path("out");
-    if out.as_os_str().is_empty() {
-        argv.push(path_flag("--from-plan", admitted.path("from_plan")));
-        argv.push("--yes".into());
-    } else {
-        argv.push("--plan".into());
-        argv.push(path_flag("--out", out));
-    }
-    arguments.flag("stream", "--stream", &mut argv);
-    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
-    ops_run(server, id, admitted, argv)
-}
-
-/// `clyote repair`: the repair, `--plan` or `--abandon`. Every form that writes asks a person, so
-/// the guard has checked its typed confirmation.
-fn repair(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["repair", "--json"]);
-    argv.push(path_flag("--pipeline", admitted.pipeline()));
-    for name in [
-        "stream",
-        "from",
-        "to",
-        "step",
-        "dedup",
-        "allow_before_start_date",
-        "client_side_range",
-        "count",
-        "low_ratio",
-        "max_runs",
-        "abandon",
-    ] {
-        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
-    }
-    argv.push(plan_or_yes(
-        arguments.value("plan") == Some(&Value::Bool(true)),
-    ));
-    Ok(command_report(clyote(server, id, admitted, argv)?))
-}
-
-/// What a command said when it refused without a code: the `message` of its
-/// `{"error": ..., "message": ...}` line, such as the Pipelines `clean --cache` must be told to
-/// keep. A flag it names is an input of the tool.
-fn refusal_said(body: &Value) -> Option<String> {
-    let line = body["events"]
-        .as_array()?
-        .iter()
-        .find(|line| line["error"].is_string() && line["message"].is_string())?;
-    let mut said = line["message"].as_str()?.to_owned();
-    if said.contains("--keep") {
-        said.push_str(" Here: name them in the input `keep`.");
-    }
-    Some(said)
-}
-
-fn command_report(captured: Captured) -> Reply {
-    let mut reply = report(captured, Shape::Json);
-    let known = |code: &str| {
-        clyote_core::product::diagnostic::has_prefix(code)
-            && clyote_core::diagnostic_registry::lookup(code).is_some()
-    };
-    // The code of a failure is on standard error as a diagnostic, or in the error object of
-    // standard output, which the tool returns as `output` (CHANGELOG 0.1.0-rc.3, Breaking).
-    let on_stderr = reply.body["diagnostics"].as_array().is_some_and(|items| {
-        items
-            .iter()
-            .any(|item| item["code"].as_str().is_some_and(known))
-    });
-    if reply.is_error && !on_stderr && !output_codes(&reply.body).into_iter().any(known) {
-        let diagnostic = json!({
-            "code": "CLY-MCP-COMMAND-FAILED",
-            "message": refusal_said(&reply.body).unwrap_or_else(|| {
-                "The command failed. Read its output and messages for details.".to_owned()
-            }),
-        });
-        if let Some(items) = reply.body["diagnostics"].as_array_mut() {
-            items.push(diagnostic);
-        } else {
-            reply.body["diagnostics"] = json!([diagnostic]);
-        }
-    }
-    reply
-}
-
-/// Check the budget and the operator-approved digest against the same Pipeline bytes.
-fn check_enrich_pipeline(path: &Path, argument: &str, pin: Option<&str>) -> Result<String, Stop> {
-    use std::io::Read;
-
-    let invalid = || {
-        Refusal::new(
-            ARGUMENT_INVALID,
-            argument,
-            "The `clyote enrich` Pipeline document cannot be read or parsed.",
-        )
-    };
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(16 * 1024 * 1024 + 1).read_to_end(&mut bytes))
-        .map_err(|_| invalid())?;
-    let document = clyote_core::transform::pipeline_document(&bytes).ok_or_else(invalid)?;
-    companion::check_enrich(&document, argument)?;
-    let digest = clyote_core::digest::sha256_hex(&bytes);
-    if !pin.is_some_and(|pin| pin.eq_ignore_ascii_case(&digest)) {
-        return Err(Refusal::new(
-            ARGUMENT_INVALID,
-            argument,
-            "The `clyote enrich` Pipeline must match the operator-approved CLYOTE_ENRICH_MCP_PIPELINE_SHA256 digest. The Pipeline sets the model pricing used to estimate spend.",
-        ).into());
-    }
-    Ok(digest)
-}
-
 /// The options of `create stage`, as the arguments of the tool name them: the name without `--`
 /// and with `_` for `-`.
 const STAGE_OPTIONS: &[&str] = &[
@@ -1696,6 +1359,7 @@ fn create_stage(
 mod tests {
     use super::manifest::manifest_with_report;
     use super::refusal::{REFUSAL_CODES, REFUSED_OTHER, refusal_label};
+    use super::run::check_enrich_pipeline;
     use super::*;
 
     #[test]
@@ -2354,6 +2018,8 @@ mod tests {
             ("repair", json!({"abandon": "r"}), "repair_abandon"),
             ("repair", json!({"abandon": "r", "plan": true}), "none"),
             ("ops_iceberg", json!({"plan": true}), "none"),
+            ("ops_clean", json!({}), "none"),
+            ("ops_clean", json!({"cache": true}), "writes_destination"),
             ("ops_repartition", json!({"out": "p.json"}), "writes_files"),
             (
                 "ops_repartition",
@@ -2603,7 +2269,9 @@ mod tests {
                 .map(|(extra, set)| {
                     let mut form = extra.as_object().cloned().unwrap_or_default();
                     for property in tool.properties {
-                        if !property.required && property.name != "stream" {
+                        // A plan file says its own streams, so `--stream` is not given with it.
+                        let stream = property.name == "stream" && !form.contains_key("from_plan");
+                        if !property.required && !stream {
                             continue;
                         }
                         let value = match property.kind {

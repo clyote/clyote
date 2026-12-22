@@ -876,7 +876,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "ops_flat_parts",
         title: "",
-        description: "`clyote ops flat-parts`: finish publishing flat parts; with `prune`, also delete published names outside each stream's list.",
+        description: "Finish publishing flat parts; with `prune`, also delete published names outside each stream's list.",
         class: Class::Writes("writes_destination"),
         network: true,
         companion: Some(Companion::Ops),
@@ -891,7 +891,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "ops_clean",
         title: "",
-        description: "`clyote ops clean`: remove what nothing references any more: staged objects of failed or replaced runs, with `files` also unreferenced raw files, or with `cache` cached model answers. Without `delete` it only lists. `delete` needs `confirm`: `<pipeline id>:gc`, or `<pipeline id>:cache_prune` with `cache`.",
+        description: "Remove what nothing references any more: staged objects of failed or replaced runs, with `files` also unreferenced raw files, or with `cache` cached model answers. Without `delete` it only lists. `delete` needs `confirm`: `<pipeline id>:gc`, or `<pipeline id>:cache_prune` with `cache`.",
         class: Class::Read,
         network: true,
         companion: Some(Companion::Ops),
@@ -902,7 +902,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "cache",
                 Kind::Boolean,
-                "Clean the cache of model answers instead.",
+                "Clean the cache of model answers instead. Needs --allow-effects.",
             ),
             optional(
                 "keep",

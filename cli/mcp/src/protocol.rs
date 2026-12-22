@@ -495,7 +495,7 @@ mod tests {
             assert!(required.contains(&json!("plan")), "{tool}");
         }
         let allowed = listed(true);
-        assert_eq!(allowed.len(), default.len() + 6);
+        assert_eq!(allowed.len(), default.len() + 5);
         let writes: Vec<&str> = allowed
             .iter()
             .filter(|tool| tool["annotations"]["readOnlyHint"] == false)

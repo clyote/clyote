@@ -2777,6 +2777,7 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
         ("create_stage", json!({})),
         ("ops_flat_parts", json!({})),
         ("ops_clean", json!({"delete": true})),
+        ("ops_clean", json!({"cache": true})),
         ("ops_history_index", json!({"collect": true, "apply": true})),
         ("ops_migrate", json!({})),
         ("ops_repartition", json!({})),
