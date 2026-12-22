@@ -61,7 +61,7 @@ pub(crate) struct ServeArgs {
     /// Pipeline document; it names its source and destination.
     #[arg(long)]
     pipeline: Option<PathBuf>,
-    /// Bind address. Defaults to `0.0.0.0` in Cloud Run (`K_SERVICE` set) and `127.0.0.1` locally.
+    /// Bind address. Defaults to `0.0.0.0` when `K_SERVICE` is set, as on a container platform, and `127.0.0.1` otherwise.
     /// Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`.
     #[arg(long)]
     bind: Option<String>,
