@@ -224,11 +224,14 @@ fn run(
     let before = store.objects.clone();
     take_applied();
     take_refused();
+    let recorded =
+        crate::commit::read_stream_definition(&mut store, PIPELINE, STREAM, TIMEOUT).unwrap();
     let result = check(
         &mut store,
         PIPELINE,
         STREAM,
         mode,
+        recorded,
         Current {
             identity: &new_identity,
             definition: now,

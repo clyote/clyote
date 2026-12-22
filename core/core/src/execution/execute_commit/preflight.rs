@@ -175,17 +175,14 @@ impl ExecutionPlan {
             // `protect` is compared first, with what the committed rows were written under.
             let mut definition = self.stream_definition(index);
             protection.describe(index, &mut definition);
+            // Read once, for this comparison and for the drift check below.
             let recorded =
-                crate::commit::read_stream_definition(store, pipeline_id, stream_key, timeout)?
-                    .map(|(_, recorded)| recorded);
-            let pending = recorded
-                .as_ref()
-                .and_then(|recorded| recorded.pending.clone());
+                crate::commit::read_stream_definition(store, pipeline_id, stream_key, timeout)?;
+            let written_under = recorded.as_ref().map(|(_, recorded)| recorded);
+            let pending = written_under.and_then(|recorded| recorded.pending.clone());
             let protects = !definition.protect.is_empty()
                 || pending.is_some()
-                || recorded
-                    .as_ref()
-                    .is_some_and(|recorded| !recorded.protect.is_empty());
+                || written_under.is_some_and(|recorded| !recorded.protect.is_empty());
             let mut policy = self.schema_drift_of(index);
             let committed = if protects {
                 crate::commit::committed_output(store, pipeline_id, stream_key, timeout)?
@@ -200,7 +197,7 @@ impl ExecutionPlan {
                     stream_key,
                     mode,
                     &committed,
-                    recorded.as_ref(),
+                    written_under,
                     &definition,
                     hashed_key,
                 )? {
@@ -218,7 +215,7 @@ impl ExecutionPlan {
                     // Until this run commits, the record says what the committed rows hold, and
                     // that this run may publish rows under another protection. It is written
                     // before any row is read.
-                    let before = recorded.unwrap_or_default();
+                    let before = written_under.cloned().unwrap_or_default();
                     definition.pending = Some(crate::schema_drift::PendingProtect {
                         protect: std::mem::replace(&mut definition.protect, before.protect),
                         protect_key_check: std::mem::replace(
@@ -237,6 +234,7 @@ impl ExecutionPlan {
                     pipeline_id,
                     stream_key,
                     mode,
+                    recorded,
                     super::drift::Current {
                         identity,
                         definition: &definition,

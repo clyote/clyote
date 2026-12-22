@@ -49,5 +49,13 @@ fn protect_names_another_generation_and_its_absence_changes_nothing() {
     };
     assert_ne!(under('a').key().unwrap(), none.key().unwrap());
     assert_ne!(under('a').key().unwrap(), under('b').key().unwrap());
-    assert!(under('a').is_valid() && !under('x').is_valid());
+    // The golden fixture's output identity is a name, so validity is asked of one with digests.
+    let valid = |digit: char| ContinuationIdentity {
+        output: OutputIdentity {
+            schema: "0".repeat(64),
+            format: "1".repeat(64),
+        },
+        ..under(digit)
+    };
+    assert!(valid('a').is_valid() && !valid('x').is_valid());
 }
