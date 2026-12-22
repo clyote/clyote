@@ -104,5 +104,9 @@ fn paths_laid_over_an_envelope_keep_both() {
         panic!("{trie:?}");
     };
     assert_eq!(named["next"], ProbeNode::Capture);
-    assert_eq!(**rest, ProbeNode::Envelope(None));
+    // Its other keys are walked as the envelope was, one level further down.
+    assert_eq!(
+        **rest,
+        ProbeNode::Envelope(Some(Box::new(ProbeNode::Envelope(None))))
+    );
 }

@@ -7,7 +7,7 @@ use clyote_runtime::log::HTTP_ERROR_FIELDS;
 
 /// The structured events a `run` child writes that the service forwards to its own log. Every other
 /// event of the child is dropped, so a child's free text never reaches the service log.
-pub(super) const FORWARDED_EVENTS: [&str; 44] = [
+pub(super) const FORWARDED_EVENTS: [&str; 45] = [
     "clyote_run_lifecycle",
     "clyote_run_terminal",
     "clyote_serve_backoff_skipped",
