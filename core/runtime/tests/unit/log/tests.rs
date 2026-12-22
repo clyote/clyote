@@ -317,7 +317,7 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
         // so it is found as a quoted literal anywhere in the scanned sources.
         let quoted = format!("\"{name}\"");
         // An event whose name `product` defines is found by the constant that names it.
-        let constant = *name == clyote_core::product::telemetry::SERVE_STAGE_NOT_RUN_EVENT
+        let constant = name == clyote_core::product::telemetry::SERVE_STAGE_NOT_RUN_EVENT
             && texts
                 .iter()
                 .any(|text| text.contains("telemetry::SERVE_STAGE_NOT_RUN_EVENT"));
