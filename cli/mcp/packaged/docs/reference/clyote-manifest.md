@@ -24,7 +24,11 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    page_size: { type: integer, minimum: 1, maximum: 1000, default: 200 }
+    page_size:
+      type: integer
+      minimum: 1
+      maximum: 1000
+      default: 200
 base_url: https://pokeapi.co/api/v2/
 auth:
   type: none
@@ -41,8 +45,11 @@ streams:
     schema:
       type: object
       properties:
-        name: { type: string }
-        url: { type: string, format: uri }
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
       required: [name, url]
 ```
 
@@ -56,8 +63,12 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    start_date: { type: string, format: date }
-    end_date: { type: string, format: date }
+    start_date:
+      type: string
+      format: date
+    end_date:
+      type: string
+      format: date
   required: [start_date, end_date]
 base_url: https://api.nasa.gov/
 auth:
@@ -81,9 +92,13 @@ streams:
     schema:
       type: object
       properties:
-        date: { type: string, format: date }
-        title: { type: string }
-        url: { type: string }
+        date:
+          type: string
+          format: date
+        title:
+          type: string
+        url:
+          type: string
       required: [date, title]
 ```
 
@@ -158,11 +173,18 @@ base_url: https://api.example.invalid/
 streams:
   - name: snapshots
     job:
-      create: {path: snapshots, method: POST}
+      create:
+        path: snapshots
+        method: POST
       poll:
-        request: {path: "snapshots/{{ creation_response.id }}"}
+        request:
+          path: "snapshots/{{ creation_response.id }}"
         status_path: [status]
-        statuses: {running: [QUEUED], completed: [READY], failed: [ERROR], timeout: [EXPIRED]}
+        statuses:
+          running: [QUEUED]
+          completed: [READY]
+          failed: [ERROR]
+          timeout: [EXPIRED]
         timeout_minutes: 15
       target_path: [result_id]
       download:
@@ -171,9 +193,16 @@ streams:
           path: "results/{{ download_target }}"
         records_path: [items]
         decoder: json
-        pagination: {type: cursor, cursor_path: [next], param: cursor}
-      abort: {path: "snapshots/{{ creation_response.id }}/abort", method: POST}
-      delete: {path: "snapshots/{{ creation_response.id }}/delete", method: POST}
+        pagination:
+          type: cursor
+          cursor_path: [next]
+          param: cursor
+      abort:
+        path: "snapshots/{{ creation_response.id }}/abort"
+        method: POST
+      delete:
+        path: "snapshots/{{ creation_response.id }}/delete"
+        method: POST
 ```
 
 ### 5. File Landing
@@ -261,7 +290,8 @@ schemas:
   Item:
     type: object
     properties:
-      id: { type: string }
+      id:
+        type: string
 streams:
   - name: items
     path: items
@@ -582,13 +612,21 @@ dynamic_streams:
       schema:
         type: object
         properties:
-          id: {type: integer}
-          title: {type: string}
+          id:
+            type: integer
+          title:
+            type: string
 streams:
   - name: boards
     path: boards
     records_path: [boards]
-    schema: {type: object, properties: {id: {type: string}, slug: {type: string}}}
+    schema:
+      type: object
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
 ```
 
 The manifest above is `cli/extract/tests/fixtures/http-manifest-features/dynamic-streams.yaml`; `cli/extract/tests/http_manifest_features.rs` runs it against a local server. A manifest with `dynamic_streams` may have no `streams`.
@@ -617,9 +655,15 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    token_a: {type: string, secret: true}
-    token_b: {type: string, secret: true}
-    token_c: {type: string, secret: true}
+    token_a:
+      type: string
+      secret: true
+    token_b:
+      type: string
+      secret: true
+    token_c:
+      type: string
+      secret: true
 auth:
   type: token_pool
   credentials:
@@ -634,8 +678,15 @@ streams:
   - name: items
     path: items
     records_path: [data]
-    pagination: {type: cursor, cursor_path: [next], param: cursor}
-    schema: {type: object, properties: {id: {type: integer}}}
+    pagination:
+      type: cursor
+      cursor_path: [next]
+      param: cursor
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
 ```
 
 The Pipeline maps each key: `secrets: {token_a: env:POOL_A, token_b: env:POOL_B, token_c: env:POOL_C}`. The manifest is `token-pool.yaml` in the fixtures directory named above.
@@ -660,9 +711,13 @@ config_normalization:
   - remove_fields: [org]
   - remap:
       field: region
-      values: {europe: eu, america: us}
+      values:
+        europe: eu
+        america: us
   - add_fields:
-      page_size: {value: "{{ 50 }}", value_type: integer}
+      page_size:
+        value: "{{ 50 }}"
+        value_type: integer
     when: "{{ config.get('page_size') is none }}"
 ```
 
@@ -706,8 +761,10 @@ streams:
     schema:
       type: object
       properties:
-        sensor: { type: string }
-        value: { type: number }
+        sensor:
+          type: string
+        value:
+          type: number
       required: [sensor, value]
 ```
 
@@ -802,7 +859,11 @@ path of the key.
 
 ```yaml
 partitions:
-  resolve: { parent_stream: items, parent_key: id, param: ids, inject_into: request_parameter }
+  resolve:
+    parent_stream: items
+    parent_key: id
+    param: ids
+    inject_into: request_parameter
   group_size: 100
   deduplicate: true
 ```
@@ -863,7 +924,11 @@ Limits of the partial commit in 0.1.8:
 
 ```yaml
 partitions:
-  resolve: { parent_stream: items, parent_key: id, param: item_id, inject_into: path }
+  resolve:
+    parent_stream: items
+    parent_key: id
+    param: item_id
+    inject_into: path
   concurrency: 4
 ```
 
@@ -909,7 +974,9 @@ streams:
       descriptor: feed.pb
       message: feed.v1.Feed
       carry:
-        - {from: [header, taken_at], into: [entity], as: snapshot_time}
+        - from: [header, taken_at]
+          into: [entity]
+          as: snapshot_time
     records_path: [entity]
 ```
 
@@ -1008,13 +1075,17 @@ streams:
     records_path: [Envelope, Body, ListItemsResponse, Item]
     transformations:
       keys:
-        replace: {old: "@", new: ""}
+        replace:
+          old: "@"
+          new: ""
     primary_key: [id]
     schema:
       type: object
       properties:
-        id: { type: string }
-        Name: { type: string }
+        id:
+          type: string
+        Name:
+          type: string
 ```
 
 For this response, `records_path` selects the two `Item` elements, `{"@id": "1", "Name": "first"}`
@@ -1071,7 +1142,8 @@ streams:
     schema:
       type: object
       properties:
-        id: { type: string }
+        id:
+          type: string
 ```
 
 - The body needs `method` (a string) and `id` (a string or a number). One without them, a body that
@@ -1174,9 +1246,14 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    client_id: {type: string}
-    client_secret: {type: string, secret: true}
-    refresh_token: {type: string, secret: true}
+    client_id:
+      type: string
+    client_secret:
+      type: string
+      secret: true
+    refresh_token:
+      type: string
+      secret: true
 auth:
   type: oauth2_refresh_token
   token_url: https://auth.example.test/oauth/token
@@ -1188,7 +1265,11 @@ streams:
   - name: items
     path: items
     records_path: [data]
-    schema: {type: object, properties: {id: {type: integer}}}
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
 ```
 
 ### Signed requests
@@ -1221,7 +1302,9 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    signing_secret: {type: string, secret: true}
+    signing_secret:
+      type: string
+      secret: true
 auth:
   type: hmac
   secret: "{{ config.signing_secret }}"
@@ -1234,7 +1317,11 @@ streams:
   - name: items
     path: items
     records_path: [data]
-    schema: {type: object, properties: {id: {type: integer}}}
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
 ```
 
 ```yaml
@@ -1247,9 +1334,14 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    access_key_id: {type: string}
-    secret_access_key: {type: string, secret: true}
-    session_token: {type: string, secret: true}
+    access_key_id:
+      type: string
+    secret_access_key:
+      type: string
+      secret: true
+    session_token:
+      type: string
+      secret: true
 auth:
   type: sigv4
   access_key_id: "{{ config.access_key_id }}"
@@ -1261,7 +1353,11 @@ streams:
   - name: items
     path: items
     records_path: [data]
-    schema: {type: object, properties: {id: {type: integer}}}
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
 ```
 
 ### Pagination in the request body
@@ -1314,7 +1410,8 @@ streams:
     schema:
       type: object
       properties:
-        id: { type: string }
+        id:
+          type: string
       required: [id]
 ```
 
@@ -1346,8 +1443,10 @@ streams:
     schema:
       type: object
       properties:
-        id: { type: string }
-        amount: { type: number }
+        id:
+          type: string
+        amount:
+          type: number
   - name: events
     path: events
     primary_key: [id]
@@ -1358,6 +1457,8 @@ streams:
     schema:
       type: object
       properties:
-        id: { type: string }
-        count: { type: integer }
+        id:
+          type: string
+        count:
+          type: integer
 ```

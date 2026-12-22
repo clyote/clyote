@@ -46,10 +46,15 @@ streams:
     path: gs://raw-bucket/exports/orders/
     primary_key: [order_id]
     columns:                      # the columns the SQL reads, as a projection; `clyote validate` plans the SQL against them
-      - {name: order_id, type: integer, nullable: false}
-      - {name: customer, type: string}
-      - {name: amount, type: number}
-      - {name: updated_at, type: timestamp}
+      - name: order_id
+        type: integer
+        nullable: false
+      - name: customer
+        type: string
+      - name: amount
+        type: number
+      - name: updated_at
+        type: timestamp
 ```
 
 ```yaml
@@ -69,7 +74,8 @@ streams:
     sync_mode: incremental
 transform:
   orders-derived:                 # the stage id: over a files or view source it may be the Pipeline's own id
-    inputs: [{stream: orders}]    # the streams the stage reads, each a relation of the same name
+    inputs:  # the streams the stage reads, each a relation of the same name
+      - stream: orders
     outputs:
       orders_clean:
         sql: sql/orders_clean.sql
@@ -78,10 +84,15 @@ transform:
         schema:                   # the table's own schema; its rows are written to match it
           type: object
           properties:
-            order_id: {type: integer}
-            customer: {type: string}
-            amount: {type: number}
-            updated_at: {type: string, format: date-time}
+            order_id:
+              type: integer
+            customer:
+              type: string
+            amount:
+              type: number
+            updated_at:
+              type: string
+              format: date-time
           required: [order_id]
     output:
       prefix: derived/            # where the stage writes its tables
@@ -218,7 +229,8 @@ stage id to a stage, so one file says what is extracted and what is made of it:
 # pipelines/tickets-raw/pipeline.yaml, after the extraction's own keys
 transform:
   tickets-raw-transform:
-    inputs: [{stream: tickets}]
+    inputs:
+      - stream: tickets
     outputs:
       tickets:
         sql: sql/tickets.sql          # relative to the Pipeline file; reads the relation `tickets`
@@ -227,8 +239,10 @@ transform:
           type: object
           required: [id]
           properties:
-            id: {type: string}
-            subject: {type: [string, "null"]}
+            id:
+              type: string
+            subject:
+              type: [string, "null"]
 ```
 
 - **What a stage reads.** `inputs` lists the streams, and is always written: it is never filled from `streams`. Each
@@ -380,7 +394,10 @@ after the raw pipeline it reads:
 ```yaml
 api_version: clyote/v1
 kind: serve
-limits: {max_concurrent_runs: 3, memory_bytes: 1073741824, shutdown_seconds: 9}
+limits:
+  max_concurrent_runs: 3
+  memory_bytes: 1073741824
+  shutdown_seconds: 9
 pipelines:
   - pipeline: herbarium-memos/pipeline.yaml                # raw, every 60 s
   - pipeline: herbarium-memos-derived/pipeline.yaml         # derived, run in a child process

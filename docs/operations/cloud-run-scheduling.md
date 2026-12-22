@@ -316,8 +316,13 @@ the limits of the whole process:
 ```yaml
 api_version: clyote/v1
 kind: serve
-limits: {max_concurrent_runs: 3, memory_bytes: 1073741824, shutdown_seconds: 9}
-classes: {backfill: {max_concurrent_runs: 1}}
+limits:
+  max_concurrent_runs: 3
+  memory_bytes: 1073741824
+  shutdown_seconds: 9
+classes:
+  backfill:
+    max_concurrent_runs: 1
 pipelines:
   - pipeline: frequent/pipeline.yaml
   - pipeline: dimensions/pipeline.yaml

@@ -38,9 +38,16 @@ column that can be null (`ENR-STREAM-SCHEMA-REQUIRED-NULLABLE`) and a column the
 ```yaml
 enrich:
   tickets-raw-enrich:
-    input: {stream: tickets}
-    model: {provider: vertex, project: example-project, location: us-central1, name: gemini-2.5-flash}
-    budget: {max_tokens: 50000000, period: month}
+    input:
+      stream: tickets
+    model:
+      provider: vertex
+      project: example-project
+      location: us-central1
+      name: gemini-2.5-flash
+    budget:
+      max_tokens: 50000000
+      period: month
     outputs:
       tickets_enriched:
         primary_key: [id]
@@ -48,8 +55,12 @@ enrich:
           topic:
             kind: classification
             from: input.body
-            taxonomy: {file: taxonomies/tickets-raw-enrich-topic.yaml}
-            propose: {sample_size: 300, max_labels: 20, seed: 0}
+            taxonomy:
+              file: taxonomies/tickets-raw-enrich-topic.yaml
+            propose:
+              sample_size: 300
+              max_labels: 20
+              seed: 0
 ```
 
 `clyote run` leaves enrich stages out unless it is given `--with-enrich`, because they call a model: see
@@ -252,7 +263,9 @@ non-JSON output line leaves that call unanswered, recorded as `invalid_output`.
 A stage names its model provider in `enrich.<stage>.model.provider`: `vertex`, or the experimental
 [`chat_completions`](#chat-completions-endpoints-experimental).
 
-With `vertex`, `clyote enrich` calls Vertex AI with the caller's Application Default Credentials. Each operation's `model` overrides
+With `vertex`, `clyote enrich` calls Vertex AI with the caller's Application Default Credentials: on your own
+machine, what `gcloud auth application-default login` writes; in a job, its service account, or the file
+`GOOGLE_APPLICATION_CREDENTIALS` names. The Pipeline holds no key for it. Each operation's `model` overrides
 `enrich.<stage>.model.name` for generation, token counting, and batch submission. If you include `_clyote_enrich_model` in the
 output schema, it contains the distinct model names that produced the row's results, including cache hits.
 Multiple names appear in alphabetical order separated by commas. The column is null when no operation produced
@@ -298,7 +311,10 @@ service or local model has been run.
       endpoint: http://127.0.0.1:8080/v1        # HTTPS, or HTTP on a loopback host with a port
       name: local-model                         # the name the endpoint takes
       # api_key_secret: env:MODEL_API_KEY       # a secret reference, never the key itself
-      pricing: {input_text: 0, input_audio: 0, output: 0}
+      pricing:
+        input_text: 0
+        input_audio: 0
+        output: 0
 ```
 
 - The key is sent as `Authorization: Bearer` to that endpoint only. Redirects are not followed. A run or a proposal
@@ -331,7 +347,8 @@ The names below are examples of operator-chosen pins, not a statement about the 
 ```yaml
 enrich:
   tickets-enrich:
-    input: {stream: tickets}
+    input:
+      stream: tickets
     model:
       provider: vertex
       project: example-project
@@ -342,7 +359,9 @@ enrich:
         input_text: 0.30
         input_audio: 1.00
         output: 2.50
-    budget: {max_tokens: 50000000, period: day}
+    budget:
+      max_tokens: 50000000
+      period: day
     outputs:
       tickets_enriched:
         primary_key: [id]
@@ -351,7 +370,9 @@ enrich:
             kind: classification
             from: input.body
             model: gemini-2.5-flash-lite    # the task with a closed label set
-            taxonomy: {name: ticket-topic, version: 1}
+            taxonomy:
+              name: ticket-topic
+              version: 1
             labels:
               - id: billing
                 description: Charges, invoices and refunds.
@@ -425,7 +446,8 @@ By default an operation sees every column of the input row through its `metadata
 ```yaml
 enrich:
   tickets-raw-enrich:
-    input: {stream: tickets}
+    input:
+      stream: tickets
     allow_input: [body, payload.customer.note, channel]
 ```
 
@@ -448,15 +470,20 @@ the masked table, and point the `clyote enrich` stage at that output:
 ```yaml
 transform:
   tickets-mask:
-    inputs: [{stream: tickets}]
+    inputs:
+      - stream: tickets
     outputs:
       tickets_masked:
         sql: sql/tickets_masked.sql
         primary_key: [id]
-        schema: {type: object, required: [id]}
+        schema:
+          type: object
+          required: [id]
 enrich:
   tickets-enrich:
-    input: {pipeline: tickets-mask--tickets_masked, stream: tickets_masked}
+    input:
+      pipeline: tickets-mask--tickets_masked
+      stream: tickets_masked
     allow_input: [body]
 ```
 
@@ -518,8 +545,10 @@ cx:
     tone:
       type: string
       enum: [calm, upset]
-      instructions: {file: ../prompts/tone.md}   # or inline text
-    had_survey: {type: boolean}
+      instructions:  # or inline text
+        file: ../prompts/tone.md
+    had_survey:
+      type: boolean
   groups:
     survey: [had_survey, tone]
 ```
@@ -796,7 +825,8 @@ streams:
     sync_mode: full_refresh
 enrich:
   survey-memos-enrich:
-    input: {stream: survey_memos}
+    input:
+      stream: survey_memos
     skip:
       stream: memo_skip
       input_key: id
@@ -806,7 +836,8 @@ enrich:
 # Or with a local file beside the pipeline document (input rows from a stream with raw names):
 enrich:
   survey-memos-enrich:
-    input: {stream: survey_memos}
+    input:
+      stream: survey_memos
     skip:
       path: analyzed_memos.parquet
       input_key: id

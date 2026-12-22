@@ -33,9 +33,12 @@ streams:
     json_schema:
       type: object
       properties:
-        id: { type: integer }
-        updated_id: { type: integer }
-        total: { type: number }
+        id:
+          type: integer
+        updated_id:
+          type: integer
+        total:
+          type: number
 ```
 
 A manifest of this type is saved as `manifests/<id>/manifest.yaml` of the bundle, with `api_version: clyote/v1`
@@ -97,8 +100,11 @@ streams:
     json_schema:
       type: object
       properties:
-        id: { type: integer }
-        updated_at: { type: string, format: date-time }
+        id:
+          type: integer
+        updated_at:
+          type: string
+          format: date-time
 ```
  Each query streams rows into batches of at most 512 records and
 enforces the run's response-byte limit per serialized record together with the

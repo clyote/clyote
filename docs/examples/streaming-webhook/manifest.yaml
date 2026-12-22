@@ -53,9 +53,14 @@ streams:
           signed_payload: "{timestamp}.{body}"
         # The sender confirms a new subscription with a signed request that asks for an echo.
         handshake:
-          when: {field: [type], equals: url_verification}
-          challenge: {field: [challenge]}
-          respond: {as: json, field: challenge}
+          when:
+            field: [type]
+            equals: url_verification
+          challenge:
+            field: [challenge]
+          respond:
+            as: json
+            field: challenge
         responses:
           accepted: 200
           retry: 503
@@ -65,6 +70,8 @@ streams:
     schema:
       type: object
       properties:
-        sensor: {type: string}
-        value: {type: number}
+        sensor:
+          type: string
+        value:
+          type: number
       required: [sensor, value]

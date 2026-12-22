@@ -98,16 +98,23 @@ PokeAPI ──> pokeapi-raw ──> pokeapi-transform ──> pokeapi-enrich
 api_version: clyote/v1
 kind: pipeline
 id: pokeapi-raw
-source: {manifest: pokeapi}                # which API: the name of its manifest
+source:
+  manifest: pokeapi                        # which API: the name of its manifest
 destination:                               # which type of storage, and its settings
   manifest: local                          # or gcs; `clyote list destinations` shows the types
-  config: {format: parquet, path: data}
-streams: [{name: pokemon, sync_mode: full_refresh}]
-output: {write_mode: overwrite}
+  config:
+    format: parquet
+    path: data
+streams:
+  - name: pokemon
+    sync_mode: full_refresh
+output:
+  write_mode: overwrite
 
 transform:
   pokeapi-transform:
-    inputs: [{stream: pokemon}]            # the rows as they came
+    inputs:
+      - stream: pokemon                    # the rows as they came
     outputs:
       pokemon_clean:
         sql: sql/pokemon_clean.sql         # SELECT name, url FROM pokemon LIMIT 40
@@ -116,23 +123,32 @@ transform:
           type: object
           required: [name]
           properties:
-            name: {type: string}
-            url: {type: string}
+            name:
+              type: string
+            url:
+              type: string
 
 enrich:
   pokeapi-enrich:
-    # What pokeapi-transform wrote. For the rows as they came: input: {stream: pokemon}
-    input: {pipeline: pokeapi-transform--pokemon_clean, stream: pokemon_clean}
+    # What pokeapi-transform wrote. To read the rows as they came, leave `pipeline` out
+    # and write `stream: pokemon`.
+    input:
+      pipeline: pokeapi-transform--pokemon_clean
+      stream: pokemon_clean
     model:
-      provider: chat_completions
-      endpoint: http://127.0.0.1:8080/v1   # the model server you run or pay for
-      name: local-model
-    budget: {max_tokens: 2000000}          # the stage stops here
+      provider: vertex                     # signs in with your Google credentials
+      project: example-project
+      location: us-central1
+      name: gemini-2.5-flash
+    budget:
+      max_tokens: 2000000                  # the stage stops here
     outputs:
       pokemon_enriched:
         primary_key: [name]
         operations:
-          summary: {kind: summary, from: input.name}
+          summary:
+            kind: summary
+            from: input.name
 ```
 
 Every table stays in the destination of the pipeline. `clyote export --out DIR` writes the extracted ones as plain files, one folder for each table, and `--stage pokeapi-transform` or `--stage pokeapi-enrich` those of a stage. Stages run on a `local` or `gcs` destination; other destinations take the extraction alone.
@@ -144,6 +160,37 @@ Every table stays in the destination of the pipeline. `clyote export --out DIR` 
 | `clyote run --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages: each row goes to a model, which costs money. `clyote run --plan` says the most it can cost first. Experimental |
 | `clyote serve` | Keeps running and starts the pipeline when a request asks. With a [serve project](docs/operations/cloud-run-scheduling.md#several-pipelines-in-one-service), starts each pipeline on its `schedule` |
 | `clyote status` | Shows the last runs, stage by stage |
+
+## Secrets stay out of the file
+
+PokeAPI needs no key. When a source or a destination does, the pipeline names the variable that holds it, never the value:
+
+```yaml
+source:
+  manifest: orders                         # an API that asks for a bearer token
+  secrets:
+    api_token: env:ORDERS_API_TOKEN
+destination:
+  manifest: postgres
+  config:
+    host: db.example.com
+    database: lake
+    username: clyote
+  secrets:
+    password_secret: env:LAKE_PASSWORD
+```
+
+Keep the values in a `.env` file, add that file to `.gitignore`, and load it before the run. Clyote reads the environment, not the file:
+
+```sh
+# .env holds ORDERS_API_TOKEN=... and LAKE_PASSWORD=...
+set -a; . ./.env; set +a
+clyote run orders
+```
+
+- **A variable that is missing** stops the run before it reads or writes anything.
+- **[Secret Manager](docs/operations/deployment-contract.md#secret-references)** works in the same place, as `projects/<project>/secrets/<name>/versions/<version>`.
+- **Google Cloud** (`vertex`, `gcs`, `bigquery`) takes no key in the file. It uses your Application Default Credentials: `gcloud auth application-default login` on your machine, or the service account of the job.
 
 ## Write a manifest
 

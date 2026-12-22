@@ -43,7 +43,9 @@ streams:
     streaming:
       form: webhook
       records_path: [readings]
-      batch: {max_records: 500, window_seconds: 5}
+      batch:
+        max_records: 500
+        window_seconds: 5
       max_event_bytes: 262144
       max_duration_seconds: 3600
       webhook:
@@ -56,13 +58,22 @@ streams:
           algorithm: sha256
           encoding: hex
           prefix: "sha256="
-          timestamp: {header: X-Example-Timestamp, tolerance_seconds: 300}
+          timestamp:
+            header: X-Example-Timestamp
+            tolerance_seconds: 300
           signed_payload: "{timestamp}.{body}"
         handshake:
-          when: {field: [type], equals: url_verification}
-          challenge: {field: [challenge]}
-          respond: {as: json, field: challenge}
-        responses: {accepted: 200, retry: 503}
+          when:
+            field: [type]
+            equals: url_verification
+          challenge:
+            field: [challenge]
+          respond:
+            as: json
+            field: challenge
+        responses:
+          accepted: 200
+          retry: 503
 ```
 
 A complete manifest is [`docs/examples/streaming-webhook/manifest.yaml`](../examples/streaming-webhook/manifest.yaml);
@@ -161,9 +172,14 @@ The manifest declares how to recognise it and what to echo.
 ```yaml
 handshake:
   method: POST              # POST (default) or GET
-  when: {field: [type], equals: url_verification}
-  challenge: {field: [challenge]}
-  respond: {as: json, field: challenge}   # or {as: text}
+  when:
+    field: [type]
+    equals: url_verification
+  challenge:
+    field: [challenge]
+  respond:
+    as: json              # or text, without `field`
+    field: challenge
 ```
 
 * **`POST`** (the default): a request that passes the same authentication as any other, whose body
@@ -176,10 +192,16 @@ handshake:
   ```yaml
   handshake:
     method: GET
-    when: {param: hub.mode, equals: subscribe}
-    challenge: {param: hub.challenge}
-    verification: {param: hub.verify_token, secret: "{{ config.verify_token }}"}
-    respond: {as: text}
+    when:
+      param: hub.mode
+      equals: subscribe
+    challenge:
+      param: hub.challenge
+    verification:
+      param: hub.verify_token
+      secret: "{{ config.verify_token }}"
+    respond:
+      as: text
   ```
 
   `verification` is required for `GET`, so an unauthenticated request can never make the listener

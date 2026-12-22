@@ -34,10 +34,15 @@ streams:
     path: gs://raw-bucket/exports/orders/
     primary_key: [order_id]
     columns:
-      - {name: order_id, type: integer, nullable: false}
-      - {name: customer, type: string}
-      - {name: amount, type: number}
-      - {name: updated_at, type: timestamp}
+      - name: order_id
+        type: integer
+        nullable: false
+      - name: customer
+        type: string
+      - name: amount
+        type: number
+      - name: updated_at
+        type: timestamp
   - name: customers
     path: gs://raw-bucket/exports/customers/
     primary_key: [customer_id]
@@ -169,8 +174,11 @@ streams:
   - name: orders
     path: gs://raw-bucket/exports/orders/
     columns:
-      - {name: order_id, type: integer, nullable: false}
-      - {name: customer, type: string}
+      - name: order_id
+        type: integer
+        nullable: false
+      - name: customer
+        type: string
 ```
 
 Each entry has a `name` (1 to 256 bytes, no control character, exact letter case), a `type` and an optional

@@ -56,9 +56,12 @@ streams:
     schema:
       type: object
       properties:
-        sensor: {type: string}
-        value: {type: number}
-        at: {type: string}
+        sensor:
+          type: string
+        value:
+          type: number
+        at:
+          type: string
       required: [sensor, value]
 ```
 

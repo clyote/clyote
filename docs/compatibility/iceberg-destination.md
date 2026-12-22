@@ -27,7 +27,11 @@ destination:
       table: name
 output:
   write_mode: append             # or overwrite, overwrite_deduped, append_deduped
-  schema: {type: object, properties: {id: {type: string}}}
+  schema:
+    type: object
+    properties:
+      id:
+        type: string
 ```
 
 Implemented:
@@ -197,7 +201,9 @@ destination:
         type: rest
         uri: https://catalog.example.com/api/catalog
         warehouse: example-catalog
-        auth: {type: oauth2, scope: "PRINCIPAL_ROLE:ALL"}
+        auth:
+          type: oauth2
+          scope: "PRINCIPAL_ROLE:ALL"
         credentials_ref: env:CATALOG_CLIENT
       namespace: raw
       table: records
@@ -211,7 +217,8 @@ A catalog on this machine, over plain http, for a test:
         type: rest
         uri: http://127.0.0.1:8181/api/catalog
         allow_insecure_loopback: true
-        auth: {type: oauth2}
+        auth:
+          type: oauth2
         credentials_ref: env:CATALOG_CLIENT
 ```
 
@@ -230,7 +237,10 @@ destination:
         type: rest
         uri: https://glue.us-east-1.amazonaws.com/iceberg
         warehouse: "123456789012"
-        auth: {type: sigv4, region: us-east-1, service: glue}
+        auth:
+          type: sigv4
+          region: us-east-1
+          service: glue
       namespace: raw
       table: records
       table_location: s3://example-bucket/raw/records
@@ -255,7 +265,10 @@ destination:
         type: rest
         uri: https://s3tables.us-east-1.amazonaws.com/iceberg
         warehouse: arn:aws:s3tables:us-east-1:123456789012:bucket/example-table-bucket
-        auth: {type: sigv4, region: us-east-1, service: s3tables}
+        auth:
+          type: sigv4
+          region: us-east-1
+          service: s3tables
       namespace: raw
       table: records
 ```
@@ -289,7 +302,9 @@ destination:
         type: rest
         uri: https://catalog.example.com/api/catalog
         warehouse: example-catalog
-        auth: {type: oauth2, scope: "PRINCIPAL_ROLE:ALL"}
+        auth:
+          type: oauth2
+          scope: "PRINCIPAL_ROLE:ALL"
         credentials_ref: env:CATALOG_CLIENT
       namespace: raw
       table: records
@@ -314,7 +329,11 @@ Databricks Unity Catalog (**unproven**; whether a workspace accepts the writes i
         type: rest
         uri: https://WORKSPACE.example.com/api/2.1/unity-catalog/iceberg-rest
         warehouse: example_catalog
-        auth: {type: oauth2, token_uri: "https://WORKSPACE.example.com/oidc/v1/token", scope: all-apis, client_auth: basic}
+        auth:
+          type: oauth2
+          token_uri: "https://WORKSPACE.example.com/oidc/v1/token"
+          scope: all-apis
+          client_auth: basic
         credentials_ref: env:CATALOG_CLIENT
 ```
 

@@ -225,6 +225,14 @@ no version. A change to the variable during one run is not detected, and no
 rotation applies to these references. Restart the process with the new value to
 rotate it.
 
+Clyote does not open a `.env` file. To keep the values in one, add it to `.gitignore` and load it in the
+shell that starts the run:
+
+```sh
+set -a; . ./.env; set +a
+clyote run orders
+```
+
 ## Picking features
 
 Choose `http` plus the destination your pipeline uses:

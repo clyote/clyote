@@ -34,17 +34,26 @@ A command takes the name of a pipeline, or the path of its YAML file. The tools 
 ```yaml
 transform:
   clean:
-    inputs: [{stream: orders}]
+    inputs:
+      - stream: orders
     outputs:
       orders_clean:
         sql: sql/orders_clean.sql   # one SELECT over the input names
         primary_key: [id]
-        schema: {type: object, properties: {id: {type: integer}}, required: []}
+        schema:
+          type: object
+          properties:
+            id:
+              type: integer
+          required: []
 
 enrich:
   tag:
-    input: {stream: orders}
-    budget: {max_tokens: 1000000, period: month}
+    input:
+      stream: orders
+    budget:
+      max_tokens: 1000000
+      period: month
     # model and outputs: `create stage` writes them from --enrich-model and --enrich-input
 ```
 
