@@ -1003,7 +1003,8 @@ pub fn retry_class(
             | super::CURSOR_NULL_CODE
             | super::CURSOR_TYPE_CODE
             // A position of change capture stays unusable until the stream is reset.
-            | "CLY-SOURCE-CDC-COLUMNS-CHANGED",
+            | "CLY-SOURCE-CDC-COLUMNS-CHANGED"
+            | "CLY-SOURCE-CDC-LOG-UNREADABLE",
         ) => "input",
         Some("CLY-MYSQL-CDC-SETTINGS" | "CLY-MYSQL-CDC-PRIVILEGE") => "config",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",

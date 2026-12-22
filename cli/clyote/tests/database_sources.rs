@@ -553,6 +553,70 @@ mod mysql {
         assert_eq!(operations(&rows[5..]), snapshot);
         assert_eq!(rows.iter().filter(|row| row["note"] == "last").count(), 1);
     }
+
+    /// A compressed transaction is read whole, a `TRUNCATE` is a marker row, and a change the
+    /// binlog holds as a statement refuses the run instead of being passed.
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_captures_compressed_changes_and_truncates() {
+        let mut server = Mysql::new("truncated");
+        let bundle = Bundle::create(
+            "truncated",
+            &server,
+            &["--source-value", "replication_method=cdc"],
+        );
+        bundle.run();
+        let table = server.table();
+
+        server.sql("SET SESSION binlog_transaction_compression = ON");
+        server.sql("BEGIN");
+        server.sql(&format!(
+            "INSERT INTO {table} (id, status) VALUES (4, 'new')"
+        ));
+        server.sql(&format!("UPDATE {table} SET status = 'paid' WHERE id = 1"));
+        server.sql("COMMIT");
+        server.sql("SET SESSION binlog_transaction_compression = OFF");
+        bundle.run();
+        assert_eq!(
+            operations(&bundle.rows()[3..]),
+            [("c".to_owned(), 4), ("u".to_owned(), 1)]
+        );
+
+        server.sql(&format!("TRUNCATE TABLE {table}"));
+        server.sql(&format!(
+            "INSERT INTO {table} (id, status) VALUES (5, 'new')"
+        ));
+        bundle.run();
+        let rows = bundle.rows();
+        let after: Vec<(&Value, &Value)> = rows[5..]
+            .iter()
+            .map(|row| (&row["_clyote_cdc_op"], &row["id"]))
+            .collect();
+        assert_eq!(
+            after,
+            [
+                (&Value::from("t"), &Value::Null),
+                (&Value::from("c"), &Value::from(5))
+            ]
+        );
+
+        server.sql("SET SESSION binlog_format = STATEMENT");
+        server.sql(&format!(
+            "INSERT INTO {table} (id, status) VALUES (6, 'new')"
+        ));
+        server.sql("SET SESSION binlog_format = ROW");
+        let printed = bundle.refused(&["run", "shop"]);
+        assert!(
+            printed.contains("CLY-SOURCE-CDC-LOG-UNREADABLE"),
+            "{printed}"
+        );
+        assert_eq!(bundle.rows().len(), 7, "a refused run adds no row");
+
+        bundle.clyote(&["reset", "state", "shop", "--stream", "orders", "--yes"]);
+        bundle.run();
+        let snapshot = [("r".to_owned(), 5), ("r".to_owned(), 6)];
+        assert_eq!(operations(&bundle.rows()[7..]), snapshot);
+    }
 }
 
 #[cfg(feature = "mssql")]

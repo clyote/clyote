@@ -12,6 +12,8 @@
 //!   column or carries a partial JSON update instead of writing a null.
 //! - A row of the log carries its values by position. [`crate::table_layout`] says which column
 //!   each one belongs to, and refuses the row when an `ALTER TABLE` has made that uncertain.
+//! - The position never passes a change that was not delivered. [`crate::cdc_log`] says what
+//!   each event of the log means and where the next run may start.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,13 +30,14 @@ use clyote_core::sources::{
     SourceStreamDefinition,
 };
 use futures_util::StreamExt;
-use mysql_async::binlog::events::{EventData, RowsEventData};
+use mysql_async::binlog::events::RowsEventData;
 use mysql_async::binlog::row::BinlogRow;
 use mysql_async::binlog::value::BinlogValue;
 use mysql_async::prelude::Queryable;
 use mysql_async::{BinlogStreamRequest, Conn, Opts, Row, Value as MysqlValue};
 use serde_json::{Map, Value, json};
 
+use crate::cdc_log::{self, Change, LogReading};
 use crate::source::{bit_value, mysql_type_to_json_schema, row_to_json};
 use crate::sql;
 use crate::table_layout::{self, Saved};
@@ -686,6 +689,65 @@ fn load_column_metadata(
         .collect()
 }
 
+/// What the run has delivered, counted against its limits.
+#[derive(Default)]
+struct Delivered {
+    records: usize,
+    pages: usize,
+    bytes: usize,
+}
+
+/// Give the sink the records gathered for a stream.
+fn flush(
+    batch: &mut Vec<Value>,
+    delivered: &mut Delivered,
+    context: &mut SourceRunContext<'_>,
+    outcome: &mut ExecutionOutcome,
+    source_index: usize,
+) -> Result<(), ExecutionError> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    if delivered.pages >= context.limits.pages {
+        return Err(ExecutionError::Budget);
+    }
+    let emitted = batch.len();
+    context
+        .sink
+        .owned_page(source_index, std::mem::take(batch))?;
+    outcome.report.records += emitted;
+    outcome.report.pages += 1;
+    delivered.pages += 1;
+    Ok(())
+}
+
+/// Add a record to the batch of its stream, and send the batch when it is a page long.
+fn deliver(
+    record: Value,
+    batch: &mut Vec<Value>,
+    delivered: &mut Delivered,
+    context: &mut SourceRunContext<'_>,
+    outcome: &mut ExecutionOutcome,
+    source_index: usize,
+) -> Result<(), ExecutionError> {
+    if delivered.records >= context.limits.records {
+        return Err(ExecutionError::Budget);
+    }
+    let bytes = serde_json::to_vec(&record)
+        .map_err(|_| ExecutionError::Response)?
+        .len();
+    if delivered.bytes.saturating_add(bytes) > context.limits.total_bytes {
+        return Err(ExecutionError::Budget);
+    }
+    delivered.records += 1;
+    delivered.bytes += bytes;
+    batch.push(record);
+    if batch.len() >= PAGE_ROWS {
+        flush(batch, delivered, context, outcome, source_index)?;
+    }
+    Ok(())
+}
+
 /// Execute native MySQL Binlog CDC across selected streams.
 pub(crate) fn execute_cdc(
     runtime: &tokio::runtime::Runtime,
@@ -699,9 +761,7 @@ pub(crate) fn execute_cdc(
     let _cdc = clyote_core::sources::CdcRead::start();
     require_full_row_images(&mut ConnSession { runtime, conn })?;
 
-    let mut records_used = 0usize;
-    let mut pages_used = 0usize;
-    let mut total_bytes = 0usize;
+    let mut delivered = Delivered::default();
     let selected_streams = context.selected_streams.clone();
 
     for selected in selected_streams {
@@ -737,8 +797,7 @@ pub(crate) fn execute_cdc(
             let columns =
                 load_column_metadata(&mut ConnSession { runtime, conn }, database, table)?;
             let label = format!("{database}.{table}");
-            let mut cur_file = start.file.clone();
-            let mut cur_pos = start.pos;
+            let mut log = LogReading::new(start.file.clone(), start.pos);
             let mut batch = Vec::with_capacity(PAGE_ROWS);
 
             let stream_conn = runtime
@@ -752,110 +811,102 @@ pub(crate) fn execute_cdc(
                 .block_on(stream_conn.get_binlog_stream(request))
                 .map_err(|_| ExecutionError::Http)?;
 
-            while let Some(item) = runtime.block_on(binlog_stream.next()) {
-                let event = item.map_err(|_| ExecutionError::Http)?;
-                let next_pos = u64::from(event.header().log_pos());
-                let event_ts = event.header().timestamp();
-                let Ok(Some(data)) = event.read_data() else {
-                    if next_pos > 0 {
-                        cur_pos = next_pos;
+            loop {
+                // The library that reads the stream panics on some events it cannot parse.
+                let item = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    runtime.block_on(binlog_stream.next())
+                }))
+                .map_err(|_| {
+                    cdc_log::unreadable(&format!(
+                        "The event after {} could not be decoded",
+                        log.place()
+                    ))
+                })?;
+                let Some(item) = item else {
+                    break;
+                };
+                let event = item.map_err(|error| cdc_log::stream_error(&error, &log.place()))?;
+                let event_time =
+                    || DateTime::<Utc>::from_timestamp(i64::from(event.header().timestamp()), 0);
+                let re = match log.read(&event, database, table)? {
+                    Change::Nothing => continue,
+                    Change::Truncate => {
+                        // A marker row: the table was emptied here. It has no column values.
+                        let marker = json!({
+                            (CDC_OP_COLUMN): "t",
+                            (CDC_CURSOR_COLUMN): log.place(),
+                            (CDC_DELETED_AT_COLUMN): null,
+                        });
+                        context.observe_cdc(Some("t"), event_time);
+                        deliver(
+                            marker,
+                            &mut batch,
+                            &mut delivered,
+                            context,
+                            outcome,
+                            selected.source_index,
+                        )?;
+                        continue;
                     }
+                    Change::Rows(re) => re,
+                };
+                let Some(tme) = binlog_stream.get_tme(re.table_id()) else {
+                    cdc_log::require_no_rows(&re, &log.place())?;
                     continue;
                 };
-                match data {
-                    EventData::RotateEvent(rot) => {
-                        let name = rot.name().into_owned();
-                        if !name.is_empty() {
-                            cur_file = name;
-                            cur_pos = rot.position();
-                        }
+                if tme.database_name() != database || tme.table_name() != table {
+                    continue;
+                }
+                let op = match &re {
+                    RowsEventData::WriteRowsEvent(_) | RowsEventData::WriteRowsEventV1(_) => "c",
+                    RowsEventData::UpdateRowsEvent(_)
+                    | RowsEventData::UpdateRowsEventV1(_)
+                    | RowsEventData::PartialUpdateRowsEvent(_) => "u",
+                    RowsEventData::DeleteRowsEvent(_) | RowsEventData::DeleteRowsEventV1(_) => "d",
+                };
+                let width =
+                    usize::try_from(tme.columns_count()).map_err(|_| ExecutionError::Response)?;
+                let names = table_layout::event_column_names(tme)?;
+                let slots = table_layout::place(&label, &columns, &saved, width, names.as_deref())?;
+                let cursor_str = log.place();
+                let deleted_at = if op == "d" {
+                    event_time()
+                        .map(|dt| Value::String(dt.to_rfc3339()))
+                        .unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                };
+                let undecoded = || {
+                    cdc_log::unreadable(&format!(
+                        "A row event at {cursor_str} could not be decoded"
+                    ))
+                };
+                for pair in re.rows(tme) {
+                    let (before, after) = pair.map_err(|_| undecoded())?;
+                    let row_img = match op {
+                        "d" => before,
+                        _ => after.or(before),
+                    };
+                    let row_img = row_img.ok_or_else(undecoded)?;
+                    let mut obj = binlog_row_to_map(row_img, &columns, &slots, width)?;
+                    if let Some(listed) = &selected_columns {
+                        clyote_core::sources::columns::retain_record(&mut obj, listed);
                     }
-                    EventData::RowsEvent(re) => {
-                        if next_pos > 0 {
-                            cur_pos = next_pos;
-                        }
-                        let Some(tme) = binlog_stream.get_tme(re.table_id()) else {
-                            continue;
-                        };
-                        if tme.database_name() != database || tme.table_name() != table {
-                            continue;
-                        }
-                        let op = match &re {
-                            RowsEventData::WriteRowsEvent(_)
-                            | RowsEventData::WriteRowsEventV1(_) => "c",
-                            RowsEventData::UpdateRowsEvent(_)
-                            | RowsEventData::UpdateRowsEventV1(_)
-                            | RowsEventData::PartialUpdateRowsEvent(_) => "u",
-                            RowsEventData::DeleteRowsEvent(_)
-                            | RowsEventData::DeleteRowsEventV1(_) => "d",
-                        };
-                        let width = usize::try_from(tme.columns_count())
-                            .map_err(|_| ExecutionError::Response)?;
-                        let names = table_layout::event_column_names(tme)?;
-                        let slots =
-                            table_layout::place(&label, &columns, &saved, width, names.as_deref())?;
-                        let cursor_str = format!("{cur_file}:{cur_pos}");
-                        let deleted_at = if op == "d" {
-                            DateTime::<Utc>::from_timestamp(i64::from(event_ts), 0)
-                                .map(|dt| Value::String(dt.to_rfc3339()))
-                                .unwrap_or(Value::Null)
-                        } else {
-                            Value::Null
-                        };
-                        for pair in re.rows(tme) {
-                            let (before, after) = pair.map_err(|_| ExecutionError::Response)?;
-                            let row_img = match op {
-                                "d" => before,
-                                _ => after.or(before),
-                            };
-                            let Some(row_img) = row_img else {
-                                continue;
-                            };
-                            if records_used >= context.limits.records {
-                                return Err(ExecutionError::Budget);
-                            }
-                            let mut obj = binlog_row_to_map(row_img, &columns, &slots, width)?;
-                            if let Some(listed) = &selected_columns {
-                                clyote_core::sources::columns::retain_record(&mut obj, listed);
-                            }
-                            obj.insert(CDC_OP_COLUMN.to_owned(), json!(op));
-                            obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
-                            obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), deleted_at.clone());
-                            let record = Value::Object(obj);
-                            let rec_bytes = serde_json::to_vec(&record)
-                                .map_err(|_| ExecutionError::Response)?
-                                .len();
-                            if total_bytes.saturating_add(rec_bytes) > context.limits.total_bytes {
-                                return Err(ExecutionError::Budget);
-                            }
-                            records_used += 1;
-                            total_bytes += rec_bytes;
-                            context.observe_cdc(Some(op), || {
-                                DateTime::<Utc>::from_timestamp(i64::from(event_ts), 0)
-                            });
-                            batch.push(record);
-                            if batch.len() >= PAGE_ROWS {
-                                if pages_used >= context.limits.pages {
-                                    return Err(ExecutionError::Budget);
-                                }
-                                let emitted = batch.len();
-                                context.sink.owned_page(
-                                    selected.source_index,
-                                    std::mem::take(&mut batch),
-                                )?;
-                                outcome.report.records += emitted;
-                                outcome.report.pages += 1;
-                                pages_used += 1;
-                            }
-                        }
-                    }
-                    _ => {
-                        if next_pos > 0 {
-                            cur_pos = next_pos;
-                        }
-                    }
+                    obj.insert(CDC_OP_COLUMN.to_owned(), json!(op));
+                    obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
+                    obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), deleted_at.clone());
+                    context.observe_cdc(Some(op), event_time);
+                    deliver(
+                        Value::Object(obj),
+                        &mut batch,
+                        &mut delivered,
+                        context,
+                        outcome,
+                        selected.source_index,
+                    )?;
                 }
             }
+            log.finish()?;
             let _ = runtime.block_on(binlog_stream.close());
 
             // An `ALTER TABLE` while the log was read: rows were placed under the columns read
@@ -867,17 +918,15 @@ pub(crate) fn execute_cdc(
                     "the columns changed while the log was read",
                 ));
             }
-            if !batch.is_empty() {
-                if pages_used >= context.limits.pages {
-                    return Err(ExecutionError::Budget);
-                }
-                let emitted = batch.len();
-                context.sink.owned_page(selected.source_index, batch)?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
-            }
-            let token = table_layout::position_token(&cur_file, cur_pos, &columns);
+            flush(
+                &mut batch,
+                &mut delivered,
+                context,
+                outcome,
+                selected.source_index,
+            )?;
+            let (file, pos) = log.position();
+            let token = table_layout::position_token(file, pos, &columns);
             outcome.set_cursor_candidate(
                 selected.source_index,
                 CursorStateKind::SyncToken,
@@ -896,48 +945,29 @@ pub(crate) fn execute_cdc(
 
             let mut batch = Vec::with_capacity(PAGE_ROWS);
             for row in rows {
-                if records_used >= context.limits.records {
-                    return Err(ExecutionError::Budget);
-                }
                 let mut val = row;
                 if let Some(obj) = val.as_object_mut() {
                     obj.insert(CDC_OP_COLUMN.to_owned(), json!("r"));
                     obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
                     obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), Value::Null);
                 }
-                let rec_bytes = serde_json::to_vec(&val)
-                    .map_err(|_| ExecutionError::Response)?
-                    .len();
-                if total_bytes.saturating_add(rec_bytes) > context.limits.total_bytes {
-                    return Err(ExecutionError::Budget);
-                }
-                records_used += 1;
-                total_bytes += rec_bytes;
                 context.observe_cdc(val[CDC_OP_COLUMN].as_str(), || None);
-                batch.push(val);
-                if batch.len() >= PAGE_ROWS {
-                    if pages_used >= context.limits.pages {
-                        return Err(ExecutionError::Budget);
-                    }
-                    let emitted = batch.len();
-                    context
-                        .sink
-                        .owned_page(selected.source_index, std::mem::take(&mut batch))?;
-                    outcome.report.records += emitted;
-                    outcome.report.pages += 1;
-                    pages_used += 1;
-                }
+                deliver(
+                    val,
+                    &mut batch,
+                    &mut delivered,
+                    context,
+                    outcome,
+                    selected.source_index,
+                )?;
             }
-            if !batch.is_empty() {
-                if pages_used >= context.limits.pages {
-                    return Err(ExecutionError::Budget);
-                }
-                let emitted = batch.len();
-                context.sink.owned_page(selected.source_index, batch)?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
-            }
+            flush(
+                &mut batch,
+                &mut delivered,
+                context,
+                outcome,
+                selected.source_index,
+            )?;
             if tracked {
                 let token = table_layout::position_token(&coord.file, coord.pos, &columns);
                 outcome.set_cursor_candidate(

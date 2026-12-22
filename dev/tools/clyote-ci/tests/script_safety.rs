@@ -24,11 +24,11 @@ const POSTGRES_SOURCE_RUNS: usize = 6;
 /// set.
 const POSTGRES_CARGO_RUNS: usize = POSTGRES_SOURCE_RUNS + 37 + 2 + 3 + 2;
 /// The cargo runs of the MySQL script: 6 adapter checks (the two source tests included), 39
-/// destination checks, the 2 end-to-end checks of the binary, the 5 reads of the server as a
+/// destination checks, the 2 end-to-end checks of the binary, the 6 reads of the server as a
 /// source by the binary (whole tables, an integer cursor, a date cursor, the binlog, the binlog
-/// across an `ALTER TABLE`) and the 3 operator checks (`serve`, `status`, `history`), each one
-/// exact ignored test.
-const MYSQL_CARGO_RUNS: usize = 6 + 39 + 2 + 5 + 3;
+/// across an `ALTER TABLE`, a compressed transaction and a `TRUNCATE`) and the 3 operator checks
+/// (`serve`, `status`, `history`), each one exact ignored test.
+const MYSQL_CARGO_RUNS: usize = 6 + 39 + 2 + 6 + 3;
 struct Fixture {
     temp: Temp,
     kind: String,

@@ -140,7 +140,7 @@ for test in the_binary_writes_a_loopback_source_into_mysql_twice the_binary_name
 done
 # cli/clyote/tests/database_sources.rs: the binary reads this server as a source (whole tables, a
 # cursor and the binlog) and `export` reads the result back.
-for test in mysql_reads_whole_tables mysql_reads_by_cursor mysql_reads_by_date mysql_captures_changes mysql_captures_changes_of_an_altered_table; do
+for test in mysql_reads_whole_tables mysql_reads_by_cursor mysql_reads_by_date mysql_captures_changes mysql_captures_changes_of_an_altered_table mysql_captures_compressed_changes_and_truncates; do
   check source "$test" cargo test --locked -p clyote --no-default-features --features ops,gcs,localfs,secrets,mysql --test integration "database_sources::mysql::$test" -- --ignored --exact --nocapture
 done
 # The operator commands on a MySQL destination, through the destination contract. They name the

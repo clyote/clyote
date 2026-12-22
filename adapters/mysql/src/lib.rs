@@ -1,5 +1,6 @@
 //! MySQL destination using InnoDB and the shared fenced commit protocol.
 mod cdc;
+mod cdc_log;
 mod config;
 mod control;
 mod receipt;
@@ -8,6 +9,7 @@ mod run;
 mod sink;
 pub mod source;
 mod sql;
+mod statements;
 mod table_layout;
 
 pub use config::register;
