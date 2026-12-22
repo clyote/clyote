@@ -362,6 +362,7 @@ fn a_sample_of_a_database_names_the_streams_it_read() {
             .into_iter()
             .map(|stream| (stream.source_index, stream.stream_key))
             .collect(),
+        recorded: false,
     };
     let text = format_sample_report(&outcome, false, None);
     assert!(
