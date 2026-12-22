@@ -898,7 +898,7 @@ always `null`: an abandon is not a run.
 | `list_repairs` | `clyote list repairs … --json` | Read-only | No |
 | `repair` with `abandon` | `clyote repair … --abandon ID --json` | Write | Yes |
 
-For `dedup: replace` and `dedup: when_changed`, `repair` also requires the MCP confirmation `<pipeline id>:repair_replace:<stream>` and uses one destructive call. See [the MCP guard](../operations/mcp.md#the-guard).
+The command asks a person before every repair that writes or is ended, so `repair` without `plan` requires the MCP confirmation and uses one destructive call: `<pipeline id>:repair_replace:<stream>` for `dedup: replace`, `when_changed` or none, `<pipeline id>:repair:<stream>` for `skip_existing`, and `<pipeline id>:repair_abandon` with `abandon`. See [the MCP guard](../operations/mcp.md#the-guard).
 
 `clyote ops flat-parts --adopt` has no MCP tool, like every `clyote ops` command.
 
