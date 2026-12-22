@@ -54,7 +54,11 @@ clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.3.0", default-
 clyote-view = { path = "../../adapters/clyote-view", version = "=0.3.0" }
 clyote-files = { path = "../../adapters/files", version = "=0.3.0" }
 base64.workspace = true
-tiny_http.workspace = true
+# The HTTP server of `serve`, the one `clyote serve` runs.
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+tokio = { workspace = true, features = ["net", "macros", "sync"] }
 clap.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
