@@ -50,6 +50,12 @@ impl Block {
         }
     }
 
+    /// How a line of the stage on standard error names one of its outputs.
+    #[must_use]
+    pub fn output_label(self, table: &str) -> String {
+        format!("{} output {table}", self.0)
+    }
+
     /// The JSON pointer of the block.
     #[must_use]
     pub fn path(self) -> String {

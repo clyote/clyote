@@ -857,7 +857,9 @@ fn for_a_person(line: &str) -> Option<String> {
             }
             view::line_of(&event)
         }
-        _ if line.starts_with("transform output ")
+        _ if ["transform output ", "enrich output "]
+            .iter()
+            .any(|start| line.starts_with(start))
             && (line.contains(": committed by run ")
                 || line.contains(": already committed by run ")) =>
         {

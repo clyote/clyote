@@ -675,7 +675,9 @@ pub fn load_stage(
             .map(of_file)
             .map_err(|failure| remap(failure.0));
     }
-    let loaded = load_read(read(None)?, LoadScope::All, None)?;
+    let extraction = read(None)?;
+    let destination_path = extraction.destination_path.clone();
+    let loaded = load_read(extraction, LoadScope::All, None)?;
     let mut merged: Value = serde_json::from_slice(&loaded.pipeline_bytes)
         .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
     for tool in crate::transform::Tool::ALL {
@@ -683,8 +685,13 @@ pub fn load_stage(
             merged[tool.key()] = stages.clone();
         }
     }
-    let destination: Value = serde_json::from_slice(&loaded.destination_bytes)
-        .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
+    // The loaded bytes keep a relative setting as written unless something else wrote them again,
+    // and a stage reads its origin from the resolved one, as the extraction writes it.
+    let destination = super::destination_settings::parse_destination(
+        &loaded.destination_bytes,
+        &destination_path,
+    )
+    .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
     let companion = crate::transform::companion(&merged, &destination, tool, &id).map_err(remap)?;
     let destination_type = loaded.destination_type.clone();
     let mut pipeline = companion.pipeline;

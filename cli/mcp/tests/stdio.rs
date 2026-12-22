@@ -1870,7 +1870,8 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
             "transform/item_count.sql",
             "api",
             LOCAL_DESTINATION,
-            "CLY-MCP-SOURCE-TYPE-REFUSED",
+            // The `api` project holds no stage, which is said before what a stage may read.
+            "CLY-MCP-ARGUMENT-INVALID",
         ),
         (
             "a destination of type iceberg",
