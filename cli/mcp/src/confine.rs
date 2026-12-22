@@ -395,6 +395,17 @@ impl Workdir {
                     usage,
                     Use::Write | Use::Companion | Use::Destination | Use::Status
                 ) {
+                    // A `kafka`, `pubsub` or `sheets` destination may keep its control records
+                    // in a local directory, which a run writes.
+                    if let Some(control) = destination_block.pointer("/config/control")
+                        && control.get("type").and_then(Value::as_str) == Some("local")
+                        && let Some(path) = control.get("path").and_then(Value::as_str)
+                    {
+                        for base in [directory, self.root.as_path()] {
+                            let root = self.inside(base, path, argument)?;
+                            self.local_store(&root, argument)?;
+                        }
+                    }
                     for section in ["config", "secrets"] {
                         if let Some(map) = destination_block.get(section) {
                             link(map, "path", directory)?;
@@ -650,6 +661,26 @@ mod tests {
                 "{destination}"
             );
         }
+    }
+
+    #[test]
+    fn a_local_control_directory_outside_is_refused_for_a_tool_that_writes() {
+        let (dir, workdir) = sandbox("control");
+        let kafka = |path: String| {
+            format!(
+                "  manifest: kafka\n  config:\n    control:\n      type: local\n      path: {path}\n"
+            )
+        };
+        let inside = dir.join("work/control").display().to_string();
+        let path = bundle(&dir, "", "", API, &kafka(inside));
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Write), Ok(()));
+        let outside = dir.join("outside/control").display().to_string();
+        let path = bundle(&dir, "", "", API, &kafka(outside));
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Write)),
+            PATH_OUTSIDE
+        );
     }
 
     #[test]
