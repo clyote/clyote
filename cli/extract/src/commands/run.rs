@@ -223,8 +223,11 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
 pub(super) fn extract_alone(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
     let mut tail = Tail::default();
     let code = extract(args, console, host, &mut None, &mut tail);
-    let next = tail.summary.as_ref().and(args.pipeline.as_deref());
-    let next = next.map(status_command);
+    let next = tail
+        .summary
+        .as_ref()
+        .zip(args.pipeline.as_deref())
+        .map(|(summary, path)| next_command(path, summary.readable()));
     tail.print(console, next);
     code
 }
@@ -244,6 +247,13 @@ pub(super) struct Summary {
     pub(super) elapsed: std::time::Duration,
     /// The type and the place of the destination.
     pub(super) destination: (String, String),
+}
+
+impl Summary {
+    /// Whether `export` can show what the run wrote: it reads a local directory and Cloud Storage.
+    pub(super) fn readable(&self) -> bool {
+        matches!(self.destination.0.as_str(), "local" | "gcs") && !self.rows.is_empty()
+    }
 }
 
 impl Tail {
@@ -641,6 +651,16 @@ pub(super) fn extract(
                         .entry(clyote_core::commit::stream_label(&output.stream))
                         .or_insert(0) += output.records;
                 }
+                // A table destination writes no object: its rows are what its tables took.
+                for output in manifest
+                    .external_outputs
+                    .iter()
+                    .filter(|_| manifest.outputs.is_empty())
+                {
+                    *rows
+                        .entry(clyote_core::commit::stream_label(&output.stream))
+                        .or_insert(0) += output.records;
+                }
                 if runs_again(&manifest, runs, max_runs, host.cancellation.is_cancelled()) {
                     if !args.json {
                         print_run_result(
@@ -767,6 +787,20 @@ fn summary_lines(
         lines.push(format!("Next: {next}"));
     }
     lines
+}
+
+/// What a person does after a run in which nothing failed: look at the first rows where they can
+/// be read, else ask for the status.
+pub(super) fn next_command(path: &std::path::Path, readable: bool) -> String {
+    if readable {
+        format!(
+            "{} export {} --max-records 10",
+            clyote_core::product::command::CLI,
+            status_argument(path)
+        )
+    } else {
+        status_command(path)
+    }
 }
 
 /// The command that shows what the runs of the pipeline at `path` came to.

@@ -71,6 +71,47 @@ pub fn details() -> bool {
     !for_people() || VERBOSE.load(Ordering::Relaxed)
 }
 
+/// Who reads the result of a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reader {
+    /// A person at a terminal.
+    pub people: bool,
+    /// Technical details are wanted: see [`details`].
+    pub details: bool,
+}
+
+/// The reader of this process.
+#[must_use]
+pub fn reader() -> Reader {
+    Reader {
+        people: for_people(),
+        details: details(),
+    }
+}
+
+/// The first block of a run ID, which a person reads; `--verbose` prints it whole.
+#[must_use]
+pub fn short_id(id: &str) -> &str {
+    id.split_once('-').map_or(id, |(first, _)| first)
+}
+
+/// What a person reads of records that did not match their stream's schema: one sentence for each
+/// such stream, from how many were compared and how many did not match.
+#[must_use]
+pub fn mismatch_sentences<'a>(
+    streams: impl IntoIterator<Item = (&'a str, usize, usize)>,
+) -> Vec<String> {
+    streams
+        .into_iter()
+        .filter(|(_, _, mismatching)| *mismatching > 0)
+        .map(|(stream, examined, mismatching)| {
+            format!(
+                "Warning: {stream}: {mismatching} of {examined} records did not match the stream's schema."
+            )
+        })
+        .collect()
+}
+
 /// What a word says, which its colour repeats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {

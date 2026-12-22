@@ -1800,6 +1800,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "reqwest",
+ "rustix 1.1.6",
  "rustls",
  "serde",
  "serde_json",

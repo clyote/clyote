@@ -431,3 +431,77 @@ fn the_diagnostics_of_a_failure_carry_the_action_of_each_code() {
         )
     );
 }
+
+/// A person reads the result and the rows. The key, the run record, the object paths and the
+/// schema counters wait for `--verbose`; a mismatch with the schema is always said.
+#[test]
+fn a_person_reads_a_short_result_and_a_program_reads_every_line() {
+    let mut manifest = terminal_manifest(TerminalStatus::Succeeded);
+    manifest.run_id = "dcd70cc5-86e4-5669-8693-0aa25023ab48".into();
+    manifest.source_schema_observations.insert(
+        "items".into(),
+        clyote_core::execution::SourceSchemaObservation {
+            examined: 200,
+            matching: 197,
+            mismatching: 3,
+        },
+    );
+    let read_by = |reader: crate::view::Reader| {
+        let mut console = Collect::default();
+        print_run_result_to(
+            reader,
+            &mut console,
+            &manifest,
+            false,
+            false,
+            Some("same-key"),
+            false,
+            |_| None,
+            |_| {
+                vec![
+                    "Run record: file:///data/runs/pipeline-a/run.json".to_owned(),
+                    "Committed output: file:///data/part-00000.jsonl".to_owned(),
+                    "Committed DuckDB table: main.items".to_owned(),
+                ]
+            },
+            |_| {},
+        );
+        console.stdout
+    };
+    let person = read_by(crate::view::Reader {
+        people: true,
+        details: false,
+    });
+    assert!(person.starts_with("Run dcd70cc5: succeeded\n"), "{person}");
+    assert!(
+        person.contains("Committed DuckDB table: main.items"),
+        "{person}"
+    );
+    assert!(
+        person.contains("Warning: items: 3 of 200 records did not match the stream's schema."),
+        "{person}"
+    );
+    for technical in [
+        "Idempotency key",
+        "Run record",
+        "Committed output",
+        "Source schema observations",
+    ] {
+        assert!(!person.contains(technical), "{technical}: {person}");
+    }
+
+    let program = read_by(crate::view::Reader {
+        people: false,
+        details: true,
+    });
+    for line in [
+        "Run dcd70cc5-86e4-5669-8693-0aa25023ab48: succeeded",
+        "Idempotency key: same-key",
+        "Run record: file:///data/runs/pipeline-a/run.json",
+        "Committed output: file:///data/part-00000.jsonl",
+        "Source schema observations: {\"items\":{\"examined\":200,\"matching\":197,\"mismatching\":3}}",
+    ] {
+        assert!(program.contains(line), "{line}: {program}");
+    }
+    assert!(!program.contains("Warning:"), "{program}");
+}

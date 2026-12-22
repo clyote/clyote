@@ -1,0 +1,192 @@
+//! Tables a person reads at a terminal. A pipe or a file gets the lines a program read before,
+//! so a command lays its result out only where [`at_terminal`] says so.
+
+use std::io::IsTerminal;
+
+use serde_json::Value;
+
+/// The width of a table when neither the terminal nor `COLUMNS` says one.
+const DEFAULT_WIDTH: usize = 100;
+
+/// The narrowest a column is cut to before columns are left out.
+const NARROWEST: usize = 8;
+
+/// Whether standard output is a terminal.
+#[must_use]
+pub fn at_terminal() -> bool {
+    std::io::stdout().is_terminal()
+}
+
+/// The columns of the terminal standard output writes to.
+#[must_use]
+pub fn width() -> usize {
+    #[cfg(unix)]
+    if let Ok(size) = rustix::termios::tcgetwinsize(std::io::stdout())
+        && size.ws_col > 0
+    {
+        return size.ws_col.into();
+    }
+    std::env::var("COLUMNS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|width| *width > 0)
+        .unwrap_or(DEFAULT_WIDTH)
+}
+
+/// The columns and cells of JSON records: one column for each key, in the order they are first
+/// seen.
+#[must_use]
+pub fn of_records(records: &[&Value]) -> (Vec<String>, Vec<Vec<String>>) {
+    let mut columns: Vec<String> = Vec::new();
+    for record in records {
+        for key in record
+            .as_object()
+            .into_iter()
+            .flat_map(|object| object.keys())
+        {
+            if !columns.contains(key) {
+                columns.push(key.clone());
+            }
+        }
+    }
+    if columns.is_empty() {
+        let rows = records.iter().map(|record| vec![cell(record)]).collect();
+        return (vec!["value".to_owned()], rows);
+    }
+    let rows = records
+        .iter()
+        .map(|record| columns.iter().map(|key| cell(&record[key])).collect())
+        .collect();
+    (columns, rows)
+}
+
+/// A value as one line of a cell: text as it is, nothing for `null`, anything else as JSON.
+#[must_use]
+pub fn cell(value: &Value) -> String {
+    let text = match value {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    text.chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect()
+}
+
+/// A bordered table no wider than `width`: long cells are cut and marked with `…`, and columns
+/// that cannot fit are left out, which the last column says.
+#[must_use]
+pub fn boxed(columns: &[String], rows: &[Vec<String>], width: usize) -> Vec<String> {
+    let mut columns = columns.to_vec();
+    let mut rows = rows.to_vec();
+    // Each column takes its cells, two spaces and a border; one border closes the line.
+    let fit = (width.saturating_sub(1) / (NARROWEST + 3)).max(1);
+    if columns.len() > fit {
+        let shown = fit.saturating_sub(1).max(1);
+        let left_out = columns.len() - shown;
+        columns.truncate(shown);
+        columns.push(format!("+{left_out} more"));
+        for row in &mut rows {
+            row.truncate(shown);
+            row.push("…".to_owned());
+        }
+    }
+    let mut widths: Vec<usize> = columns
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            rows.iter()
+                .filter_map(|row| row.get(at))
+                .chain([name])
+                .map(|cell| cell.chars().count())
+                .max()
+                .unwrap_or_default()
+        })
+        .collect();
+    while widths.iter().sum::<usize>() + 3 * widths.len() + 1 > width {
+        let Some(widest) = widths
+            .iter_mut()
+            .filter(|column| **column > NARROWEST)
+            .max_by_key(|column| **column)
+        else {
+            break;
+        };
+        *widest -= 1;
+    }
+    let border = widths.iter().fold("+".to_owned(), |line, column| {
+        line + &"-".repeat(column + 2) + "+"
+    });
+    let line = |cells: &[String]| {
+        widths
+            .iter()
+            .zip(cells)
+            .fold("|".to_owned(), |line, (column, cell)| {
+                format!("{line} {} |", padded(&cut(cell, *column), *column))
+            })
+    };
+    let mut lines = vec![border.clone(), line(&columns), border.clone()];
+    lines.extend(rows.iter().map(|row| line(row)));
+    lines.push(border);
+    lines
+}
+
+/// The rows as aligned columns, two spaces apart. No cell is cut: a path or a name stays whole.
+#[must_use]
+pub fn aligned(rows: &[Vec<String>]) -> Vec<String> {
+    let columns = rows.iter().map(Vec::len).max().unwrap_or_default();
+    let widths: Vec<usize> = (0..columns)
+        .map(|at| {
+            rows.iter()
+                .filter_map(|row| row.get(at))
+                .map(|cell| cell.chars().count())
+                .max()
+                .unwrap_or_default()
+        })
+        .collect();
+    rows.iter()
+        .map(|row| {
+            row.iter()
+                .zip(&widths)
+                .map(|(cell, width)| padded(cell, *width))
+                .collect::<Vec<_>>()
+                .join("  ")
+                .trim_end()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// The lines of a listing: aligned columns at a terminal, tab-separated ones elsewhere.
+#[must_use]
+pub fn listing(header: &[&str], rows: Vec<Vec<String>>, terminal: bool) -> Vec<String> {
+    let mut all = vec![header.iter().map(|name| (*name).to_owned()).collect()];
+    all.extend(rows);
+    if terminal {
+        aligned(&all)
+    } else {
+        all.iter().map(|row: &Vec<String>| row.join("\t")).collect()
+    }
+}
+
+fn cut(cell: &str, width: usize) -> String {
+    if cell.chars().count() <= width {
+        return cell.to_owned();
+    }
+    let mut cut: String = cell.chars().take(width.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
+}
+
+fn padded(cell: &str, width: usize) -> String {
+    format!("{cell:<width$}")
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/table/tests.rs"]
+mod tests;

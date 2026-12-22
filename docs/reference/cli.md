@@ -36,10 +36,10 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the bundle: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
 | `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the bundle. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. A local manifest under a shipped id with other bytes is marked as shadowing the shipped one. | nothing |
 | `clyote list destinations` | Every destination of the compiled catalog: `id`, `destination_type`, `available`, `stability` (`stable` or `experimental`), and the Cargo feature that provides one this build leaves out. | nothing |
-| `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes. It reads the source. | nothing |
+| `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes: a table at a terminal, and one line of JSON elsewhere or with `--json`. It reads the source. | nothing |
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
 | `clyote list repairs [pipeline]` | The open and complete repairs of a pipeline ([repair](repair.md)). | nothing |
-| `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, and the checks. Offline; a file path works too. | nothing |
+| `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, and the checks; at a terminal also the source, destination, write mode and stages. Offline; a file path works too. | nothing |
 | `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. Offline. | nothing |
 | `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
 | `clyote show state [pipeline]` | The committed state of each stream. | nothing |
@@ -422,6 +422,10 @@ progress of each stream, warnings, and for an error the cause with its file and 
 code. A run ends with the rows of each stream, the time, the destination and the next command. Anywhere
 else, such as a pipe, a scheduler or with `--json`, standard error carries the same JSON lines as before.
 
+At a terminal the answers are for reading too: `sample` shows the first 10 rows of each stream as a
+table (`--show N` chooses how many), `export` without `--out` prints rows, and `status`, `list` and
+`show pipeline` print tables and short lines, with times to the second.
+
 - `--log-format auto|human|json` chooses. `auto`, the default, also stays with JSON when a level of
   events is named (`--log-level` or `CLYOTE_LOG_LEVEL`).
 - `--verbose` adds the hashes and memory estimates, which a program always gets.
@@ -432,6 +436,11 @@ else, such as a pipe, a scheduler or with `--json`, standard error carries the s
 `clyote run` prints `Run <id>: <status>`, then `Idempotency key: <key>` when one was given. For a
 `gcs` or `local` destination it then prints `Run record: <URI>` and one `Committed output: <URI>`
 line per object; with `--json` the same URI is the `run_record` field.
+
+At a terminal the answer is shorter: the first block of the run ID, the rows of each stream, the time,
+the destination and the next command. The key, the run record, the object paths and the schema
+counters are printed with `--verbose`; records that did not match their stream's schema are always
+said, and a run that did not succeed keeps its whole ID and its key.
 
 A Pipeline with stages runs its `transform` stages after the extraction, and its `enrich` stages with
 `--with-enrich`; `--no-stages` extracts alone. See
@@ -614,8 +623,8 @@ clyote export pipeline.yaml --out ./exported
 | `PATH` (argument) | Path to the Pipeline document, or the pipeline's name. |
 | `--stream STREAM` | Limit export to one committed stream: its name, `namespace/name`, or raw stream key. An unknown stream exits 64 and lists the streams that exist. |
 | `--out DIR` | Write each committed part as a plain `.parquet`, `.avro`, `.csv`, `.orc` or `.jsonl` file under `<DIR>/<stream>/part-NNNNNNNN.<ext>` and print a summary (streams, parts, bytes, and committed records; add `--json` for JSON summary output). Refuses to overwrite an existing file (exits 2). Mutually exclusive with `--jsonl`. |
-| `--jsonl` | Decode committed records and print them as JSON Lines on standard output in a stable order (streams sorted by label, parts in committed view order, rows in file order). Nothing else is written to standard output in this mode. Mutually exclusive with `--out`. |
-| `--max-records N` | With `--jsonl`, stop after printing at most `N` records (default: `100`; `0` exits 64). |
+| `--jsonl` | Decode committed records and print them as JSON Lines on standard output in a stable order (streams sorted by label, parts in committed view order, rows in file order). Nothing else is written to standard output in this mode. Mutually exclusive with `--out`. A terminal gets this without `--out`; a pipe or a file needs `--jsonl` or `--out`. |
+| `--max-records N` | Stop after printing at most `N` records (default: `100`; `0` exits 64). When rows are left, standard error says how many of how many were printed and how to get all. |
 
 A pipeline with no commit yet exits 1 (`pipeline_not_found`). Both modes verify each
 part they read against its committed generation, byte size, and SHA-256 digest before

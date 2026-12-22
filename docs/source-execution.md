@@ -15,7 +15,8 @@ A native manifest that declares no `config_schema` asks for no value.
 `clyote list streams pipeline.yaml` returns
 the source's available stream catalog, inline JSON schemas, primary keys,
 cursor fields, and supported sync modes; it also indicates a configured mode
-where that stream is selected. It does not require a destination. The same offline validation runs first. When the manifest defines HTTP-backed
+where that stream is selected. At a terminal it is a table; a pipe, or `--json`, gives the whole
+catalog. It does not require a destination. The same offline validation runs first. When the manifest defines HTTP-backed
 dynamic streams or runtime schema loaders, discovery resolves them through the
 injected HTTP and secret ports under the configured request and time budgets; this operation
 does not read records for publication, write to a destination, or commit state.

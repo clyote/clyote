@@ -236,7 +236,7 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Serve Clyote to an AI agent over MCP on stdio.
+    /// Serve Clyote to an AI agent over MCP; `mcp install` adds it to AI clients.
     Mcp {
         /// Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`
         #[arg(
@@ -797,11 +797,13 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     dispatch(cli)
 }
 
-/// Who reads this process: `run`, `sample` and `validate` have a view for a person at a terminal.
+/// Who reads this process: `run`, `sample`, `check` and `validate` have a view for a person at a
+/// terminal.
 fn settle_view(cli: &Cli) {
     let (has_view, json) = match &cli.command {
         Command::Run { args, .. } => (true, args.json),
         Command::Sample { args, .. } => (true, args.execution.json),
+        Command::Check { args, .. } => (true, args.execution.json),
         Command::Validate { json, .. } => (true, *json),
         _ => (false, false),
     };

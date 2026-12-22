@@ -228,7 +228,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 }
                 collected.push(record)?;
             }
-        } else if matches!(self.mode, Mode::Extract | Mode::Read) {
+        } else if matches!(self.mode, Mode::Extract | Mode::Read | Mode::Sample { .. }) {
             self.before_effect()?;
             crate::sources::failure::set_step("sink_page");
             if self.parallel_worker {
@@ -238,7 +238,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             } else {
                 super::super::write_sink_page(self.sink, stream, index, records)?;
             }
-            cursor_candidate = page_cursor_candidate;
+            // A sample hands its records over to be shown, and moves no cursor.
+            if !matches!(self.mode, Mode::Sample { .. }) {
+                cursor_candidate = page_cursor_candidate;
+            }
         }
         self.report.records += record_count;
         if !parent && self.sample_max_records.is_some() {

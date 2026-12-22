@@ -2,7 +2,7 @@
 //! `sample` reads a bounded number of pages and can print the first records; `check` runs the check
 //! the manifest declares.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::view;
+use clyote_runtime::{table, view};
 use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 
 use clyote_core::execution::{
@@ -68,15 +68,28 @@ struct Exercised {
     streams: BTreeMap<usize, String>,
 }
 
-/// Keeps the first `limit` records it is given and discards the rest.
+/// The rows of each stream a person sees when `--show` names no number.
+const SHOWN_ROWS: usize = 10;
+
+/// Keeps the first `limit` records it is given, of all streams or of each, and discards the rest.
 struct ShowSink {
     limit: usize,
+    /// Whether `limit` is of each stream.
+    per_stream: bool,
     records: Vec<(usize, Value)>,
 }
 
 impl RecordSink for ShowSink {
     fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<(), ExecutionError> {
-        let room = self.limit.saturating_sub(self.records.len());
+        let kept = if self.per_stream {
+            self.records
+                .iter()
+                .filter(|(index, _)| *index == stream_index)
+                .count()
+        } else {
+            self.records.len()
+        };
+        let room = self.limit.saturating_sub(kept);
         self.records.extend(
             records
                 .iter()
@@ -112,17 +125,38 @@ pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
         check: true,
         pages: 1,
     };
-    match execute_report(&exercise, 0) {
-        Ok(outcome) => Ok(format_check_report(&outcome.report, args.json)),
+    match execute_report(&exercise, Show::default()) {
+        Ok(outcome) => Ok(format_check_report(
+            &outcome.report,
+            args.json,
+            view::reader(),
+        )),
         Err(failure) => Err(refuse(failure, args.json)),
     }
 }
 
+/// How many records a run keeps to be shown.
+#[derive(Clone, Copy, Default)]
+struct Show {
+    limit: usize,
+    per_stream: bool,
+}
+
 fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
     let json = exercise.args.json;
-    match execute_report(exercise, show.unwrap_or(0)) {
+    // A person at a terminal sees the first rows of each stream without asking for them.
+    let table = !json && table::at_terminal();
+    let kept = Show {
+        limit: show.unwrap_or(if table { SHOWN_ROWS } else { 0 }),
+        per_stream: table && show.is_none(),
+    };
+    match execute_report(exercise, kept) {
         Ok(outcome) => {
-            println!("{}", format_sample_report(&outcome, json, show));
+            if table {
+                println!("{}", table_sample_report(&outcome, table::width()));
+            } else {
+                println!("{}", format_sample_report(&outcome, json, show));
+            }
             ExitCode::from(EXIT_SUCCESS)
         }
         Err(failure) => refuse(failure, json),
@@ -164,7 +198,7 @@ fn refuse(failure: ExecutionFailure, json: bool) -> ExitCode {
     ExitCode::from(EXIT_NOT_STARTED)
 }
 
-fn execute_report(exercise: &Exercise<'_>, show: usize) -> Result<Exercised, ExecutionFailure> {
+fn execute_report(exercise: &Exercise<'_>, show: Show) -> Result<Exercised, ExecutionFailure> {
     let args = exercise.args;
     if let Some(dir) = &args.replay {
         return replay_report(exercise, show, dir);
@@ -191,7 +225,7 @@ fn execute_report(exercise: &Exercise<'_>, show: usize) -> Result<Exercised, Exe
 /// `CLY-RECORDING-UNUSED`.
 fn replay_report(
     exercise: &Exercise<'_>,
-    show: usize,
+    show: Show,
     dir: &std::path::Path,
 ) -> Result<Exercised, ExecutionFailure> {
     let mut http = recording::open(dir).map_err(ExecutionFailure::Recording)?;
@@ -240,7 +274,7 @@ fn save_recording<H: HttpPort>(
 /// Load the pipeline over these ports and exercise its source.
 fn exercise_pipeline<H: HttpPort, S: SecretPort>(
     exercise: &Exercise<'_>,
-    show: usize,
+    show: Show,
     http: &mut H,
     secrets: &mut S,
 ) -> Result<Exercised, ExecutionFailure> {
@@ -259,7 +293,8 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
     .map_err(ExecutionFailure::Validation)?;
     super::insecure_transport::warn_on_stderr(loaded.plan.insecure_http_hosts());
     let mut sink = ShowSink {
-        limit: show,
+        limit: show.limit,
+        per_stream: show.per_stream,
         records: Vec::new(),
     };
     let report = exercise_loaded_with_pins(
@@ -353,7 +388,7 @@ pub(super) fn exercise_loaded_with_pins(
     Ok(report)
 }
 
-fn format_check_report(report: &ExecutionReport, json: bool) -> String {
+fn format_check_report(report: &ExecutionReport, json: bool, reader: view::Reader) -> String {
     if json {
         return serde_json::to_string(report).expect("report serializes");
     }
@@ -361,12 +396,27 @@ fn format_check_report(report: &ExecutionReport, json: bool) -> String {
         "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s). No data persisted.",
         report.requests, report.pages, report.records, report.schemas_validated
     );
-    if !report.source_schema_observations.is_empty() {
+    if reader.details && !report.source_schema_observations.is_empty() {
         summary.push_str("\nSource schema observations by source index: ");
         summary.push_str(
             &serde_json::to_string(&report.source_schema_observations)
                 .expect("safe counters serialize"),
         );
+    }
+    let mismatching: usize = report
+        .source_schema_observations
+        .values()
+        .map(|seen| seen.mismatching)
+        .sum();
+    if reader.people && mismatching > 0 {
+        let examined: usize = report
+            .source_schema_observations
+            .values()
+            .map(|seen| seen.examined)
+            .sum();
+        summary.push_str(&format!(
+            "\nWarning: {mismatching} of {examined} records did not match the stream's schema."
+        ));
     }
     summary
 }
@@ -389,6 +439,38 @@ fn format_sample_report(outcome: &Exercised, json: bool, show: Option<usize>) ->
         return value.to_string();
     }
     let mut lines: Vec<String> = shown.map(|line| line.to_string()).collect();
+    lines.extend(sample_summary(outcome));
+    lines.join("\n")
+}
+
+/// The rows of a sample as a person reads them: a table for each stream, no wider than `width`,
+/// then what was read.
+fn table_sample_report(outcome: &Exercised, width: usize) -> String {
+    let mut lines = Vec::new();
+    let mut indexes: Vec<usize> = outcome.shown.iter().map(|(index, _)| *index).collect();
+    indexes.sort_unstable();
+    indexes.dedup();
+    for index in indexes {
+        let records: Vec<&Value> = outcome
+            .shown
+            .iter()
+            .filter(|(of, _)| *of == index)
+            .map(|(_, record)| record)
+            .collect();
+        if outcome.streams.len() > 1
+            && let Some(stream) = outcome.streams.get(&index)
+        {
+            lines.push(format!("Stream {stream}:"));
+        }
+        let (columns, rows) = table::of_records(&records);
+        lines.extend(table::boxed(&columns, &rows, width));
+    }
+    lines.extend(sample_summary(outcome));
+    lines.join("\n")
+}
+
+fn sample_summary(outcome: &Exercised) -> [String; 2] {
+    let report = &outcome.report;
     let mut summary = format!(
         "Read {} from {}.",
         counted(report.records, "record"),
@@ -398,9 +480,10 @@ fn format_sample_report(outcome: &Exercised, json: bool, show: Option<usize>) ->
         summary.push(' ');
         summary.push_str(&schema);
     }
-    lines.push(summary);
-    lines.push("Nothing was written. The destination was not checked.".to_owned());
-    lines.join("\n")
+    [
+        summary,
+        "Nothing was written. The destination was not checked.".to_owned(),
+    ]
 }
 
 fn counted(count: usize, noun: &str) -> String {

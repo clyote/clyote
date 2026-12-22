@@ -46,6 +46,7 @@ use clyote_runtime::exit::{
 };
 use clyote_runtime::invocation::logical_run_id;
 use clyote_runtime::result::{self, Console};
+use clyote_runtime::view;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -330,6 +331,7 @@ pub(crate) fn run(
         }
         if let Some(generated) = &generated
             && !args.json
+            && view::details()
         {
             console.out(&format!("Idempotency key: {generated}"));
         }
@@ -427,7 +429,7 @@ fn finish(
             .shown_pipeline
             .as_deref()
             .or(args.pipeline.as_deref())
-            .map(|path| outcome.next_command(path));
+            .map(|path| outcome.next_command(path, summary.readable()));
     }
     tail.print(console, next);
     outcome.exit
@@ -446,13 +448,13 @@ struct Outcome<'a> {
 
 impl Outcome<'_> {
     /// What a person does next with the pipeline at `path`: run the stage that failed again, see
-    /// what the waiting stages would cost, or ask for the status.
-    fn next_command(&self, path: &Path) -> String {
+    /// what the waiting stages would cost, or look at what was written.
+    fn next_command(&self, path: &Path, readable: bool) -> String {
         let named = quoted(Path::new(&super::run::status_argument(path)));
         match self.failed {
             Some(step) => stage_command(&named, step, false),
             None if self.waiting => format!("{CLI} run {named} --plan"),
-            None => super::run::status_command(path),
+            None => super::run::next_command(path, readable),
         }
     }
 }

@@ -61,7 +61,8 @@ pub(crate) fn run(command: ListCommand, json: bool) -> ExitCode {
         ListCommand::Manifests { dir } => source::list_command(&dir, json),
         ListCommand::Destinations => destination::list_command(json),
         ListCommand::Streams { name, mut args } => {
-            match name.apply(&mut args.pipeline, "list streams", args.json || json) {
+            args.json |= json;
+            match name.apply(&mut args.pipeline, "list streams", args.json) {
                 Ok(()) => discover::discover(args),
                 Err(code) => code,
             }

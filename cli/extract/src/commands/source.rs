@@ -7,6 +7,7 @@ use super::source_pull;
 use super::values::{Role, text_of, values_of};
 use clyote_core::digest::sha256_hex;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::table;
 use serde_json::{Value, json};
 use std::{path::Path, process::ExitCode};
 
@@ -193,30 +194,39 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
         );
         return Ok(());
     }
-    println!("ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE");
-    for source in &sources {
-        let origin = if source.shadows_shipped {
-            "local (shadows shipped)"
-        } else {
-            source.origin()
-        };
-        let available: Vec<&str> = index
-            .versions(&source.id)
-            .iter()
-            .map(|entry| entry.version.as_str())
-            .collect();
-        println!(
-            "{}\t{}\t{}\t{origin}\t{}\t{}",
-            source.id,
-            source.version().unwrap_or_else(|| "-".to_owned()),
-            source.kind(),
-            source.path.as_deref().unwrap_or("-"),
-            if available.is_empty() {
-                "-".to_owned()
+    let rows = sources
+        .iter()
+        .map(|source| {
+            let origin = if source.shadows_shipped {
+                "local (shadows shipped)"
             } else {
-                available.join(",")
-            }
-        );
+                source.origin()
+            };
+            let available: Vec<&str> = index
+                .versions(&source.id)
+                .iter()
+                .map(|entry| entry.version.as_str())
+                .collect();
+            vec![
+                source.id.to_string(),
+                source.version().unwrap_or_else(|| "-".to_owned()),
+                source.kind().to_string(),
+                origin.to_string(),
+                source.path.as_deref().unwrap_or("-").to_string(),
+                if available.is_empty() {
+                    "-".to_owned()
+                } else {
+                    available.join(",")
+                },
+            ]
+        })
+        .collect();
+    for line in table::listing(
+        &["ID", "VERSION", "KIND", "ORIGIN", "PATH", "AVAILABLE"],
+        rows,
+        table::at_terminal(),
+    ) {
+        println!("{line}");
     }
     Ok(())
 }

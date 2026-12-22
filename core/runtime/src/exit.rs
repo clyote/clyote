@@ -73,7 +73,7 @@ pub fn format_cli_error(
     let hint = format!("Run '{help_cmd}' for its arguments.");
 
     let raw = error.to_string();
-    let with_note = match removed_flag_hint(error) {
+    let with_note = match removed_flag_hint(error).or_else(|| mistyped_hint(&built, &path, error)) {
         Some(note) => insert_removed_flag_note(&raw, &note),
         None => raw,
     };
@@ -100,6 +100,53 @@ fn rewrite_try_help(rendered: &str, hint: &str) -> String {
         let trimmed = rendered.trim_end_matches('\n');
         format!("{trimmed}\n\n{hint}\n")
     }
+}
+
+/// The command a mistyped word most likely meant, when the parser suggests none of its own.
+fn mistyped_hint(root: &clap::Command, path: &[String], error: &clap::Error) -> Option<String> {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    if error.kind() != ErrorKind::InvalidSubcommand
+        || error.get(ContextKind::SuggestedSubcommand).is_some()
+    {
+        return None;
+    }
+    let ContextValue::String(typed) = error.get(ContextKind::InvalidSubcommand)? else {
+        return None;
+    };
+    let command = path
+        .iter()
+        .try_fold(root, |command, word| command.find_subcommand(word))?;
+    // One slip in a short word, two in a longer one: a swap of neighbours counts once.
+    let most = if typed.chars().count() <= 4 { 1 } else { 2 };
+    command
+        .get_subcommands()
+        .filter(|sub| !sub.is_hide_set())
+        .map(|sub| (slips(typed, sub.get_name()), sub.get_name()))
+        .filter(|(slips, _)| *slips <= most)
+        .min()
+        .map(|(_, name)| format!("  tip: did you mean `{name}`?"))
+}
+
+/// The fewest characters added, dropped, changed or swapped with a neighbour that turn `typed`
+/// into `meant`.
+fn slips(typed: &str, meant: &str) -> usize {
+    let typed: Vec<char> = typed.chars().collect();
+    let meant: Vec<char> = meant.chars().collect();
+    let mut rows = vec![(0..=meant.len()).collect::<Vec<_>>()];
+    for i in 1..=typed.len() {
+        let mut row = vec![i; meant.len() + 1];
+        for j in 1..=meant.len() {
+            let changed = usize::from(typed[i - 1] != meant[j - 1]);
+            row[j] = (rows[i - 1][j] + 1)
+                .min(row[j - 1] + 1)
+                .min(rows[i - 1][j - 1] + changed);
+            if i > 1 && j > 1 && typed[i - 1] == meant[j - 2] && typed[i - 2] == meant[j - 1] {
+                row[j] = row[j].min(rows[i - 2][j - 2] + 1);
+            }
+        }
+        rows.push(row);
+    }
+    rows[typed.len()][meant.len()]
 }
 
 fn removed_flag_hint(error: &clap::Error) -> Option<String> {

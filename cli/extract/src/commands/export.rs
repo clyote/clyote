@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clyote_runtime::companion::{self, CLYOTE_OPS, forward};
-use clyote_runtime::exit::EXIT_NOT_STARTED;
-use clyote_runtime::pipeline_arg;
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_USAGE};
+use clyote_runtime::{pipeline_arg, table};
 
 #[derive(clap::Args)]
 pub(crate) struct ExportArgs {
@@ -18,18 +18,14 @@ pub(crate) struct ExportArgs {
     stream: Option<String>,
     /// Write each committed part as a plain file, in its own format, under this directory,
     /// grouped in one folder per stream. Refuses to overwrite an existing file.
-    #[arg(
-        long,
-        value_name = "DIR",
-        conflicts_with = "jsonl",
-        required_unless_present = "jsonl"
-    )]
+    #[arg(long, value_name = "DIR", conflicts_with = "jsonl")]
     out: Option<PathBuf>,
-    /// Decode committed records and print them as JSON Lines on standard output.
-    #[arg(long, conflicts_with = "out", required_unless_present = "out")]
+    /// Decode committed records and print them as JSON Lines on standard output; what a terminal
+    /// gets without --out. A pipe or a file needs one of the two.
+    #[arg(long, conflicts_with = "out")]
     jsonl: bool,
-    /// Maximum number of JSON Lines records to print with `--jsonl` (default: 100).
-    #[arg(long, value_name = "N", requires = "jsonl", conflicts_with = "out")]
+    /// Maximum number of records to print (default: 100).
+    #[arg(long, value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
 }
 
@@ -40,7 +36,36 @@ pub(crate) struct Globals<'a> {
     pub(crate) quiet: bool,
 }
 
+/// Whether the rows are printed: asked for with `--jsonl`, or what a person gets at a terminal
+/// who names no directory. `None` when a pipe or a file was told neither.
+fn prints_rows(jsonl: bool, out: bool, terminal: bool) -> Option<bool> {
+    match (jsonl, out) {
+        (true, _) => Some(true),
+        (false, true) => Some(false),
+        (false, false) => terminal.then_some(true),
+    }
+}
+
+fn refuse_neither(json: bool) -> ExitCode {
+    let message = format!(
+        "`{} export` needs --jsonl to print the rows, or --out DIR to write the files.",
+        clyote_core::product::command::CLI
+    );
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::json!({"error": "usage", "message": message})
+        );
+    } else {
+        eprintln!("error: {message}");
+    }
+    ExitCode::from(EXIT_USAGE)
+}
+
 pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
+    let Some(jsonl) = prints_rows(args.jsonl, args.out.is_some(), table::at_terminal()) else {
+        return refuse_neither(globals.json);
+    };
     let pipeline = match pipeline_arg::require(args.pipeline, "export") {
         Ok(path) => path,
         Err(code) => return code,
@@ -62,7 +87,7 @@ pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
     if let Some(out) = args.out {
         command.arg("--out").arg(out);
     }
-    if args.jsonl {
+    if jsonl {
         command.arg("--jsonl");
     }
     if let Some(max) = args.max_records {
@@ -78,4 +103,17 @@ pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
         command.arg("--quiet");
     }
     forward::become_command(command)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prints_rows;
+
+    #[test]
+    fn a_terminal_gets_rows_and_a_pipe_has_to_say_what_it_wants() {
+        assert_eq!(prints_rows(false, false, true), Some(true));
+        assert_eq!(prints_rows(false, false, false), None);
+        assert_eq!(prints_rows(true, false, false), Some(true));
+        assert_eq!(prints_rows(false, true, true), Some(false));
+    }
 }

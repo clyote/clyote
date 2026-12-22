@@ -10,7 +10,7 @@ you keep next to your source manifest.
 clyote list streams ./pipeline.yaml
 ```
 
-The output lists every stream the manifest declares, including streams a dynamic
+At a terminal the output is a table of the streams; with `--json`, or through a pipe, it lists every stream the manifest declares, including streams a dynamic
 resolver produces (`dynamic_streams`), each with `name`, `namespace`,
 `supported_sync_modes`, `cursor_field`, `primary_key`, and `json_schema`. A
 pipeline with `streams: []` makes `discover` list all of them. The list reflects
