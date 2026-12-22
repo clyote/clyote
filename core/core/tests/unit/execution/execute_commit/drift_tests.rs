@@ -122,8 +122,7 @@ fn definition(key: &[&[&str]]) -> StreamDefinition {
             .iter()
             .map(|path| path.iter().map(|part| (*part).to_owned()).collect())
             .collect(),
-        cursor_field: None,
-        cursor_kind: None,
+        ..StreamDefinition::default()
     }
 }
 

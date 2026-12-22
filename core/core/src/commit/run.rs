@@ -220,6 +220,7 @@ pub fn safe_commit_error(error: &crate::commit::CommitError) -> &'static str {
         CommitError::StagingLimitExceeded => "gc_object_limit_exceeded",
         CommitError::RunIndexUnavailable => "run_index_unavailable",
         CommitError::SchemaDriftRefused(class) => class.code(),
+        CommitError::ProtectChanged => error.code(),
         CommitError::ViewMaterializationLimitExceeded => "view_materialization_limit_exceeded",
         CommitError::RepairLimit => "CLY-REPAIR-LIMIT",
         CommitError::RepairOverlap => "CLY-REPAIR-OVERLAP",

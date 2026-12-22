@@ -26,6 +26,7 @@ fn ident(destination: char) -> ContinuationIdentity {
         write_mode: WriteMode::Overwrite,
         output: identity("schema", "avro"),
         maintenance_sha256: None,
+        protect_sha256: None,
     }
 }
 

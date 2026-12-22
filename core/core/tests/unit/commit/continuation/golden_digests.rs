@@ -13,6 +13,7 @@ fn golden_identity(maintenance: Option<&str>) -> ContinuationIdentity {
             format: "avro".into(),
         },
         maintenance_sha256: maintenance.map(str::to_owned),
+        protect_sha256: None,
     }
 }
 
@@ -30,4 +31,23 @@ fn continuation_key_with_maintenance_matches_the_recorded_literal() {
         golden_identity(Some(&"a".repeat(64))).key().unwrap(),
         "0a9a544615ee78c0db4b1505ad74bcc6fefbe19c1c4b718e896c57b0d9752aec"
     );
+}
+
+/// `protect` is part of the identity only where a stream has it, so an earlier generation keeps
+/// its name, and pages staged without it or under another key are not found under it.
+#[test]
+fn protect_names_another_generation_and_its_absence_changes_nothing() {
+    let none = golden_identity(None);
+    assert!(
+        !serde_json::to_string(&none)
+            .unwrap()
+            .contains("protect_sha256")
+    );
+    let under = |digit: char| ContinuationIdentity {
+        protect_sha256: Some(digit.to_string().repeat(64)),
+        ..golden_identity(None)
+    };
+    assert_ne!(under('a').key().unwrap(), none.key().unwrap());
+    assert_ne!(under('a').key().unwrap(), under('b').key().unwrap());
+    assert!(under('a').is_valid() && !under('x').is_valid());
 }

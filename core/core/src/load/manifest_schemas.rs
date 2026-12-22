@@ -160,6 +160,31 @@ fn manifest_schema(stream: &Value) -> Option<Value> {
     .then_some(schema)
 }
 
+/// Each selected stream with the schema its source declares for it.
+pub(super) fn declared_by_source<'a>(
+    source: &Value,
+    pipeline: &'a Value,
+) -> Vec<(&'a str, Option<Value>)> {
+    let streams = source.get("streams").and_then(Value::as_array);
+    pipeline
+        .get("streams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|selection| {
+            let wanted = crate::stream_descriptor(selection)?;
+            let declared = streams
+                .into_iter()
+                .flatten()
+                .find(|stream| {
+                    crate::stream_descriptor(stream).is_some_and(|declared| declared == wanted)
+                })
+                .and_then(manifest_schema);
+            Some((selection.get("name")?.as_str()?, declared))
+        })
+        .collect()
+}
+
 /// Refuse a schema the pipeline declares for a stream when one of its columns has a type no
 /// value of the manifest's column can have.
 fn refuse_incompatible(

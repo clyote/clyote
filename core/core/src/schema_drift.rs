@@ -354,6 +354,14 @@ pub struct StreamDefinition {
     pub cursor_field: Option<String>,
     /// The kind of the cursor (`datetime`, `incrementing`, `sync_token`), when it has one.
     pub cursor_kind: Option<String>,
+    /// The `protect` the committed rows of the stream were written under: each path, as the
+    /// source sends it, with `hash` or `drop`. Empty when they were written as the source sent
+    /// them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub protect: BTreeMap<String, String>,
+    /// What tells one hash key from another, when a field is hashed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protect_key_check: Option<String>,
 }
 
 impl StreamDefinition {

@@ -27,6 +27,10 @@ pub struct CommittedOutput {
     pub cursor: Option<CursorIdentity>,
     /// The kind of the stream's committed cursor state, when it has one.
     pub cursor_kind: Option<super::CursorStateKind>,
+    /// A state reset released the stream's object view.
+    pub released: bool,
+    /// The view or the table holds rows.
+    pub rows: bool,
 }
 
 /// The committed output of `stream`, or `None` when the pipeline committed none.
@@ -53,12 +57,16 @@ pub fn committed_output(
             external: true,
             cursor,
             cursor_kind,
+            released: false,
+            rows: true,
         }),
         None => pointer.streams.get(stream).map(|view| CommittedOutput {
             identity: view.identity.clone(),
             external: false,
             cursor,
             cursor_kind,
+            released: view.identity_reset,
+            rows: !view.segments.is_empty() || view.objects.iter().any(|object| object.records > 0),
         }),
     })
 }
@@ -202,4 +210,48 @@ pub fn record_stream_definition(
             .map(|_| ()),
         None => store.create_immutable(&path, bytes, timeout).map(|_| ()),
     };
+}
+
+/// Make the record of `stream` say what `definition` says of `protect`, keeping what it holds of
+/// the key and the cursor; a stream with no record gets `definition`. Unlike
+/// [`record_stream_definition`], a record that cannot be written is an error: the next run
+/// compares the protection of its rows with this one.
+pub fn record_stream_protection(
+    store: &mut impl CommitControlPort,
+    pipeline_id: &str,
+    stream: &str,
+    definition: &StreamDefinition,
+    timeout: std::time::Duration,
+) -> Result<(), CommitError> {
+    let Some(path) = definition_path(pipeline_id, stream) else {
+        return Err(CommitError::InvalidPipelineId);
+    };
+    let recorded = read_stream_definition(store, pipeline_id, stream, timeout)?;
+    let (generation, updated) = match recorded {
+        Some((_, old))
+            if old.protect == definition.protect
+                && old.protect_key_check == definition.protect_key_check =>
+        {
+            return Ok(());
+        }
+        Some((generation, old)) => (
+            Some(generation),
+            StreamDefinition {
+                protect: definition.protect.clone(),
+                protect_key_check: definition.protect_key_check.clone(),
+                ..old
+            },
+        ),
+        None => (None, definition.clone()),
+    };
+    let bytes = serde_json::to_vec(&updated).map_err(|_| CommitError::InvalidPreparedOutput)?;
+    match generation {
+        Some(generation) => {
+            match store.compare_and_swap(&path, Some(generation), bytes, timeout)? {
+                super::CasResult::Written { .. } => Ok(()),
+                super::CasResult::Conflict => Err(CommitError::ConcurrentModification),
+            }
+        }
+        None => store.create_immutable(&path, bytes, timeout).map(|_| ()),
+    }
 }

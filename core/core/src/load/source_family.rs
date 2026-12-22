@@ -256,6 +256,17 @@ pub(super) fn load_registered_source(
         destination_bytes
     };
     // The rows written no longer hold what was protected: the declared schema says so.
+    if !protected.is_empty() {
+        let declared: Vec<_> = source_plan
+            .selected_streams
+            .iter()
+            .map(|selected| {
+                let stream = &source_plan.streams[selected.source_index];
+                (stream.name.as_str(), stream.json_schema.as_ref())
+            })
+            .collect();
+        errors.extend(protected.shared_drops(&destination, false, &declared));
+    }
     let destination_bytes = if protected.rewrite_destination(&mut destination, false) {
         serde_json::to_vec(&destination).expect("a JSON value serializes")
     } else {

@@ -6,13 +6,14 @@
 //! be built without a [`Protection`].
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde_json::{Map, Number, Value};
 
 use crate::execution::{ExecutionError, ProtectFault, SecretPort};
-use crate::hmac_sha2::{Hash, hmac};
+use crate::hmac_sha2::{Hash, hmac, pbkdf2};
+use crate::schema_drift::StreamDefinition;
 use crate::secrets::validate_pin;
 
 mod declared;
@@ -45,6 +46,10 @@ pub const CODE_FIELD_UNKNOWN: &str = "CLY-PROTECT-FIELD-UNKNOWN";
 pub const CODE_FIELD_IN_USE: &str = "CLY-PROTECT-FIELD-IN-USE";
 pub const CODE_SOURCE_UNSUPPORTED: &str = "CLY-PROTECT-SOURCE-UNSUPPORTED";
 pub const CODE_FIELD_MISMATCH: &str = "CLY-PROTECT-FIELD-MISMATCH";
+pub const CODE_CHANGED: &str = "CLY-PROTECT-CHANGED";
+pub const CODE_KEY_CHANGED: &str = "CLY-PROTECT-KEY-CHANGED";
+
+const KEY_CHECK_ROUNDS: u32 = 100_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -100,6 +105,8 @@ pub struct Protection {
     /// Kept only when a field is hashed.
     key_reference: Option<Arc<str>>,
     key: Option<Arc<Vec<u8>>>,
+    /// The check of `key`, made when it is first asked for.
+    key_check: OnceLock<String>,
 }
 
 impl Protection {
@@ -109,6 +116,7 @@ impl Protection {
             streams: None,
             key_reference: None,
             key: None,
+            key_check: OnceLock::new(),
         }
     }
 
@@ -121,6 +129,7 @@ impl Protection {
             key_reference: key_reference.filter(|_| hashes).map(Arc::from),
             streams: (!streams.is_empty()).then(|| Arc::new(streams)),
             key: None,
+            key_check: OnceLock::new(),
         }
     }
 
@@ -155,6 +164,7 @@ impl Protection {
         }
         Ok(Self {
             key: Some(Arc::new(value.into_bytes())),
+            key_check: OnceLock::new(),
             ..self.clone()
         })
     }
@@ -180,6 +190,71 @@ impl Protection {
             .map_err(|_| ExecutionError::Secret)?;
         validate_pin(reference, &secret.version)?;
         Ok(Some((self.with_key(secret.value)?, secret.version)))
+    }
+
+    /// Write into `definition` what the rows of the stream at `stream_index` are written under:
+    /// each protected path with its action and, when one is hashed, the check of the key.
+    pub(crate) fn describe(&self, stream_index: usize, definition: &mut StreamDefinition) {
+        let fields = self
+            .rules(stream_index)
+            .map_or(&[][..], |rules| &rules.fields);
+        definition.protect = fields
+            .iter()
+            .map(|field| {
+                let action = match field.action {
+                    Action::Hash => "hash",
+                    Action::Drop => "drop",
+                };
+                (field.path.clone(), action.to_owned())
+            })
+            .collect();
+        definition.protect_key_check = fields
+            .iter()
+            .any(|field| field.action == Action::Hash)
+            .then(|| self.key_check())
+            .flatten();
+    }
+
+    /// The digest of what [`Self::describe`] writes, or `None` for a stream with no `protect`.
+    pub(crate) fn sha256_of(&self, stream_index: usize) -> Option<String> {
+        let mut definition = StreamDefinition::default();
+        self.describe(stream_index, &mut definition);
+        if definition.protect.is_empty() {
+            return None;
+        }
+        let described = serde_json::json!([definition.protect, definition.protect_key_check]);
+        Some(crate::digest::sha256_hex(described.to_string()))
+    }
+
+    /// Whether a hashed field of the stream is, holds or is inside one of `paths`.
+    pub(crate) fn hashes_any(&self, stream_index: usize, paths: &[Vec<String>]) -> bool {
+        self.rules(stream_index).is_some_and(|rules| {
+            rules.fields.iter().any(|field| {
+                field.action == Action::Hash
+                    && paths.iter().any(|path| {
+                        path.starts_with(&field.output) || field.output.starts_with(path)
+                    })
+            })
+        })
+    }
+
+    fn key_check(&self) -> Option<String> {
+        let key = self.key.as_deref()?;
+        let check = self.key_check.get_or_init(|| {
+            // PBKDF2-HMAC-SHA-256 of a fixed salt under the key, cut to 64 bits: it is made from
+            // no value of the data, and trying a key against it costs 100,000 times what trying
+            // it against the hash of a known value does.
+            let mut check = [0_u8; 8];
+            pbkdf2(
+                Hash::Sha256,
+                key,
+                b"protect key check v1",
+                KEY_CHECK_ROUNDS,
+                &mut check,
+            );
+            hex::encode(check)
+        });
+        Some(check.clone())
     }
 
     pub(crate) fn guard(&self, stream_index: usize) -> Guard<'_> {

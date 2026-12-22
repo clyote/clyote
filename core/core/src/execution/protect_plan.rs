@@ -14,9 +14,9 @@ use super::{ExecutionError, ExecutionPlan, SecretPort};
 use crate::documents::pointer_segment;
 use crate::protect::{
     Action, CODE_CURSOR, CODE_FIELD_IN_USE, CODE_FIELD_UNKNOWN, CODE_INVALID, CODE_PRIMARY_KEY,
-    Declared, Field, KEY_PIN, Protection, Rules, declares,
+    Declared, Field, Protection, Rules, declares,
 };
-use crate::sources::{SourceDocumentPlan, SourceType};
+use crate::sources::SourceDocumentPlan;
 use crate::{Diagnostic, StreamDescriptor, diagnostic};
 
 /// What a field at `path`, as the source sends it, is called after the key renames of the
@@ -57,24 +57,39 @@ impl ExecutionPlan {
         &self.protection
     }
 
-    /// The protection a committed run writes through. A source family's key is read here, before
-    /// the run is claimed, and its version goes with the destination's: a family records its own
-    /// secrets over the run's. The API source reads the key with its other secrets.
+    /// The protection a committed run writes through, and the version of the key it read. The key
+    /// is read here, before the run is claimed: the stored check of it is compared before any
+    /// request.
     pub(super) fn source_protection(
         &self,
-        source_type: &str,
         pins: &BTreeMap<String, String>,
         secrets: &mut dyn SecretPort,
         timeout: Duration,
-        recorded: &mut BTreeMap<String, String>,
-    ) -> Result<Protection, ExecutionError> {
-        if source_type != SourceType::API.as_str()
-            && let Some((protection, version)) = self.protection.resolve(pins, secrets, timeout)?
-        {
-            recorded.insert(KEY_PIN.to_owned(), version);
-            return Ok(protection);
+    ) -> Result<(Protection, Option<String>), ExecutionError> {
+        Ok(match self.protection.resolve(pins, secrets, timeout)? {
+            Some((protection, version)) => (protection, Some(version)),
+            None => (self.protection.clone(), None),
+        })
+    }
+
+    /// Record what the rows just committed were written under. A record that cannot be written
+    /// keeps the old one, and the next run compares with that.
+    pub(super) fn record_protections(
+        &self,
+        store: &mut impl crate::commit::CommitControlPort,
+        pipeline_id: &str,
+        updates: &[(String, crate::schema_drift::StreamDefinition)],
+        timeout: Duration,
+    ) {
+        for (stream, definition) in updates {
+            let _ = crate::commit::record_stream_protection(
+                store,
+                pipeline_id,
+                stream,
+                definition,
+                timeout,
+            );
         }
-        Ok(self.protection.clone())
     }
 
     /// Check `declared` against the compiled streams, rewrite their schemas and keep the rules.

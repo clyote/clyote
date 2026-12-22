@@ -35,6 +35,8 @@ impl ExecutionPlan {
                 }
                 .to_owned()
             }),
+            protect: std::collections::BTreeMap::new(),
+            protect_key_check: None,
         }
     }
 
@@ -126,6 +128,8 @@ impl ExecutionPlan {
         pipeline_id: &str,
         limits: &Limits,
         timeout: Duration,
+        protection: &crate::protect::Protection,
+        protection_updates: &mut Vec<(String, crate::schema_drift::StreamDefinition)>,
     ) -> std::result::Result<Vec<StreamCommitPreflight>, crate::commit::CommitError> {
         if self.selected.is_empty() || self.selected.len() != self.selected_modes.len() {
             return Err(crate::commit::CommitError::InvalidPreparedOutput);
@@ -167,10 +171,49 @@ impl ExecutionPlan {
             }
             let stream_key = &self.selected_stream_keys[position];
             let mode = self.destination_write_modes[position];
+            // `protect` is compared first, with what the committed rows were written under.
+            let mut definition = self.stream_definition(index);
+            protection.describe(index, &mut definition);
+            let recorded =
+                crate::commit::read_stream_definition(store, pipeline_id, stream_key, timeout)?
+                    .map(|(_, recorded)| recorded);
+            let protects = !definition.protect.is_empty()
+                || recorded
+                    .as_ref()
+                    .is_some_and(|recorded| !recorded.protect.is_empty());
+            let mut policy = self.schema_drift_of(index);
+            let committed = if protects {
+                crate::commit::committed_output(store, pipeline_id, stream_key, timeout)?
+                    .filter(|committed| committed.rows)
+            } else {
+                None
+            };
+            if let Some(committed) = committed {
+                let hashed_key =
+                    protection.hashes_any(index, self.primary_key_paths(index).unwrap_or_default());
+                if super::protect_drift::check(
+                    stream_key,
+                    mode,
+                    &committed,
+                    recorded.as_ref(),
+                    &definition,
+                    hashed_key,
+                )? {
+                    // A view the operator reset takes the column changes of `protect`.
+                    if committed.released {
+                        policy.widening = crate::schema_drift::WideningPolicy::Apply;
+                        policy.removal = crate::schema_drift::RemovalPolicy::Keep;
+                    }
+                    protection_updates.push((stream_key.clone(), definition.clone()));
+                    // Until this run commits, the record says what the committed rows hold.
+                    let before = recorded.unwrap_or_default();
+                    definition.protect = before.protect;
+                    definition.protect_key_check = before.protect_key_check;
+                }
+            }
             // The drift policy decides before the protocol's own identity check, so a refusal
             // names the field and the types instead of the identity.
             if self.schema_drift_checked() {
-                let definition = self.stream_definition(index);
                 super::drift::check(
                     store,
                     pipeline_id,
@@ -179,8 +222,17 @@ impl ExecutionPlan {
                     super::drift::Current {
                         identity,
                         definition: &definition,
-                        policy: &self.schema_drift_of(index),
+                        policy: &policy,
                     },
+                    timeout,
+                )?;
+            }
+            if protects {
+                crate::commit::record_stream_protection(
+                    store,
+                    pipeline_id,
+                    stream_key,
+                    &definition,
                     timeout,
                 )?;
             }

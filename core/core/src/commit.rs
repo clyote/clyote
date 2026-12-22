@@ -64,7 +64,7 @@ mod destination_secret;
 mod drift;
 pub use drift::{
     CommittedOutput, committed_output, read_stream_definition, record_drift_transition,
-    record_stream_definition,
+    record_stream_definition, record_stream_protection,
 };
 mod external;
 mod external_record;

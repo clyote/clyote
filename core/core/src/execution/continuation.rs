@@ -285,6 +285,7 @@ impl ExecutionPlan {
         &self,
         pipeline_id: &str,
         index: usize,
+        protection: &crate::protect::Protection,
     ) -> Option<crate::commit::ContinuationIdentity> {
         let position = self.selected.iter().position(|item| *item == index)?;
         Some(crate::commit::ContinuationIdentity {
@@ -296,6 +297,7 @@ impl ExecutionPlan {
             write_mode: self.destination_write_modes.get(position).copied()?,
             output: self.output_identity_of(index)?.clone(),
             maintenance_sha256: None,
+            protect_sha256: protection.sha256_of(index),
         })
     }
 
@@ -307,11 +309,12 @@ impl ExecutionPlan {
         holder: &crate::commit::Holder<'_>,
         clock: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
         timeout: Duration,
+        protection: &crate::protect::Protection,
     ) {
         for &index in &self.selected {
             if let Some(identity) = self
                 .continues_stream(index)
-                .then(|| self.continuation_identity(holder.pipeline_id, index))
+                .then(|| self.continuation_identity(holder.pipeline_id, index, protection))
                 .flatten()
             {
                 let _ = crate::commit::close_continuation(store, holder, &identity, clock, timeout);

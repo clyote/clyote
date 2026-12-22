@@ -79,6 +79,8 @@ mod pipeline_blocks;
 mod pipeline_document;
 #[path = "pokeapi_example.rs"]
 mod pokeapi_example;
+#[path = "protect_drift.rs"]
+mod protect_drift;
 #[cfg(feature = "protobuf")]
 #[path = "protobuf_decoder_load.rs"]
 mod protobuf_decoder_load;

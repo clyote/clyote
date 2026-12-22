@@ -293,15 +293,18 @@ impl ExecutionPlan {
         lease_policy
             .validate()
             .map_err(CommittedExecutionError::Commit)?;
-        let protection = self
-            .source_protection(
-                selected_source_type,
-                pins,
-                &mut *secrets,
-                limits.elapsed,
-                &mut destination_pins,
-            )
+        let (protection, key_version) = self
+            .source_protection(pins, &mut *secrets, limits.elapsed)
             .map_err(CommittedExecutionError::Execution)?;
+        // The API source reads the key again with its other secrets: hold it to the version
+        // whose check this run compares.
+        let mut source_pins = pins.clone();
+        if let Some(version) = key_version {
+            if selected_source_type == crate::sources::SourceType::API.as_str() {
+                source_pins.insert(crate::protect::KEY_PIN.to_owned(), version.clone());
+            }
+            destination_pins.insert(crate::protect::KEY_PIN.to_owned(), version);
+        }
         // A publication-only resume does not run a source or allocate a new extraction sink.
         let admitted = if resume.is_none() {
             Some(
@@ -371,6 +374,7 @@ impl ExecutionPlan {
             pointer_generation: lease_generation,
             contexts,
             deferred_metadata: _,
+            protection_updates,
         } = self.prepare_selected_streams(
             store,
             pipeline_id,
@@ -385,6 +389,7 @@ impl ExecutionPlan {
             sink.wants_record_contexts(),
             sink.reserves_record_metadata(),
             false,
+            &protection,
         )?;
         sink.set_record_contexts(contexts.clone());
         let elapsed_before_execution = clock.elapsed().saturating_sub(run_started_elapsed);
@@ -469,7 +474,7 @@ impl ExecutionPlan {
                         limits: &execution_limits,
                         mode: Mode::Extract,
                         allow_incremental: true,
-                        pins,
+                        pins: &source_pins,
                         http,
                         secrets,
                         clock,
@@ -662,6 +667,12 @@ impl ExecutionPlan {
             Err(error) => publish_span.fail(crate::commit::safe_execution_error(error)),
         }
         let receipt = published?;
+        self.record_protections(
+            control.store,
+            pipeline_id,
+            &protection_updates,
+            lease_policy.renewal_timeout,
+        );
         if let Some(checkpoints) = freshness_checkpoints {
             self.record_freshness(pipeline_id, &checkpoints, clock);
         }

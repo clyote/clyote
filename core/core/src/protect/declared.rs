@@ -2,8 +2,8 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    Action, CODE_INVALID, CODE_KEY_INVALID, CODE_KEY_REQUIRED, FIELD, Field, KEY_FIELD, MAX_FIELDS,
-    MAX_PATH_CHARS, schema,
+    Action, CODE_FIELD_IN_USE, CODE_INVALID, CODE_KEY_INVALID, CODE_KEY_REQUIRED, FIELD, Field,
+    KEY_FIELD, MAX_FIELDS, MAX_PATH_CHARS, schema,
 };
 use crate::documents::pointer_segment;
 use crate::{Diagnostic, StreamDescriptor, diagnostic, stream_descriptor};
@@ -96,6 +96,68 @@ impl Declared {
         {
             schema::rewrite(document, &stream.fields);
         }
+    }
+
+    /// The columns one shared `output.schema` would lose: dropped by one stream, declared by
+    /// the source of another that keeps them. `selected` is every selected stream with the
+    /// source's schema of it. Read before [`Self::rewrite_destination`] removes the columns.
+    pub(crate) fn shared_drops(
+        &self,
+        destination: &Value,
+        per_stream: bool,
+        selected: &[(&str, Option<&Value>)],
+    ) -> Vec<Diagnostic> {
+        let Some(shared) = destination.get("schema").filter(|_| !per_stream) else {
+            return Vec::new();
+        };
+        let has_own = |name: &str| {
+            destination
+                .get("stream_schemas")
+                .is_some_and(|schemas| schemas.get(name).is_some())
+        };
+        let drops = |name: &str, path: &[String]| {
+            self.streams
+                .iter()
+                .filter(|stream| stream.stream.name == name)
+                .flat_map(|stream| &stream.fields)
+                .any(|field| field.action == Action::Drop && path.starts_with(&field.output))
+        };
+        let mut errors = Vec::new();
+        for stream in &self.streams {
+            let name = stream.stream.name.as_str();
+            if has_own(name) {
+                continue;
+            }
+            for field in &stream.fields {
+                if field.action != Action::Drop
+                    || schema::declares(shared, &field.output) != Some(true)
+                {
+                    continue;
+                }
+                let keeper = selected.iter().find(|(other, declared)| {
+                    !has_own(other)
+                        && !drops(other, &field.output)
+                        && declared.and_then(|declared| schema::declares(declared, &field.output))
+                            == Some(true)
+                });
+                if let Some((keeper, _)) = keeper {
+                    errors.push(diagnostic(
+                        CODE_FIELD_IN_USE,
+                        "pipeline",
+                        format!(
+                            "/streams/{}/{FIELD}/{}",
+                            stream.position,
+                            pointer_segment(&field.path)
+                        ),
+                        format!(
+                            "{name} drops {} from the output.schema that {keeper} shares and keeps. Drop it in {keeper} too, or use two Pipelines.",
+                            field.path
+                        ),
+                    ));
+                }
+            }
+        }
+        errors
     }
 
     /// Rewrite the schemas the merged `destination` declares. One `output.schema` for streams

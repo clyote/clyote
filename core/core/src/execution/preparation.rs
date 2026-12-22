@@ -53,6 +53,9 @@ pub(super) struct PreparedExecution {
     pub contexts: BTreeMap<String, RecordContext>,
     /// Streams whose reservation waits for their run's first record (`true` is a refresh).
     pub deferred_metadata: BTreeMap<String, bool>,
+    /// The definition records to bring up to date once this run's rows are committed: their
+    /// committed rows were written under another `protect` or key, by stream.
+    pub protection_updates: Vec<(String, crate::schema_drift::StreamDefinition)>,
 }
 
 impl ExecutionPlan {
@@ -78,11 +81,19 @@ impl ExecutionPlan {
         wants_record_contexts: bool,
         reserves_record_metadata: bool,
         defer_record_metadata: bool,
+        protection: &crate::protect::Protection,
     ) -> Result<PreparedExecution, CommittedExecutionError> {
         let _ = crate::schema_drift::take_refused();
         let prepared = crate::sources::failure::with_commit_step("commit", "preflight", |at| {
-            let preflights =
-                self.preflight_selected_streams(store, pipeline_id, limits, timeout)?;
+            let mut protection_updates = Vec::new();
+            let preflights = self.preflight_selected_streams(
+                store,
+                pipeline_id,
+                limits,
+                timeout,
+                protection,
+                &mut protection_updates,
+            )?;
             at.set("record_metadata");
             let selected = self.selected_stream_descriptors();
             let streams = selected
@@ -106,6 +117,7 @@ impl ExecutionPlan {
                             (stream.to_owned(), mode == SourceSyncMode::FullRefresh)
                         })
                         .collect(),
+                    protection_updates,
                 });
             }
             let (pointer_generation, contexts) = prepare_record_metadata(
@@ -125,6 +137,7 @@ impl ExecutionPlan {
                 pointer_generation,
                 contexts,
                 deferred_metadata: BTreeMap::new(),
+                protection_updates,
             })
         });
         prepared.map_err(|error| {

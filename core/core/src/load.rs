@@ -773,7 +773,7 @@ fn load_resolved_documents(
         .cloned()
         .unwrap_or_default();
     expand_dynamic_streams(&mut source, &config, &secret_references)?;
-    let (mut protected, protect_errors) = match crate::protect::Declared::parse(&pipeline) {
+    let (mut protected, mut protect_errors) = match crate::protect::Declared::parse(&pipeline) {
         Ok(protected) => (protected, Vec::new()),
         Err(errors) => (Default::default(), errors),
     };
@@ -789,6 +789,11 @@ fn load_resolved_documents(
     };
     // A protected column is written as text, or not at all, whatever the schema says of it.
     let per_stream = manifest_schemas::per_stream(&destination);
+    if !protected.is_empty() {
+        let declared = manifest_schemas::declared_by_source(&source, &pipeline);
+        let declared: Vec<_> = declared.iter().map(|(n, s)| (*n, s.as_ref())).collect();
+        protect_errors.extend(protected.shared_drops(&destination, per_stream, &declared));
+    }
     let protect_rewrote = protected.rewrite_destination(&mut destination, per_stream);
     // A stream the pipeline gives no schema is written with the manifest's schema of it. The
     // loaded destination carries those schemas, so every reader of it sees what is written.

@@ -358,6 +358,31 @@ fn one_shared_schema_is_split_when_streams_protect_different_fields() {
 }
 
 #[test]
+fn a_shared_schema_refuses_a_drop_that_another_stream_keeps() {
+    let column = json!({"type": "object", "properties": {"email": {"type": "string"}}});
+    let destination = json!({ "schema": column });
+    let selected = [("customers", Some(&column)), ("orders", Some(&column))];
+    let found = |streams: Value, per_stream: bool| {
+        Declared::parse(&json!({"streams": streams, "output": {"protect_key": "env:HASH_KEY"}}))
+            .unwrap()
+            .shared_drops(&destination, per_stream, &selected)
+    };
+    let one = json!([{"name": "customers", "protect": {"email": "drop"}}, {"name": "orders"}]);
+    assert_eq!(found(one.clone(), false).len(), 1);
+    assert_eq!(found(one, true).len(), 0);
+    let hashed = json!([
+        {"name": "customers", "protect": {"email": "drop"}},
+        {"name": "orders", "protect": {"email": "hash"}}
+    ]);
+    assert_eq!(found(hashed, false).len(), 1);
+    let both = json!([
+        {"name": "customers", "protect": {"email": "drop"}},
+        {"name": "orders", "protect": {"email": "drop"}}
+    ]);
+    assert_eq!(found(both, false).len(), 0);
+}
+
+#[test]
 fn a_protected_field_named_like_a_credential_is_not_an_inline_secret() {
     crate::secrets::register_syntax(Arc::new(crate::secrets::EnvSyntax));
     let found = |pipeline: Value| {
@@ -376,4 +401,41 @@ fn a_protected_field_named_like_a_credential_is_not_an_inline_secret() {
         found(json!({"streams": [{"name": "users", "protect": {"password": "hunter2"}}]})),
         1
     );
+}
+
+/// The digest a continuation is named by follows the fields, their actions and the key, and the
+/// key check holds no value.
+#[test]
+fn a_continuation_is_named_by_the_fields_and_the_key() {
+    let with = |fields: &[(&str, Action)], key: &str| {
+        let rules = Rules {
+            stream: "people".to_owned(),
+            fields: fields
+                .iter()
+                .map(|(path, action)| Field::new(path, *action))
+                .collect(),
+        };
+        Protection::new(BTreeMap::from([(0, rules)]), Some("env:HASH_KEY"))
+            .with_key(key.to_owned())
+            .unwrap()
+    };
+    let first = "a".repeat(MIN_KEY_BYTES);
+    let second = "b".repeat(MIN_KEY_BYTES);
+    let hashed = with(&[("email", Action::Hash)], &first);
+    assert_eq!(hashed.sha256_of(1), None);
+    assert_eq!(
+        hashed.sha256_of(0),
+        with(&[("email", Action::Hash)], &first).sha256_of(0)
+    );
+    for other in [
+        with(&[("email", Action::Hash)], &second),
+        with(&[("email", Action::Drop)], &first),
+        with(&[("name", Action::Hash)], &first),
+    ] {
+        assert_ne!(hashed.sha256_of(0), other.sha256_of(0));
+    }
+    let mut definition = crate::schema_drift::StreamDefinition::default();
+    with(&[("email", Action::Drop)], &first).describe(0, &mut definition);
+    assert_eq!(definition.protect["email"], "drop");
+    assert_eq!(definition.protect_key_check, None);
 }

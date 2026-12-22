@@ -3,6 +3,7 @@
 //! atomically.
 mod drift;
 mod preflight;
+mod protect_drift;
 
 pub(super) use super::execute_commit_entry::view_runs;
 use super::execute_commit_entry::{RunDeduplicationProgress, remaining_run_work};
@@ -211,15 +212,18 @@ impl ExecutionPlan {
             .ok_or(CommittedExecutionError::Commit(
                 crate::commit::CommitError::InvalidPreparedOutput,
             ))?;
-        let protection = self
-            .source_protection(
-                selected_source_type,
-                pins,
-                &mut *secrets,
-                limits.elapsed,
-                &mut destination_pins,
-            )
+        let (protection, key_version) = self
+            .source_protection(pins, &mut *secrets, limits.elapsed)
             .map_err(CommittedExecutionError::Execution)?;
+        // The API source reads the key again with its other secrets: hold it to the version
+        // whose check this run compares.
+        let mut source_pins = pins.clone();
+        if let Some(version) = key_version {
+            if selected_source_type == crate::sources::SourceType::API.as_str() {
+                source_pins.insert(crate::protect::KEY_PIN.to_owned(), version.clone());
+            }
+            destination_pins.insert(crate::protect::KEY_PIN.to_owned(), version);
+        }
         // Reserve the destination before claiming the run or issuing source requests. Keep the
         // same budget for the runner, and hold a fallback permit when the sink cannot retain it.
         let (run_memory, _destination_reservation) = self
@@ -284,6 +288,7 @@ impl ExecutionPlan {
             pointer_generation: lease_generation,
             contexts,
             deferred_metadata,
+            protection_updates,
         } = self.prepare_selected_streams(
             store,
             pipeline_id,
@@ -298,6 +303,7 @@ impl ExecutionPlan {
             sink.wants_record_contexts(),
             sink.reserves_record_metadata(),
             defer_record_metadata,
+            &protection,
         )?;
         sink.set_record_contexts(contexts.clone());
         let elapsed_before_execution = clock.elapsed().saturating_sub(run_started_elapsed);
@@ -388,7 +394,7 @@ impl ExecutionPlan {
                     limits: &execution_limits,
                     mode: Mode::Extract,
                     allow_incremental: true,
-                    pins,
+                    pins: &source_pins,
                     http,
                     secrets,
                     clock,
@@ -428,6 +434,7 @@ impl ExecutionPlan {
                     &holder,
                     &|| clock.now(),
                     lease_policy.renewal_timeout,
+                    &protection,
                 );
             }
             (
@@ -823,6 +830,7 @@ impl ExecutionPlan {
                         &holder,
                         &|| clock.now(),
                         lease_policy.renewal_timeout,
+                        &protection,
                     );
                 }
                 crate::commit::finish_failed_run_with_diagnostic(
@@ -1065,6 +1073,7 @@ impl ExecutionPlan {
                 &holder,
                 &|| clock.now(),
                 lease_policy.renewal_timeout,
+                &protection,
             );
             crate::commit::finish_failed_run(
                 store,
@@ -1188,6 +1197,7 @@ impl ExecutionPlan {
                         &holder,
                         &|| clock.now(),
                         lease_policy.renewal_timeout,
+                        &protection,
                     );
                 }
                 let finished = crate::commit::finish_failed_run(
@@ -1217,6 +1227,12 @@ impl ExecutionPlan {
             self.record_freshness(pipeline_id, &checkpoints, clock);
         }
         if commit.idle.is_none() {
+            self.record_protections(
+                store,
+                pipeline_id,
+                &protection_updates,
+                lease_policy.renewal_timeout,
+            );
             let holder = (pipeline_id, run_id.as_str(), attempt_id.as_str());
             self.record_quality(store, holder, "committed", lease_policy.renewal_timeout);
         }
