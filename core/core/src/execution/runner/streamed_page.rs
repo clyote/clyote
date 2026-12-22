@@ -304,6 +304,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let probe_set = match stream.pagination.as_ref() {
             Some(pagination) => match pagination.response_probe_paths() {
                 Some(paths) if paths.is_empty() && pagination.counts_by_size() => envelope(),
+                // A read by tokens also looks for the signs of more pages when it ends.
+                Some(paths) if pagination.reads_tokens() && envelope().is_some() => {
+                    Some(paths.with_envelope(crate::more_pages::SIGN_DEPTH))
+                }
                 paths => paths,
             },
             None => envelope(),

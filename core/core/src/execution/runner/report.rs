@@ -159,9 +159,9 @@ pub struct ExecutionReport {
     #[serde(skip)]
     pub(crate) last_ignored_status: Option<u16>,
     /// Streams whose read ended although their response said there is more, by source index, with
-    /// what said so and whether a short page of a counted pagination ended the read.
+    /// what said so and how the read ended.
     #[serde(skip)]
-    pub(crate) more_pages_by_stream: BTreeMap<usize, (String, bool)>,
+    pub(crate) more_pages_by_stream: BTreeMap<usize, (String, crate::more_pages::Ended)>,
     pub incomplete_sampling: bool,
     /// A checkpointed stream read the windows its run could hold and left the rest for the
     /// next run, which continues from this run's cursor.

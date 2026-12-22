@@ -1197,11 +1197,11 @@ impl ExecutionPlan {
             for (index, beyond) in &report.cursor_beyond_by_stream {
                 sink.cursor_beyond_ceiling(*index, *beyond);
             }
-            for (&index, (evidence, short_page)) in &report.more_pages_by_stream {
+            for (&index, (evidence, ended)) in &report.more_pages_by_stream {
                 crate::more_pages::note(crate::more_pages::MorePages {
                     stream: self.streams[index].metric_stream.clone(),
                     evidence: evidence.clone(),
-                    short_page: *short_page,
+                    ended: *ended,
                 });
             }
             for (index, classes) in &report.ignored_responses_by_stream {

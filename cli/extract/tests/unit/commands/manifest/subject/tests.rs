@@ -184,7 +184,7 @@ fn the_more_pages_hint_names_the_manifest_by_position_and_finds_the_same_file() 
     );
     assert_eq!(subject.pipeline_file.as_ref(), Some(&pipeline));
     let warning = clyote_core::more_pages::MorePages {
-        short_page: false,
+        ended: clyote_core::more_pages::Ended::NotPaginated,
         stream: "refunds".to_owned(),
         evidence: "a next link".to_owned(),
     }
