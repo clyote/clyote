@@ -60,6 +60,8 @@ pub struct Totals {
     pub items_skipped_too_large: u64,
     /// The retries of the model calls, by the reason of each.
     pub retries: RetryReasons,
+    /// The stage sets no `model.pricing`, so `cost_usd` says nothing about what was paid.
+    pub unpriced: bool,
 }
 
 impl Totals {
@@ -86,6 +88,11 @@ impl SharedTotals {
 
     pub fn get(&self) -> Totals {
         *self.lock()
+    }
+
+    /// Notes that the run has no price list.
+    pub fn set_unpriced(&self, unpriced: bool) {
+        self.lock().unpriced = unpriced;
     }
 }
 

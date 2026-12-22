@@ -568,6 +568,9 @@ fn report(
             value["waited_rows"] = json!(waited);
             value["new_rows"] = json!(new);
         }
+        if block.model.pricing.is_none() {
+            value["cost_unknown"] = json!(true);
+        }
         console.out(&value.to_string());
         return;
     }
@@ -610,7 +613,13 @@ fn report(
     console.out(&format!(
         "  {inputs}{input} input token(s), at most {output} output token(s)."
     ));
-    console.out(&format!("  Estimated cost: {most} ${usd:.6}."));
+    let unpriced = block.model.pricing.is_none();
+    let estimated = crate::cost::amount(usd, unpriced);
+    console.out(&if unpriced {
+        format!("  Estimated {estimated}.")
+    } else {
+        format!("  Estimated cost: {most} {estimated}.")
+    });
     if let Some(cap) = total
         && tokens > cap
     {
@@ -642,8 +651,12 @@ fn report(
     for found in found {
         for op in &found.estimate.operations {
             console.out(&format!(
-                "  {}.{}: {} call(s), {} cache hit(s), ${:.6}",
-                found.table, op.operation, op.calls, op.cache_hits, op.usd
+                "  {}.{}: {} call(s), {} cache hit(s), {}",
+                found.table,
+                op.operation,
+                op.calls,
+                op.cache_hits,
+                crate::cost::amount(op.usd, unpriced)
             ));
             if let Some(cost) = operation_cost(block, pipeline, &found.table, &op.operation) {
                 console.out(&format!("    model and cost: {}", cost.line()));

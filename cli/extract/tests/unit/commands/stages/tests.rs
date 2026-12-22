@@ -291,3 +291,20 @@ fn a_stage_without_its_taxonomy_file_names_the_propose_command() {
     );
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn a_cost_without_a_price_list_is_not_shown_as_zero() {
+    let answer = json!({
+        "status": "succeeded",
+        "provider_calls": 3,
+        "cost_usd": 0.0,
+        "cost_unknown": true,
+    });
+
+    let said = summary(&answer);
+
+    assert!(
+        said.ends_with(" 3 model call(s), cost unknown: no model.pricing.") && !said.contains('$'),
+        "{said}"
+    );
+}

@@ -384,6 +384,9 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
     result["calls"] = json!(draft.calls);
     result["count_token_calls"] = json!(draft.count_calls);
     result["cost_usd"] = json!(draft.cost_usd);
+    if valid.block.model.pricing.is_none() {
+        result["cost_unknown"] = json!(true);
+    }
     finish(console, args, &taxonomy_file, result, &text)
 }
 
@@ -463,12 +466,15 @@ fn finish(
         ));
     } else {
         console.out(&format!(
-            "Proposed the draft of {id}: {} label(s) from {} text(s) in {} chunk(s), {} call(s), ${:.6}.",
+            "Proposed the draft of {id}: {} label(s) from {} text(s) in {} chunk(s), {} call(s), {}.",
             result["labels"].as_array().map_or(0, Vec::len),
             result["sample"]["size"],
             result["chunks"],
             result["calls"],
-            result["cost_usd"].as_f64().unwrap_or(0.0),
+            crate::cost::amount(
+                result["cost_usd"].as_f64().unwrap_or(0.0),
+                result["cost_unknown"] == true,
+            ),
         ));
     }
     console.out(&format!(

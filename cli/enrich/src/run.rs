@@ -773,6 +773,7 @@ pub fn execute<K: CancellationPort>(
             },
         );
         let totals = SharedTotals::default();
+        totals.set_unpriced(valid.block.model.pricing.is_none());
         let batch_waiting = SharedWaiting::default();
         let limit_stop = SharedLimit::default();
         // A run that fills analysis fields reads from the start by itself and keeps no record.
@@ -1163,6 +1164,9 @@ pub(crate) fn add_totals(value: &mut Value, totals: &Totals, waiting: &[String])
     value["provider_calls"] = json!(totals.provider_calls);
     value["cache_hits"] = json!(totals.cache_hits);
     value["cost_usd"] = json!(totals.cost_usd);
+    if totals.unpriced {
+        value["cost_unknown"] = json!(true);
+    }
     value["skipped"] = json!(totals.skips.total());
     value["skipped_reasons"] = totals.skips.to_json();
     value["items"] = json!(totals.items);
@@ -1217,12 +1221,12 @@ fn print_result(
             }
         }
         console.out(&format!(
-            "Enriched {} row(s), skipped {}: {} model call(s), {} cache hit(s), ${:.6}.",
+            "Enriched {} row(s), skipped {}: {} model call(s), {} cache hit(s), {}.",
             totals.items,
             totals.skips.total(),
             totals.provider_calls,
             totals.cache_hits,
-            totals.cost_usd
+            crate::cost::amount(totals.cost_usd, totals.unpriced)
         ));
     }
 }

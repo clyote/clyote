@@ -756,6 +756,7 @@ fn copy(answer: &Value, entry: &mut Map<String, Value>) {
         "provider_calls",
         "cache_hits",
         "cost_usd",
+        "cost_unknown",
     ] {
         if let Some(value) = answer.get(field).filter(|value| !value.is_null()) {
             entry.insert(field.to_owned(), value.clone());
@@ -802,7 +803,13 @@ fn summary(answer: &Value) -> String {
         answer["provider_calls"].as_u64(),
         answer["cost_usd"].as_f64(),
     ) {
-        text.push_str(&format!(" {calls} model call(s), ${cost:.6}."));
+        // Without `model.pricing` the number is zero whatever was paid.
+        let cost = if answer["cost_unknown"] == true {
+            "cost unknown: no model.pricing".to_owned()
+        } else {
+            format!("${cost:.6}")
+        };
+        text.push_str(&format!(" {calls} model call(s), {cost}."));
     }
     text
 }

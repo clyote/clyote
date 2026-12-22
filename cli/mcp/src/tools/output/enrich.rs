@@ -244,6 +244,7 @@ fn propose() -> Value {
             "chunks": counter(),
             "count_token_calls": counter(),
             "cost_usd": number(),
+            "cost_unknown": boolean(),
             "draft_file": string(),
             "draft_file_written": boolean(),
             "approve_command": string()
