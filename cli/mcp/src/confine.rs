@@ -363,14 +363,17 @@ impl Workdir {
                                 if !COMPANION_SOURCES.contains(&source_type)
                                     && !holds_stages(&document) =>
                             {
+                                // Over such a source only a stage of the Pipeline can run, and it
+                                // has none: that is the cause a person can act on.
                                 return Err(Refusal::new(
                                     SOURCE_TYPE_REFUSED,
                                     argument,
                                     format!(
-                                        "The source type is `{source_type}`. Stages run here only on a source of type {}.",
+                                        "The Pipeline has no stage for this to run. Its source type is `{source_type}`, and without a stage only a source of type {} is taken.",
                                         quoted(&COMPANION_SOURCES)
                                     ),
-                                ));
+                                )
+                                .with_hint("Add a stage with `create_stage`, or call the tool without `stage`, `step` and `with_enrich`."));
                             }
                             _ => {}
                         }
@@ -1024,10 +1027,15 @@ mod tests {
         let (dir, workdir) = sandbox("companion-types");
         for manifest in [API, "kind: postgres\n"] {
             let path = bundle(&dir, "", "", manifest, LOCAL);
-            assert_eq!(
-                code(workdir.pipeline(&path, "/c", Use::Companion)),
-                SOURCE_TYPE_REFUSED,
-                "{manifest}"
+            let refused = workdir.pipeline(&path, "/c", Use::Companion).unwrap_err();
+            assert_eq!(refused.code, SOURCE_TYPE_REFUSED, "{manifest}");
+            // The cause is that there is no stage, and the message starts with it.
+            assert!(
+                refused
+                    .message
+                    .starts_with("The Pipeline has no stage for this to run."),
+                "{}",
+                refused.message
             );
         }
         for destination in [

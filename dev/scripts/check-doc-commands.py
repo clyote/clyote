@@ -9,7 +9,9 @@ Markdown file except the changelog, and the examples (shell scripts and YAML und
 `deploy/`, `sources/` and the `examples/` directories).
 
 A command is read from a line of a code block or script that starts with `clyote`, and from inline
-code that does. Lines between `<!-- command-check: off -->` and `<!-- command-check: on -->` are
+code that does. Other inline code is read for a `word --flag` of an earlier version, and the actions
+of the diagnostic registry for the same and for old command names, against the tables of
+`core/runtime/src` that answer them. Lines between `<!-- command-check: off -->` and `<!-- command-check: on -->` are
 skipped, for text that names what an earlier version had.
 
 Exit status: 0 when every command exists, 1 with one line per command that does not, 2 on a usage
@@ -33,6 +35,69 @@ SURFACES = ("enrich", "mcp", "ops", "transform")
 CARGO_FLAGS = {"--features", "--all-features", "--no-default-features"}
 OPERATORS = set("();<>|&")
 PLACEHOLDER = "PLACEHOLDER"
+RUNTIME = ROOT / "core" / "runtime" / "src"
+REGISTRY = ROOT / "core" / "core" / "registry"
+
+
+def table(file, constant):
+    """The first two strings of each row of a `const` table of the runtime."""
+    text = (RUNTIME / file).read_text(encoding="utf-8")
+    start = text.index(f"const {constant}:")
+    body = text[start : text.index("];", start)]
+    return re.findall(r'\(\s*"([^"]+)",\s*"([^"]+)"', body)
+
+
+def gone():
+    """The old command names, and the removed flags with the Pipeline key that replaced each."""
+    commands = {tuple(old.split()): new for old, new in table("renamed.rs", "RENAMED")}
+    flags = dict(
+        table("limits.rs", "REMOVED_LIMIT_FLAGS")
+        + table("resources.rs", "REMOVED_RESOURCE_FLAGS")
+    )
+    return commands, flags
+
+
+def check_gone(tokens, commands, old_commands, old_flags):
+    """Why `tokens`, written without `clyote`, name a flag or command that is gone, or None."""
+    given = [token.split("=")[0] for token in tokens if token.startswith("--")]
+    if not given:
+        return None
+    words = []
+    for token in tokens:
+        if token.startswith("-"):
+            break
+        words.append(token)
+    path = tuple(words)
+    while path and path not in commands and path not in old_commands:
+        path = path[:-1]
+    if path in old_commands and path not in commands:
+        return f"`{' '.join(path)}` is now `clyote {old_commands[path]}`"
+    for flag in given:
+        if flag not in old_flags:
+            continue
+        # A flag that a command of this release has is judged by the command written before it.
+        owners = [commands[path]] if path else commands.values()
+        if not any(flag in command.options for command in owners):
+            return f"`{flag}` is now `{old_flags[flag]}` in the Pipeline"
+    return None
+
+
+def registry_hints(commands, old_commands, old_flags):
+    """(place, reason, text) of each registry action that names what is gone."""
+    for path in sorted(REGISTRY.glob("*.tsv")):
+        for number, row in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            columns = row.split("\t")
+            if row.startswith("#") or len(columns) < 5 or columns[0] == "code":
+                continue
+            action = columns[4]
+            place = f"{path.relative_to(ROOT)}:{number}"
+            for flag in re.findall(r"--[a-z][a-z-]*", action):
+                if flag in old_flags and not any(flag in c.options for c in commands.values()):
+                    yield place, f"`{flag}` is now `{old_flags[flag]}` in the Pipeline", action
+            for old, new in old_commands.items():
+                typed = " ".join(old)
+                if old not in commands and re.search(rf"\bclyote {typed}(?![\w-])", action):
+                    yield place, f"`clyote {typed}` is now `clyote {new}`", action
 
 
 class Command:
@@ -221,8 +286,7 @@ def commands_of(path):
             continue
         if markdown and fence is None:
             for span in re.findall(r"(?<!`)`([^`]+)`(?!`)", line):
-                if command_in(span):
-                    yield number, span.strip()
+                yield number, span.strip()
             continue
         if pending:
             start, text = pending
@@ -263,11 +327,20 @@ def main(arguments):
     binary = str(Path(arguments[0]).resolve())
     commands, root_options = load_commands(binary)
     files = [Path(name).resolve() for name in arguments[1:]] or list(documentation_files())
+    old_commands, old_flags = gone()
     checked = 0
-    wrong = []
+    wrong = [
+        f"{place}: {reason}: {text}"
+        for place, reason, text in registry_hints(commands, old_commands, old_flags)
+    ]
     for path in files:
         shown = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
         for number, line in commands_of(path):
+            if not command_in(line):
+                reason = check_gone(words_of(line), commands, old_commands, old_flags)
+                if reason:
+                    wrong.append(f"{shown}:{number}: {reason}: {line}")
+                continue
             program, after = command_in(line)
             tokens = words_of(after)
             if program in FORMER_NAMES:
