@@ -428,6 +428,8 @@ const SETTINGS_CODE: &str = "CLY-MYSQL-CDC-SETTINGS";
 const PRIVILEGE_CODE: &str = "CLY-MYSQL-CDC-PRIVILEGE";
 /// A stream names a table the server does not have.
 const TABLE_MISSING_CODE: &str = "CLY-MYSQL-CDC-TABLE-MISSING";
+/// A stream names a view, or another relation that is not a base table.
+const RELATION_CODE: &str = "CLY-MYSQL-CDC-RELATION-UNSUPPORTED";
 const FOLDS_NAMES_SQL: &str = "SELECT @@lower_case_table_names";
 
 fn refused(code: &'static str, detail: String) -> ExecutionError {
@@ -725,8 +727,9 @@ pub(crate) fn stream_table(
 
 /// What the table of a stream needs before anything is read, and its database and name as the
 /// server stores them: the log names them so, while a server that folds case answers to any
-/// spelling. A table the server does not have is refused, not read as one without changes. A
-/// stream that is not incremental takes a snapshot, which the server converts, and reads no log.
+/// spelling. A table the server does not have is refused, not read as one without changes, and so
+/// is a view: the log holds the changes of the tables behind it, under their names. A stream that
+/// is not incremental takes a snapshot, which the server converts, and reads no log.
 pub(crate) fn require_captured_table(
     session: &mut dyn CaptureSession,
     database: &str,
@@ -734,9 +737,9 @@ pub(crate) fn require_captured_table(
     listed: Option<&[String]>,
     incremental: bool,
 ) -> Result<(String, String), ExecutionError> {
-    let found: Vec<(String, String)> = session
+    let found: Vec<(String, String, String)> = session
         .text_rows(&format!(
-            "SELECT table_schema, table_name FROM information_schema.tables \
+            "SELECT table_schema, table_name, table_type FROM information_schema.tables \
              WHERE table_schema = {} AND table_name = {}",
             text_literal(database),
             text_literal(table)
@@ -744,12 +747,12 @@ pub(crate) fn require_captured_table(
         .into_iter()
         .filter_map(|row| {
             let mut cells = row.into_iter();
-            Some((cells.next()??, cells.next()??))
+            Some((cells.next()??, cells.next()??, cells.next()??))
         })
         .collect();
-    let stored = found
+    let (schema, name, kind) = found
         .iter()
-        .find(|(schema, name)| schema == database && name == table)
+        .find(|(schema, name, _)| schema == database && name == table)
         .or_else(|| found.first())
         .cloned()
         .ok_or_else(|| {
@@ -758,11 +761,24 @@ pub(crate) fn require_captured_table(
                 format!("Table {database}.{table} is not on the server."),
             )
         })?;
+    if kind != "BASE TABLE" {
+        let what = if kind == "VIEW" {
+            "a view"
+        } else {
+            "not a base table"
+        };
+        return Err(refused(
+            RELATION_CODE,
+            format!(
+                "{database}.{table} is {what}, so the binary log holds no change under its name."
+            ),
+        ));
+    }
     if incremental {
         let columns = load_column_metadata(session, database, table)?;
         charset::require_decodable(&format!("{database}.{table}"), &columns, listed)?;
     }
-    Ok(stored)
+    Ok((schema, name))
 }
 
 /// Whether the server compares table names without their letter case.
@@ -1371,6 +1387,8 @@ mod tests {
         columns: Vec<(&'static str, &'static str, Option<&'static str>)>,
         /// The names of the tables of `app` the server answers with.
         tables: Vec<&'static str>,
+        /// The `table_type` of those tables; a base table without one.
+        table_type: Option<&'static str>,
         folds: Option<&'static str>,
     }
 
@@ -1426,10 +1444,15 @@ mod tests {
                     )
                     .collect(),
                 FOLDS_NAMES_SQL => vec![vec![Some(self.folds.unwrap_or("0").to_owned())]],
-                names if names.starts_with("SELECT table_schema, table_name FROM") => self
+                names if names.starts_with("SELECT table_schema, table_name, table_type") => self
                     .tables
                     .iter()
-                    .map(|name| vec![Some("app".to_owned()), Some((*name).to_owned())])
+                    .map(|name| {
+                        let kind = self.table_type.unwrap_or("BASE TABLE");
+                        ["app", name, kind]
+                            .map(|cell| Some(cell.to_owned()))
+                            .to_vec()
+                    })
                     .collect(),
                 "SHOW BINARY LOG STATUS" | "SHOW MASTER STATUS" => {
                     vec![vec![
@@ -1902,6 +1925,30 @@ mod tests {
             assert_eq!(refusal.code, TABLE_MISSING_CODE);
             assert_eq!(refusal.detail, "Table app.gone is not on the server.");
             assert_eq!(session.statements.len(), 1, "nothing else was asked");
+        }
+    }
+
+    #[test]
+    fn a_view_is_refused_before_any_read() {
+        for (kind, words) in [
+            ("VIEW", "is a view"),
+            ("SYSTEM VIEW", "is not a base table"),
+        ] {
+            for incremental in [false, true] {
+                let mut session = FakeSession {
+                    tables: vec!["orders"],
+                    table_type: Some(kind),
+                    ..FakeSession::default()
+                };
+                let Err(ExecutionError::SourceRefused(refusal)) =
+                    require_captured_table(&mut session, "app", "orders", None, incremental)
+                else {
+                    panic!("a view was captured");
+                };
+                assert_eq!(refusal.code, RELATION_CODE);
+                assert!(refusal.detail.contains(words), "{}", refusal.detail);
+                assert_eq!(session.statements.len(), 1, "nothing else was asked");
+            }
         }
     }
 
