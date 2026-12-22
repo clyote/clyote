@@ -365,6 +365,35 @@ fn a_window_is_enriched_a_rerun_is_reused_a_new_key_is_idle_and_a_new_pipeline_p
 }
 
 #[test]
+fn a_pinned_run_over_a_view_takes_the_digest_of_the_file_and_no_other() {
+    let world = World::new("pinned-view");
+    world.publish_origin("origin-1", &[Memo::stored("r1")]);
+    let (fake, generated) = responder::start(Script::default());
+    let pipeline = world.write_pipeline(&Settings::new("surveys-pinned", &fake.endpoint));
+    let digest = clyote_core::digest::sha256_hex(std::fs::read(&pipeline).unwrap());
+    let pinned = |pin: &str| {
+        let output = world
+            .enrich(&["run", "--json", "--idempotency-key", "k"], &pipeline)
+            .env("CLYOTE_PIPELINE_CONFIG_SHA256", pin)
+            .output()
+            .expect("run clyote enrich");
+        parsed(output)
+    };
+
+    let (code, refused, stderr) = pinned(&"0".repeat(64));
+    assert_eq!(code, Some(2), "{refused} {stderr}");
+    assert_eq!(
+        refused["code"], "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
+        "{refused}"
+    );
+    assert_eq!(generated.load(Ordering::SeqCst), 0, "nothing was called");
+
+    let (code, ran, stderr) = pinned(&digest);
+    assert_eq!(code, Some(0), "{ran} {stderr}");
+    assert_eq!(ran["status"], "succeeded", "{ran}");
+}
+
+#[test]
 fn a_503_storm_trips_the_breaker_and_commits_nothing() {
     let world = World::new("storm");
     world.publish_origin("origin-1", &survey_memos(24));
