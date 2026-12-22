@@ -556,6 +556,32 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--cache",
+          "--files"
+        ],
+        [
+          "--cache",
+          "--max-objects"
+        ],
+        [
+          "--cache",
+          "--min-age-hours"
+        ],
+        [
+          "--cache",
+          "--timeout-seconds"
+        ],
+        [
+          "--pipeline",
+          "pipeline_name"
+        ],
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     },
     {
@@ -920,6 +946,52 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--from-plan",
+          "--max-input-bytes"
+        ],
+        [
+          "--from-plan",
+          "--max-object-bytes"
+        ],
+        [
+          "--from-plan",
+          "--max-objects"
+        ],
+        [
+          "--from-plan",
+          "--max-output-objects"
+        ],
+        [
+          "--from-plan",
+          "--max-records"
+        ],
+        [
+          "--from-plan",
+          "--memory-bytes"
+        ],
+        [
+          "--from-plan",
+          "--plan"
+        ],
+        [
+          "--from-plan",
+          "--stream"
+        ],
+        [
+          "--from-plan",
+          "--timeout-seconds"
+        ],
+        [
+          "--pipeline",
+          "pipeline_name"
+        ],
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     },
     {
