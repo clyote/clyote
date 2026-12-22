@@ -1,6 +1,6 @@
 //! The `transform` stage `create stage --kind transform` writes: the streams it reads, one output table
 //! for each with a starter SQL file, the primary key, and the table's schema.
-use super::{Built, Problem, StreamInfo};
+use super::{Built, Problem, StreamInfo, key_example};
 use clyote_runtime::table::clean;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
@@ -91,9 +91,16 @@ fn key_columns(stream: &StreamInfo, columns: &[String]) -> Option<(Vec<String>, 
 
 /// The schema of a table that holds the columns of a stream: a column the raw relation keeps as
 /// JSON text (an array, an object or several types) is declared as that text, since a table column
-/// holds one scalar type. The second value names those columns.
+/// holds one scalar type. The second value names those columns. What says nothing about a table,
+/// the dialect of the document and that other columns are allowed, is left out.
 fn table_schema(stream_schema: &Value) -> (Value, Vec<String>) {
     let mut schema = stream_schema.clone();
+    if let Some(keys) = schema.as_object_mut() {
+        keys.remove("$schema");
+        if keys.get("additionalProperties") == Some(&Value::Bool(true)) {
+            keys.remove("additionalProperties");
+        }
+    }
     let mut texts = Vec::new();
     if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
         for (name, property) in properties {
@@ -269,7 +276,8 @@ pub(super) fn build(
             None => {
                 let (key, required) = key_columns(stream, &columns).ok_or_else(|| {
                     Problem::refused(format!(
-                        "stream {relation:?} has no primary key and no required columns to deduplicate on: name the key with --transform-key {table}=COLUMN"
+                        "stream {relation:?} has no primary key and no required columns to deduplicate on: name the key with --transform-key {table}={}",
+                        key_example(columns.iter())
                     ))
                 })?;
                 if required {
