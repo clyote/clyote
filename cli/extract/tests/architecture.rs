@@ -4918,6 +4918,7 @@ const CONTRACT_TO_INTERPRETER: &[(&str, &str, usize)] = &[
     ("execution::continuation", "execution::pagination", 1),
     ("execution::continuation", "execution::plan", 3),
     ("execution::continuation", "execution::request", 1),
+    ("execution::database_cursor", "execution::runner", 1),
     ("execution::execute_commit", "execution::cursor", 3),
     ("execution::execute_commit", "execution::plan", 3),
     ("execution::execute_commit", "execution::runner", 2),
