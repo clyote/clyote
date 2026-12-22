@@ -5949,3 +5949,26 @@ fn a_redelivered_pubsub_message_gets_the_stored_failure_and_is_acknowledged() {
         String::from_utf8_lossy(&answer_body)
     );
 }
+
+#[test]
+fn a_run_ends_with_its_rows_time_destination_and_next_command() {
+    let rows = BTreeMap::from([("items".to_owned(), 200), ("users".to_owned(), 1)]);
+    assert_eq!(
+        summary_lines(
+            &rows,
+            Duration::from_millis(3240),
+            ("local", "/data"),
+            Some("orders".to_owned()),
+        ),
+        [
+            "  items: 200 rows",
+            "  users: 1 row",
+            "Finished in 3.2 s. Destination: local /data.",
+            "Next: clyote status orders",
+        ]
+    );
+    assert_eq!(
+        summary_lines(&BTreeMap::new(), Duration::ZERO, ("devnull", ""), None),
+        ["Finished in 0.0 s. Destination: devnull."]
+    );
+}

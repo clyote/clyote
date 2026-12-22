@@ -299,7 +299,10 @@ pub(crate) fn run(
         if stages.in_place {
             return refuse(console, args, host, NO_EXTRACTION);
         }
-        return super::run::extract(args, console, host, &mut None);
+        let mut warnings = Vec::new();
+        let code = super::run::extract(args, console, host, &mut None, &mut warnings);
+        warn(console, warnings);
+        return code;
     }
     // Every tool this run needs is found and accepts its stage before anything is sent.
     let mut programs = Vec::new();
@@ -314,6 +317,8 @@ pub(crate) fn run(
     }
     let mut key = None;
     let mut extraction = None;
+    // Printed after the stages' lines.
+    let mut warnings = Vec::new();
     // `--stage` runs one stage over what is committed, and a `view` or `files` source has no
     // extraction.
     let alone = stages.in_place || args.stage.is_some();
@@ -344,12 +349,13 @@ pub(crate) fn run(
             hold: args.json,
             lines: Vec::new(),
         };
-        let code = super::run::extract(args, &mut held, host, &mut key);
+        let code = super::run::extract(args, &mut held, host, &mut key, &mut warnings);
         let mut lines = held.lines;
         if code != EXIT_SUCCESS {
             for line in lines {
                 console.out(&line);
             }
+            warn(console, warnings);
             return code;
         }
         if args.json {
@@ -379,7 +385,15 @@ pub(crate) fn run(
         }
         console.out(&value.to_string());
     }
+    warn(console, warnings);
     outcome.exit
+}
+
+/// The warnings of the extraction, as the last lines of the run.
+fn warn(console: &mut dyn Console, warnings: Vec<String>) {
+    for warning in warnings {
+        console.err(&warning);
+    }
 }
 
 /// What the stages of one run came to.

@@ -15,7 +15,7 @@
 - [Repair a stream's history](repair.md) and its [state contract](repair-state.md): `clyote repair`, stable on the object-store destinations (`gcs`, `local`, `s3`, `azure_blob`) and the table destinations `duckdb`, `postgres`, `mysql` and `mssql`, each with an end-to-end proof the Gate runs on every pull request ([evidence per destination](repair.md#evidence-per-destination)); experimental on `snowflake` and `redshift`; refused on the other destinations ([support by destination and operation](repair.md#support-by-destination-and-operation)).
 - [gRPC streaming source](streaming-grpc.md): `form: grpc`, built with the `grpc` feature. Experimental, at-least-once; tested against a local test server only.
 - [Source types](sources/README.md) and [destination types](destinations/README.md): one page per type, each opening with the same fact table (status, Cargo feature, modes, change capture or deduplication, formats, commit, repair, live evidence), and a comparison table per directory.
-- **CLI Contract**: Unified exit codes (`0`, `2`, `3`, `4`, `64`), global `--json`, `--quiet`/`-q`, `--log-level`, and `completions <shell>`.
+- **CLI Contract**: Unified exit codes (`0`, `2`, `3`, `4`, `64`), global `--json`, `--quiet`/`-q`, `--log-level`, `--log-format`, `--verbose`, and `completions <shell>`.
 - **Security**: Fail-closed non-loopback `serve` bind guard, rotatable bearer tokens, OIDC JWT/JWKS policy, env allow-list, and egress URI validation.
 - [Windows operator commands](windows-ops.md) for native PowerShell.
 - [Compute Engine VM runbook](gce-vm-runbook.md) for scheduled runs with systemd.

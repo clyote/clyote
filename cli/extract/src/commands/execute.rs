@@ -2,6 +2,7 @@
 //! `sample` reads a bounded number of pages and can print the first records; `check` runs the check
 //! the manifest declares.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::view;
 use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 
 use clyote_core::execution::{
@@ -137,6 +138,8 @@ fn refuse(failure: ExecutionFailure, json: bool) -> ExitCode {
                     "{}",
                     serde_json::to_string(&failure.0).expect("diagnostics serialize")
                 );
+            } else if view::for_people() {
+                eprint!("{}", view::diagnostics_text(&failure.0));
             } else {
                 eprint!("{}", failure.stderr_text());
             }

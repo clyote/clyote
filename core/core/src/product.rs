@@ -82,12 +82,6 @@ pub mod diagnostic {
     }
 }
 
-/// Names of structured events that more than one place spells.
-pub mod event {
-    /// A stream that does not paginate got a response that says there is more.
-    pub const MORE_PAGES: &str = "clyote_more_pages";
-}
-
 /// The telemetry names.
 pub mod telemetry {
     /// The namespace of the instruments, spans and attributes of the runtime executable and the
@@ -107,6 +101,19 @@ pub mod document {
     pub const API_VERSION: &str = "clyote/v1";
     /// The `kind` of the view document the product generates for the output of an earlier stage.
     pub const VIEW_KIND: &str = "clyote-view";
+}
+
+/// The names of the structured events on stderr that code reads by name.
+pub mod event {
+    /// What every event name starts with.
+    pub const PREFIX: &str = "clyote_";
+    pub const RUN_PROGRESS: &str = "clyote_run_progress";
+    pub const RUN_LIFECYCLE: &str = "clyote_run_lifecycle";
+    pub const RUN_TERMINAL: &str = "clyote_run_terminal";
+    pub const RUN_START_FAILED: &str = "clyote_run_start_failed";
+    pub const RUN_RESOURCES: &str = "clyote_run_resources";
+    /// A stream that does not paginate got a response that says there is more.
+    pub const MORE_PAGES: &str = "clyote_more_pages";
 }
 
 /// The names of HTTP headers and schema keywords the product defines.

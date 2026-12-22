@@ -17,6 +17,7 @@ use clyote_runtime::cli::{
 };
 use clyote_runtime::help::is_experimental;
 use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::view::{self, LogFormat};
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
 use clap::{CommandFactory, Parser, Subcommand};
@@ -94,6 +95,20 @@ pub(crate) struct Cli {
     /// Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_QUIET=1`).
     #[arg(long, short = 'q', global = true)]
     quiet: bool,
+    /// How events and errors are written: `auto` writes short lines for people when `run`,
+    /// `sample` or `validate` is read at a terminal, and JSON lines otherwise.
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        default_value_t,
+        value_name = "FORMAT",
+        hide_default_value = true
+    )]
+    log_format: LogFormat,
+    /// Print hashes and memory estimates in the lines for people too.
+    #[arg(long, global = true)]
+    verbose: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -753,6 +768,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     ) {
         return code;
     }
+    settle_view(&cli);
     // The exporters start once per process: through the wrapper for a command it observes, through
     // `create manifest --from-registry` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
@@ -772,6 +788,24 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         )
     });
     dispatch(cli)
+}
+
+/// Who reads this process: `run`, `sample` and `validate` have a view for a person at a terminal.
+fn settle_view(cli: &Cli) {
+    let (has_view, json) = match &cli.command {
+        Command::Run { args, .. } => (true, args.json),
+        Command::Sample { args, .. } => (true, args.execution.json),
+        Command::Validate { json, .. } => (true, *json),
+        _ => (false, false),
+    };
+    view::settle(view::Asked {
+        format: cli.log_format,
+        has_view,
+        json: json || cli.json,
+        level_named: cli.log_level.is_some()
+            || std::env::var_os(clyote_core::product::env::LOG_LEVEL).is_some(),
+        verbose: cli.verbose,
+    });
 }
 
 /// Whether the command starts the process telemetry itself (`create manifest --from-registry`

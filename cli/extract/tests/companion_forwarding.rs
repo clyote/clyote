@@ -255,7 +255,7 @@ fn the_override_variable_names_the_only_candidate() {
     let pinned = install.script(
         &install.0.join("elsewhere"),
         "pinned-ops",
-        "clyote-ops",
+        &command_of("clyote-ops"),
         env!("CARGO_PKG_VERSION"),
         "echo pinned\n",
     );
@@ -359,7 +359,10 @@ fn a_sibling_of_another_release_is_refused_before_it_runs() {
 fn an_option_before_the_word_is_a_usage_error_and_starts_nothing() {
     let install = Install::new("option-first");
     install.sibling("clyote-ops", "echo sibling-ran\n");
-    let output = install.clyote(&["--quiet", "ops", "gc"]).output().unwrap();
+    let output = install
+        .clyote(&["--quiet", "ops", "clean"])
+        .output()
+        .unwrap();
     assert_eq!(output.status.code(), Some(64));
     assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
     assert!(

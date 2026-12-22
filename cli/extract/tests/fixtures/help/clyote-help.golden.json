@@ -25,6 +25,27 @@
       "required": false,
       "repeatable": false,
       "help": "Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_QUIET=1`)"
+    },
+    {
+      "long": "--log-format",
+      "value_name": "FORMAT",
+      "value_type": "string",
+      "possible_values": [
+        "auto",
+        "human",
+        "json"
+      ],
+      "default": "auto",
+      "required": false,
+      "repeatable": false,
+      "help": "How events and errors are written: `auto` writes short lines for people when `run`, `sample` or `validate` is read at a terminal, and JSON lines otherwise"
+    },
+    {
+      "long": "--verbose",
+      "value_type": "boolean",
+      "required": false,
+      "repeatable": false,
+      "help": "Print hashes and memory estimates in the lines for people too"
     }
   ],
   "commands": [

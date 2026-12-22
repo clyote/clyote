@@ -37,6 +37,8 @@ use super::resources::{self, ResourceArgs};
 use super::telemetry::{Telemetry, Timeline};
 use super::{configured_pipeline_digest, valid_idempotency_key};
 use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::view;
+use std::collections::BTreeMap;
 
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
@@ -48,7 +50,7 @@ pub(crate) struct RunArgs {
     #[arg(long)]
     pub(super) idempotency_key: Option<String>,
     #[arg(long)]
-    pub(super) json: bool,
+    pub(crate) json: bool,
     #[command(flatten)]
     pub(super) resources: ResourceArgs,
     /// Run again, up to this many runs in all (1 to 1000), while each succeeds leaving
@@ -213,16 +215,25 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
     }
     match super::stages::of(args) {
         Some(stages) => super::stages::run(&stages, args, console, host),
-        None => extract(args, console, host, &mut None),
+        None => {
+            let mut warnings = Vec::new();
+            let code = extract(args, console, host, &mut None, &mut warnings);
+            for warning in warnings {
+                console.err(&warning);
+            }
+            code
+        }
     }
 }
 
-/// The extraction of one `clyote run`. `key` receives the run's idempotency key.
+/// The extraction of one `clyote run`. `key` receives the run's idempotency key, and `warnings`
+/// the lines the caller prints after everything else, so a person sees them.
 pub(super) fn extract(
     args: &RunArgs,
     console: &mut dyn Console,
     host: &RunHost<'_>,
     key: &mut Option<String>,
+    warnings: &mut Vec<String>,
 ) -> u8 {
     let mut timeline = Timeline::start();
     let telemetry = host.telemetry;
@@ -335,6 +346,10 @@ pub(super) fn extract(
         args.max_runs
     };
     let mut runs = 0;
+    // What a person is told at the end: the rows of each stream over the chain, and how long the
+    // command took.
+    let started = std::time::Instant::now();
+    let mut rows = BTreeMap::new();
     // Every run of the chain, in order: `--json` prints one object for the chain, which lists them.
     let mut run_ids: Vec<String> = Vec::new();
     loop {
@@ -582,6 +597,11 @@ pub(super) fn extract(
         let failure_exit = run_failure_exit_code(terminal_state, error_code);
         match result {
             Ok((manifest, reused)) => {
+                for output in &manifest.outputs {
+                    *rows
+                        .entry(clyote_core::commit::stream_label(&output.stream))
+                        .or_insert(0) += output.records;
+                }
                 if runs_again(&manifest, runs, max_runs, host.cancellation.is_cancelled()) {
                     if !args.json {
                         print_run_result(
@@ -631,11 +651,13 @@ pub(super) fn extract(
                         },
                     );
                 }
-                // Last, so it is not one line in the middle of the run's output.
+                // Printed last, so it is not one line in the middle of the run's output.
                 if !args.json {
-                    for stream in &more_pages {
-                        console.err(&format!("Warning: {}", stream.message(&shown_pipeline)));
-                    }
+                    warnings.extend(
+                        more_pages
+                            .iter()
+                            .map(|stream| format!("Warning: {}", stream.message(&shown_pipeline))),
+                    );
                 }
                 // A stored outcome returned for the same key keeps its own status.
                 let outcome = match manifest.status {
@@ -645,6 +667,16 @@ pub(super) fn extract(
                 };
                 if let Some(code) = failed_exit_code(outcome) {
                     return code;
+                }
+                if view::for_people() && !args.json && outcome == "succeeded" {
+                    let destination = (
+                        manifest.configuration.destination_type.as_str(),
+                        manifest.configuration.destination_bucket.as_str(),
+                    );
+                    let next = args.pipeline.as_deref().map(status_argument);
+                    for line in summary_lines(&rows, started.elapsed(), destination, next) {
+                        console.out(&line);
+                    }
                 }
             }
             Err(failure) => {
@@ -665,6 +697,45 @@ pub(super) fn extract(
         break;
     }
     EXIT_SUCCESS
+}
+
+/// The end of a run as a person reads it: the rows of each stream, the time, the destination and
+/// the next command.
+fn summary_lines(
+    rows: &BTreeMap<String, u64>,
+    elapsed: std::time::Duration,
+    (kind, place): (&str, &str),
+    next: Option<String>,
+) -> Vec<String> {
+    let mut lines: Vec<String> = rows
+        .iter()
+        .map(|(stream, count)| format!("  {stream}: {}", view::counted(*count, "row")))
+        .collect();
+    let destination = if place.is_empty() {
+        kind.to_owned()
+    } else {
+        format!("{kind} {place}")
+    };
+    lines.push(format!(
+        "Finished in {:.1} s. Destination: {destination}.",
+        elapsed.as_secs_f64()
+    ));
+    if let Some(next) = next {
+        lines.push(format!(
+            "Next: {} status {next}",
+            clyote_core::product::command::CLI
+        ));
+    }
+    lines
+}
+
+/// What the next command calls the pipeline at `path`: its name when it has one, else its file.
+fn status_argument(path: &std::path::Path) -> String {
+    clyote_runtime::pipeline_arg::Places::of_process()
+        .pipelines()
+        .into_iter()
+        .find(|(_, known)| known == path)
+        .map_or_else(|| path.display().to_string(), |(name, _)| name)
 }
 
 /// The exit code of a run that could not start: `2`, after its failure is printed, logged as an

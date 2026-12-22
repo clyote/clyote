@@ -298,7 +298,7 @@ fn u12_t20_golden_help_json() {
         assert_eq!(arguments[0]["repeatable"], true, "{word}");
         assert_eq!(arguments[0]["required"], false, "{word}");
         assert!(
-            forwarding["about"]
+            arguments[0]["help"]
                 .as_str()
                 .unwrap()
                 .contains(&format!("`clyote {word}`")),

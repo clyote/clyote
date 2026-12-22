@@ -1,6 +1,7 @@
 //! `clyote validate`: check a Pipeline document, with the source and destination it names, or a
 //! manifest or serve project alone, without network or cloud access.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::view;
 use std::{path::Path, process::ExitCode};
 
 use super::{load_pipeline, load_pipeline_for_source};
@@ -154,9 +155,18 @@ fn refuse(failure: &clyote_core::ValidationFailure, json: bool) -> ExitCode {
             serde_json::to_string(&failure.0).expect("diagnostics serialize")
         );
     } else {
-        eprint!("{}", failure.stderr_text());
+        eprint!("{}", refusal_text(failure));
     }
     ExitCode::from(EXIT_NOT_STARTED)
+}
+
+/// The diagnostics of a document that is not valid, as whoever reads the process wants them.
+fn refusal_text(failure: &clyote_core::ValidationFailure) -> String {
+    if view::for_people() {
+        view::diagnostics_text(&failure.0)
+    } else {
+        failure.stderr_text()
+    }
 }
 
 /// The first line of a valid Pipeline: what was checked.
@@ -179,6 +189,32 @@ fn checked_line(loaded: &clyote_core::ValidatedConfiguration) -> String {
         ),
         (None, _) => format!("Pipeline {id} is valid."),
     }
+}
+
+/// The digests of what was checked: what a deployment pins, and what a person at a terminal asks
+/// for with `--verbose`.
+fn print_digests(report: &clyote_core::ValidationReport) {
+    if let Some(overlay) = &report.applied_overlay {
+        println!("Adaptation SHA-256: {}", overlay.overlay_sha256);
+    }
+    println!("Source SHA-256: {}", report.source_sha256);
+    println!("Source semantic SHA-256: {}", report.source_semantic_sha256);
+    println!("Pipeline SHA-256: {}", report.pipeline_sha256);
+    println!(
+        "Pipeline semantic SHA-256: {}",
+        report.pipeline_semantic_sha256
+    );
+    if !report.destination_sha256.is_empty() {
+        println!("Destination SHA-256: {}", report.destination_sha256);
+        println!(
+            "Destination semantic SHA-256: {}",
+            report.destination_semantic_sha256
+        );
+    }
+    println!(
+        "Cursor definition SHA-256: {}",
+        report.cursor_definition_sha256
+    );
 }
 
 /// `clyote validate`: the Pipeline's documents, then its stages, or the one stage `stage` names.
@@ -220,26 +256,10 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
                     overlay.connector, overlay.label
                 );
                 println!("Adaptation note: {}", overlay.note);
-                println!("Adaptation SHA-256: {}", overlay.overlay_sha256);
             }
-            println!("Source SHA-256: {}", report.source_sha256);
-            println!("Source semantic SHA-256: {}", report.source_semantic_sha256);
-            println!("Pipeline SHA-256: {}", report.pipeline_sha256);
-            println!(
-                "Pipeline semantic SHA-256: {}",
-                report.pipeline_semantic_sha256
-            );
-            if !report.destination_sha256.is_empty() {
-                println!("Destination SHA-256: {}", report.destination_sha256);
-                println!(
-                    "Destination semantic SHA-256: {}",
-                    report.destination_semantic_sha256
-                );
+            if view::details() {
+                print_digests(&report);
             }
-            println!(
-                "Cursor definition SHA-256: {}",
-                report.cursor_definition_sha256
-            );
             let listed = |validation: bool| {
                 report
                     .ignored_streams
@@ -388,7 +408,7 @@ pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
                     serde_json::to_string(&failure.0).expect("diagnostics serialize")
                 );
             } else {
-                eprint!("{}", failure.stderr_text());
+                eprint!("{}", refusal_text(&failure));
             }
             return ExitCode::from(EXIT_NOT_STARTED);
         }

@@ -498,7 +498,7 @@ impl RunReport {
 
 /// What a destination implements to take part in the suite.
 pub trait Harness {
-    /// The destination type, as `clyote destination describe` names it.
+    /// The destination type, as `clyote show destination` names it.
     fn destination(&self) -> &'static str;
 
     /// What a failure message names: the destination and its variant, such as `local/parquet`.

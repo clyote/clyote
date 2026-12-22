@@ -284,7 +284,8 @@ fn every_release_build_names_the_existing_product_dockerfile() {
         assert!(workspace_root().join(file.unwrap()).is_file());
         count += 1;
     }
-    assert_eq!(count, 2);
+    // One image per platform, since one `clyote` holds every command.
+    assert_eq!(count, 1);
 }
 
 #[test]
