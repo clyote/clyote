@@ -15,7 +15,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -84,6 +84,32 @@ impl Scratch {
 
     /// Runs `script` with `sh -e` in `directory`, with `clyote` on the `PATH` and no companion tool.
     fn run_in(&self, directory: &Path, script: &str) -> Output {
+        // No `clyote-transform` is installed for this test: the check of a new stage is skipped.
+        self.run_with(
+            directory,
+            script,
+            Path::new("/nonexistent/clyote-transform"),
+        )
+    }
+
+    /// A stand-in for the transform stage that accepts its check. The executable of this test
+    /// holds no transform stage, and `validate` refuses a stage it cannot check.
+    fn accepting_transform(&self) -> PathBuf {
+        let path = self.0.join("accepting-transform.sh");
+        fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n  --version) printf '{{\"product\":\"{}\",\"version\":\"{}\"}}\\n' ;;\n  validate) exit 0 ;;\n  *) exit 64 ;;\nesac\n",
+                clyote_core::product::command::TRANSFORM,
+                env!("CARGO_PKG_VERSION")
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn run_with(&self, directory: &Path, script: &str, transform: &Path) -> Output {
         let path = self.0.join("guide.sh");
         fs::write(&path, script).unwrap();
         let search = format!(
@@ -96,8 +122,7 @@ impl Scratch {
             .arg(&path)
             .current_dir(directory)
             .env("PATH", search)
-            // No `clyote-transform` is installed for this test: the check of a new stage is skipped.
-            .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
+            .env("CLYOTE_TRANSFORM_BIN", transform)
             .output()
             .unwrap()
     }
@@ -300,9 +325,10 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     );
 
     // The whole Pipeline, stage included, validates offline.
-    let stdout = succeeded(&scratch.run_in(
+    let stdout = succeeded(&scratch.run_with(
         &scratch.bundle(),
         &format!("clyote validate --pipeline {PIPELINE}\n"),
+        &scratch.accepting_transform(),
     ));
     assert!(stdout.contains("1 stream selected."), "{stdout}");
 

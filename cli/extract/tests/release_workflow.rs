@@ -624,14 +624,12 @@ fn every_file_the_image_build_reads_is_in_the_docker_context() {
             needed.push(format!("schemas/{name}"));
         }
     }
-    // clyote mcp embeds pages of docs/: read the include_str! lines of its resources.
+    // clyote mcp embeds pages of docs/: read the include_str! calls of its resources, whose path
+    // may stand on the line after the call.
     let resources = fs::read_to_string(root.join("cli/mcp/src/resources.rs")).unwrap();
     let mut pages = 0;
-    for line in resources
-        .lines()
-        .filter(|line| line.contains("include_str!("))
-    {
-        let literal = line.split('"').nth(1).expect("an include_str! path");
+    for call in resources.split("include_str!(").skip(1) {
+        let literal = call.split('"').nth(1).expect("an include_str! path");
         let page = literal
             .strip_prefix("../packaged/")
             .unwrap_or_else(|| panic!("unexpected include path {literal}"));
