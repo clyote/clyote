@@ -2,11 +2,33 @@
 //! chosen by the core rule ([`clyote_core::dedup::WinnerRank`]), the same rule
 //! the BigQuery planner emits as SQL.
 use super::retained::RetainedMeter;
+use arrow_schema::DataType;
 use clyote_core::dedup::{CursorColumn, WinnerRank};
 use clyote_core::execution::retained_value_bytes;
 use clyote_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
 use serde_json::Value;
 use std::collections::BTreeMap;
+
+/// The stored type of each declared column, so a key is made from the value storage holds and not
+/// from the text the source sent: a committed row read back and a new row of one key get the same
+/// bytes. Empty when there is no schema to read, which leaves every value as it came.
+#[derive(Debug, Default)]
+pub(crate) struct KeyColumns(BTreeMap<String, DataType>);
+
+impl KeyColumns {
+    pub(crate) fn of(schema: &Value) -> Self {
+        Self(
+            super::parquet_columns(schema)
+                .map(|columns| {
+                    let fields = columns.schema.fields().iter();
+                    fields
+                        .map(|field| (field.name().clone(), field.data_type().clone()))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        )
+    }
+}
 
 /// Deduplicate mapped current-run rows in response order, for a stream
 /// without a cursor: the later row for a primary key wins. Output is sorted
@@ -40,6 +62,7 @@ pub fn deduplicate_ranked(
     deduplicate_ranked_with_progress(
         records,
         primary_key,
+        &KeyColumns::default(),
         cursor,
         max_records,
         max_bytes,
@@ -66,6 +89,7 @@ const WINNER_ENTRY_OVERHEAD: usize =
 fn deduplicate_ranked_with_progress(
     records: impl IntoIterator<Item = (Value, bool)>,
     primary_key: &[Vec<String>],
+    columns: &KeyColumns,
     cursor: Option<&CursorColumn>,
     max_records: usize,
     max_bytes: usize,
@@ -96,7 +120,7 @@ fn deduplicate_ranked_with_progress(
             return Err(ExecutionError::Budget);
         }
 
-        let key = primary_key_bytes(&record, primary_key)?;
+        let key = primary_key_bytes(&record, primary_key, columns)?;
         // Every row is ranked, so an unparseable cursor fails the run even
         // when its key never competes.
         let rank = WinnerRank::of(&record, cursor, current_run, position)?;
@@ -124,21 +148,61 @@ fn deduplicate_ranked_with_progress(
 }
 
 /// The canonical bytes of `record`'s primary key, which order the compacted output. A key part
-/// that is absent or null fails with a response error.
+/// that is a declared column is taken as its type stores it. A part that is absent or null fails
+/// with a response error.
 pub(crate) fn primary_key_bytes(
     record: &Value,
     primary_key: &[Vec<String>],
+    columns: &KeyColumns,
 ) -> Result<Vec<u8>, ExecutionError> {
     let key = primary_key
         .iter()
         .map(|path| {
+            // Only a whole column has a declared type; a field inside one is text of the payload.
+            let kind = match path.as_slice() {
+                [column] => columns.0.get(column),
+                _ => None,
+            };
             value_at_output_path(record, path)
                 .filter(|value| !value.is_null())
-                .map(normalize_key_value)
+                .map(|value| {
+                    let stored = kind.and_then(|kind| stored_key_value(&value, kind));
+                    normalize_key_value(stored.unwrap_or(value))
+                })
                 .ok_or(ExecutionError::Response)
         })
         .collect::<Result<Vec<_>, _>>()?;
     serde_json::to_vec(&key).map_err(|_| ExecutionError::Sink)
+}
+
+/// `value` as a column of `kind` holds it: an instant in UTC or a time of day at the microsecond
+/// precision that is stored, a date, a decimal without trailing zeros, the double of a number.
+/// `None` for another type and for a value that does not read as its type, which keeps its form.
+fn stored_key_value(value: &Value, kind: &DataType) -> Option<Value> {
+    match (kind, value) {
+        (DataType::Timestamp(_, _), Value::String(text)) => {
+            clyote_core::time::stored_instant(text).map(Value::String)
+        }
+        (DataType::Time64(_), Value::String(text)) => {
+            clyote_core::time::stored_time(text).map(Value::String)
+        }
+        (DataType::Date32, Value::String(text)) => clyote_core::time::parse_date(text)
+            .map(|date| Value::String(date.format("%Y-%m-%d").to_string())),
+        (DataType::Decimal128(precision, scale), Value::Number(number)) => {
+            let scale = u8::try_from(*scale).ok()?;
+            let unscaled =
+                super::decimal::to_unscaled(&number.to_string(), *precision, scale).ok()?;
+            let mut text = super::decimal::to_text(unscaled, scale);
+            if text.contains('.') {
+                text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());
+            }
+            serde_json::from_str(&text).ok().map(Value::Number)
+        }
+        (DataType::Float64, Value::Number(number)) => super::exact_number_as_f64(number)
+            .and_then(serde_json::Number::from_f64)
+            .map(Value::Number),
+        _ => None,
+    }
 }
 
 /// Largest magnitude at which every integer is exactly representable as f64.
@@ -336,6 +400,7 @@ pub(crate) fn merge_output_records_with_progress(
     let deduplicated = deduplicate_ranked_with_progress(
         committed.chain(current),
         primary_key,
+        &KeyColumns::of(schema),
         cursor,
         max_records,
         max_bytes,
@@ -397,6 +462,7 @@ pub(crate) fn merge_incremental_with_progress(
     if primary_key.iter().any(Vec::is_empty) {
         return Err(ExecutionError::Configuration);
     }
+    let columns = KeyColumns::of(schema);
     // Committed rows, in object order: the object each came from, its key and the row itself.
     let mut committed = Vec::<(usize, Vec<u8>, Value)>::new();
     let mut committed_by_key = BTreeMap::<Vec<u8>, usize>::new();
@@ -460,7 +526,7 @@ pub(crate) fn merge_incremental_with_progress(
             if encoded_bytes > max_bytes {
                 return Err(ExecutionError::Budget);
             }
-            let key = primary_key_bytes(&record, primary_key)?;
+            let key = primary_key_bytes(&record, primary_key, &columns)?;
             if committed_by_key
                 .insert(key.clone(), committed.len())
                 .is_some()
@@ -499,7 +565,7 @@ pub(crate) fn merge_incremental_with_progress(
         if encoded_bytes > max_bytes {
             return Err(ExecutionError::Budget);
         }
-        let key = primary_key_bytes(&record, primary_key)?;
+        let key = primary_key_bytes(&record, primary_key, &columns)?;
         let rank = WinnerRank::of(&record, cursor, true, position)?;
         let retained = retained_value_bytes(&record);
         let beaten = matches!(winners.get(&key), Some((winner, _)) if *winner >= rank);
