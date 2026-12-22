@@ -13,6 +13,7 @@ use crate::{COMMAND_ANNOTATIONS, Cli};
 /// The first word of every command.
 const VERBS: &[&str] = &[
     "create",
+    "remove",
     "list",
     "show",
     "detect",
@@ -108,8 +109,9 @@ const WRITTEN_APART: &[(&str, &str)] = &[
     ("ops repartition apply", "--plan"),
 ];
 
-/// Commands whose second word is a thing that is spelled like a verb: one run.
-const THINGS: &[&str] = &["show run"];
+/// Commands whose second word is spelled like a verb and is in the grammar's table: one run, and
+/// taking the server out of a client.
+const THINGS: &[&str] = &["show run", "mcp remove"];
 
 /// One command: its words, and what `help --json` says of it.
 struct Entry {

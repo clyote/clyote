@@ -1513,6 +1513,18 @@ mod tests {
     /// that has a tool or that no tree lists.
     const EXCLUDED: &[(&str, &str)] = &[
         (
+            "clyote remove pipeline",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote remove manifest",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote remove stage",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
             "clyote completions",
             "Shell setup is performed outside MCP.",
         ),

@@ -84,6 +84,9 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote create pipeline` | `pipeline_create` |
 | `clyote create manifest` | `manifest_create`, `manifest_import`, `source_pull` |
 | `clyote create stage` | `pipeline_add` |
+| `clyote remove pipeline` | None. It removes files of the person's project, which the person does or confirms. |
+| `clyote remove manifest` | None. It removes files of the person's project, which the person does or confirms. |
+| `clyote remove stage` | None. It removes files of the person's project, which the person does or confirms. |
 | `clyote list pipelines` | `pipeline_list` |
 | `clyote list manifests` | `source_list` |
 | `clyote list destinations` | `destination_list` |
