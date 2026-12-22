@@ -30,11 +30,23 @@ pub(crate) struct ExecutionArgs {
     #[arg(long)]
     pub(crate) json: bool,
     /// Write the requests and answers of this run to a new folder, without a credential in them.
+    /// The folder holds the records the source returned: use a test account.
     #[arg(long, conflicts_with = "replay")]
     record: Option<PathBuf>,
     /// Serve this run from a folder made with `--record`, with no network; an unmatched request fails.
     #[arg(long)]
     pub(crate) replay: Option<PathBuf>,
+}
+
+impl ExecutionArgs {
+    /// The last line of a command that made a recording: what the folder holds.
+    pub(crate) fn recording_note(&self) -> Option<String> {
+        let folder = self.record.as_ref()?;
+        Some(format!(
+            "The folder {} holds the records the source returned.",
+            folder.display()
+        ))
+    }
 }
 
 #[derive(clap::Args)]
@@ -73,6 +85,8 @@ struct Exercised {
     report: ExecutionReport,
     shown: Vec<(usize, Value)>,
     streams: BTreeMap<usize, String>,
+    /// Whether `--record` wrote what the source returned to a folder.
+    recorded: bool,
 }
 
 /// The rows of each stream a person sees when `--show` names no number.
@@ -147,7 +161,7 @@ pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
     let _ = clyote_core::sources::warnings::take();
     match execute_report(&exercise, Show::default()) {
         Ok(outcome) => Ok(with_warnings(
-            format_check_report(&outcome.report, args.json, view::reader()),
+            format_check_report(&outcome.report, args.json, view::reader(), outcome.recorded),
             args,
         )),
         Err(failure) => Err(refuse(failure, args.json)),
@@ -179,6 +193,14 @@ fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
                 format_sample_report(&outcome, json, show)
             };
             println!("{}", with_warnings(report, exercise.args));
+            if let Some(note) = exercise.args.recording_note() {
+                // Beside `--json`, standard output stays one JSON document.
+                if json {
+                    eprintln!("{note}");
+                } else {
+                    println!("{note}");
+                }
+            }
             ExitCode::from(EXIT_SUCCESS)
         }
         Err(failure) => refuse(failure, json),
@@ -236,8 +258,9 @@ fn execute_report(exercise: &Exercise<'_>, show: Show) -> Result<Exercised, Exec
     };
     let mut http = Recorder::new(live);
     let mut secrets = RecordingSecrets::new(secrets);
-    let outcome = exercise_pipeline(exercise, show, &mut http, &mut secrets)?;
+    let mut outcome = exercise_pipeline(exercise, show, &mut http, &mut secrets)?;
     save_recording(exercise, dir, http, secrets.seen())?;
+    outcome.recorded = true;
     Ok(outcome)
 }
 
@@ -342,6 +365,7 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         report,
         shown: sink.records,
         streams,
+        recorded: false,
     })
 }
 
@@ -417,14 +441,23 @@ pub(super) fn exercise_loaded_with_pins(
     Ok(report)
 }
 
-fn format_check_report(report: &ExecutionReport, json: bool, reader: view::Reader) -> String {
+fn format_check_report(
+    report: &ExecutionReport,
+    json: bool,
+    reader: view::Reader,
+    recorded: bool,
+) -> String {
     if json {
         return serde_json::to_string(report).expect("report serializes");
     }
     let mut summary = format!(
-        "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s). No data persisted.",
+        "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s).",
         report.requests, report.pages, report.records, report.schemas_validated
     );
+    // A recording keeps what the source returned.
+    if !recorded {
+        summary.push_str(" No data persisted.");
+    }
     if reader.details && !report.source_schema_observations.is_empty() {
         summary.push_str("\nSource schema observations by source index: ");
         summary.push_str(
@@ -556,10 +589,12 @@ fn sample_summary(outcome: &Exercised) -> [String; 2] {
         summary.push(' ');
         summary.push_str(&schema);
     }
-    [
-        summary,
-        "Nothing was written. The destination was not checked.".to_owned(),
-    ]
+    let closing = if outcome.recorded {
+        "The destination was not written or checked."
+    } else {
+        "Nothing was written. The destination was not checked."
+    };
+    [summary, closing.to_owned()]
 }
 
 fn counted(count: usize, noun: &str) -> String {

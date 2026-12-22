@@ -395,7 +395,7 @@ pub fn registered_runtime_types() -> Vec<&'static str> {
         .collect()
 }
 
-/// Forwards all five `HttpPort` methods, the defaulted ones included, so a wrapped
+/// Forwards the `HttpPort` methods, the defaulted ones included, so a wrapped
 /// transport keeps its streaming and worker support.
 pub struct DynHttp<'a>(pub &'a mut dyn HttpPort);
 
@@ -412,6 +412,11 @@ impl HttpPort for DynHttp<'_> {
         timeout: Duration,
     ) -> Result<HttpResponse, ExecutionError> {
         self.0.send(request, max_bytes, timeout)
+    }
+
+    // Defaulted in the port: forwarded, so a recorder under this handle learns the token.
+    fn credential_obtained(&mut self, value: &str) {
+        self.0.credential_obtained(value);
     }
 
     // Defaulted in the port: forwarded, so a lazy body stays lazy.

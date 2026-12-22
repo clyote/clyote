@@ -3422,6 +3422,19 @@ fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
     let reply = session.call("run", json!({"pipeline": "pipelines/other-pipeline.yaml"}));
     assert_eq!(refusal_codes(&reply), ["CLY-MCP-NOT-ALLOWED"], "{reply}");
     assert_no_child_ran(&reply);
+    // A listed bucket name behind an endpoint of its own is another place.
+    write(
+        &work,
+        "pipelines/s3-pipeline.yaml",
+        &pipeline.replace(
+            "  manifest: local\n  config:\n    path: data\n",
+            "  manifest: s3\n  config:\n    bucket: team-bucket\n    endpoint: https://store.example\n",
+        ),
+    );
+    let reply = session.call("run", json!({"pipeline": "pipelines/s3-pipeline.yaml"}));
+    assert_eq!(refusal_codes(&reply), ["CLY-MCP-NOT-ALLOWED"], "{reply}");
+    assert!(reply.to_string().contains("`endpoint`"), "{reply}");
+    assert_no_child_ran(&reply);
     session.finish();
     let mut session = Session::start(&dir, &["--allow-destination-location", "other-bucket"], &[]);
     let reply = session.call(

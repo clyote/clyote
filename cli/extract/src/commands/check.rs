@@ -68,6 +68,16 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             println!("Destination: reachable.");
         }
     }
+    if matches!(source, Some(Ok(_)))
+        && let Some(note) = execution.recording_note()
+    {
+        // Beside `--json`, standard output stays one JSON document.
+        if execution.json {
+            eprintln!("{note}");
+        } else {
+            println!("{note}");
+        }
+    }
     match (source, destination) {
         (_, Some(Err(refusal))) => {
             eprint!("{}", clyote_core::diagnostic_stderr_text_of_lines(&refusal));

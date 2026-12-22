@@ -84,15 +84,7 @@ impl CredentialsProvider for SharedConfigCredentials {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "default".to_owned());
 
-        let home = std::env::var("HOME").unwrap_or_default();
-        let creds_path = std::env::var("AWS_SHARED_CREDENTIALS_FILE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from(&home).join(".aws").join("credentials"));
-        let config_path = std::env::var("AWS_CONFIG_FILE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from(&home).join(".aws").join("config"));
-
-        for path in [creds_path, config_path] {
+        for path in shared_files(|name| std::env::var(name).ok()) {
             if let Ok(contents) = std::fs::read_to_string(&path)
                 && let Some(creds) = parse_ini_profile(&contents, &profile)
             {
@@ -103,6 +95,26 @@ impl CredentialsProvider for SharedConfigCredentials {
             "no shared-config credentials for profile {profile}"
         ))
     }
+}
+
+/// The shared files to read, by the environment `var` answers: the ones it names, else the ones
+/// under `HOME`. Without a `HOME` there are none under it: the path would be relative, and a file in
+/// the working folder would give the keys.
+fn shared_files(var: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let folder = var("HOME")
+        .filter(|home| !home.is_empty())
+        .map(|home| PathBuf::from(home).join(".aws"));
+    [
+        ("AWS_SHARED_CREDENTIALS_FILE", "credentials"),
+        ("AWS_CONFIG_FILE", "config"),
+    ]
+    .into_iter()
+    .filter_map(|(named, file)| {
+        var(named)
+            .map(PathBuf::from)
+            .or_else(|| folder.as_ref().map(|folder| folder.join(file)))
+    })
+    .collect()
 }
 
 fn parse_ini_profile(contents: &str, profile: &str) -> Option<S3Credentials> {
@@ -271,5 +283,30 @@ impl CredentialsProvider for DefaultCredentialsChain {
             return Ok(c);
         }
         ImdsV2Credentials.credentials()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::shared_files;
+
+    #[test]
+    fn without_a_home_no_file_of_the_working_folder_is_read() {
+        assert!(shared_files(|_| None).is_empty());
+        assert!(shared_files(|name| (name == "HOME").then(String::new)).is_empty());
+        // A file the environment names is still read.
+        let named =
+            shared_files(|name| (name == "AWS_CONFIG_FILE").then(|| "/etc/clyote/aws".to_owned()));
+        assert_eq!(named, [PathBuf::from("/etc/clyote/aws")]);
+        let home = shared_files(|name| (name == "HOME").then(|| "/home/clyote".to_owned()));
+        assert_eq!(
+            home,
+            [
+                PathBuf::from("/home/clyote/.aws/credentials"),
+                PathBuf::from("/home/clyote/.aws/config")
+            ]
+        );
     }
 }

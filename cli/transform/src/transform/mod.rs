@@ -119,7 +119,7 @@ pub fn run_outputs_cancellable(
         let target = &targets[&table];
         checked.insert(
             table.clone(),
-            conform(&table, batches, target).map_err(Stop::Refused)?,
+            conform(&table, &outputs[&table], batches, target).map_err(Stop::Refused)?,
         );
     }
     Ok(checked)
@@ -158,7 +158,6 @@ pub fn stream_output<E>(
     sql: &str,
     inputs: &BTreeMap<String, std::sync::Arc<dyn clyote_transform::Relation>>,
     target: &SchemaRef,
-    primary_key: &[String],
     kind: TargetKind,
     limits: &Limits,
     max_query: Option<std::time::Duration>,
@@ -166,20 +165,22 @@ pub fn stream_output<E>(
     mut emit: impl FnMut(RecordBatch) -> Result<(), E>,
 ) -> Result<(), StreamStop<E>> {
     check_target(table, target, kind).map_err(StreamStop::Refused)?;
+    let mut nulls = vec![0; target.fields().len()];
     let ran = clyote_transform::run_streaming(
         inputs,
         &[(table, sql)],
         limits,
         max_query,
         cancel,
-        |_, batch| {
-            let batch = conform_batch(table, batch, target, primary_key)
-                .map_err(|refusal| Streamed::Stop(StreamStop::Refused(refusal)))?;
-            emit(batch).map_err(|error| Streamed::Stop(StreamStop::Emit(error)))
+        |_, batch| match conform_batch(table, batch, target, &mut nulls)
+            .map_err(|refusal| Streamed::Stop(StreamStop::Refused(refusal)))?
+        {
+            Some(batch) => emit(batch).map_err(|error| Streamed::Stop(StreamStop::Emit(error))),
+            None => Ok(()),
         },
     );
     match ran {
-        Ok(()) => Ok(()),
+        Ok(()) => refuse_nulls(table, sql, target, &nulls).map_err(StreamStop::Refused),
         Err(Streamed::Stop(stop)) => Err(stop),
         Err(Streamed::Engine(TransformError::Cancelled { .. })) => Err(StreamStop::Cancelled),
         Err(Streamed::Engine(other)) => Err(StreamStop::Refused(engine_diagnostic(other))),
@@ -189,24 +190,30 @@ pub fn stream_output<E>(
 /// Checks one output against its target and returns its batches in the target's column order.
 fn conform(
     table: &str,
+    sql: &str,
     batches: Vec<RecordBatch>,
     target: &SchemaRef,
 ) -> Result<Vec<RecordBatch>, Diagnostic> {
-    batches
-        .into_iter()
-        .map(|batch| conform_batch(table, batch, target, &[]))
-        .collect()
+    let mut nulls = vec![0; target.fields().len()];
+    let mut conformed = Vec::with_capacity(batches.len());
+    for batch in batches {
+        conformed.extend(conform_batch(table, batch, target, &mut nulls)?);
+    }
+    refuse_nulls(table, sql, target, &nulls)?;
+    Ok(conformed)
 }
 
 /// Checks one batch of an output against its target and returns it in the target's column order. A
 /// column the table requires is judged by its values: a query result that may hold a null is taken
-/// while it holds none. The first null is named with its column and the primary key of its row.
+/// while it holds none. The nulls of those columns are added to `nulls`, one count for each column of
+/// the target. Once one is found no batch is returned, and [`refuse_nulls`] refuses the output after
+/// the last.
 fn conform_batch(
     table: &str,
     batch: RecordBatch,
     target: &SchemaRef,
-    primary_key: &[String],
-) -> Result<RecordBatch, Diagnostic> {
+    nulls: &mut [usize],
+) -> Result<Option<RecordBatch>, Diagnostic> {
     check_output(table, &batch.schema(), target)?;
     let columns = target
         .fields()
@@ -214,43 +221,51 @@ fn conform_batch(
         .map(|field| batch.column_by_name(field.name()).cloned())
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| mismatch(table, "the output lacks a column the table declares."))?;
-    for (field, column) in target.fields().iter().zip(&columns) {
-        if field.is_nullable() || column.null_count() == 0 {
-            continue;
+    for ((field, column), count) in target.fields().iter().zip(&columns).zip(nulls.iter_mut()) {
+        if !field.is_nullable() {
+            *count += column.null_count();
         }
-        let row = (0..column.len()).find(|row| column.is_null(*row));
-        emit_detail(format!(
-            "transform output {table}: column `{}` is required, and {} holds a null",
-            field.name(),
-            row.map_or_else(|| "a row".to_owned(), |row| named(&batch, row, primary_key)),
-        ));
-        return Err(mismatch(table, "a column the table requires holds a null."));
+    }
+    if nulls.iter().any(|count| *count > 0) {
+        return Ok(None);
     }
     RecordBatch::try_new(target.clone(), columns)
+        .map(Some)
         .map_err(|_| mismatch(table, "a column the table requires holds a null."))
 }
 
-/// The row `row` of `batch` as a person finds it: by its primary key.
-fn named(batch: &RecordBatch, row: usize, primary_key: &[String]) -> String {
-    let key: Vec<String> = primary_key
-        .iter()
-        .filter_map(|name| {
-            let column = batch.column_by_name(name)?;
-            if column.is_null(row) {
-                return Some(format!("{name}=null"));
-            }
-            let value = arrow::util::display::array_value_to_string(column, row).ok()?;
-            Some(format!(
-                "{name}={}",
-                value.chars().take(64).collect::<String>()
-            ))
-        })
-        .collect();
-    if key.is_empty() {
-        "a row".to_owned()
-    } else {
-        format!("the row with {}", key.join(", "))
+/// Refuses an output in which a column the table requires holds a null. A line for each such column
+/// names the output, the column, the number of rows and the SQL that finds them. It holds no value
+/// of a row, not even of its primary key.
+fn refuse_nulls(
+    table: &str,
+    sql: &str,
+    target: &SchemaRef,
+    nulls: &[usize],
+) -> Result<(), Diagnostic> {
+    // The closing parenthesis goes on its own line, so that a comment on the last line of the SQL
+    // does not take it.
+    let sql = sql.trim_end().trim_end_matches(';').trim_end();
+    let mut refused = false;
+    for (field, count) in target.fields().iter().zip(nulls) {
+        if *count == 0 {
+            continue;
+        }
+        refused = true;
+        let (rows, them) = match count {
+            1 => ("1 row holds".to_owned(), "it"),
+            _ => (format!("{count} rows hold"), "them"),
+        };
+        emit_detail(format!(
+            "transform output {table}: column `{}` is required, and {rows} a null there. This SQL over the input streams finds {them}:\nSELECT * FROM (\n{sql}\n) AS refused WHERE \"{}\" IS NULL",
+            field.name(),
+            field.name().replace('"', "\"\""),
+        ));
     }
+    if refused {
+        return Err(mismatch(table, "a column the table requires holds a null."));
+    }
+    Ok(())
 }
 
 fn check_output(table: &str, output: &Schema, target: &Schema) -> Result<(), Diagnostic> {

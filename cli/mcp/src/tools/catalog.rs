@@ -989,7 +989,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "ops_clean",
         title: "",
-        description: "Remove what nothing references: staged objects of failed or replaced runs, with `files` also raw files, or with `cache` cached model answers. Without `delete` it only lists. `delete` needs `confirm`: `<pipeline id>:gc`, or `<pipeline id>:cache_prune` with `cache`.",
+        description: "Remove what nothing references: staged objects of failed or replaced runs, with `files` also raw files, or with `cache` the cached answers of analysis fields that no Pipeline named here names (the other cached answers stay). Without `delete` it only lists. `delete` needs `confirm`: `<pipeline id>:gc`, or `<pipeline id>:cache_prune` with `cache`.",
         class: Class::Read,
         network: true,
         companion: Some(Companion::Ops),

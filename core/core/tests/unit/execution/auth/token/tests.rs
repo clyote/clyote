@@ -3,6 +3,7 @@
 //! `CANARY` value that must never reach an error or report.
 use super::super::jwt::pkcs8_rsa;
 use super::super::*;
+use super::named_credentials;
 use crate::execution::compile::compile;
 use crate::execution::{
     ExecutionOutcome, ExecutionPlan, HttpMethod, HttpResponse, Limits, Mode, SecretPort,
@@ -130,6 +131,8 @@ struct Sent {
 struct Http {
     replies: VecDeque<(u16, Vec<u8>)>,
     sent: Vec<Sent>,
+    /// Each credential the run told the transport, with the number of requests sent before it.
+    obtained: Vec<(usize, String)>,
     clock: TestClock,
     step: i64,
 }
@@ -141,6 +144,7 @@ impl Http {
                 .map(|(status, v)| (status, serde_json::to_vec(&v).unwrap()))
                 .collect(),
             sent: Vec::new(),
+            obtained: Vec::new(),
             clock: clock.clone(),
             step: 0,
         }
@@ -161,6 +165,9 @@ impl Http {
     }
 }
 impl HttpPort for Http {
+    fn credential_obtained(&mut self, value: &str) {
+        self.obtained.push((self.sent.len(), value.to_owned()));
+    }
     fn send(&mut self, r: &HttpRequest, _: usize, _: Duration) -> Result<HttpResponse> {
         self.sent.push(Sent {
             url: r.url.clone(),
@@ -2129,6 +2136,12 @@ fn an_oauth_profile_assertion_posts_a_signed_jwt_and_then_sends_the_access_token
     let key = decoding_key(Algorithm::RS256, RSA_PKCS8);
     let (_, claims) = verify(&form[1].1, &key, Algorithm::RS256);
     assert_eq!(claims["iss"], "svc@proj.example.invalid");
+    // The transport is told the assertion before the request that carries it is sent.
+    assert!(
+        http.obtained.contains(&(0, form[1].1.clone())),
+        "the assertion was not told before it was sent"
+    );
+    assert!(http.obtained.contains(&(1, "CANARY-ACCESS".to_owned())));
     assert_eq!(
         http.header(1, "authorization"),
         Some("Bearer CANARY-ACCESS")
@@ -2828,4 +2841,19 @@ fn hmac_run_signs_every_attempt_and_every_page() {
         .err()
         .unwrap();
     assert_clean(&format!("{error:?} {error}"));
+}
+
+#[test]
+fn the_credentials_of_a_token_answer_are_named_by_their_key() {
+    let body = br#"{"access_token":"access-0001","token_type":"Bearer-JWT-type",
+        "refreshToken":"refresh-0001","data":{"session_id":"session-0001"},
+        "tokens":{"id":"nested-0001"},"refresh_token_expires_at":"2027-01-01T00:00:00Z",
+        "scope":"orders:read","api_token":"short"}"#;
+    let mut found = named_credentials(body);
+    found.sort();
+    assert_eq!(
+        found,
+        ["access-0001", "nested-0001", "refresh-0001", "session-0001"]
+    );
+    assert!(named_credentials(b"access_token=plain").is_empty());
 }

@@ -258,9 +258,26 @@ fn stage_value(stage: &Stage<'_>, table: Option<&str>, limits: &Limits) -> Value
             "max_seconds": block.audio.max_seconds,
         },
         "model": model_value(block),
+        "sends": sends(stage),
         "limits": limits.view(stage).to_json(),
         "outputs": outputs,
     })
+}
+
+/// What of an input row the stage sends to its model: `show pipeline --stage`, `run --plan` and
+/// the MCP answer that asks for a yes all list this.
+fn sends(stage: &Stage<'_>) -> Vec<String> {
+    let block = &stage.valid.block;
+    let prompts = &stage.valid.files.prompts;
+    clyote_enrich::sent_columns(
+        block.allow_input.as_deref(),
+        block.outputs.iter().flat_map(|output| {
+            output.operations.iter().map(move |operation| {
+                let key = (output.table.clone(), operation.name.clone());
+                (operation, prompts.get(&key).map(String::as_str))
+            })
+        }),
+    )
 }
 
 /// The model settings: what names the model for its provider. A secret reference is not shown.
@@ -328,6 +345,11 @@ fn describe_text(
         console.out(&format!("  Input stream: {}", block.stream));
         console.out(&format!("  Mode: {}", block.mode.name()));
         console.out(&format!("  Model: {}", model_line(block)));
+        console.out(&format!(
+            "  Sends to {}: {}",
+            host(block),
+            sends(stage).join(", ")
+        ));
         console.out("  Limits:");
         for line in limit.view(stage).lines() {
             console.out(&format!("    {line}"));

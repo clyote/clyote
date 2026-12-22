@@ -60,6 +60,10 @@ impl HttpPort for GuardedHttp<'_> {
         self.inner.send_streaming(request, max_bytes, timeout)
     }
 
+    fn credential_obtained(&mut self, value: &str) {
+        self.inner.credential_obtained(value);
+    }
+
     fn streams_bodies(&self) -> bool {
         self.inner.streams_bodies()
     }
@@ -129,6 +133,10 @@ impl HttpPort for GuardedFork {
     ) -> Result<HttpStreamResponse> {
         check(&self.hosts, request)?;
         self.inner.send_streaming(request, max_bytes, timeout)
+    }
+
+    fn credential_obtained(&mut self, value: &str) {
+        self.inner.credential_obtained(value);
     }
 
     fn streams_bodies(&self) -> bool {

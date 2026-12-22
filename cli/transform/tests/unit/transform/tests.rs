@@ -359,12 +359,10 @@ fn a_required_column_is_refused_for_a_null_value_and_names_the_column() {
     capture_details();
     let (code, _) = code_of(run_outputs(&sql, &pokemon(), &targets));
     assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
-    let details = take_details();
+    let details = take_details().join("\n");
     assert!(
-        details
-            .iter()
-            .any(|line| line.contains("column `primary_type` is required")),
-        "{details:?}"
+        details.contains("column `primary_type` is required, and 1 row holds a null there"),
+        "{details}"
     );
     // The same query is taken while no value of it is null.
     let filled = format!("SELECT * FROM ({PRIMARY_TYPE_SQL}) WHERE primary_type IS NOT NULL");
@@ -467,6 +465,42 @@ fn one_refused_output_leaves_no_output_at_all() {
     let (code, path) = code_of(result);
     assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
     assert_eq!(path, "/transform/outputs/pokemon_primary_type");
+}
+
+/// Every batch is counted, the line holds no value of a row, and the SQL it prints finds the rows:
+/// also when the output's SQL ends with a semicolon.
+#[test]
+fn a_null_in_a_required_column_is_counted_and_found_without_a_value_of_the_row() {
+    let mut inputs = pokemon();
+    let second = raw(&[("raw-9", 9, "ditto", r#"{"id":9,"name":"ditto","types":[]}"#)]);
+    inputs
+        .get_mut("pokemon")
+        .expect("the stream")
+        .extend(second["pokemon"].clone());
+    let strict = target(&[
+        ("pokemon_id", DataType::Int64, true, Some(1)),
+        ("primary_type", DataType::Utf8, false, Some(2)),
+        ("source_raw_id", DataType::Utf8, true, Some(3)),
+    ]);
+    let sql = format!("{};\n", PRIMARY_TYPE_SQL.trim_end().trim_end_matches(';'));
+    let (outputs, targets) = one("pokemon_primary_type", &sql, strict);
+    capture_details();
+    let (code, _) = code_of(run_outputs(&outputs, &inputs, &targets));
+    assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
+    let details = take_details().join("\n");
+    assert!(
+        details.contains("column `primary_type` is required, and 2 rows hold a null there"),
+        "{details}"
+    );
+    for value in ["raw-3", "raw-9", "smeargle", "ditto"] {
+        assert!(!details.contains(value), "{details}");
+    }
+    let (_, find) = details
+        .split_once(":\n")
+        .expect("the SQL follows the sentence");
+    let found = clyote_transform::run(&inputs, &[("found", find)], &LIMITS).expect("the SQL runs");
+    let rows: usize = found["found"].iter().map(RecordBatch::num_rows).sum();
+    assert_eq!(rows, 2, "{find}");
 }
 
 #[test]

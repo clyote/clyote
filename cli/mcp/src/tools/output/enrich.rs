@@ -173,6 +173,7 @@ pub(super) fn describe() -> Value {
                 &["provider", "name", "pricing"],
             ),
             "limits": limits(),
+            "sends": {"type": "array", "items": string(), "description": "What of an input row goes to the model: column names, `every column`, `the audio file`."},
             "outputs": {"type": "array", "items": output}
         }),
         &["id", "input", "mode", "model", "limits", "outputs"],

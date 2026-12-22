@@ -70,6 +70,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         report: sample,
         shown: Vec::new(),
         streams: [(0, "items".to_owned())].into(),
+        recorded: false,
     };
     assert_eq!(
         format_sample_report(&outcome, false, None),
@@ -169,6 +170,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
             people: true,
             details: false,
         },
+        false,
     );
     assert!(
         person.contains("Warning: 1 of 1 records did not match"),
@@ -183,6 +185,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
             people: false,
             details: true,
         },
+        false,
     );
     assert!(check_output.starts_with("Source check passed:"));
     assert!(check_output.contains("No data persisted."));
@@ -195,6 +198,41 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
 struct ExecutionCli {
     #[command(flatten)]
     args: ExecutionArgs,
+}
+
+/// A recording keeps what the source returned, so the command that made one says so, and never
+/// that nothing was persisted or written.
+#[test]
+fn a_command_that_records_says_what_the_folder_holds() {
+    let parse = |line: &[&str]| {
+        <ExecutionCli as clap::Parser>::try_parse_from(line)
+            .unwrap()
+            .args
+    };
+    assert_eq!(parse(&["clyote"]).recording_note(), None);
+    assert_eq!(
+        parse(&["clyote", "--record", "answers"])
+            .recording_note()
+            .as_deref(),
+        Some("The folder answers holds the records the source returned.")
+    );
+
+    let reader = view::Reader {
+        people: false,
+        details: false,
+    };
+    let checked = format_check_report(&ExecutionReport::default(), false, reader, true);
+    assert!(checked.starts_with("Source check passed:"), "{checked}");
+    assert!(!checked.contains("persisted"), "{checked}");
+
+    let outcome = Exercised {
+        report: ExecutionReport::default(),
+        shown: Vec::new(),
+        streams: Default::default(),
+        recorded: true,
+    };
+    let sampled = format_sample_report(&outcome, false, None);
+    assert!(!sampled.contains("Nothing was written"), "{sampled}");
 }
 
 #[test]
@@ -232,6 +270,7 @@ fn a_sample_of_several_streams_names_each_as_a_person_types_it() {
             ),
         ]
         .into(),
+        recorded: false,
     };
     let text = table_sample_report(&outcome, 80);
     let headings: Vec<&str> = text

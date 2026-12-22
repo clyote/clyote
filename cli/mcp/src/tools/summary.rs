@@ -239,7 +239,8 @@ fn label_keys(value: &mut Value) {
 }
 
 /// What the agent decides on of each stage of a run or of its plan: its status or ceiling, the
-/// code of a failure, the host its rows go to and the command that continues it.
+/// code of a failure, the host its rows go to, what of a row it sends and the command that
+/// continues it.
 fn stages(body: &Value) -> Option<Value> {
     let listed: Vec<Value> = body["output"]["stages"]
         .as_array()?
@@ -255,6 +256,7 @@ fn stages(body: &Value) -> Option<Value> {
                 ("runs", "runs"),
                 ("ceiling", "ceiling"),
                 ("host", "host"),
+                ("sends", "sends"),
                 ("command", "command"),
             ] {
                 if let Some(value) = entry.get(from).filter(|value| !value.is_null()) {
@@ -525,10 +527,10 @@ fn usual_next(
             "Nothing was written. Ask the person before the call without `plan`."
         }
         ("confirm_required", _) if approximate(body) => {
-            "Nothing ran. Tell the person the host in `stages` and that it may cost about the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
+            "Nothing ran. Tell the person the host in `stages`, what each row `sends` there and that it may cost about the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
         }
         ("confirm_required", _) => {
-            "Nothing ran. Tell the person the host in `stages` and that it may cost at most the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
+            "Nothing ran. Tell the person the host in `stages`, what each row `sends` there and that it may cost at most the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
         }
         ("busy", _) => {
             "Another run holds a stage, so it did not run here. Call run again later, with `stage` naming it."
@@ -689,11 +691,12 @@ mod tests {
             "plan": true,
             "stages": [{"stage": "b", "tool": "enrich", "runs": true,
                         "ceiling": {"max_tokens": 10, "max_usd": 1.0},
-                        "host": "models.example"}],
+                        "host": "models.example", "sends": ["plan", "email"]}],
         }});
         let result = summarized("run", json!({"with_enrich": true}), plan.clone(), false);
         assert_eq!(result["status"], "confirm_required");
         assert_eq!(result["stages"][0]["host"], "models.example");
+        assert_eq!(result["stages"][0]["sends"], json!(["plan", "email"]));
         let next = result["next"].as_str().unwrap();
         assert!(next.starts_with("Nothing ran."), "{result}");
         assert!(next.contains("at most"), "{result}");

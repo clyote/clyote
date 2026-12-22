@@ -1008,6 +1008,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         RequestAuth::Session(d) => self.session_token(&d.inner),
                         _ => Err(ExecutionError::Configuration),
                     };
+                    // A recorder takes the token out of the URLs, bodies and headers it writes.
+                    if let Ok(token) = &result {
+                        self.http.credential_obtained(&token.value);
+                    }
                     return owner.complete(result);
                 }
                 cache::Acquisition::Wait(generation) => {
