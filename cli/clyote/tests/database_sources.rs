@@ -546,7 +546,8 @@ mod mysql {
         );
         assert_eq!(bundle.rows().len(), 5, "a refused run adds no row");
 
-        bundle.clyote(&["reset", "state", "shop", "--stream", "orders", "--yes"]);
+        let stream = format!("{}/orders", server.database);
+        bundle.clyote(&["reset", "state", "shop", "--stream", &stream, "--yes"]);
         bundle.run();
         let rows = bundle.rows();
         let snapshot: Vec<(String, i64)> = (1..=6).map(|key| ("r".to_owned(), key)).collect();
@@ -612,7 +613,8 @@ mod mysql {
         );
         assert_eq!(bundle.rows().len(), 7, "a refused run adds no row");
 
-        bundle.clyote(&["reset", "state", "shop", "--stream", "orders", "--yes"]);
+        let stream = format!("{}/orders", server.database);
+        bundle.clyote(&["reset", "state", "shop", "--stream", &stream, "--yes"]);
         bundle.run();
         let snapshot = [("r".to_owned(), 5), ("r".to_owned(), 6)];
         assert_eq!(operations(&bundle.rows()[7..]), snapshot);
