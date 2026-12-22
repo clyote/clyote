@@ -15,7 +15,7 @@ use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
-    SourceStreamDefinition,
+    SourceStreamDefinition, TableSample,
 };
 use postgres::Client;
 use serde_json::{Map, Value, json};
@@ -680,7 +680,7 @@ impl Emitter<'_, '_> {
         if self.batch.is_empty() {
             return Ok(());
         }
-        if self.budget.pages >= self.context.limits.pages {
+        if self.budget.pages >= TableSample::run_pages(self.context.mode, self.context.limits) {
             return Err(ExecutionError::Budget);
         }
         let emitted = self.batch.len();
@@ -1047,7 +1047,11 @@ fn read_snapshot(
         crate::quote_identifier(table)
     );
     // A listed stream selects only its columns in the snapshot; its change records are narrowed
-    // after decoding (see `read_changes`).
+    // after decoding (see `read_changes`). A sample asks for no more rows than it takes.
+    let mut sample = TableSample::of(emitter.context.mode, emitter.context.limits);
+    let limit = sample
+        .row_limit()
+        .map_or_else(String::new, |rows| format!(" LIMIT {rows}"));
     let sql = match columns {
         None => format!("SELECT row_to_json(t)::text FROM {table_sql} AS t"),
         Some(columns) => format!(
@@ -1055,10 +1059,14 @@ fn read_snapshot(
             clyote_core::sources::columns::select_list(Some(columns), &crate::quote_identifier)
         ),
     };
-    let rows = session.rows(&sql, &[])?;
+    let rows = session.rows(&format!("{sql}{limit}"), &[])?;
     session.run("COMMIT")?;
     let snapshot_lsn = format_lsn(confirmed);
     for row in rows {
+        if sample.full() {
+            emitter.outcome.report.incomplete_sampling = true;
+            break;
+        }
         let raw = row
             .into_iter()
             .next()
@@ -1070,7 +1078,11 @@ fn read_snapshot(
             object.insert(CDC_CURSOR_COLUMN.to_owned(), json!(snapshot_lsn));
             object.insert(CDC_DELETED_AT_COLUMN.to_owned(), Value::Null);
         }
+        let pages = emitter.budget.pages;
         emitter.push(source_index, record, None)?;
+        if emitter.budget.pages > pages {
+            sample.page_sent();
+        }
     }
     Ok(CdcToken {
         lsn: confirmed,
@@ -1258,6 +1270,21 @@ mod tests {
         BTreeMap<usize, Vec<Value>>,
         ExecutionOutcome,
     ) {
+        run_cdc_in(Mode::Extract, session, streams, committed, limits)
+    }
+
+    /// [`run_cdc_with_limits`] in `mode`; only a run keeps positions.
+    fn run_cdc_in(
+        mode: Mode,
+        session: &mut ScriptedSession,
+        streams: &[usize],
+        committed: BTreeMap<usize, Value>,
+        limits: Limits,
+    ) -> (
+        Result<(), ExecutionError>,
+        BTreeMap<usize, Vec<Value>>,
+        ExecutionOutcome,
+    ) {
         let plan = [
             json!({ "schema": "public", "table": "orders" }),
             json!({ "schema": "public", "table": "items" }),
@@ -1280,8 +1307,8 @@ mod tests {
             adapter_plan: None,
             committed_cursor_states: committed,
             limits: &limits,
-            mode: Mode::Extract,
-            allow_incremental: true,
+            mode,
+            allow_incremental: matches!(mode, Mode::Extract),
             pins: &BTreeMap::new(),
             http: &mut NoHttp,
             secrets: &mut FixedSecret(String::new()),
@@ -1292,6 +1319,37 @@ mod tests {
         };
         let result = execute_cdc(session, &mut context, &plan, SLOT, &mut outcome);
         (result, sink.0, outcome)
+    }
+
+    #[test]
+    fn a_sample_takes_its_page_of_each_captured_table_and_succeeds() {
+        let state = || vec![vec![Some("10:10:".to_owned()), Some("0/200".to_owned())]];
+        let table = |rows: usize| -> Vec<Vec<Option<String>>> {
+            (0..rows)
+                .map(|id| vec![Some(format!(r#"{{"id":{id}}}"#))])
+                .collect()
+        };
+        for (rows, incomplete) in [(600, true), (512, false)] {
+            let mut session = ScriptedSession::answering(&[]);
+            session.answers = VecDeque::from([state(), table(rows), state(), table(rows)]);
+            let (result, records, outcome) = run_cdc_in(
+                Mode::Sample { pages: 1 },
+                &mut session,
+                &[0, 1],
+                BTreeMap::new(),
+                Limits::default(),
+            );
+            result.expect("sample");
+            assert_eq!((records[&0].len(), records[&1].len()), (512, 512));
+            assert_eq!(outcome.report.pages, 2);
+            assert_eq!(outcome.report.incomplete_sampling, incomplete);
+            assert!(outcome.next_cursor_states.is_empty());
+            for name in ["orders", "items"] {
+                let select =
+                    format!(r#"SELECT row_to_json(t)::text FROM "public"."{name}" AS t LIMIT 513"#);
+                assert!(session.log.contains(&select), "{:?}", session.log);
+            }
+        }
     }
 
     #[test]

@@ -27,7 +27,7 @@ use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
-    SourceStreamDefinition,
+    SourceStreamDefinition, TableSample,
 };
 use futures_util::StreamExt;
 use mysql_async::binlog::events::RowsEventData;
@@ -634,12 +634,14 @@ struct Snapshot {
 /// the snapshot or after the coordinate. The lock is released as soon as both exist, before the
 /// table is read; the open transaction keeps the snapshot. This is the statement order the
 /// vendor's own dump tool uses for a consistent dump with a coordinate. The account needs the
-/// privilege to take the global read lock (`RELOAD` or `FLUSH_TABLES`).
+/// privilege to take the global read lock (`RELOAD` or `FLUSH_TABLES`). `row_limit` bounds the
+/// read of a sample.
 fn snapshot_table(
     session: &mut dyn CaptureSession,
     database: &str,
     table: &str,
     select_list: &str,
+    row_limit: Option<usize>,
 ) -> Result<Snapshot, ExecutionError> {
     let table_sql = format!("{}.{}", sql::quote(database), sql::quote(table));
     session.execute(LOCK_SQL)?;
@@ -651,7 +653,8 @@ fn snapshot_table(
     let unlocked = session.execute(UNLOCK_SQL);
     let read = opened.and_then(|(coord, columns)| {
         unlocked?;
-        let rows = session.rows(&format!("SELECT {select_list} FROM {table_sql}"))?;
+        let limit = row_limit.map_or_else(String::new, |rows| format!(" LIMIT {rows}"));
+        let rows = session.rows(&format!("SELECT {select_list} FROM {table_sql}{limit}"))?;
         Ok(Snapshot {
             coord,
             columns,
@@ -797,7 +800,7 @@ fn flush(
     if batch.is_empty() {
         return Ok(());
     }
-    if delivered.pages >= context.limits.pages {
+    if delivered.pages >= TableSample::run_pages(context.mode, context.limits) {
         return Err(ExecutionError::Budget);
     }
     let emitted = batch.len();
@@ -835,6 +838,40 @@ fn deliver(
         flush(batch, delivered, context, outcome, source_index)?;
     }
     Ok(())
+}
+
+/// Delivers the rows of a first read, marked with its binlog coordinate. A sample takes its pages
+/// of the table and leaves the rest unread.
+fn deliver_snapshot(
+    rows: Vec<(Value, Vec<String>)>,
+    cursor: &str,
+    delivered: &mut Delivered,
+    context: &mut SourceRunContext<'_>,
+    outcome: &mut ExecutionOutcome,
+    source_index: usize,
+) -> Result<(), ExecutionError> {
+    let mut sample = TableSample::of(context.mode, context.limits);
+    let mut batch = Vec::with_capacity(PAGE_ROWS);
+    for (row, nulled) in rows {
+        if sample.full() {
+            outcome.report.incomplete_sampling = true;
+            break;
+        }
+        count_nulled(outcome, source_index, &nulled);
+        let mut val = row;
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert(CDC_OP_COLUMN.to_owned(), json!("r"));
+            obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor));
+            obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), Value::Null);
+        }
+        context.observe_cdc(val[CDC_OP_COLUMN].as_str(), || None);
+        let pages = delivered.pages;
+        deliver(val, &mut batch, delivered, context, outcome, source_index)?;
+        if delivered.pages > pages {
+            sample.page_sent();
+        }
+    }
+    flush(&mut batch, delivered, context, outcome, source_index)
 }
 
 /// Execute native MySQL Binlog CDC across selected streams.
@@ -1033,34 +1070,16 @@ pub(crate) fn execute_cdc(
             // Consistent initial snapshot with its binlog coordinate, taken under one barrier.
             let mut session = ConnSession { runtime, conn };
             require_snapshot_engine(&mut session, database, table)?;
+            let row_limit = TableSample::of(context.mode, context.limits).row_limit();
             let Snapshot {
                 coord,
                 columns,
                 rows,
-            } = snapshot_table(&mut session, database, table, &select_list)?;
+            } = snapshot_table(&mut session, database, table, &select_list, row_limit)?;
             let cursor_str = format!("{}:{}", coord.file, coord.pos);
-
-            let mut batch = Vec::with_capacity(PAGE_ROWS);
-            for (row, nulled) in rows {
-                count_nulled(outcome, selected.source_index, &nulled);
-                let mut val = row;
-                if let Some(obj) = val.as_object_mut() {
-                    obj.insert(CDC_OP_COLUMN.to_owned(), json!("r"));
-                    obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
-                    obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), Value::Null);
-                }
-                context.observe_cdc(val[CDC_OP_COLUMN].as_str(), || None);
-                deliver(
-                    val,
-                    &mut batch,
-                    &mut delivered,
-                    context,
-                    outcome,
-                    selected.source_index,
-                )?;
-            }
-            flush(
-                &mut batch,
+            deliver_snapshot(
+                rows,
+                &cursor_str,
                 &mut delivered,
                 context,
                 outcome,
@@ -1434,7 +1453,7 @@ mod tests {
             coord,
             columns,
             rows,
-        } = snapshot_table(&mut session, "app", "orders", "*").expect("snapshot");
+        } = snapshot_table(&mut session, "app", "orders", "*", None).expect("snapshot");
         assert_eq!(
             session.statements,
             vec![
@@ -1460,7 +1479,7 @@ mod tests {
             fail_on: Some("SHOW BINARY LOG STATUS"),
             ..FakeSession::default()
         };
-        snapshot_table(&mut session, "app", "orders", "*").expect("snapshot");
+        snapshot_table(&mut session, "app", "orders", "*", None).expect("snapshot");
         assert_eq!(
             session.statements[3..5],
             ["SHOW BINARY LOG STATUS", "SHOW MASTER STATUS"]
@@ -1474,7 +1493,7 @@ mod tests {
             fail_on: Some("START TRANSACTION WITH CONSISTENT SNAPSHOT"),
             ..FakeSession::default()
         };
-        assert!(snapshot_table(&mut session, "app", "orders", "*").is_err());
+        assert!(snapshot_table(&mut session, "app", "orders", "*", None).is_err());
         assert_eq!(
             session.statements[session.statements.len() - 2..],
             ["UNLOCK TABLES", "ROLLBACK"]
@@ -1491,7 +1510,7 @@ mod tests {
         // Both status statements fail: the second one is the fallback.
         session.fail_on = Some("SHOW MASTER STATUS");
         let mut failing = FailBoth(session);
-        assert!(snapshot_table(&mut failing, "app", "orders", "*").is_err());
+        assert!(snapshot_table(&mut failing, "app", "orders", "*", None).is_err());
         assert_eq!(
             failing.0.statements.last().map(String::as_str),
             Some("ROLLBACK"),
@@ -1622,7 +1641,7 @@ mod tests {
             fail_on: Some("FLUSH TABLES WITH READ LOCK"),
             ..FakeSession::default()
         };
-        assert!(snapshot_table(&mut session, "app", "orders", "*").is_err());
+        assert!(snapshot_table(&mut session, "app", "orders", "*", None).is_err());
         assert_eq!(session.statements, vec!["FLUSH TABLES WITH READ LOCK"]);
     }
 
@@ -1884,6 +1903,104 @@ mod tests {
             assert_eq!(refusal.detail, "Table app.gone is not on the server.");
             assert_eq!(session.statements.len(), 1, "nothing else was asked");
         }
+    }
+
+    /// Stands for the ports a first read does not use, and counts the rows of each stream.
+    #[derive(Default)]
+    struct Unused(BTreeMap<usize, usize>);
+
+    impl RecordSink for Unused {
+        fn page(&mut self, stream: usize, records: &[Value]) -> Result<(), ExecutionError> {
+            *self.0.entry(stream).or_default() += records.len();
+            Ok(())
+        }
+    }
+    impl HttpPort for Unused {
+        fn send(
+            &mut self,
+            _: &HttpRequest,
+            _: usize,
+            _: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            Err(ExecutionError::Http)
+        }
+    }
+    impl SecretPort for Unused {
+        fn access(&mut self, _: &str, _: Duration) -> Result<SecretValue, ExecutionError> {
+            Err(ExecutionError::Configuration)
+        }
+    }
+    impl Clock for Unused {
+        fn now(&self) -> DateTime<Utc> {
+            DateTime::default()
+        }
+        fn elapsed(&self) -> Duration {
+            Duration::ZERO
+        }
+        fn sleep(&mut self, _: Duration) {}
+    }
+
+    /// Delivers the first read of two tables of `rows` rows each, in `mode`: the rows of each
+    /// stream and the report.
+    fn first_read(rows: usize, mode: Mode) -> (BTreeMap<usize, usize>, ExecutionOutcome) {
+        let (limits, config) = (Limits::default(), Map::new());
+        let (secret_references, pins) = (BTreeMap::new(), BTreeMap::new());
+        let (mut http, mut secrets, mut clock) =
+            (Unused::default(), Unused::default(), Unused::default());
+        let mut sink = Unused::default();
+        let mut context = SourceRunContext {
+            config: &config,
+            secret_references: &secret_references,
+            selected_streams: Vec::new(),
+            adapter_plan: None,
+            committed_cursor_states: BTreeMap::new(),
+            limits: &limits,
+            mode,
+            allow_incremental: false,
+            pins: &pins,
+            http: &mut http,
+            secrets: &mut secrets,
+            clock: &mut clock,
+            sink: &mut sink,
+            lease_supervisor: None,
+            cancellation: None,
+        };
+        let mut outcome = ExecutionOutcome::new();
+        let mut delivered = Delivered::default();
+        for source_index in [0, 1] {
+            let table = (0..rows)
+                .map(|id| (json!({ "id": id }), Vec::new()))
+                .collect();
+            deliver_snapshot(
+                table,
+                "binlog.000007:4242",
+                &mut delivered,
+                &mut context,
+                &mut outcome,
+                source_index,
+            )
+            .expect("first read");
+        }
+        (sink.0, outcome)
+    }
+
+    #[test]
+    fn a_sample_takes_its_page_of_each_captured_table_and_a_run_reads_it_whole() {
+        for (rows, incomplete) in [(600, true), (512, false)] {
+            let (delivered, outcome) = first_read(rows, Mode::Sample { pages: 1 });
+            assert_eq!(delivered, BTreeMap::from([(0, 512), (1, 512)]));
+            assert_eq!(outcome.report.pages, 2);
+            assert_eq!(outcome.report.incomplete_sampling, incomplete);
+        }
+        let (delivered, outcome) = first_read(600, Mode::Extract);
+        assert_eq!(delivered, BTreeMap::from([(0, 600), (1, 600)]));
+        assert!(!outcome.report.incomplete_sampling);
+
+        // The statement of a sample asks for one row more than it takes, and no other has a limit.
+        let mut session = FakeSession::default();
+        snapshot_table(&mut session, "app", "orders", "*", Some(513)).expect("snapshot");
+        let select = "SELECT * FROM `app`.`orders` LIMIT 513".to_owned();
+        assert!(session.statements.contains(&select));
     }
 
     #[test]
