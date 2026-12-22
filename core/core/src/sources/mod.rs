@@ -13,6 +13,7 @@ mod objects;
 pub use objects::SourceObjectStore;
 mod sample;
 pub use sample::TableSample;
+pub mod warnings;
 
 /// An opaque source-type selector written in `source.type` and recorded with every run.
 ///

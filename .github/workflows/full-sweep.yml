@@ -120,6 +120,7 @@ jobs:
         run: |
           grep -q '^test cdc::tests::live_postgres_dynamic_discover_and_logical_replication_cdc ' target/ci/sweep/postgres.log
           grep -q '^test database_sources::postgresql::postgres_captures_changes ' target/ci/sweep/postgres.log
+          grep -q '^test database_sources::postgresql::postgres_captures_values ' target/ci/sweep/postgres.log
       - name: Stop the logical-replication PostgreSQL
         if: always()
         run: docker rm --force clyote-postgres-cdc >/dev/null 2>&1 || true

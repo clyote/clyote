@@ -80,40 +80,48 @@ pub(super) fn parse_commit_timestamp(data: &str) -> Option<String> {
     Some(ts.to_owned())
 }
 
-/// Parse one `test_decoding` tuple line after `table schema.table: `.
+/// Parse one `test_decoding` tuple line after `table schema.table: `. Returns the record and the
+/// columns whose value the server left out of it, because an `UPDATE` did not change them.
 pub(crate) fn parse_test_decoding_change(
     rest: &str,
     lsn: &str,
     commit_ts: Option<&str>,
-) -> Option<Value> {
+) -> Option<(Value, Vec<String>)> {
     if rest.starts_with("TRUNCATE:") {
         // A marker row: the table was emptied at this position. It carries no column values.
         let mut obj = Map::new();
         obj.insert(CDC_OP_COLUMN.to_owned(), json!("t"));
         obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(lsn));
         obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), Value::Null);
-        return Some(Value::Object(obj));
+        return Some((Value::Object(obj), Vec::new()));
     }
     let mut old_key = None;
     let (op, cols_str) = if let Some(s) = rest.strip_prefix("INSERT: ") {
         ("c", s)
     } else if let Some(s) = rest.strip_prefix("UPDATE: ") {
         // When REPLICA IDENTITY FULL is set, `old-key: ... new-tuple: ...` appears.
-        let tuple = s.split_once("new-tuple: ").map_or(s, |(old, new)| {
-            old_key = old.strip_prefix("old-key: ");
-            new
-        });
+        // The words are the server's only at the start and outside a quoted value: a text of
+        // the row may hold them too.
+        let tuple = s
+            .strip_prefix("old-key: ")
+            .and_then(split_at_new_tuple)
+            .map_or(s, |(old, new)| {
+                old_key = Some(old);
+                new
+            });
         ("u", tuple)
     } else {
         let s = rest.strip_prefix("DELETE: ")?;
         ("d", s)
     };
-    let mut obj = parse_decoding_columns(cols_str);
+    let (mut obj, mut left_out) = parse_decoding_columns(cols_str);
     // A large value an UPDATE left alone is not written again; the old row, when the server
     // wrote it, still has it.
-    for (name, value) in old_key.map(parse_decoding_columns).unwrap_or_default() {
+    let (old_row, _) = old_key.map(parse_decoding_columns).unwrap_or_default();
+    for (name, value) in old_row {
         obj.entry(name).or_insert(value);
     }
+    left_out.retain(|name| !obj.contains_key(name));
     obj.insert(CDC_OP_COLUMN.to_owned(), json!(op));
     obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(lsn));
     obj.insert(
@@ -128,11 +136,33 @@ pub(crate) fn parse_test_decoding_change(
             Value::Null
         },
     );
-    Some(Value::Object(obj))
+    Some((Value::Object(obj), left_out))
 }
 
-fn parse_decoding_columns(input: &str) -> Map<String, Value> {
+/// The old key and the new row of an `UPDATE` that writes both, split at the first
+/// `new-tuple: ` that is inside no quoted value and no quoted name.
+fn split_at_new_tuple(text: &str) -> Option<(&str, &str)> {
+    let mut quote = None;
+    for (index, ch) in text.char_indices() {
+        match quote {
+            // A doubled quote closes and opens again, which leaves the state as it was.
+            Some(open) if ch == open => quote = None,
+            Some(_) => {}
+            None if ch == '\'' || ch == '"' => quote = Some(ch),
+            None => {
+                if let Some(new) = text[index..].strip_prefix("new-tuple: ") {
+                    return Some((&text[..index], new));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The values of a tuple text, and the names of the columns it lists without one.
+fn parse_decoding_columns(input: &str) -> (Map<String, Value>, Vec<String>) {
     let mut out = Map::new();
+    let mut left_out = Vec::new();
     let bytes = input.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
@@ -194,13 +224,14 @@ fn parse_decoding_columns(input: &str) -> Map<String, Value> {
             }
             let raw = &input[val_start..i];
             if raw == "unchanged-toast-datum" {
+                left_out.push(col_name);
                 continue;
             }
             convert_decoded_value(col_type, raw, false)
         };
         out.insert(col_name, val);
     }
-    out
+    (out, left_out)
 }
 
 fn convert_decoded_value(col_type: &str, raw: &str, quoted: bool) -> Value {
@@ -216,11 +247,16 @@ fn convert_decoded_value(col_type: &str, raw: &str, quoted: bool) -> Value {
         "smallint" | "integer" | "bigint" => raw
             .parse::<i64>()
             .map_or_else(|_| Value::String(raw.to_owned()), |n| json!(n)),
-        "real" | "double precision" | "numeric" => raw
+        "real" | "double precision" => raw
             .parse::<f64>()
             .ok()
             .and_then(serde_json::Number::from_f64)
             .map_or_else(|| Value::String(raw.to_owned()), Value::Number),
+        // Kept as the server wrote it: a float would round it. `NaN` and `Infinity` are not
+        // numbers of JSON and stay text, as in a table read.
+        "numeric" => raw
+            .parse::<serde_json::Number>()
+            .map_or_else(|_| Value::String(raw.to_owned()), Value::Number),
         "json" | "jsonb" => {
             serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_owned()))
         }

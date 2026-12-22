@@ -15,6 +15,7 @@ use mysql_async::binlog::events::{OptionalMetadataField, TableMapEvent};
 use serde_json::{Value, json};
 
 use crate::cdc::type_labels;
+use crate::charset;
 
 /// A row of the log cannot be placed under the columns of its table.
 pub(crate) const COLUMNS_CHANGED_CODE: &str = "CLY-SOURCE-CDC-COLUMNS-CHANGED";
@@ -66,8 +67,14 @@ fn decoding(column_type: &str) -> String {
     {
         "bytes".to_owned()
     } else {
-        String::new()
+        charset::form(&lower).unwrap_or_default().to_owned()
     }
+}
+
+/// Whether a form is of a column that holds text, which a position saved before the character
+/// set was kept left empty.
+fn is_text_form(form: &str) -> bool {
+    matches!(form, "utf8" | "latin1")
 }
 
 fn labels_digest(labels: &[String]) -> String {
@@ -80,7 +87,7 @@ fn labels_digest(labels: &[String]) -> String {
 /// same way of decoding, or labels added at the end of an `enum` or a `set`.
 fn reads_as(saved: &str, column_type: &str) -> bool {
     let now = decoding(column_type);
-    if saved == now {
+    if saved == now || (saved.is_empty() && is_text_form(&now)) {
         return true;
     }
     let mut parts = saved.splitn(3, ':');
@@ -99,9 +106,27 @@ fn reads_as(saved: &str, column_type: &str) -> bool {
 }
 
 fn layout_digest(columns: &[(String, String)]) -> String {
+    digest_of(columns, decoding)
+}
+
+/// Whether `digest` is the one of `columns`, as written now or before the character set of a
+/// text column was part of it.
+fn same_layout(columns: &[(String, String)], digest: &str) -> bool {
+    layout_digest(columns) == digest
+        || digest_of(columns, |column_type| {
+            let form = decoding(column_type);
+            if is_text_form(&form) {
+                String::new()
+            } else {
+                form
+            }
+        }) == digest
+}
+
+fn digest_of(columns: &[(String, String)], form: impl Fn(&str) -> String) -> String {
     let text: String = columns
         .iter()
-        .map(|(name, column_type)| format!("{name}\0{}\n", decoding(column_type)))
+        .map(|(name, column_type)| format!("{name}\0{}\n", form(column_type)))
         .collect();
     sha256_hex(text)
 }
@@ -280,7 +305,7 @@ pub(crate) fn place(
     if let Saved::Digest { count, digest } = saved
         && now
             .get(..*count)
-            .is_none_or(|first| layout_digest(first) != *digest)
+            .is_none_or(|first| !same_layout(first, digest))
     {
         return Err(columns_changed(
             table,
@@ -455,6 +480,29 @@ mod tests {
                 detail(place("app.people", &columns, &old, width, None))
                     .contains(&format!("{width} values"))
             );
+        }
+    }
+
+    #[test]
+    fn a_change_of_character_set_is_refused_and_an_earlier_position_is_still_read() {
+        let utf8 = table(&[("body", "text character set utf8mb4")]);
+        let latin1 = table(&[("body", "text character set latin1")]);
+        for (old, now) in [(&utf8, &latin1), (&latin1, &utf8)] {
+            assert_eq!(
+                detail(place("app.notes", now, &saved(old), 1, None)),
+                "Table app.notes: the declared type of column body changed."
+            );
+        }
+        for columns in [&utf8, &latin1] {
+            place("app.notes", columns, &saved(columns), 1, None).expect("same set");
+            // A position written before the set was kept holds no form for a text column.
+            let earlier = saved(&table(&[("body", "text")]));
+            place("app.notes", columns, &earlier, 1, None).expect("an earlier position");
+            let digest = Saved::Digest {
+                count: 1,
+                digest: layout_digest(&table(&[("body", "text")])),
+            };
+            place("app.notes", columns, &digest, 1, None).expect("an earlier digest");
         }
     }
 

@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-940 codes in 111 families.
+943 codes in 111 families.
 
 ## adapter
 
@@ -885,8 +885,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
+| `CLY-MYSQL-CDC-CHARSET` | A column of a MySQL change capture has a character set whose text in the binary log Clyote does not decode. | Convert the column to utf8mb4, leave it out of the stream's columns, or read the table with replication_method standard. |
 | `CLY-MYSQL-CDC-PRIVILEGE` | The MySQL user of a source with change capture lacks a privilege that capture needs. | Grant the privilege the message names to the user of source.secrets, then run check again. |
 | `CLY-MYSQL-CDC-SETTINGS` | The MySQL server does not write its binary log as change capture needs it. | Change the server setting the message names, or read the tables with replication_method standard. |
+| `CLY-MYSQL-CDC-TABLE-MISSING` | A stream of a MySQL change capture names a table the server does not have, so no change can be read for it. | Correct the table name in the stream or remove the stream. After a rename, name the new table. |
 | `CLY-MYSQL-CONFIG-INVALID` | The MySQL source pipeline has a missing or invalid config object. | Provide host, database, and username in source.config. |
 | `CLY-MYSQL-CURSOR-INVALID` | A MySQL source stream cursor_field is not a safe SQL column identifier. | Set cursor_field to a valid column name. |
 | `CLY-MYSQL-CURSOR-KIND-INVALID` | A MySQL source stream cursor_kind is neither incrementing nor datetime, or is set without cursor_field. | Use cursor_kind: incrementing or datetime together with cursor_field. |
@@ -986,6 +988,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-POSTGRES-AUTH-INVALID` | The pipeline auth mode is neither password nor gcp_iam. | Use auth: password or auth: gcp_iam. |
+| `CLY-POSTGRES-CDC-RELATION-UNSUPPORTED` | A stream of a PostgreSQL change capture names a relation whose changes the log does not report under that name. | Name an ordinary logged table as the stream, as the message says, or read the relation with replication_method standard. |
 | `CLY-POSTGRES-CLIENT-CERTIFICATE-INCOMPLETE` | Client authentication names only one of client_certificate and client_key. | Supply both in secrets, or neither. |
 | `CLY-POSTGRES-CLIENT-CERTIFICATE-NEEDS-TLS` | Client authentication is configured with ssl_mode disable. | Use verify-full with a client certificate. |
 | `CLY-POSTGRES-CONFIG-INVALID` | The PostgreSQL pipeline has no config object. | Add a config object to the PostgreSQL pipeline. |

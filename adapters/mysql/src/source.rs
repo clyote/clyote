@@ -694,7 +694,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     (database, table),
                 ))
                 .map_err(|_| ExecutionError::Http)?;
-            if count.unwrap_or(0) == 0 {
+            // Change capture says which table it is and what to do, in `check_cdc`.
+            if count.unwrap_or(0) == 0 && !cdc_enabled {
                 return Err(ExecutionError::Response);
             }
             if !cdc_enabled
@@ -902,7 +903,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let _ = runtime.block_on(conn.disconnect());
                 return Err(ExecutionError::Budget);
             }
-            let record = row_to_json(&row);
+            let (record, nulled) = row_to_json(&row);
             let record_bytes = serde_json::to_vec(&record)
                 .map_err(|_| ExecutionError::Response)?
                 .len();
@@ -963,6 +964,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     break;
                 }
             }
+            count_nulled(&mut outcome, selected.source_index, &nulled);
             batch.push(record);
             records_used += 1;
             total_bytes += record_bytes;
@@ -1145,16 +1147,29 @@ pub(crate) fn mysql_type_to_json_schema(
     }
 }
 
-pub(crate) fn row_to_json(row: &Row) -> Value {
+/// A row as a JSON object, and the columns written as null although the server sent a value: a
+/// zero date, or one that no calendar has.
+pub(crate) fn row_to_json(row: &Row) -> (Value, Vec<String>) {
     let mut obj = Map::with_capacity(row.len());
+    let mut nulled = Vec::new();
     for (idx, col) in row.columns_ref().iter().enumerate() {
         let name = col.name_str().into_owned();
-        let val = row
-            .as_ref(idx)
-            .map_or(Value::Null, |v| mysql_value_to_json(v, col));
+        let sent = row.as_ref(idx);
+        let val = sent.map_or(Value::Null, |v| mysql_value_to_json(v, col));
+        if val.is_null() && matches!(sent, Some(MysqlValue::Date(..))) {
+            nulled.push(name.clone());
+        }
         obj.insert(name, val);
     }
-    Value::Object(obj)
+    (Value::Object(obj), nulled)
+}
+
+/// Counts in the run's report a delivered record with values written as null here.
+pub(crate) fn count_nulled(outcome: &mut ExecutionOutcome, source_index: usize, fields: &[String]) {
+    if !fields.is_empty() {
+        let nulled = outcome.report.nulled_values.entry(source_index);
+        nulled.or_default().note_row(fields);
+    }
 }
 
 /// A `bit` column: `bit(1)` is a boolean, a wider one the number its bytes spell.
@@ -1210,11 +1225,7 @@ fn mysql_value_to_json(val: &MysqlValue, col: &mysql_async::Column) -> Value {
                 ColumnType::MYSQL_TYPE_JSON => serde_json::from_slice(bytes)
                     .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(bytes).into_owned())),
                 ColumnType::MYSQL_TYPE_NEWDECIMAL | ColumnType::MYSQL_TYPE_DECIMAL => {
-                    let s = String::from_utf8_lossy(bytes);
-                    s.parse::<f64>()
-                        .ok()
-                        .and_then(serde_json::Number::from_f64)
-                        .map_or_else(|| Value::String(s.into_owned()), Value::Number)
+                    exact_decimal(bytes)
                 }
                 ColumnType::MYSQL_TYPE_TINY_BLOB
                 | ColumnType::MYSQL_TYPE_MEDIUM_BLOB
@@ -1255,6 +1266,19 @@ fn mysql_value_to_json(val: &MysqlValue, col: &mysql_async::Column) -> Value {
     }
 }
 
+/// A decimal as a JSON number with the digits the server sent, which a float would round.
+pub(crate) fn exact_decimal(bytes: &[u8]) -> Value {
+    let text = String::from_utf8_lossy(bytes);
+    // A `ZEROFILL` column pads with zeros, and a JSON number has no leading zero.
+    let mut digits: &str = &text;
+    while digits.len() > 1 && digits.starts_with('0') && digits.as_bytes()[1].is_ascii_digit() {
+        digits = &digits[1..];
+    }
+    digits
+        .parse::<serde_json::Number>()
+        .map_or_else(|_| Value::String(text.to_string()), Value::Number)
+}
+
 /// The checks of a binlog capture that run before any read: row images, the privileges of the
 /// global read lock the snapshot takes and of the binary log, and the storage engine of every
 /// selected table.
@@ -1269,15 +1293,14 @@ fn check_cdc(
     crate::cdc::require_snapshot_privilege(&mut session)?;
     crate::cdc::require_replication_privileges(&mut session)?;
     for stream in selected {
-        let query = plan
-            .get(stream.source_index)
-            .ok_or(ExecutionError::Configuration)?;
-        let database = query["database"]
-            .as_str()
-            .ok_or(ExecutionError::Configuration)?;
-        let table = query["table"]
-            .as_str()
-            .ok_or(ExecutionError::Configuration)?;
+        let (database, table, listed) = crate::cdc::stream_table(plan, stream.source_index)?;
+        crate::cdc::require_captured_table(
+            &mut session,
+            database,
+            table,
+            listed.as_deref(),
+            stream.source_mode == SourceSyncMode::Incremental,
+        )?;
         crate::cdc::require_snapshot_engine(&mut session, database, table)?;
     }
     Ok(())
@@ -1286,6 +1309,20 @@ fn check_cdc(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decimal_keeps_the_digits_the_server_sent() {
+        let column =
+            mysql_async::Column::new(mysql_async::consts::ColumnType::MYSQL_TYPE_NEWDECIMAL);
+        let read = |text: &str| {
+            mysql_value_to_json(&MysqlValue::Bytes(text.as_bytes().to_vec()), &column).to_string()
+        };
+        let long = "123456789012345678.0123456789";
+        assert_eq!(read(long), long);
+        assert_eq!(read("-0.10"), "-0.10");
+        assert_eq!(read("000012.50"), "12.50");
+        assert_eq!(read("0000"), "0");
+    }
 
     #[test]
     fn mysql_source_compiles_and_rejects_missing_password_secret() {
