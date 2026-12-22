@@ -43,9 +43,10 @@ pub(crate) struct CleanArgs {
     /// was read to the end.
     #[arg(long)]
     files: bool,
-    /// Clean the result cache of the analysis fields instead: the entries that neither this
-    /// pipeline nor a `--keep` one references. Name every pipeline that shares the destination; a
-    /// project pipeline that shares it and is not named refuses the command.
+    /// Instead, remove the cached answers of analysis fields that neither this pipeline nor a
+    /// `--keep` one names, stored more than 30 days ago (see `--retention-days`). Every other
+    /// cached answer stays. Name every pipeline that shares the destination; a project pipeline
+    /// that shares it and is not named refuses the command.
     #[arg(
         long,
         conflicts_with_all = ["files", "min_age_hours", "timeout_seconds", "max_objects"]
@@ -129,18 +130,19 @@ pub(crate) fn clean(args: CleanArgs, globals: &Globals<'_>) -> ExitCode {
     })
 }
 
-/// What is asked before cache entries are removed. The cache is the destination's, not one
-/// pipeline's, so the question names whose entries stay and says what becomes of the others.
-fn cache_question(args: &CleanArgs, pipelines: &[PathBuf]) -> String {
+/// What is asked before cache entries are removed. Only the answers of analysis fields are ever
+/// removed, and the cache is the destination's, not one pipeline's: the question says both, and
+/// names whose entries stay.
+fn cache_question(retention_days: Option<u32>, pipelines: &[PathBuf]) -> String {
     let kept: Vec<String> = pipelines
         .iter()
         .map(|path| path.display().to_string())
         .collect();
     format!(
-        "This removes cached model answers of the destination that were stored more than {} days \
-         ago. Entries stay only for: {}. Entries of any other pipeline of this destination go, and \
-         would be paid for again. Continue?",
-        args.retention_days.unwrap_or(RETENTION_DAYS),
+        "This removes cached answers of analysis fields, stored more than {} days ago, that none \
+         of these pipelines names: {}. Cached answers of other operations stay. Analysis answers \
+         of any other pipeline of this destination go, and would be paid for again. Continue?",
+        retention_days.unwrap_or(RETENTION_DAYS),
         kept.join(", ")
     )
 }
@@ -219,9 +221,13 @@ fn clean_cache(args: &CleanArgs, pipelines: &[PathBuf], globals: &Globals<'_>) -
             return ExitCode::from(code);
         }
     }
-    let question = cache_question(args, pipelines);
+    let question = cache_question(args.retention_days, pipelines);
     if let Err(exit) = consent::require(args.yes, &question, COMMAND, args.json) {
         return exit.0;
     }
     ExitCode::from(child(CacheStep::Delete))
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/clean/tests.rs"]
+mod tests;

@@ -519,7 +519,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Clean the result cache of the analysis fields instead: the entries that neither this pipeline nor a `--keep` one references. Name every pipeline that shares the destination; a project pipeline that shares it and is not named refuses the command"
+          "help": "Instead, remove the cached answers of analysis fields that neither this pipeline nor a `--keep` one names, stored more than 30 days ago (see `--retention-days`). Every other cached answer stays. Name every pipeline that shares the destination; a project pipeline that shares it and is not named refuses the command"
         },
         {
           "long": "--keep",
