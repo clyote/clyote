@@ -310,7 +310,7 @@ fn concurrent_workers_share_every_run_wide_quota() {
                     usage.reserve_partition(4).is_ok(),
                     usage.reserve_retry(2).is_ok(),
                     usage.reserve_async_poll(6).is_ok(),
-                    usage.reserve_sample_pages(1, 8),
+                    usage.reserve_sample_pages(0, 1, 8),
                 )
             })
         })
