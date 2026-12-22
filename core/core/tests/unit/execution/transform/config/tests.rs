@@ -261,6 +261,15 @@ mod added_value_type_tests {
             coerce_added_value(json!("7.5"), AddedValueType::Integer),
             Err(ExecutionError::Configuration)
         );
+        for kind in [
+            AddedValueType::Infer,
+            AddedValueType::String,
+            AddedValueType::Number,
+            AddedValueType::Integer,
+            AddedValueType::Boolean,
+        ] {
+            assert_eq!(coerce_added_value(json!(null), kind), Ok(json!(null)));
+        }
     }
 }
 

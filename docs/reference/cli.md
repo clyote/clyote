@@ -40,7 +40,7 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
 | `clyote list repairs [pipeline]` | The open and complete repairs of a pipeline ([repair](repair.md)). | nothing |
 | `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, the names of the secrets of the source and of the destination, and the checks. At a terminal also the source, destination, write mode and stages, with the settings and checks as `name: value` lines and settings named like a secret left out. Offline; a file path works too. | nothing |
-| `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. Offline. | nothing |
+| `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. A manifest that `validate` refuses is refused, not described. Offline. | nothing |
 | `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
 | `clyote show state [pipeline]` | The committed state of each stream. | nothing |
 | `clyote show run <run-id> [--pipeline P]` | One run; the file of a run record works too. | nothing |
@@ -134,8 +134,8 @@ step, and its last line is ``Run `clyote explain <code>` for what this code mean
 when the error holds more than one code). A code that is not registered gets neither line. The JSON forms
 do not carry these lines: a JSON error keeps its fields, and its `hint` is the same next step.
 
-`clyote show` prints what a file holds, offline: `show manifest <path>` a manifest, `show pipeline <path>`
-a Pipeline and `show run <path>` a run record. For a
+`clyote show` prints what a file holds, offline: `show manifest <path>` a manifest that `validate`
+accepts, `show pipeline <path>` a Pipeline and `show run <path>` a run record. For a
 Pipeline it prints the number of selected streams, the config as the source manifest's
 `config_normalization` leaves it (the normalized form that the checks and the run read, with every
 value that the manifest's `config_schema` marks secret shown as `[redacted]`) and the names of the

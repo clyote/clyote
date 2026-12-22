@@ -402,10 +402,13 @@ impl RecordTransform {
         }
     }
 
+    /// `columns` is the schema that declares the columns the record is written in, where one is
+    /// known: an untyped added value stays text in a column that takes only text.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn apply(
         &self,
         record: &mut Value,
+        columns: Option<&Value>,
         context: &Context<'_>,
         response: &Value,
         headers: &Value,
@@ -427,7 +430,17 @@ impl RecordTransform {
                         record_page(record, response, headers, last_record, page_record_count);
                     field.value.record_value(context, &page)?
                 };
-                let value = coerce_added_value(value, field.value_type)?;
+                let value = match (field.value_type, columns) {
+                    (AddedValueType::Infer, Some(columns)) if value.is_string() => {
+                        let inferred = coerce_added_value(value.clone(), field.value_type)?;
+                        if crate::mapping::declares_text_not(columns, &field.path, &inferred) {
+                            value
+                        } else {
+                            inferred
+                        }
+                    }
+                    _ => coerce_added_value(value, field.value_type)?,
+                };
                 set_path(record, &field.path, value)?;
             }
             return Ok(());
@@ -473,6 +486,7 @@ impl RecordTransform {
             if !matches!(self, Self::LowerKeys) && value.is_object() {
                 self.apply(
                     &mut value,
+                    columns,
                     context,
                     response,
                     headers,
@@ -671,6 +685,10 @@ fn record_page<'a>(
 }
 
 fn coerce_added_value(value: Value, value_type: AddedValueType) -> Result<Value> {
+    // A null is null, whatever type the field declares.
+    if value.is_null() {
+        return Ok(value);
+    }
     match value_type {
         AddedValueType::Infer => {
             if let Value::String(text) = &value

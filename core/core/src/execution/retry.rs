@@ -56,16 +56,15 @@ pub(super) struct Rule {
     /// not fix one ([`super::Limits::wait_budget`]). None means the engine's default.
     pub(super) wait_budget: Option<Duration>,
     /// The default mapping, which also retries a request that got no answer at all
-    /// (`requests.RequestException`): a timeout, a reset connection. This default rule also
-    /// marks the end of one compiled ErrorRules in a composite.
+    /// (`requests.RequestException`): a timeout, a reset connection. One list of rules holds one
+    /// such rule, at its end.
     pub(super) transport: bool,
 }
 
 /// Explicit transient mappings; other unmapped failures use RETRY/system_error.
 const DEFAULT_RETRY_CODES: [u16; 6] = [408, 429, 500, 502, 503, 504];
 
-/// One handler decision. The compiled default-mapping rule marks each child handler's end,
-/// so composite resolution preserves handler precedence instead of flattening its filters.
+/// What to do with one response, and the rule whose attempts and backoff apply.
 #[derive(Clone, Copy)]
 pub(super) struct Resolution<'a> {
     pub(super) rule: &'a Rule,
@@ -104,66 +103,48 @@ fn mapped_response(status: u16) -> (SourceHttpAction, SourceHttpFailureCategory)
     }
 }
 
-/// Resolve every child in order, retaining the stop/continue distinction.
-/// FAIL, RATE_LIMITED and REFRESH_TOKEN_THEN_RETRY continue to the next child;
-/// a single handler simply returns that handler's decision.
+/// The first rule that matches a response decides it, in the order the handlers declare their
+/// rules. A response no rule matches follows the default mapping, with the backoff of the
+/// default rule that ends the list.
 pub(super) fn resolve_response<'a>(
     rules: &'a [Rule],
     response: &HttpResponse,
     request_url: &str,
 ) -> Option<Resolution<'a>> {
     let request_url = predicate_request_url(request_url);
-    let mut matched = None;
-    let mut last = None;
-    for rule in rules {
-        if !rule.transport {
-            if matched.is_none() && rule.matches(response, &request_url) {
-                let action = SourceHttpAction::parse(&rule.action)?;
-                let category = if action == SourceHttpAction::Fail {
-                    rule.failure_type
-                        .unwrap_or_else(|| mapped_response(response.status).1)
-                } else if (200..300).contains(&response.status)
-                    && matches!(
-                        action,
-                        SourceHttpAction::Retry | SourceHttpAction::RateLimited
-                    )
-                {
-                    // A 2xx a rule asks to retry (a resource still being prepared) is not a
-                    // system fault: when the attempts run out it fails as a transient error.
-                    SourceHttpFailureCategory::TransientError
-                } else {
-                    mapped_response(response.status).1
-                };
-                matched = Some(Resolution {
-                    rule,
-                    action,
-                    category,
-                });
-            }
-            continue;
-        }
-        let resolution = matched.take().unwrap_or_else(|| {
-            let (action, category) = mapped_response(response.status);
-            Resolution {
-                rule,
-                action,
-                category,
-            }
+    let matched = rules
+        .iter()
+        .find(|rule| !rule.transport && rule.matches(response, &request_url));
+    let Some(rule) = matched else {
+        let rule = rules.iter().find(|rule| rule.transport)?;
+        let (action, category) = mapped_response(response.status);
+        return Some(Resolution {
+            rule,
+            action,
+            category,
         });
-        last = Some(resolution);
-        if matches!(
-            resolution.action,
-            SourceHttpAction::Success
-                | SourceHttpAction::Retry
-                | SourceHttpAction::Ignore
-                | SourceHttpAction::ResetPagination
-                | SourceHttpAction::ReducePageSize
-                | SourceHttpAction::SplitRequestWindow
-        ) {
-            return last;
-        }
-    }
-    last
+    };
+    let action = SourceHttpAction::parse(&rule.action)?;
+    let category = if action == SourceHttpAction::Fail {
+        rule.failure_type
+            .unwrap_or_else(|| mapped_response(response.status).1)
+    } else if (200..300).contains(&response.status)
+        && matches!(
+            action,
+            SourceHttpAction::Retry | SourceHttpAction::RateLimited
+        )
+    {
+        // A 2xx a rule asks to retry (a resource still being prepared) is not a system
+        // fault: when the attempts run out it fails as a transient error.
+        SourceHttpFailureCategory::TransientError
+    } else {
+        mapped_response(response.status).1
+    };
+    Some(Resolution {
+        rule,
+        action,
+        category,
+    })
 }
 
 /// Safe status-only evidence for a response stopped before its body can be inspected.
@@ -941,28 +922,34 @@ pub(super) fn rules(
             return Err(ExecutionError::Configuration);
         }
         let mut result = Vec::new();
-        let mut backoff = Vec::new();
+        // The default rule of one handler answers for the chain, when no rule matches and when
+        // a request gets no answer: that of the first handler without rules, else of the first.
+        let mut fallback: Option<Rule> = None;
+        let mut without_rules = false;
+        let mut retries = None;
+        let mut wait_budget: Option<Duration> = None;
         for h in handlers {
             if h["type"] != "ErrorRules" {
                 return Err(ExecutionError::Unsupported);
             }
-            let child = rules(h, config, is_secret)?;
-            if let Some(default) = child.last() {
-                backoff.extend(default.backoff.iter().cloned());
+            let mut child = rules(h, config, is_secret)?;
+            let default = child.pop().ok_or(ExecutionError::Configuration)?;
+            // The first handler's attempts serve every handler.
+            retries = retries.or(Some(default.retries));
+            // The largest budget a handler declares serves every handler: one cannot lower the
+            // budget another raised.
+            wait_budget = wait_budget.max(default.wait_budget);
+            if fallback.is_none() || (child.is_empty() && !without_rules) {
+                without_rules = child.is_empty();
+                fallback = Some(default);
             }
             result.extend(child);
         }
-        let retries = result.first().ok_or(ExecutionError::Configuration)?.retries;
-        // The largest budget a child declares serves every child: a handler cannot lower the
-        // budget another one raised.
-        let wait_budget = result.iter().filter_map(|rule| rule.wait_budget).max();
-        // Request receives the composite's flattened strategies and first child's cap.
-        // Keep one allocation regardless of the number of handlers and filters.
-        let backoff: Arc<[Strategy]> = backoff.into();
+        result.push(fallback.ok_or(ExecutionError::Configuration)?);
+        let retries = retries.ok_or(ExecutionError::Configuration)?;
         for rule in &mut result {
             rule.retries = retries;
             rule.wait_budget = wait_budget;
-            rule.backoff = backoff.clone();
         }
         return Ok(result);
     }

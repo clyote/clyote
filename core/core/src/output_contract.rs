@@ -187,7 +187,8 @@ impl ChangeType {
 /// Why Clyote changed a field. The set is closed, as [`ChangeType`] is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReasonType {
-    /// The value's JSON type is not the type of its column.
+    /// The value is not of the type of its column: another JSON type, or a text that is not the
+    /// date or time the column declares.
     TypeMismatch,
 }
 

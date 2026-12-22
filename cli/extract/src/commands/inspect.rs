@@ -26,6 +26,12 @@ pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
     if value.get("kind").and_then(|v| v.as_str()) == Some("pipeline") {
         return inspect_pipeline(path, json);
     }
+    // A manifest that `validate` refuses is not shown as if it were one.
+    if value.get("kind").and_then(|v| v.as_str()) == Some("manifest")
+        && let Err(failure) = super::validate::checked_manifest(path)
+    {
+        return super::validate::refuse(&failure, json);
+    }
     if json {
         println!(
             "{}",

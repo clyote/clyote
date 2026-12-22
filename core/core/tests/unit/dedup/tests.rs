@@ -520,3 +520,17 @@ fn deduplication_keys_carry_typed_cursors_and_fail_closed_when_json_encoded() {
         Some(ExecutionError::Configuration)
     );
 }
+
+#[test]
+fn a_cursor_written_with_a_compact_offset_ranks_as_its_instant() {
+    assert_eq!(
+        cursor_value(
+            CursorType::DateTime,
+            Some(&serde_json::json!("2026-01-01T02:00:00+0200"))
+        ),
+        cursor_value(
+            CursorType::DateTime,
+            Some(&serde_json::json!("2026-01-01T00:00:00Z"))
+        )
+    );
+}

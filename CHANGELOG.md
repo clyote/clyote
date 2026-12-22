@@ -32,6 +32,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **MCP tools carry the words of the commands,** one tool for each verb. `ops_gc` and `enrich_cache_prune` are `ops_clean`, the two repartition tools are `ops_repartition`, and `ops_migrate` takes `plan` in place of `dry_run`. A repair that writes, or that is abandoned, needs `confirm`. The prompt `create_connector` is `create_manifest`.
 - **One image and one archive for each platform.** The image tags that end in `-ops` are gone: pass `ops` as the first argument.
 - **Build features and packages.** The package `clyote` is the product, with the features `transform`, `enrich`, `ops`, `mcp`, `full` (all four, a default) and `ops-http`. A list given with `--no-default-features` keeps only what it names. `CLYOTE_OPS_FEATURES` and `_OPS_FEATURES` are removed. The extract-and-load package is `clyote-extract`.
+- **In `retry.handlers`, the first rule that matches decides,** and the wait follows the `backoff` of that handler alone. A later handler no longer takes over from `fail`, `rate_limited` or `refresh_token_then_retry`, and the backoffs of the handlers are no longer added together. A response no rule matches follows the first handler without `rules`, or else the first one.
 
 ### Added
 
@@ -122,6 +123,10 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - `help --json` listed no options for `serve`.
 - `show pipeline` left out the names of the destination's secrets, in text and in the `secrets` of `--json`.
 - A transform or enrich stage wrote a run record each time its Pipeline ran and found nothing new. It is `idle` now and writes none.
+- A value that is not a date or time of its column (`date`, `time`, `date-time`) ended the whole run in a file destination and named nothing. It is written as null, counted by field and warned about, as a value of the wrong type is. In a key, a cursor or a required column the run is refused with the stream and the field. An offset written `+0000` is read.
+- An `add_fields` value with a `value_type` and a null result ended the run. It is null.
+- An `add_fields` value without `value_type` turned a text such as `123` or `true` into a number or a boolean, which a text column then lost. The text is kept when the column takes text and not the other type.
+- A manifest with an unknown key was refused without naming it. The key is named, and `show manifest` refuses the manifests that `validate` refuses.
 
 ### Documentation
 

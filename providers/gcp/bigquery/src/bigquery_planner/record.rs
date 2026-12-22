@@ -1,5 +1,5 @@
 //! Mapping source records and their metadata to BigQuery REST row values.
-use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use clyote_core::mapping::RecordContext;
 use clyote_core::output_contract::{
     CONTROL_COLUMNS, Cell, ChangeType, ControlValues, FieldChange, PAYLOAD_COLUMN, ReasonType,
@@ -368,9 +368,7 @@ fn parse_datetime(value: &str) -> Option<NaiveDateTime> {
 }
 
 fn normalize_timestamp(value: &str) -> Option<Value> {
-    let timestamp = DateTime::parse_from_rfc3339(value)
-        .ok()?
-        .with_timezone(&Utc);
+    let timestamp = clyote_core::time::parse_zoned_timestamp(value)?.with_timezone(&Utc);
     if !(1..=9999).contains(&timestamp.year()) {
         return None;
     }

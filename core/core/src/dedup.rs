@@ -270,7 +270,7 @@ pub fn cursor_value(
             .map(|date| i64::from(date.num_days_from_ce())),
         CursorType::DateTime => value
             .as_str()
-            .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
+            .and_then(crate::time::parse_zoned_timestamp)
             .map(|instant| instant.timestamp_micros()),
     };
     parsed.map(Some).ok_or(ExecutionError::Response)

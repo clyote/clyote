@@ -896,6 +896,125 @@ fn a_jsonl_destination_runs_twice_through_the_binary() {
     assert_eq!(names, ["alpha", "alpha-renamed", "beta", "gamma"]);
 }
 
+const DATED_SCHEMA: &str = "{type: object, properties: {id: {type: integer}, name: {type: string}, updated_at: {type: string, format: date-time}, seen_at: {type: string, format: date-time}}}";
+
+/// A `date-time` column whose text is not a date is written as null and counted, and the run
+/// succeeds. The same text in the cursor fails the run, which names the stream and the field and
+/// leaves the cursor where it was.
+#[test]
+fn a_bad_date_is_null_and_counted_and_a_bad_cursor_date_is_refused_by_name() {
+    let dated = |id: i64, updated_at: &str, seen_at: &str| json!({"id": id, "name": "n", "updated_at": updated_at, "seen_at": seen_at});
+    for write_mode in ["append", "append_deduped"] {
+        let workspace = Workspace::new(&format!("bad-date-{write_mode}"));
+        let api = Api::start(vec![
+            dated(1, "2026-01-01T00:00:00Z", "2026-01-01"),
+            dated(2, "2026-01-02T00:00:00Z", "2026-01-02T00:00:00.000+0000"),
+        ]);
+        workspace.write(
+            "raw-source.yaml",
+            &api_source(api.port).replace(ITEM_SCHEMA, DATED_SCHEMA),
+        );
+        workspace.write(
+            "raw-pipeline.yaml",
+            &format!(
+                "id: raw-items\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1:{}\"]\nstreams:\n  - name: items\n    sync_mode: incremental\n",
+                api.port
+            ),
+        );
+        workspace.write(
+            "raw-destination.yaml",
+            &format!(
+                "type: local\npath: {}\nformat: jsonl\nwrite_mode: {write_mode}\nschema: {DATED_SCHEMA}\n",
+                workspace.raw().display()
+            ),
+        );
+
+        let first = succeeded(&clyote_run(&workspace, "dated-1"));
+        assert_eq!(
+            first["schema_validation"][r#"[null,"items"]"#]["nulled_by_field"],
+            json!({"seen_at": 1}),
+            "{write_mode}: {first}"
+        );
+        let rows = view_rows(
+            &workspace.raw(),
+            "raw-items",
+            "items",
+            DestinationFormat::Jsonl,
+        );
+        let seen_at = |id: i64| rows.iter().find(|row| row["id"] == id).unwrap()["seen_at"].clone();
+        assert!(seen_at(1).is_null(), "{write_mode}: {rows:?}");
+        assert!(
+            seen_at(2)
+                .as_str()
+                .is_some_and(|at| at.starts_with("2026-01-02T00:00:00")),
+            "{write_mode}: {rows:?}"
+        );
+
+        api.rows
+            .lock()
+            .unwrap()
+            .push(dated(3, "yesterday", "2026-01-03T00:00:00Z"));
+        let args = document_args::expand_in(
+            &[
+                "run",
+                "--idempotency-key",
+                "dated-2",
+                "--source",
+                "raw-source.yaml",
+                "--pipeline",
+                "raw-pipeline.yaml",
+                "--destination",
+                "raw-destination.yaml",
+            ]
+            .map(str::to_owned),
+            &workspace.0,
+        );
+        let refused = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(args)
+            .env_remove("CLYOTE_CONTROL_BUCKET")
+            .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+            .env_remove("CLYOTE_TEST_EGRESS_STRICT")
+            .current_dir(&workspace.0)
+            .output()
+            .expect("run clyote");
+        assert_eq!(refused.status.code(), Some(3), "{}", rendered(&refused));
+        assert!(
+            rendered(&refused).contains(
+                r#"code=CLY-MAPPING-INCOMPATIBLE stream=[null,"items"] field=/updated_at"#
+            ),
+            "{write_mode}: {}",
+            rendered(&refused)
+        );
+
+        // The refused run moved nothing: the next one still reads from the last good cursor.
+        api.rows.lock().unwrap().pop();
+        succeeded(&clyote_run(&workspace, "dated-3"));
+        let last = api.requests.lock().unwrap().last().unwrap().clone();
+        assert!(last.contains("since=2026-01-02"), "{write_mode}: {last}");
+    }
+}
+
+#[test]
+fn a_run_names_the_unknown_key_of_its_manifest() {
+    let workspace = Workspace::new("unknown-key");
+    workspace.write(
+        "raw-source.yaml",
+        &SOURCE_FOR_VALIDATION.replace("    path: items\n", "    path: items\n    colour: red\n"),
+    );
+    workspace.write("raw-pipeline.yaml", PIPELINE_FOR_VALIDATION);
+    workspace.write(
+        "raw-destination.yaml",
+        &destination_document(&format!("path: {}\n", workspace.raw().display())),
+    );
+    let refused = clyote_run(&workspace, "unknown-key");
+    let text = rendered(&refused);
+    assert!(!refused.status.success(), "{text}");
+    assert!(
+        text.contains("CLY-MANIFEST-INVALID") && text.contains("/streams/0/colour"),
+        "{text}"
+    );
+}
+
 fn without_epoch(pointer: &Value) -> Value {
     let mut copy = pointer.clone();
     if let Some(object) = copy.as_object_mut() {

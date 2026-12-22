@@ -878,17 +878,30 @@ fn filters_and_composites_choose_the_pinned_actions() {
     );
     assert_eq!(fixture.attempts(), 1);
 
+    // The first handler whose rule matches decides.
     let fixture = Fixture::new(vec![Reply::error(429), Reply::new(200, RECORDS)]);
-    let composite = json!({"handlers": [rule(429, "FAIL"), rule(429, "RETRY")]});
+    let composite = json!({"handlers": [rule(429, "RETRY"), rule(429, "FAIL")]});
     success(
-        &fixture.read(Some(composite.clone()), json!(["items"]), 1),
+        &fixture.read(Some(composite), json!(["items"]), 1),
         vec![json!({"id":7})],
     );
     assert_eq!(fixture.attempts(), 2);
 
-    // Retry count belongs to the first child, even when a later child chooses RETRY.
     let fixture = Fixture::new(vec![Reply::error(429), Reply::new(200, RECORDS)]);
-    let mut composite = composite;
+    let composite = json!({"handlers": [rule(429, "FAIL"), rule(429, "RETRY")]});
+    http_failure(
+        &fixture.read(Some(composite), json!(["items"]), 1),
+        429,
+        "transient_error",
+        "FAIL",
+        1,
+        false,
+    );
+    assert_eq!(fixture.attempts(), 1);
+
+    // Retry count belongs to the first handler, even when a later one matches.
+    let fixture = Fixture::new(vec![Reply::error(429), Reply::new(200, RECORDS)]);
+    let mut composite = json!({"handlers": [rule(503, "RETRY"), rule(429, "RETRY")]});
     composite["handlers"][0]["max_attempts"] = json!(1);
     composite["handlers"][1]["max_attempts"] = json!(6);
     http_failure(

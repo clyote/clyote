@@ -489,13 +489,16 @@ partition date can fall back.
 
 ## Values a column cannot hold
 
-A value whose JSON type an optional output column
-cannot hold (a string in a `number` column) is written as null, and the record's
+A value that an optional output column cannot hold (a
+string in a `number` column, or a text that is not a date in a `date`, `time` or
+`date-time` column) is written as null, and the record's
 metadata column lists it: `{"change_type": "nulled", "field_name": <name>,
 "reason_type": "type_mismatch"}` added to `field_changes`. On GCS this applies
-only to a whole top-level value of the wrong JSON type; a constraint (`enum`,
-`minimum`, `pattern`, `format`), a nested value or a required column
-still fails the record. On BigQuery a value its column
+only to a whole top-level value that is of the wrong JSON type or is not the date
+or time of its column; a constraint (`enum`, `minimum`, `pattern`, another
+`format`), a nested value, a required column, the primary key or the cursor
+still fails the record. A date-time may write its offset without the colon
+(`+0000`). On BigQuery a value its column
 type cannot represent is nulled the same way, and fields the destination schema
 does not declare are left out of the row (a field named like a metadata column
 is still refused). On both, the stream's primary-key and cursor columns, which
