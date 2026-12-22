@@ -1157,6 +1157,17 @@ pub(crate) struct RunTrace {
 }
 
 #[cfg(feature = "otel")]
+impl RunTrace {
+    /// The run's span as the parent of what follows the run: its ids stand after it has ended.
+    /// `None` when the run made no span.
+    pub(crate) fn as_parent(&self) -> Option<opentelemetry::Context> {
+        use opentelemetry::trace::TraceContextExt;
+        let span = self.context.as_ref()?.span().span_context().clone();
+        Some(opentelemetry::Context::new().with_remote_span_context(span))
+    }
+}
+
+#[cfg(feature = "otel")]
 impl Drop for RunTrace {
     fn drop(&mut self) {
         use opentelemetry::trace::TraceContextExt;

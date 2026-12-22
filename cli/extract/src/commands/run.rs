@@ -289,6 +289,9 @@ pub(super) struct Tail {
     pub(super) summary: Option<Summary>,
     /// Printed last, so a person sees them.
     pub(super) warnings: Vec<String>,
+    /// The span of the last run of the chain, which the stages that follow take as their parent.
+    #[cfg(feature = "otel")]
+    pub(super) run_span: Option<opentelemetry::Context>,
 }
 
 pub(super) struct Summary {
@@ -337,7 +340,7 @@ impl Tail {
 }
 
 /// The extraction of one `clyote run`. `key` receives the run's idempotency key, and `tail` what
-/// the caller prints after everything else.
+/// the caller prints after everything else and the span of the run.
 pub(super) fn extract(
     args: &RunArgs,
     console: &mut dyn Console,
@@ -721,6 +724,10 @@ pub(super) fn extract(
                     .and_then(|(manifest, _)| idle_published(manifest)),
             },
         );
+        #[cfg(feature = "otel")]
+        {
+            tail.run_span = run_trace.as_parent();
+        }
         telemetry.record_result(&loaded, &run_id, &result, times, run_trace);
         // The code of a failed run borrows from the result, which the match below takes apart.
         let failure_exit = run_failure_exit_code(terminal_state, error_code);

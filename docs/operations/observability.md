@@ -77,7 +77,7 @@
 | `OTEL_BSP_SCHEDULE_DELAY` | SDK span batch interval in milliseconds; default 5000. |
 | `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | SDK span queue/batch limits; defaults 2048/512. |
 | `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT`, `OTEL_SPAN_EVENT_COUNT_LIMIT`, `OTEL_SPAN_LINK_COUNT_LIMIT` | SDK span limits; each defaults to 128. Very low attribute limits can drop run attribution. |
-| `CLYOTE_TRACEPARENT`, `CLYOTE_TRACESTATE` | Internal service or tool-call context for a child command. Set per child command, never shared across concurrent requests. Direct `run` also validates these if set. |
+| `CLYOTE_TRACEPARENT`, `CLYOTE_TRACESTATE` | The parent of this process's trace. Clyote sets them on each child command (`serve` and MCP on a run, `run` on each of its stages), never shared across concurrent requests. A scheduler may set them to put several tasks in one trace ([One trace for the three tasks](orchestrators.md#one-trace-for-the-three-tasks)). A malformed value is ignored. |
 | `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | SDK sampler and argument; default parent-based always-on. Remote sampling flags are respected. |
 | `OTEL_EXPORTER_OTLP_COMPRESSION`, `OTEL_EXPORTER_OTLP_TRACES_COMPRESSION`, `OTEL_EXPORTER_OTLP_METRICS_COMPRESSION`, `OTEL_EXPORTER_OTLP_LOGS_COMPRESSION` | SDK compression settings (signal overrides general). This build enables no compression codec; requesting one disables export with a fixed warning. |
 
@@ -442,6 +442,11 @@ interval-loop children, without mutating the service environment. The run root k
 trace ID and uses the incoming span ID as its parent. Each chained run has its own root. MCP also sets these variables on the child command, which
 makes its `clyote.run` span a child of `clyote-mcp.tool.call`. Pass collector settings to the
 child with the server's existing environment options. Use `--secret-env` for header values.
+
+`clyote run` sets the same variables on each stage it starts, from its `clyote.run` span, so the run
+and its stages are one trace. An invocation with no such span (`--step transform`, `--step enrich`,
+`--stage`, or one that exports nothing) passes on the parent it received, the sampled flag included;
+in the service that parent is the context of the request.
 
 When domain events publish through `providers/gcp/pubsub`, the binary CloudEvents message carries
 `traceparent` built from the **current run root**, plus `tracestate` when present. This also applies
@@ -1427,6 +1432,8 @@ The command starts the OpenTelemetry providers like `run`, `check`, `sample` and
 | `clyote enrich` | `enrich.run`, `enrich.plan`, `enrich.eval`, `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.cache.prune`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `outcome`, and `code` for a failure of every command but `run`, `plan` and `eval` |
 | `clyote ops` | `clyote-ops.clean`, `clyote-ops.repartition`, `clyote-ops.export`, `clyote-ops.history`, `clyote-ops.migrate`, `clyote-ops.iceberg`, `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts`, and the child span `clyote.migrate` | `outcome`, and `code` for a failure of `attachments` and `flat-parts`; `clyote.migrate` is a child span of `clyote-ops.migrate` (see below) |
 | `clyote mcp` | `clyote-mcp.tool.call` | `tool.name` (registered name or `unknown`), `tool.effect` (registered effect or `unknown`), `outcome`, `refusal.code` (see below) |
+
+**The parent of a stage's span.** The `transform.run` or `enrich.run` of a stage that `clyote run` started after its extraction is a child of that run's `clyote.run` span, in the same trace; in a `--max-runs` chain, of the last run. The parent has ended by then. A stage run alone (`--step transform`, `--step enrich`, `--stage`) takes the parent the process received in `CLYOTE_TRACEPARENT`, or in `clyote serve` the context of the request; with neither it starts a trace. The `transform.validate` and `enrich.validate` spans of the checks that precede a run are not children of `clyote.run`, which has not started: they take the received parent, and without one each is a trace of its own.
 
 | Meter | Name | Type | Unit | Attributes |
 | --- | --- | --- | --- | --- |

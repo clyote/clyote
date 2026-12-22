@@ -1039,3 +1039,10 @@ fn a_planned_stage_is_checked_by_its_tool_in_a_folder_that_cannot_be_written() {
 
 #[path = "stages/query.rs"]
 mod query;
+
+#[cfg(feature = "otel-otlp")]
+#[path = "../../../dev/test-fixtures/src/otlp.rs"]
+mod otlp;
+#[cfg(feature = "otel-otlp")]
+#[path = "stages/trace.rs"]
+mod trace;

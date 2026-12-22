@@ -119,6 +119,8 @@ fn ended(transform: &Path, enrich: bool) -> (u8, Vec<String>) {
                 destination: ("local".to_owned(), "/data".to_owned()),
             }),
             warnings: vec!["Warning: the response said there is more.".to_owned()],
+            #[cfg(feature = "otel")]
+            run_span: None,
         },
         started: Instant::now()
             .checked_sub(Duration::from_secs(60))

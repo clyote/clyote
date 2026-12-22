@@ -64,6 +64,16 @@ The same three tasks elsewhere:
 
 To build models with dbt after the load, see [dbt](dbt.md).
 
+### One trace for the three tasks
+
+Give the three tasks the same `CLYOTE_TRACEPARENT` and their spans are one trace, with [OpenTelemetry](observability.md) configured on each. The value is a W3C `traceparent`: `00-<trace id>-<parent span id>-<flags>`, with 32, 16 and 2 lowercase hex digits, neither id all zeros, and the flags `01` for a sampled trace (with `00` the default sampler exports no span). Make one value for each run of the three tasks:
+
+```sh
+export CLYOTE_TRACEPARENT="00-$(openssl rand -hex 16)-$(openssl rand -hex 8)-01"
+```
+
+`clyote.run` of the extract task, `transform.run` and `enrich.run` then have that span id as their parent. If your scheduler exports a span for the run, use its trace id and span id; else the trace view shows the parent as missing.
+
 ## The orchestrator contract
 
 Every orchestrator integration relies on the following contract:

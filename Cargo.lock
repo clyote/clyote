@@ -1067,6 +1067,8 @@ dependencies = [
  "clyote-ops",
  "clyote-runtime",
  "clyote-transform-cli",
+ "opentelemetry-proto",
+ "prost 0.14.6",
  "serde_json",
  "tiny_http",
 ]

@@ -470,7 +470,20 @@ fn finish(
         mut tail,
         started,
     } = extracted;
-    let mut outcome = apply(stages, args, programs, &key, console, host);
+    let mut outcome = {
+        // One trace for the run and its stages: each stage's child takes this context.
+        #[cfg(feature = "otel")]
+        let _trace = {
+            use super::telemetry::trace_context::{child_parent, stage_parent};
+            stage_parent(
+                tail.run_span.take(),
+                host.process_context.then(child_parent),
+                opentelemetry::Context::current(),
+            )
+            .attach()
+        };
+        apply(stages, args, programs, &key, console, host)
+    };
     if let Some(mut value) = value {
         if alone {
             value["status"] = json!(match outcome.exit {
