@@ -17,7 +17,7 @@ Writes tables into one DuckDB database file. It needs the pinned DuckDB library;
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `gate` job, against a DuckDB file. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `reset state`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `path` |
 | Against a live service | Runs against a DuckDB file with the pinned library. No service is involved. |
 

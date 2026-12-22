@@ -77,7 +77,7 @@ Requests are served one at a time, in the order they arrive. A request other tha
 
 ## Tools
 
-A tool is named with the words of its command: `create pipeline` is `create_pipeline`, `show manifest` is `show_manifest`. A verb has one tool, which covers the pipeline and its stages: `run`, `validate`, `sample`, `status` and `show_pipeline` take `stage`. A command that says what would happen with `--plan` has the argument `plan`; `ops_migrate` still takes `dry_run`, as its command does.
+A tool is named with the words of its command: `create pipeline` is `create_pipeline`, `show manifest` is `show_manifest`. A verb has one tool, which covers the pipeline and its stages: `run`, `validate`, `sample`, `status` and `show_pipeline` take `stage`. A command that says what would happen with `--plan` has the argument `plan`. A tool says `--yes` to its command only after the call's typed `confirm` was checked. `remove` has no tool.
 
 The table lists the leaf commands from the published help trees: every visible leaf command of `clyote`, `clyote transform`, `clyote enrich` and `clyote ops` has a row, and a row is either a tool or `None.` with the reason. A test (`every_golden_command_has_one_tool_or_an_exclusion`, `cli/mcp/src/tools.rs`) compares the table with the four help goldens and with the tool catalog, in both directions, and holds the list of the commands without a tool and their reasons: a command added without a tool or an entry in that list fails it. Tools for `clyote enrich` and `clyote ops` require the corresponding executable from the same release. Tools for Iceberg maintenance and attachment sync require the corresponding build feature. Calling a compiled-out tool returns CLY-COMMAND-NOT-COMPILED and names the feature.
 
@@ -107,6 +107,9 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote export` | `export` |
 | `clyote repair` | `repair` |
 | `clyote reset state` | `reset_state` |
+| `clyote remove pipeline` | None. It removes files of the person's project, which the person does or confirms. |
+| `clyote remove manifest` | None. It removes files of the person's project, which the person does or confirms. |
+| `clyote remove stage` | None. It removes files of the person's project, which the person does or confirms. |
 | `clyote explain` | `explain` |
 | `clyote help` | `help` |
 | `clyote completions` | None. Shell setup is performed outside MCP. |
@@ -128,7 +131,6 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote enrich eval` | None. It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell. |
 | `clyote enrich validate` | None. `validate` checks the stage, which `stage` names. |
 | `clyote enrich describe` | None. `show_pipeline` describes the stage, which `stage` names. |
-| `clyote enrich cache prune` | `enrich_cache_prune` |
 | `clyote enrich ledger release` | None. The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell. |
 | `clyote enrich taxonomy propose` | `enrich_taxonomy_propose` |
 | `clyote enrich taxonomy approve` | `enrich_taxonomy_approve` |
@@ -139,17 +141,18 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote ops attachments sync` | `ops_attachments_sync` |
 | `clyote ops export` | None. `export` runs it. |
 | `clyote ops flat-parts` | `ops_flat_parts` |
-| `clyote ops gc` | `ops_gc` |
+| `clyote ops clean` | `ops_clean` |
 | `clyote ops history audit` | `ops_history_audit` |
 | `clyote ops history index` | `ops_history_index` |
 | `clyote ops iceberg` | `ops_iceberg` |
 | `clyote ops migrate` | `ops_migrate` |
-| `clyote ops repartition plan` | `ops_repartition_plan` |
-| `clyote ops repartition apply` | `ops_repartition_apply` |
+| `clyote ops repartition` | `ops_repartition` |
 | `clyote ops completions` | None. Shell setup is performed outside MCP. |
 | `clyote ops help` | None. The help tool describes the commands of clyote ops too. |
 
-`repair` takes `client_side_range` (a boolean, `--client-side-range`) for a stream whose API sends no window start or end; the `run_arguments` of a call with `plan` carry it when the repair needs it. A stream with partitions or an asynchronous job is repaired with the same tool and no other argument: the plan's `partitions` object says what it knows of the partitions and the requests. `abandon` ends a repair by the ID that `list_repairs` returns.
+`repair` takes `client_side_range` (a boolean, `--client-side-range`) for a stream whose API sends no window start or end; the `run_arguments` of a call with `plan` carry it when the repair needs it. A stream with partitions or an asynchronous job is repaired with the same tool and no other argument: the plan's `partitions` object says what it knows of the partitions and the requests. `abandon` ends a repair by the ID that `list_repairs` returns. A call that writes, or ends a repair, takes the typed `confirm`; with `plan` none is needed.
+
+`ops_clean` lists what it would remove, and removes it with `delete` and `confirm`. With `cache` it cleans the cached model answers of the destination; `keep` names each other Pipeline that shares it, and a refusal of the command names the ones that are missing. `ops_repartition` takes `out`, which writes the plan file and publishes nothing, or `from_plan`, which applies it and needs `confirm`. `ops_iceberg` and `ops_migrate` take `plan`, which needs no `confirm`.
 
 The tools accept named arguments in closed JSON schemas. Each tool's schema describes the arguments exposed through MCP. The tool uses the command's defaults for flags the schema leaves out. Manifest tools return the manifest as text, and `export` returns JSON Lines in its output.
 
@@ -159,7 +162,7 @@ The tools accept named arguments in closed JSON schemas. Each tool's schema desc
 
 `sample` reads a few pages; with `all` it reads every record and returns them with the state reached (`state` reads on from an earlier one). With `stage` it gives what a stage's SQL makes of the committed rows, or, with `input`, of a local Parquet file.
 
-`check` writes no data. A read-only server reaches the source alone; with `--allow-effects` it reaches the destination too, asking it for write access with the server's credentials (a `local` destination gets the store's lock file). `enrich_cache_prune` requires effects because opening a local cache can create its store. `ops_migrate` moves the data of a Pipeline's destination to the current output contract version, in place (`clyote ops migrate`): it rewrites committed data, so it is of the delete class and takes the typed `confirm` `<pipeline id>:migrate`. `dry_run` reports what would be rewritten or renamed and writes, renames and deletes nothing; a call with `dry_run` true needs no `confirm`, is the read class and does not count against `--max-destructive-calls`. `timeout_seconds` is 1 to 900 (the server stops any tool after 900 seconds, while the command's own bound is longer); a migration that stopped halfway is finished by calling the tool again. A destination that cannot be migrated, or a Pipeline whose run is active, is refused by the command, with its own code. `run` takes `max_runs` (1 to 1000, default 1, as the command's `--max-runs`): it runs again while each run succeeds leaving windows for the next, and a streaming source ignores it. ops_history_index normally rebuilds an index. Its collect mode lists candidates and its apply flag deletes them. Deletion or reset flags require typed confirm in addition to the flag.
+`check` writes no data. A read-only server reaches the source alone; with `--allow-effects` it reaches the destination too, asking it for write access with the server's credentials (a `local` destination gets the store's lock file). `ops_migrate` moves the data of a Pipeline's destination to the current output contract version, in place (`clyote ops migrate`): it rewrites committed data, so it is of the delete class and takes the typed `confirm` `<pipeline id>:migrate`. `plan` reports what would be rewritten or renamed and writes, renames and deletes nothing; a call with `plan` true needs no `confirm`, is the read class and does not count against `--max-destructive-calls`. `timeout_seconds` is 1 to 900 (the server stops any tool after 900 seconds, while the command's own bound is longer); a migration that stopped halfway is finished by calling the tool again. A destination that cannot be migrated, or a Pipeline whose run is active, is refused by the command, with its own code. `run` takes `max_runs` (1 to 1000, default 1, as the command's `--max-runs`): it runs again while each run succeeds leaving windows for the next, and a streaming source ignores it. ops_history_index normally rebuilds an index. Its collect mode lists candidates and its apply flag deletes them. Deletion or reset flags require typed confirm in addition to the flag.
 
 validate accepts either pipeline or serve_project. Every Pipeline named in a serve project goes through confinement and allow-list checks. Network and paid operations use credentials configured by the operator. `run` with `plan` makes no model calls. `enrich_taxonomy_propose` uses the same approval digest and model restrictions as a run `with_enrich`.
 
@@ -174,11 +177,11 @@ One rule applies to every tool, from the class of its effect. The server checks 
 | Spend | No | `run` with `with_enrich` takes a typed confirmation, and `clyote enrich` enforces its token limits. |
 | Delete or reset | No | Typed confirmation and the tool's other arguments. |
 
-**Read-only mode.** A server without `--allow-effects` is the read-only mode. It lists the read class, and the tools that have a form that writes nothing, in that form only: `run`, `repair` and `reset_state` with `plan` required to be true, and `ops_migrate` with `dry_run`. Any other call with an effect is refused with `CLY-MCP-EFFECTS-DISABLED`. There is no second switch.
+**Read-only mode.** A server without `--allow-effects` is the read-only mode. It lists the read class, and the tools that have a form that writes nothing, in that form only: `run`, `repair`, `reset_state`, `ops_migrate` and `ops_iceberg` with `plan` required to be true. `ops_clean` is listed too: without `delete` it only lists. Any other call with an effect is refused with `CLY-MCP-EFFECTS-DISABLED`. There is no second switch.
 
-**Typed confirmation.** A tool that deletes or resets takes `confirm`: the id of the Pipeline, the effect and the target argument when the tool has one, joined by `:` (`orders:state_reset:items`, and `orders:migrate` for `ops_migrate`, which has no target and needs none with `dry_run`; `reset_state` and `repair` need none with `plan`). A missing value, a boolean, a partial text and a text for another Pipeline or target are all refused with `CLY-MCP-CONFIRM-REQUIRED`, and the refusal names the text it expects. The same rule applies to every tool of the class. A refused confirmation does not count against `--max-destructive-calls`; after the last call that does, every tool of the class is refused with `CLY-MCP-DESTRUCTIVE-LIMIT` until the server is started again.
+**Typed confirmation.** A tool that deletes or resets takes `confirm`: the id of the Pipeline, the effect and the target argument when the tool has one, joined by `:` (`orders:state_reset:items`, and `orders:migrate` for `ops_migrate`, which has no target; `reset_state`, `repair`, `ops_migrate` and `ops_iceberg` need none with `plan`). A missing value, a boolean, a partial text and a text for another Pipeline or target are all refused with `CLY-MCP-CONFIRM-REQUIRED`, and the refusal names the text it expects. The same rule applies to every tool of the class. A refused confirmation does not count against `--max-destructive-calls`; after the last call that does, every tool of the class is refused with `CLY-MCP-DESTRUCTIVE-LIMIT` until the server is started again.
 
-`repair` with `dedup: replace` or `dedup: when_changed` requires `<pipeline id>:repair_replace:<stream>` and counts against this limit, including calls for object-store pipelines. These modes replace rows: `replace` removes the rows of a window's period that the source no longer returns, on every destination, after the window is written and committed. An `append_deduped` stream takes no `dedup` argument (any value is refused), and a window's rows replace a stored row of the same key when they win by the stream's own rule. `skip_existing` only adds missing rows and requires `--allow-effects`.
+`repair` with `dedup: replace` or `dedup: when_changed` requires `<pipeline id>:repair_replace:<stream>` and counts against this limit, including calls for object-store pipelines. These modes replace rows: `replace` removes the rows of a window's period that the source no longer returns, on every destination, after the window is written and committed. An `append_deduped` stream takes no `dedup` argument (any value is refused), and a window's rows replace a stored row of the same key when they win by the stream's own rule. `skip_existing` only adds missing rows; its `confirm` is `<pipeline id>:repair:<stream>`, and `abandon` takes `<pipeline id>:repair_abandon`, because the command asks a person before each.
 
 **Spending on `enrich`.** `run` with `with_enrich` takes `confirm: <pipeline id>:enrich`. Without it, or with another text, the call is the plan: nothing runs, `status` is `confirm_required`, `confirm_required` holds the text, and `stages` gives for each enrich stage the most it may cost and the host its rows go to. Show both to the person before the call with `confirm`.
 
@@ -193,7 +196,7 @@ One rule applies to every tool, from the class of its effect. The server checks 
 | `time` | UTC, to the millisecond. |
 | `tool`, `arguments` | The tool and its arguments. Every `--secret-env` value is masked as in the results, in the whole text, before a string longer than 2048 bytes is cut. Pipeline creation secret fields are redacted. |
 | `intent` | On the line that ends a call with an effect: the id of its intent line. |
-| `effect` | `none`, `writes_destination`, `writes_files`, `changes_state`, `spends`, or the effect word of a tool of the delete class (`state_reset`, `gc`, `migrate`, `repair_replace` and the like); `unknown` for a name that is no tool. A call that depends on its arguments is recorded with the effect it had (`ops_migrate` with `dry_run` is `none`). |
+| `effect` | `none`, `writes_destination`, `writes_files`, `changes_state`, `spends`, or the effect word of a tool of the delete class (`state_reset`, `gc`, `migrate`, `repair_replace` and the like); `unknown` for a name that is no tool. A call that depends on its arguments is recorded with the effect it had (`ops_migrate` with `plan` is `none`). |
 | `network` | Whether the tool sends requests to the source or to a store. |
 | `outcome` | `status` (`completed`, `refused`, `timed_out`, `cancelled` or `unknown_tool`), the `exit_code` of the command, the `codes` of its diagnostics (those on standard error and, for a failed command, the codes in the error object it wrote to standard output: `code` and the `code` of each of its `diagnostics`; codes only, never a message), and for a run stopped by a token limit, the `limit` (`level`, `key`, `used`, `limit`). |
 | `duration_ms` | How long the call took. |
@@ -262,19 +265,17 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `repair` | With `plan`: `range`, `step`, `dedup`, `count`, `days` (rows by day), `totals`, `gaps`, `overlapping_repairs`, `warnings`, and the `run_arguments` that run it. Without: `repair_id`, `repair_status`, `ran`, `run_id`, `done_through`, `windows`, `rows`, `run_arguments`. With `abandon`: `previous_status`, the counts and what the cleanup deleted. | recorded result |
 | `reset_state` | `output` is the text the command printed: the pointer generation of the reset and what it cleared, or what `plan` says would be. | real result and a recorded one |
 | `ops_iceberg` | `output` is text, one line for each table, and is absent when there is none. The command is given no `--json`. | recorded result |
-| `enrich_cache_prune` | The cache count: `entries`, `unreferenced`, `deletable`, `deleted`, `deleting`. | recorded result |
 | `enrich_taxonomy_propose` | `name`, `version`, `store_object`, `status` and, for a new draft, `calls`, `labels`, `sample` and `cost_usd`. | recorded result |
 | `enrich_taxonomy_approve` | `status`, `name`, `version`, `approved_by`, `approved_at`, `file` and `backfill`. | recorded result |
 | `enrich_taxonomy_drift` | `status`, `event`, `window`, `threshold`, `classified`, `other` and `other_rate`. | recorded result |
 | `ops_attachments_inventory` | `pointer_generation`, `rows`, `inventory_complete` and `parents` with their items. | recorded result |
 | `ops_attachments_sync` | `attempt`, `copied`, `reused`, `pending_items`, `parent_gaps` and `backup_complete`. | recorded result |
 | `ops_flat_parts` | `streams`: each with its `outcome`, `pruned` and `compacted`. | recorded result |
-| `ops_gc` | For a Cloud Storage destination `bucket` and the objects `found`, `deleted`, `skipped`, `failed`; for a local one `path` and `staging`; `files` when `files` is set. | real result and a recorded one |
+| `ops_clean` | For a Cloud Storage destination `bucket` and the objects `found`, `deleted`, `skipped`, `failed`; for a local one `path` and `staging`; `files` when `files` is set. With `cache`, the cache count: `entries`, `unreferenced`, `deletable`, `deleted`, `deleting`. | real result and a recorded one |
 | `ops_history_audit` | `pointer_generation`, `head_sequence`, `segments_verified`, `history_entries`, `terminal_outcomes`, `state_reset_audits`. | real result and a recorded one |
 | `ops_history_index` | `pointer_generation`, `status`, `head_sequence`; with `collect` the counts of the reachable and eligible objects. | real result and a recorded one |
 | `ops_migrate` | `status`, `from_version`, `to_version`, `mode`, `steps` (each stream's parts and records, and `parts_settled` after an earlier attempt), `steps_remaining` and `stages`. | real result and a recorded one |
-| `ops_repartition_plan` | `status`, `input_objects`, `input_bytes`, `records`. | recorded result |
-| `ops_repartition_apply` | `status` and, for a new publication, `input_objects`, `output_objects`, `records`. | recorded result |
+| `ops_repartition` | With `out`: `status`, `input_objects`, `input_bytes`, `records`. With `from_plan`: `status` and, for a new publication, `input_objects`, `output_objects`, `records`. | recorded result |
 
 A call the server refuses by itself has `status` `refused`, `cause` and `diagnostics`, with one of these codes. The `path` names the argument at fault (`/arguments/pipeline`); it is empty when no argument is at fault.
 

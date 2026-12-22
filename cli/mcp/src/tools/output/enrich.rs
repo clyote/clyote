@@ -2,7 +2,7 @@
 //! command in `cli/enrich/src/`, and describes what the command prints with `--json` when it
 //! succeeds.
 //!
-//! - `enrich_cache_prune`: `cache_prune.rs`;
+//! - `ops_clean` with `cache`: `cache_prune.rs`;
 //! - the three taxonomy commands: `taxonomy/propose.rs`, `approve.rs` and `drift.rs`;
 //! - a stage in `show pipeline --stage`: `describe.rs` (`stage_value`), `cost.rs` and `limits.rs`.
 use serde_json::{Value, json};
@@ -12,7 +12,6 @@ use super::{Success, counter, document, object};
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
 pub(super) const NAMES: &[&str] = &[
-    "enrich_cache_prune",
     "enrich_taxonomy_propose",
     "enrich_taxonomy_approve",
     "enrich_taxonomy_drift",
@@ -191,8 +190,8 @@ pub(super) fn describe() -> Value {
     shape
 }
 
-/// What `clyote enrich cache prune --json` prints: `summary` in `cache_prune.rs`.
-fn cache_prune() -> Value {
+/// What `clyote ops clean --cache --json` prints: `summary` in `cache_prune.rs`.
+pub(super) fn cache_prune() -> Value {
     object(
         json!({
             "pipeline": string(),
@@ -338,7 +337,6 @@ fn drift() -> Value {
 
 pub(super) fn success(name: &str) -> Option<Success> {
     Some(document(match name {
-        "enrich_cache_prune" => cache_prune(),
         "enrich_taxonomy_propose" => propose(),
         "enrich_taxonomy_approve" => approve(),
         "enrich_taxonomy_drift" => drift(),

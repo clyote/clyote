@@ -15,7 +15,7 @@
 | Schema drift | No. The destination keeps no typed columns to change. |
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status` and `reset state`: only with a `control` location. `gc`: no. `repartition`: no. |
+| Operations | `status` and `reset state`: only with a `control` location. `ops clean`: no. `repartition`: no. |
 | Required settings | `bootstrap_servers`, `topic` |
 | Against a live service | Not run against a broker. A test file and a script for a disposable local broker are in the repository; see [Tests](#tests). |
 

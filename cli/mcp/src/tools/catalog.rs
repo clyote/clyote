@@ -29,8 +29,9 @@ const SOURCE_SECRET: Property = optional(
     Kind::TextList { secrets: true },
     "With `manifest`: secrets of the source as references, `NAME=env:VARIABLE`.",
 );
-/// What `confirm` is for `ops_migrate`, which names no stream and needs none for a dry run.
-const MIGRATE_CONFIRM: &str = "`<pipeline id>:migrate`. Required unless `dry_run` is true.";
+/// What `confirm` is for `ops_migrate`, which names no stream and needs none with `plan`.
+const MIGRATE_CONFIRM: &str = "`<pipeline id>:migrate`. Required unless `plan` is true.";
+const MIGRATE_ABOUT: &str = "`clyote ops migrate`: move the data of a Pipeline's destination to the current output contract version, in place, one version at a time. This rewrites committed data: `confirm` is required unless `plan` is true. With `plan` it reports what would be rewritten or renamed and writes nothing. The server stops a call after 900 seconds; the command finishes a migration that stopped halfway when it runs again.";
 
 // Small commands use the same path handling and argument encoding as the hand-written wrappers.
 macro_rules! command_tool {
@@ -779,31 +780,36 @@ pub(crate) const TOOLS: &[Tool] = &[
         ],
         call: reset_state,
     },
-    command_tool!(
-        "ops_iceberg",
-        "`clyote ops iceberg`: expire old snapshots of the published tables.",
-        Class::Deletes {
+    Tool {
+        name: "ops_iceberg",
+        title: "",
+        description: "`clyote ops iceberg`: expire old snapshots of the published Iceberg tables. With `plan` it says what would be expired and writes nothing.",
+        class: Class::Deletes {
             effect: "iceberg",
-            scope: None
+            scope: None,
         },
-        true,
-        Some(Companion::Ops),
-        ["iceberg"],
-        [
+        network: true,
+        companion: Some(Companion::Ops),
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
-            TYPED_CONFIRM,
+            optional(
+                "plan",
+                Kind::Boolean,
+                "Say what would be expired, and write nothing.",
+            ),
             optional(
                 "retain_snapshots",
                 Kind::Integer {
                     min: 1,
-                    max: u32::MAX as u64
+                    max: u32::MAX as u64,
                 },
-                "Minimum retained snapshots."
-            )
+                "Minimum retained snapshots.",
+            ),
+            OPTIONAL_CONFIRM,
         ],
-        [],
-        []
-    ),
+        call: ops_iceberg,
+    },
     command_tool!(
         "ops_attachments_inventory",
         "Inventory committed attachment metadata.",
@@ -867,38 +873,56 @@ pub(crate) const TOOLS: &[Tool] = &[
         [],
         []
     ),
-    command_tool!(
-        "ops_flat_parts",
-        "Finish publishing flat parts.",
-        Class::Writes("writes_destination"),
-        true,
-        Some(Companion::Ops),
-        ["flat-parts"],
-        [
+    Tool {
+        name: "ops_flat_parts",
+        title: "",
+        description: "`clyote ops flat-parts`: finish publishing flat parts; with `prune`, also delete published names outside each stream's list.",
+        class: Class::Writes("writes_destination"),
+        network: true,
+        companion: Some(Companion::Ops),
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
             optional("prune", Kind::Boolean, "Delete stray flat part names."),
             OPTIONAL_CONFIRM,
         ],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "ops_gc",
-        "Collect staged objects not referenced by committed state.",
-        Class::Read,
-        true,
-        Some(Companion::Ops),
-        ["gc"],
-        [
+        call: ops_flat_parts,
+    },
+    Tool {
+        name: "ops_clean",
+        title: "",
+        description: "`clyote ops clean`: remove what nothing references any more: staged objects of failed or replaced runs, with `files` also unreferenced raw files, or with `cache` cached model answers. Without `delete` it only lists. `delete` needs `confirm`: `<pipeline id>:gc`, or `<pipeline id>:cache_prune` with `cache`.",
+        class: Class::Read,
+        network: true,
+        companion: Some(Companion::Ops),
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
-            optional("files", Kind::Boolean, "List file staging objects."),
+            optional("files", Kind::Boolean, "Also unreferenced raw files."),
+            optional(
+                "cache",
+                Kind::Boolean,
+                "Clean the cache of model answers instead.",
+            ),
+            optional(
+                "keep",
+                Kind::Pipelines { max: 32 },
+                "With `cache`: each other Pipeline (id or file) that shares the destination, whose entries stay. A refusal names them.",
+            ),
+            optional(
+                "retention_days",
+                Kind::Integer {
+                    min: 30,
+                    max: u32::MAX as u64,
+                },
+                "With `cache`: minimum age in days, default 30.",
+            ),
             TIMEOUT,
-            optional("delete", Kind::Boolean, "Delete eligible objects."),
+            optional("delete", Kind::Boolean, "Remove what is listed."),
             OPTIONAL_CONFIRM,
         ],
-        [],
-        ["--json"]
-    ),
+        call: ops_clean,
+    },
     command_tool!(
         "ops_history_audit",
         "Verify a committed archive chain.",
@@ -940,86 +964,47 @@ pub(crate) const TOOLS: &[Tool] = &[
         [],
         ["--json"]
     ),
-    command_tool!(
-        "ops_migrate",
-        "Move the data of a Pipeline's destination to the current output contract version, in place, one version at a time (`clyote ops migrate`). This rewrites committed data. `confirm` is required, as `<pipeline id>:migrate`, unless `dry_run` is true: a dry run reports what would be rewritten or renamed, and writes, renames and deletes nothing. The server stops a call after 900 seconds; the command finishes a migration that stopped halfway when it runs again.",
-        Class::Deletes {
+    Tool {
+        name: "ops_migrate",
+        title: "",
+        description: MIGRATE_ABOUT,
+        class: Class::Deletes {
             effect: "migrate",
-            scope: None
+            scope: None,
         },
-        true,
-        Some(Companion::Ops),
-        ["migrate"],
-        [
+        network: true,
+        companion: Some(Companion::Ops),
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
             optional(
-                "dry_run",
+                "plan",
                 Kind::Boolean,
-                "Report what would be rewritten or renamed, and write, rename and delete nothing. A dry run needs no `confirm`."
+                "Report what would be rewritten or renamed, and write nothing. Needs no `confirm`.",
             ),
             TIMEOUT,
             optional("confirm", Kind::Confirm, MIGRATE_CONFIRM),
         ],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "ops_repartition_plan",
-        "Write a plan for reorganizing committed parts.",
-        Class::Writes("writes_files"),
-        true,
-        Some(Companion::Ops),
-        ["repartition", "plan"],
-        [
+        call: ops_migrate,
+    },
+    Tool {
+        name: "ops_repartition",
+        title: "",
+        description: "`clyote ops repartition`: reorganize committed parts in two steps. With `out` it writes the plan file and publishes nothing; with `from_plan` it applies that file, which rewrites committed parts and needs `confirm`: `<pipeline id>:repartition_apply`.",
+        class: Class::Writes("writes_files"),
+        network: true,
+        companion: Some(Companion::Ops),
+        one_of: &["out", "from_plan"],
+        properties: &[
             DESTINATION_PIPELINE,
-            required("plan", Kind::OutputPath, "Plan file to create."),
+            optional("out", Kind::OutputPath, "Plan file to create."),
+            optional("from_plan", Kind::Path, "Plan file to apply."),
             STREAM,
-            TIMEOUT
-        ],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "ops_repartition_apply",
-        "Apply an existing repartition plan.",
-        Class::Deletes {
-            effect: "repartition_apply",
-            scope: None
-        },
-        true,
-        Some(Companion::Ops),
-        ["repartition", "apply"],
-        [
-            DESTINATION_PIPELINE,
-            required("plan", Kind::Path, "Plan file to apply."),
-            TYPED_CONFIRM
-        ],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "enrich_cache_prune",
-        "List or delete expired and unreferenced `clyote enrich` cache entries.",
-        Class::Writes("writes_destination"),
-        true,
-        Some(Companion::Enrich),
-        ["cache", "prune"],
-        [
-            COMPANION_PIPELINE,
-            optional("delete", Kind::Boolean, "Delete expired entries."),
+            TIMEOUT,
             OPTIONAL_CONFIRM,
-            optional(
-                "retention_days",
-                Kind::Integer {
-                    min: 30,
-                    max: u32::MAX as u64
-                },
-                "Minimum age in days."
-            )
         ],
-        [],
-        ["--json"]
-    ),
+        call: ops_repartition,
+    },
     command_tool!(
         "enrich_taxonomy_propose",
         "Draft a taxonomy with the approved Pipeline and token limits.",

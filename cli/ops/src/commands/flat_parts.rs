@@ -25,6 +25,9 @@ pub(crate) struct FlatPartsArgs {
     /// With --compact: the most bytes one day's files may hold together (1 MiB to 4 GiB).
     #[arg(long, default_value_t = DEFAULT_MAX_DAY_BYTES)]
     max_day_bytes: u64,
+    /// With --prune or --compact: delete without asking. Needed without a terminal.
+    #[arg(long)]
+    yes: bool,
     #[arg(long)]
     json: bool,
 }
@@ -206,6 +209,14 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
             })
         })
         .collect::<Result<Vec<_>, Exit>>()?;
+    if args.prune || args.compact {
+        let question = format!(
+            "Publish the flat parts of {} and delete files? --prune deletes published names \
+             outside each stream's list; --compact replaces the files of a closed day with one.",
+            loaded.pipeline_id
+        );
+        clyote_runtime::consent::require(args.yes, &question, "ops flat-parts", args.json)?;
+    }
     let raw_path = loaded.raw_path();
     let target = FlatPartsTarget {
         pipeline_id: &loaded.pipeline_id,

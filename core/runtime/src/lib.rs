@@ -18,6 +18,7 @@ pub mod cli;
 pub mod cloud_execution;
 pub mod companion;
 pub mod composition;
+pub mod consent;
 #[cfg(feature = "derived")]
 pub mod derived;
 #[cfg(feature = "events")]

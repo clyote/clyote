@@ -136,6 +136,11 @@ pub(crate) enum Kind {
     Texts {
         max: usize,
     },
+    /// A list of 1 to `max` Pipelines, each its id or its file: each is checked like the
+    /// [`Kind::Pipeline`] of the call.
+    Pipelines {
+        max: usize,
+    },
     Integer {
         min: u64,
         max: u64,
@@ -196,15 +201,23 @@ impl Tool {
             _ if self.read_form().is_some_and(enabled) => Class::Read,
             "create_manifest" if enabled("from_registry") => Class::Writes("writes_files"),
             "run" if enabled("with_enrich") => Class::Spends,
-            "repair" if arguments.contains_key("abandon") => Class::Writes("changes_state"),
+            "repair" if arguments.contains_key("abandon") => deletes("repair_abandon"),
             "repair" if catalog::replaces_rows(arguments) => catalog::REPAIR_REPLACE,
-            "ops_gc" if enabled("delete") => deletes("gc"),
+            // The command asks before every repair that writes.
+            "repair" => Class::Deletes {
+                effect: "repair",
+                scope: Some("stream"),
+            },
+            "ops_clean" if enabled("delete") && enabled("cache") => deletes("cache_prune"),
+            "ops_clean" if enabled("delete") => deletes("gc"),
+            "ops_repartition" if arguments.contains_key("from_plan") => {
+                deletes("repartition_apply")
+            }
             "ops_flat_parts" if enabled("prune") => deletes("flat_parts"),
             "ops_history_index" if enabled("remove") || enabled("apply") => {
                 deletes("history_index")
             }
             "ops_history_index" if enabled("collect") => Class::Read,
-            "enrich_cache_prune" if enabled("delete") => deletes("cache_prune"),
             _ => self.class,
         }
     }
@@ -213,8 +226,7 @@ impl Tool {
     /// without `--allow-effects` offers such a tool with that argument required to be true.
     fn read_form(&self) -> Option<&'static str> {
         match self.name {
-            "run" | "repair" | "reset_state" => Some("plan"),
-            "ops_migrate" => Some("dry_run"),
+            "run" | "repair" | "reset_state" | "ops_iceberg" | "ops_migrate" => Some("plan"),
             _ => None,
         }
     }
@@ -307,7 +319,7 @@ impl<'a> Arguments<'a> {
                         ));
                     }
                 },
-                Kind::Texts { max } => {
+                Kind::Texts { max } | Kind::Pipelines { max } => {
                     let valid = value.as_array().is_some_and(|items| {
                         (1..=max).contains(&items.len())
                             && items.iter().all(|item| {
@@ -350,6 +362,8 @@ impl<'a> Arguments<'a> {
             ],
             "create_manifest" => &[("force", "from_registry")],
             "run" => &[("backfill", "stage")],
+            "ops_clean" => &[("keep", "cache"), ("retention_days", "cache")],
+            "ops_repartition" => &[("stream", "out")],
             _ => &[],
         };
         for (argument, other) in needs {
@@ -370,6 +384,13 @@ impl<'a> Arguments<'a> {
                 "max_runs",
                 "Required with `with_enrich`: the number of runs that may spend is given, never assumed.".into(),
             ));
+        }
+        if tool.name == "ops_clean" && arguments.get("cache") == Some(&Value::Bool(true)) {
+            for name in ["files", "timeout_seconds"] {
+                if arguments.contains_key(name) {
+                    return Err(invalid(name, "Not taken with `cache`.".to_owned()));
+                }
+            }
         }
         if tool.name == "ops_history_index" {
             let enabled = |name| arguments.get(name) == Some(&Value::Bool(true));
@@ -456,7 +477,7 @@ fn input_schema(tool: &Tool) -> Value {
             | Kind::Confirm => {
                 json!({"type": "string", "minLength": 1})
             }
-            Kind::Texts { max } => json!({
+            Kind::Texts { max } | Kind::Pipelines { max } => json!({
                 "type": "array",
                 "minItems": 1,
                 "maxItems": max,
@@ -1391,6 +1412,179 @@ fn approved_enrich(server: &Server, path: &Path) -> Result<String, Stop> {
     check_enrich_pipeline(path, &pointer("pipeline"), pin)
 }
 
+/// What a maintenance command is told about writing. The guard lets a call that removes or
+/// rewrites through with its typed confirmation only, so `--yes` is never said without one.
+fn plan_or_yes(plan: bool) -> OsString {
+    if plan { "--plan" } else { "--yes" }.into()
+}
+
+/// The words of `clyote ops <verb> --json` on the Pipeline of the call.
+fn ops_words(verb: &str, admitted: &Admitted) -> Vec<OsString> {
+    let mut argv = words(&[verb, "--json"]);
+    argv.push(path_flag("--pipeline", admitted.pipeline()));
+    argv
+}
+
+fn ops_run(
+    server: &Server,
+    id: &Value,
+    admitted: &Admitted,
+    argv: Vec<OsString>,
+) -> Result<Reply, Stop> {
+    let captured = companion_run(server, id, admitted, Companion::Ops, argv, None)?;
+    Ok(command_report(captured))
+}
+
+/// `clyote ops clean`. Without `delete` it only lists. With `cache`, `clyote ops` runs `clyote
+/// enrich`, which holds the cache, so that tool is named to it.
+fn ops_clean(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let enabled = |name| arguments.value(name) == Some(&Value::Bool(true));
+    let mut argv = ops_words("clean", admitted);
+    for name in ["files", "cache", "retention_days", "timeout_seconds"] {
+        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+    }
+    argv.extend(admitted.kept().map(|path| path_flag("--keep", path)));
+    argv.push(plan_or_yes(!enabled("delete")));
+    if !enabled("cache") {
+        return ops_run(server, id, admitted, argv);
+    }
+    let Some(program) = server.companions.get(Companion::Ops) else {
+        return Err(Stop::Refused(Refusal::new(
+            companion::UNAVAILABLE,
+            "",
+            companion::install_hint(Companion::Ops),
+        )));
+    };
+    let mut command = command_for(server, program, ChildEnvironment::Companion);
+    name_stage_tools(server, &mut command);
+    let captured = spawn(
+        server,
+        id,
+        admitted,
+        command,
+        argv,
+        companion::UNAVAILABLE,
+        &format!("The {} executable", Companion::Ops.command()),
+    )?;
+    Ok(command_report(captured))
+}
+
+fn ops_migrate(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = ops_words("migrate", admitted);
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    argv.push(plan_or_yes(
+        arguments.value("plan") == Some(&Value::Bool(true)),
+    ));
+    ops_run(server, id, admitted, argv)
+}
+
+fn ops_iceberg(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["iceberg"]);
+    argv.push(path_flag("--pipeline", admitted.pipeline()));
+    arguments.flag("retain_snapshots", "--retain-snapshots", &mut argv);
+    argv.push(plan_or_yes(
+        arguments.value("plan") == Some(&Value::Bool(true)),
+    ));
+    ops_run(server, id, admitted, argv)
+}
+
+/// `clyote ops flat-parts`, which asks only when it deletes.
+fn ops_flat_parts(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = ops_words("flat-parts", admitted);
+    if arguments.value("prune") == Some(&Value::Bool(true)) {
+        argv.extend(words(&["--prune", "--yes"]));
+    }
+    ops_run(server, id, admitted, argv)
+}
+
+/// `clyote ops repartition`: `--plan --out` writes the plan file and publishes nothing,
+/// `--from-plan` applies it.
+fn ops_repartition(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = ops_words("repartition", admitted);
+    let out = admitted.path("out");
+    if out.as_os_str().is_empty() {
+        argv.push(path_flag("--from-plan", admitted.path("from_plan")));
+        argv.push("--yes".into());
+    } else {
+        argv.push("--plan".into());
+        argv.push(path_flag("--out", out));
+    }
+    arguments.flag("stream", "--stream", &mut argv);
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    ops_run(server, id, admitted, argv)
+}
+
+/// `clyote repair`: the repair, `--plan` or `--abandon`. Every form that writes asks a person, so
+/// the guard has checked its typed confirmation.
+fn repair(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["repair", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.pipeline()));
+    for name in [
+        "stream",
+        "from",
+        "to",
+        "step",
+        "dedup",
+        "allow_before_start_date",
+        "client_side_range",
+        "count",
+        "low_ratio",
+        "max_runs",
+        "abandon",
+    ] {
+        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+    }
+    argv.push(plan_or_yes(
+        arguments.value("plan") == Some(&Value::Bool(true)),
+    ));
+    Ok(command_report(clyote(server, id, admitted, argv)?))
+}
+
+/// What a command said when it refused without a code: the `message` of its
+/// `{"error": ..., "message": ...}` line, such as the Pipelines `clean --cache` must be told to
+/// keep. A flag it names is an input of the tool.
+fn refusal_said(body: &Value) -> Option<String> {
+    let line = body["events"]
+        .as_array()?
+        .iter()
+        .find(|line| line["error"].is_string() && line["message"].is_string())?;
+    let mut said = line["message"].as_str()?.to_owned();
+    if said.contains("--keep") {
+        said.push_str(" Here: name them in the input `keep`.");
+    }
+    Some(said)
+}
+
 fn command_report(captured: Captured) -> Reply {
     let mut reply = report(captured, Shape::Json);
     let known = |code: &str| {
@@ -1407,7 +1601,9 @@ fn command_report(captured: Captured) -> Reply {
     if reply.is_error && !on_stderr && !output_codes(&reply.body).into_iter().any(known) {
         let diagnostic = json!({
             "code": "CLY-MCP-COMMAND-FAILED",
-            "message": "The command failed. Read its output and messages for details.",
+            "message": refusal_said(&reply.body).unwrap_or_else(|| {
+                "The command failed. Read its output and messages for details.".to_owned()
+            }),
         });
         if let Some(items) = reply.body["diagnostics"].as_array_mut() {
             items.push(diagnostic);
@@ -1506,10 +1702,20 @@ mod tests {
     fn a_span_names_the_effective_effect_of_a_conditional_tool() {
         let tool = |name| TOOLS.iter().find(|tool| tool.name == name);
         let arguments = |value: Value| value.as_object().unwrap().clone();
-        assert_eq!(span_effect(tool("ops_gc"), &arguments(json!({}))), "none");
         assert_eq!(
-            span_effect(tool("ops_gc"), &arguments(json!({"delete": true}))),
+            span_effect(tool("ops_clean"), &arguments(json!({}))),
+            "none"
+        );
+        assert_eq!(
+            span_effect(tool("ops_clean"), &arguments(json!({"delete": true}))),
             "gc"
+        );
+        assert_eq!(
+            span_effect(
+                tool("ops_clean"),
+                &arguments(json!({"delete": true, "cache": true}))
+            ),
+            "cache_prune"
         );
         assert_eq!(span_effect(None, &arguments(json!({}))), "unknown");
     }
@@ -1552,6 +1758,20 @@ mod tests {
             stderr_cut: false,
             timed_out: false,
         }
+    }
+
+    #[test]
+    fn a_refusal_without_a_code_keeps_its_words() {
+        let reply = command_report(captured(
+            2,
+            "",
+            r#"{"error":"refused","message":"these pipelines are not named: b. Add --keep b."}"#,
+        ));
+        assert!(reply.is_error);
+        assert_eq!(
+            reply.body["diagnostics"][0]["message"],
+            "these pipelines are not named: b. Add --keep b. Here: name them in the input `keep`."
+        );
     }
 
     #[test]
@@ -1712,6 +1932,18 @@ mod tests {
     /// `every_golden_command_has_one_tool_or_an_exclusion`, and so does an entry for a command
     /// that has a tool or that no tree lists.
     const EXCLUDED: &[(&str, &str)] = &[
+        (
+            "clyote remove pipeline",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote remove manifest",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote remove stage",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
         (
             "clyote completions",
             "Shell setup is performed outside MCP.",
@@ -1916,7 +2148,7 @@ mod tests {
     }
 
     #[test]
-    fn ops_migrate_is_destructive_unless_it_is_a_dry_run() {
+    fn ops_migrate_is_destructive_unless_it_is_a_plan() {
         let tool = TOOLS
             .iter()
             .find(|tool| tool.name == "ops_migrate")
@@ -1926,26 +2158,26 @@ mod tests {
         let arguments = |value: Value| value.as_object().unwrap().clone();
         for destructive in [
             json!({}),
-            json!({"dry_run": false}),
-            // Only the boolean `true` is a dry run; the argument check refuses the text.
-            json!({"dry_run": "true"}),
+            json!({"plan": false}),
+            // Only the boolean `true` is a plan; the argument check refuses the text.
+            json!({"plan": "true"}),
         ] {
             let class = tool.class_for(&arguments(destructive));
             assert!(class.is_destructive());
             assert_eq!(class.effect(), "migrate");
         }
-        let dry = arguments(json!({"dry_run": true}));
-        assert!(!tool.class_for(&dry).has_effect());
-        assert_eq!(span_effect(Some(tool), &dry), "none");
+        let planned = arguments(json!({"plan": true}));
+        assert!(!tool.class_for(&planned).has_effect());
+        assert_eq!(span_effect(Some(tool), &planned), "none");
         assert_eq!(span_effect(Some(tool), &arguments(json!({}))), "migrate");
 
         let schema = input_schema(tool);
         assert_eq!(schema["required"], json!(["pipeline"]));
         assert_eq!(schema["properties"].as_object().unwrap().len(), 4);
-        for name in ["pipeline", "dry_run", "timeout_seconds", "confirm"] {
+        for name in ["pipeline", "plan", "timeout_seconds", "confirm"] {
             assert!(schema["properties"].get(name).is_some(), "{name}");
         }
-        assert_eq!(schema["properties"]["dry_run"]["type"], "boolean");
+        assert_eq!(schema["properties"]["plan"]["type"], "boolean");
         assert_eq!(schema["properties"]["timeout_seconds"]["minimum"], 1);
         assert_eq!(schema["properties"]["timeout_seconds"]["maximum"], 900);
 
@@ -1957,7 +2189,7 @@ mod tests {
         };
         assert_eq!(check(json!({"pipeline": "c.yaml"})), Ok(()));
         assert_eq!(
-            check(json!({"pipeline": "c.yaml", "dry_run": true, "timeout_seconds": 900})),
+            check(json!({"pipeline": "c.yaml", "plan": true, "timeout_seconds": 900})),
             Ok(())
         );
         assert_eq!(
@@ -1966,8 +2198,8 @@ mod tests {
         );
         assert_eq!(check(json!({})), Err("/arguments/pipeline".to_owned()));
         assert_eq!(
-            check(json!({"pipeline": "c.yaml", "dry_run": "yes"})),
-            Err("/arguments/dry_run".to_owned())
+            check(json!({"pipeline": "c.yaml", "plan": "yes"})),
+            Err("/arguments/plan".to_owned())
         );
         for seconds in [json!(0), json!(901), json!("5"), json!(-1), json!(1.5)] {
             assert_eq!(
@@ -2116,14 +2348,18 @@ mod tests {
             ("run", json!({"with_enrich": true}), "spends"),
             ("run", json!({"with_enrich": true, "plan": true}), "none"),
             ("run", json!({"plan": "true"}), "writes_destination"),
-            (
-                "repair",
-                json!({"dedup": "skip_existing"}),
-                "writes_destination",
-            ),
+            ("repair", json!({"dedup": "skip_existing"}), "repair"),
             ("repair", json!({}), "repair_replace"),
             ("repair", json!({"plan": true}), "none"),
-            ("repair", json!({"abandon": "r"}), "changes_state"),
+            ("repair", json!({"abandon": "r"}), "repair_abandon"),
+            ("repair", json!({"abandon": "r", "plan": true}), "none"),
+            ("ops_iceberg", json!({"plan": true}), "none"),
+            ("ops_repartition", json!({"out": "p.json"}), "writes_files"),
+            (
+                "ops_repartition",
+                json!({"from_plan": "p.json"}),
+                "repartition_apply",
+            ),
             ("reset_state", json!({}), "state_reset"),
             ("reset_state", json!({"plan": true}), "none"),
             ("create_manifest", json!({}), "none"),
@@ -2338,6 +2574,21 @@ mod tests {
             let words = std::fs::read_to_string(&log).unwrap_or_default();
             (words, label)
         };
+        // The forms a verb takes beside its required arguments and its switches.
+        let more = |tool: &Tool| -> Vec<Value> {
+            match tool.name {
+                "repair" => vec![
+                    json!({}),
+                    json!({"dedup": "skip_existing"}),
+                    json!({"abandon": "r1"}),
+                ],
+                "ops_repartition" => vec![
+                    json!({"out": "out.json"}),
+                    json!({"from_plan": "input.json"}),
+                ],
+                _ => vec![json!({})],
+            }
+        };
         let mut walked = 0;
         for tool in TOOLS {
             let switches: Vec<&str> = tool
@@ -2346,9 +2597,11 @@ mod tests {
                 .filter(|property| matches!(property.kind, Kind::Boolean))
                 .map(|property| property.name)
                 .collect();
-            let forms: Vec<Map<String, Value>> = (0..1u32 << switches.len())
-                .map(|set| {
-                    let mut form = Map::new();
+            let forms: Vec<Map<String, Value>> = more(tool)
+                .iter()
+                .flat_map(|extra| (0..1u32 << switches.len()).map(move |set| (extra, set)))
+                .map(|(extra, set)| {
+                    let mut form = extra.as_object().cloned().unwrap_or_default();
                     for property in tool.properties {
                         if !property.required && property.name != "stream" {
                             continue;
@@ -2398,7 +2651,11 @@ mod tests {
                         assert!(words.is_empty(), "{} {given:?}: {words}", tool.name);
                     }
                     // A command that removes unless told otherwise is told to only look.
-                    if said.first().is_some_and(|script| script.ends_with("reset")) {
+                    let asks = ["reset", "clean", "migrate", "iceberg"];
+                    if said
+                        .first()
+                        .is_some_and(|script| asks.iter().any(|word| script.ends_with(word)))
+                    {
                         assert!(said.contains(&"--plan"), "{} {given:?}: {words}", tool.name);
                     }
                 }

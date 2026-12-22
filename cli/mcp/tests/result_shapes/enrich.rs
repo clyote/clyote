@@ -4,7 +4,7 @@
 //! `runtime`.
 //!
 //! The tools of `clyote enrich` are not here: the taxonomy tools call a model endpoint and
-//! `enrich_cache_prune` needs a cache that a run filled. Their recorded results are validated by
+//! `ops_clean` with `cache` needs a cache that a run filled. Their recorded results are validated by
 //! the unit test of `src/tools/output.rs` (`cli/mcp/tests/fixtures/results/`).
 
 use std::path::Path;

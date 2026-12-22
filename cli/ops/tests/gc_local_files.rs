@@ -1,5 +1,5 @@
 #![cfg(feature = "local")]
-//! `clyote ops gc --files` against a local destination. The committed parts are REAL: the
+//! `clyote ops clean --files` against a local destination. The committed parts are REAL: the
 //! production record sink writes them in Parquet and in Avro from the output schema the loaded
 //! documents give the `files` stream, the local file sink lands the files, and the commit pointer
 //! names the parts as a run's commit does. The binary reads them with the production column
@@ -191,13 +191,13 @@ impl Workspace {
         )
         .unwrap_or_else(|failure| panic!("the documents must convert: {failure:?}"));
         Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
-            .arg("gc")
+            .arg("clean")
             .arg("--pipeline")
             .arg(&documents.pipeline)
             .args(args)
             .current_dir(&self.dir)
             .output()
-            .expect("run clyote ops gc")
+            .expect("run clyote ops clean")
     }
 }
 
@@ -305,7 +305,7 @@ fn names(files: &Value) -> Vec<String> {
 fn a_dry_run_lists_the_old_orphan_of_real_parts_and_deletes_nothing() {
     for format in ["parquet", "avro"] {
         let workspace = story(format);
-        let output = workspace.gc(&["--files", "--json"]);
+        let output = workspace.gc(&["--files", "--plan", "--json"]);
         assert_eq!(output.status.code(), Some(0), "{format}: {output:?}");
         let files = &report(&output)["files"];
         assert_eq!(files["listed"], 4, "{format}");
@@ -321,7 +321,7 @@ fn a_dry_run_lists_the_old_orphan_of_real_parts_and_deletes_nothing() {
 fn delete_removes_only_the_old_orphan_and_the_committed_rows_still_resolve() {
     for format in ["parquet", "avro"] {
         let workspace = story(format);
-        let output = workspace.gc(&["--files", "--delete", "--json"]);
+        let output = workspace.gc(&["--files", "--yes", "--json"]);
         assert_eq!(output.status.code(), Some(0), "{format}: {output:?}");
         let files = &report(&output)["files"];
         assert_eq!(names(&files["deleted"]), ["old.opus"], "{format}");
@@ -337,7 +337,7 @@ fn delete_removes_only_the_old_orphan_and_the_committed_rows_still_resolve() {
             );
         }
         // Nothing is left to do, and the young orphan waits for the floor.
-        let again = workspace.gc(&["--files", "--delete", "--json"]);
+        let again = workspace.gc(&["--files", "--yes", "--json"]);
         assert_eq!(again.status.code(), Some(0), "{format}");
         assert_eq!(
             names(&report(&again)["files"]["found"]),
@@ -355,7 +355,7 @@ fn a_young_orphan_survives_delete_until_the_floor_has_passed() {
     workspace.commit("run-1", &["r1.opus"]);
     workspace.age("r1.opus", DAY * 30);
     workspace.age("young.opus", DAY * 6);
-    let output = workspace.gc(&["--files", "--delete", "--json"]);
+    let output = workspace.gc(&["--files", "--yes", "--json"]);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         names(&report(&output)["files"]["deleted"]),
@@ -364,20 +364,20 @@ fn a_young_orphan_survives_delete_until_the_floor_has_passed() {
     assert!(workspace.file("young.opus").exists());
     // `--min-age-hours` can only make the wait longer, never shorter than the floor.
     workspace.age("young.opus", DAY * 8);
-    let longer = workspace.gc(&["--files", "--delete", "--min-age-hours", "240", "--json"]);
+    let longer = workspace.gc(&["--files", "--yes", "--min-age-hours", "240", "--json"]);
     assert_eq!(
         names(&report(&longer)["files"]["deleted"]),
         Vec::<String>::new()
     );
     assert!(workspace.file("young.opus").exists());
-    let output = workspace.gc(&["--files", "--delete", "--json"]);
+    let output = workspace.gc(&["--files", "--yes", "--json"]);
     assert_eq!(names(&report(&output)["files"]["deleted"]), ["young.opus"]);
 }
 
 #[test]
 fn the_text_report_names_each_file_and_counts() {
     let workspace = story("parquet");
-    let output = workspace.gc(&["--files"]);
+    let output = workspace.gc(&["--files", "--plan"]);
     assert_eq!(output.status.code(), Some(0));
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("unreferenced file "), "{text}");
@@ -403,13 +403,13 @@ fn without_files_only_the_staging_of_dead_runs_is_collected() {
     }
     drop(store);
 
-    let listed = report(&workspace.gc(&["--json"]));
+    let listed = report(&workspace.gc(&["--plan", "--json"]));
     assert_eq!(listed["staging"]["found"][0]["path"], dead, "{listed}");
     assert_eq!(listed["staging"]["found"].as_array().unwrap().len(), 1);
     assert!(listed["files"].is_null(), "{listed}");
     assert!(workspace.object_exists(dead));
 
-    let output = workspace.gc(&["--delete", "--json"]);
+    let output = workspace.gc(&["--yes", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let deleted = report(&output);
     assert_eq!(deleted["staging"]["deleted"][0]["path"], dead, "{deleted}");
@@ -426,7 +426,7 @@ fn a_directory_without_the_pipeline_is_refused_before_any_deletion() {
     let workspace = Workspace::new("parquet");
     let orphan = workspace.land("old.opus");
     workspace.age("old.opus", DAY * 30);
-    let output = workspace.gc(&["--files", "--delete", "--json"]);
+    let output = workspace.gc(&["--files", "--yes", "--json"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),

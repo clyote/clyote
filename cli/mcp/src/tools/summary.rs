@@ -273,7 +273,7 @@ mod tests {
     #[test]
     fn a_run_leads_with_its_stages_and_what_continues_them() {
         let body = json!({"exit_code": 1, "output": {
-            "code": "CLY-RUN-STAGE-FAILED",
+            "code": "CLY-RUN-NO-PROGRESS",
             "stages": [
                 {"stage": "a", "tool": "transform", "status": "failed", "error_code": "X",
                  "command": "clyote run p.yaml --stage a"},

@@ -79,7 +79,7 @@ pub const CLYOTE_OPS: Tool = Tool {
         "attachments",
         "export",
         "flat-parts",
-        "gc",
+        "clean",
         "history",
         "repartition",
         "completions",

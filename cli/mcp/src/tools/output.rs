@@ -366,6 +366,22 @@ mod tests {
         found
     }
 
+    /// A verb with two forms prints two documents: the second one has its recorded result in
+    /// `tests/fixtures/results/forms/<tool>.<form>.json`.
+    #[test]
+    fn the_other_form_of_a_verb_matches_its_schema() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/results/forms");
+        for (name, form) in [("ops_clean", "cache"), ("ops_repartition", "apply")] {
+            let text = std::fs::read_to_string(dir.join(format!("{name}.{form}.json")))
+                .expect("a recorded result");
+            let body: Value = serde_json::from_str(&text).expect("JSON");
+            let schema = schema(name);
+            let validator = jsonschema::validator_for(&schema).expect("a valid schema");
+            assert!(validator.is_valid(&body), "{name}, {form}: {body}");
+        }
+    }
+
     /// The tools whose only key of a success is absent when the command printed nothing: the
     /// shape requires no key of them (an export with no record, a maintenance of no table, a
     /// result written to a file).

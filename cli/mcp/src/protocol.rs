@@ -535,7 +535,7 @@ mod tests {
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
         assert!(!offered.contains(&"enrich_taxonomy_propose"));
-        assert!(!offered.contains(&"ops_gc"));
+        assert!(!offered.contains(&"ops_clean"));
         let result = &responses[2]["result"];
         assert_eq!(result["isError"], true);
         assert_eq!(

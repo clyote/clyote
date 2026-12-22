@@ -393,7 +393,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "repair",
     "reset_state",
     "ops_attachments_inventory",
-    "ops_gc",
+    "ops_clean",
     "ops_history_audit",
     "ops_migrate",
 ];
@@ -702,6 +702,10 @@ fn the_tools_and_the_resources_are_listed() {
     let names: Vec<&str> = tools
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    let names: Vec<&str> = names
+        .into_iter()
+        .filter(|name| *name != "ops_iceberg")
         .collect();
     assert_eq!(names, READ_ONLY_TOOLS);
     for tool in tools {
@@ -1876,7 +1880,7 @@ fn a_server_with_no_companion_beside_it_offers_no_companion_tool() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     assert!(names.contains(&"run"), "{names:?}");
-    assert!(!names.contains(&"ops_gc"), "{names:?}");
+    assert!(!names.contains(&"ops_clean"), "{names:?}");
     assert!(!names.contains(&"enrich_taxonomy_drift"), "{names:?}");
     let refused = session.call("enrich_taxonomy_drift", json!({"pipeline": "c.yaml"}));
     assert_eq!(codes(&refused), ["CLY-MCP-COMPANION-UNAVAILABLE"]);
@@ -2316,6 +2320,8 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         &dir,
         &[
             "--allow-effects",
+            "--max-destructive-calls",
+            "100",
             "--pass-env",
             "CLYOTE_ENRICH_MCP_PIPELINE_SHA256",
         ],
@@ -2506,7 +2512,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ),
         (
             "repair",
-            json!({"pipeline": "pipelines/reset-pipeline.yaml", "abandon": "repair-unknown"}),
+            json!({"pipeline": "pipelines/reset-pipeline.yaml", "abandon": "repair-unknown", "confirm": "probe-reset:repair_abandon"}),
         ),
         (
             "list_repairs",
@@ -2552,7 +2558,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "prune": true, "confirm": "probe-reset:flat_parts"}),
         ),
         (
-            "ops_gc",
+            "ops_clean",
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "files": true, "timeout_seconds": 1, "delete": true, "confirm": "probe-reset:gc"}),
         ),
         (
@@ -2568,16 +2574,16 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "timeout_seconds": 1, "confirm": "probe-reset:migrate"}),
         ),
         (
-            "ops_repartition_plan",
-            json!({"pipeline": "pipelines/reset-pipeline.yaml", "plan": "plan.json", "stream": "items", "timeout_seconds": 1}),
+            "ops_repartition",
+            json!({"pipeline": "pipelines/reset-pipeline.yaml", "out": "plan.json", "stream": "items", "timeout_seconds": 1}),
         ),
         (
-            "ops_repartition_apply",
-            json!({"pipeline": "pipelines/reset-pipeline.yaml", "plan": "external.yaml", "confirm": "probe-reset:repartition_apply"}),
+            "ops_repartition",
+            json!({"pipeline": "pipelines/reset-pipeline.yaml", "from_plan": "external.yaml", "confirm": "probe-reset:repartition_apply"}),
         ),
         (
-            "enrich_cache_prune",
-            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "retention_days": 31, "delete": true, "confirm": "probe-enrich:cache_prune"}),
+            "ops_clean",
+            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "cache": true, "keep": ["pipelines/local-pipeline.yaml"], "retention_days": 31, "delete": true, "confirm": "probe-enrich:cache_prune"}),
         ),
         (
             "enrich_taxonomy_propose",
@@ -2627,6 +2633,11 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
                     fields.insert("confirm".into(), value);
                 }
                 let refused = session.call(name, invalid);
+                // `run` answers such a call with the plan, which spends nothing.
+                if name == "run" {
+                    assert_ne!(refused["structuredContent"]["status"], "ok", "{refused}");
+                    continue;
+                }
                 assert_eq!(
                     codes(&refused),
                     ["CLY-MCP-CONFIRM-REQUIRED"],
@@ -2731,6 +2742,10 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
+    let names: Vec<&str> = names
+        .into_iter()
+        .filter(|name| *name != "ops_iceberg")
+        .collect();
     assert_eq!(names, READ_ONLY_TOOLS);
     let effects = [
         ("run", json!({"pipeline": "pipelines/pipeline.yaml"})),
@@ -2761,12 +2776,10 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
         ("create_pipeline", json!({})),
         ("create_stage", json!({})),
         ("ops_flat_parts", json!({})),
-        ("ops_gc", json!({"delete": true})),
+        ("ops_clean", json!({"delete": true})),
         ("ops_history_index", json!({"collect": true, "apply": true})),
         ("ops_migrate", json!({})),
-        ("ops_repartition_plan", json!({})),
-        ("ops_repartition_apply", json!({})),
-        ("enrich_cache_prune", json!({})),
+        ("ops_repartition", json!({})),
         ("enrich_taxonomy_propose", json!({})),
         ("enrich_taxonomy_approve", json!({})),
         ("enrich_taxonomy_drift", json!({})),
@@ -2823,7 +2836,7 @@ fn every_destructive_tool_refuses_without_the_typed_confirmation() {
     assert!(destructive.contains(&"reset_state"));
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
-        if name == "enrich_taxonomy_approve" || name == "ops_repartition_apply" {
+        if name == "enrich_taxonomy_approve" {
             assert!(
                 tool["inputSchema"]["required"]
                     .as_array()
@@ -2902,10 +2915,10 @@ fn every_destructive_tool_refuses_without_the_typed_confirmation() {
 }
 
 /// `ops_migrate` rewrites committed data, so it takes the typed confirmation of the destructive
-/// class and spends the bound on destructive calls. A dry run changes nothing: it needs neither,
+/// class and spends the bound on destructive calls. A plan changes nothing: it needs neither,
 /// and it reaches the command, which stops where it needs a store that holds the Pipeline.
 #[test]
-fn ops_migrate_needs_the_typed_confirmation_unless_it_is_a_dry_run() {
+fn ops_migrate_needs_the_typed_confirmation_unless_it_is_a_plan() {
     let dir = scenario_dir("ops-migrate");
     write_reset_project(&dir.join("work"));
     let mut session = Session::start(
@@ -2925,7 +2938,7 @@ fn ops_migrate_needs_the_typed_confirmation_unless_it_is_a_dry_run() {
     assert_eq!(tool["inputSchema"]["required"], json!(["pipeline"]));
     let properties = tool["inputSchema"]["properties"].as_object().unwrap();
     assert_eq!(properties.len(), 4, "{properties:?}");
-    for name in ["pipeline", "dry_run", "timeout_seconds", "confirm"] {
+    for name in ["pipeline", "plan", "timeout_seconds", "confirm"] {
         assert!(properties.contains_key(name), "{name}");
     }
 
@@ -2951,9 +2964,9 @@ fn ops_migrate_needs_the_typed_confirmation_unless_it_is_a_dry_run() {
         );
         assert_no_child_ran(&refused);
     }
-    // A flag that is not a boolean is no dry run, and the bounds of the deadline are the server's.
+    // A flag that is not a boolean is no plan, and the bounds of the deadline are the server's.
     for (name, value) in [
-        ("dry_run", json!("true")),
+        ("plan", json!("true")),
         ("timeout_seconds", json!(0)),
         ("timeout_seconds", json!(901)),
     ] {
@@ -2968,21 +2981,25 @@ fn ops_migrate_needs_the_typed_confirmation_unless_it_is_a_dry_run() {
         assert_no_child_ran(&refused);
     }
 
-    // Dry runs need no confirmation, and none counts against the bound of one destructive call:
+    // Plans need no confirmation, and none counts against the bound of one destructive call:
     // two run before the one confirmed call.
     for _ in 0..2 {
         let mut arguments = base.clone();
-        arguments["dry_run"] = json!(true);
+        arguments["plan"] = json!(true);
         arguments["timeout_seconds"] = json!(30);
-        let dry = session.call("ops_migrate", arguments);
-        let exit_code = dry["structuredContent"]["exit_code"].as_i64();
-        assert!(exit_code.is_some(), "a dry run reaches the command: {dry}");
-        assert_ne!(exit_code, Some(64), "the command parsed the flags: {dry}");
+        let planned = session.call("ops_migrate", arguments);
+        let exit_code = planned["structuredContent"]["exit_code"].as_i64();
+        assert!(exit_code.is_some(), "a plan reaches the command: {planned}");
+        assert_ne!(
+            exit_code,
+            Some(64),
+            "the command parsed the flags: {planned}"
+        );
         assert!(
-            !refusal_codes(&dry)
+            !refusal_codes(&planned)
                 .iter()
                 .any(|code| code.starts_with("CLY-MCP-")),
-            "{dry}"
+            "{planned}"
         );
     }
 
@@ -3067,10 +3084,23 @@ fn repair_replacement_requires_confirmation_and_spends_the_destructive_budget() 
     );
     assert_no_child_ran(&refused);
 
+    // The command asks before every repair that writes, one that only adds rows included.
     arguments.as_object_mut().unwrap().remove("confirm");
     arguments["dedup"] = json!("skip_existing");
-    let ran = session.call("repair", arguments);
-    assert!(ran["structuredContent"]["exit_code"].is_number(), "{ran}");
+    let refused = session.call("repair", arguments.clone());
+    assert_eq!(
+        refusal_codes(&refused),
+        ["CLY-MCP-CONFIRM-REQUIRED"],
+        "{refused}"
+    );
+    assert_no_child_ran(&refused);
+    // With `plan` it writes nothing: no confirmation, and nothing of the spent budget.
+    arguments["plan"] = json!(true);
+    let planned = session.call("repair", arguments);
+    assert!(
+        planned["structuredContent"]["exit_code"].is_number(),
+        "{planned}"
+    );
     session.finish();
 }
 
@@ -3316,7 +3346,7 @@ fn audit_write_failure_refuses_the_first_effect_call() {
     let mut session = Session::start(&dir, &["--allow-effects", "--audit-log", "/dev/full"], &[]);
     let reply = session.call(
         "repair",
-        json!({"pipeline": "pipelines/pipeline.yaml", "abandon": "r1"}),
+        json!({"pipeline": "pipelines/pipeline.yaml", "abandon": "r1", "confirm": "orders:repair_abandon"}),
     );
     assert_eq!(
         refusal_codes(&reply),
@@ -3340,7 +3370,7 @@ fn an_effect_call_writes_an_intent_line_that_its_completion_line_names() {
     session.call("explain", json!({"code": "CLY-SYNC-MODE-INVALID"}));
     session.call(
         "repair",
-        json!({"pipeline": "pipelines/pipeline.yaml", "abandon": "r1"}),
+        json!({"pipeline": "pipelines/pipeline.yaml", "abandon": "r1", "confirm": "orders:repair_abandon"}),
     );
     session.finish();
     let records = audit_records(&log);

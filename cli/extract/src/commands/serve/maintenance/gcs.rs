@@ -17,7 +17,7 @@ use super::{MaintenancePass, PassSummary};
 use crate::commands::telemetry::CollectorSummary;
 
 /// The most objects one listing of a pass may hold; a pipeline with more fails that collector
-/// before any deletion, and the operator runs `clyote ops gc --max-objects` instead.
+/// before any deletion, and the operator runs `clyote ops clean --max-objects` instead.
 const MAX_LISTED_OBJECTS: usize = 200_000;
 
 /// What the pass works on, read once from the loaded configuration.

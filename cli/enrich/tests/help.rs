@@ -23,8 +23,6 @@ fn stderr(output: &Output) -> String {
 fn u14_t24_enrich_help_text_subtree_and_refusals() {
     for path in [
         &[][..],
-        &["cache"][..],
-        &["cache", "prune"][..],
         &["taxonomy"][..],
         &["taxonomy", "propose"][..],
         &["validate"][..],
@@ -79,23 +77,15 @@ fn u14_t24_enrich_help_text_subtree_and_refusals() {
         "{err}"
     );
 
-    let json_err = enrich(&["--json", "cache", "prune"]);
+    let json_err = enrich(&["--json", "ledger", "release"]);
     assert_eq!(json_err.status.code(), Some(64));
     let parsed: Value = serde_json::from_str(&stderr(&json_err)).expect("JSON error");
-    assert_eq!(parsed["help"], serde_json::json!(["cache", "prune"]));
+    assert_eq!(parsed["help"], serde_json::json!(["ledger", "release"]));
 
     let bash = enrich(&["completions", "bash"]);
     assert_eq!(bash.status.code(), Some(0));
     let bash_out = stdout(&bash);
-    for top in [
-        "run",
-        "plan",
-        "validate",
-        "cache",
-        "taxonomy",
-        "completions",
-        "help",
-    ] {
+    for top in ["run", "plan", "validate", "taxonomy", "completions", "help"] {
         assert!(
             bash_out.contains(top),
             "completions missing `{top}`: {bash_out}"

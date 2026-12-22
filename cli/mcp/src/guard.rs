@@ -152,6 +152,8 @@ fn digest_of(path: &Path) -> Option<String> {
 pub(crate) struct Admitted {
     pipelines: Vec<(PathBuf, Use)>,
     paths: Vec<(&'static str, PathBuf)>,
+    /// The other Pipelines a call named, resolved.
+    kept: Vec<PathBuf>,
     pins: Vec<Pinned>,
 }
 
@@ -161,6 +163,7 @@ impl Admitted {
         Self {
             pipelines: Vec::new(),
             paths: Vec::new(),
+            kept: Vec::new(),
             pins: Vec::new(),
         }
     }
@@ -180,6 +183,11 @@ impl Admitted {
             .find(|(argument, _)| *argument == name)
             .map(|(_, path)| path.as_path())
             .unwrap_or_else(|| Path::new(""))
+    }
+
+    /// The other Pipelines of the call, after its own.
+    pub(crate) fn kept(&self) -> impl Iterator<Item = &Path> {
+        self.kept.iter().map(PathBuf::as_path)
     }
 
     /// Resolve the same paths again and compare them with what the guard admitted: the files, their
@@ -745,6 +753,50 @@ fn serve_project(
     Ok(())
 }
 
+/// The Pipelines of the list argument `name`, each its id under `pipelines/` or its file, checked
+/// like the Pipeline of the call. It comes after that one, which stays the first.
+fn other_pipelines(
+    server: &Server,
+    tool: &Tool,
+    arguments: &Arguments<'_>,
+    name: &str,
+    admitted: &mut Admitted,
+) -> Result<(), Refusal> {
+    let entries = arguments.value(name).and_then(Value::as_array);
+    for (index, text) in entries
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .enumerate()
+    {
+        let argument = format!("{}/{index}", pointer(name));
+        let file = if is_file_spelling(&server.workdir, text) {
+            text.to_owned()
+        } else if clyote_core::valid_document_id(text) {
+            format!("pipelines/{text}/pipeline.yaml")
+        } else {
+            return Err(Refusal::new(
+                ARGUMENT_INVALID,
+                &argument,
+                "Give the id of a Pipeline under pipelines/, or its file.",
+            ));
+        };
+        not_the_audit_log(server, &file, &argument)?;
+        let path = server.workdir.file(&file, &argument)?;
+        for usage in uses(tool, arguments, Use::Destination) {
+            server.workdir.pipeline(&path, &argument, usage)?;
+            admitted.pipelines.push((path.clone(), usage));
+        }
+        allowed(server, &path, &argument)?;
+        admitted.pins.push(Pinned::take(path.clone()));
+        for linked in server.workdir.bundle_documents(&path) {
+            admitted.pins.push(Pinned::take(linked));
+        }
+        admitted.kept.push(path);
+    }
+    Ok(())
+}
+
 /// Whether a command reads `text`, its positional value, as a file and not as a name. It takes in
 /// every spelling `clyote show` reads as a file, a path separator or a document extension, so no
 /// value the guard passes on as a name is opened as a file.
@@ -762,7 +814,10 @@ fn is_file_spelling(workdir: &Workdir, text: &str) -> bool {
 fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {
     if arguments.text("stage").is_some() {
         vec![Use::Companion]
-    } else if tool.name == "run" && arguments.value("with_enrich") == Some(&Value::Bool(true)) {
+    } else if (tool.name == "run" && arguments.value("with_enrich") == Some(&Value::Bool(true)))
+        // The cache of model answers is read and written by `clyote enrich`.
+        || (tool.name == "ops_clean" && arguments.value("cache") == Some(&Value::Bool(true)))
+    {
         vec![usage, Use::Companion]
     } else {
         vec![usage]
@@ -796,6 +851,10 @@ pub(crate) fn admit(
     for property in tool.properties {
         if matches!(property.kind, Kind::Bundle) {
             bundle(server, tool, arguments, &mut admitted)?;
+            continue;
+        }
+        if matches!(property.kind, Kind::Pipelines { .. }) {
+            other_pipelines(server, tool, arguments, property.name, &mut admitted)?;
             continue;
         }
         let Some(text) = arguments.text(property.name) else {
@@ -902,6 +961,7 @@ pub(crate) fn admit(
             | Kind::TextList { .. }
             | Kind::Text
             | Kind::Texts { .. }
+            | Kind::Pipelines { .. }
             | Kind::Integer { .. }
             | Kind::Choice(_)
             | Kind::Confirm => {}

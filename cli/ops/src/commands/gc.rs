@@ -1,4 +1,4 @@
-//! `clyote ops gc`: find, and with `--delete` remove, staged GCS or local objects of one pipeline that no
+//! The collection of `clyote ops clean`: find, and unless `--plan` remove, staged GCS or local objects of one pipeline that no
 //! committed view or history references (parts of runs that failed or were superseded before
 //! publishing them). With `--files` it also collects the pipeline's landed raw files that no
 //! committed row references and that were last updated at least seven days ago.
@@ -11,35 +11,17 @@ use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
 
-#[derive(clap::Args)]
-pub(crate) struct GcArgs {
-    /// The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix
-    /// collected come from it and the documents it links.
-    #[arg(long)]
-    pipeline: Option<PathBuf>,
-    /// Only objects last written at least this many hours ago are considered (1 to 8760).
-    #[arg(long, default_value_t = 24)]
-    min_age_hours: u64,
-    /// The longest the whole collection may take: the listing, the history reads and every
-    /// deletion share this one budget (1 to 86400). Interrupting stops it before the next call.
-    #[arg(long, default_value_t = 900)]
-    timeout_seconds: u64,
-    /// The most staged objects one run may list (1 to 5000000); more fails before any
-    /// deletion, because the unused ones could not be told apart. Each listing costs about
-    /// 250 bytes of memory.
-    #[arg(long, default_value_t = 200_000)]
-    max_objects: usize,
-    /// Also collect landed raw files (`raw/<raw_path>/_files/`) that no committed row of the
-    /// pipeline references. Only files last updated at least 7 days ago (or `--min-age-hours`
-    /// when that is longer) are considered, and nothing is deleted unless every committed part
-    /// was read to the end. Without `--delete` the files are only listed.
-    #[arg(long)]
-    files: bool,
-    /// Delete the objects found; without it they are only listed.
-    #[arg(long)]
-    delete: bool,
-    #[arg(long)]
-    json: bool,
+/// What one collection is asked to do; `ops clean` gives the meaning of each value.
+#[cfg_attr(not(any(feature = "gcs", feature = "local")), allow(dead_code))]
+pub(super) struct GcArgs {
+    pub(super) pipeline: Option<PathBuf>,
+    pub(super) min_age_hours: u64,
+    pub(super) timeout_seconds: u64,
+    pub(super) max_objects: usize,
+    pub(super) files: bool,
+    /// Remove the objects found; without it they are only listed.
+    pub(super) delete: bool,
+    pub(super) json: bool,
 }
 
 const MAX_OBJECTS_LIMIT: usize = 5_000_000;
@@ -54,7 +36,7 @@ fn fail(json: bool, code: &str) -> Exit {
     Exit::code(EXIT_NOT_STARTED)
 }
 
-pub(crate) fn gc(args: GcArgs) -> ExitCode {
+pub(super) fn gc(args: GcArgs) -> ExitCode {
     checked_gc(args).unwrap_or_else(|exit| exit.0)
 }
 
