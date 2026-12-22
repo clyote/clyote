@@ -36,6 +36,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             mut originals,
             dropped_after_reset,
             outside_range,
+            client_filtered,
         } = batch;
         if outside_range > 0 {
             let repair = self.report.repair.get_or_insert_with(Default::default);
@@ -60,6 +61,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         // What the record selector yielded, as the paginator and pagination
         // tracker count it, with the records a split reset re-sent.
         let page_records = records.len() + dropped_after_reset + dropped_beyond;
+        // The records removed before this point were read to be removed.
+        let removed_read = dropped_after_reset + dropped_beyond + client_filtered;
         if !parent && let Some(sample_limit) = self.sample_max_records {
             let remaining = sample_limit.saturating_sub(self.sample_records_taken);
             if records.len() > remaining {
@@ -115,6 +118,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             }
         });
         crate::sources::failure::set_step("cursor_candidate");
+        let cursor_values = self.observe_cursor_values(window, &records)?;
+        let cursor_values = cursor_values.with_removed(removed_read);
         let (page_cursor_candidate, evictions) = self
             .page_cursor_candidate(
                 index,
@@ -264,6 +269,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             page_records,
             record_count,
             cursor_candidate,
+            cursor_values,
         })
     }
 }

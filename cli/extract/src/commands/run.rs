@@ -551,6 +551,7 @@ pub(super) fn extract(
         let _ = clyote_core::commit::identity_change::take_changed();
         let _ = clyote_core::run_progress::take();
         let _ = clyote_core::more_pages::take();
+        let _ = clyote_core::cursor_notes::take();
         let result = (|| {
             // Validation rejects a destination this build left out, so this fails closed only if
             // that guarantee is ever broken.
@@ -611,9 +612,13 @@ pub(super) fn extract(
             &detect_subject,
             &more_pages,
         );
+        // Cursor values that cannot be read, or that lose or repeat records.
+        let cursor_notes = clyote_core::cursor_notes::take();
+        super::telemetry::emit_cursor_warnings(&run_id, &loaded.pipeline_id, &cursor_notes);
         let page_warnings: Vec<String> = more_pages
             .iter()
             .map(|stream| stream.message(&detect_subject))
+            .chain(cursor_notes.iter().map(|note| note.message()))
             .collect();
         let undeclared_warnings = drift_undeclared
             .into_iter()

@@ -219,7 +219,8 @@ fn validate() -> Value {
                     "notice": string()
                 }),
                 &["destination_type", "stability", "notice"],
-            )
+            ),
+            "warnings": {"type": "array", "items": string()}
         }),
         &["source_type", "selected_streams", "ignored_streams"],
     );

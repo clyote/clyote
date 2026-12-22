@@ -20,6 +20,8 @@ mod control_metadata;
 mod count_pagination_items;
 #[path = "tests/cursor_ceiling.rs"]
 mod cursor_ceiling;
+#[path = "tests/cursor_values.rs"]
+mod cursor_values;
 #[path = "tests/freshness.rs"]
 mod freshness;
 #[path = "tests/hidden_parent_reuse.rs"]
@@ -10563,11 +10565,11 @@ fn a_record_without_a_cursor_value_is_emitted_and_does_not_move_the_state() {
         "datetime_format":"%Y-%m-%d", "start_datetime":"2026-09-01"
     });
     let plan = compile(&source, &pipeline).unwrap();
-    // The record is synced, and the state comes from the records that
-    // carry a cursor value (here, none).
+    // The record is synced, and the state comes from the records that carry a cursor value (here,
+    // one). A page with none and a value in another form fails: see `tests/cursor_values.rs`.
     let mut http = Http::new(vec![(
         200,
-        json!({"items":[{"id":1},{"id":2,"date":null},{"id":3,"date":"not a date"}]}),
+        json!({"items":[{"id":1},{"id":2,"date":null},{"id":3,"date":"not a date"},{"id":4,"date":"2026-09-02"}]}),
     )]);
     let mut sink = Sink::default();
     let outcome = plan
@@ -10590,8 +10592,8 @@ fn a_record_without_a_cursor_value_is_emitted_and_does_not_move_the_state() {
         .iter()
         .flat_map(|(_, records)| records.iter().map(|record| record["id"].as_i64().unwrap()))
         .collect::<Vec<_>>();
-    assert_eq!(ids, [1, 2, 3]);
-    assert!(!outcome.next_cursor_states.contains_key(&0));
+    assert_eq!(ids, [1, 2, 3, 4]);
+    assert_eq!(outcome.next_cursor_states[&0], json!("2026-09-02"));
 }
 
 #[test]

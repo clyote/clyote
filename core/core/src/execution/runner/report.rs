@@ -28,6 +28,27 @@ impl CursorBeyondCeiling {
     }
 }
 
+/// What the cursor values of one stream's records showed, when something is to be said of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CursorValues {
+    /// Records with no readable cursor value: missing, null, empty, or in a form
+    /// `incremental.read_formats` does not name. They are written and do not move the cursor.
+    pub unreadable: usize,
+    /// A record's time is finer than `incremental.granularity`, the gap between two windows.
+    pub finer_than_granularity: bool,
+    /// A record's time is finer than the format the cursor is sent in, under `append`.
+    pub finer_than_format: bool,
+}
+
+impl CursorValues {
+    /// Add what another read saw of the same stream.
+    pub fn merge(&mut self, other: Self) {
+        self.unreadable = self.unreadable.saturating_add(other.unreadable);
+        self.finer_than_granularity |= other.finer_than_granularity;
+        self.finer_than_format |= other.finer_than_format;
+    }
+}
+
 /// Per-partition cursor entries one run evicted to keep the state within
 /// [`crate::commit::MAX_CURSOR_STATE_BYTES`], by why each went.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -119,6 +140,10 @@ pub struct ExecutionReport {
     /// event and the counter, not part of the report's serialized form.
     #[serde(skip)]
     pub cursor_beyond_by_stream: BTreeMap<usize, CursorBeyondCeiling>,
+    /// What each stream's cursor values showed, by source index; for the warnings of the run,
+    /// not part of the report's serialized form.
+    #[serde(skip)]
+    pub cursor_values_by_stream: BTreeMap<usize, CursorValues>,
     /// Responses a `response_filter` of `IGNORE` dropped at the first page of a read (a partition
     /// or a window skipped with no record), all streams together. A response ignored after
     /// pagination started fails the read and is not counted here (see
@@ -239,6 +264,7 @@ impl ExecutionReport {
             partition_evictions_by_stream,
             partition_state_warning: _,
             cursor_beyond_by_stream,
+            cursor_values_by_stream,
             ignored_responses,
             ignored_responses_by_stream,
             // Read and cleared by the worker's own read of the response.
@@ -289,6 +315,12 @@ impl ExecutionReport {
         }
         for (stream, beyond) in cursor_beyond_by_stream {
             self.record_cursor_beyond(stream, beyond);
+        }
+        for (stream, values) in cursor_values_by_stream {
+            self.cursor_values_by_stream
+                .entry(stream)
+                .or_default()
+                .merge(values);
         }
         self.ignored_responses = self.ignored_responses.saturating_add(ignored_responses);
         for (stream, classes) in ignored_responses_by_stream {

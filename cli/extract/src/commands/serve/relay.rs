@@ -39,6 +39,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 44] = [
     "clyote_cursor_beyond_ceiling",
     "clyote_response_ignored",
     clyote_core::product::event::MORE_PAGES,
+    clyote_core::product::event::CURSOR_WARNING,
     clyote_core::product::event::PARALLEL_ADJUSTED,
     "clyote_file_retry",
     "clyote_secret_rotation_failed",
@@ -134,6 +135,7 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
     );
     let ignored_event = event_name == "clyote_response_ignored";
     let more_pages = event_name == clyote_core::product::event::MORE_PAGES;
+    let cursor_warning = event_name == clyote_core::product::event::CURSOR_WARNING;
     let etag_event = event_name == "clyote_store_etag_unreadable";
     let beyond_event = event_name == "clyote_cursor_beyond_ceiling";
     let telemetry_event = event_name == "clyote_telemetry_exporter_failed";
@@ -252,6 +254,7 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
                 || (beyond_event && key == "action")
                 || (ignored_event && IGNORED_RESPONSE_FIELDS.contains(&key.as_str()))
                 || (more_pages && key == "warning")
+                || (cursor_warning && matches!(key.as_str(), "warning" | "cursor_field"))
                 || (telemetry_event && TELEMETRY_EVENT_FIELDS.contains(&key.as_str()))
                 || (enrich_stop && ENRICH_STOP_FIELDS.contains(&key.as_str()))
                 || (definition_change && DEFINITION_CHANGE_FIELDS.contains(&key.as_str()))
@@ -381,6 +384,13 @@ fn project_relay_fields(fields: &mut serde_json::Map<String, serde_json::Value>)
             .is_some_and(|text| text.starts_with('/') && is_plain_name(text, POINTER_MAX_BYTES))
     }) {
         fields.remove("pointer");
+    }
+    if fields.get("cursor_field").is_some_and(|value| {
+        !value
+            .as_str()
+            .is_some_and(|text| is_plain_name(text, COLUMN_MAX_BYTES))
+    }) {
+        fields.remove("cursor_field");
     }
     if fields.get("column").is_some_and(|value| {
         !value

@@ -255,7 +255,7 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_raw_folder_refused`, `clyote_flat_parts_publication_pending`,
 `clyote_store_etag_unreadable`, `clyote_partition_states_evicted`,
 `clyote_partition_state_budget_exceeded`, `clyote_cursor_beyond_ceiling`, `clyote_response_ignored`,
-`clyote_more_pages`, `clyote_parallel_adjusted`,
+`clyote_more_pages`, `clyote_cursor_warning`, `clyote_parallel_adjusted`,
 `clyote_file_retry`,
 `clyote_secret_rotation_failed`, `clyote_telemetry_exporter_failed`,
 `clyote_destination_retry`, `clyote_destination_cleanup_failed`, `clyote_step_failed`,
@@ -900,6 +900,15 @@ says it only with its `Link` header.
 | Event | Severity | Fields |
 | --- | --- | --- |
 | `clyote_more_pages` | WARNING | `run_id`, `pipeline_id`, `stream`, `warning` (what in the response said so, and the command that detects the pagination) |
+
+A run says once for each stream what its cursor values showed, never a value: `unreadable`
+(records whose cursor value is missing, null or in a form `incremental.read_formats` does not name),
+`finer_than_granularity` (records can fall between two request windows) or `coarser_format` (the
+cursor is sent coarser than the records hold, so `append` writes records again).
+
+| Event | Severity | Fields |
+| --- | --- | --- |
+| `clyote_cursor_warning` | WARNING | `run_id`, `pipeline_id`, `stream`, `cursor_field`, `reason`, `records` (on `unreadable`), `warning` |
 
 ### Commit failure classes
 

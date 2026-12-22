@@ -116,6 +116,8 @@ pub mod event {
     pub const RUN_RESOURCES: &str = "clyote_run_resources";
     /// A stream that does not paginate got a response that says there is more.
     pub const MORE_PAGES: &str = "clyote_more_pages";
+    /// A stream's cursor cannot be read in some records, loses records or repeats them.
+    pub const CURSOR_WARNING: &str = "clyote_cursor_warning";
     /// `parallel` asked for more at once than the run reads or writes.
     pub const PARALLEL_ADJUSTED: &str = "clyote_parallel_adjusted";
 }

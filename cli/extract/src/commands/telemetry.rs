@@ -196,6 +196,40 @@ pub(crate) fn more_pages_event(
     })
 }
 
+/// The structured events of what the run's cursor values showed: the stream, the cursor field, a
+/// closed reason and a count, never a value.
+pub(crate) fn emit_cursor_warnings(
+    run_id: &str,
+    pipeline_id: &str,
+    found: &[clyote_core::cursor_notes::CursorNote],
+) {
+    for note in found {
+        log::emit(&cursor_warning_event(run_id, pipeline_id, note));
+    }
+}
+
+/// One warning about the cursor of one stream.
+pub(crate) fn cursor_warning_event(
+    run_id: &str,
+    pipeline_id: &str,
+    note: &clyote_core::cursor_notes::CursorNote,
+) -> serde_json::Value {
+    let mut event = serde_json::json!({
+        "severity": "WARNING",
+        "message": clyote_core::product::event::CURSOR_WARNING,
+        "run_id": run_id,
+        "pipeline_id": pipeline_id,
+        "stream": note.stream,
+        "cursor_field": note.field,
+        "reason": note.reason(),
+        "warning": note.message(),
+    });
+    if let Some(records) = note.records() {
+        event["records"] = records.into();
+    }
+    event
+}
+
 /// The structured event of the values a stream's normalization (`schema_normalization: default`)
 /// converted to their declared type in a run: the stream and a count, never a value. The raw
 /// payload column keeps the record as the source sent it.

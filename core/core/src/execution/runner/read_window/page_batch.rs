@@ -40,4 +40,6 @@ pub(in super::super) struct Batch {
     pub(in super::super) dropped_after_reset: usize,
     /// Records a repair dropped for lying outside its range.
     pub(in super::super) outside_range: usize,
+    /// Records the client-side window dropped, which it could only do by reading their cursor.
+    pub(in super::super) client_filtered: usize,
 }

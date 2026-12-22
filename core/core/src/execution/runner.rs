@@ -26,6 +26,7 @@ mod async_retriever;
 mod buffer;
 mod checkpoints;
 mod continuation;
+mod cursor_values;
 mod file_landing;
 mod helpers;
 mod parallel_partitions;
@@ -52,7 +53,7 @@ mod window;
 mod window_partial;
 pub(super) use async_cleanup::{AsyncCleanupRequest, run_async_cleanups};
 use helpers::{deep_merge_json, replace_json_path, value_at_path};
-pub use report::{CursorBeyondCeiling, PartitionEvictions};
+pub use report::{CursorBeyondCeiling, CursorValues, PartitionEvictions};
 pub use report::{ExecutionReport, PARTITION_STATE_EVICTION_WARNING, RepairRunReport, RepairStop};
 use shared_lease::SharedLease;
 
@@ -1189,6 +1190,9 @@ impl ExecutionPlan {
             for (index, evictions) in &report.partition_evictions_by_stream {
                 sink.partition_states_evicted(*index, evictions.total());
                 sink.partition_state_evictions(*index, *evictions);
+            }
+            for (&index, seen) in &report.cursor_values_by_stream {
+                self.note_cursor_values(index, seen, &cursor_states_for_kinds, now);
             }
             for (index, beyond) in &report.cursor_beyond_by_stream {
                 sink.cursor_beyond_ceiling(*index, *beyond);

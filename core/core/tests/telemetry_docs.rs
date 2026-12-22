@@ -126,6 +126,7 @@ const DOCUMENTED_ONLY: &[(&str, &str)] = &[];
 /// literal). Add one when an event reaches the emitter through a helper no pattern knows.
 const HELPER_EVENTS: &[(&str, &str)] = &[
     ("clyote_more_pages", "core/core/src/product.rs"),
+    ("clyote_cursor_warning", "core/core/src/product.rs"),
     ("clyote_parallel_adjusted", "core/core/src/product.rs"),
 ];
 

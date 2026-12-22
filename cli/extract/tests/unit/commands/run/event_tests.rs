@@ -78,6 +78,21 @@ fn every_run_scoped_event_carries_run_id() {
         ),
         "clyote_more_pages",
     );
+    let note = clyote_core::cursor_notes::CursorNote {
+        stream: "memos".to_owned(),
+        field: "updated_at".to_owned(),
+        kind: clyote_core::cursor_notes::CursorNoteKind::Unreadable { records: 3 },
+    };
+    let event = crate::commands::telemetry::cursor_warning_event("run-1", "conn", &note);
+    assert_run_id(&event, "clyote_cursor_warning");
+    assert_eq!(
+        (&event["cursor_field"], &event["reason"], &event["records"]),
+        (
+            &serde_json::json!("updated_at"),
+            &serde_json::json!("unreadable"),
+            &serde_json::json!(3)
+        )
+    );
     assert_run_id(
         &crate::commands::telemetry::partition_retry_event(
             "run-1",

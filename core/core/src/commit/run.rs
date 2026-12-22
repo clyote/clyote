@@ -153,6 +153,7 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
                 ExecutionError::DedupBufferExceeded => "CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED",
                 ExecutionError::SourceOriginMismatch => "CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH",
                 ExecutionError::CursorBeyondCeiling => "CLY-EXECUTION-CURSOR-BEYOND-CEILING",
+                ExecutionError::CursorUnreadable { .. } => "CLY-EXECUTION-CURSOR-UNREADABLE",
                 ExecutionError::SourceRefused(refusal) => refusal.code,
                 ExecutionError::RepairCursorMissing => "CLY-REPAIR-CURSOR-MISSING",
                 ExecutionError::RepairDedupMemory(_) => "CLY-REPAIR-DEDUP-MEMORY",
@@ -551,6 +552,13 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
             ))
         }
         Err(error) => {
+            // The code alone does not say which stream or field.
+            if let crate::execution::CommittedExecutionError::Execution(
+                inner @ ExecutionError::CursorUnreadable { .. },
+            ) = &error
+            {
+                eprintln!("run {run_id}: {inner}");
+            }
             // A record the mapper refused persists its own mapping code; the stream, field
             // and record ordinal (never the value) are in the run's terminal event.
             let materialized = crate::commit::materialize_run_manifest(
