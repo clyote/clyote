@@ -477,6 +477,7 @@ fn replacing_a_manifest_and_then_changing_cursors_never_stops_a_stream_or_loses_
         replacement(manifest);
         for stream in manifest["streams"].as_array_mut().unwrap() {
             stream["incremental"]["step"] = json!("P365D");
+            stream["incremental"]["end_param"] = json!("end");
             stream["incremental"]["granularity"] = json!("P1D");
         }
     });
@@ -513,6 +514,7 @@ fn replacing_a_manifest_and_then_changing_cursors_never_stops_a_stream_or_loses_
         replacement(manifest);
         for stream in manifest["streams"].as_array_mut().unwrap() {
             stream["incremental"]["step"] = json!("P365D");
+            stream["incremental"]["end_param"] = json!("end");
             stream["incremental"]["granularity"] = json!("P1D");
         }
         manifest["streams"][0]["incremental"]["cursor_field"] = json!("created");

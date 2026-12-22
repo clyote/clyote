@@ -149,7 +149,7 @@ fn parse_as_written(
             if first == last {
                 Ok(first)
             } else {
-                Err(malformed("A key is written twice, with two values"))
+                Err(malformed("A key is written twice, with different values"))
             }
         }
     }

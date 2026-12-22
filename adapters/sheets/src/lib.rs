@@ -212,12 +212,7 @@ fn compile(document: &Value, pipeline: &Value) -> Result<SourceDocumentPlan, Dia
         let source_index = streams
             .iter()
             .position(|stream| stream.name == name)
-            .ok_or_else(|| {
-                invalid(
-                    &path,
-                    "Selected sheet is not declared by the manifest.",
-                )
-            })?;
+            .ok_or_else(|| invalid(&path, "Selected sheet is not declared by the manifest."))?;
         if !selected.insert(source_index) {
             return Err(invalid(&path, "A sheet can be selected once."));
         }

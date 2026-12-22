@@ -183,13 +183,9 @@ impl OriginPlan {
 }
 
 fn compile_document(document: &Value) -> Result<SourceDocumentPlan, Diagnostic> {
-    let object = document.as_object().ok_or_else(|| {
-        diag(
-            "CLY-VIEW-SOURCE-INVALID",
-            "",
-            "Manifest must be an object.",
-        )
-    })?;
+    let object = document
+        .as_object()
+        .ok_or_else(|| diag("CLY-VIEW-SOURCE-INVALID", "", "Manifest must be an object."))?;
     reject_unknown(object, &["api_version", "kind", "origin", "streams"], "")?;
     if object.get("api_version").and_then(Value::as_str) != Some(API_VERSION) {
         return Err(diag(

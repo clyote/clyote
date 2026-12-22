@@ -713,12 +713,14 @@ fn pull_paths(
 /// nested objects, and a JSON object is read as one. False when the name is taken.
 fn insert_value(map: &mut serde_json::Map<String, Value>, name: &str, text: &str) -> bool {
     match name.split_once('.') {
+        None if map.contains_key(name) => false,
         None => {
             let value = serde_json::from_str::<Value>(text)
                 .ok()
                 .filter(Value::is_object)
                 .unwrap_or_else(|| Value::from(text));
-            map.insert(name.to_owned(), value).is_none()
+            map.insert(name.to_owned(), value);
+            true
         }
         Some((head, rest)) => match map
             .entry(head.to_owned())
