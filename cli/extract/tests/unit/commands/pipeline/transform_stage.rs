@@ -28,7 +28,7 @@ fn an_array_or_object_column_is_declared_as_the_text_it_arrives_as() {
     )
     .unwrap_or_else(|problem| panic!("{}", problem.message));
 
-    let outputs: Value = serde_json::from_str(&built.fields[1].1).expect("the outputs");
+    let outputs = &built.fields[1].1;
     let schema = &outputs["characters"]["schema"];
     assert_eq!(
         schema["properties"],
