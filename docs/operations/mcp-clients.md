@@ -41,26 +41,44 @@ claude plugin install clyote@clyote
 
 ## What was run
 
-On 2026-12-21, on Linux `arm64`, each client was pointed at the server of release 0.2.0, registered by hand, read-only. `clyote mcp install` itself has not been run against any of these clients yet.
+All on Linux `arm64`. The server only read in every run.
+
+### The installer, without a login
+
+On 2026-12-22, `clyote mcp install` from a build of commit `2505a9610` ran with each client in a temporary home, with no login and no model call.
+
+| Client and version | Written and removed, user and `--project` | Did the client reach the server? |
+|---|---|---|
+| Claude Code 2.1.354 | yes | yes: `claude mcp list` says connected; a project entry only after approval |
+| Codex 0.179.0 | yes | yes: through `codex app-server`, the tools were listed and `explain` and `list_pipelines` called |
+| OpenCode 2.4.4 | yes | yes: `opencode mcp list` says connected |
+| Antigravity CLI 1.6.1 | yes | not proven, configuration only: `agy mcp list` shows the entry of the user file and starts no server, and no way to connect without a login was found |
+| VS Code 1.146.0 | yes; the files have the `servers` format VS Code documents | not proven: it needs the window |
+
+- The second run changed nothing, and an entry that differed was kept until `--force`, with every client but VS Code, where this was run for an unchanged entry only.
+- VS Code documents `type` as required. That build left it out of `code --add-mcp`; the command writes it when given, and the installer now gives it.
+- The Claude Code plugin, added from a copy of the repository, installed and connected. It was not added from GitHub.
+
+### Sessions with a model, registered by hand
+
+On 2026-12-21, with release 0.2.0 written into each client by hand.
 
 | Client and version | Connected, listed and called `explain` | Prompts and resources | Environment and directory |
 |---|---|---|---|
 | Claude Code 2.1.354 | yes, one non-interactive session | both listed; a prompt is a slash command, so the model did not see it | the shell's variables reached the server; it started in the project |
-| Codex 0.179.0 | yes, `codex exec` | neither asked for | only `HOME`, `LANG`, `LOGNAME`, `PATH`, `PWD`, `SHELL` and `USER` reached the server |
+| Codex 0.179.0 | yes, `codex exec` | neither asked for | only `HOME`, `LANG`, `LOGNAME`, `PATH`, `PWD`, `SHELL` and `USER` reached the server, and a variable listed in `env_vars` |
 | Antigravity CLI 1.6.1 | yes, `agy -p` with `.agents/mcp_config.json` | resources listed, prompts not | variables reached the server; it started in the project |
 | OpenCode 2.4.4 | yes, `opencode run --standalone` | prompts listed, resources not | variables reached the server; it started in the project |
-| VS Code 1.146.0 | not tested: only `code --add-mcp` was run, which wrote `User/mcp.json` | not tested | not tested |
 
-On 2026-12-22 the files in the shapes `clyote mcp install` writes were written by hand and read back, with the same server:
+### Not proven
 
-| Client | Read back with | Not checked this way |
-|---|---|---|
-| Claude Code 2.1.354 | `claude mcp get`: the user file, and `.mcp.json` (waiting for approval) | |
-| Codex 0.179.0 | `codex mcp get`: `env_vars` and `tool_timeout_sec`; a session then started the server with the listed variable | `.codex/config.toml` of a project |
-| Antigravity CLI 1.6.1 | `agy mcp list`: the user file | `agy mcp list` does not show a project file; a session read it, above |
-
-- `claude mcp add` refuses a name that exists; `codex mcp add`, `agy mcp add`, `opencode mcp add` and `code --add-mcp` replace it.
-- `agy mcp add` stops on a configuration file that has comments, so the installer edits such a file itself.
-- Claude Code, Codex, Antigravity CLI and OpenCode each send a `server/discover` request first; the server refuses it and the client goes on with `initialize`.
+- A model using the tools through an entry the installer wrote.
+- VS Code with the server: nothing but its files and its add command was run.
 - GitHub Copilot CLI, Cursor and Gemini CLI were not installed, so nothing was run with them. Their places come from their documentation.
 - How long each client waits for a tool was not measured.
+
+### What the clients do
+
+- `claude mcp add` refuses a name that exists; `codex mcp add`, `agy mcp add`, `opencode mcp add` and `code --add-mcp` replace it.
+- Claude Code and Antigravity CLI refuse a configuration file that has comments, and `code --add-mcp` writes one without them.
+- Claude Code, Codex, Antigravity CLI and OpenCode each send a `server/discover` request first; the server refuses it and the client goes on with `initialize`.
