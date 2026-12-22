@@ -17,7 +17,7 @@ pub(super) const CHECKED: &[&str] = &[
     "validate",
     "explain",
     "discover",
-    "dry_run",
+    "sample",
     "check",
     "read",
     "state_reset",
@@ -52,8 +52,8 @@ fn the_results_of_the_read_tools_match_their_output_schemas() {
         "items"
     );
 
-    let sampled = session.call("dry_run", pipeline.clone());
-    shapes.assert_success(CHECKED, "dry_run", &sampled);
+    let sampled = session.call("sample", pipeline.clone());
+    shapes.assert_success(CHECKED, "sample", &sampled);
     assert_eq!(sampled["structuredContent"]["output"]["records"], 10);
 
     let read = session.call(
