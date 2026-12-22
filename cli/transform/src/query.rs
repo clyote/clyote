@@ -144,7 +144,7 @@ impl Table {
                 tool: Tool::Enrich,
                 id,
             } => format!(
-                "`{CLI} run {pipeline} --stage {id} --with-enrich`, which calls a model and costs money"
+                "`{CLI} run {pipeline} --stage {id} --with-enrich`, which calls a model and costs money,"
             ),
         }
     }
