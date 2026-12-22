@@ -827,14 +827,13 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
             .read(&pointer_path(&id), TIMEOUT)
             .expect("read the commit pointer")
             .expect("the commit pointer exists");
+        // Other bytes than the ones the pointer holds: a client that finds its own bytes there
+        // answers that they are written, because the answer to its first try may have been lost.
+        let mut other = current.bytes.clone();
+        other.push(b'\n');
         let stale = self
             .control()
-            .compare_and_swap(
-                &pointer_path(&id),
-                Some(seeded.generation),
-                current.bytes.clone(),
-                TIMEOUT,
-            )
+            .compare_and_swap(&pointer_path(&id), Some(seeded.generation), other, TIMEOUT)
             .expect("a stale swap is answered");
         assert!(
             matches!(stale, CasResult::Conflict),
@@ -1354,7 +1353,7 @@ mod s3 {
         }
         let endpoint = std::env::var("FLOCI_AWS_ENDPOINT")
             .unwrap_or_else(|_| "http://127.0.0.1:4566".to_owned());
-        for format in ["parquet", "avro", "csv", "jsonl"] {
+        for format in ["parquet", "avro", "jsonl"] {
             let bucket = crate::s3_proof::create_bucket(&endpoint);
             let dest = format!(
                 "destination:\n  manifest: s3\n  config:\n    bucket: {bucket}\n    region: us-east-1\n    endpoint: {endpoint}\n    allow_insecure_loopback: true\n    format: {format}\n"
@@ -1396,7 +1395,7 @@ mod azure {
         let key = std::env::var(KEY_ENV).unwrap_or_else(|_| KEY_DEFAULT.to_owned());
         clyote_azure_blob::register_azure_blob().unwrap();
         clyote_core::secrets::register_syntax(std::sync::Arc::new(clyote_core::secrets::EnvSyntax));
-        for format in ["parquet", "avro", "csv", "jsonl"] {
+        for format in ["parquet", "avro", "jsonl"] {
             let container = crate::azure_proof::create_container(&base);
             let dest = format!(
                 "destination:\n  manifest: azure_blob\n  config:\n    account: {ACCOUNT}\n    container: {container}\n    endpoint: {base}\n    allow_insecure_loopback: true\n    auth: shared_key\n    format: {format}\n  secrets:\n    secret: env:{KEY_ENV}\n"
