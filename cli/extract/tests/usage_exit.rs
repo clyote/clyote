@@ -91,7 +91,15 @@ fn inspect_command_outputs_json_for_pipeline_file() {
     let summary: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         summary,
-        serde_json::json!({"config": {"page_size": 200}, "kind": "pipeline", "selected_streams": 1})
+        serde_json::json!({
+            "config": {"page_size": 200},
+            "destination": "local",
+            "kind": "pipeline",
+            "pipeline": "pokeapi",
+            "selected_streams": 1,
+            "source": "pokeapi",
+            "streams": ["pokemon"],
+        })
     );
 }
 

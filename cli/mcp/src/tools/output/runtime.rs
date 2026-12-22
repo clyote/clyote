@@ -764,7 +764,7 @@ fn run() -> Value {
 fn inspect() -> Value {
     json!({
         "type": "object",
-        "description": "For a Pipeline (`kind` is `pipeline`), a summary: the streams selected, the normalized config, the names of its secrets and its quality checks. For a manifest or a run record, the document itself, which is a JSON object whose keys the command does not fix.",
+        "description": "For a Pipeline (`kind` is `pipeline`), a summary: the names of its source, streams, stages and destinations, the normalized config, the names of its secrets and its quality checks. For a manifest or a run record, the document itself, which is a JSON object whose keys the command does not fix.",
         "if": {
             "type": "object",
             "properties": {"kind": {"const": "pipeline"}},
@@ -773,6 +773,11 @@ fn inspect() -> Value {
         "then": object(
             json!({
                 "kind": {"const": "pipeline"},
+                "pipeline": string(),
+                "source": string(),
+                "destination": string(),
+                "streams": {"type": "array", "items": string()},
+                "stages": {"type": "array", "items": {"type": "object"}},
                 "selected_streams": counter(),
                 "config": {"type": "object"},
                 "secrets": {"type": "array", "items": string()},
