@@ -703,13 +703,15 @@ fn detect_pagination_cursor_token() {
 
 #[test]
 fn detect_pagination_offset_limit() {
-    let server = MockServer::start(|_| {
+    let server = MockServer::start(|req| {
+        // The second page holds other records, which is what proves the parameters.
+        let first = if req.url().contains("offset=2") { 3 } else { 1 };
         (
             200,
             vec![],
             serde_json::json!({
-                "data": [{ "id": 1 }, { "id": 2 }],
-                "offset": 0,
+                "data": [{ "id": first }, { "id": first + 1 }],
+                "offset": first - 1,
                 "limit": 2,
                 "total": 10
             })
@@ -750,13 +752,17 @@ fn detect_pagination_offset_limit() {
 
 #[test]
 fn detect_pagination_page_increment() {
-    let server = MockServer::start(|_| {
+    let server = MockServer::start(|req| {
+        let page = if req.url().contains("page=2") { 2 } else { 1 };
+        let records: Vec<_> = (0..25)
+            .map(|row| serde_json::json!({ "id": (page - 1) * 25 + row }))
+            .collect();
         (
             200,
             vec![],
             serde_json::json!({
-                "data": [{ "id": 1 }],
-                "page": 1,
+                "data": records,
+                "page": page,
                 "total_pages": 5,
                 "per_page": 25
             })
@@ -831,4 +837,76 @@ fn detect_pagination_unknown_envelope_writes_gap_without_guessing() {
     let doc: serde_json::Value = serde_saphyr::from_str(&text).unwrap();
     assert!(doc["streams"][0].get("pagination").is_none());
     assert_validate_passes(&out_manifest, &conn, &dest);
+}
+
+/// Two rows of three, with the paging under `info`: the shape that loaded one page and said
+/// nothing. `check` warns about it, `detect pagination` finds it, and every row is then read.
+#[test]
+fn paging_under_an_envelope_object_is_warned_about_then_detected() {
+    let server = MockServer::start(|req| {
+        let body = if req.url().contains("page=2") {
+            serde_json::json!({
+                "info": {"count": 3, "pages": 2, "next": null},
+                "data": [{ "id": 3 }]
+            })
+        } else {
+            let next = format!("http://{}/items?page=2", req.host_header());
+            serde_json::json!({
+                "info": {"count": 3, "pages": 2, "next": next},
+                "data": [{ "id": 1 }, { "id": 2 }]
+            })
+        };
+        (200, vec![], body.to_string())
+    });
+    let dir = temp_dir("detect-info");
+    let (source, conn, _) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
+    let args = |command: &[&str], manifest: &Path| {
+        let mut args: Vec<String> = command.iter().map(|part| (*part).to_owned()).collect();
+        for (flag, file) in [("--source", manifest), ("--pipeline", conn.as_path())] {
+            args.extend([flag.to_owned(), file.display().to_string()]);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = clyote(&args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{command:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    };
+
+    let checked = args(&["check", "--only", "source", "--json"], &source);
+    let report: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+    let warning = report["warnings"][0].as_str().unwrap();
+    assert!(
+        warning.contains("`info.count` is 3 and 2 were read"),
+        "{warning}"
+    );
+
+    let out_manifest = dir.join("out.yaml");
+    args(
+        &[
+            "detect",
+            "pagination",
+            "--stream",
+            "items",
+            "--out",
+            out_manifest.to_str().unwrap(),
+        ],
+        &source,
+    );
+    let doc: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&out_manifest).unwrap()).unwrap();
+    assert_eq!(
+        doc["streams"][0]["pagination"],
+        serde_json::json!({"type": "next_url", "next_url_path": ["info", "next"]})
+    );
+
+    let read = args(&["sample", "--all"], &out_manifest);
+    let rows = String::from_utf8_lossy(&read.stdout)
+        .lines()
+        .filter(|line| line.starts_with("{\"record\""))
+        .count();
+    assert_eq!(rows, 3);
+    assert!(!String::from_utf8_lossy(&read.stderr).contains("shows more pages"));
 }

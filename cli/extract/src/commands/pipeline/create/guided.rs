@@ -13,7 +13,10 @@ use super::{
     render_pipeline, with_schema_defaults,
 };
 use crate::commands::{
-    manifest::{create as manifest_create, detect_pagination, infer_schema, openapi, subject},
+    manifest::{
+        create as manifest_create, detect_pagination, infer_schema, openapi,
+        records::records_field, subject,
+    },
     source::{self, SourceManifest},
     values::{Role, values_of},
 };
@@ -40,11 +43,6 @@ pub(super) struct Drafted {
 /// The most streams whose pagination and schema are looked for, so that a large API description
 /// does not send a request for every one of its operations.
 const MAX_PROBED_STREAMS: usize = 3;
-
-/// The usual names of the field that holds the records of a response.
-const RECORD_FIELDS: [&str; 8] = [
-    "data", "results", "items", "records", "values", "value", "entries", "result",
-];
 
 fn missing(path: &str, message: &str) -> Vec<Problem> {
     vec![Problem::new(
@@ -292,50 +290,6 @@ fn stream_name_of(path: &str) -> String {
         name
     } else {
         "records".to_owned()
-    }
-}
-
-/// Where the records are in a response: `Ok(None)` when the response is the records, or one
-/// record; `Err` with the fields when more than one could hold them.
-pub(super) fn records_field(body: &Value) -> Result<Option<String>, Vec<String>> {
-    let Value::Object(fields) = body else {
-        return Ok(None);
-    };
-    // A response with an id of its own is one record, whatever lists it holds.
-    if fields.contains_key("id") {
-        return Ok(None);
-    }
-    let holds_records = |name: &str, value: &Value| {
-        value.as_array().is_some_and(|items| {
-            if items.is_empty() {
-                RECORD_FIELDS.contains(&name)
-            } else {
-                items.iter().all(Value::is_object)
-            }
-        })
-    };
-    let mut found = Vec::new();
-    for (name, value) in fields {
-        if holds_records(name, value) {
-            found.push(name.clone());
-        } else if let Value::Object(inner) = value {
-            found.extend(
-                inner
-                    .iter()
-                    .filter(|(inner_name, value)| holds_records(inner_name, value))
-                    .map(|(inner_name, _)| format!("{name}.{inner_name}")),
-            );
-        }
-    }
-    if found.len() < 2 {
-        return Ok(found.pop());
-    }
-    match RECORD_FIELDS
-        .iter()
-        .find(|usual| found.iter().any(|field| field == **usual))
-    {
-        Some(usual) => Ok(Some((*usual).to_owned())),
-        None => Err(found),
     }
 }
 

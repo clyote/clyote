@@ -120,6 +120,23 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             client_window,
             ..
         } = *window;
+        // The one request of a stream that does not paginate: say so if there was more. Looked at
+        // before a check or a sample stops, so that they say it too.
+        if stream.pagination.is_none()
+            && !parent
+            && stream.async_retriever.is_none()
+            && !self.report.more_pages_by_stream.contains_key(&window.index)
+            && let Some(evidence) = crate::more_pages::evidence(
+                page.headers,
+                page.json,
+                page.items,
+                stream.extraction.field_path(),
+            )
+        {
+            self.report
+                .more_pages_by_stream
+                .insert(window.index, evidence);
+        }
         if (matches!(self.mode, Mode::Check) && !parent) || (schema_sample && !collected.is_empty())
         {
             return Ok(PageFlow::Stop);
@@ -176,21 +193,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             return Ok(PageFlow::Done);
         }
         let Some(p) = &stream.pagination else {
-            // The one request of a stream that does not paginate: say so if there was more.
-            if !parent
-                && stream.async_retriever.is_none()
-                && !self.report.more_pages_by_stream.contains_key(&window.index)
-                && let Some(evidence) = crate::more_pages::evidence(
-                    page.headers,
-                    page.json,
-                    page.items,
-                    stream.extraction.reads_a_field(),
-                )
-            {
-                self.report
-                    .more_pages_by_stream
-                    .insert(window.index, evidence);
-            }
             return Ok(PageFlow::Done);
         };
         let context = Context {

@@ -112,17 +112,23 @@ pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
         check: true,
         pages: 1,
     };
+    let _ = clyote_core::more_pages::take();
     match execute_report(&exercise, 0) {
-        Ok(outcome) => Ok(format_check_report(&outcome.report, args.json)),
+        Ok(outcome) => Ok(with_more_pages(
+            format_check_report(&outcome.report, args.json),
+            args,
+        )),
         Err(failure) => Err(refuse(failure, args.json)),
     }
 }
 
 fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
     let json = exercise.args.json;
+    let _ = clyote_core::more_pages::take();
     match execute_report(exercise, show.unwrap_or(0)) {
         Ok(outcome) => {
-            println!("{}", format_sample_report(&outcome, json, show));
+            let report = format_sample_report(&outcome, json, show);
+            println!("{}", with_more_pages(report, exercise.args));
             ExitCode::from(EXIT_SUCCESS)
         }
         Err(failure) => refuse(failure, json),
@@ -369,6 +375,29 @@ fn format_check_report(report: &ExecutionReport, json: bool) -> String {
         );
     }
     summary
+}
+
+/// `report` with the warnings of the streams that do not paginate and whose response said there
+/// is more: lines after it, or its `warnings` with `--json`.
+fn with_more_pages(report: String, args: &ExecutionArgs) -> String {
+    let found = clyote_core::more_pages::take();
+    if found.is_empty() {
+        return report;
+    }
+    let pipeline = args
+        .pipeline
+        .as_deref()
+        .map_or_else(|| "FILE".to_owned(), |path| path.display().to_string());
+    let warnings: Vec<String> = found.iter().map(|one| one.message(&pipeline)).collect();
+    if args.json
+        && let Ok(mut value) = serde_json::from_str::<Value>(&report)
+    {
+        value["warnings"] = json!(warnings);
+        return value.to_string();
+    }
+    warnings.iter().fold(report, |report, warning| {
+        format!("{report}\nWarning: {warning}")
+    })
 }
 
 /// The answer of `clyote sample`. With `--json`, the report, and the records of `--show` as

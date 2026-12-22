@@ -6,6 +6,7 @@ mod edit;
 pub(crate) mod import;
 pub(crate) mod infer_schema;
 pub(crate) mod openapi;
+pub(crate) mod records;
 pub(crate) mod subject;
 
 use crate::commands::pipeline::Problem;

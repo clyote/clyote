@@ -290,16 +290,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         };
         // The response keys the paginator reads, captured as the body is read. A paginator that
         // reads none captures nothing, and the page document stays `Null` as it always was.
-        // A stream with no paginator captures the keys that would say there are more pages, where
-        // they are beside the records.
+        // A stream with no paginator keeps the envelope beside the records, where the signs of
+        // more pages are.
         let probe_set = match stream.pagination.as_ref() {
             Some(pagination) => pagination.response_probe_paths(),
             None => stream
                 .extraction
                 .selection()
-                .filter(|_| stream.decoder.selects())
-                .map(|selection| (crate::more_pages::probes(), selection))
-                .and_then(|(probes, selection)| probes.disjoint_from(selection).then_some(probes)),
+                .filter(|selection| stream.decoder.selects() && !selection.is_empty())
+                .map(|_| {
+                    execution::response_probe::ProbeSet::envelope(crate::more_pages::SIGN_DEPTH)
+                }),
         }
         .filter(|set| !set.is_empty());
         let sink = probe_set

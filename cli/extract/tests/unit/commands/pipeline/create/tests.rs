@@ -493,7 +493,7 @@ fn a_url_splits_into_its_base_and_the_path_of_its_list() {
 
 #[test]
 fn the_field_that_holds_the_records_is_found_in_a_response() {
-    let found = |body: Value| guided::records_field(&body);
+    let found = |body: Value| crate::commands::manifest::records::records_field(&body);
     assert_eq!(found(json!([{"id": 1}])), Ok(None));
     assert_eq!(
         found(json!({"data": [{"id": 1}], "next": null})),

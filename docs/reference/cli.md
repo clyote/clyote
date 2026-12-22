@@ -373,7 +373,12 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   and keeps the rest of what it says.
 - `clyote detect pagination NAME` uses bounded HTTP GET probes to find the pagination of
   `--stream <name>`, or of every stream, and writes it to the manifest, with the same `--plan` and
-  `--out`. A stream that already declares `pagination` is left as it is and not probed. A query
+  `--out`. It reads the `Link` header and the objects of the response outside the records: the next
+  page's address or token, and the parameters the answer repeats (`skip`/`limit`, `start`/`count`,
+  `page`/`per_page` and the like). A paginator that needs a parameter is written when the second page
+  it asks for holds other records. When the response says there is more and no paginator is
+  confirmed, it says what it saw and what to write by hand. A stream that already declares
+  `pagination` is left as it is and not probed. A query
   parameter that the pagination sends moves into it (`page: "0"` becomes `start_page: 0`); when the
   pagination cannot express its value, such as `offset: "100"`, the stream is left as it was. When no
   stream changes, the file is not written. When streams of several namespaces share the name,
