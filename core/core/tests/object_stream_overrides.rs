@@ -216,6 +216,7 @@ fn checkpoint_admission_uses_the_selected_stream_mode() {
     docs.0["streams"][0]["incremental"]["step"] = json!("P1D");
     docs.0["streams"][0]["incremental"]["granularity"] = json!("P1D");
     docs.0["streams"][0]["incremental"]["start_param"] = json!("start");
+    docs.0["streams"][0]["incremental"]["end_param"] = json!("end");
     docs.0["streams"][0]["incremental"]["inject_into"] = json!("request_parameter");
     docs.1["streams"][0]
         .as_object_mut()
