@@ -40,14 +40,14 @@ fn u14_t24_clyote_mcp_help_text_subtree_and_refusals() {
     assert_eq!(tree["commands"].as_array().unwrap().len(), 1);
     assert_eq!(tree["commands"][0]["path"], serde_json::json!(["help"]));
 
-    let missing_workdir = mcp(&[]);
-    assert_eq!(missing_workdir.status.code(), Some(64));
+    let unknown = mcp(&["--no-such-option"]);
+    assert_eq!(unknown.status.code(), Some(64));
     assert!(
-        stderr(&missing_workdir)
+        stderr(&unknown)
             .trim_end()
             .ends_with("Run 'clyote mcp help' for its arguments."),
         "{}",
-        stderr(&missing_workdir)
+        stderr(&unknown)
     );
 
     let json_err = mcp(&["--json", "--bogus"]);

@@ -104,6 +104,8 @@ pub fn enabled_at(level: LogLevel, severity: &str) -> bool {
 }
 
 /// Prints one structured event as a line on stderr when its severity passes the process's level.
+/// Where a person reads the process (see [`crate::view`]) the line is the short one for people, or
+/// none; the telemetry export is the same either way.
 ///
 /// Ensures both `severity` (GCP standard) and `level` (`INFO|WARN|ERROR|DEBUG`) are set, preserves
 /// the machine event name in `event`, and enriches `message` with a concise, secret-safe summary
@@ -111,7 +113,11 @@ pub fn enabled_at(level: LogLevel, severity: &str) -> bool {
 pub fn emit(event: &serde_json::Value) {
     if enabled(event["severity"].as_str().unwrap_or_default()) {
         let formatted = format_event(event);
-        eprintln!("{formatted}");
+        if !crate::view::for_people() {
+            eprintln!("{formatted}");
+        } else if let Some(line) = crate::view::line_of(&formatted) {
+            eprintln!("{line}");
+        }
         #[cfg(feature = "otel-otlp")]
         crate::telemetry::export_event(&formatted);
     }

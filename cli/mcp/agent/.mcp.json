@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "clyote": {
+      "type": "stdio",
+      "command": "clyote",
+      "args": ["mcp"]
+    }
+  }
+}

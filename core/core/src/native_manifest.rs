@@ -945,7 +945,7 @@ fn lower_pagination(
             ];
             let expression = match kind {
                 "cursor" => {
-                    fields.extend(["cursor_path", "param"]);
+                    fields.extend(["cursor_path", "param", "start_cursor"]);
                     fields.push("expression");
                     pagination_expression(pagination, "cursor_path", path)?
                 }
@@ -957,6 +957,12 @@ fn lower_pagination(
                 _ => "{{ headers.link.next.url }}".to_owned(),
             };
             allow_fields(pagination, path, &fields)?;
+            if pagination.get("start_cursor").is_some() && location == "path" {
+                return Err(invalid(
+                    format!("{path}/start_cursor"),
+                    "A next URL already starts at the request path. Remove start_cursor or send the cursor as a parameter.",
+                ));
+            }
             if kind == "cursor" && location != "path" {
                 require_fields(pagination, path, &["param"])?;
                 paginator["paging_token"] =
@@ -982,7 +988,10 @@ fn lower_pagination(
             copy_fields(
                 pagination,
                 &mut cursor,
-                &[("stop_condition", "stop_condition")],
+                &[
+                    ("stop_condition", "stop_condition"),
+                    ("start_cursor", "start_cursor"),
+                ],
             );
             cursor
         }

@@ -17,6 +17,7 @@ pub mod convert;
 pub mod family;
 pub mod guard;
 pub mod output;
+pub mod overlay;
 #[cfg(any(feature = "gcs", feature = "localfs"))]
 pub mod publication;
 pub mod run;

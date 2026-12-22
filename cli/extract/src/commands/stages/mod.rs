@@ -1,0 +1,706 @@
+//! The `transform` and `enrich` stages of a Pipeline, and what each verb does with them: `run`
+//! here, `run --plan` in [`plan`], `sample` and `status` of one stage in [`verbs`]. A verb asks
+//! the [`kind`] of a stage and names none.
+//!
+//! The extract-and-load runtime holds no transform and no model code. Each stage runs as a child,
+//! a command of its surface found by the companion lookup (the surface of this executable, else a
+//! file beside it, else `CLYOTE_<TOOL>_BIN`). A stage takes its own lease and commits its own
+//! outputs, so a failed stage never undoes the extraction, and `run --stage` runs it again alone.
+//!
+//! - **Order.** `clyote_core::transform::run_order`: a stage follows the stages it reads.
+//! - **Before the extraction.** Every stage that will run is checked with the tool's own offline
+//!   `validate`, so a build without the tool, or a stage the tool refuses, sends no request.
+//! - **Key.** A stage's run key is `<run key>:<stage>`, so a run started again with the same key
+//!   returns what finished and runs only what did not.
+//! - **Models.** An enrich stage runs only with `--with-enrich`, or in `clyote serve` when it says
+//!   `serve: true`. Otherwise the run names it and the command that counts its calls.
+//! - **Serve.** At its start `clyote serve` checks every stage it will run, as a run does, and says
+//!   once which enrich stages it will not run. A stage that another run holds when the service's
+//!   run reaches it is busy, which is no failure of that run.
+
+mod kind;
+mod plan;
+mod verbs;
+
+pub(crate) use verbs::{missing, sample, show, status};
+
+/// The surface that runs a stage of `tool`.
+pub(crate) fn surface_of(tool: Tool) -> &'static companion::Tool {
+    kind::of(tool).surface
+}
+
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::io::Read;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
+
+use clyote_core::execution::CancellationPort;
+use clyote_core::product::binary::CLI;
+use clyote_core::transform::{Step, Tool};
+use clyote_runtime::companion::{self, Located};
+use clyote_runtime::exit::{
+    EXIT_NOT_STARTED, EXIT_RETRY_LATER, EXIT_RUN_CANCELLED, EXIT_RUN_FAILED, EXIT_SUCCESS,
+    PIPELINE_ACTIVE,
+};
+use clyote_runtime::invocation::logical_run_id;
+use clyote_runtime::result::{self, Console};
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use super::log;
+use super::run::{RunArgs, RunHost};
+
+/// The code of a run whose extraction committed and a stage failed.
+const STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
+/// The code of `--no-stages` on a source that only the stages read.
+const NO_EXTRACTION: &str = "CLY-RUN-NO-EXTRACTION";
+
+/// The stages of one Pipeline, as one `clyote run` applies them.
+pub(crate) struct Stages {
+    /// The stages in the order they run.
+    steps: Vec<Step>,
+    /// The enrich stages that say `serve: true`.
+    served: BTreeSet<String>,
+    /// A `view` or `files` source: nothing is extracted, the stages read it as it is.
+    in_place: bool,
+}
+
+/// The ids of the stages that cost money and `clyote serve` runs all the same: those that say
+/// `serve: true`.
+pub(crate) fn served(document: &Value) -> BTreeSet<String> {
+    Tool::ALL
+        .into_iter()
+        .filter(|tool| kind::of(*tool).costs_money)
+        .flat_map(|tool| clyote_core::transform::stages(document, tool))
+        .filter(|entry| entry.value.get("serve") == Some(&Value::Bool(true)))
+        .map(|entry| entry.id.to_owned())
+        .collect()
+}
+
+/// Whether the Pipeline `document` holds a stage.
+pub(crate) fn has_stages(document: &Value) -> bool {
+    Tool::ALL
+        .iter()
+        .any(|tool| !clyote_core::transform::stages(document, *tool).is_empty())
+}
+
+/// What `clyote serve` does at its start with the stages of the Pipeline at `pipeline`, but those
+/// in `listed`, which a serve project runs as entries of their own. Each stage the service will
+/// run is checked as `run` checks it, so a stage its tool refuses stops the start and not the
+/// first request. Returns the enrich stages the service will not run.
+pub(crate) fn check_served(pipeline: &Path, listed: &[String]) -> Result<Vec<String>, String> {
+    let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
+        // The load of the service reports a document that cannot be read.
+        return Ok(Vec::new());
+    };
+    let served = served(&document);
+    let mut left = Vec::new();
+    for tool in Tool::ALL {
+        for entry in clyote_core::transform::stages(&document, tool) {
+            let id = entry.id.to_owned();
+            if listed.contains(&id) {
+                continue;
+            }
+            if kind::of(tool).costs_money && !served.contains(&id) {
+                left.push(id);
+                continue;
+            }
+            let step = Step {
+                id,
+                tool,
+                after: Vec::new(),
+            };
+            check(&step, pipeline).map_err(|(code, message)| format!("{message}\n{code}"))?;
+        }
+    }
+    Ok(left)
+}
+
+/// The stages the run of `args` has to think about, or `None` for a Pipeline without any. A
+/// Pipeline that does not load is `None` too: the run's own load reports it. With `--plan` or
+/// `--stage`, which never extract, a Pipeline that loads is `Some` with or without stages.
+pub(crate) fn of(args: &RunArgs) -> Option<Stages> {
+    let path = args.pipeline.as_deref()?;
+    let document = clyote_core::read_document_value(path, "pipeline").ok()?;
+    let asked = args.plan || args.stage.is_some();
+    if !asked && !has_stages(&document) {
+        return None;
+    }
+    let loaded = super::load_selected_pipeline(Some(path)).ok()?;
+    let in_place = matches!(loaded.source_type.as_str(), "view" | "files");
+    Some(Stages {
+        steps: clyote_core::transform::run_order(&document).ok()?,
+        served: served(&document),
+        in_place,
+    })
+}
+
+/// The refusal of `--plan` or `--stage` on a Pipeline that does not load. Neither falls back to
+/// the run, which would extract and write.
+pub(crate) fn unreadable(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
+    let failure = super::load_selected_pipeline(args.pipeline.as_deref()).err();
+    let code = "configuration_invalid";
+    host.telemetry
+        .record_start_failure(result::start_failure_class(code, failure.is_some()));
+    result::start_failed(
+        console,
+        args.json,
+        None,
+        args.idempotency_key.as_deref(),
+        code,
+        failure,
+    )
+}
+
+/// What `--plan` and `--stage` do with a Pipeline that loaded.
+pub(crate) fn asked(
+    stages: &Stages,
+    args: &RunArgs,
+    console: &mut dyn Console,
+    host: &RunHost<'_>,
+) -> u8 {
+    if let Some(stage) = &args.stage {
+        let Some(step) = stages.steps.iter().find(|step| step.id == *stage) else {
+            let ids: Vec<String> = stages.steps.iter().map(|step| step.id.clone()).collect();
+            console.err(&verbs::missing(stage, &ids));
+            return refuse(console, args, host, "configuration_invalid");
+        };
+        if !args.backfill.is_empty() && !kind::of(step.tool).costs_money {
+            console.err(&format!(
+                "--backfill fills analysis fields of an enrich stage; {} has none.",
+                name(step)
+            ));
+            return refuse(console, args, host, "configuration_invalid");
+        }
+        if !args.plan && !stages.runs(step, args) {
+            console.err(&format!(
+                "{} calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
+                name(step)
+            ));
+            return refuse(console, args, host, "configuration_invalid");
+        }
+    }
+    if args.plan {
+        plan::plan(stages, args, console, host)
+    } else {
+        run(stages, args, console, host)
+    }
+}
+
+impl Stages {
+    /// Whether this run runs `step`.
+    fn runs(&self, step: &Step, args: &RunArgs) -> bool {
+        !kind::of(step.tool).costs_money
+            || args.with_enrich
+            || (args.serve_stages && self.served.contains(&step.id))
+    }
+
+    /// The stages left to run here: those `clyote serve` runs as entries of their own are not,
+    /// and `--stage` leaves its one.
+    fn listed<'a>(&'a self, args: &'a RunArgs) -> impl Iterator<Item = &'a Step> {
+        self.steps.iter().filter(|step| {
+            !args.skip_stages.contains(&step.id)
+                && args.stage.as_ref().is_none_or(|stage| *stage == step.id)
+        })
+    }
+}
+
+/// A stage as it is shown in messages.
+fn name(step: &Step) -> String {
+    format!("Stage {} ({})", step.id, step.tool.key())
+}
+
+/// Finds the tool of `step` and has it check the stage offline.
+fn check(step: &Step, pipeline: &Path) -> Result<Located, (&'static str, String)> {
+    let located = verbs::surface(step)?;
+    let arguments = [
+        OsString::from("--pipeline"),
+        pipeline.as_os_str().to_owned(),
+        OsString::from("--stage"),
+        OsString::from(&step.id),
+    ];
+    match companion::validate_program(&located, &arguments) {
+        companion::ToolValidation::Passed => Ok(located),
+        companion::ToolValidation::Skipped(why) => Err((
+            companion::START_FAILED,
+            format!("{} cannot be checked: {why}", name(step)),
+        )),
+        companion::ToolValidation::Failed(output) => Err((
+            "configuration_invalid",
+            format!("{} is not valid:\n{output}", name(step)),
+        )),
+    }
+}
+
+/// The run key of the stage `stage` of the run keyed `key`.
+fn stage_key(key: &str, stage: &str) -> String {
+    let derived = format!("{key}:{stage}");
+    if super::valid_idempotency_key(&derived) {
+        derived
+    } else {
+        format!("stage:{}", logical_run_id(stage, key))
+    }
+}
+
+/// The exit code of a run with stages that could not start, after its refusal is printed.
+fn refuse(console: &mut dyn Console, args: &RunArgs, host: &RunHost<'_>, code: &str) -> u8 {
+    host.telemetry
+        .record_start_failure(result::start_failure_class(code, false));
+    result::start_failed(
+        console,
+        args.json,
+        None,
+        args.idempotency_key.as_deref(),
+        code,
+        None,
+    )
+}
+
+/// Holds the standard output of the extraction when the run prints JSON, so that the run prints
+/// one object, with the stages in it.
+struct Held<'a> {
+    console: &'a mut dyn Console,
+    hold: bool,
+    lines: Vec<String>,
+}
+
+impl Console for Held<'_> {
+    fn out(&mut self, line: &str) {
+        if self.hold {
+            self.lines.push(line.to_owned());
+        } else {
+            self.console.out(line);
+        }
+    }
+
+    fn err(&mut self, line: &str) {
+        self.console.err(line);
+    }
+
+    fn err_raw(&mut self, text: &str) {
+        self.console.err_raw(text);
+    }
+}
+
+/// `clyote run` of a Pipeline with stages: the checks, the extraction, then the stages.
+pub(crate) fn run(
+    stages: &Stages,
+    args: &RunArgs,
+    console: &mut dyn Console,
+    host: &RunHost<'_>,
+) -> u8 {
+    let pipeline = args
+        .pipeline
+        .as_deref()
+        .expect("stages were read from a Pipeline");
+    if args.no_stages {
+        if stages.in_place {
+            return refuse(console, args, host, NO_EXTRACTION);
+        }
+        let mut warnings = Vec::new();
+        let code = super::run::extract(args, console, host, &mut None, &mut warnings);
+        warn(console, warnings);
+        return code;
+    }
+    // Every tool this run needs is found and accepts its stage before anything is sent.
+    let mut programs = Vec::new();
+    for step in stages.listed(args).filter(|step| stages.runs(step, args)) {
+        match check(step, pipeline) {
+            Ok(located) => programs.push((step.id.clone(), located)),
+            Err((code, message)) => {
+                console.err(&message);
+                return refuse(console, args, host, code);
+            }
+        }
+    }
+    let mut key = None;
+    let mut extraction = None;
+    // Printed after the stages' lines.
+    let mut warnings = Vec::new();
+    // `--stage` runs one stage over what is committed, and a `view` or `files` source has no
+    // extraction.
+    let alone = stages.in_place || args.stage.is_some();
+    if alone {
+        let generated = args
+            .idempotency_key
+            .is_none()
+            .then(|| Uuid::new_v4().to_string());
+        key = args.idempotency_key.clone().or_else(|| generated.clone());
+        if !key.as_deref().is_some_and(super::valid_idempotency_key) {
+            return refuse(console, args, host, "CLY-RUN-IDEMPOTENCY-KEY-INVALID");
+        }
+        if let Some(generated) = &generated
+            && !args.json
+        {
+            console.out(&format!("Idempotency key: {generated}"));
+        }
+        if args.json {
+            let mut value = json!({});
+            if let Some(generated) = generated {
+                value["idempotency_key"] = json!(generated);
+            }
+            extraction = Some(value);
+        }
+    } else {
+        let mut held = Held {
+            console: &mut *console,
+            hold: args.json,
+            lines: Vec::new(),
+        };
+        let code = super::run::extract(args, &mut held, host, &mut key, &mut warnings);
+        let mut lines = held.lines;
+        if code != EXIT_SUCCESS {
+            for line in lines {
+                console.out(&line);
+            }
+            warn(console, warnings);
+            return code;
+        }
+        if args.json {
+            let last = lines.pop();
+            for line in lines {
+                console.out(&line);
+            }
+            extraction = last.and_then(|line| serde_json::from_str(&line).ok());
+        }
+    }
+    let key = key.expect("a run that succeeded has a key");
+    let outcome = apply(stages, args, &programs, &key, console, host);
+    if let Some(mut value) = extraction {
+        if alone {
+            value["status"] = json!(match outcome.exit {
+                EXIT_SUCCESS => "succeeded",
+                EXIT_RUN_CANCELLED => "cancelled",
+                _ => "failed",
+            });
+        }
+        value["stages"] = Value::Array(outcome.entries);
+        match outcome.exit {
+            EXIT_SUCCESS | EXIT_RUN_CANCELLED => {}
+            // Nothing failed: a stage is held by another run.
+            EXIT_RETRY_LATER => value["code"] = json!(PIPELINE_ACTIVE),
+            _ => value["code"] = json!(STAGE_FAILED),
+        }
+        console.out(&value.to_string());
+    }
+    warn(console, warnings);
+    outcome.exit
+}
+
+/// The warnings of the extraction, as the last lines of the run.
+fn warn(console: &mut dyn Console, warnings: Vec<String>) {
+    for warning in warnings {
+        console.err(&warning);
+    }
+}
+
+/// What the stages of one run came to.
+struct Outcome {
+    /// One object for each stage, as `--json` lists them.
+    entries: Vec<Value>,
+    exit: u8,
+}
+
+/// Runs the stages in order and says what each did.
+fn apply(
+    stages: &Stages,
+    args: &RunArgs,
+    programs: &[(String, Located)],
+    key: &str,
+    console: &mut dyn Console,
+    host: &RunHost<'_>,
+) -> Outcome {
+    let pipeline = args
+        .pipeline
+        .as_deref()
+        .expect("stages were read from a Pipeline");
+    let shown = quoted(args.shown_pipeline.as_deref().unwrap_or(pipeline));
+    let mut entries = Vec::new();
+    // The stages that did not finish: what reads them is not run.
+    let mut unfinished: BTreeSet<&str> = BTreeSet::new();
+    let mut pending: Vec<&str> = Vec::new();
+    let (mut failed, mut busy, mut cancelled) = (false, false, false);
+    for step in stages.listed(args) {
+        let mut entry = Map::new();
+        entry.insert("stage".to_owned(), json!(step.id));
+        entry.insert("tool".to_owned(), json!(step.tool.key()));
+        let blocked: Vec<&str> = step
+            .after
+            .iter()
+            .map(String::as_str)
+            .filter(|id| unfinished.contains(id))
+            .collect();
+        // The command that runs this stage alone, or says what it would call.
+        let command = |plan: bool| {
+            let option = match (plan, kind::of(step.tool).costs_money) {
+                (true, _) => " --plan",
+                (false, true) => " --with-enrich",
+                (false, false) => "",
+            };
+            format!("{CLI} run {shown} --stage {}{option}", step.id)
+        };
+        let Some((_, program)) = programs.iter().find(|(id, _)| *id == step.id) else {
+            pending.push(&step.id);
+            entry.insert("status".to_owned(), json!("pending"));
+            entry.insert("command".to_owned(), json!(command(true)));
+            entries.push(Value::Object(entry));
+            continue;
+        };
+        if host.cancellation.is_cancelled() {
+            cancelled = true;
+            unfinished.insert(&step.id);
+            entry.insert("status".to_owned(), json!("cancelled"));
+            entries.push(Value::Object(entry));
+            continue;
+        }
+        if !blocked.is_empty() {
+            unfinished.insert(&step.id);
+            if !args.json {
+                console.out(&format!(
+                    "{}: not run, because stage {} did not finish.",
+                    name(step),
+                    blocked.join(", ")
+                ));
+            }
+            entry.insert("status".to_owned(), json!("skipped"));
+            entry.insert("after".to_owned(), json!(blocked));
+            entries.push(Value::Object(entry));
+            continue;
+        }
+        let ran = execute(
+            step,
+            program,
+            pipeline,
+            &stage_key(key, &step.id),
+            args,
+            host,
+        );
+        let (code, answer) = match &ran {
+            Ok(output) => (output.status.code(), answer(&output.stdout)),
+            Err(error) => {
+                console.err(&format!("{} could not be started: {error}", name(step)));
+                (Some(i32::from(EXIT_NOT_STARTED)), Value::Null)
+            }
+        };
+        copy(&answer, &mut entry);
+        if code == Some(i32::from(EXIT_SUCCESS)) {
+            if !args.json {
+                console.out(&format!("{}: {}", name(step), summary(&answer)));
+            }
+            entry.entry("status").or_insert_with(|| json!("succeeded"));
+            entries.push(Value::Object(entry));
+            continue;
+        }
+        unfinished.insert(&step.id);
+        let stopped =
+            code == Some(i32::from(EXIT_RUN_CANCELLED)) || host.cancellation.is_cancelled();
+        cancelled |= stopped;
+        let held = !stopped && code == Some(i32::from(EXIT_RETRY_LATER));
+        busy |= held;
+        failed |= !stopped && !held;
+        entry.insert(
+            "status".to_owned(),
+            json!(match (stopped, held) {
+                (true, _) => "cancelled",
+                (_, true) => "busy",
+                _ => "failed",
+            }),
+        );
+        if let Some(code) = code {
+            entry.insert("exit_code".to_owned(), json!(code));
+        }
+        entry.insert("command".to_owned(), json!(command(false)));
+        let cause = answer["code"]
+            .as_str()
+            .or_else(|| answer["error_code"].as_str())
+            .map(|code| format!(" ({code})"))
+            .unwrap_or_default();
+        let extraction = if stages.in_place || args.stage.is_some() {
+            ""
+        } else {
+            " The extraction committed and is not undone."
+        };
+        console.err(&format!(
+            "{} {}{cause}.{extraction} Run this stage again alone: {}",
+            name(step),
+            match (stopped, held) {
+                (true, _) => "was cancelled",
+                (_, true) => "is busy: another run holds it",
+                _ => "failed",
+            },
+            command(false)
+        ));
+        entries.push(Value::Object(entry));
+    }
+    if let Some(first) = pending.first()
+        && !args.json
+    {
+        console.out(&format!(
+            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run {shown} --plan --stage {first}`, then run with --with-enrich.",
+            pending.join(", ")
+        ));
+    }
+    let exit = if failed {
+        EXIT_RUN_FAILED
+    } else if cancelled {
+        EXIT_RUN_CANCELLED
+    } else if busy && !args.serve_stages {
+        // The service's run did its own work: the run that holds the stage, or the next one,
+        // does the stage's.
+        EXIT_RETRY_LATER
+    } else {
+        EXIT_SUCCESS
+    };
+    Outcome { entries, exit }
+}
+
+/// `path` as it can be pasted into a shell command.
+fn quoted(path: &Path) -> String {
+    let text = path.display().to_string();
+    let plain = text
+        .chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | ':'));
+    if plain {
+        text
+    } else {
+        format!("'{}'", text.replace('\'', r"'\''"))
+    }
+}
+
+/// The JSON object a stage's `run --json` printed, or `Null` when it printed none.
+fn answer(stdout: &[u8]) -> Value {
+    String::from_utf8_lossy(stdout)
+        .lines()
+        .rev()
+        .find_map(|line| {
+            serde_json::from_str::<Value>(line)
+                .ok()
+                .filter(Value::is_object)
+        })
+        .unwrap_or(Value::Null)
+}
+
+/// The fields of a stage's result that its entry carries.
+fn copy(answer: &Value, entry: &mut Map<String, Value>) {
+    for field in [
+        "status",
+        "run_id",
+        "reused",
+        "idle",
+        "error_code",
+        "code",
+        "retryable",
+        "retry_class",
+        "provider_calls",
+        "cache_hits",
+        "cost_usd",
+    ] {
+        if let Some(value) = answer.get(field).filter(|value| !value.is_null()) {
+            entry.insert(field.to_owned(), value.clone());
+        }
+    }
+}
+
+/// One line about a stage that ended with exit code 0.
+fn summary(answer: &Value) -> String {
+    let mut text = if answer["reused"] == true {
+        "already done with this idempotency key.".to_owned()
+    } else if answer["idle"] == true {
+        "nothing new to read.".to_owned()
+    } else {
+        let status = answer["status"].as_str().unwrap_or("succeeded");
+        let rows: Option<u64> = answer["outputs"]
+            .as_array()
+            .filter(|outputs| !outputs.is_empty())
+            .map(|outputs| {
+                outputs
+                    .iter()
+                    .filter_map(|output| output["records"].as_u64())
+                    .sum()
+            });
+        match rows {
+            Some(rows) => format!("{status}, {rows} row(s) written."),
+            None => format!("{status}."),
+        }
+    };
+    if let (Some(calls), Some(cost)) = (
+        answer["provider_calls"].as_u64(),
+        answer["cost_usd"].as_f64(),
+    ) {
+        text.push_str(&format!(" {calls} model call(s), ${cost:.6}."));
+    }
+    text
+}
+
+/// Runs one stage as a child and returns what it printed.
+fn execute(
+    step: &Step,
+    program: &Located,
+    pipeline: &Path,
+    key: &str,
+    args: &RunArgs,
+    host: &RunHost<'_>,
+) -> std::io::Result<Output> {
+    let mut command = verbs::child(step, program, kind::of(step.tool).run, pipeline);
+    command
+        .arg(format!("--idempotency-key={key}"))
+        .arg("--json");
+    if !args.backfill.is_empty() {
+        command.arg("--backfill").arg(args.backfill.join(","));
+    }
+    if args.max_runs != 1 {
+        command.arg("--max-runs").arg(args.max_runs.to_string());
+    }
+    command.args(args.resources.child_args(host.runs_sharing));
+    match &host.pipeline_pin {
+        Some(pin) => command.env(clyote_core::product::env::PIPELINE_CONFIG_SHA256, pin),
+        None => command.env_remove(clyote_core::product::env::PIPELINE_CONFIG_SHA256),
+    };
+    #[cfg(feature = "otel")]
+    super::telemetry::trace_context::configure_child(&mut command);
+    match host.service {
+        Some(service) => {
+            command.envs(service.environment.iter().cloned());
+            super::serve::service_child_output(&mut command, service.children, |event| {
+                log::emit_relayed(&event);
+            })
+        }
+        None => wait(&mut command, host.cancellation),
+    }
+}
+
+/// Runs `command` with its standard error on this process's, and passes a cancellation on to it.
+fn wait(command: &mut Command, cancellation: &dyn CancellationPort) -> std::io::Result<Output> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()?;
+    let mut stdout = child.stdout.take().expect("stdout is piped");
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let mut told = false;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if !told && cancellation.is_cancelled() {
+            super::serve::terminate(child.id());
+            told = true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    Ok(Output {
+        status,
+        stdout: reader.join().unwrap_or_default(),
+        stderr: Vec::new(),
+    })
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/stages/tests.rs"]
+mod tests;

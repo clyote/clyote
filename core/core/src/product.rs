@@ -27,6 +27,10 @@ pub const NAME: &str = "clyote";
 /// The product name as it is written in titles.
 pub const DISPLAY_NAME: &str = "Clyote";
 
+/// The `User-Agent` of a request to a source, unless the manifest sets its own header: the
+/// product name and version, nothing about the machine or its user.
+pub const USER_AGENT: &str = concat!("clyote/", env!("CARGO_PKG_VERSION"));
+
 pub mod env;
 
 /// What a user types for each surface. A surface states this as its identity with `--version`, which
@@ -83,6 +87,8 @@ pub mod telemetry {
     /// The namespace of the instruments, spans and attributes of the runtime executable and the
     /// libraries: every such name is this, then a lower-case dotted path.
     pub const NAMESPACE: &str = "clyote.";
+    /// The event of an enrich stage that `clyote serve` will not run.
+    pub const SERVE_STAGE_NOT_RUN_EVENT: &str = "clyote_serve_stage_not_run";
     /// The spans of `clyote remove`.
     pub const REMOVE_PIPELINE: &str = "clyote.remove.pipeline";
     pub const REMOVE_MANIFEST: &str = "clyote.remove.manifest";
@@ -95,6 +101,19 @@ pub mod document {
     pub const API_VERSION: &str = "clyote/v1";
     /// The `kind` of the view document the product generates for the output of an earlier stage.
     pub const VIEW_KIND: &str = "clyote-view";
+}
+
+/// The names of the structured events on stderr that code reads by name.
+pub mod event {
+    /// What every event name starts with.
+    pub const PREFIX: &str = "clyote_";
+    pub const RUN_PROGRESS: &str = "clyote_run_progress";
+    pub const RUN_LIFECYCLE: &str = "clyote_run_lifecycle";
+    pub const RUN_TERMINAL: &str = "clyote_run_terminal";
+    pub const RUN_START_FAILED: &str = "clyote_run_start_failed";
+    pub const RUN_RESOURCES: &str = "clyote_run_resources";
+    /// A stream that does not paginate got a response that says there is more.
+    pub const MORE_PAGES: &str = "clyote_more_pages";
 }
 
 /// The names of HTTP headers and schema keywords the product defines.
@@ -128,6 +147,23 @@ pub mod mcp {
 macro_rules! resource_uri {
     ($path:literal) => {
         concat!("clyote://", $path)
+    };
+}
+
+/// The path of the agent skill below a directory of agent files. A macro so that `include_str!`
+/// can build with it.
+#[macro_export]
+macro_rules! skill_path {
+    () => {
+        "skills/clyote/SKILL.md"
+    };
+}
+
+/// The path of the subagent file below a directory of agent files.
+#[macro_export]
+macro_rules! subagent_path {
+    () => {
+        "agents/clyote.md"
     };
 }
 

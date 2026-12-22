@@ -33,19 +33,19 @@ Pipeline document. It only accepts static streams and never contacts the source.
 
 ```sh
 # every stream, full refresh
-clyote create pipeline --pipeline pokemon --source pokeapi \
+clyote create pipeline pokemon --source pokeapi \
   --destination local --destination-value path=/var/lib/clyote/pokemon \
   --destination-value format=parquet --dir ./pipelines-repo --all --yes
 
 # incremental where supported, full refresh elsewhere
 # (a manifest of your own goes under ./pipelines-repo/manifests/<id>/manifest.yaml)
-clyote create pipeline --pipeline events --source events \
+clyote create pipeline events --source events \
   --destination gcs --destination-value bucket=example-bucket \
   --destination-value format=parquet --dir ./pipelines-repo \
   --all --mode incremental --yes
 
 # named streams, each with its own mode
-clyote create pipeline --pipeline selected --source events \
+clyote create pipeline selected --source events \
   --destination local --destination-value path=/var/lib/clyote/selected \
   --destination-value format=parquet --dir ./pipelines-repo \
   --stream items --stream events:incremental --source-value page_size=50 --yes

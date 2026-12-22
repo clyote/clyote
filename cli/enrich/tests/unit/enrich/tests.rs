@@ -396,3 +396,29 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn an_unfit_column_is_named_with_the_type_found_and_never_the_value() {
+    let target = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Utf8, false),
+        Field::new("total", DataType::Int64, true),
+    ]));
+    for (rows, column, found) in [
+        (
+            json!([{"id": "a", "total": 1}, {"id": "b", "total": "canary"}]),
+            "total",
+            "string",
+        ),
+        (json!([{"id": "a", "total": [1]}]), "total", "array"),
+        (json!([{"total": 1}]), "id", "null"),
+    ] {
+        let rows = rows.as_array().unwrap();
+        let (field, type_found) = unfit_column(&target, rows).unwrap();
+        assert_eq!((field.name().as_str(), type_found), (column, found));
+        assert_eq!(
+            to_batches("surveys-test", &target, "memo_analysis", rows),
+            Err(ExecutionError::OutputRowsInvalid)
+        );
+    }
+    assert_eq!(declared_type(target.field(1).data_type()), "integer");
+}

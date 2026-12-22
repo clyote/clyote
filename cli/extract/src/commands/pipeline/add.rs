@@ -41,7 +41,7 @@ pub(crate) struct AddArgs {
     #[arg(skip)]
     enrich_stage: Option<String>,
     /// The stream the stage reads. Needed when the Pipeline selects several streams.
-    #[arg(long = "enrich-stream", value_name = "STREAM")]
+    #[arg(long = "stream", value_name = "STREAM")]
     enrich_stream: Option<String>,
     /// What the model reads: text:COLUMN, file, or files:CONTENT_TYPE_PREFIX.
     #[arg(long = "enrich-input", value_name = "INPUT")]
@@ -58,9 +58,18 @@ pub(crate) struct AddArgs {
     /// The output table's key, COLUMN[,COLUMN]. Default the stream's primary key.
     #[arg(long = "enrich-key", value_name = "COLUMNS")]
     enrich_key: Option<String>,
-    /// The model, PROJECT/LOCATION/NAME.
-    #[arg(long = "enrich-model", value_name = "P/L/N")]
+    /// The model provider: vertex, the default, or chat_completions, any endpoint that takes the chat-completions request (experimental).
+    #[arg(long = "enrich-provider", value_parser = ["vertex", "chat_completions"])]
+    enrich_provider: Option<String>,
+    /// The base URL of a chat_completions endpoint: HTTPS, or HTTP on a loopback host with a port.
+    #[arg(long = "enrich-endpoint", value_name = "URL")]
+    enrich_endpoint: Option<String>,
+    /// The model: the name a chat_completions endpoint takes, or PROJECT/LOCATION/NAME for vertex.
+    #[arg(long = "enrich-model", value_name = "MODEL")]
     enrich_model: Option<String>,
+    /// The endpoint's key as a secret by reference, such as env:NAME, never the key itself.
+    #[arg(long = "enrich-api-key-secret", value_name = "REF")]
+    enrich_api_key_secret: Option<String>,
     /// The most tokens, input plus output, the stage may use.
     #[arg(long = "enrich-max-tokens", value_name = "N")]
     enrich_max_tokens: Option<u64>,
@@ -76,6 +85,9 @@ pub(crate) struct AddArgs {
     /// Model prices for reporting, INPUT_TEXT,INPUT_AUDIO,OUTPUT, USD per million tokens.
     #[arg(long = "enrich-pricing", value_name = "PRICES")]
     enrich_pricing: Option<String>,
+    /// Check the stage and say what would be written, and write nothing.
+    #[arg(long)]
+    plan: bool,
 }
 
 /// What a successful run reports.
@@ -84,6 +96,8 @@ struct Done {
     stage: String,
     files: Vec<PathBuf>,
     warning: Option<String>,
+    /// With `--plan`: the lines that were not inserted into the Pipeline file.
+    planned: Option<String>,
 }
 
 pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
@@ -103,17 +117,33 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
     match add(&args, &pipeline) {
         Ok(done) => {
             if json {
+                let mut report = serde_json::json!({
+                    "schema_version": 1,
+                    "pipeline": done.pipeline,
+                    "stage": done.stage,
+                    "files": done.files,
+                    "warning": done.warning,
+                });
+                if let Some(lines) = &done.planned {
+                    report["plan"] = serde_json::json!(true);
+                    report["content"] = serde_json::json!(lines);
+                }
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "schema_version": 1,
-                        "pipeline": done.pipeline,
-                        "stage": done.stage,
-                        "files": done.files,
-                        "warning": done.warning,
-                    }))
-                    .expect("a result serializes")
+                    serde_json::to_string_pretty(&report).expect("a result serializes")
                 );
+            } else if let Some(lines) = &done.planned {
+                if let Some(warning) = &done.warning {
+                    eprintln!("warning: {warning}");
+                }
+                println!(
+                    "Nothing was written. Without --plan this adds stage {} to {}:\n{lines}",
+                    done.stage,
+                    done.pipeline.display()
+                );
+                for file in &done.files {
+                    println!("and writes {}", file.display());
+                }
             } else {
                 if let Some(warning) = &done.warning {
                     eprintln!("warning: {warning}");
@@ -134,15 +164,37 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
     }
 }
 
-/// Removes what a failed run staged: the temporary Pipeline and the starter files it wrote.
+/// Removes what a failed run or a plan staged: the temporary Pipeline, the starter files it wrote
+/// and the folders it made for them.
 struct Cleanup(Vec<PathBuf>);
 
 impl Drop for Cleanup {
     fn drop(&mut self) {
-        for path in &self.0 {
-            let _ = std::fs::remove_file(path);
+        // The last made goes first: a folder is removed once its files are.
+        for path in self.0.iter().rev() {
+            if std::fs::remove_file(path).is_err() {
+                let _ = std::fs::remove_dir(path);
+            }
         }
     }
+}
+
+/// The lines `after` has that `before` had not, where the lines are inserted in one place.
+fn inserted_lines(before: &str, after: &str) -> String {
+    let before: Vec<&str> = before.lines().collect();
+    let after: Vec<&str> = after.lines().collect();
+    let head = before
+        .iter()
+        .zip(&after)
+        .take_while(|(old, new)| old == new)
+        .count();
+    let tail = before[head..]
+        .iter()
+        .rev()
+        .zip(after[head..].iter().rev())
+        .take_while(|(old, new)| old == new)
+        .count();
+    after[head..after.len() - tail].join("\n")
 }
 
 fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
@@ -157,7 +209,10 @@ fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
         || args.enrich_operation.is_some()
         || args.enrich_table.is_some()
         || args.enrich_key.is_some()
+        || args.enrich_provider.is_some()
+        || args.enrich_endpoint.is_some()
         || args.enrich_model.is_some()
+        || args.enrich_api_key_secret.is_some()
         || args.enrich_max_tokens.is_some()
         || args.enrich_period.is_some()
         || args.enrich_max_input_tokens_per_item.is_some()
@@ -221,7 +276,10 @@ fn build(
                 operation: args.enrich_operation.clone(),
                 table: args.enrich_table.clone(),
                 key: args.enrich_key.clone(),
+                provider: args.enrich_provider.clone(),
+                endpoint: args.enrich_endpoint.clone(),
                 model: args.enrich_model.clone(),
+                api_key_secret: args.enrich_api_key_secret.clone(),
                 max_tokens: args.enrich_max_tokens,
                 period: args.enrich_period.clone(),
                 max_input_tokens_per_item: args.enrich_max_input_tokens_per_item,
@@ -347,6 +405,9 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     for (relative, content) in &first.files {
         let target = directory.join(relative);
         if let Some(parent) = target.parent() {
+            if !parent.exists() {
+                cleanup.0.push(parent.to_path_buf());
+            }
             std::fs::create_dir_all(parent)
                 .map_err(|error| vec![io_problem("create", parent, &error)])?;
         }
@@ -379,7 +440,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
             }
             None => {
                 warning = Some(
-                    "clyote enrich is not installed: the output schema of the stage is the placeholder {type: object}; run `clyote enrich validate --print-schema` and write the schema in".to_owned(),
+                    "clyote enrich is not installed: the output schema of the stage is the placeholder {type: object}; remove the `schema` key, or write the one `clyote show pipeline FILE --stage ID` prints in its place".to_owned(),
                 );
             }
         }
@@ -413,6 +474,16 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
             ))]);
         }
     }
+    if args.plan {
+        // Dropping `cleanup` removes the temporary Pipeline and the starter files.
+        return Ok(Done {
+            pipeline: path.to_path_buf(),
+            stage: built.id,
+            files: written,
+            warning,
+            planned: Some(inserted_lines(&text, &inserted)),
+        });
+    }
     std::fs::rename(&temporary, path).map_err(|error| vec![io_problem("replace", path, &error)])?;
     // The files and the new Pipeline stay: nothing is removed from here on.
     cleanup.0.clear();
@@ -421,5 +492,6 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         stage: built.id,
         files: written,
         warning,
+        planned: None,
     })
 }

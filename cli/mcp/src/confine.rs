@@ -128,6 +128,15 @@ pub(crate) struct Workdir {
     root: PathBuf,
 }
 
+/// Whether `root`, a resolved directory, holds too much to serve: the root of a file system, or
+/// the home directory.
+pub(crate) fn too_broad(root: &Path, home: Option<&Path>) -> bool {
+    root.parent().is_none()
+        || home
+            .and_then(|home| home.canonicalize().ok())
+            .is_some_and(|home| home == root)
+}
+
 /// `path` as the operating system reads it: each existing component has its symbolic links
 /// followed before the next one is applied, so `link/..` is the parent of the link's target and
 /// not the directory that holds the link. The components after the first one that does not exist
@@ -276,7 +285,10 @@ impl Workdir {
                     None => Ok(None),
                 }
             };
-        if usage == Use::Companion {
+        // `clyote validate` and `clyote run` hand each stage of the document to its tool, so what a
+        // stage reads is judged for them too.
+        let staged = matches!(usage, Use::Validate | Use::Write) && holds_stages(&document);
+        if usage == Use::Companion || staged {
             self.files(&document, directory, argument, false)?;
         }
         if let Some(blocks) = clyote_core::resolve_pipeline_blocks(pipeline, &document) {
@@ -299,8 +311,11 @@ impl Workdir {
                             Some(clyote_core::product::document::VIEW_KIND) => "view",
                             Some(kind) => kind,
                         };
+                        // The stages of a `view` or `files` source read it in place, without
+                        // an extraction, and `run` is how they run.
+                        let in_place = staged && matches!(source_type, "view" | "files");
                         match usage {
-                            Use::Read | Use::Write if source_type != "api" => {
+                            Use::Read | Use::Write if source_type != "api" && !in_place => {
                                 return Err(Refusal::new(
                                     SOURCE_TYPE_REFUSED,
                                     argument,
@@ -326,7 +341,7 @@ impl Workdir {
                             }
                             _ => {}
                         }
-                        if usage == Use::Companion {
+                        if usage == Use::Companion || in_place {
                             let manifest_base = checked.parent().unwrap_or(&self.root);
                             // Only a `files` or a `view` manifest names files a companion reads.
                             // The `path` of an `api` stream is a URL path of the API, which a
@@ -725,6 +740,24 @@ mod tests {
                 "{rest}{manifest}"
             );
         }
+    }
+
+    #[test]
+    fn a_stage_file_outside_is_refused_for_the_commands_that_run_stages() {
+        let (dir, workdir) = sandbox("run-stage-files");
+        let api = "kind: manifest\nstreams:\n  - name: items\n    path: /items\n";
+        let inside = "transform:\n  s:\n    inputs: [{stream: items}]\n    outputs:\n      t:\n        sql: t.sql\n";
+        let path = bundle(&dir, inside, "", api, LOCAL);
+        for usage in [Use::Validate, Use::Write] {
+            assert_eq!(workdir.pipeline(&path, "/c", usage), Ok(()));
+        }
+        let outside = inside.replace("t.sql", "../../outside/t.sql");
+        let path = bundle(&dir, &outside, "", api, LOCAL);
+        for usage in [Use::Validate, Use::Write] {
+            assert_eq!(code(workdir.pipeline(&path, "/c", usage)), PATH_OUTSIDE);
+        }
+        // A read runs no stage.
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
     }
 
     #[cfg(target_os = "linux")]

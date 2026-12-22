@@ -1,0 +1,210 @@
+//! The manifest `detect pagination` and `infer schema` work on, and what they read the API with.
+//!
+//! A manifest is enough: it is named by its id or its file, and its values come from the flags.
+//! When the flags give none and one Pipeline of the bundle reads that very file, that Pipeline's
+//! values and network settings are used, and the command says so. A file that only has the id of a
+//! manifest a Pipeline reads gets nothing of it: a secret goes to the host the manifest names.
+//! `--pipeline` names the Pipeline instead.
+use crate::commands::pipeline::{Problem, source_values_of_flags};
+use clyote_core::read_document_value;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+/// The manifest a command was given: by name or file, or through a Pipeline.
+#[derive(clap::Args, Debug, Clone)]
+pub(crate) struct SubjectArgs {
+    /// The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`.
+    #[arg(value_name = "MANIFEST", required_unless_present = "pipeline")]
+    pub(crate) name: Option<String>,
+    /// A Pipeline that reads the manifest: its values, secrets and network settings are used.
+    #[arg(long)]
+    pub(crate) pipeline: Option<PathBuf>,
+    /// The bundle: the directory that holds `manifests/` and `pipelines/`.
+    #[arg(long, default_value = ".")]
+    pub(crate) dir: PathBuf,
+    /// A non-secret value of the source, NAME=VALUE. Repeatable.
+    #[arg(
+        long = "source-value",
+        value_name = "NAME=VALUE",
+        conflicts_with = "pipeline"
+    )]
+    pub(crate) source_value: Vec<String>,
+    /// A secret of the source, as a reference: NAME=env:VARIABLE. Repeatable.
+    #[arg(
+        long = "source-secret",
+        value_name = "NAME=REFERENCE",
+        conflicts_with = "pipeline"
+    )]
+    pub(crate) source_secret: Vec<String>,
+}
+
+impl SubjectArgs {
+    /// The manifest of a Pipeline, as that Pipeline reads it.
+    pub(crate) fn of_pipeline(pipeline: PathBuf) -> Self {
+        Self {
+            name: None,
+            pipeline: Some(pipeline),
+            dir: PathBuf::from("."),
+            source_value: Vec::new(),
+            source_secret: Vec::new(),
+        }
+    }
+}
+
+/// What a command reads and writes.
+pub(crate) struct Subject {
+    /// The manifest file.
+    pub(crate) manifest: PathBuf,
+    /// The source side of a Pipeline, as the loader takes it.
+    pub(crate) pipeline: Value,
+    /// The Pipeline file the network settings come from, when one is used.
+    pub(crate) pipeline_file: Option<PathBuf>,
+}
+
+/// A manifest's file, from what was typed: a file, or an id under `manifests/` of the bundle.
+fn manifest_file(name: &str, dir: &Path) -> Result<PathBuf, String> {
+    let typed = Path::new(name);
+    let is_file = typed.is_file()
+        || typed.components().count() > 1
+        || [".yaml", ".yml", ".json"]
+            .iter()
+            .any(|end| name.ends_with(end));
+    let file = if is_file {
+        typed.to_owned()
+    } else {
+        dir.join("manifests").join(name).join("manifest.yaml")
+    };
+    if file.is_file() {
+        Ok(file)
+    } else {
+        Err(not_found(format!(
+            "There is no file {}: give the id of a manifest under manifests/, or its file.",
+            file.display()
+        )))
+    }
+}
+
+/// The refusal of a manifest argument that names nothing.
+fn not_found(message: String) -> String {
+    Problem::new("CLY-MANIFEST-NOT-FOUND", "source", "/source", message).text()
+}
+
+/// The Pipelines of the bundle whose source is the manifest `id`, sorted.
+fn readers(dir: &Path, id: &str) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir.join("pipelines"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path().join("pipeline.yaml"))
+        .filter(|file| {
+            read_document_value(file, "pipeline")
+                .is_ok_and(|document| document["source"]["manifest"].as_str() == Some(id))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+fn text(problems: &[Problem]) -> String {
+    problems
+        .iter()
+        .map(Problem::text)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A selection of every stream the manifest declares; one without a schema is read as an open object.
+fn every_stream(document: &Value) -> Vec<Value> {
+    document["streams"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|stream| {
+            let declared = super::resolve_local_ref(document, stream);
+            let mut selected = json!({
+                "name": declared["name"].as_str()?,
+                "sync_mode": "full_refresh",
+            });
+            if let Some(namespace) = declared["namespace"].as_str() {
+                selected["namespace"] = json!(namespace);
+            }
+            if declared.get("schema").is_none() {
+                selected["schema"] = json!({"type": "object"});
+            }
+            Some(selected)
+        })
+        .collect()
+}
+
+/// Whether both paths are one file, links followed.
+fn same_file(one: &Path, other: &Path) -> bool {
+    one.canonicalize()
+        .is_ok_and(|one| other.canonicalize().is_ok_and(|other| one == other))
+}
+
+/// Resolve what the command was given.
+pub(crate) fn open(args: &SubjectArgs) -> Result<Subject, String> {
+    if let Some(pipeline) = &args.pipeline {
+        let (manifest, merged) = super::pipeline_manifest(pipeline)?;
+        if let Some(name) = &args.name
+            && manifest_file(name, &args.dir)?.canonicalize().ok() != manifest.canonicalize().ok()
+        {
+            return Err(not_found(format!(
+                "The Pipeline {} does not read the manifest {name}.",
+                pipeline.display()
+            )));
+        }
+        return Ok(Subject {
+            manifest,
+            pipeline: merged,
+            pipeline_file: Some(pipeline.clone()),
+        });
+    }
+    let name = args
+        .name
+        .as_deref()
+        .ok_or_else(|| not_found("Give the manifest's id or its file.".to_owned()))?;
+    let manifest = manifest_file(name, &args.dir)?;
+    let document =
+        read_document_value(&manifest, "source").map_err(|failure| failure.to_string())?;
+    let id = document["id"].as_str().unwrap_or(name).to_owned();
+    if args.source_value.is_empty() && args.source_secret.is_empty() {
+        let readers = readers(&args.dir, &id);
+        if let [only] = readers.as_slice() {
+            let (read, mut merged) = super::pipeline_manifest(only)?;
+            if same_file(&read, &manifest) {
+                eprintln!("Using the values of {}", only.display());
+                // The command was given the manifest: every stream of it, not only those selected.
+                merged["streams"] = Value::Array(every_stream(&document));
+                return Ok(Subject {
+                    manifest,
+                    pipeline: merged,
+                    pipeline_file: Some(only.clone()),
+                });
+            }
+            eprintln!(
+                "Not using the values of {}: it reads another file of the manifest id `{id}`, not {}. Give --source-value and --source-secret for this one.",
+                only.display(),
+                manifest.display()
+            );
+        }
+    }
+    crate::register_for_validation().map_err(|failure| failure.to_string())?;
+    let (config, secrets) =
+        source_values_of_flags(&id, &document, &args.source_value, &args.source_secret)
+            .map_err(|problems| text(&problems))?;
+    Ok(Subject {
+        manifest,
+        pipeline: json!({
+            "id": id,
+            "streams": every_stream(&document),
+            "config": config,
+            "secrets": secrets,
+        }),
+        pipeline_file: None,
+    })
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/manifest/subject/tests.rs"]
+mod tests;

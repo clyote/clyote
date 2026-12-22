@@ -57,7 +57,7 @@ Steps 1 and 2 work offline. Steps 3 and 4 contact `pokeapi.co`. Each run replace
 mkdir -p target/quickstart && cd target/quickstart
 
 # 1. Create a pipeline from the bundled PokeAPI manifest.
-clyote pipeline create --pipeline pokeapi-local --source pokeapi \
+clyote create pipeline pokeapi-local --source pokeapi \
   --destination local --destination-value path=data --destination-value format=parquet \
   --write-mode overwrite --yes
 
@@ -65,7 +65,7 @@ clyote pipeline create --pipeline pokeapi-local --source pokeapi \
 clyote validate --pipeline pipelines/pokeapi-local/pipeline.yaml
 
 # 3. Read a sample page and discard it.
-clyote dry-run --pipeline pipelines/pokeapi-local/pipeline.yaml
+clyote sample --pipeline pipelines/pokeapi-local/pipeline.yaml
 
 # 4. Load the list.
 clyote run --pipeline pipelines/pokeapi-local/pipeline.yaml
@@ -75,10 +75,10 @@ Look for `Pipeline is valid (1 selected stream(s)).` in step 2 and `Run <id>: su
 
 When a command stops with a diagnostic code, the text on standard error shows the next step under the code and ends with `Run clyote explain <code> for what this code means.` `clyote explain <code>` works offline and prints what the code means and what to do about it.
 
-The [local store](docs/operations/run-locally.md) at `pipelines/pokeapi-local/data` holds Parquet objects, state and run history. Use `clyote-ops` to read the committed data.
+The [local store](docs/operations/run-locally.md) at `pipelines/pokeapi-local/data` holds Parquet objects, state and run history. Use `clyote export` to read the committed data.
 
 ```sh
-clyote-ops export --pipeline pipelines/pokeapi-local/pipeline.yaml --jsonl --max-records 1
+clyote export --pipeline pipelines/pokeapi-local/pipeline.yaml --jsonl --max-records 1
 ```
 
 For [Bulbasaur](https://pokeapi.co/api/v2/pokemon?limit=1), look for this record in the `_clyote_record_json` field.
@@ -124,7 +124,7 @@ The tree holds eighteen destination types: GCS, local directory, S3, Azure Blob 
 
 The [output contract](docs/reference/output-contract.md) gives every table and file row the full record in `_clyote_record_json` alongside `_clyote_*` control columns. [Pub/Sub](docs/reference/destinations/pubsub.md) carries JSON in the message body and control values in attributes. `devnull` discards records.
 
-Compare [sources](docs/reference/sources/README.md) and [destinations](docs/reference/destinations/README.md) by feature, evidence and stability. The evidence is what the tests ran against. **Tested** means tests ran against the real engine or service. **Emulator-tested** means tests ran only against local emulators, as for S3 and Azure Blob Storage. **Stand-ins only** means the tests ran only against recording transports or loopback fakes, as for ClickHouse, Databricks, Redshift, Snowflake, Google Sheets, Pub/Sub and Kafka. The stability is a separate fact: **Experimental** features may change, and a destination with no run against a real service or an emulator in this repository's tests is experimental. `clyote destination list` shows the stability of each destination, and `clyote validate` prints a notice, not a failure, for a Pipeline that uses an experimental one. No experimental destination is in the default build. Check the [delivery guarantees and known gaps](docs/reference/delivery-guarantees.md) for your destination.
+Compare [sources](docs/reference/sources/README.md) and [destinations](docs/reference/destinations/README.md) by feature, evidence and stability. The evidence is what the tests ran against. **Tested** means tests ran against the real engine or service. **Emulator-tested** means tests ran only against local emulators, as for S3 and Azure Blob Storage. **Stand-ins only** means the tests ran only against recording transports or loopback fakes, as for ClickHouse, Databricks, Redshift, Snowflake, Google Sheets, Pub/Sub and Kafka. The stability is a separate fact: **Experimental** features may change, and a destination with no run against a real service or an emulator in this repository's tests is experimental. `clyote list destinations` shows the stability of each destination, and `clyote validate` prints a notice, not a failure, for a Pipeline that uses an experimental one. No experimental destination is in the default build. Check the [delivery guarantees and known gaps](docs/reference/delivery-guarantees.md) for your destination.
 
 ## What Clyote does not do
 
@@ -145,7 +145,7 @@ The small channel (Clyote) carries raw data, `clyote-transform` is the floodgate
 - [`clyote-ops`](docs/reference/cli.md) exports data and maintains the store.
 - [`clyote-mcp`](docs/operations/mcp.md) serves Clyote to an AI agent over MCP, in read-only mode unless you start it with `--allow-effects`.
 
-All four are part of the `clyote` executable: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are links to the same file, and a build can leave any of the four out ([how](docs/reference/cli.md#commands-of-the-other-surfaces)).
+All four are part of the `clyote` executable: `clyote run` (transform stages), `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are links to the same file, and a build can leave any of the four out ([how](docs/reference/cli.md#commands-of-the-other-surfaces)).
 
 ## Documentation and feedback
 

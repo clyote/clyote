@@ -1,6 +1,6 @@
 //! Stage insertion: `clyote create stage` inserts one stage into a Pipeline file that exists, keeps
 //! every byte outside the inserted lines, and refuses before it writes anything.
-#![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
+#![cfg(all(unix, feature = "http", feature = "localfs", feature = "gcs"))]
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -112,16 +112,42 @@ fn refusals(output: &Output) -> Vec<String> {
         .collect()
 }
 
-/// `clyote validate` accepts the Pipeline with its new stage.
+/// `clyote validate` accepts the Pipeline with its new stage. The stage's own check is a fake
+/// companion's: these tests are of what `pipeline add` wrote into the Pipeline.
 fn validates(bundle: &Bundle) {
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--pipeline"])
         .arg(bundle.pipeline())
-        .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
-        .env("CLYOTE_ENRICH_BIN", "/nonexistent/clyote-enrich")
+        .env(
+            "CLYOTE_TRANSFORM_BIN",
+            accepting(bundle, clyote_core::product::command::TRANSFORM),
+        )
+        .env(
+            "CLYOTE_ENRICH_BIN",
+            accepting(bundle, clyote_core::product::command::ENRICH),
+        )
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", output_text(&output));
+}
+
+/// A companion that answers its identity and accepts every `validate`, outside the bundle.
+#[cfg(unix)]
+fn accepting(bundle: &Bundle, product: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let name = bundle.0.file_name().unwrap().to_string_lossy();
+    let companion = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{product}.sh"));
+    std::fs::write(
+        &companion,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n  --version) printf '{{\"product\":\"{product}\",\"version\":\"{}\"}}\\n' ;;\n  validate) exit 0 ;;\n  *) exit 64 ;;\nesac\n",
+            env!("CARGO_PKG_VERSION")
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&companion, std::fs::Permissions::from_mode(0o755)).unwrap();
+    companion
 }
 
 fn succeeded(output: &Output) {
@@ -295,7 +321,7 @@ fn t51_each_refusal_comes_before_any_write() {
                 "10",
                 "--enrich-key",
                 "name",
-                "--enrich-stream",
+                "--stream",
                 "nope",
             ],
             "CLY-STAGE-INPUT-INVALID",
@@ -312,7 +338,7 @@ fn t51_each_refusal_comes_before_any_write() {
                 "10",
                 "--enrich-key",
                 "name",
-                "--enrich-stream",
+                "--stream",
                 "other:pokemon",
             ],
             "CLY-STAGE-INPUT-ELSEWHERE",
@@ -355,4 +381,73 @@ fn t51_each_refusal_comes_before_any_write() {
         );
         assert_eq!(bundle.files(), before, "{flags:?} wrote");
     }
+}
+
+#[test]
+fn a_chat_completions_stage_is_added_with_its_endpoint_and_model() {
+    let bundle = Bundle::new();
+    succeeded(&bundle.add(&[
+        "--kind",
+        "enrich",
+        "--enrich-input",
+        "text:name",
+        "--enrich-provider",
+        "chat_completions",
+        "--enrich-endpoint",
+        "http://127.0.0.1:8000/v1",
+        "--enrich-model",
+        "org/local-model",
+        "--enrich-api-key-secret",
+        "env:MODEL_KEY",
+        "--enrich-max-tokens",
+        "5000000",
+        "--enrich-key",
+        "name",
+    ]));
+    let text = bundle.text();
+    for written in [
+        "chat_completions",
+        "http://127.0.0.1:8000/v1",
+        "org/local-model",
+        "env:MODEL_KEY",
+    ] {
+        assert!(text.contains(written), "{written}: {text}");
+    }
+    let other = Bundle::new();
+    let before = other.files();
+    let output = other.add(&[
+        "--kind",
+        "enrich",
+        "--enrich-input",
+        "text:name",
+        "--enrich-model",
+        "p/l/n",
+        "--enrich-endpoint",
+        "http://127.0.0.1:8000/v1",
+        "--enrich-max-tokens",
+        "10",
+        "--enrich-key",
+        "name",
+    ]);
+    assert_eq!(refusals(&output), ["CLY-PIPELINE-ADD-REFUSED"]);
+    assert_eq!(other.files(), before);
+}
+
+#[test]
+fn a_planned_stage_shows_its_lines_and_writes_nothing() {
+    let bundle = Bundle::new();
+    let before = bundle.files();
+    let output = bundle.add(&["--kind", "transform", "--plan"]);
+    succeeded(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["plan"], true);
+    assert!(
+        report["content"]
+            .as_str()
+            .unwrap()
+            .contains("pokemon-transform:"),
+        "{report}"
+    );
+    assert_eq!(bundle.files(), before, "--plan wrote");
+    assert!(!bundle.0.join("pipelines/pokemon/sql").exists());
 }

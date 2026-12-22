@@ -52,6 +52,7 @@ enum Command {
     /// Enrich what Clyote committed: call the model for each input row and write each output table
     /// to the pipeline's GCS or local destination. Exit codes: 0 succeeded, 2 could not start, 3
     /// failed (budget, breaker, credentials), 4 cancelled.
+    #[command(hide = true)]
     Run {
         #[command(flatten)]
         name: PipelineName,
@@ -60,6 +61,7 @@ enum Command {
     },
     /// Print what a run would call and cost: items, model calls, cache hits, tokens and USD. Nothing
     /// is paid and nothing is written.
+    #[command(hide = true)]
     Plan {
         #[command(flatten)]
         name: PipelineName,
@@ -69,18 +71,25 @@ enum Command {
     /// Print what a stage holds in its control area, read only: its batch jobs and their phase, the
     /// installation ledger's holds for batch jobs and running runs, and the tokens used in
     /// the period at each level. No model is called and nothing is written or released.
+    #[command(hide = true)]
     Status(StatusArgs),
     /// Check a pipeline's enrich stage, its taxonomy and prompt files and its output table
     /// schemas without network, store or lease: exit code 0 when valid, 2 when not.
+    #[command(hide = true)]
     Validate {
         #[command(flatten)]
         name: PipelineName,
         #[command(flatten)]
         args: ValidateArgs,
+        /// Print the schema the stage computes for this output table, whatever the Pipeline
+        /// declares: what `create stage` writes into the file.
+        #[arg(long, value_name = "TABLE", hide = true)]
+        print_schema: Option<String>,
     },
     /// Print what a pipeline's enrich stage reads, calls and writes, offline: the input stream,
     /// what each operation reads, the model, the three token limits and, per output table, its complete
     /// schema and output pipeline id.
+    #[command(hide = true)]
     Describe(DescribeArgs),
     /// Run one operation of a stage over a small labelled set for two or more models, and print each
     /// model's agreement with the labels and what it cost. This calls the models and counts against the
@@ -128,46 +137,6 @@ enum Command {
 const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
     &[
-        Ann {
-            path: &["run"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::Spends,
-            effect_flags: &[],
-            reaches: &[Reach::Destination, Reach::Model],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["plan"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::None,
-            effect_flags: &[],
-            reaches: &[Reach::Destination],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["status"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::None,
-            effect_flags: &[],
-            reaches: &[Reach::Destination],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["validate"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::None,
-            effect_flags: &[],
-            reaches: &[],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["describe"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::None,
-            effect_flags: &[],
-            reaches: &[Reach::Destination],
-            unavailable_feature: None,
-        },
         Ann {
             path: &["eval"],
             takes_documents: &["pipeline:reads"],
@@ -227,7 +196,12 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     ]
 };
 
-/// The telemetry of every visible leaf command of `clyote enrich`, by its path, beside
+/// The commands the verbs of `clyote` run in a child process (`run`, `validate`, `sample`, `show`,
+/// `status` and `serve` of a stage). Help hides them: no one types them.
+#[cfg(test)]
+const INTERNAL: &[&str] = &["run", "plan", "status", "validate", "describe"];
+
+/// The telemetry of every leaf command of `clyote enrich`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `enrich.` and its path with dots and `_`
 /// for `-`; `run`, `plan` and `eval` keep the spans of their own, and `completions` and `help` only
 /// print. The table test checks that every visible leaf has exactly one entry.
@@ -307,10 +281,17 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Eval(args) => clyote_runtime::telemetry::command("enrich.eval", || eval(&args)),
         Command::Status(args) => status(&args),
-        Command::Validate { name, mut args } => {
+        Command::Validate {
+            name,
+            mut args,
+            print_schema,
+        } => {
             let quiet = args.json || cli.quiet;
             match name.apply(&mut args.pipeline, "enrich validate", quiet) {
-                Ok(()) => validate(&args),
+                Ok(()) => match print_schema {
+                    Some(table) => crate::validate::print_schema(&args, &table),
+                    None => validate(&args),
+                },
                 Err(code) => code,
             }
         }

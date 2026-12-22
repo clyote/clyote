@@ -297,7 +297,6 @@ paths:
         .args([
             "create",
             "pipeline",
-            "--pipeline",
             "openapi",
             "--source",
             "openapi",

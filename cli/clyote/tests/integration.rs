@@ -6,6 +6,10 @@ mod documentation_commands;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+#[cfg(all(feature = "transform", feature = "enrich"))]
+#[path = "stages.rs"]
+mod stages;
+
 const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -69,7 +73,8 @@ fn each_word_runs_its_surface_with_no_other_executable_beside() {
         text(&run(&clyote, &["--version"], &[]).stdout),
         format!("clyote {VERSION}\n")
     );
-    for word in held() {
+    // `transform` is not a word a person types: it answers with the new command.
+    for word in held().into_iter().filter(|word| *word != "transform") {
         let output = run(&clyote, &[word, "--version"], &[]);
         assert_eq!(
             output.status.code(),
@@ -141,6 +146,8 @@ fn a_variable_still_names_another_executable_for_a_word() {
     );
 }
 
+// Only a build that holds every surface has no companion to speak of.
+#[cfg(all(feature = "transform", feature = "enrich"))]
 #[test]
 fn help_lists_one_command_tree_with_no_companion_section() {
     let directory = scratch("help");

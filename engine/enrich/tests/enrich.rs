@@ -45,6 +45,25 @@ fn the_example_validates() {
 }
 
 #[test]
+fn a_provider_says_what_it_cannot_do_and_which_can() {
+    let pipeline = edited(|c| {
+        c["enrich"]["model"] = json!({
+            "provider": "chat_completions",
+            "endpoint": "http://127.0.0.1:8080/v1",
+            "name": "local-model:8b",
+            "api_key_secret": "env:MODEL_KEY",
+        });
+    });
+    let errors = parse(&pipeline).expect_err("audio cannot be sent");
+    assert_eq!(
+        found(&errors),
+        [("ENR-PROVIDER-UNSUPPORTED", "/enrich/audio".to_owned())]
+    );
+    let detail = errors[0].detail.as_deref().unwrap_or_default();
+    assert!(detail.ends_with("providers that can: vertex"), "{detail}");
+}
+
+#[test]
 fn defaults_fill_what_the_example_leaves_out() {
     let pipeline = edited(|c| {
         c["enrich"].as_object_mut().unwrap().remove("audio");
@@ -147,6 +166,44 @@ fn an_unknown_key_is_refused_at_its_pointer() {
             "{pointer}"
         );
     }
+}
+
+#[test]
+fn an_unknown_key_that_is_close_to_a_known_one_names_it() {
+    let detail = |parent: &str, key: &str| {
+        let pipeline = edited(|c| {
+            c.pointer_mut(parent).unwrap()[key] = json!(1);
+        });
+        let diagnostics = parse(&pipeline).expect_err("refused");
+        diagnostics[0].detail.clone()
+    };
+    assert_eq!(
+        detail("/enrich/model", "max_output_tokens").as_deref(),
+        Some("set enrich.<stage>.budget.max_output_tokens_per_item")
+    );
+    assert_eq!(
+        detail("/enrich/model", "projetc").as_deref(),
+        Some("did you mean `project`?")
+    );
+    assert_eq!(detail("/enrich/model", "zzz"), None);
+    // The other provider's model block says the same about a token cap.
+    let chat = edited(|c| {
+        c["enrich"]["model"] = json!({
+            "provider": "chat_completions",
+            "endpoint": "http://127.0.0.1:8080/v1",
+            "name": "local-model",
+            "max_output_tokens": 1,
+        });
+    });
+    let errors = parse(&chat).expect_err("refused");
+    let unknown = errors
+        .iter()
+        .find(|error| error.code == "ENR-UNKNOWN-KEY")
+        .expect("the unknown key");
+    assert_eq!(
+        unknown.detail.as_deref(),
+        Some("set enrich.<stage>.budget.max_output_tokens_per_item")
+    );
 }
 
 #[test]

@@ -21,6 +21,9 @@ pub(crate) enum ShowCommand {
         /// Its name or its file; not needed when there is only one pipeline.
         #[arg(value_name = "PIPELINE")]
         name: Option<String>,
+        /// Show one stage of the pipeline: what it reads, calls and writes.
+        #[arg(long, value_name = "NAME")]
+        stage: Option<String>,
     },
     /// Show one manifest: its streams and every value its config_schema asks for.
     Manifest {
@@ -68,7 +71,7 @@ fn is_file(target: &str) -> bool {
 
 pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
     match command {
-        ShowCommand::Pipeline { name } => {
+        ShowCommand::Pipeline { name, stage } => {
             let mut pipeline = None;
             const COMMAND: &str = "show pipeline";
             let name = PipelineName { name };
@@ -76,7 +79,10 @@ pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
                 .select_into(&mut pipeline, COMMAND, json)
                 .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
             {
-                Ok(path) => inspect::file(&path, json),
+                Ok(path) => match stage {
+                    Some(stage) => ExitCode::from(super::stages::show(&path, &stage, json)),
+                    None => inspect::file(&path, json),
+                },
                 Err(code) => code,
             }
         }

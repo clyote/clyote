@@ -253,6 +253,9 @@
               "endpoint"
             ],
             "properties": {
+              "provider": {
+                "const": "vertex"
+              },
               "endpoint": {
                 "pattern": "^https://"
               }
@@ -281,13 +284,62 @@
           },
           "required": [
             "provider",
-            "project",
-            "location",
             "name"
+          ],
+          "anyOf": [
+            {
+              "title": "vertex",
+              "required": [
+                "project",
+                "location"
+              ],
+              "properties": {
+                "provider": {
+                  "const": "vertex"
+                },
+                "name": {
+                  "pattern": "^[A-Za-z0-9._-]+$"
+                },
+                "endpoint": {
+                  "pattern": "^https?://[^/?#@\\s\\\\]+/?$"
+                },
+                "api_key_secret": false
+              }
+            },
+            {
+              "title": "chat_completions (experimental)",
+              "required": [
+                "endpoint"
+              ],
+              "properties": {
+                "provider": {
+                  "const": "chat_completions"
+                },
+                "name": {
+                  "pattern": "^[!-~]+$"
+                },
+                "endpoint": {
+                  "description": "The base URL of the endpoint; `/chat/completions` is added to it. HTTPS, or HTTP on a loopback host with an explicit port.",
+                  "pattern": "^https?://[^?#@\\s\\\\]+$"
+                },
+                "project": false,
+                "location": false,
+                "thinking_budget": false,
+                "allow_custom_endpoint": false
+              }
+            }
           ],
           "properties": {
             "provider": {
-              "const": "vertex"
+              "description": "`vertex`, or the experimental `chat_completions`.",
+              "anyOf": [
+                {
+                  "const": "vertex"
+                },
+                {
+                  "const": "chat_completions"
+                }
+              ]
             },
             "project": {
               "type": "string",
@@ -305,8 +357,7 @@
             "name": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9._-]+$"
+              "maxLength": 128
             },
             "thinking_budget": {
               "type": "integer",
@@ -314,11 +365,17 @@
               "maximum": 32768
             },
             "endpoint": {
-              "description": "Overrides the Vertex origin. HTTPS defaults to aiplatform.googleapis.com or a regional Vertex host on port 443. HTTP requires a loopback host and an explicit port and uses a placeholder token.",
+              "description": "With `vertex`, overrides the Vertex origin: HTTPS defaults to aiplatform.googleapis.com or a regional Vertex host on port 443, and HTTP requires a loopback host and an explicit port and uses a placeholder token.",
               "type": "string",
               "minLength": 1,
-              "maxLength": 256,
-              "pattern": "^https?://[^/?#@\\s\\\\]+/?$"
+              "maxLength": 256
+            },
+            "api_key_secret": {
+              "description": "The secret sent as a bearer token, by reference such as env:NAME. Omit it for an endpoint that takes none.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "[:/]"
             },
             "allow_custom_endpoint": {
               "description": "Allow sending the Google bearer token to a custom HTTPS origin. Enable only for a trusted proxy.",

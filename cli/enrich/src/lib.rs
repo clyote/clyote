@@ -19,6 +19,7 @@
 mod app;
 pub mod batch;
 pub mod cache_prune;
+pub mod chat;
 pub mod cost;
 pub mod describe;
 pub mod documents;
@@ -41,6 +42,7 @@ pub mod status;
 pub mod store;
 pub mod taxonomy;
 mod telemetry;
+mod types;
 pub mod validate;
 pub mod vertex;
 

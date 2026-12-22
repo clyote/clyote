@@ -1091,6 +1091,17 @@ fn print_result(
         |value| add_totals(value, totals, waiting),
     );
     if !json {
+        // Rows that do not fit their table: say under the code what to change, and that a repeat
+        // does not pay again.
+        if manifest.safe_error_code.as_deref()
+            == Some(clyote_core::execution::CODE_OUTPUT_ROWS_INVALID)
+        {
+            for line in
+                clyote_core::diagnostic_hint_lines(clyote_core::execution::CODE_OUTPUT_ROWS_INVALID)
+            {
+                console.err(&line);
+            }
+        }
         if !waiting.is_empty() {
             console.out(&format!(
                 "Waiting for a taxonomy: {}. Their columns are null until one is approved.",

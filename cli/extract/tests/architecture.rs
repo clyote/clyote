@@ -4036,12 +4036,12 @@ const PRODUCT_TELEMETRY_SERVICES: &[&str] = &["-ops", "-transform", "-enrich", "
 const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     (
         "env",
-        29,
+        27,
         "an environment variable name (`clyote_core::product::env`); what is left is prose that names a variable, the JSON pointers of enrich, and the variable of the crate that cannot reach clyote-core",
     ),
     (
         "diagnostic",
-        43,
+        42,
         "a message that quotes a diagnostic code, or the prefix of the codes (`clyote_core::product::diagnostic`); a whole code is a literal that the registry names and `diagnostic_registry` checks, so it is not counted",
     ),
     (
@@ -4076,7 +4076,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        272,
+        256,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -4793,6 +4793,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "load::pipeline_document",
     "load::values",
     "mapping",
+    "more_pages",
     "object_failure",
     "output_contract",
     "overlay",
@@ -4938,6 +4939,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::Diagnostic",
     "clyote_core::LoadPorts",
     "clyote_core::LoadScope",
+    "clyote_core::StageInput",
     "clyote_core::ValidatedConfiguration",
     "clyote_core::ValidationFailure",
     "clyote_core::adapters",
@@ -4974,6 +4976,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::serve_auth",
     "clyote_core::serve_contract",
     "clyote_core::sources",
+    "clyote_core::stage_inputs",
     "clyote_core::telemetry",
     "clyote_core::time",
     "clyote_core::transform",
@@ -5850,6 +5853,9 @@ fn neutral_scan_errors_on_a_member_without_sources_and_tolerates_a_planned_crate
     );
 }
 
+/// A Pipeline over a manifest that exists is written offline. `pipeline/create/guided.rs` is the one
+/// part that reads an API: it runs only when the manifest is written first, from `--from-openapi` or
+/// `--url`, and is left out of this list for that reason.
 #[test]
 fn pipeline_create_has_no_socket_client_or_secret_resolution_path() {
     let root = workspace_root();
@@ -6324,6 +6330,12 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
         "permanent: the batch job files are GCS objects Vertex reads",
     ),
     (
+        "cli/enrich/src/chat.rs",
+        "clyote_http",
+        1,
+        "permanent: the chat-completions client of clyote enrich",
+    ),
+    (
         "cli/enrich/src/documents.rs",
         "clyote_gcs",
         1,
@@ -6384,10 +6396,16 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
         "pending: route file reads through runtime",
     ),
     (
-        "cli/enrich/src/validate.rs",
+        "cli/enrich/src/types.rs",
         "clyote_files",
         2,
         "pending: route file reads through runtime",
+    ),
+    (
+        "cli/enrich/src/types.rs",
+        "clyote_formats",
+        1,
+        "pending: route format writes through runtime",
     ),
     (
         "cli/enrich/src/vertex.rs",
@@ -6428,7 +6446,7 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
     (
         "cli/transform/src/validate.rs",
         "clyote_formats",
-        1,
+        2,
         "pending: route format writes through runtime",
     ),
     (

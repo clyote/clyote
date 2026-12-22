@@ -3,21 +3,21 @@
 A `type: local` destination keeps everything a run writes in one directory on your machine: the
 output objects, the commit pointer, the lease, the run records and the history. The commit protocol
 above it is the one a GCS destination uses, so a laptop or a CI job gets the same guarantees with no
-bucket, no credentials and no network beyond the source API. A `clyote transform` stage of the same Pipeline reads
-that directory and writes its own output tables to the same destination ([Derived](#derived-clyote-transform-reads-that-directory-and-writes-more-tables)).
+bucket, no credentials and no network beyond the source API. A `transform` stage of the same Pipeline reads
+that directory and writes its own output tables to the same destination ([Derived](#derived-a-transform-stage-reads-that-directory-and-writes-more-tables)).
 
-The default `clyote` build includes the `localfs` feature, and `clyote transform` always has it. A build made
+The default `clyote` build includes the `localfs` feature, and the transform stages always have it. A build made
 with `--no-default-features` adds it with `--features localfs` (the `local` profile includes it), see
 [build features](build-features.md).
 
 ## The destination block
 
-A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them from the repository root with `clyote` on the `PATH`: the `clyote` of a release archive, or the default build (`cargo build --release --locked -p clyote`, which leaves it in `target/release`). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below call `clyote ops` and `clyote transform`, which the same `clyote` holds.
+A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them from the repository root with `clyote` on the `PATH`: the `clyote` of a release archive, or the default build (`cargo build --release --locked -p clyote`, which leaves it in `target/release`). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote ops` and a `transform` stage, which the same `clyote` holds.
 
 ```sh
 # 1. A bundle for this guide, and one Pipeline that reads the PokeAPI manifest shipped inside the binary.
 mkdir -p target/local-guide && cd target/local-guide
-clyote create pipeline --pipeline pokeapi-raw --source pokeapi \
+clyote create pipeline pokeapi-raw --source pokeapi \
   --destination local --destination-value path=data/raw --destination-value format=parquet \
   --write-mode append --yes
 
@@ -31,11 +31,19 @@ Step 2 prints `Pipeline pokeapi-raw is valid. Source pokeapi and destination loc
 # yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json
 api_version: clyote/v1
 kind: pipeline
-destination: {"config":{"format":"parquet","path":"data/raw"},"manifest":"local"}
-id: "pokeapi-raw"
-output: {"write_mode":"append"}
-source: {"manifest":"pokeapi"}
-streams: [{"name":"pokemon","sync_mode":"full_refresh"}]
+id: pokeapi-raw
+source:
+  manifest: pokeapi
+destination:
+  manifest: local
+  config:
+    format: parquet
+    path: data/raw
+streams:
+  - name: pokemon
+    sync_mode: full_refresh
+output:
+  write_mode: append
 ```
 
 The command also copied the manifest to `manifests/pokeapi/manifest.yaml` and pinned it in `product.lock`. The write mode and an optional `prefix` below the directory belong to the Pipeline's `output` block, as for every destination.
@@ -74,12 +82,12 @@ clyote export --pipeline pipelines/pokeapi-raw/pipeline.yaml --out ./exported
 
 `--stream <name>` limits either mode to one committed stream (an unknown stream exits 64 and lists the streams that exist). `--out` verifies each part's generation, size, and SHA-256 digest, strips the store header, refuses to overwrite an existing file, and prints a summary of streams, parts, bytes, and committed records. Use an output directory outside the store. `--jsonl` writes only JSON Lines to standard output in a stable order. A pipeline with no commit yet exits 1 (`pipeline_not_found`), which is what both commands print before step 3 has run.
 
-## Derived: `clyote transform` reads that directory and writes more tables
+## Derived: a transform stage reads that directory and writes more tables
 
-A `clyote transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` ignores it; `clyote transform run` reads what `clyote run` committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table; the check it runs on the new stage is skipped, with a warning that says so, when `clyote transform` is not found: a `clyote` built without it, with no `CLYOTE_TRANSFORM_BIN` and no `clyote transform` beside it.
+A `transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run --stage ID` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table; the check it runs on the new stage is skipped, with a warning that says so, when no transform executable is found: a `clyote` built without it, with no `CLYOTE_TRANSFORM_BIN` and no `clyote-transform` beside it.
 
 ```sh
-# 4. Add a clyote transform stage to the Pipeline. The default is one output table for the one selected stream.
+# 4. Add a transform stage to the Pipeline. The default is one output table for the one selected stream.
 clyote create stage --pipeline pipelines/pokeapi-raw/pipeline.yaml --kind transform
 ```
 
@@ -95,7 +103,7 @@ transform:
 and `pipelines/pokeapi-raw/sql/pokemon.sql` holds a query to edit: rename, cast and filter the columns of the relation `pokemon`, which is the raw rows.
 
 ```sql
--- clyote transform starter for stream `pokemon`. Edit freely: rename, cast and filter columns.
+-- Starter SQL of a transform stage for stream `pokemon`. Edit freely: rename, cast and filter columns.
 -- `pokemon` is the raw relation: the rows the raw pipeline committed.
 SELECT
   "name",
@@ -105,10 +113,10 @@ FROM pokemon
 
 ```sh
 # 5. After step 3 has committed, transform what it committed.
-clyote transform run --pipeline pipelines/pokeapi-raw/pipeline.yaml --idempotency-key pokeapi-raw-transform-1
+clyote run --stage pokeapi-raw-transform --pipeline pipelines/pokeapi-raw/pipeline.yaml --idempotency-key pokeapi-raw-transform-1
 ```
 
-`clyote transform run` needs the `clyote transform` executable ([`clyote transform`](transform.md#stages-in-the-pipeline) describes stages, `--stage` for a Pipeline with several, and the stage's output pipeline). Each run of `clyote transform` reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
+The default build of `clyote` holds the transform stage ([transform stages](transform.md#stages-in-the-pipeline) describes them, `--stage` and the stage's output pipeline). Each run of the stage reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
 
 ## Quickstart with the cloud-free CLI
 
@@ -259,12 +267,12 @@ The argument is written out in the [crate documentation](../../adapters/local/sr
 - **One machine, a local file system.** The lock is an advisory `flock`. Do not put the directory on NFS, SMB, a
   FUSE mount, or a folder a sync client shares (Dropbox, iCloud Drive, a network home): the lock may not exclude
   writers there, and a sync client can copy a store in a state no writer left. Unix only.
-- **Cooperating processes.** The lock protects against other Clyote and `clyote transform` processes. A process, or a person,
+- **Cooperating processes.** The lock protects against other Clyote and `clyote-transform` processes. A process, or a person,
   that edits or deletes files in the directory is outside the guarantee. The store refuses a counter file that is
   missing or behind its objects, and a damaged object file, instead of guessing.
 - **A store, not a tree.** Objects are kept under hashed file names so that any object name is a safe file name on
   every file system. The `file://` URIs name objects; they are not paths to open in other tools. Read the data with
-  `clyote export` or with `clyote transform`.
+  `clyote export` or with a `transform` stage.
 - **Throughput.** Each write syncs the file and the directory, so a local run is bound by the speed of `fsync`, not
   of the network.
 - **Not supported for a local destination:** Iceberg tables, domain events and `clyote ops repartition`. `clyote status`,

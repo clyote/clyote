@@ -70,6 +70,10 @@ impl RecordSink for QualitySink<'_> {
         self.inner.wants_idle_origin_schema()
     }
 
+    fn api_pages(&mut self, stream_index: usize, count: usize) {
+        self.inner.api_pages(stream_index, count);
+    }
+
     fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<()> {
         self.inner.page(stream_index, records)?;
         self.run.observe(stream_index, records);

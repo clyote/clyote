@@ -163,7 +163,7 @@ impl Audit {
 /// the start of a secret that straddles the cut, which no mask recognizes.
 fn arguments_of(mask: &Mask, call: &Call<'_>) -> Value {
     let mut arguments = call.arguments.clone();
-    if call.name == "pipeline_create" {
+    if call.name == "create_pipeline" {
         for name in ["source_secret", "destination_secret"] {
             if let Some(value) = arguments.get_mut(name) {
                 *value = Value::from("[REDACTED]");

@@ -148,6 +148,8 @@ async fn connect(plan: &Plan) -> Result<tonic::transport::Channel, GrpcFailure> 
         let mut endpoint = Endpoint::from_shared(format!("{}://{address}", plan.scheme))
             .map_err(|_| GrpcFailure::Host(ExecutionError::UnsafeRequest))?
             .origin(origin.clone())
+            .user_agent(clyote_core::product::USER_AGENT)
+            .map_err(|_| GrpcFailure::Host(ExecutionError::Configuration))?
             .connect_timeout(plan.connect_timeout)
             .tcp_nodelay(true)
             .initial_stream_window_size(window)

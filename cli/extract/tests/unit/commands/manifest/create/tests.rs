@@ -267,7 +267,7 @@ fn an_empty_or_unsafe_path_is_refused() {
         "",
         "/",
         "https://other.example.test/x",
-        "orders?limit=1",
+        "orders#top",
         "../orders",
         "orders/{{ id }}",
     ] {
@@ -614,7 +614,7 @@ fn concurrent_creates_to_one_path_publish_exactly_one_manifest() {
                     .unwrap()
                     .args;
                     barrier.wait();
-                    (caller, run(args))
+                    (caller, run(args, std::path::Path::new("."), false))
                 })
             })
             .collect();
@@ -649,4 +649,75 @@ fn concurrent_creates_to_one_path_publish_exactly_one_manifest() {
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_query_in_the_path_and_params_and_headers_are_written_as_literals() {
+    let manifest = made(&[
+        "--stream",
+        "orders=v1/orders?status=open&q=two+words",
+        "--stream",
+        "users=users",
+        "--param",
+        "limit=100",
+        "--header",
+        "Accept=application/vnd.example+json",
+    ]);
+    assert_native(&manifest);
+    assert_eq!(manifest["streams"][0]["path"], "v1/orders");
+    assert_eq!(
+        manifest["streams"][0]["params"],
+        serde_json::json!({"status": "open", "q": "two words", "limit": "100"})
+    );
+    assert_eq!(
+        manifest["streams"][1]["params"],
+        serde_json::json!({"limit": "100"})
+    );
+    assert_eq!(
+        manifest["headers"],
+        serde_json::json!({"Accept": "application/vnd.example+json"})
+    );
+}
+
+#[test]
+fn a_credential_a_template_or_a_repeated_name_is_refused_as_a_parameter_or_header() {
+    for (flags, code, path) in [
+        (
+            vec!["--param", "api_key=abc"],
+            "CLY-MANIFEST-CREATE-AUTH-INVALID",
+            "/streams/0/params/api_key",
+        ),
+        (
+            vec!["--header", "Authorization=Bearer abc"],
+            "CLY-MANIFEST-CREATE-AUTH-INVALID",
+            "/headers/Authorization",
+        ),
+        (
+            vec!["--param", "since={{ now }}"],
+            "CLY-MANIFEST-CREATE-REQUEST-INVALID",
+            "/streams/0/params/since",
+        ),
+        (
+            vec!["--param", "a=1", "--param", "a=2"],
+            "CLY-MANIFEST-CREATE-REQUEST-INVALID",
+            "/streams/0/params/a",
+        ),
+        (
+            vec!["--header", "Host=example.test"],
+            "CLY-MANIFEST-CREATE-REQUEST-INVALID",
+            "/headers/Host",
+        ),
+    ] {
+        let mut extra = vec!["--stream", "orders=orders"];
+        extra.extend(flags);
+        let problems = refused(&extra);
+        assert_eq!(
+            (problems[0].code, problems[0].path.as_str()),
+            (code, path),
+            "{extra:?}"
+        );
+        assert!(!problems[0].text().contains("abc"), "no value is repeated");
+    }
+    // A page token is a position, not a credential.
+    assert!(build(&parse(&["--stream", "a=a", "--param", "page_token=1"])).is_ok());
 }

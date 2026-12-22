@@ -124,7 +124,7 @@ const DOCUMENTED_ONLY: &[(&str, &str)] = &[];
 
 /// Event names whose literal the patterns of [`events_of`] do not see (name, file that holds the
 /// literal). Add one when an event reaches the emitter through a helper no pattern knows.
-const HELPER_EVENTS: &[(&str, &str)] = &[];
+const HELPER_EVENTS: &[(&str, &str)] = &[("clyote_more_pages", "core/core/src/product.rs")];
 
 /// `clyote_` strings that are not events: a table, a column, a header, a slot, a key (name, what).
 const NOT_EVENTS: &[(&str, &str)] = &[
@@ -788,6 +788,25 @@ fn spans_of(sources: &[Source], found: &mut Emitted) {
     .iter()
     .map(|pattern| Regex::new(pattern).expect("span table pattern"))
     .collect();
+    // The same table names an operation that another crate also uses by its constant in
+    // `product::telemetry`.
+    let by_constant =
+        Regex::new(r"\bobserved\(\s*clyote_core::product::telemetry::(?P<constant>[A-Z_0-9]+)\b")
+            .expect("span constant pattern");
+    let declared =
+        Regex::new(r##"pub const (?P<constant>[A-Z_0-9]+): &str = "(?P<name>clyote\.[a-z_.]+)";"##)
+            .expect("span constant declaration pattern");
+    let constants: BTreeMap<&str, &str> = sources
+        .iter()
+        .filter(|source| source.path == "core/core/src/product.rs")
+        .flat_map(|source| declared.captures_iter(&source.text))
+        .filter_map(|captures| {
+            Some((
+                captures.name("constant")?.as_str(),
+                captures.name("name")?.as_str(),
+            ))
+        })
+        .collect();
     let unsupported = Regex::new(r"\bstart_span\(").expect("start_span pattern");
     let instants = Regex::new(
         r##"\(\s*"(?P<name>clyote\.[a-z_.]+)"\s*,\s*summary\.\w+\s*,\s*summary\.\w+\s*\)"##,
@@ -834,6 +853,23 @@ fn spans_of(sources: &[Source], found: &mut Emitted) {
                         .entry(name.as_str().to_owned())
                         .or_insert_with(|| site(source, name.start()));
                 }
+            }
+        }
+        for captures in by_constant.captures_iter(&source.text) {
+            let Some(constant) = captures.name("constant") else {
+                continue;
+            };
+            if let Some(name) = constants.get(constant.as_str()) {
+                found
+                    .spans
+                    .entry((*name).to_owned())
+                    .or_insert_with(|| site(source, constant.start()));
+            } else {
+                found.unclassified.push(format!(
+                    "{}: the operation `{}` is no name of `product::telemetry` the test can read",
+                    site(source, constant.start()),
+                    constant.as_str()
+                ));
             }
         }
         for unsupported_call in unsupported.find_iter(&source.text) {

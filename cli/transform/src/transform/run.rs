@@ -81,11 +81,7 @@ impl<C> Stage<C> {
     fn into_derived(self) -> derived::Stage<C> {
         derived::Stage {
             block: Block::TRANSFORM,
-            producer: Box::new(SqlProducer {
-                kind: self.plan.kind,
-                memory_bytes: self.memory_bytes,
-                targets: BTreeMap::new(),
-            }),
+            producer: Box::new(SqlProducer::new(self.plan.kind, self.memory_bytes)),
             specs: self.plan.outputs,
             outputs: self.outputs,
             runner: self.runner,
@@ -98,10 +94,20 @@ impl<C> Stage<C> {
 
 /// The stage as a closure over DataFusion: each output's SQL runs over the captured relations and
 /// its result is checked against the destination table schema.
-struct SqlProducer {
+pub(crate) struct SqlProducer {
     kind: TargetKind,
     memory_bytes: u64,
     targets: BTreeMap<String, SchemaRef>,
+}
+
+impl SqlProducer {
+    pub(crate) fn new(kind: TargetKind, memory_bytes: u64) -> Self {
+        Self {
+            kind,
+            memory_bytes,
+            targets: BTreeMap::new(),
+        }
+    }
 }
 
 impl OutputProducer for SqlProducer {
@@ -259,6 +265,7 @@ impl OutputProducer for SqlProducer {
                 &output.sql,
                 &relations,
                 &target,
+                &output.primary_key,
                 self.kind,
                 &query_limits,
                 Some(budget),
@@ -293,12 +300,6 @@ impl clyote_transform::Relation for SpooledRelation {
                 .map(|batch| batch.map_err(|error| error.to_string())),
         )
     }
-}
-
-/// Whether the loaded pipeline has an `enrich` block, which `clyote enrich` runs and `clyote transform` refuses.
-pub fn has_enrich(loaded: &ValidatedConfiguration) -> bool {
-    clyote_core::transform::pipeline_document(&loaded.pipeline_bytes)
-        .is_some_and(|pipeline| pipeline.get("enrich").is_some())
 }
 
 /// Whether the loaded pipeline has a `transform` block.

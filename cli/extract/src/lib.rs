@@ -17,6 +17,7 @@ use clyote_runtime::cli::{
 };
 use clyote_runtime::help::is_experimental;
 use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::view::{self, LogFormat};
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
 use clap::{CommandFactory, Parser, Subcommand};
@@ -94,6 +95,20 @@ pub(crate) struct Cli {
     /// Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_QUIET=1`).
     #[arg(long, short = 'q', global = true)]
     quiet: bool,
+    /// How events and errors are written: `auto` writes short lines for people when `run`,
+    /// `sample` or `validate` is read at a terminal, and JSON lines otherwise.
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        default_value_t,
+        value_name = "FORMAT",
+        hide_default_value = true
+    )]
+    log_format: LogFormat,
+    /// Print hashes and memory estimates in the lines for people too.
+    #[arg(long, global = true)]
+    verbose: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -126,6 +141,9 @@ enum Command {
         /// Emit the report/diagnostics as JSON.
         #[arg(long)]
         json: bool,
+        /// Check the tool of one stage only, beside the Pipeline's documents.
+        #[arg(long, value_name = "NAME")]
+        stage: Option<String>,
     },
     /// Reach a pipeline's source and destination, writing nothing.
     Check {
@@ -155,6 +173,8 @@ enum Command {
         command: Option<ServeCommand>,
         #[command(flatten)]
         args: Box<ServeArgs>,
+        #[command(flatten)]
+        events: commands::serve::events::CommitEvents,
     },
     /// Show the last run of a pipeline.
     Status {
@@ -263,12 +283,9 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
         Ann {
             path: &["create", "manifest"],
             takes_documents: &["source_manifest:writes"],
-            effect: Effect::None,
-            effect_flags: &[
-                ("--out", Effect::WritesFiles),
-                ("--from-registry", Effect::WritesFiles),
-            ],
-            reaches: &[],
+            effect: Effect::WritesFiles,
+            effect_flags: &[],
+            reaches: &[Reach::Source],
             unavailable_feature: None,
         },
         Ann {
@@ -398,11 +415,8 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
                 "source_manifest:writes",
                 "pipeline:reads",
             ],
-            effect: Effect::None,
-            effect_flags: &[
-                ("--write", Effect::WritesFiles),
-                ("--output", Effect::WritesFiles),
-            ],
+            effect: Effect::WritesFiles,
+            effect_flags: &[],
             reaches: &[Reach::Source],
             unavailable_feature: None,
         },
@@ -413,11 +427,8 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
                 "source_manifest:writes",
                 "pipeline:reads",
             ],
-            effect: Effect::None,
-            effect_flags: &[
-                ("--write", Effect::WritesFiles),
-                ("--output", Effect::WritesFiles),
-            ],
+            effect: Effect::WritesFiles,
+            effect_flags: &[],
             reaches: &[Reach::Source],
             unavailable_feature: None,
         },
@@ -757,8 +768,9 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     ) {
         return code;
     }
+    settle_view(&cli);
     // The exporters start once per process: through the wrapper for a command it observes, through
-    // `source pull` for itself, and only as the log export otherwise (`run` and `serve` start
+    // `create manifest --from-registry` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
     let telemetry = telemetry_of(&invoked_path(&args));
     let own = starts_own_telemetry(&cli.command);
@@ -776,6 +788,24 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         )
     });
     dispatch(cli)
+}
+
+/// Who reads this process: `run`, `sample` and `validate` have a view for a person at a terminal.
+fn settle_view(cli: &Cli) {
+    let (has_view, json) = match &cli.command {
+        Command::Run { args, .. } => (true, args.json),
+        Command::Sample { args, .. } => (true, args.execution.json),
+        Command::Validate { json, .. } => (true, *json),
+        _ => (false, false),
+    };
+    view::settle(view::Asked {
+        format: cli.log_format,
+        has_view,
+        json: json || cli.json,
+        level_named: cli.log_level.is_some()
+            || std::env::var_os(clyote_core::product::env::LOG_LEVEL).is_some(),
+        verbose: cli.verbose,
+    });
 }
 
 /// Whether the command starts the process telemetry itself (`create manifest --from-registry`
@@ -835,7 +865,7 @@ fn dispatch(cli: Cli) -> ExitCode {
                     pipeline: args.execution.pipeline,
                     state: args.state,
                 }),
-                Ok(()) => commands::execute::sample(args),
+                Ok(()) => commands::execute::sample(args, json),
                 Err(code) => code,
             }
         }
@@ -862,6 +892,9 @@ fn dispatch(cli: Cli) -> ExitCode {
                 Err(code) => code,
             }
         }
+        Command::Serve { args, events, .. } if events.asked() => {
+            commands::serve::events::listen(&args, &events)
+        }
         Command::Serve { args, .. } => commands::serve::serve(*args),
         Command::Transform { .. }
         | Command::Enrich { .. }
@@ -884,12 +917,15 @@ fn dispatch(cli: Cli) -> ExitCode {
             name,
             mut pipeline,
             json,
+            stage,
         } => {
             let json_asked = json || cli.json;
             match name.select_into(&mut pipeline, "validate", json_asked) {
                 Ok(()) => match pipeline.as_deref().filter(|_| name.name.is_some()) {
-                    Some(path) => commands::validate::validate_named(path, json),
-                    None => commands::validate::validate(pipeline.as_deref(), json),
+                    Some(path) => commands::validate::validate_named(path, json, stage.as_deref()),
+                    None => {
+                        commands::validate::validate(pipeline.as_deref(), json, stage.as_deref())
+                    }
                 },
                 Err(code) => code,
             }

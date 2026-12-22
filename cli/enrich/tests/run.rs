@@ -719,7 +719,7 @@ fn waiting_run(name: &str, column: VersionColumn) {
 }
 
 #[test]
-fn a_required_version_column_that_is_not_nullable_refuses_the_rows_with_the_output_invalid_code() {
+fn a_required_version_column_that_is_not_nullable_refuses_the_run_before_a_model_call() {
     let world = World::new("wait-plain");
     world.publish_origin("origin-1", &[Memo::stored("r1")]);
     let (fake, _) = responder::start(Script::default());
@@ -729,8 +729,13 @@ fn a_required_version_column_that_is_not_nullable_refuses_the_rows_with_the_outp
     let pipeline = world.write_pipeline(&settings);
 
     let (code, result, stderr) = world.run(&pipeline, "key-1");
-    assert_eq!(code, Some(3), "{result} {stderr}");
-    assert_stopped(&stderr, "ENR-OUTPUT-INVALID", "refused");
+    assert_eq!(code, Some(2), "{result} {stderr}");
+    assert!(
+        stderr.contains("ENR-STREAM-SCHEMA-REQUIRED-NULLABLE")
+            && stderr.contains("growth_topic_taxonomy_version"),
+        "{stderr}"
+    );
+    assert!(fake.seen().is_empty(), "{stderr}");
     assert!(!output_pointer(&world, "surveys-wait").exists());
 }
 

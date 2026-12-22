@@ -47,6 +47,7 @@ mod load;
 pub mod maintenance;
 mod manifest;
 pub mod mapping;
+pub mod more_pages;
 pub mod native_manifest;
 pub mod object_failure;
 pub mod output_contract;
@@ -99,6 +100,7 @@ pub use load::{
     load_source_read_with_ports, load_stage, read_pipeline_limits, read_pipeline_source,
     read_stage_limits, resolve_pipeline_blocks,
 };
+pub use load::{StageInput, stage_inputs};
 pub use partial::{IgnoredCause, IgnoredKind, IgnoredStream, IgnoredStreams};
 pub use secret_paths::spec_secret_paths;
 

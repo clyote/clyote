@@ -4,7 +4,7 @@ The [release workflow](../../.github/workflows/release.yml) builds the [product 
 
 ## Image contents
 
-The [binary list](../../deploy/release-binaries.txt) names the package and its executable. The builder installs `clyote` in `/usr/local/bin/`. The image uses the pinned Debian base and run as `clyote` (UID and GID 65532). The executable holds `clyote transform`, so the builder compiles it with thin LTO and 16 codegen units rather than the fat LTO and one codegen unit of the `release` profile: fat LTO over the DataFusion SQL engine ran out of memory on a 16 GB builder. The exception is in [`deploy/build-binaries.sh`](../../deploy/build-binaries.sh).
+The [binary list](../../deploy/release-binaries.txt) names the package and its executable. The builder installs `clyote` in `/usr/local/bin/`. The image uses the pinned Debian base and run as `clyote` (UID and GID 65532). The executable holds the transform stages, so the builder compiles it with thin LTO and 16 codegen units rather than the fat LTO and one codegen unit of the `release` profile: fat LTO over the DataFusion SQL engine ran out of memory on a 16 GB builder. The exception is in [`deploy/build-binaries.sh`](../../deploy/build-binaries.sh).
 
 The release images and tarballs are the default build. To build another feature list, pass it with `--build-arg CLYOTE_FEATURES` to the Dockerfile, or use [`dev/scripts/cloud-build-release-image/`](../../dev/scripts/cloud-build-release-image/cloudbuild.yaml), which builds the release image and its binaries in Cloud Build into your own Artifact Registry and bucket (`_FEATURES` takes the same list).
 

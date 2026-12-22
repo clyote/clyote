@@ -174,6 +174,8 @@ fn a_stream_reports_its_counts_at_each_checkpoint_and_at_the_end() {
         Box::new(move |event| captured.borrow_mut().push(event)),
     )
     .with_stream_context([(3, "items".into(), "source".into(), "raw_items".into())]);
+    // One page of the API that reached the sink as two batches.
+    sink.api_pages(3, 1);
     sink.page(3, &[Value::Null, Value::Null]).unwrap();
     sink.page(3, &[Value::Null]).unwrap();
     // Within the interval, pages alone do not report.
@@ -187,7 +189,7 @@ fn a_stream_reports_its_counts_at_each_checkpoint_and_at_the_end() {
     assert_eq!(events[0]["message"], "clyote_run_progress");
     assert_eq!(events[0]["run_id"], "run-1");
     assert_eq!(events[0]["records"], 3);
-    assert_eq!(events[0]["pages"], 2);
+    assert_eq!(events[0]["pages"], 1);
     assert_eq!(events[0]["checkpoints"], 1);
     assert_eq!(
         events[0]["stream_sha256"],
@@ -293,6 +295,5 @@ fn owned_pages_are_forwarded_and_only_successes_count_toward_progress() {
         sink.owned_page(0, vec![Value::Null]),
         Err(ExecutionError::Sink)
     );
-    assert_eq!(sink.streams[&0].pages, 1);
     assert_eq!(sink.streams[&0].records, 1);
 }

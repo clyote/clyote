@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use crate::command::{self, RunArgs};
 use crate::describe::{DescribeArgs, describe};
 use crate::develop::{DevelopArgs, develop};
+use crate::sample::{SampleArgs, sample};
 use crate::serve::{ServeArgs, serve};
 use crate::validate::{ValidateArgs, validate};
 use clap::{CommandFactory, Parser, Subcommand};
@@ -46,7 +47,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Apply a pipeline's transform stage to what Clyote committed, and write each output table
-    /// to the GCS destination.
+    /// to the pipeline's destination.
+    #[command(hide = true)]
     Run {
         #[command(flatten)]
         name: PipelineName,
@@ -54,11 +56,18 @@ enum Command {
         args: Box<RunArgs>,
     },
     /// Run a transform when an upstream commit notification matches its rules.
+    #[command(hide = true)]
     Serve(ServeArgs),
     /// Run one SQL file over one local Parquet input, then print the result or write it to Parquet.
+    #[command(hide = true)]
     Develop(DevelopArgs),
+    /// Print what a stage gives over the rows committed now, or over a local Parquet file,
+    /// writing nothing.
+    #[command(hide = true)]
+    Sample(SampleArgs),
     /// Check a transform pipeline's documents and SQL without network, store or lease: exit code
     /// 0 when valid, 2 when not.
+    #[command(hide = true)]
     Validate {
         #[command(flatten)]
         name: PipelineName,
@@ -68,6 +77,7 @@ enum Command {
     /// Print what a pipeline's transform stage reads and writes, offline: each input's relation,
     /// origin pipeline and stream, and each output's SQL file, primary key, schema and output
     /// pipeline id.
+    #[command(hide = true)]
     Describe(DescribeArgs),
     /// Generate shell completions (`bash`, `zsh`, `fish`).
     Completions {
@@ -85,48 +95,8 @@ enum Command {
 
 /// Effect and document annotations for every visible leaf command of `clyote transform`.
 const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
-    use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
+    use clyote_runtime::help::{CommandAnnotation as Ann, Effect};
     &[
-        Ann {
-            path: &["run"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::WritesDestination,
-            effect_flags: &[],
-            reaches: &[Reach::Destination],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["serve"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::WritesDestination,
-            effect_flags: &[],
-            reaches: &[Reach::Destination],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["develop"],
-            takes_documents: &[],
-            effect: Effect::None,
-            effect_flags: &[("--output", Effect::WritesFiles)],
-            reaches: &[],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["validate"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::None,
-            effect_flags: &[],
-            reaches: &[],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["describe"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::None,
-            effect_flags: &[],
-            reaches: &[],
-            unavailable_feature: None,
-        },
         Ann {
             path: &["completions"],
             takes_documents: &[],
@@ -146,7 +116,12 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     ]
 };
 
-/// The telemetry of every visible leaf command of `clyote transform`, by its path, beside
+/// The commands the verbs of `clyote` run in a child process (`run`, `validate`, `sample`, `show`,
+/// `status` and `serve` of a stage). Help hides them: no one types them.
+#[cfg(test)]
+const INTERNAL: &[&str] = &["run", "serve", "develop", "sample", "validate", "describe"];
+
+/// The telemetry of every leaf command of `clyote transform`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `transform.` and its path with dots and
 /// `_` for `-`; `run` and `serve` keep the spans of their own, and `completions` and `help` only
 /// print. The table test checks that every visible leaf has exactly one entry.
@@ -154,6 +129,7 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["run"], CommandTelemetry::Own),
     (&["serve"], CommandTelemetry::Own),
     (&["develop"], observed("transform.develop")),
+    (&["sample"], observed("transform.sample")),
     (
         &["validate"],
         CommandTelemetry::Observed {
@@ -215,6 +191,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             clyote_runtime::telemetry::command("transform.serve", || serve(&args))
         }
         Command::Develop(args) => develop(&args),
+        Command::Sample(args) => sample(&args),
         Command::Validate { name, mut args } => {
             let quiet = args.json || cli.quiet;
             match name.apply(&mut args.pipeline, "transform validate", quiet) {

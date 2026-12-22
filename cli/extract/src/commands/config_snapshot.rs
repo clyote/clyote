@@ -161,7 +161,42 @@ where
         manifest_pin,
         |object| fetch(&mut read, object),
     )?);
+    for object in stage_files(&pipeline, &pipeline_path)? {
+        let bytes = fetch(&mut read, &object)?;
+        documents.push((object, bytes));
+    }
     write_snapshot(documents, pipeline_path).map(Some)
+}
+
+/// The SQL files of the Pipeline's transform stages, beside the Pipeline object: `run` and
+/// `serve` run those stages, so their files come with the Pipeline.
+#[cfg(any(feature = "cloud-control", test))]
+fn stage_files(pipeline: &Value, pipeline_path: &Path) -> Result<Vec<PathBuf>, &'static str> {
+    let folder = pipeline_path
+        .parent()
+        .ok_or("invalid configuration object link")?;
+    let mut files = Vec::new();
+    for stage in clyote_core::transform::stages(pipeline, clyote_core::transform::Tool::Transform) {
+        let outputs = stage.value.get("outputs").and_then(Value::as_object);
+        for output in outputs.into_iter().flat_map(|outputs| outputs.values()) {
+            let Some(sql) = output.get("sql").and_then(Value::as_str) else {
+                continue;
+            };
+            let relative = Path::new(sql);
+            if sql.contains('\\')
+                || !relative
+                    .components()
+                    .all(|part| matches!(part, Component::Normal(_)))
+            {
+                return Err("a stage's sql is a relative path beside the Pipeline, without ..");
+            }
+            let object = folder.join(relative);
+            if !files.contains(&object) {
+                files.push(object);
+            }
+        }
+    }
+    Ok(files)
 }
 
 /// The refusal of a bucket Pipeline in the retired three-document form.
@@ -492,6 +527,31 @@ mod tests {
             ))
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_sql_files_of_the_transform_stages_come_with_the_pipeline() {
+        let mut objects = blocks_fixture("gcs");
+        let mut pipeline: Value = serde_json::from_slice(&objects[PIPELINE_KEY]).unwrap();
+        pipeline["transform"] = serde_json::json!({"species": {
+            "inputs": [{"stream": "pokemon"}],
+            "outputs": {"species": {"sql": "sql/species.sql"}},
+        }});
+        objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
+        objects.insert(
+            "_clyote/config/pipelines/sql/species.sql".into(),
+            b"SELECT 1".to_vec(),
+        );
+        let saved = snapshot(&objects, None, None).unwrap();
+        let sql = saved.pipeline.parent().unwrap().join("sql/species.sql");
+        assert_eq!(std::fs::read(sql).unwrap(), b"SELECT 1");
+        pipeline["transform"]["species"]["outputs"]["species"]["sql"] =
+            Value::String("../outside.sql".into());
+        objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
+        assert!(matches!(
+            snapshot(&objects, None, None),
+            Err(Refusal::Reason(_))
+        ));
     }
 
     #[test]

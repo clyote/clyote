@@ -15,16 +15,16 @@ The image runs as UID and GID 65532 (`deploy/Dockerfile`), and `mktemp -d` makes
 ```sh
 work="$(mktemp -d)"
 user="$(id -u):$(id -g)"
-docker run --rm --user "$user" --volume "$work:/work" clyote:local create pipeline --pipeline pokemon --source pokeapi --destination gcs --destination-value bucket=example-bucket --destination-value format=parquet --dir /work/pipelines-repo --yes
-docker run --rm --user "$user" --volume "$work:/work:ro" clyote:local validate --pipeline /work/pipelines-repo/pipelines/pokemon/pipeline.yaml
+docker run --rm --user "$user" --volume "$work:/work" clyote:local create pipeline pokemon --source pokeapi --destination gcs --destination-value bucket=example-bucket --destination-value format=parquet --dir /work/pipelines-repo --yes
+docker run --rm --user "$user" --volume "$work:/work:ro" clyote:local validate /work/pipelines-repo/pipelines/pokemon/pipeline.yaml
 ```
 
 **Example only, not run.** No run of either Docker command is recorded. The `--user` flag follows from the file modes above. That a UID with no entry in the image's `/etc/passwd` can run the two commands is expected, because they write only under `/work`, and unverified. The same two commands without a container are the native equivalent:
 
 ```sh
 work="$(mktemp -d)"
-cargo run --locked -p clyote -- create pipeline --pipeline pokemon --source pokeapi --destination gcs --destination-value bucket=example-bucket --destination-value format=parquet --dir "$work/pipelines-repo" --yes
-cargo run --locked -p clyote -- validate --pipeline "$work/pipelines-repo/pipelines/pokemon/pipeline.yaml"
+cargo run --locked -p clyote -- create pipeline pokemon --source pokeapi --destination gcs --destination-value bucket=example-bucket --destination-value format=parquet --dir "$work/pipelines-repo" --yes
+cargo run --locked -p clyote -- validate "$work/pipelines-repo/pipelines/pokemon/pipeline.yaml"
 ```
 
 An earlier version of this page reported that the native pair printed a valid configuration with one selected stream; this release did not repeat it.

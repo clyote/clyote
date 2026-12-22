@@ -620,10 +620,10 @@ fn a_failing_derived_child_leaves_the_raw_pipeline_healthy() {
     let workspace = Workspace::new("failing");
     let api = Api::start("updated_at");
     raw_pipeline(&workspace, &api);
-    // It parses, so clyote transform validate passes it, but it names no column of the input: the run fails.
+    // It plans, so the offline check passes it, but no name is a number: the run fails.
     derived_pipeline(
         &workspace,
-        "SELECT id, no_such_column AS name, updated_at FROM items",
+        "SELECT id, CAST(CAST(name AS INT) AS VARCHAR) AS name, updated_at FROM items",
     );
     let path = project(&workspace, LIMITS);
     let transform = transform_binary();

@@ -1,4 +1,4 @@
-//! The `clyote enrich` stage `pipeline add --with enrich` writes: one classification operation over a text
+//! The `clyote enrich` stage `create stage --kind enrich` writes: one classification operation over a text
 //! column or a landed file of one stream, one output table, the model, and the token limit. The
 //! output schema is the one `clyote enrich validate --print-schema` prints for the stage, so the schema
 //! `create stage` writes is the one the engine computes.
@@ -16,12 +16,51 @@ pub(super) struct Flags {
     pub(super) operation: Option<String>,
     pub(super) table: Option<String>,
     pub(super) key: Option<String>,
+    pub(super) provider: Option<String>,
+    pub(super) endpoint: Option<String>,
     pub(super) model: Option<String>,
+    pub(super) api_key_secret: Option<String>,
     pub(super) max_tokens: Option<u64>,
     pub(super) period: Option<String>,
     pub(super) max_input_tokens_per_item: Option<u64>,
     pub(super) max_output_tokens_per_item: Option<u64>,
     pub(super) pricing: Option<String>,
+}
+
+/// The stage's `model` without its prices. The stage's own offline check judges the values.
+fn model_block(flags: &Flags) -> Result<Value, Problem> {
+    if flags.provider.as_deref() == Some("chat_completions") {
+        let endpoint = flags.endpoint.as_deref().ok_or_else(|| {
+            Problem::refused(
+                "--enrich-endpoint URL is required with --enrich-provider chat_completions",
+            )
+        })?;
+        let name = flags.model.as_deref().ok_or_else(|| {
+            Problem::refused("--enrich-model NAME is required: no default model is safe")
+        })?;
+        let mut model = json!({"provider": "chat_completions", "endpoint": endpoint, "name": name});
+        if let Some(reference) = &flags.api_key_secret {
+            model["api_key_secret"] = json!(reference);
+        }
+        return Ok(model);
+    }
+    if flags.endpoint.is_some() || flags.api_key_secret.is_some() {
+        return Err(Problem::refused(
+            "--enrich-endpoint and --enrich-api-key-secret go with --enrich-provider chat_completions",
+        ));
+    }
+    let model = flags.model.as_deref().ok_or_else(|| {
+        Problem::refused(
+            "--enrich-model PROJECT/LOCATION/NAME is required: no default model is safe",
+        )
+    })?;
+    let parts: Vec<&str> = model.split('/').collect();
+    let [project, location, name] = parts.as_slice() else {
+        return Err(Problem::refused(format!(
+            "--enrich-model takes PROJECT/LOCATION/NAME, not {model:?}"
+        )));
+    };
+    Ok(json!({"provider": "vertex", "project": project, "location": location, "name": name}))
 }
 
 /// Whether a column's schema allows a string.
@@ -84,20 +123,20 @@ pub(super) fn build(
             return Err(Problem::coded(
                 "CLY-STAGE-INPUT-ELSEWHERE",
                 format!(
-                    "--enrich-stream {stream:?}: this command checks the column and the key against this Pipeline's own streams; for a stream of another Pipeline, write the stage's input by hand"
+                    "--stream {stream:?}: this command checks the column and the key against this Pipeline's own streams; for a stream of another Pipeline, write the stage's input by hand"
                 ),
             ));
         }
         (Some(stream), _) => {
             return Err(Problem::coded(
                 "CLY-STAGE-INPUT-INVALID",
-                format!("--enrich-stream {stream:?} is not a stream this Pipeline selects"),
+                format!("--stream {stream:?} is not a stream this Pipeline selects"),
             ));
         }
         (None, [only]) => only.clone(),
         (None, _) => {
             return Err(Problem::refused(
-                "the Pipeline selects several streams: name the one the stage reads with --enrich-stream",
+                "the Pipeline selects several streams: name the one the stage reads with --stream",
             ));
         }
     };
@@ -188,19 +227,7 @@ pub(super) fn build(
             json!(columns)
         }
     };
-    let model = flags.model.as_deref().ok_or_else(|| {
-        Problem::refused(
-            "--enrich-model PROJECT/LOCATION/NAME is required: no default model is safe",
-        )
-    })?;
-    let parts: Vec<&str> = model.split('/').collect();
-    let [project, location, name] = parts.as_slice() else {
-        return Err(Problem::refused(format!(
-            "--enrich-model takes PROJECT/LOCATION/NAME, not {model:?}"
-        )));
-    };
-    let mut model =
-        json!({"provider": "vertex", "project": project, "location": location, "name": name});
+    let mut model = model_block(flags)?;
     if let Some(pricing) = &flags.pricing {
         let parts: Vec<&str> = pricing.split(',').collect();
         let [input_text, input_audio, output] = parts.as_slice() else {

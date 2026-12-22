@@ -203,7 +203,7 @@ pub(crate) fn stub(
         YamlNode::Map(vec![(id.clone(), YamlNode::of(&stage))]),
     ));
     let mut header = format!(
-        "# One-shot backfill written by `clyote enrich taxonomy approve` for {}@{}.\n# It reclassifies the rows of {} with the approved taxonomy and writes them to the table {table},\n# keyed by the input key and the taxonomy version. The main table is not rewritten.\n# Run it once: clyote enrich run --pipeline {id}.yaml --idempotency-key reclassify-{}-v{}\n",
+        "# One-shot backfill written by `clyote enrich taxonomy approve` for {}@{}.\n# It reclassifies the rows of {} with the approved taxonomy and writes them to the table {table},\n# keyed by the input key and the taxonomy version. The main table is not rewritten.\n# Run it once: clyote run {id}.yaml --with-enrich --idempotency-key reclassify-{}-v{}\n",
         taxonomy.name, taxonomy.version, stream, operation.name, taxonomy.version
     );
     if let VersionChange::ReclassifySince(date) = &target.classification.on_version_change {

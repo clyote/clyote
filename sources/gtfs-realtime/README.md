@@ -17,7 +17,7 @@ Reference: [gtfs-realtime](../../docs/reference/sources/gtfs-realtime.md).
 | `0.1.0` | 0.2.0 | 2026-12-18 | First published version: the manifest as it was, with its descriptor. |
 
 A version is a folder, `<x.y.z>/`, that holds every file the manifest needs; it never changes once
-published. [`clyote create manifest gtfs-realtime --from-registry`](../../docs/reference/cli.md#clyote-source-pull) downloads
+published. [`clyote create manifest gtfs-realtime --from-registry`](../../docs/reference/cli.md#clyote-create-manifest---from-registry) downloads
 both files of a version into `manifests/gtfs-realtime/` of the bundle, checks each against its own
 SHA-256 in [`index.json`](../index.json) and writes none unless both verify.
 

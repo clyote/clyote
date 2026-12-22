@@ -157,10 +157,75 @@ pub(super) fn refuse_uncompilable(
     Ok((crate::partial::IgnoredStreams::new(all), compiled))
 }
 
-/// Where a compile failure points: the stream whose declaration failed, or the
-/// source root when the failure is not tied to one stream.
-pub(super) fn compile_failure_path(failed_stream: Option<usize>) -> String {
-    failed_stream.map_or_else(|| "".to_owned(), |index| format!("/streams/{index}"))
+/// Where a compile failure points: the stream whose declaration failed and, in a native
+/// manifest, the block of it; or the source root when the failure is not tied to one stream.
+pub(super) fn compile_failure_path(
+    source: &Value,
+    pipeline: &Value,
+    failed_stream: Option<usize>,
+    native: bool,
+) -> String {
+    failed_stream.map_or_else(String::new, |index| {
+        match native
+            .then(|| failing_block(source, pipeline, index))
+            .flatten()
+        {
+            Some(block) => format!("/streams/{index}/{block}"),
+            None => format!("/streams/{index}"),
+        }
+    })
+}
+
+/// The block of a stream a compile failure comes from, found by compiling without each block in
+/// turn: the compiler reports a class of failure, not a field.
+fn failing_block(source: &Value, pipeline: &Value, index: usize) -> Option<&'static str> {
+    // Without its cursor a stream can only be read in full.
+    let mut full_refresh = pipeline.clone();
+    for stream in full_refresh
+        .get_mut("streams")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        stream["sync_mode"] = Value::from("full_refresh");
+    }
+    let declared = source.get("streams")?.get(index)?;
+    let cursor = if declared.get("streaming").is_some() {
+        "streaming"
+    } else {
+        "incremental"
+    };
+    // (the block as a manifest names it, the compiled object that holds it, the compiled keys)
+    let blocks: [(&str, &str, &[&str]); 4] = [
+        (cursor, "", &["cursor_sync"]),
+        (
+            "pagination",
+            "/reader",
+            &["paging_rule", "paging_reset", "page_size_reduction"],
+        ),
+        ("partitions", "/reader", &["partition_by"]),
+        ("transformations", "", &["transformations"]),
+    ];
+    blocks.into_iter().find_map(|(block, holder, keys)| {
+        let mut trimmed = source.clone();
+        let holder = trimmed.pointer_mut(&format!("/streams/{index}{holder}"))?;
+        let holder = holder.as_object_mut()?;
+        if !holder.contains_key(keys[0]) {
+            return None;
+        }
+        for key in keys {
+            holder.remove(*key);
+        }
+        let without = if keys[0] == "cursor_sync" {
+            &full_refresh
+        } else {
+            pipeline
+        };
+        let mut failed = None;
+        let compiles = execution::compile_for_audit(&trimmed, without, &mut failed).is_ok()
+            || failed.is_some_and(|other| other != index);
+        compiles.then_some(block)
+    })
 }
 
 /// The diagnostic code of a compile failure: a template outside the engine's supported set has its

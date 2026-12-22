@@ -8,6 +8,7 @@ mod child;
 mod companion;
 mod confine;
 mod guard;
+mod install;
 mod prompts;
 mod protocol;
 mod redact;
@@ -21,14 +22,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use clyote_core::product;
 use clyote_runtime::companion::{Located, LocationSource};
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 
 use audit::Audit;
 use companion::{Companion, Executables};
-use confine::Workdir;
+use confine::{Workdir, too_broad};
 use guard::Policy;
 use redact::{MIN_SECRET_BYTES, Mask};
 use tools::{CLYOTE_UNAVAILABLE, ChildEnvironment, Server};
@@ -65,12 +66,11 @@ const BASE_ENVIRONMENT: [&str; 13] = [
     name = product::command::MCP,
     version,
     disable_help_subcommand = true,
-    subcommand_negates_reqs = true,
     about = "Serve Clyote commands to an AI agent, over the Model Context Protocol on stdio",
     long_about = "Serve Clyote commands to an AI agent, over the Model Context Protocol on stdio.\n\n\
 A client starts this program and exchanges JSON-RPC messages with it on standard input and output. Each tool runs the \
 `clyote` executable with the flags of one command and returns what the command printed. By default only tools that \
-read and validate are offered; `--allow-effects` adds the tools that write, and it needs `--audit-log`. A tool that \
+read and validate are offered; `--allow-effects` adds the tools that write, and it needs `--workdir` and `--audit-log`. A tool that \
 deletes or resets also needs the typed `confirm` of its call.\n\n\
 The `clyote` of each tool is CLYOTE_BIN, CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN when set, else the \
 commands this executable holds, else an executable beside it. All must be of the same release. PATH is never searched."
@@ -79,12 +79,23 @@ struct Cli {
     /// Emit machine-readable JSON on stdout and errors on stderr.
     #[arg(long, global = true)]
     json: bool,
-    /// The working directory. Every path a tool receives, and every document a pipeline links,
-    /// must be inside it; a path that leaves it is refused.
-    #[arg(long, value_name = "DIR", required = true)]
+    #[command(flatten)]
+    server: ServerOptions,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+/// What the server may reach and do: the options of `clyote mcp`, and of the entry that
+/// `install` writes for a client.
+#[derive(Args)]
+struct ServerOptions {
+    /// The working directory, by default the current one. Every path a tool receives, and every
+    /// document a pipeline links, must be inside it; a path that leaves it is refused. It is never
+    /// the home directory or `/`. Required with `--allow-effects`.
+    #[arg(long, value_name = "DIR")]
     workdir: Option<PathBuf>,
     /// Offer tools with effects, such as creating Pipelines, running Pipelines and changing
-    /// state. Without this flag those calls are refused. Requires --audit-log.
+    /// state. Without this flag those calls are refused. Requires --workdir and --audit-log.
     #[arg(long)]
     allow_effects: bool,
     /// Append one JSON line to this file for every tool call: the time, the tool, its arguments
@@ -114,8 +125,35 @@ struct Cli {
     /// Give `clyote` this environment variable, which holds no secret. Repeat for several.
     #[arg(long, value_name = "NAME")]
     pass_env: Vec<String>,
-    #[command(subcommand)]
-    command: Option<Command>,
+}
+
+impl Default for ServerOptions {
+    fn default() -> Self {
+        Self {
+            workdir: None,
+            allow_effects: false,
+            audit_log: None,
+            allow_pipeline: Vec::new(),
+            allow_destination_location: Vec::new(),
+            max_destructive_calls: guard::DEFAULT_MAX_DESTRUCTIVE,
+            secret_env: Vec::new(),
+            pass_env: Vec::new(),
+        }
+    }
+}
+
+impl ServerOptions {
+    /// Whether no option was given.
+    fn is_default(&self) -> bool {
+        self.workdir.is_none()
+            && !self.allow_effects
+            && self.audit_log.is_none()
+            && self.allow_pipeline.is_empty()
+            && self.allow_destination_location.is_empty()
+            && self.max_destructive_calls == guard::DEFAULT_MAX_DESTRUCTIVE
+            && self.secret_env.is_empty()
+            && self.pass_env.is_empty()
+    }
 }
 
 #[derive(Subcommand)]
@@ -126,6 +164,10 @@ enum Command {
         #[arg(value_name = "COMMAND")]
         path: Vec<String>,
     },
+    /// Experimental: add this server to an agent client, or list the clients found.
+    Install(Box<install::Install>),
+    /// Experimental: remove this server from an agent client.
+    Remove(install::Remove),
 }
 
 /// Effect and document annotations for `clyote mcp`.
@@ -144,6 +186,22 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             path: &["help"],
             takes_documents: &[],
             effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["install"],
+            takes_documents: &[],
+            effect: Effect::WritesFiles,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["remove"],
+            takes_documents: &[],
+            effect: Effect::WritesFiles,
             effect_flags: &[],
             reaches: &[],
             unavailable_feature: None,
@@ -179,13 +237,13 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
             variables.push((OsString::from(name), value));
         }
     }
-    for name in &cli.pass_env {
+    for name in &cli.server.pass_env {
         match std::env::var_os(name) {
             Some(value) => variables.push((OsString::from(name), value)),
             None => eprintln!("clyote mcp: --pass-env {name}: the variable is not set"),
         }
     }
-    for name in &cli.secret_env {
+    for name in &cli.server.secret_env {
         let Some(value) = std::env::var_os(name) else {
             eprintln!("clyote mcp: --secret-env {name}: the variable is not set");
             continue;
@@ -220,8 +278,8 @@ fn probe(server: &Server, program: &Located, args: &[&str]) -> child::Ended {
 /// The audit log, opened for append. `--allow-effects` without one is refused: a call that
 /// changes something is always recorded.
 fn open_audit_log(cli: &Cli, workdir: &Workdir, policy: &Policy) -> Result<Option<Audit>, String> {
-    let Some(path) = &cli.audit_log else {
-        return if cli.allow_effects {
+    let Some(path) = &cli.server.audit_log else {
+        return if cli.server.allow_effects {
             Err(refusal(
                 AUDIT_LOG_REQUIRED,
                 "--allow-effects needs --audit-log FILE, so that every call is recorded.",
@@ -246,7 +304,8 @@ fn open_audit_log(cli: &Cli, workdir: &Workdir, policy: &Policy) -> Result<Optio
     // A location is a bucket or a path; a bucket name read as a path from the working directory
     // lies inside it, which is the first entry already, and an absolute path is taken as it is.
     let places = policy.pipelines.iter().cloned().chain(
-        cli.allow_destination_location
+        cli.server
+            .allow_destination_location
             .iter()
             .filter_map(|place| Workdir::resolve(&workdir.root().join(place))),
     );
@@ -279,7 +338,7 @@ fn open_audit_log(cli: &Cli, workdir: &Workdir, policy: &Policy) -> Result<Optio
 /// directory, read from its root, as the path of a tool argument is.
 fn policy(cli: &Cli, workdir: &Workdir) -> Result<Policy, String> {
     let mut pipelines = Vec::new();
-    for path in &cli.allow_pipeline {
+    for path in &cli.server.allow_pipeline {
         let resolved = path
             .to_str()
             .and_then(|text| workdir.inside(workdir.root(), text, "/allow-pipeline").ok())
@@ -294,7 +353,12 @@ fn policy(cli: &Cli, workdir: &Workdir) -> Result<Policy, String> {
             })?;
         pipelines.push(resolved);
     }
-    if cli.allow_destination_location.iter().any(String::is_empty) {
+    if cli
+        .server
+        .allow_destination_location
+        .iter()
+        .any(String::is_empty)
+    {
         return Err(refusal(
             ALLOW_LIST_INVALID,
             "--allow-destination-location needs a bucket, a directory or a host and schema.",
@@ -302,22 +366,57 @@ fn policy(cli: &Cli, workdir: &Workdir) -> Result<Policy, String> {
     }
     Ok(Policy::new(
         pipelines,
-        cli.allow_destination_location.clone(),
-        cli.max_destructive_calls,
+        cli.server.allow_destination_location.clone(),
+        cli.server.max_destructive_calls,
     ))
 }
 
-fn start(cli: &Cli) -> Result<Server, String> {
-    let workdir_path = cli
-        .workdir
-        .as_deref()
-        .expect("--workdir is required when starting clyote mcp");
-    let workdir = Workdir::open(workdir_path).ok_or_else(|| {
+/// The working directory: `--workdir`, or the current directory for a server that only reads.
+fn open_workdir(cli: &Cli) -> Result<Workdir, String> {
+    let (path, named) = match &cli.server.workdir {
+        Some(path) => (path.clone(), "--workdir"),
+        None if cli.server.allow_effects => {
+            return Err(refusal(
+                WORKDIR_INVALID,
+                "--allow-effects needs --workdir DIR, so that you choose what the server may change.",
+            ));
+        }
+        None => (
+            std::env::current_dir().map_err(|error| {
+                refusal(
+                    WORKDIR_INVALID,
+                    &format!(
+                        "the current directory cannot be read: {}. Give --workdir DIR.",
+                        error.kind()
+                    ),
+                )
+            })?,
+            "the current directory",
+        ),
+    };
+    let workdir = Workdir::open(&path).ok_or_else(|| {
         refusal(
             WORKDIR_INVALID,
-            &format!("{} is not a directory.", workdir_path.display()),
+            &format!("{} is not a directory.", path.display()),
         )
     })?;
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    if too_broad(workdir.root(), home.as_deref()) {
+        return Err(refusal(
+            WORKDIR_INVALID,
+            &format!(
+                "{named} is {}, your home directory or `/`, where a tool could read every file. Give --workdir a project directory.",
+                workdir.root().display()
+            ),
+        ));
+    }
+    Ok(workdir)
+}
+
+fn start(cli: &Cli) -> Result<Server, String> {
+    let workdir = open_workdir(cli)?;
     let policy = policy(cli, &workdir)?;
     let audit = open_audit_log(cli, &workdir, &policy)?;
     let (environment, mask) = environment(cli)?;
@@ -334,7 +433,7 @@ fn start(cli: &Cli) -> Result<Server, String> {
         .map_err(|reason| unavailable(reason.lines().collect::<Vec<_>>().join(" ")))?;
     let mut server = Server {
         workdir,
-        allow_effects: cli.allow_effects,
+        allow_effects: cli.server.allow_effects,
         clyote,
         environment,
         mask,
@@ -449,13 +548,26 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         Ok(cli) => cli,
         Err(code) => return code,
     };
-    if let Some(Command::Help { path }) = &cli.command {
-        return clyote_runtime::help::run_help_command(
-            &Cli::command(),
-            COMMAND_ANNOTATIONS,
-            path,
-            cli.json,
-        );
+    match &cli.command {
+        Some(Command::Help { path }) => {
+            return clyote_runtime::help::run_help_command(
+                &Cli::command(),
+                COMMAND_ANNOTATIONS,
+                path,
+                cli.json,
+            );
+        }
+        // An option before the subcommand would be read and dropped.
+        Some(Command::Install(_) | Command::Remove(_)) if !cli.server.is_default() => {
+            eprintln!(
+                "{}: put the options of the server after `install <client>`.",
+                confine::ARGUMENT_INVALID
+            );
+            return ExitCode::from(EXIT_NOT_STARTED);
+        }
+        Some(Command::Install(command)) => return install::run_install(command, cli.json),
+        Some(Command::Remove(command)) => return install::run_remove(command, cli.json),
+        None => {}
     }
     // Started before `start`, so a refusal to start is counted by its class and exported.
     let _telemetry = clyote_runtime::telemetry::ProcessTelemetry::from_environment(
@@ -518,5 +630,26 @@ mod locate_tests {
     fn u14_t24_clyote_mcp_help_tree_has_no_drift() {
         clyote_runtime::help::verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
             .unwrap_or_else(|errors| panic!("clyote mcp help drifted:\n{}", errors.join("\n")));
+    }
+
+    /// The audit log is the operator's: inside the working directory, or through a link into it,
+    /// it is refused at start-up.
+    #[cfg(unix)]
+    #[test]
+    fn an_audit_log_a_tool_can_reach_is_refused() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-audit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        std::fs::create_dir_all(dir.join("outside")).unwrap();
+        std::os::unix::fs::symlink(dir.join("work"), dir.join("outside/link")).unwrap();
+        let workdir = Workdir::open(&dir.join("work")).unwrap();
+        for log in ["audit.jsonl", "../outside/link/audit.jsonl"] {
+            let cli = Cli::try_parse_from([product::binary::MCP, "--audit-log", log]).unwrap();
+            let Err(message) = open_audit_log(&cli, &workdir, &guard::Policy::open()) else {
+                panic!("{log} was opened");
+            };
+            assert!(message.starts_with(AUDIT_LOG_EXPOSED), "{message}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

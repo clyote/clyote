@@ -37,25 +37,54 @@ use super::resources::{self, ResourceArgs};
 use super::telemetry::{Telemetry, Timeline};
 use super::{configured_pipeline_digest, valid_idempotency_key};
 use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::view;
+use std::collections::BTreeMap;
 
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
     /// Pipeline document; it names its source and destination.
     #[arg(long)]
-    pipeline: Option<PathBuf>,
+    pub(super) pipeline: Option<PathBuf>,
     /// Names this run: a run started again with the same key returns the outcome of the first
     /// instead of running twice.
     #[arg(long)]
-    idempotency_key: Option<String>,
+    pub(super) idempotency_key: Option<String>,
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
     #[command(flatten)]
-    resources: ResourceArgs,
+    pub(super) resources: ResourceArgs,
     /// Run again, up to this many runs in all (1 to 1000), while each succeeds leaving
     /// windows for the next (`windows_remaining`): a backfill continues in this process, each
     /// run committing what it read. Each run has its own deadline and limits.
     #[arg(long, default_value_t = 1)]
-    max_runs: u32,
+    pub(super) max_runs: u32,
+    /// Extract only: leave the Pipeline's transform and enrich stages as they are.
+    #[arg(long, conflicts_with = "with_enrich")]
+    pub(super) no_stages: bool,
+    /// Also run the enrich stages, which call a model and cost money.
+    #[arg(long)]
+    pub(super) with_enrich: bool,
+    /// Run one stage alone, over what is committed: no extraction.
+    #[arg(long, value_name = "NAME", conflicts_with = "no_stages")]
+    pub(super) stage: Option<String>,
+    /// Say what would run and the most the enrich stages may cost. Nothing is written and no
+    /// model is called.
+    #[arg(long, conflicts_with = "idempotency_key")]
+    pub(super) plan: bool,
+    /// With --stage, fill these analysis fields (comma-separated) of an enrich stage for the
+    /// rows that lack them, from the start of its input.
+    #[arg(long, value_name = "FIELDS", value_delimiter = ',', requires = "stage")]
+    pub(super) backfill: Vec<String>,
+    /// Set by `clyote serve`: run the enrich stages that say `serve: true`, and take a stage
+    /// that another run holds as no failure.
+    #[arg(long, hide = true)]
+    pub(super) serve_stages: bool,
+    /// The stages `clyote serve` runs as entries of their own.
+    #[arg(skip)]
+    pub(super) skip_stages: Vec<String>,
+    /// The Pipeline as it was given, when the run reads a copy of it.
+    #[arg(skip)]
+    pub(super) shown_pipeline: Option<PathBuf>,
     #[command(flatten)]
     webhook: super::webhook::WebhookArgs,
 }
@@ -99,7 +128,7 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
         }
     };
     if let Some(snapshot) = &_snapshot {
-        args.pipeline = Some(snapshot.pipeline.clone());
+        args.shown_pipeline = args.pipeline.replace(snapshot.pipeline.clone());
     }
     let host = RunHost {
         cancellation: &SignalCancellation,
@@ -108,6 +137,7 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
         runs_sharing: 1,
         request_observer: None,
         process_context: true,
+        service: None,
     };
     let code = execute(&args, &mut Process, &host);
     telemetry.shutdown();
@@ -128,6 +158,17 @@ pub(crate) struct RunHost<'a> {
     pub(crate) request_observer: Option<Arc<dyn RequestObserver>>,
     /// Whether this run is the only one of its process, so the panic hook may name it.
     pub(crate) process_context: bool,
+    /// What a `clyote serve` that runs this in its own process gives the stages' children.
+    pub(crate) service: Option<ServedStages<'a>>,
+}
+
+/// The process a hosted run's stages are children of.
+#[derive(Clone, Copy)]
+pub(crate) struct ServedStages<'a> {
+    /// Where the children are registered, so that a stopping service tells them.
+    pub(crate) children: &'a super::serve::Children,
+    /// The environment that gives a child one run's share of the memory.
+    pub(crate) environment: &'a [(String, String)],
 }
 
 /// One `clyote run` with arguments built by a host: the pipeline document and the idempotency
@@ -143,13 +184,57 @@ pub(crate) fn hosted_run_args(
         json: true,
         resources,
         max_runs: 1,
+        no_stages: false,
+        with_enrich: false,
+        stage: None,
+        plan: false,
+        backfill: Vec::new(),
+        serve_stages: true,
+        skip_stages: Vec::new(),
+        shown_pipeline: None,
         webhook: super::webhook::WebhookArgs::default(),
     }
 }
 
+impl RunArgs {
+    /// The same run, leaving the stages named to whoever else runs them.
+    pub(crate) fn without_stages(mut self, stages: Vec<String>) -> Self {
+        self.skip_stages = stages;
+        self
+    }
+}
+
 /// The body of `clyote run`, for the process or a host: its exit code, with every line of output in
-/// `console`.
+/// `console`. The Pipeline's stages run after the extraction.
 pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
+    if args.plan || args.stage.is_some() {
+        return match super::stages::of(args) {
+            Some(stages) => super::stages::asked(&stages, args, console, host),
+            None => super::stages::unreadable(args, console, host),
+        };
+    }
+    match super::stages::of(args) {
+        Some(stages) => super::stages::run(&stages, args, console, host),
+        None => {
+            let mut warnings = Vec::new();
+            let code = extract(args, console, host, &mut None, &mut warnings);
+            for warning in warnings {
+                console.err(&warning);
+            }
+            code
+        }
+    }
+}
+
+/// The extraction of one `clyote run`. `key` receives the run's idempotency key, and `warnings`
+/// the lines the caller prints after everything else, so a person sees them.
+pub(super) fn extract(
+    args: &RunArgs,
+    console: &mut dyn Console,
+    host: &RunHost<'_>,
+    key: &mut Option<String>,
+    warnings: &mut Vec<String>,
+) -> u8 {
     let mut timeline = Timeline::start();
     let telemetry = host.telemetry;
     let super::open::Opened {
@@ -193,6 +278,7 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         .clone()
         .or_else(|| generated_idempotency_key.clone())
         .expect("one idempotency key was selected");
+    *key = Some(idempotency_key.clone());
     let display_idempotency_key = generated_idempotency_key.as_deref();
     if !valid_idempotency_key(&idempotency_key) {
         return start_failed(
@@ -260,6 +346,10 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         args.max_runs
     };
     let mut runs = 0;
+    // What a person is told at the end: the rows of each stream over the chain, and how long the
+    // command took.
+    let started = std::time::Instant::now();
+    let mut rows = BTreeMap::new();
     // Every run of the chain, in order: `--json` prints one object for the chain, which lists them.
     let mut run_ids: Vec<String> = Vec::new();
     loop {
@@ -339,6 +429,7 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         let _ = clyote_core::schema_drift::take_coerced();
         let _ = clyote_core::commit::identity_change::take_changed();
         let _ = clyote_core::run_progress::take();
+        let _ = clyote_core::more_pages::take();
         let result = (|| {
             // Validation rejects a destination this build left out, so this fails closed only if
             // that guarantee is ever broken.
@@ -380,6 +471,18 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
             &run_id,
             &loaded.pipeline_id,
             &clyote_core::commit::identity_change::take_changed(),
+        );
+        // Streams that do not paginate and whose response said there is more.
+        let more_pages = clyote_core::more_pages::take();
+        let shown_pipeline = args.pipeline.as_deref().map_or_else(
+            || loaded.pipeline_id.clone(),
+            |path| path.display().to_string(),
+        );
+        super::telemetry::emit_more_pages(
+            &run_id,
+            &loaded.pipeline_id,
+            &shown_pipeline,
+            &more_pages,
         );
         let undeclared_warnings = drift_undeclared
             .into_iter()
@@ -494,6 +597,11 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         let failure_exit = run_failure_exit_code(terminal_state, error_code);
         match result {
             Ok((manifest, reused)) => {
+                for output in &manifest.outputs {
+                    *rows
+                        .entry(clyote_core::commit::stream_label(&output.stream))
+                        .or_insert(0) += output.records;
+                }
                 if runs_again(&manifest, runs, max_runs, host.cancellation.is_cancelled()) {
                     if !args.json {
                         print_run_result(
@@ -543,6 +651,14 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
                         },
                     );
                 }
+                // Printed last, so it is not one line in the middle of the run's output.
+                if !args.json {
+                    warnings.extend(
+                        more_pages
+                            .iter()
+                            .map(|stream| format!("Warning: {}", stream.message(&shown_pipeline))),
+                    );
+                }
                 // A stored outcome returned for the same key keeps its own status.
                 let outcome = match manifest.status {
                     clyote_core::commit::TerminalStatus::Succeeded => "succeeded",
@@ -551,6 +667,16 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
                 };
                 if let Some(code) = failed_exit_code(outcome) {
                     return code;
+                }
+                if view::for_people() && !args.json && outcome == "succeeded" {
+                    let destination = (
+                        manifest.configuration.destination_type.as_str(),
+                        manifest.configuration.destination_bucket.as_str(),
+                    );
+                    let next = args.pipeline.as_deref().map(status_argument);
+                    for line in summary_lines(&rows, started.elapsed(), destination, next) {
+                        console.out(&line);
+                    }
                 }
             }
             Err(failure) => {
@@ -571,6 +697,45 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         break;
     }
     EXIT_SUCCESS
+}
+
+/// The end of a run as a person reads it: the rows of each stream, the time, the destination and
+/// the next command.
+fn summary_lines(
+    rows: &BTreeMap<String, u64>,
+    elapsed: std::time::Duration,
+    (kind, place): (&str, &str),
+    next: Option<String>,
+) -> Vec<String> {
+    let mut lines: Vec<String> = rows
+        .iter()
+        .map(|(stream, count)| format!("  {stream}: {}", view::counted(*count, "row")))
+        .collect();
+    let destination = if place.is_empty() {
+        kind.to_owned()
+    } else {
+        format!("{kind} {place}")
+    };
+    lines.push(format!(
+        "Finished in {:.1} s. Destination: {destination}.",
+        elapsed.as_secs_f64()
+    ));
+    if let Some(next) = next {
+        lines.push(format!(
+            "Next: {} status {next}",
+            clyote_core::product::command::CLI
+        ));
+    }
+    lines
+}
+
+/// What the next command calls the pipeline at `path`: its name when it has one, else its file.
+fn status_argument(path: &std::path::Path) -> String {
+    clyote_runtime::pipeline_arg::Places::of_process()
+        .pipelines()
+        .into_iter()
+        .find(|(_, known)| known == path)
+        .map_or_else(|| path.display().to_string(), |(name, _)| name)
 }
 
 /// The exit code of a run that could not start: `2`, after its failure is printed, logged as an

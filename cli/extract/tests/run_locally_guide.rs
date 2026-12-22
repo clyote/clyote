@@ -26,7 +26,7 @@ const DESTINATION: &str = "\n## The destination block\n";
 const RAW: &str = "\n## Raw: Clyote writes a directory\n";
 const EXPORT: &str = "\n## Export committed data\n";
 const DERIVED: &str =
-    "\n## Derived: `clyote transform` reads that directory and writes more tables\n";
+    "\n## Derived: a transform stage reads that directory and writes more tables\n";
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -217,8 +217,8 @@ fn the_path_codes_of_the_table_are_the_codes_validate_gives() {
     let original = scratch.document(PIPELINE);
     let mut given = BTreeSet::new();
     for changed in [
-        original.replace(",\"path\":\"data/raw\"", ""),
-        original.replace("\"path\":\"data/raw\"", "\"path\":\"../raw\""),
+        original.replace("\n    path: data/raw", ""),
+        original.replace("path: data/raw", "path: ../raw"),
     ] {
         assert_ne!(changed, original);
         let path = scratch.bundle().join(PIPELINE);
@@ -306,12 +306,15 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     ));
     assert!(stdout.contains("1 stream selected."), "{stdout}");
 
-    // The companion command is the last block of the section, and it names the stage's Pipeline.
-    let companion = blocks(derived, "sh")[1];
+    // The command that runs the stage is the last block of the section, and it names the
+    // stage and its Pipeline.
+    let run = blocks(derived, "sh")[1];
     assert_eq!(
-        commands(companion, "clyote transform").len(),
-        1,
-        "{companion}"
+        commands(run, "clyote"),
+        [format!(
+            "clyote run --stage pokeapi-raw-transform --pipeline {PIPELINE} --idempotency-key pokeapi-raw-transform-1"
+        )
+        .as_str()]
     );
 }
 

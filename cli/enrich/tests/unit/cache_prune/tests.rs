@@ -126,6 +126,52 @@ fn a_pipeline_that_shares_the_destination_must_be_named() {
 }
 
 #[test]
+fn a_chat_completions_stage_on_the_destination_is_read_offline_like_any_other() {
+    let project = Project::new("chat");
+    let text = project.example_pipeline("derived");
+    let source = &text[..text.find("enrich:\n").expect("the enrich block")];
+    let second = project.second(&format!(
+        "{source}enrich:
+  memo-kinds:
+    input: {{stream: survey_memos}}
+    output:
+      prefix: enrich/
+    model:
+      provider: chat_completions
+      endpoint: http://127.0.0.1:8000/v1
+      name: local-model
+    budget: {{max_tokens: 1000}}
+    outputs:
+      memo_kinds:
+        primary_key: [memo_id]
+        operations:
+          kind:
+            kind: classification
+            from: input.text
+            taxonomy: {{name: memo-kinds, version: 1}}
+            labels: [{{id: animal, description: An animal.}}, {{id: plant, description: A plant.}}]
+            on_version_change: new_items_only
+        schema:
+          type: object
+          required: [memo_id, kind_taxonomy_version, _clyote_enrich_status]
+          properties:
+            memo_id: {{type: string}}
+            kind: {{type: [string, \"null\"]}}
+            kind_taxonomy_version: {{type: [string, \"null\"]}}
+            _clyote_enrich_status: {{type: string}}
+"
+    ));
+
+    let (code, stdout, stderr) = project.prune(vec![project.first()]);
+    assert_eq!(code, 2, "{stdout}{stderr}");
+    assert!(stderr.contains("second.yaml"), "{stderr}");
+    assert!(stderr.contains("Add --keep "), "{stderr}");
+
+    let (code, stdout, stderr) = project.prune(vec![project.first(), second]);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+}
+
+#[test]
 fn a_pipeline_of_another_destination_is_left_out() {
     let project = Project::new("apart");
     project.second(&project.example_pipeline("elsewhere"));

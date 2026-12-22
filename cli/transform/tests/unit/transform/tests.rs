@@ -7,7 +7,7 @@ use std::sync::Arc;
 use arrow::array::{Array, BooleanArray, Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 
-use super::{LIMITS, TargetKind, run_outputs_with_limits};
+use super::{LIMITS, TargetKind, capture_details, run_outputs_with_limits, take_details};
 
 /// The Iceberg stage: the destination tables carry field IDs, which these tests check.
 fn run_outputs(
@@ -348,16 +348,28 @@ fn a_column_the_output_lacks_and_one_it_does_not_declare_are_schema_mismatches()
 }
 
 #[test]
-fn a_non_null_column_that_the_output_leaves_nullable_is_a_schema_mismatch() {
+fn a_required_column_is_refused_for_a_null_value_and_names_the_column() {
     // `primary_type` is null for Smeargle, so the output is nullable; the table requires a value.
     let strict = target(&[
         ("pokemon_id", DataType::Int64, true, Some(1)),
         ("primary_type", DataType::Utf8, false, Some(2)),
         ("source_raw_id", DataType::Utf8, true, Some(3)),
     ]);
-    let (sql, targets) = one("pokemon_primary_type", PRIMARY_TYPE_SQL, strict);
+    let (sql, targets) = one("pokemon_primary_type", PRIMARY_TYPE_SQL, strict.clone());
+    capture_details();
     let (code, _) = code_of(run_outputs(&sql, &pokemon(), &targets));
     assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
+    let details = take_details();
+    assert!(
+        details
+            .iter()
+            .any(|line| line.contains("column `primary_type` is required")),
+        "{details:?}"
+    );
+    // The same query is taken while no value of it is null.
+    let filled = format!("SELECT * FROM ({PRIMARY_TYPE_SQL}) WHERE primary_type IS NOT NULL");
+    let (sql, targets) = one("pokemon_primary_type", &filled, strict);
+    run_outputs(&sql, &pokemon(), &targets).expect("no value is null");
 }
 
 #[test]

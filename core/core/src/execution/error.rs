@@ -501,6 +501,10 @@ pub enum ExecutionError {
     /// A data-quality check with `on_fail: fail` did not pass (see [`crate::quality`]), so the
     /// commit unit it judged is not published.
     QualityCheckFailed,
+    /// A row a stage produced does not fit the schema its Pipeline declares for the table, so
+    /// nothing of the window is published. The same run cannot succeed until the Pipeline or its
+    /// input changes (see [`CODE_OUTPUT_ROWS_INVALID`]).
+    OutputRowsInvalid,
     SingleStreamCommitRequired,
     FullRefreshRequired,
     Lease,
@@ -773,6 +777,7 @@ impl ExecutionError {
             Self::DedupBufferExceeded => "CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED",
             Self::EmptyOverwriteRejected => "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED",
             Self::QualityCheckFailed => "CLY-QUALITY-CHECK-FAILED",
+            Self::OutputRowsInvalid => CODE_OUTPUT_ROWS_INVALID,
             Self::SingleStreamCommitRequired => "CLY-EXECUTION-SINGLE-STREAM-COMMIT-REQUIRED",
             Self::FullRefreshRequired => "CLY-EXECUTION-FULL-REFRESH-REQUIRED",
             Self::Lease => "CLY-EXECUTION-LEASE",
@@ -938,6 +943,9 @@ impl std::error::Error for ExecutionError {
 }
 pub(super) type Result<T> = std::result::Result<T, ExecutionError>;
 
+/// The code of [`ExecutionError::OutputRowsInvalid`], the outcome code of the run it fails.
+pub const CODE_OUTPUT_ROWS_INVALID: &str = "ENR-OUTPUT-INVALID";
+
 /// Whether a failed run can end differently when it runs again, as a closed class for schedulers
 /// and monitors: `transient` (the network, a server error, a rate limit, a budget or a deadline),
 /// `config` (a refused or missing credential or secret), `input` (a request the API rejects, or a
@@ -961,7 +969,7 @@ pub fn retry_class(
             | "CLY-COMMIT-STORE-FAILURE"
             | "CLY-COMMIT-OUTCOME-UNKNOWN",
         ) => "transient",
-        Some("configuration_invalid") => "input",
+        Some("configuration_invalid" | CODE_OUTPUT_ROWS_INVALID) => "input",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
         Some("CLY-EXECUTION-SECRET") => "config",
         _ => "unknown",

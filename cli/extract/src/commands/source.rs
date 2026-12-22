@@ -50,7 +50,7 @@ impl SourceManifest {
     }
 }
 
-/// The kind `source list` shows for a document that declares none: Clyote runs Clyote manifests
+/// The kind `list manifests` shows for a document that declares none: Clyote runs Clyote manifests
 /// only, so a document without a kind is not one.
 fn foreign_kind(_document: &Value) -> String {
     "unsupported".to_owned()
@@ -119,12 +119,24 @@ pub(crate) fn describe_command(id: &str, dir: &Path, json: bool) -> ExitCode {
 
 /// `clyote create manifest ID[@VERSION] --from-registry`.
 #[cfg(feature = "http")]
-pub(crate) fn pull_command(argument: &str, dir: &Path, replace: bool, json: bool) -> ExitCode {
-    finish(pull_traced(argument, dir, replace, json))
+pub(crate) fn pull_command(
+    argument: &str,
+    dir: &Path,
+    replace: bool,
+    plan: bool,
+    json: bool,
+) -> ExitCode {
+    finish(pull_traced(argument, dir, replace, plan, json))
 }
 
 #[cfg(not(feature = "http"))]
-pub(crate) fn pull_command(_argument: &str, _dir: &Path, _replace: bool, json: bool) -> ExitCode {
+pub(crate) fn pull_command(
+    _argument: &str,
+    _dir: &Path,
+    _replace: bool,
+    _plan: bool,
+    json: bool,
+) -> ExitCode {
     clyote_runtime::exit::command_not_compiled(
         clyote_core::product::binary::CLI,
         "create manifest --from-registry",
@@ -239,7 +251,7 @@ pub(crate) fn schema_of(document: &Value) -> Result<Value, String> {
         .to_owned())
 }
 
-/// The streams a manifest declares, as `source describe` lists them.
+/// The streams a manifest declares, as `show manifest` lists them.
 pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
     let key_text = |key: &Value| -> Option<String> {
         match key {
@@ -287,19 +299,25 @@ pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// `clyote source pull` under the span `clyote.source.pull`, with the process telemetry the other
+/// `clyote create manifest --from-registry` under the span `clyote.source.pull`, with the process telemetry the other
 /// one-shot commands use (`clyote repair`): the exporters start only when an endpoint is set. A
 /// pull that fails ends the span as failed with the diagnostic code, counts one start failure of
 /// its closed class, and writes the `clyote_source_pull_failed` event inside the span.
 #[cfg(feature = "http")]
-fn pull_traced(argument: &str, dir: &Path, replace: bool, json: bool) -> Result<(), String> {
+fn pull_traced(
+    argument: &str,
+    dir: &Path,
+    replace: bool,
+    plan: bool,
+    json: bool,
+) -> Result<(), String> {
     use clyote_runtime::telemetry::{Operation, ProcessTelemetry, record_start_failure};
     let _telemetry = ProcessTelemetry::from_environment(
         clyote_core::product::binary::CLI,
         env!("CARGO_PKG_VERSION"),
     );
     let operation = Operation::start("clyote.source.pull", &[]);
-    match pull(argument, dir, replace, json) {
+    match pull(argument, dir, replace, plan, json) {
         Ok(()) => {
             operation.finish("succeeded");
             Ok(())
@@ -312,15 +330,23 @@ fn pull_traced(argument: &str, dir: &Path, replace: bool, json: bool) -> Result<
     }
 }
 
-/// `clyote source pull`: see [`source_pull`]. A failure is a [`source_pull::Refusal`], which the
+/// `clyote create manifest --from-registry`: see [`source_pull`]. A failure is a [`source_pull::Refusal`], which the
 /// caller prints as one diagnostic line on standard error with exit code 2.
 #[cfg(feature = "http")]
-fn pull(argument: &str, dir: &Path, replace: bool, json: bool) -> Result<(), source_pull::Refusal> {
+fn pull(
+    argument: &str,
+    dir: &Path,
+    replace: bool,
+    plan: bool,
+    json: bool,
+) -> Result<(), source_pull::Refusal> {
     let fail = |request: Option<&source_pull::Request>, refusal: source_pull::Refusal| {
         clyote_runtime::log::emit(&source_pull::failure_event(request, &refusal));
         refusal
     };
-    let request = source_pull::Request::parse(argument).map_err(|refusal| fail(None, refusal))?;
+    let mut request =
+        source_pull::Request::parse(argument).map_err(|refusal| fail(None, refusal))?;
+    request.plan = plan;
     let environment = std::env::var(source_pull::SOURCES_URL).ok();
     let base = source_pull::base_url(environment.as_deref());
     let fetch = |url: &str, limit: usize| {
@@ -339,10 +365,16 @@ fn pull(argument: &str, dir: &Path, replace: bool, json: bool) -> Result<(), sou
     )
     .map_err(|refusal| fail(Some(&request), refusal))?;
     if json {
+        let mut report = pulled.to_json();
+        if plan {
+            report["plan"] = json!(true);
+        }
         println!(
             "{}",
-            serde_json::to_string_pretty(&pulled.to_json()).expect("a pull report serializes")
+            serde_json::to_string_pretty(&report).expect("a pull report serializes")
         );
+    } else if plan {
+        println!("{}", pulled.plan_text());
     } else {
         println!("{}", pulled.text());
     }

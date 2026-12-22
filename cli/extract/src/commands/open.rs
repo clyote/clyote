@@ -144,10 +144,6 @@ pub(crate) fn open_pipeline<'a>(open: &Open<'a>) -> Result<Opened<'a>, OpenFailu
     if resources.validate(open.runs_sharing).is_err() {
         return Err(OpenFailure::Resources(resources));
     }
-    super::check_transform(&offline).map_err(|failure| OpenFailure::Start {
-        code: "configuration_invalid".to_owned(),
-        details: Some(failure),
-    })?;
     let control_database =
         super::composition::control_database(&offline.destination_type, open.control_database)
             .map_err(start)?;

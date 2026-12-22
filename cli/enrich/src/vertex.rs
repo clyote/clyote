@@ -41,15 +41,30 @@ impl<A> std::fmt::Debug for VertexModel<A> {
     }
 }
 
+/// The host a model's requests go to: that of `endpoint` when one is set, with its port if it
+/// names one, else the host of the Vertex API in `location`. Never any user information.
+pub(crate) fn host(endpoint: Option<&str>, location: &str) -> String {
+    match endpoint {
+        Some(endpoint) => {
+            let rest = endpoint
+                .split_once("://")
+                .map_or(endpoint, |(_, rest)| rest);
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+            authority
+                .rsplit_once('@')
+                .map_or(authority, |(_, host)| host)
+                .to_ascii_lowercase()
+        }
+        None if location == "global" => "aiplatform.googleapis.com".to_owned(),
+        None => format!("{location}-aiplatform.googleapis.com"),
+    }
+}
+
 impl VertexModel {
     /// ADC and the cloud-platform scope, with a regional or global Vertex endpoint.
     pub fn production(config: VertexConfig) -> Result<Self, ModelError> {
         validate_config(&config)?;
-        let host = if config.location == "global" {
-            "aiplatform.googleapis.com".to_owned()
-        } else {
-            format!("{}-aiplatform.googleapis.com", config.location)
-        };
+        let host = host(None, &config.location);
         Ok(Self {
             auth: GoogleAdcTokenProvider::with_scopes(&[
                 "https://www.googleapis.com/auth/cloud-platform",
@@ -320,7 +335,11 @@ pub(crate) fn validate_config(config: &VertexConfig) -> Result<(), ModelError> {
     Ok(())
 }
 
-fn http_error(status: u16, retry_after: Option<&str>, now: SystemTime) -> Option<ModelError> {
+pub(crate) fn http_error(
+    status: u16,
+    retry_after: Option<&str>,
+    now: SystemTime,
+) -> Option<ModelError> {
     let kind = match status {
         200 => return None,
         401 | 403 => ModelErrorKind::Auth,
@@ -351,41 +370,43 @@ fn http_error(status: u16, retry_after: Option<&str>, now: SystemTime) -> Option
     Some(error)
 }
 
+/// The schema in standard JSON Schema: lowercase type names, and `nullable` as a null branch.
 /// Only schema positions are converted. A property named `type` and enum values stay intact.
-pub(crate) fn response_validator(schema: &Value) -> Result<jsonschema::Validator, ModelError> {
-    fn normalize(schema: &Value) -> Value {
-        let mut schema = schema.clone();
-        if let Some(object) = schema.as_object_mut() {
-            if object.remove("nullable") == Some(Value::Bool(true)) {
-                // Wrap the whole non-null schema in `anyOf` rather than turning `type` into
-                // `[T, "null"]`: keywords such as `enum` reject `null` unless they sit on the
-                // non-null branch.
-                return json!({"anyOf": [normalize(&schema), {"type": "null"}]});
+pub(crate) fn json_schema(schema: &Value) -> Value {
+    let mut schema = schema.clone();
+    if let Some(object) = schema.as_object_mut() {
+        if object.remove("nullable") == Some(Value::Bool(true)) {
+            // Wrap the whole non-null schema in `anyOf` rather than turning `type` into
+            // `[T, "null"]`: keywords such as `enum` reject `null` unless they sit on the
+            // non-null branch.
+            return json!({"anyOf": [json_schema(&schema), {"type": "null"}]});
+        }
+        if let Some(Value::String(kind)) = object.get_mut("type") {
+            *kind = kind.to_ascii_lowercase();
+        }
+        if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
+            for property in properties.values_mut() {
+                *property = json_schema(property);
             }
-            if let Some(Value::String(kind)) = object.get_mut("type") {
-                *kind = kind.to_ascii_lowercase();
+        }
+        for key in ["items", "additionalProperties"] {
+            if let Some(value) = object.get_mut(key) {
+                *value = json_schema(value);
             }
-            if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
-                for property in properties.values_mut() {
-                    *property = normalize(property);
-                }
-            }
-            for key in ["items", "additionalProperties"] {
-                if let Some(value) = object.get_mut(key) {
-                    *value = normalize(value);
-                }
-            }
-            for key in ["anyOf", "allOf", "oneOf"] {
-                if let Some(values) = object.get_mut(key).and_then(Value::as_array_mut) {
-                    for value in values {
-                        *value = normalize(value);
-                    }
+        }
+        for key in ["anyOf", "allOf", "oneOf"] {
+            if let Some(values) = object.get_mut(key).and_then(Value::as_array_mut) {
+                for value in values {
+                    *value = json_schema(value);
                 }
             }
         }
-        schema
     }
-    jsonschema::validator_for(&normalize(schema))
+    schema
+}
+
+pub(crate) fn response_validator(schema: &Value) -> Result<jsonschema::Validator, ModelError> {
+    jsonschema::validator_for(&json_schema(schema))
         .map_err(|_| ModelError::new(ModelErrorKind::InvalidRequest))
 }
 

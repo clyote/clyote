@@ -32,7 +32,7 @@ cp .env.example .env     # replace the placeholder password
 docker compose up --build --exit-code-from run
 ```
 
-The first run builds the image, which compiles `clyote`, `clyote ops`, `clyote transform`, `clyote enrich` and `clyote mcp` in the release profile, so the build is long. The command ends with the exit code of `run`.
+The first run builds the image, which compiles `clyote` with all its parts (transform, enrich, `ops` and `mcp`) in the release profile, so the build is long. The command ends with the exit code of `run`.
 
 Each run replaces the table `clyote_pokemon` with the current list, as the `overwrite` write mode says. The table also holds the `_clyote_*` control columns of the [output contract](../reference/output-contract.md). To read a record, start the database again; its data is in the `postgres-data` volume:
 

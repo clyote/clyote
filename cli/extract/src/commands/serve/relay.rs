@@ -7,7 +7,7 @@ use clyote_runtime::log::HTTP_ERROR_FIELDS;
 
 /// The structured events a `run` child writes that the service forwards to its own log. Every other
 /// event of the child is dropped, so a child's free text never reaches the service log.
-pub(super) const FORWARDED_EVENTS: [&str; 42] = [
+pub(super) const FORWARDED_EVENTS: [&str; 43] = [
     "clyote_run_lifecycle",
     "clyote_run_terminal",
     "clyote_serve_backoff_skipped",
@@ -38,6 +38,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 42] = [
     "clyote_partition_state_budget_exceeded",
     "clyote_cursor_beyond_ceiling",
     "clyote_response_ignored",
+    clyote_core::product::event::MORE_PAGES,
     "clyote_file_retry",
     "clyote_secret_rotation_failed",
     "clyote_telemetry_exporter_failed",
@@ -96,9 +97,17 @@ pub(super) const TELEMETRY_EVENT_FIELDS: [&str; 5] =
     ["signal", "failures", "items_lost", "dropped", "suppressed"];
 
 /// The fields only `clyote_enrich_stopped` carries beyond the shared ones, for a stop that says
-/// what it concerns: the JSON pointer of the pipeline value, a column name and two counts. (`limit`
-/// is shared with other events and checked with them.) Every other forwarded event drops them.
-pub(super) const ENRICH_STOP_FIELDS: [&str; 4] = ["pointer", "column", "count", "needed"];
+/// what it concerns: the JSON pointer of the pipeline value, a column name, the two types of a
+/// value that does not fit it and two counts. (`limit` is shared with other events and checked
+/// with them.) Every other forwarded event drops them.
+pub(super) const ENRICH_STOP_FIELDS: [&str; 6] = [
+    "pointer",
+    "column",
+    "declared_type",
+    "found_type",
+    "count",
+    "needed",
+];
 
 /// The longest pointer and the longest column name an enrich stop forwards, in bytes.
 const POINTER_MAX_BYTES: usize = 256;
@@ -123,6 +132,7 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
         "clyote_partition_states_evicted" | "clyote_partition_state_budget_exceeded"
     );
     let ignored_event = event_name == "clyote_response_ignored";
+    let more_pages = event_name == clyote_core::product::event::MORE_PAGES;
     let etag_event = event_name == "clyote_store_etag_unreadable";
     let beyond_event = event_name == "clyote_cursor_beyond_ceiling";
     let telemetry_event = event_name == "clyote_telemetry_exporter_failed";
@@ -240,6 +250,7 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
             ) || (eviction_event && EVICTION_EVENT_FIELDS.contains(&key.as_str()))
                 || (beyond_event && key == "action")
                 || (ignored_event && IGNORED_RESPONSE_FIELDS.contains(&key.as_str()))
+                || (more_pages && key == "warning")
                 || (telemetry_event && TELEMETRY_EVENT_FIELDS.contains(&key.as_str()))
                 || (enrich_stop && ENRICH_STOP_FIELDS.contains(&key.as_str()))
                 || (definition_change && DEFINITION_CHANGE_FIELDS.contains(&key.as_str()))
@@ -320,8 +331,8 @@ const HISTORY_ERROR_FIELDS: [&str; 4] = [
 ];
 
 /// The fields a forwarded event carries beyond those `project_error_fields` checks. Each value is
-/// kept only in its closed shape: `code`, `provider`, `operation`, `storage_class`, `stage` and
-/// `signal` as safe tokens, `limit` as a safe token or a count, `pointer` and `column` of an enrich
+/// kept only in its closed shape: `code`, `provider`, `operation`, `storage_class`, `stage`,
+/// `signal` and the two types of an enrich stop as safe tokens, `limit` as a safe token or a count, `pointer` and `column` of an enrich
 /// stop as bounded printable names,
 /// counts as unsigned numbers, `spill_configured` as a flag, `object` and `stream` as a printable key, the
 /// advice texts (`remedy`, `operator_action`, `warning`) as bounded printable ASCII, and
@@ -336,6 +347,8 @@ fn project_relay_fields(fields: &mut serde_json::Map<String, serde_json::Value>)
         "signal",
         "status_class",
         "position",
+        "declared_type",
+        "found_type",
     ] {
         let valid = fields
             .get(key)

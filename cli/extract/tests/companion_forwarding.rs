@@ -15,9 +15,9 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-/// The four words, and the executable each one starts.
-const WORDS: [(&str, &str, &str); 4] = [
-    ("transform", "clyote-transform", "CLYOTE_TRANSFORM_BIN"),
+/// The words a person types, the executable each one starts and its variable. `transform` is not
+/// one: the verbs of `clyote` run a transform stage.
+const WORDS: [(&str, &str, &str); 3] = [
     ("enrich", "clyote-enrich", "CLYOTE_ENRICH_BIN"),
     ("ops", "clyote-ops", "CLYOTE_OPS_BIN"),
     ("mcp", "clyote-mcp", "CLYOTE_MCP_BIN"),
@@ -157,7 +157,7 @@ fn each_word_starts_the_sibling_beside_clyote_with_the_arguments_after_it() {
     for (word, binary, _) in WORDS {
         install.sibling(binary, ECHO);
         let output = install
-            .clyote(&[word, "run", "--pipeline", "p.yaml"])
+            .clyote(&[word, "eval", "--pipeline", "p.yaml"])
             .output()
             .unwrap();
         assert_eq!(
@@ -168,7 +168,7 @@ fn each_word_starts_the_sibling_beside_clyote_with_the_arguments_after_it() {
         );
         assert_eq!(
             text(&output.stdout),
-            "args:3\narg:run\narg:--pipeline\narg:p.yaml\ntoken:\nmarker:\n",
+            "args:3\narg:eval\narg:--pipeline\narg:p.yaml\ntoken:\nmarker:\n",
             "{word}"
         );
     }
@@ -188,11 +188,11 @@ fn a_word_with_no_arguments_starts_the_sibling_with_none() {
 #[test]
 fn arguments_streams_and_environment_reach_the_sibling_untouched() {
     let install = Install::new("passthrough");
-    install.sibling("clyote-transform", ECHO);
+    install.sibling("clyote-ops", ECHO);
     // Options, an empty argument, spaces, quotes and `--help` all travel as written: the sibling, not
     // `clyote`, reads them.
     let arguments = [
-        "transform",
+        "ops",
         "--json",
         "--log-level=debug",
         "",
@@ -228,7 +228,7 @@ fn the_exit_code_of_the_sibling_is_the_exit_code_of_the_command() {
         install.sibling(binary, ECHO);
         for code in [0, 1, 2, 3, 4, 64, 75, 101] {
             let output = install
-                .clyote(&[word, "run"])
+                .clyote(&[word, "eval"])
                 .env("FAKE_EXIT", code.to_string())
                 .output()
                 .unwrap();
@@ -251,17 +251,17 @@ fn a_signal_that_ends_the_sibling_ends_the_command_the_same_way() {
 #[test]
 fn the_override_variable_names_the_only_candidate() {
     let install = Install::new("override");
-    install.sibling("clyote-transform", "echo beside\n");
+    install.sibling("clyote-ops", "echo beside\n");
     let pinned = install.script(
         &install.0.join("elsewhere"),
-        "pinned-transform",
-        "clyote-transform",
+        "pinned-ops",
+        &command_of("clyote-ops"),
         env!("CARGO_PKG_VERSION"),
         "echo pinned\n",
     );
     let output = install
-        .clyote(&["transform", "run"])
-        .env("CLYOTE_TRANSFORM_BIN", &pinned)
+        .clyote(&["ops", "clean"])
+        .env("CLYOTE_OPS_BIN", &pinned)
         .output()
         .unwrap();
     assert_eq!(text(&output.stdout), "pinned\n");
@@ -269,19 +269,19 @@ fn the_override_variable_names_the_only_candidate() {
     // A variable that names no executable file does not fall back to the file beside `clyote`.
     let absent = install.0.join("elsewhere/absent");
     let refused = install
-        .clyote(&["transform", "run"])
-        .env("CLYOTE_TRANSFORM_BIN", &absent)
+        .clyote(&["ops", "clean"])
+        .env("CLYOTE_OPS_BIN", &absent)
         .output()
         .unwrap();
     assert_eq!(refused.status.code(), Some(2));
     assert!(refused.stdout.is_empty(), "{}", text(&refused.stdout));
     let stderr = text(&refused.stderr);
     assert!(stderr.starts_with("CLY-COMPANION-NOT-FOUND: "), "{stderr}");
-    assert!(stderr.contains("CLYOTE_TRANSFORM_BIN names"), "{stderr}");
+    assert!(stderr.contains("CLYOTE_OPS_BIN names"), "{stderr}");
 
     let relative = install
-        .clyote(&["transform", "run"])
-        .env("CLYOTE_TRANSFORM_BIN", "clyote-transform")
+        .clyote(&["ops", "clean"])
+        .env("CLYOTE_OPS_BIN", "clyote-ops")
         .output()
         .unwrap();
     assert_eq!(relative.status.code(), Some(2));
@@ -301,7 +301,7 @@ fn a_missing_sibling_is_refused_with_where_it_looked_and_how_to_override() {
     );
     for (word, binary, variable) in WORDS {
         let output = install
-            .clyote(&[word, "run"])
+            .clyote(&[word, "eval"])
             .env("PATH", decoy.parent().unwrap())
             .output()
             .unwrap();
@@ -339,7 +339,7 @@ fn a_sibling_of_another_release_is_refused_before_it_runs() {
             "0.0.1-other",
             "echo sibling-ran\n",
         );
-        let output = install.clyote(&[word, "run"]).output().unwrap();
+        let output = install.clyote(&[word, "eval"]).output().unwrap();
         assert_eq!(output.status.code(), Some(2), "{word}");
         assert!(output.stdout.is_empty(), "{word}: {}", text(&output.stdout));
         let stderr = text(&output.stderr);
@@ -348,7 +348,7 @@ fn a_sibling_of_another_release_is_refused_before_it_runs() {
             "{stderr}"
         );
         assert!(
-            stderr.contains(&format!("reported {binary} 0.0.1-other")),
+            stderr.contains(&format!("reported {} 0.0.1-other", command_of(binary))),
             "{stderr}"
         );
         assert!(stderr.contains(variable), "{stderr}");
@@ -358,16 +358,16 @@ fn a_sibling_of_another_release_is_refused_before_it_runs() {
 #[test]
 fn an_option_before_the_word_is_a_usage_error_and_starts_nothing() {
     let install = Install::new("option-first");
-    install.sibling("clyote-transform", "echo sibling-ran\n");
+    install.sibling("clyote-ops", "echo sibling-ran\n");
     let output = install
-        .clyote(&["--quiet", "transform", "run"])
+        .clyote(&["--quiet", "ops", "clean"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(64));
     assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
     assert!(
         text(&output.stderr).contains(
-            "error: options written before `transform` are not passed to clyote transform; write them after the word, as in `clyote transform --json`\n"
+            "error: options written before `ops` are not passed to clyote ops; write them after the word, as in `clyote ops --json`\n"
         ),
         "{}",
         text(&output.stderr)
@@ -384,7 +384,7 @@ fn an_option_before_the_word_is_a_usage_error_and_starts_nothing() {
 }
 
 #[test]
-fn the_four_commands_are_listed_in_the_help_without_a_sibling() {
+fn the_forwarding_commands_are_listed_in_the_help_without_a_sibling() {
     let install = Install::new("help");
     let top = install.clyote(&["--help"]).output().unwrap();
     assert_eq!(top.status.code(), Some(0));
@@ -403,14 +403,14 @@ fn the_four_commands_are_listed_in_the_help_without_a_sibling() {
         );
     }
     // `help <word>` describes the forwarding command itself, and needs no sibling.
-    let described = install.clyote(&["help", "transform"]).output().unwrap();
+    let described = install.clyote(&["help", "enrich"]).output().unwrap();
     assert_eq!(
         described.status.code(),
         Some(0),
         "{}",
         text(&described.stderr)
     );
-    assert!(text(&described.stdout).contains("Usage: clyote transform"));
+    assert!(text(&described.stdout).contains("Usage: clyote enrich"));
 }
 
 #[test]

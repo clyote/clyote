@@ -28,19 +28,22 @@ pub(crate) enum CreateCommand {
 pub(crate) struct ManifestArgs {
     #[command(flatten)]
     pub(crate) flags: manifest::create::CreateArgs,
-    /// An OpenAPI 3 document: its manifest is derived, offline.
+    /// An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it.
     #[arg(
         long = "from-openapi",
-        value_name = "FILE",
+        value_name = "FILE|URL",
         conflicts_with_all = ["base_url", "stream", "from_registry"]
     )]
-    from_openapi: Option<PathBuf>,
+    from_openapi: Option<String>,
     /// Download the published manifest NAME, or NAME@VERSION, into the bundle.
     #[arg(long = "from-registry", conflicts_with_all = ["base_url", "stream", "out"])]
     pub(crate) from_registry: bool,
-    /// With --from-registry: the bundle, the directory that holds `manifests/` and `pipelines/`.
-    #[arg(long, default_value = ".", requires = "from_registry")]
+    /// The bundle: the directory that holds `manifests/` and `pipelines/`.
+    #[arg(long, default_value = ".", conflicts_with = "out")]
     dir: PathBuf,
+    /// Say what would be written, and write nothing. The manifest goes to standard output.
+    #[arg(long)]
+    plan: bool,
 }
 
 pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
@@ -57,33 +60,69 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         from_openapi,
         from_registry,
         dir,
+        plan,
     } = args;
-    if flags.id.is_none() && from_openapi.is_none() {
+    let needs_name = |of: &str| {
         let cli = clyote_core::product::command::CLI;
-        eprintln!(
-            "error: `{cli} create manifest` needs a NAME.\n\nRun '{cli} help create manifest' \
-             for its arguments."
+        let help = format!("{cli} help create manifest");
+        let message = format!(
+            "error: `{cli} create manifest` needs a NAME{of}.\n\nRun '{help}' for its arguments."
         );
-        return ExitCode::from(EXIT_USAGE);
+        if json {
+            let refusal = serde_json::json!({
+                "error": "usage",
+                "message": message,
+                "help": ["create", "manifest"],
+                "help_command": help,
+            });
+            eprintln!("{refusal}");
+        } else {
+            eprintln!("{message}");
+        }
+        ExitCode::from(EXIT_USAGE)
+    };
+    if flags.id.is_none() && from_openapi.is_none() {
+        return needs_name("");
     }
     if from_registry {
         let id = flags.id.as_deref().unwrap_or_default();
-        return source::pull_command(id, &dir, flags.force, json);
+        return source::pull_command(id, &dir, flags.force, plan, json);
     }
     let written = match from_openapi {
-        Some(input) => manifest::import::run(manifest::import::ImportArgs::openapi(
-            input,
-            flags.id,
-            flags.out,
-            flags.report_json,
-        )),
-        None => manifest::create::run(flags),
+        Some(location) => {
+            // A file names the manifest when NAME is not given; an address has no name of its own.
+            let fetched = if manifest::openapi::is_address(&location) {
+                if flags.id.is_none() {
+                    return needs_name(" with the URL of a document");
+                }
+                match manifest::openapi::fetch(&location) {
+                    Ok(fetched) => Some(fetched),
+                    Err(message) => return refused(&message),
+                }
+            } else {
+                None
+            };
+            manifest::import::run(manifest::import::ImportArgs {
+                input: fetched
+                    .as_ref()
+                    .map_or_else(|| PathBuf::from(&location), |found| found.file.clone()),
+                id: flags.id,
+                dir,
+                out: flags.out,
+                force: flags.force,
+                plan,
+                report_json: flags.report_json,
+            })
+        }
+        None => manifest::create::run(flags, &dir, plan),
     };
     match written {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
-        Err(message) => {
-            eprintln!("{message}");
-            ExitCode::from(EXIT_NOT_STARTED)
-        }
+        Err(message) => refused(&message),
     }
+}
+
+fn refused(message: &str) -> ExitCode {
+    eprintln!("{message}");
+    ExitCode::from(EXIT_NOT_STARTED)
 }

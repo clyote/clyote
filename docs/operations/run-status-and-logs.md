@@ -74,9 +74,10 @@ jsonPayload.run_id="00000000-0000-5000-8000-000000000000"
 ```
 
 While a GCS run extracts, a `clyote_run_progress` event per stream reports how far
-it got: `run_id`, `pipeline_id`, `stream_sha256`, `records` and `pages` handed to
-the destination so far, `checkpoints` committed (`commit_granularity:
-window`), and `elapsed_seconds`. It is emitted at each checkpoint, at most
+it got: `run_id`, `pipeline_id`, `stream_sha256`, `records` handed to the
+destination so far, `pages` requested from the source API (absent for a source
+with no request per page, such as a database or a file), `checkpoints` committed
+(`commit_granularity: window`), and `elapsed_seconds`. It is emitted at each checkpoint, at most
 once a minute otherwise, and when the stream's output is finished. A stream that
 read the windows its run could hold and left the rest for the next run emits one
 with `windows_remaining: true`; that run still succeeds, and its run record and
@@ -280,7 +281,7 @@ written each time `POST /pubsub` answers a redelivery of a failed or cancelled r
 is written when a request fails the token check and is answered `401`. It carries `method`, `route` (`/run`, `/pubsub`,
 `/status` or `other`) and `reason` (`token_rejected`), never the request's own path, query or a header. It goes through the
 level filter like every event, so `--log-level error` hides it. At most 5 are written per second, and the next
-one carries `suppressed`, the count of the refused requests that were not logged. `clyote transform serve` writes the event
+one carries `suppressed`, the count of the refused requests that were not logged. `clyote serve --rules` writes the event
 `clyote_transform_serve_unauthorized` (`WARNING`) with `component`, `step`, `reason` and the route `/commit` or `other`; its `400` answers and
 a receive failure have their own events, listed in [Transform run and service signals](observability.md#transform-run-and-service-signals).
 

@@ -33,6 +33,44 @@ pub fn is_acceptable(text: &str, allow_custom_endpoint: bool) -> bool {
     valid_port(port) && is_loopback_host(host)
 }
 
+/// True for the base URL of a chat-completions endpoint: any HTTPS origin, or an HTTP origin on a
+/// loopback host with a port, each with an optional path. No user, query or fragment.
+pub fn is_chat_base(text: &str) -> bool {
+    if text
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '\\' | '?' | '#' | '@'))
+    {
+        return false;
+    }
+    let (rest, secure) = match (text.strip_prefix(HTTPS), text.strip_prefix(HTTP)) {
+        (Some(rest), _) => (rest, true),
+        (_, Some(rest)) => (rest, false),
+        _ => return false,
+    };
+    let authority = rest.split('/').next().unwrap_or_default();
+    split_authority(authority).is_some_and(|(host, port)| {
+        if secure {
+            port.is_none_or(valid_port)
+                && (host.starts_with('[') || host.split('.').all(is_dns_label))
+        } else {
+            port.is_some_and(valid_port) && is_loopback_host(host)
+        }
+    })
+}
+
+/// One spelling of a base URL [`is_chat_base`] accepts: the host in lower case, no default port and
+/// no trailing slash. The path keeps its case.
+pub(crate) fn normalized_base(text: &str) -> String {
+    let Some((scheme, rest)) = text.split_once("://") else {
+        return text.to_owned();
+    };
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let authority = authority.to_ascii_lowercase();
+    let default_port = if scheme == "https" { ":443" } else { ":80" };
+    let authority = authority.strip_suffix(default_port).unwrap_or(&authority);
+    format!("{scheme}://{authority}{}", path.trim_end_matches('/'))
+}
+
 fn is_vertex(host: &str) -> bool {
     let host = host.to_ascii_lowercase();
     host == VERTEX_HOST

@@ -962,7 +962,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
 
 ### Publication of a derived output
 
-Each output of a `clyote transform` or `clyote enrich` pipeline publishes after its own run, while the
+Each output of a transform or enrich pipeline publishes after its own run, while the
 pipeline that holds the outputs still holds its lease and nothing renews that lease
 during the publication. The tests listed below verify the following for the flat parts of
 an output, its events, the calls its Iceberg snapshot makes to a REST catalog and to the

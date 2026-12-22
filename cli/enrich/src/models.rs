@@ -1,15 +1,16 @@
-//! The model a run calls: the Vertex adapter for the block's model settings.
+//! The model a run calls: the adapter of the block's model provider.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use clyote_enrich::{
-    EnrichBlock, Model, ModelError, ModelErrorKind, ModelRequest, ModelResponse, Pricing,
+    EnrichBlock, Model, ModelError, ModelErrorKind, ModelRequest, ModelResponse, Pricing, Provider,
     TokenCount,
 };
 use clyote_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
 
 use crate::batch::port::BatchPort;
+use crate::chat::{ChatConfig, ChatModel};
 use crate::vertex::{VertexConfig, VertexModel};
 
 /// What a loopback endpoint gets as its bearer token. A loopback endpoint is a fake server or a
@@ -42,21 +43,42 @@ impl Model for Unavailable {
     }
 }
 
+fn pricing(block: &EnrichBlock) -> Pricing {
+    block.model.pricing.unwrap_or(Pricing {
+        input_text: 0.0,
+        input_audio: 0.0,
+        output: 0.0,
+    })
+}
+
+fn request_timeout(block: &EnrichBlock) -> Duration {
+    Duration::from_secs(u64::from(block.rate.request_timeout_seconds))
+}
+
 fn config(block: &EnrichBlock) -> VertexConfig {
     VertexConfig {
         project: block.model.project.clone(),
         location: block.model.location.clone(),
-        pricing: block.model.pricing.unwrap_or(Pricing {
-            input_text: 0.0,
-            input_audio: 0.0,
-            output: 0.0,
-        }),
-        request_timeout: Duration::from_secs(u64::from(block.rate.request_timeout_seconds)),
+        pricing: pricing(block),
+        request_timeout: request_timeout(block),
         allow_inline_audio: block.audio.allow_inline_audio,
     }
 }
 
 fn build(block: &EnrichBlock) -> Result<Box<dyn Model>, ModelError> {
+    match block.model.provider {
+        Provider::Vertex => build_vertex(block),
+        Provider::ChatCompletions => ChatModel::new(ChatConfig {
+            endpoint: block.model.endpoint.clone().unwrap_or_default(),
+            api_key_secret: block.model.api_key_secret.clone(),
+            pricing: pricing(block),
+            request_timeout: request_timeout(block),
+        })
+        .map(|model| Box::new(model) as _),
+    }
+}
+
+fn build_vertex(block: &EnrichBlock) -> Result<Box<dyn Model>, ModelError> {
     let config = config(block);
     let endpoint = block.model.endpoint.as_deref();
     match endpoint.filter(|endpoint| clyote_gcp_auth::loopback_endpoint(endpoint).is_some()) {
@@ -79,6 +101,9 @@ pub fn factory(block: &EnrichBlock) -> Result<Arc<ModelFactory>, ModelError> {
 
 /// The batch job API of the block's model: the same Vertex settings, token and client as the model.
 pub fn batch_port(block: &EnrichBlock) -> Result<Box<dyn BatchPort>, ModelError> {
+    if block.model.provider != Provider::Vertex {
+        return Err(ModelError::new(ModelErrorKind::InvalidRequest));
+    }
     let config = config(block);
     let endpoint = block.model.endpoint.as_deref();
     match endpoint.filter(|endpoint| clyote_gcp_auth::loopback_endpoint(endpoint).is_some()) {

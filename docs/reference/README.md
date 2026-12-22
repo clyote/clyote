@@ -2,7 +2,7 @@
 
 - [Glossary](glossary.md): one term for each concept; a review rule.
 - **Documents**: a Pipeline document (`kind: pipeline`) holds its `source` and `destination` blocks inline, and `source.manifest` names a manifest of the bundle (`manifests/<id>/manifest.yaml`). See [JSON Schemas](../../schemas/README.md).
-- [Manifest reference](clyote-manifest.md): `kind: manifest` (`api_version: clyote/v1`), a first manifest from flags with `clyote create manifest` ([guide](../operations/connector-from-documentation.md)), and a draft from an OpenAPI 3 document with `clyote create manifest --from-openapi`.
+- [Manifest reference](clyote-manifest.md): `kind: manifest` (`api_version: clyote/v1`), a first manifest from flags with `clyote create manifest` ([guide](../operations/connector-from-documentation.md)), and a draft from an OpenAPI 3 document with `clyote create manifest NAME --from-openapi FILE`.
 - [Native manifest coverage](native-manifest-coverage.md): what a `kind: manifest` document can express today, in part, only through a raw component, or not yet.
 - [Schema drift](schema-drift.md): experimental. How a change in a stream's schema is classified (additive, removal, widening, breaking), the `schema_drift` policy (including `undeclared`, for fields the schema does not declare), typed columns and the support of each destination.
 - [Change capture](change-capture.md): experimental. What PostgreSQL, MySQL, SQL Server and BigQuery need before `replication_method: cdc` runs, and the limits of each.
@@ -15,7 +15,7 @@
 - [Repair a stream's history](repair.md) and its [state contract](repair-state.md): `clyote repair`, stable on the object-store destinations (`gcs`, `local`, `s3`, `azure_blob`) and the table destinations `duckdb`, `postgres`, `mysql` and `mssql`, each with an end-to-end proof the Gate runs on every pull request ([evidence per destination](repair.md#evidence-per-destination)); experimental on `snowflake` and `redshift`; refused on the other destinations ([support by destination and operation](repair.md#support-by-destination-and-operation)).
 - [gRPC streaming source](streaming-grpc.md): `form: grpc`, built with the `grpc` feature. Experimental, at-least-once; tested against a local test server only.
 - [Source types](sources/README.md) and [destination types](destinations/README.md): one page per type, each opening with the same fact table (status, Cargo feature, modes, change capture or deduplication, formats, commit, repair, live evidence), and a comparison table per directory.
-- **CLI Contract**: Unified exit codes (`0`, `2`, `3`, `4`, `64`), global `--json`, `--quiet`/`-q`, `--log-level`, and `completions <shell>`.
+- **CLI Contract**: Unified exit codes (`0`, `2`, `3`, `4`, `64`), global `--json`, `--quiet`/`-q`, `--log-level`, `--log-format`, `--verbose`, and `completions <shell>`.
 - **Security**: Fail-closed non-loopback `serve` bind guard, rotatable bearer tokens, OIDC JWT/JWKS policy, env allow-list, and egress URI validation.
 - [Windows operator commands](windows-ops.md) for native PowerShell.
 - [Compute Engine VM runbook](gce-vm-runbook.md) for scheduled runs with systemd.

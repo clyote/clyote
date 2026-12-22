@@ -61,6 +61,8 @@ enum Strategy {
         stop: Option<Template>,
         parameters: Value,
         token: TokenOption,
+        /// The token the first request carries (`start_cursor`); None sends none.
+        start: Option<Value>,
     },
 }
 
@@ -420,12 +422,28 @@ fn cursor_strategy(
         Some(_) => return Err(ExecutionError::Configuration),
         None => Value::Object(Map::new()),
     };
+    // A literal, never a template: it is sent as written.
+    let start = match s.get("start_cursor") {
+        None => None,
+        Some(Value::String(text))
+            if !text.is_empty() && text.len() <= MAX_TOKEN_BYTES && !text.contains("{{") =>
+        {
+            Some(Value::String(text.clone()))
+        }
+        Some(Value::Number(number)) => Some(Value::Number(number.clone())),
+        Some(_) => return Err(ExecutionError::Configuration),
+    };
     let Some(o) = paginator.get("paging_token") else {
+        // Without a place to send it, a start cursor would be silently dropped.
+        if start.is_some() {
+            return Err(ExecutionError::Configuration);
+        }
         return Ok(Strategy::Cursor {
             value,
             stop,
             parameters,
             token: TokenOption::Unsent,
+            start,
         });
     };
     let token = match (o["type"].as_str(), o["inject_into"].as_str()) {
@@ -458,11 +476,16 @@ fn cursor_strategy(
         }
         _ => TokenOption::Field(option(o)?),
     };
+    // A `RequestPath` token is the whole URL of the next request.
+    if start.is_some() && matches!(token, TokenOption::Path) {
+        return Err(ExecutionError::Configuration);
+    }
     Ok(Strategy::Cursor {
         value,
         stop,
         parameters,
         token,
+        start,
     })
 }
 
@@ -547,6 +570,15 @@ impl Pagination {
         self.reduction.is_some()
     }
 
+    /// The token the request being built sends: the one the last page gave, or the start
+    /// cursor on the first page.
+    fn sent_token<'a>(&'a self, state: &'a PageState) -> Option<&'a Value> {
+        state.token.as_ref().or(match &self.strategy {
+            Strategy::Cursor { start, .. } if state.page == 0 => start.as_ref(),
+            _ => None,
+        })
+    }
+
     /// The page size the next request asks for.
     fn effective_size(&self, state: &PageState) -> Option<usize> {
         state.size.or(self.size)
@@ -612,7 +644,7 @@ impl Pagination {
                 token: TokenOption::Field(field),
                 ..
             } => {
-                if let Some(token) = &state.token {
+                if let Some(token) = self.sent_token(state) {
                     options.push((field, scalar(token)?));
                 }
             }
@@ -625,7 +657,7 @@ impl Pagination {
     }
 
     /// The token the request being built carries, which a request template reads as
-    /// `next_page_token.next_page_token`: null on the first page.
+    /// `next_page_token.next_page_token`: null on the first page without a start cursor.
     pub(super) fn current_token(&self, state: &PageState) -> Value {
         match &self.strategy {
             Strategy::Increment { start, offset, .. } if state.page > 0 => {
@@ -636,7 +668,7 @@ impl Pagination {
                 };
                 number.map_or(Value::Null, Value::from)
             }
-            Strategy::Cursor { .. } => state.token.clone().unwrap_or(Value::Null),
+            Strategy::Cursor { .. } => self.sent_token(state).cloned().unwrap_or(Value::Null),
             Strategy::Increment { .. } => Value::Null,
         }
     }
@@ -647,7 +679,7 @@ impl Pagination {
         &'a self,
         state: &'a PageState,
     ) -> Option<(&'a [String], &'a Value)> {
-        match (&self.strategy, &state.token) {
+        match (&self.strategy, self.sent_token(state)) {
             (
                 Strategy::Cursor {
                     token: TokenOption::Body(field, _),
@@ -725,6 +757,8 @@ impl Pagination {
         page: PageResponse<'_>,
         follow_next: bool,
     ) -> Result<bool> {
+        // The token that requested this page, before it is replaced below.
+        let sent = self.sent_token(state).cloned();
         state.page += 1;
         state.offset += page.items;
         // A page got through: the reductions that were needed to get it through are spent.
@@ -743,6 +777,7 @@ impl Pagination {
             stop,
             parameters,
             token: option,
+            start,
         } = &self.strategy
         else {
             if page.items == 0 {
@@ -763,7 +798,7 @@ impl Pagination {
                     last_record: page.last_record,
                     record: page.last_record,
                     last_page_size: page.records,
-                    last_page_token_value: state.token.as_ref(),
+                    last_page_token_value: sent.as_ref(),
                     page_size: size,
                     parameters: &parameters,
                 };
@@ -788,8 +823,7 @@ impl Pagination {
             last_record: page.last_record,
             record: page.last_record,
             last_page_size: page.records,
-            // The token that requested this page, before it is replaced below.
-            last_page_token_value: state.token.as_ref(),
+            last_page_token_value: sent.as_ref(),
             page_size: size,
             parameters,
         };
@@ -822,7 +856,14 @@ impl Pagination {
         } else {
             (token, text)
         };
-        let digest: [u8; 32] = sha2::Sha256::digest(key.as_bytes()).into();
+        let digest_of = |text: &str| -> [u8; 32] { sha2::Sha256::digest(text.as_bytes()).into() };
+        // The start cursor was asked for too: an API that hands it back would loop.
+        if state.page == 1
+            && let Some(start) = start
+        {
+            state.seen.insert(digest_of(&scalar(start)?));
+        }
+        let digest = digest_of(&key);
         if !state.seen.insert(digest) {
             return Err(ExecutionError::PageTokenRepeated);
         }

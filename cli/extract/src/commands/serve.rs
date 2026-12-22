@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 #[path = "serve/auth.rs"]
 mod auth;
+#[path = "serve/events.rs"]
+pub(crate) mod events;
 #[path = "serve/hosted.rs"]
 mod hosted;
 #[path = "serve/interval.rs"]
@@ -130,7 +132,7 @@ impl Drop for RunSlot<'_> {
 /// The `clyote run` children serving requests now. Cloud Run sends SIGTERM to this process
 /// only, so a stopping service hands it to each of them, and to any child started after.
 #[derive(Default)]
-struct Children {
+pub(crate) struct Children {
     pids: Mutex<BTreeSet<u32>>,
     stopping: AtomicBool,
 }
@@ -177,7 +179,7 @@ impl Drop for RegisteredChild<'_> {
 
 /// Send SIGTERM to one child: its `clyote run` marks the run cancelled and records it.
 #[cfg(unix)]
-fn terminate(pid: u32) {
+pub(super) fn terminate(pid: u32) {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
     if let Ok(pid) = i32::try_from(pid) {
@@ -187,7 +189,7 @@ fn terminate(pid: u32) {
 
 /// No signal can be sent off Unix: a stopping service only waits out its grace.
 #[cfg(not(unix))]
-fn terminate(_: u32) {}
+pub(super) fn terminate(_: u32) {}
 
 pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     if let Some(pipeline) = args.pipeline.as_deref() {
@@ -219,11 +221,6 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    if let Err(failure) = super::check_transform(&loaded) {
-        eprintln!("clyote serve configuration is invalid");
-        eprint!("{}", failure.stderr_text());
-        return ExitCode::from(EXIT_NOT_STARTED);
-    }
     if let Err(message) = check_control_store(&loaded) {
         eprintln!("{message}");
         return ExitCode::from(EXIT_NOT_STARTED);
@@ -237,6 +234,12 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     }
     if !super::config_snapshot::local_manifest_pin_matches(&loaded.source_bytes) {
         eprintln!("CLYOTE_MANIFEST_SHA256 does not match the manifest bytes");
+        return ExitCode::from(EXIT_NOT_STARTED);
+    }
+    if let Some(path) = args.pipeline.as_deref()
+        && let Err(message) = check_stages(path, &loaded.pipeline_id, &[])
+    {
+        eprintln!("{message}");
         return ExitCode::from(EXIT_NOT_STARTED);
     }
     let pipeline =
@@ -358,6 +361,28 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
         return ExitCode::from(code);
     }
     ExitCode::from(EXIT_SUCCESS)
+}
+
+/// Checks the stages the service will run for the Pipeline at `path`, and says once which enrich
+/// stages it will not run.
+fn check_stages(
+    path: &std::path::Path,
+    pipeline_id: &str,
+    listed: &[String],
+) -> Result<(), String> {
+    let left = super::stages::check_served(path, listed).map_err(|message| {
+        let cli = clyote_core::product::command::CLI;
+        format!("{cli} serve configuration is invalid\n{message}")
+    })?;
+    for stage in left {
+        log::emit(&serde_json::json!({
+            "severity": "NOTICE",
+            "message": clyote_core::product::telemetry::SERVE_STAGE_NOT_RUN_EVENT,
+            "pipeline_id": pipeline_id,
+            "stage": stage,
+        }));
+    }
+    Ok(())
 }
 
 /// Check the destination's control-store contract before starting the service.
@@ -836,7 +861,15 @@ fn run_command(exe: PathBuf, idempotency_key: &str, args: &ServeArgs) -> Option<
     command.arg("run");
     // Startup has already loaded this Pipeline document, so the child receives exactly the
     // input the service accepted.
-    command.arg("--pipeline").arg(args.pipeline.as_ref()?);
+    let pipeline = args.pipeline.as_ref()?;
+    command.arg("--pipeline").arg(pipeline);
+    // The stages run after the commit as the service runs them: of the enrich stages only those
+    // that say `serve: true`, and a stage another run holds is no failure of this one.
+    if clyote_core::read_document_value(pipeline, "pipeline")
+        .is_ok_and(|document| super::stages::has_stages(&document))
+    {
+        command.arg("--serve-stages");
+    }
     // The child runs at this service's level. It takes it from the environment, not an argument,
     // so the argument list of a run child is unchanged.
     // One `--idempotency-key=<value>` argument: a key that starts with `-` is read as the value,
@@ -858,7 +891,7 @@ fn run_command(exe: PathBuf, idempotency_key: &str, args: &ServeArgs) -> Option<
 /// stderr itself to forward its structured events, so the `stderr` of the output stays empty. A
 /// failed `run --json` writes its one JSON error object (`{"code":"CLY-…"}`) to stdout, which
 /// the output keeps.
-fn service_child_output(
+pub(super) fn service_child_output(
     command: &mut ProcessCommand,
     children: &Children,
     mut forward: impl FnMut(serde_json::Value) + Send + 'static,
@@ -918,6 +951,7 @@ pub(crate) fn project_service_output(
                     | "code"
                     | "partition_states_evicted"
                     | "partition_retries"
+                    | "stages"
             )
         });
         project_partition_warning(object, "partition_state_warning");
@@ -972,7 +1006,12 @@ pub(crate) fn project_service_output(
         {
             object.insert("code".into(), code);
         }
-        object.retain(|key, _| matches!(key.as_str(), "code" | "run_id" | "status" | "reused"));
+        object.retain(|key, _| {
+            matches!(
+                key.as_str(),
+                "code" | "run_id" | "status" | "reused" | "stages"
+            )
+        });
         if !object.contains_key("code") {
             object.insert("code".into(), serde_json::json!("execution_failed"));
         }

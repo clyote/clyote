@@ -206,6 +206,8 @@ struct Entry {
     transform: bool,
     /// The stage a `clyote transform` run executes, passed as `--stage`.
     stage: Option<String>,
+    /// The stages of a Clyote pipeline that the project lists as entries of their own.
+    listed_stages: Vec<String>,
 }
 
 /// Runs each run of a Clyote pipeline in this process, with the body `clyote run` itself uses,
@@ -214,6 +216,9 @@ struct InProcessRunner {
     entries: BTreeMap<String, Entry>,
     /// Present when the project lists a `clyote transform` pipeline.
     transform: Option<TransformRunner>,
+    /// Where the children of the stages are registered, and what gives them their memory.
+    children: Arc<Children>,
+    environment: Vec<(String, String)>,
     resources: super::super::resources::ResourceArgs,
     runs_sharing: u32,
     telemetry: Arc<Telemetry>,
@@ -242,7 +247,8 @@ impl HostedRunner for InProcessRunner {
             entry.pipeline.clone(),
             idempotency_key.to_owned(),
             self.resources.clone(),
-        );
+        )
+        .without_stages(entry.listed_stages.clone());
         let host = RunHost {
             cancellation: &self.cancellation,
             telemetry: &self.telemetry,
@@ -253,6 +259,10 @@ impl HostedRunner for InProcessRunner {
                     .scoped(self.telemetry.request_observer_for(&pipeline.id)),
             ) as Arc<dyn RequestObserver>),
             process_context: false,
+            service: Some(run::ServedStages {
+                children: &self.children,
+                environment: &self.environment,
+            }),
         };
         let mut console = Collect::default();
         let code = run::execute(&args, &mut console, &host);
@@ -570,6 +580,18 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
             return refuse(&message);
         }
     }
+    // The stages an extraction entry runs itself: those the project does not list as entries.
+    for entry in &project.entries {
+        if let Some(loaded) = entry.loaded()
+            && let Err(message) = super::check_stages(
+                &entry.pipeline,
+                &loaded.pipeline_id,
+                &project.listed_stages(&entry.pipeline),
+            )
+        {
+            return refuse(&message);
+        }
+    }
     let mut maintenance_passes = Vec::new();
     for entry in &project.entries {
         match entry.loaded().map(super::maintenance_pass).transpose() {
@@ -697,11 +719,14 @@ fn build(args: &ServeArgs, project: &ServeProject, parts: Parts<'_>) -> (Arc<Hos
                         pin: entry.sha256.clone(),
                         transform: entry.is_transform(),
                         stage: entry.stage().map(str::to_owned),
+                        listed_stages: project.listed_stages(&entry.pipeline),
                     },
                 )
             })
             .collect(),
         transform,
+        children: Arc::clone(parts.children),
+        environment: transform::memory_environment(project.limits.memory_bytes, runs),
         resources,
         runs_sharing: runs,
         telemetry: Arc::clone(parts.telemetry),

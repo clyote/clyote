@@ -45,6 +45,7 @@ mod source_failure;
 pub(crate) mod source_index;
 #[cfg(feature = "http")]
 mod source_pull;
+pub(crate) mod stages;
 pub(crate) mod state;
 pub(crate) mod state_show;
 pub(crate) mod status;
@@ -91,57 +92,6 @@ pub(crate) fn load_pipeline_for_source(
     crate::register_for_validation()?;
     clyote_core::load_pipeline_for_source(&pipeline, clyote_core::LoadScope::All, None)
 }
-
-/// `validate`, `run` and `serve` refuse a pipeline whose `transform` or `enrich` stage reads its
-/// source as it is (a `view` or `files` source, so the pipeline extracts nothing).
-/// Clyote does not transform or enrich: a `transform` stage belongs to `clyote transform`, and `clyote transform run --stage` runs
-/// it; an `enrich` stage belongs to `clyote enrich`, and `clyote enrich run --stage` runs it. A pipeline that
-/// extracts keeps its stages beside the extraction, which `clyote run` runs alone.
-/// The refusal comes before any source or commit effect, from the one reading of the pipeline the
-/// core's `pipeline_document` gives, so the three commands refuse the same configurations. A
-/// command that never runs a pipeline (`state`, `read`, `discover`, ...) does not call this. A
-/// serve project reads an entry with a transform stage before this check and runs it as a
-/// `clyote transform run --stage` child instead (`serve::clyote transform`); it still refuses an `enrich` stage here. A
-/// stage the core refuses for its own reason (an invalid stage) surfaces from the load first.
-pub(crate) fn check_transform(
-    loaded: &clyote_core::ValidatedConfiguration,
-) -> Result<(), clyote_core::ValidationFailure> {
-    let pipeline = clyote_core::transform::pipeline_document(&loaded.pipeline_bytes);
-    let has = |key: &str| {
-        pipeline
-            .as_ref()
-            .is_some_and(|pipeline| pipeline.get(key).is_some())
-    };
-    if has("enrich") {
-        return Err(clyote_core::ValidationFailure(vec![
-            clyote_core::Diagnostic {
-                code: "CLY-ENRICH-NOT-IN-CLYOTE",
-                document: "pipeline",
-                path: "/enrich".to_owned(),
-                message: ENRICH_NOT_IN_CLYOTE_MESSAGE,
-                http_error: None,
-            },
-        ]));
-    }
-    if has("transform") {
-        return Err(clyote_core::ValidationFailure(vec![
-            clyote_core::Diagnostic {
-                code: "CLY-TRANSFORM-NOT-IN-CLYOTE",
-                document: "pipeline",
-                path: "/transform".to_owned(),
-                message: NOT_IN_CLYOTE_MESSAGE,
-                http_error: None,
-            },
-        ]));
-    }
-    Ok(())
-}
-
-/// The message of `CLY-ENRICH-NOT-IN-CLYOTE`.
-const ENRICH_NOT_IN_CLYOTE_MESSAGE: &str = "Clyote does not enrich. A pipeline with an enrich stage on a view or files source is run by `clyote enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.";
-
-/// The message of `CLY-TRANSFORM-NOT-IN-CLYOTE`.
-const NOT_IN_CLYOTE_MESSAGE: &str = "Clyote does not transform. A pipeline with a transform stage on a view or files source is run by `clyote transform run --stage`, and the origin pipeline it reads is run by `clyote run`.";
 
 /// Load the execution preflight: offline, the selected streams compiled.
 pub(crate) fn load_selected_pipeline(

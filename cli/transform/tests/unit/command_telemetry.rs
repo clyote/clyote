@@ -7,7 +7,7 @@ use clyote_runtime::telemetry::{
     CommandTelemetry, invoked_path, paths_where, telemetry_of, verify_table,
 };
 
-use super::{COMMAND_ANNOTATIONS, COMMAND_TELEMETRY, Cli};
+use super::{COMMAND_ANNOTATIONS, COMMAND_TELEMETRY, Cli, INTERNAL};
 
 fn selected(words: &[&str]) -> Option<&'static CommandTelemetry> {
     let args: Vec<OsString> = words.iter().map(OsString::from).collect();
@@ -16,7 +16,12 @@ fn selected(words: &[&str]) -> Option<&'static CommandTelemetry> {
 
 #[test]
 fn every_visible_command_has_exactly_one_telemetry_entry() {
-    verify_table("transform", COMMAND_ANNOTATIONS, COMMAND_TELEMETRY).unwrap_or_else(|errors| {
+    let visible: Vec<_> = COMMAND_TELEMETRY
+        .iter()
+        .filter(|(path, _)| !INTERNAL.contains(&path[0]))
+        .copied()
+        .collect();
+    verify_table("transform", COMMAND_ANNOTATIONS, &visible).unwrap_or_else(|errors| {
         panic!("clyote transform telemetry drifted:\n{}", errors.join("\n"))
     });
 }
@@ -38,7 +43,7 @@ fn only_run_and_serve_keep_their_own_span_and_two_commands_only_print() {
             telemetry,
             CommandTelemetry::Observed { .. }
         )),
-        ["describe", "develop", "validate"]
+        ["describe", "develop", "sample", "validate"]
     );
 }
 

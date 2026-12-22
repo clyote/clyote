@@ -1,4 +1,4 @@
-//! The `clyote transform` stage `pipeline add --with transform` writes: the streams it reads, one output table
+//! The `clyote transform` stage `create stage --kind transform` writes: the streams it reads, one output table
 //! for each with a starter SQL file, the primary key, and the table's schema.
 use super::{Built, Problem, StreamInfo};
 use serde_json::{Map, Value, json};
@@ -93,7 +93,7 @@ fn starter_sql(relation: &str, columns: &[String]) -> String {
         .map(|column| format!("  {}", quoted(column)))
         .collect();
     format!(
-        "-- `clyote transform` starter for stream `{relation}`. Edit freely: rename, cast and filter columns.\n\
+        "-- Starter SQL of a transform stage for stream `{relation}`. Edit freely: rename, cast and filter columns.\n\
          -- `{relation}` is the raw relation: the rows the raw pipeline committed.\n\
          SELECT\n{}\nFROM {relation}\n",
         list.join(",\n")

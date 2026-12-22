@@ -45,9 +45,7 @@ use clyote_runtime::{load, log, panic_hook};
 use crate::runner::{
     Invocation, ProductionPublication, PublicationDriver, run_transform_pipeline_with,
 };
-use crate::transform::run::{
-    NoHttp, has_block, has_enrich, output_configurations, plan_of, refuse,
-};
+use crate::transform::run::{NoHttp, has_block, output_configurations, plan_of, refuse};
 
 /// The rows of one output table, and of one origin object, when neither `--max-records` nor the
 /// pipeline's `limits.max_records` sets them: the most a run accepts. The extractor's default of
@@ -76,9 +74,6 @@ fn table_limits(
 
 /// The diagnostic of a pipeline without a `transform` block.
 pub const STAGE_REQUIRED: &str = "CLY-TRANSFORM-STAGE-REQUIRED";
-/// The diagnostic of a pipeline with an `enrich` block, which `clyote enrich run` runs and `clyote transform` refuses.
-/// The code is the one `clyote` gives: neither tool runs the block.
-pub const ENRICH_NOT_IN_CLYOTE: &str = "CLY-ENRICH-NOT-IN-CLYOTE";
 
 #[derive(clap::Args, Clone)]
 pub struct RunArgs {
@@ -332,7 +327,7 @@ pub(crate) fn stage_required() -> ValidationFailure {
     refuse(
         STAGE_REQUIRED,
         "/transform",
-        "This pipeline has no transform stage, so there is nothing for `clyote transform` to run. Run it with `clyote run`: `clyote transform run` runs only a pipeline with a transform stage.",
+        "This pipeline has no transform stage, so there is nothing for `clyote transform` to run. Run it with `clyote run`.",
     )
 }
 
@@ -341,13 +336,6 @@ pub(crate) fn stage_required() -> ValidationFailure {
 /// destination and the synthetic pipeline that writes each output table. The embedded runner
 /// made this check in `clyote run`, `clyote validate` and `clyote serve`.
 pub fn check_pipeline(loaded: &ValidatedConfiguration) -> Result<(), ValidationFailure> {
-    if has_enrich(loaded) {
-        return Err(refuse(
-            ENRICH_NOT_IN_CLYOTE,
-            "/enrich",
-            "`clyote transform` does not enrich. A pipeline with an enrich stage is run by `clyote enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.",
-        ));
-    }
     if !has_block(loaded) {
         return Err(stage_required());
     }

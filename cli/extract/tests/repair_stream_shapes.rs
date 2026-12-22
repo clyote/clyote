@@ -775,7 +775,11 @@ impl Workspace {
             "--json",
         ];
         args.extend_from_slice(extra);
-        args.extend((operation == "plan").then_some("--plan"));
+        args.push(if operation == "plan" {
+            "--plan"
+        } else {
+            "--yes"
+        });
         args
     }
 }

@@ -81,11 +81,13 @@ clyote-enrich-cli = { path = "../enrich", version = "=0.2.0", default-features =
 clyote-ops = { path = "../ops", version = "=0.2.0", default-features = false, optional = true }
 clyote-mcp = { path = "../mcp", version = "=0.2.0", default-features = false, optional = true }
 
-[lints]
-workspace = true
-
 [dev-dependencies]
 serde_json.workspace = true
+# The fake source and the fake model of `tests/stages.rs`.
+tiny_http.workspace = true
+
+[lints]
+workspace = true
 
 # One integration test executable for the crate: see `tests/integration.rs`.
 [[test]]

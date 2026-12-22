@@ -468,3 +468,18 @@ fn the_run_list_text_shows_when_each_stream_last_made_progress() {
             .all(|line| !line.starts_with("Last progress"))
     );
 }
+
+#[test]
+fn a_stage_line_shows_its_last_run_or_that_it_has_none() {
+    let ran = serde_json::json!({
+        "stage": "species",
+        "tool": "transform",
+        "last_run": {"run_id": "r-1", "finished_at": "2026-12-01T00:00:00Z", "state": "succeeded", "rows": 2, "exit_code": 0},
+    });
+    assert_eq!(
+        stage_line(&ran),
+        "Stage species (transform): last run r-1  2026-12-01T00:00:00Z  succeeded  rows 2  exit 0"
+    );
+    let never = serde_json::json!({"stage": "notes", "tool": "enrich", "last_run": null});
+    assert_eq!(stage_line(&never), "Stage notes (enrich): no run yet");
+}

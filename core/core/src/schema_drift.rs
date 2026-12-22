@@ -917,7 +917,7 @@ impl UndeclaredFields {
             outcome: if refused { "refused" } else { "reported" }.to_owned(),
             message,
             action: if refused {
-                "Declare the fields in the stream's schema (clyote infer schema --write reads them from a sample), or set schema_drift.undeclared to warn or ignore.".to_owned()
+                "Declare the fields in the stream's schema (clyote infer schema reads them from a sample), or set schema_drift.undeclared to warn or ignore.".to_owned()
             } else {
                 String::new()
             },

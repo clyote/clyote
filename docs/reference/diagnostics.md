@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-903 codes in 107 families.
+915 codes in 108 families.
 
 ## adapter
 
@@ -432,7 +432,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-ENRICH-NOT-IN-CLYOTE` | A clyote or clyote transform command found an enrich stage, which neither runs: clyote enrich run --stage runs it. | Run the stage with clyote enrich run --stage, after clyote run has committed the origin pipeline it reads. |
 | `CLY-ENRICH-SKIP-INVALID` | The exclusion list or an input key is missing or invalid. | Fix the list and its key columns before running `clyote enrich`. |
 
 ## eval
@@ -749,8 +748,9 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MANIFEST-CREATE-AUTH-INVALID` | create manifest refused the authentication flags: an api_key needs one header or one query parameter, and another type takes neither. | Give --auth api_key with --auth-header or --auth-param, and a valid name. |
 | `CLY-MANIFEST-CREATE-BASE-URL-INVALID` | create manifest refused --url: it must be https://HOST[:PORT][/PATH] with no user information, query, fragment or template. | Give an https:// URL without credentials, query or fragment. |
 | `CLY-MANIFEST-CREATE-DOCUMENTATION-INVALID` | create manifest refused a --documentation reference: not an https:// URL free of user information, query and fragment, nor a relative path. | Give an https:// URL without user information, query or fragment (a signed link can carry a credential there), or a relative path below the working directory. |
-| `CLY-MANIFEST-CREATE-FILE-EXISTS` | create manifest did not write: the --out path exists, is not a regular file, or was created by another process while the manifest was being written. | Choose another --out path, or pass --force to replace an existing file. |
-| `CLY-MANIFEST-CREATE-ID-INVALID` | create manifest refused the NAME: it is not a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64. | Give an id of that form. |
+| `CLY-MANIFEST-CREATE-FILE-EXISTS` | create manifest did not write: the file exists, is not a regular file, or was created by another process while the manifest was being written. | Choose another name or --out file, or pass --force to replace an existing file. |
+| `CLY-MANIFEST-CREATE-ID-INVALID` | create manifest refused NAME: it is not a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64. | Give an id of that form. |
+| `CLY-MANIFEST-CREATE-REQUEST-INVALID` | create manifest refused a query parameter or a header: a bad name, a value that is not literal text, a repeated name, or a header Clyote sets itself. | Give --param KEY=VALUE and --header NAME=VALUE once for each name, with literal values. |
 | `CLY-MANIFEST-CREATE-STREAM-INVALID` | create manifest refused a stream flag: a bad name or path, a path leaving the base path or origin, a repeated name or key field, or an unknown stream. | Fix the flag the message names; --stream is NAME=PATH, the path stays below the base URL path, and each name is unique. |
 | `CLY-MANIFEST-DETECT-GET-ONLY` | Pagination detection only inspects GET stream endpoints. | Select a GET stream, or configure pagination manually in the manifest. |
 | `CLY-MANIFEST-DETECT-LIMIT` | A sampled HTTP response for pagination detection exceeded the byte limit. | Use a smaller sample or adjust the pagination response size. |
@@ -759,6 +759,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MANIFEST-DYNAMIC-RESOLUTION-FAILED` | HTTP dynamic stream resolution failed within the configured bounds. | Check that the URL that resolves the streams answers within the configured bounds, then run again. |
 | `CLY-MANIFEST-DYNAMIC-RESOLUTION-REQUIRES-PORTS` | HTTP dynamic streams require the port-aware source loader. | Use a command that loads the source with its ports, such as clyote run, or declare the streams in the manifest. |
 | `CLY-MANIFEST-DYNAMIC-STREAM-INVALID` | Resolved dynamic streams require a non-empty name. | Make the resolver return a non-empty name for every dynamic stream. |
+| `CLY-MANIFEST-EDIT-REFUSED` | The manifest has comments and cannot be added to line by line, for example in flow style, so the file was left as it was. | Give --out FILE for a rewritten copy, or write the stream in block style and run it again. |
 | `CLY-MANIFEST-ID-AMBIGUOUS` | A manifest under manifests/ has the id of a manifest this binary ships, with other bytes. | Rename one of the two ids, or restore the local manifest to the shipped bytes. |
 | `CLY-MANIFEST-INFER-LIMIT` | The sample payload for schema inference exceeded the configured size or record limit. | Reduce the sample payload size or split the sample. |
 | `CLY-MANIFEST-INFER-NO-RECORDS` | Schema inference found no JSON object records at the stream record selector. | Check the stream record selector or provide a sample containing at least one object record. |
@@ -772,6 +773,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MANIFEST-SERIALIZE-FAILED` | The updated manifest could not be serialized to YAML. | Ensure all inferred schema values are valid YAML/JSON data. |
 | `CLY-MANIFEST-STREAM-AMBIGUOUS` | The stream name is declared in several namespaces of the manifest. | Name the stream as NAMESPACE/NAME. |
 | `CLY-MANIFEST-STREAM-CUSTOM-UNSUPPORTED` | A selected stream depends on a Custom component of the manifest (a custom Python class), which Clyote does not run. The other streams of the manifest still run. | Select only streams the manifest does not mark Custom. `clyote validate` lists the ignored streams and the Custom class each one reaches. |
+| `CLY-MANIFEST-STREAM-DECLARED` | detect pagination or infer schema was given --stream for a stream that already declares what it would write, so nothing was written. | Give --force to replace what the stream declares, or leave --stream out to complete the others. |
 | `CLY-MANIFEST-STREAM-DUPLICATE` | Source document contains a duplicate stream identity. | Remove or rename one of the streams that share an identity. |
 | `CLY-MANIFEST-STREAM-INVALID` | Source stream identity is invalid. | Give the stream a valid name and namespace. |
 | `CLY-MANIFEST-STREAM-METADATA-INVALID` | Source stream mode, cursor, or primary-key metadata is invalid. | Fix the sync mode, cursor field or primary key of the stream that the message names. |
@@ -801,26 +803,30 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-MCP-ALLOW-LIST-INVALID` | An --allow-pipeline of clyote mcp is not a path inside the working directory, or an --allow-destination-location is empty. | Give --allow-pipeline a path from the working directory, and --allow-destination-location a bucket, a directory or a host and schema. |
-| `CLY-MCP-ARGUMENT-INVALID` | A tool of clyote mcp was called with an argument that is unknown, missing, of the wrong type, out of range, or that names no file. | Send the arguments the tool's input schema declares; the path in the diagnostic names the argument at fault. |
+| `CLY-MCP-ARGUMENT-INVALID` | A tool, `install` or `remove` of clyote mcp was given an argument that is unknown, missing, of the wrong type, out of range, or that names no file. | Send what the tool's input schema declares (the path names the argument at fault), or read `clyote mcp help install`. |
 | `CLY-MCP-AUDIO-REFUSED` | An enrich_run of clyote mcp was given a pipeline with an `audio` block, which lets `clyote enrich` read audio files that its rows name. | Remove the `audio` block; run clyote enrich yourself for a pipeline that reads audio files. |
 | `CLY-MCP-AUDIT-LOG-EXPOSED` | The --audit-log file of clyote mcp is where a tool could reach it: inside the working directory or an allow-listed path, or named as a tool argument. | Give --audit-log a path outside the working directory and outside every --allow-destination-location, in a directory only the operator can change. |
 | `CLY-MCP-AUDIT-LOG-FAILED` | clyote mcp could not append a line to its audit log, so it refuses every tool with an effect until it is started again. | Free the disk or fix the permissions of the file given to --audit-log, then restart clyote mcp. |
 | `CLY-MCP-AUDIT-LOG-REQUIRED` | clyote mcp was started with --allow-effects and no --audit-log, so it would run calls that change something without recording them. | Start clyote mcp with --audit-log FILE, in a directory only the operator can change, or without --allow-effects. |
 | `CLY-MCP-AUDIT-LOG-UNWRITABLE` | The file given to --audit-log of clyote mcp cannot be opened for append. | Give a path in a directory that exists and that the server may write. |
+| `CLY-MCP-CLIENT-COMMAND-FAILED` | The command of a client that `clyote mcp install` or `remove` ran did not succeed. | Run the command the message shows in a terminal, fix what the client reports, then try again. |
+| `CLY-MCP-CLIENT-CONFIG-UNEDITABLE` | A configuration or agent file of a client cannot be read, edited or written, or a project's file leads outside the project. | Fix or remove what the message names, or add the entry by hand with what `clyote mcp install <client> --plan` shows. |
+| `CLY-MCP-CLIENT-NOT-FOUND` | `clyote mcp install` did not find the client on this machine, so it wrote nothing. | Install the client and put its command on PATH, or copy the configuration the message shows. |
 | `CLY-MCP-CLYOTE-UNAVAILABLE` | clyote mcp found no clyote to run commands with, or the one it found did not start or reported another version. | Unset CLYOTE_BIN or set it to a clyote of the same release; a server built alone needs a clyote beside it. |
 | `CLY-MCP-COMMAND-FAILED` | A mirrored command failed without reporting a registered diagnostic. | Read the command output and messages in the result. |
-| `CLY-MCP-COMPANION-UNAVAILABLE` | A tool of clyote mcp needs `clyote transform`, `clyote enrich` or clyote ops, and no usable one was found. | Use a clyote with that command built in, or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN to its absolute path. |
+| `CLY-MCP-COMPANION-UNAVAILABLE` | A tool of clyote mcp needs the transform, enrich or ops commands, and none that it can use was found. | Use a clyote with that command built in, or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN to its absolute path. |
 | `CLY-MCP-CONFIRM-REQUIRED` | A tool of clyote mcp that deletes or resets was called without `confirm`, or with a value other than the Pipeline id, the effect and the stream joined by `:`. | Send `confirm` as <pipeline id>:<effect>[:<stream>], for example orders:state_reset:items. The refusal names the text it expects. A boolean is never accepted. |
 | `CLY-MCP-DESTINATION-TYPE-REFUSED` | A tool of clyote mcp was given a destination type it does not use: status takes gcs or bigquery; transform_run and enrich_run take gcs or local. | Give a pipeline whose destination has a type the tool takes, or run the command yourself for another type. |
 | `CLY-MCP-DESTRUCTIVE-LIMIT` | clyote mcp has run as many calls of tools that delete or reset as --max-destructive-calls allows, so it refuses the rest. | A person restarts clyote mcp, or raises --max-destructive-calls, once the calls so far are reviewed. |
 | `CLY-MCP-DOCUMENT-CHANGED` | A document or a link of a call to clyote mcp changed between the check of the call and the start of its command, so the call was refused. | Send the call again once nothing changes the files in the working directory. |
 | `CLY-MCP-EFFECTS-DISABLED` | A tool of clyote mcp that has an effect was called on a server that offers only the tools that read and validate. | A person restarts clyote mcp with --allow-effects to offer the tools that write. |
-| `CLY-MCP-ENDPOINT-REFUSED` | An enrich_run of clyote mcp was given a pipeline whose model endpoint is not Google's Vertex origin, or that allows a custom endpoint. | Remove the custom endpoint setting, or name Google's Vertex origin, such as https://us-central1-aiplatform.googleapis.com, or omit the endpoint. |
+| `CLY-MCP-ENDPOINT-REFUSED` | A call of clyote mcp was given a pipeline whose vertex stage names an endpoint outside Google's Vertex origin, without allow_custom_endpoint. | Name Google's Vertex origin, such as https://us-central1-aiplatform.googleapis.com, or set allow_custom_endpoint if the endpoint is yours. |
+| `CLY-MCP-INSTALL-CONFLICT` | An entry of the same name in the client's configuration differs from the one `clyote mcp install` would write, or is not this server. | Compare the two commands in the message; add --force to replace the entry, or choose another --name. |
 | `CLY-MCP-NOT-ALLOWED` | A tool of clyote mcp was given a Pipeline that is not on --allow-pipeline, or whose destination is not at an --allow-destination-location. | Use a Pipeline or a destination the operator listed; a person adds it when starting clyote mcp. |
 | `CLY-MCP-PATH-OUTSIDE-WORKDIR` | A path given to a tool, or a file a pipeline names (a linked document, a companion's file or a CA file), leaves the working directory of the server. | Keep the documents inside the directory given to --workdir and name them by a path inside it. |
 | `CLY-MCP-SECRET-UNMASKABLE` | A variable named with --secret-env holds a value shorter than 6 bytes or one that is not UTF-8, which cannot be masked. | Use a longer secret, or name the variable with --pass-env to hand it to clyote unmasked. |
 | `CLY-MCP-SOURCE-TYPE-REFUSED` | A clyote mcp tool was given a source type it does not read: tools that read a source take only api; transform_run and enrich_run take view, files and derived. | Give a pipeline whose source has a type the tool takes; run the clyote, clyote transform or clyote enrich command yourself for another type. |
-| `CLY-MCP-WORKDIR-INVALID` | The path given to --workdir of clyote mcp is not an existing directory. | Create the directory, or give --workdir the directory that holds the documents. |
+| `CLY-MCP-WORKDIR-INVALID` | The working directory of clyote mcp is not a directory, is the home directory or `/`, or was not named although --allow-effects was given. | Give --workdir a project directory, or start clyote mcp in one. |
 
 ## migrate
 
@@ -921,7 +927,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `ENR-OUTPUT-INVALID` | The enriched rows do not fit the table schema under enrich.<stage>.outputs.<table>.schema, or the table is not an output of the enrich stage. | Declare each column with the type the operation produces, and list required columns every row has. |
+| `ENR-OUTPUT-INVALID` | A produced row does not fit the table schema, so nothing is published and a repeat fails until the pipeline or its input changes. Paid results are cached. | See column, declared_type and found_type, then fix enrich.<stage>.outputs.<table>.schema or the input. The next run does not pay again. |
 
 ## partition
 
@@ -948,13 +954,14 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-PIPELINE-LIMITS-INVALID` | A pipeline's limits block has a field Clyote does not know, or a value outside its allowed range. | Set only the limits fields the message names, each as a whole number within its range (soft_stop as a fraction from 0.1 to 1). |
 | `CLY-PIPELINE-RAW-NAME-DUPLICATE` | Two selected streams of the pipeline would publish to the same raw folder. | Give one of the streams its own raw_name. |
 | `CLY-PIPELINE-RAW-NAME-INVALID` | A stream's raw_name is not one path segment of letters, digits, dots, underscores or hyphens starting with a letter or a digit. | Set raw_name to a name such as conversations, or remove it to use the stream's name. |
+| `CLY-PIPELINE-SAMPLE-FAILED` | create pipeline could not read a sample of the source it was writing a manifest for, so it wrote no file. | Fix what the message says, usually the URL, the authentication or an unset environment variable, and run it again. |
 | `CLY-PIPELINE-STREAM-INVALID` | A --stream names no stream of the manifest, an unsupported sync mode, a stream of several namespaces without its namespace, or the same stream twice. | Run `clyote show manifest <id>` for the streams and their sync modes, and name each stream once. |
 | `CLY-PIPELINE-STREAM-POLICY-AMBIGUOUS` | A stream with a write_mode or date_partitioning of its own needs a name unique across source namespaces. | Rename the streams so each stream with its own write_mode or date_partitioning has a name that no other source namespace uses. |
 | `CLY-PIPELINE-STREAM-POLICY-INVALID` | A stream's own write_mode and date_partitioning must be valid settings. | Set the stream's own write_mode and date_partitioning to values the destination supports; the message names the setting. |
 | `CLY-PIPELINE-STREAM-POLICY-UNKNOWN` | A stream with a write_mode or date_partitioning of its own is not declared by the source. | Remove the stream's own write_mode or date_partitioning, or name a stream the source declares. |
 | `CLY-PIPELINE-STREAM-SCHEMA-INVALID` | A stream's schema must be a valid self-contained JSON Schema object. | Make the stream's schema a valid, self-contained JSON Schema object with no remote references. |
 | `CLY-PIPELINE-STREAM-SCHEMA-UNKNOWN` | A stream schema names a stream the source does not declare. | Rename the schema entry to a stream the source declares, or remove it. |
-| `CLY-PIPELINE-WRITE-REFUSED` | create pipeline did not write: a file exists with other content, a path holds a link, product.lock differs from this binary, or a directory cannot be written. | Use --force to replace the files clyote generated, choose another --pipeline or --dir, or remove the link. |
+| `CLY-PIPELINE-WRITE-REFUSED` | create pipeline did not write: a file exists with other content, a path holds a link, product.lock differs from this binary, or a directory cannot be written. | Use --force to replace the files clyote generated, choose another name or --dir, or remove the link. |
 | `pipeline_active` | The pipeline has an active lease or needs reconciliation. | Wait for the active operation or reconcile its provider state before retrying. |
 | `pipeline_not_found` | No committed control state was found for the pipeline. | Check the pipeline ID and control location and confirm the pipeline has run. |
 
@@ -1020,6 +1027,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-PROTOBUF-DESCRIPTOR-OUTSIDE-BUNDLE` | The descriptor file of a protobuf decoder is outside the directory of the manifest. | Put the compiled descriptor set inside the manifest's folder and name it with a relative path in decoder.descriptor. |
 | `CLY-PROTOBUF-DESCRIPTOR-READ` | The descriptor file of a protobuf decoder could not be read, or is empty. | Check that decoder.descriptor names an existing, non-empty file next to the manifest. |
 | `CLY-PROTOBUF-DESCRIPTOR-TOO-LARGE` | The descriptor file of a protobuf decoder is larger than 4 MiB. | Build the descriptor set from the proto files the message needs, not from the whole API. |
+
+## provider
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `ENR-PROVIDER-UNSUPPORTED` | The stage asks for something its model provider cannot do, such as audio, batch jobs or a thinking budget. | Remove what the message names, or set enrich.<stage>.model.provider to one of the providers it lists as able. |
 
 ## pubsub
 
@@ -1136,7 +1149,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `ENR-REQUIRED-COLUMN-MISSING` | The table's schema does not require or declare a column every row has: the primary key, _clyote_enrich_status, or a taxonomy version. | Add the column to required and to properties; `clyote enrich describe` prints them. |
+| `ENR-REQUIRED-COLUMN-MISSING` | The table's schema does not require or declare a column every row has: the primary key, _clyote_enrich_status, or a taxonomy version. | Add the column to required and to properties; `clyote show pipeline <file> --stage <id>` prints them. |
 
 ## result
 
@@ -1160,8 +1173,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-RUN-BUDGET` | A declared or measured count, size, or memory use exceeds a Clyote limit, so the run or compile stops. | Raise the limit the message names, such as the memory limit, or reduce the page size or the work of the run, then run again. |
 | `CLY-RUN-IDEMPOTENCY-KEY-INVALID` | --idempotency-key is not 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`, so the run did not start. | Pass a key in that form, or leave it out to have one generated. |
 | `CLY-RUN-MAX-RUNS-INVALID` | --max-runs is outside 1 to 1000, so the run did not start. | Pass a --max-runs from 1 to 1000. |
+| `CLY-RUN-NO-EXTRACTION` | --no-stages was given for a view or files source, which only its stages read: there is no extraction to run alone. | Leave --no-stages out, or run one stage with --stage. |
 | `CLY-RUN-NO-PROGRESS` | A run succeeded but advanced no cursor and wrote no record, though a stream could have moved: its stepped window or its parent's window did not finish. | Shorten the stream's incremental step or raise the run's deadline; for a child stream, do the same for its parent. A caught-up stream is not reported. |
 | `CLY-RUN-PIPELINE-CONFIG-MISMATCH` | The Pipeline document's SHA-256 differs from the pin in CLYOTE_PIPELINE_CONFIG_SHA256, so the run did not start. | Deploy the Pipeline document the pin names, or set the pin to the SHA-256 that validate prints for the document. |
+| `CLY-RUN-STAGE-FAILED` | clyote run committed the extraction and a transform or enrich stage then failed. The extraction is not undone. | Run the stage again alone with clyote run --stage; the message on stderr names it. |
 | `CLY-RUN-WEBHOOK-LISTENER-FAILED` | The webhook listener could not start: --webhook-bind is not an IP address, the port is in use, or two streams declare the same path. | Pass an IP address to --webhook-bind, free the port or choose another with --webhook-port, and give each webhook stream its own path. |
 | `CLY-RUN-WEBHOOK-NOT-CONFIGURED` | The pipeline declares a webhook stream and --webhook-port was not given, so the run did not start. | Pass --webhook-port, or remove the webhook stream; clyote serve project mode does not host webhook pipelines. |
 | `CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE` | A secret named by the webhook auth block is missing from source.secrets, could not be read, or is empty, so the run did not start. | Supply the secret in source.secrets as a reference such as env:NAME, and make sure the variable is set and not empty. |
@@ -1182,7 +1197,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SCHEMA-DRIFT-POLICY-INVALID` | A schema_drift value is not a mapping of additive, removal, widening (apply, keep or refuse as each allows) and undeclared (ignore, warn or refuse). | Use only those keys and values in the output block and in an item of streams. |
 | `CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED` | A schema_drift value asks for a behaviour the destination type does not support. | Remove the value or choose one the destination supports; docs/reference/schema-drift.md lists them. |
 | `CLY-SCHEMA-DRIFT-REMOVAL` | A stream's schema no longer declares a field of the committed output (experimental). The column stays and gets null, or the run is refused. | Declare the field again, keep schema_drift.removal at keep, or reset the stream with clyote reset state. |
-| `CLY-SCHEMA-DRIFT-UNDECLARED` | A commit unit's records carry a top-level field the schema does not declare and schema_drift.undeclared is refuse (experimental): no commit, cursor not moved. | Declare the field in the stream's schema (clyote infer schema --write reads it from a sample), or set schema_drift.undeclared to warn or ignore. |
+| `CLY-SCHEMA-DRIFT-UNDECLARED` | A commit unit's records carry a top-level field the schema does not declare and schema_drift.undeclared is refuse (experimental): no commit, cursor not moved. | Declare the field in the stream's schema (clyote infer schema reads it from a sample), or set schema_drift.undeclared to warn or ignore. |
 | `CLY-SCHEMA-DRIFT-WIDENING` | A stream's field changed to a type that holds every earlier value (experimental). Refused unless schema_drift.widening is apply and the destination allows it. | Set schema_drift.widening to apply, declare the old type again, or reset the stream with clyote reset state. |
 | `CLY-SCHEMA-FILE-INVALID` | Bundled JSON schema loader requires a relative file path. | Give the schema file as a relative path inside the directory of the manifest. |
 | `CLY-SCHEMA-FILE-MALFORMED` | Bundled schema file must contain valid JSON. | Fix the JSON syntax of the schema file. |
@@ -1196,7 +1211,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-SECRET-BACKEND-UNAVAILABLE` | The secret backend cannot be opened, or an env: reference names a variable with no value. | Set the variable named by each env: reference, or fix CLYOTE_LOCAL_SECRETS_FILE. |
-| `CLY-SECRET-ENV-RESERVED` | A secret given as env: names a variable that holds a serve token (clyote serve or clyote transform serve), which a document may not read. | Reference another variable or a secret manager entry; see docs/reference/cli.md for the four reserved names. |
+| `CLY-SECRET-ENV-RESERVED` | A secret given as env: names a variable that holds a serve token (clyote serve), which a document may not read. | Reference another variable or a secret manager entry; see docs/reference/cli.md for the four reserved names. |
 | `CLY-SECRET-REFERENCE-INVALID` | A source names each secret by its config field name, not by a dotted path. | Name each secret by its config field name, such as api_key, not by a dotted path. |
 | `CLY-SECRET-REFERENCE-REQUIRED` | API key authentication must take its config field from secrets. | Take the config field of the API key from secrets, not from a plain config value. |
 | `CLY-SECRET-WRITER-UNAVAILABLE` | The plan needs coordinated secret rotation, which the local secret backend cannot write. | Use a secret backend that can be written, or rotate the secrets by hand and run again. |
@@ -1208,10 +1223,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SERVE-AFTER-CYCLE` | The after links of a serve project loop: a pipeline would run after itself, directly or through others. | Break the loop: give one pipeline of the chain its own cadence and remove its after. |
 | `CLY-SERVE-AFTER-DEPTH-EXCEEDED` | A chain of after links in a serve project is more than 3 pipelines long behind the pipeline with its own timer. | Shorten the chain: point a later pipeline's after at an earlier one, or give it its own cadence. |
 | `CLY-SERVE-AFTER-UNKNOWN` | A pipeline of a serve project names in after a pipeline id the project does not list. | Name the id of another listed pipeline, or list that pipeline. |
-| `CLY-SERVE-AUTH-DIGEST-MALFORMED` | A serve token digest (clyote serve or clyote transform serve) is not sha256: and 64 lowercase hex digits, so the service refuses to start with exit code 2. | Create it with clyote serve token-digest, the token on standard input, and give its output unchanged: no space, no newline. |
-| `CLY-SERVE-AUTH-TOKEN-AND-DIGEST` | The current or the previous serve token is set as a token and as a digest, so clyote serve or clyote transform serve refuses to start with exit code 2. | Set one variable per slot: the token, or its digest from clyote serve token-digest. Unset the other. |
-| `CLY-SERVE-AUTH-TOKEN-MALFORMED` | A serve token (clyote serve or clyote transform serve) holds a space, newline, control byte or non-ASCII character, so no request could match it. | Use at least 32 bytes of printable ASCII with no space or newline: openssl rand -base64 32 with the newline removed by tr -d, stored without a trailing newline. |
-| `CLY-SERVE-AUTH-TOKEN-TOO-SHORT` | A serve bearer token (clyote serve or clyote transform serve, current or previous) is shorter than 32 bytes, so the service refuses to start with exit code 2. | Use at least 32 bytes of printable ASCII with no space or newline: openssl rand -base64 32 with the newline removed by tr -d, stored without a trailing newline. |
+| `CLY-SERVE-AUTH-DIGEST-MALFORMED` | A serve token digest (clyote serve) is not sha256: and 64 lowercase hex digits, so the service refuses to start with exit code 2. | Create it with clyote serve token-digest, the token on standard input, and give its output unchanged: no space, no newline. |
+| `CLY-SERVE-AUTH-TOKEN-AND-DIGEST` | The current or the previous serve token is set as a token and as a digest, so clyote serve refuses to start with exit code 2. | Set one variable per slot: the token, or its digest from clyote serve token-digest. Unset the other. |
+| `CLY-SERVE-AUTH-TOKEN-MALFORMED` | A serve token (clyote serve) holds a space, newline, control byte or non-ASCII character, so no request could match it. | Use at least 32 bytes of printable ASCII with no space or newline: openssl rand -base64 32 with the newline removed by tr -d, stored without a trailing newline. |
+| `CLY-SERVE-AUTH-TOKEN-TOO-SHORT` | A serve bearer token (clyote serve, current or previous) is shorter than 32 bytes, so the service refuses to start with exit code 2. | Use at least 32 bytes of printable ASCII with no space or newline: openssl rand -base64 32 with the newline removed by tr -d, stored without a trailing newline. |
 | `CLY-SERVE-BUDGET-GROUP-MISMATCH` | Two pipelines of a serve project share a budget_group but declare different api_budget limits. | Give every source of the group the same api_budget limits, or name another budget_group. |
 | `CLY-SERVE-CADENCE-UNSUPPORTED` | A pipeline of a serve project has no interval_seconds and a schedule that does not fire at a constant interval. | Set interval_seconds, or a schedule with a constant period such as */15 * * * *. |
 | `CLY-SERVE-CLASS-INVALID` | A serve project class has an invalid name or a max_concurrent_runs above the process's. | Name the class with lowercase letters, digits, - or _, and cap it at most at limits.max_concurrent_runs. |
@@ -1220,7 +1235,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SERVE-PIPELINE-DUPLICATE` | Two entries of a serve project name the same pipeline id. | List each pipeline once. |
 | `CLY-SERVE-PIPELINE-PIN-MISMATCH` | A pipeline document's SHA-256 differs from the sha256 its serve project entry pins. | Update the entry's sha256 after editing the document, or restore the pinned document. |
 | `CLY-SERVE-PROJECT-INVALID` | A serve project is not a mapping with api_version clyote/v1, kind serve, limits and pipelines, or holds another key. | Fix the field at the reported path; see schemas/clyote-serve.schema.json. |
-| `CLY-SERVE-TRANSFORM-INVALID` | A serve entry with a stage names a Pipeline document that cannot be read or lacks that stage in its transform key, or clyote transform validate refused it. | Fix the entry's pipeline and stage, or the diagnostics of clyote transform validate that follow, which carry the entry's place in their path. |
+| `CLY-SERVE-TRANSFORM-INVALID` | A serve entry with a stage names a Pipeline document that cannot be read or lacks that stage in its transform key, or clyote validate refused it. | Fix the entry's pipeline and stage, or the diagnostics of clyote validate that follow, which carry the entry's place in their path. |
 | `CLY-SERVE-TRANSFORM-MISSING` | A serve project lists an entry with a transform stage, and no executable runs clyote transform: not this build, CLYOTE_TRANSFORM_BIN or one beside it; not PATH. | Use a clyote built with transform, or set CLYOTE_TRANSFORM_BIN to an executable of this release that runs it; clyote validate only warns, serve refuses. |
 | `CLY-SERVE-WEBHOOK-ACTIVE-RUNS` | clyote serve was started with a webhook stream and --max-active-runs above 1, so it did not start: another run would bind the listener's port. | Start the service with --max-active-runs 1, which is the default. |
 | `CLY-SERVE-WEBHOOK-PORT-REQUIRED` | clyote serve was started with a webhook stream and no --webhook-port, or port 0, so it did not start: the port must stay the same across restarts. | Pass --webhook-port with a fixed port, and --webhook-bind only if the listener must not stay on loopback. |
@@ -1275,12 +1290,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-STAGE-BELONGS-IN-ORIGIN` | A view Pipeline with a stage reads a Pipeline of the same bundle on the same store, so the stage has two places to be written. | Write the stage in the Pipeline it reads, under its transform or enrich key, and remove the view Pipeline. |
+| `CLY-STAGE-CYCLE` | Stages of the Pipeline read each other's outputs in a circle, so none of them can run first. | Make one stage of the circle read a stream of the Pipeline, or the output of a stage that does not read it. |
 | `CLY-STAGE-DESTINATION-UNSUPPORTED` | A stage's Pipeline writes to a destination type a stage cannot be rebuilt for; stages support gcs and local. | Use a gcs or local destination for the Pipeline, or keep the companion as its own Pipeline. |
 | `CLY-STAGE-ID-INVALID` | A stage id is not a valid document id or is a key of the tool's own block, or the tool's key is not a map from stage id to stage. | Use lower-case letters, digits and hyphens, starting with a letter, and not a tool's block key. |
 | `CLY-STAGE-ID-TAKEN` | A stage id, or an output id <stage>--<table>, is already the id of a Pipeline, a stage or an output in the same bundle. | Rename one stage; a stage id also names its state. |
 | `CLY-STAGE-INPUT-ELSEWHERE` | A stage input names a Pipeline outside the bundle, without the stream, or in another store or prefix; or the stage reads a view or files source. | Name a Pipeline of the same bundle that writes to this Pipeline's store and prefix, or an output <stage>--<table> of the bundle. |
 | `CLY-STAGE-INPUT-INVALID` | A stage input is not a stream name with an optional pipeline and relation name, or names a stream the Pipeline does not select. | Name a stream listed under the Pipeline's streams, or another Pipeline's stream with pipeline. |
-| `CLY-STAGE-INPUT-REQUIRED` | A stage names no input stream, and the Pipeline does not select exactly one for it to default to. | Add inputs (`clyote transform`) or input.stream (`clyote enrich`) to the stage. |
+| `CLY-STAGE-INPUT-REQUIRED` | A stage names no input stream, and the Pipeline does not select exactly one for it to default to. | Add inputs (transform stage) or input.stream (enrich stage) to the stage. |
 | `CLY-STAGE-INVALID` | A stage is not an object, or holds a key its tool does not define. | Write the stage as a map of the tool's keys; see the stage schema. |
 | `CLY-STAGE-NOT-FOUND` | --stage names a stage the pipeline does not hold. | Name a stage the pipeline holds, or leave --stage out when it holds one; describe prints the stage ids. |
 | `CLY-STAGE-OUTPUT-INVALID` | A stage's output block holds a key that is not placement or schema_drift, such as write_mode, or a value of the wrong type. | Keep prefix, table_prefix, raw_path, date_partitioning, events and schema_drift in a stage's output. |
@@ -1320,8 +1336,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-STREAM-LIMIT-EXCEEDED` | A pipeline may select at most 256 streams. | Select at most 256 streams, or split the pipeline into several pipelines. |
 | `CLY-STREAM-SELECTION-REQUIRED` | Source execution could not resolve any streams to select. | Select at least one stream, and check that the source declares streams the pipeline can resolve. |
 | `CLY-STREAM-UNDECLARED` | Selected stream is not declared in the manifest of the source. | Select a stream the manifest declares; clyote show manifest <id> lists them. |
-| `ENR-STREAM-SCHEMA-MISSING` | An output table has no schema under enrich.<stage>.outputs.<table>.schema. | Declare the table's schema; `clyote enrich describe` prints one to copy. |
-| `ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN` | A property of a table's schema is neither an input column nor a column an operation or the row produces. | Remove it, or fix the name; `clyote enrich describe` lists the columns. |
+| `ENR-STREAM-SCHEMA-MISSING` | An output table has no schema under enrich.<stage>.outputs.<table>.schema. | Declare the table's schema; `clyote show pipeline <file> --stage <id>` prints one to copy. |
+| `ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN` | A property of a table's schema is neither an input column nor a column an operation or the row produces. | Remove it, or fix the name; `clyote show pipeline <file> --stage <id>` lists the columns. |
+| `ENR-STREAM-SCHEMA-REQUIRED-NULLABLE` | A table's schema requires a column that the stage can leave empty, so a run would fail on a row after paying for it. | Declare the column as [type, "null"], or leave schema out to use the one the describe command prints. |
+| `ENR-STREAM-SCHEMA-TYPE-MISMATCH` | A table's schema declares a type that cannot hold what is written to the column. | Declare the type the diagnostic names, or leave schema out to use the one the describe command prints. |
 | `ENR-STREAM-SCHEMA-UNKNOWN-TABLE` | A table schema is declared for a table that is not an output of the enrich stage. | Remove the schema or add the output under enrich.<stage>.outputs. |
 | `ENR-STREAM-UNKNOWN` | The enrich stream is not one of the pipeline's streams. | Name a stream of the pipeline. |
 
@@ -1381,12 +1399,11 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-TRANSFORM-FIELD-ID-INVALID` | A destination table field has no Iceberg field ID, a non-positive or duplicate one, or one in the clyote reserved range. | Give every destination field a unique positive field ID below the clyote reserved range. |
 | `CLY-TRANSFORM-INPUT-INVALID` | The SQL reads a relation that is not an input stream, or the transform request or its input batches are malformed. | Read only the pipeline's streams, by stream name, and give each stream one schema. |
 | `CLY-TRANSFORM-INPUT-NAME-INVALID` | A stream name is not a lower-case identifier, so a transform cannot read it as a relation. | Rename the stream to letters, digits and underscores, starting with a letter or underscore. |
-| `CLY-TRANSFORM-INPUT-NAME-TAKEN` | Two inputs of a `clyote transform` stage would be read under one relation name, so the SQL could not tell them apart. | Give the second input `as: <name>` or read only one of the streams. |
-| `CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED` | clyote transform validate warning: the input columns are not declared offline, so the SQL was checked for syntax and input names only. | Declare columns on the files stream, or the input complete (properties, additionalProperties: false) in the destination; a clyote-view input cannot be planned. |
+| `CLY-TRANSFORM-INPUT-NAME-TAKEN` | Two inputs of a `transform` stage would be read under one relation name, so the SQL could not tell them apart. | Give the second input `as: <name>` or read only one of the streams. |
+| `CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED` | clyote validate warning: the input columns are not declared offline, so the SQL was checked for syntax and input names only. | Declare columns on the files stream, or the input complete (properties, additionalProperties: false) in the destination; a clyote-view input cannot be planned. |
 | `CLY-TRANSFORM-INVALID` | A transform stage has no outputs mapping, names no output or more than 16, or an output holds an unknown field. | Give the stage outputs: a mapping of 1 to 16 output tables, each with a sql, a primary_key, a schema and an optional order_by field. |
 | `CLY-TRANSFORM-LIMIT-EXCEEDED` | The transform input or one output query exceeded its row or memory limit, so it stopped without output. | Reduce the input rows or simplify the SQL. |
 | `CLY-TRANSFORM-NON-FINITE-NUMBER` | An output column holds NaN or an infinity, which the destination cannot store; the row would silently lose the value, so the run stopped before any commit. | Make the SQL give a finite number or NULL, for example CASE WHEN isnan(x) THEN NULL ELSE x END. |
-| `CLY-TRANSFORM-NOT-IN-CLYOTE` | A clyote command found a transform stage on a view or files source, which Clyote does not run: clyote transform run --stage runs it. | Run the stage with clyote transform run --stage, after clyote run has committed the origin pipeline it reads. |
 | `CLY-TRANSFORM-ORDER-INVALID` | An output's order_by is not one column that its stream schema declares as an integer or a date-time string. | Name one column of the output that its stream schema types as integer, or as string with format date-time, or remove order_by. |
 | `CLY-TRANSFORM-ORDER-NOT-IN-OUTPUT` | order_by names a column that the output's SQL result does not have. | Select the order_by column in the output's SQL, or change order_by. |
 | `CLY-TRANSFORM-ORDER-TYPE-INVALID` | order_by names an output column whose SQL type is neither an integer nor a timestamp. | Cast the order_by column in the output's SQL to an integer or a timestamp. |
@@ -1405,7 +1422,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-TRANSFORM-SQL-PLAN` | The SQL of an output parses but does not plan over the input columns: an unknown column or function, or a type error. | Fix the SQL file of the output named in the path; the detail line has the engine's message. |
 | `CLY-TRANSFORM-SQL-SYNTAX` | The SQL of an output does not parse as one SELECT statement. | Fix the SQL file of the output named in the path; the detail line has the parser's message. |
 | `CLY-TRANSFORM-SQL-UNREADABLE` | The SQL file of an output is missing, is not a regular text file, or is larger than 1 MiB. | Put the SQL file at the path the output names, relative to the Pipeline document. |
-| `CLY-TRANSFORM-STAGE-REQUIRED` | clyote transform run was given a pipeline without a transform stage, so it has nothing to run. | Run the pipeline with clyote run, or add a transform stage. |
+| `CLY-TRANSFORM-STAGE-REQUIRED` | A transform stage was asked of a pipeline without a transform stage, so it has nothing to run. | Run the pipeline with clyote run, or add a transform stage. |
 | `CLY-TRANSFORM-STAGE-TIMEOUT` | A transform query ran longer than the time the run's lease leaves it, so the stage stopped before any output committed. | Read fewer origin rows per run, or simplify the SQL, so every query ends well inside the lease. |
 | `CLY-TRANSFORM-TARGET-MISSING` | An output table has no destination table schema to check its rows against. | Declare the destination table schema for every output table. |
 | `CLY-TRANSFORM-WORKER-UNAVAILABLE` | The run clock or cancellation signal has no worker view, so output runs could not share its deadline or its cancellation. | Report the runtime to its owner. The transform is refused before any commit, so nothing was written. |

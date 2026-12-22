@@ -206,7 +206,7 @@ command before it touches storage, and it carries the diagnostic code named in t
 | File landing reference reader | yes | yes | yes | yes | yes |
 | `clyote export` | yes | yes | yes | yes | yes |
 | `clyote ops attachments` | yes | yes | yes | yes | yes |
-| Readers through `clyote-view` (the origins of Clyote, `clyote transform` and `clyote enrich`) | yes | yes | yes | yes | yes |
+| Readers through `clyote-view` (the origins of Clyote, transform and enrich stages) | yes | yes | yes | yes | yes |
 | Events | yes | yes | yes | yes | yes |
 
 `clyote sample --all` reads a source, not a destination, so no format applies to it. The refusal tests are in

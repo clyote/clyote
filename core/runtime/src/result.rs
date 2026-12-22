@@ -9,8 +9,9 @@ use clyote_core::execution::{
 };
 use clyote_core::{ValidatedConfiguration, ValidationFailure};
 use serde_json::Value;
+use std::io::IsTerminal;
 
-use crate::{log, resources};
+use crate::{log, resources, view};
 
 /// Where command output and error messages are written. The process writes to stdout and stderr;
 /// tests capture both in [`Collect`].
@@ -589,6 +590,12 @@ pub fn print_run_result_with(
         mark_json(&mut value);
         console.out(&value.to_string());
     } else {
+        let tone = match manifest.status {
+            TerminalStatus::Succeeded => view::Tone::Success,
+            TerminalStatus::Cancelled => view::Tone::Warning,
+            TerminalStatus::Failed => view::Tone::Error,
+        };
+        let status = view::painted(&status, tone, std::io::stdout().is_terminal());
         console.out(&format!("Run {}: {}", manifest.run_id, status));
         if let Some(key) = idempotency_key {
             console.out(&format!("Idempotency key: {key}"));
@@ -625,10 +632,18 @@ pub fn print_run_result_with(
         if manifest.windows_remaining {
             console.out("Windows remain: the next run continues this backfill from its cursor.");
         }
-        if let Some(bytes) = manifest.destination_buffer_peak_bytes {
+        if let Some(bytes) = manifest
+            .destination_buffer_peak_bytes
+            .filter(|_| view::details())
+        {
             console.out(&format!("Peak destination buffer estimate: {bytes} bytes"));
         }
-        if let Some(memory) = &manifest.memory_estimate {
+        // A run that estimated nothing, such as a transform stage, has no line about it.
+        if let Some(memory) = manifest
+            .memory_estimate
+            .as_ref()
+            .filter(|memory| view::details() && memory.limit_bytes > 0)
+        {
             console.out(&format!(
                 "Peak memory estimate: {} bytes of {} (an estimate; process peak RSS is measured separately)",
                 memory.peak_bytes, memory.limit_bytes
@@ -795,13 +810,34 @@ pub fn print_run_error_in_chain(
 ) {
     // The text form is written from this copy: the JSON object takes the failure itself. It keeps
     // the diagnostic lines and adds the registry action of each code and the `explain` command.
-    let details_text = details.as_ref().map(ValidationFailure::stderr_text);
+    // A person reads the cause first, then what to do, then the code.
+    let people = view::for_people();
+    let details_text = details.as_ref().map(|failure| {
+        if people {
+            view::diagnostics_text(&failure.0)
+        } else {
+            failure.stderr_text()
+        }
+    });
     if json {
         let mut value = run_error_value(run_id, idempotency_key, code, details, history_error);
         if run_ids.len() > 1 {
             value["run_ids"] = serde_json::json!(run_ids);
         }
         console.out(&value.to_string());
+    }
+    if people {
+        console.err_raw(&details_text.unwrap_or_else(|| view::code_text(code)));
+        if let Some((_, message)) = commit_failure_outcome(code) {
+            console.err(message);
+        }
+        if let Some(id) = run_id {
+            console.err(&format!("Run: {id}"));
+        }
+        if let Some(key) = idempotency_key {
+            console.err(&format!("Idempotency key: {key}"));
+        }
+        return;
     }
     if let Some(id) = run_id {
         console.err(&format!("Run {id}: {code}"));

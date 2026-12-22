@@ -2,6 +2,7 @@
 //! `sample` reads a bounded number of pages and can print the first records; `check` runs the check
 //! the manifest declares.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::view;
 use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 
 use clyote_core::execution::{
@@ -45,6 +46,12 @@ pub(crate) struct SampleArgs {
     /// With --all: the state an earlier full read printed, to read on from it.
     #[arg(long, value_name = "FILE", requires = "all")]
     pub(crate) state: Option<std::path::PathBuf>,
+    /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["pages", "all", "record", "replay"])]
+    stage: Option<String>,
+    /// With --stage, run its SQL over this local file instead of the committed rows.
+    #[arg(long, value_name = "FILE", requires = "stage")]
+    input: Option<std::path::PathBuf>,
 }
 
 /// What the two commands differ in once their arguments are read.
@@ -80,7 +87,16 @@ impl RecordSink for ShowSink {
     }
 }
 
-pub(crate) fn sample(args: SampleArgs) -> ExitCode {
+pub(crate) fn sample(args: SampleArgs, json: bool) -> ExitCode {
+    if let (Some(stage), Some(pipeline)) = (&args.stage, &args.execution.pipeline) {
+        return ExitCode::from(super::stages::sample(
+            pipeline,
+            stage,
+            args.input.as_deref(),
+            args.show,
+            json,
+        ));
+    }
     let exercise = Exercise {
         args: &args.execution,
         check: false,
@@ -122,6 +138,8 @@ fn refuse(failure: ExecutionFailure, json: bool) -> ExitCode {
                     "{}",
                     serde_json::to_string(&failure.0).expect("diagnostics serialize")
                 );
+            } else if view::for_people() {
+                eprint!("{}", view::diagnostics_text(&failure.0));
             } else {
                 eprint!("{}", failure.stderr_text());
             }

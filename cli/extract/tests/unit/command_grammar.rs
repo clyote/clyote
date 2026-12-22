@@ -97,11 +97,8 @@ const SHARED: &[&str] = &[
 ];
 
 /// Where one of them is written another way: `--stream NAME=PATH` declares a stream of a new
-/// manifest, and `create pipeline` still takes the new pipeline's name as `--pipeline`.
-const WRITTEN_APART: &[(&str, &str)] = &[
-    ("create manifest", "--stream"),
-    ("create pipeline", "--pipeline"),
-];
+/// manifest.
+const WRITTEN_APART: &[(&str, &str)] = &[("create manifest", "--stream")];
 
 /// Commands whose second word is spelled like a verb and is in the grammar's table: one run, and
 /// taking the server out of a client.

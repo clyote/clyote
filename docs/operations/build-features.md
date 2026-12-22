@@ -21,7 +21,7 @@ and, by default, every other command surface, each behind a feature:
 
 | Feature | Holds | Left out when off |
 |---|---|---|
-| `transform` | `clyote transform` | `clyote transform` and its SQL engine |
+| `transform` | The transform stages | The transform stages and their SQL engine |
 | `enrich` | `clyote enrich` | `clyote enrich` and its model adapter |
 | `ops` | `clyote ops` | The operator commands |
 | `mcp` | `clyote mcp` | The MCP server |
@@ -134,14 +134,12 @@ to the evidence. No experimental destination is in the `default` profile; `every
 
 ## Transform stages
 
-`clyote run` does not transform: a Pipeline whose `transform` stage reads a `view` or `files` source as
-it is (so the pipeline extracts nothing) is refused with `CLY-TRANSFORM-NOT-IN-CLYOTE` in `validate`,
-`run` and `serve`, before any request or store access. A Pipeline that extracts keeps its stages beside
-the extraction, which `clyote run` runs alone. The stages belong to `clyote transform`: `clyote transform
-run` applies them (see [clyote transform](transform.md#stages-in-the-pipeline)). A stage that the core
-refuses for its own reason (an invalid stage) is reported with that code first.
+`clyote run` runs a Pipeline's `transform` stages as children of the transform surface (see
+[`clyote run` runs the stages](transform.md#clyote-run-runs-the-stages)). A `clyote` built without `transform`, with no
+`clyote-transform` to find, refuses such a Pipeline in `validate` and `run`, before any request or store access
+(`CLY-COMPANION-NOT-FOUND`). `clyote run --stage ID` runs one stage alone.
 `dev/scripts/check-transform-tree.sh` proves that neither `clyote-extract` nor a `clyote` built without
-`transform` lists `clyote transform`, `clyote-transform-cli` or `datafusion`.
+`transform` lists `clyote-transform`, `clyote-transform-cli` or `datafusion`.
 
 ## Source concurrency is not a Cargo feature
 
@@ -348,7 +346,7 @@ Published archives (`.tar.gz`, compressed), as listed on the [release page](http
 | Binary | Linux `amd64` bytes | Linux `arm64` bytes |
 | --- | ---: | ---: |
 | `clyote` | 21,832,452 | 20,175,461 |
-| `clyote transform` | 59,749,018 | 55,968,077 |
+| `clyote-transform` | 59,749,018 | 55,968,077 |
 | `clyote enrich` | 24,193,186 | 22,219,691 |
 | `clyote ops` | 20,952,405 | 19,341,280 |
 | `clyote mcp` | 3,759,057 | 3,475,714 |
@@ -532,7 +530,7 @@ The full profiles are chosen so that every test that a feature gate turns on or 
 | `clyote-iceberg` | the default features; `--all-features` | `rest_catalog`, `rest_live`, `bearer_hardening` and `iceberg_live` each need `rest`, `publish`, `sigv4` or `biglake`. |
 | `clyote-postgres` | the default features; `--all-features` | `destination_db` needs the `destination` feature. |
 | `clyote-pubsub` | the default features; `--all-features` | It has no test gated on its `otel` feature; its all-features run builds it with `otel`. |
-| The Google Cloud crates, `clyote-sheets`, `clyote transform`, `clyote-enrich-engine` | once | They have no feature that gates a test. |
+| The Google Cloud crates, `clyote-sheets`, `clyote-transform`, `clyote-enrich-engine` | once | They have no feature that gates a test. |
 
 Every other feature set of the matrix (about 51 of about 74, by reading the script) is type-checked and linted
 only. That includes the `local` and `sql` profiles, every other combination of `http`, `gcs` and `bigquery`, the

@@ -159,6 +159,16 @@ pub(crate) struct ServeProject {
 }
 
 impl ServeProject {
+    /// The stages of the Pipeline at `pipeline` that the project lists as entries of their own,
+    /// which the Pipeline's own runs leave to those entries.
+    pub(crate) fn listed_stages(&self, pipeline: &Path) -> Vec<String> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.pipeline == pipeline)
+            .filter_map(|entry| entry.stage().map(str::to_owned))
+            .collect()
+    }
+
     /// The options of every run: the flags, with the project's `memory_bytes` in place of
     /// `--memory-limit-bytes` when it names one.
     pub(crate) fn resources(&self, flags: &ResourceArgs) -> ResourceArgs {
@@ -460,7 +470,6 @@ fn load_entry(
         }
         None => {
             let loaded = load(pipeline).map_err(prefix)?;
-            super::super::check_transform(&loaded).map_err(prefix)?;
             let document = clyote_core::transform::pipeline_document(&loaded.pipeline_bytes)
                 .unwrap_or(Value::Null);
             let interval = loaded
@@ -491,7 +500,7 @@ fn load_entry(
 
 /// The code of a `clyote transform` pipeline Clyote cannot name, or `clyote transform validate` refused.
 pub(crate) const TRANSFORM_INVALID: &str = "CLY-SERVE-TRANSFORM-INVALID";
-pub(crate) const TRANSFORM_INVALID_MESSAGE: &str = "A serve entry with a stage names a Pipeline document that can be read and holds that stage in its transform key, and clyote transform validate must accept it.";
+pub(crate) const TRANSFORM_INVALID_MESSAGE: &str = "A serve entry with a stage names a Pipeline document that can be read and holds that stage in its transform key, and clyote validate must accept it.";
 
 /// The Pipeline document at `path` and its bytes. An unreadable or oversize document is left
 /// to the loader, whose diagnostics name it.

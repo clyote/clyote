@@ -402,6 +402,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .remove(&output.position);
+                        coordinator.sink.api_pages(index, output.report.pages);
                         coordinator.report.merge_partition_counts(&output.report);
                         coordinator.take_partition(stream, index, output)
                     }
