@@ -81,6 +81,7 @@ id: pokeapi-local
 source: {manifest: pokeapi}
 destination: {manifest: local, config: {format: parquet, path: data}}
 streams: [{name: pokemon, sync_mode: full_refresh}]
+output: {write_mode: overwrite}
 schedule: "0 6 * * *"
 
 transform:
