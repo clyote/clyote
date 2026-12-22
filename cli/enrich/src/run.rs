@@ -539,6 +539,8 @@ pub fn execute<K: CancellationPort>(
     if let Err(code) = secrets.preflight(&loaded.plan) {
         return start_failed(console, json, None, None, code, None);
     }
+    // A table that declares no schema takes the derived one here too, as the check gave it.
+    validate::derive_schemas(&mut loaded, &valid.block, valid.inputs.as_ref());
     let pipeline =
         clyote_core::transform::pipeline_document(&valid.loaded.pipeline_bytes).unwrap_or_default();
     let resources = args.resources.clone().with_pipeline_defaults(&pipeline);

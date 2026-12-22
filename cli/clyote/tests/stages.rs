@@ -620,8 +620,10 @@ fn a_service_names_once_the_enrich_stage_it_will_not_run() {
     let bundle = Bundle::new("serve-left", "SELECT id, name FROM items", "string", "");
     let service = serve_port::Serve::start(serve(&bundle));
     let log = service.stderr_text();
+    // One line: its `message` repeats the event's name, so the count is of the field.
     assert_eq!(
-        log.matches("clyote_serve_stage_not_run").count(),
+        log.matches("\"event\":\"clyote_serve_stage_not_run\"")
+            .count(),
         1,
         "{log}"
     );

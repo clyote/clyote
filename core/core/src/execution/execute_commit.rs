@@ -772,6 +772,11 @@ impl ExecutionPlan {
                     ExecutionError::CheckpointCommit => {
                         (crate::commit::TerminalStatus::Failed, "commit_failed")
                     }
+                    // A stage produces its outputs while the input run finishes.
+                    ExecutionError::OutputRowsInvalid => (
+                        crate::commit::TerminalStatus::Failed,
+                        crate::execution::CODE_OUTPUT_ROWS_INVALID,
+                    ),
                     ExecutionError::Mapping(mapping)
                         if mapping.run_code().is_some()
                             && error.source_http_diagnostic().is_none() =>

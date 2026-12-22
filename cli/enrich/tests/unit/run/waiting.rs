@@ -312,3 +312,88 @@ fn the_record_keeps_its_start_and_is_cleared_only_as_read() {
     assert_eq!(left.operations, names(&["t.b"]));
     assert_eq!(left.from, start);
 }
+
+/// The run loads the documents a second time: a table that declares no schema gets the derived one
+/// there too, not only in the check before it.
+#[test]
+fn a_stage_that_declares_no_schema_runs() {
+    let world = world("no-schema");
+    let (fake, generated) = responder::start(Script::default());
+    let input = world.dir.join("notes");
+    std::fs::create_dir_all(&input).expect("the input directory");
+    std::fs::write(
+        input.join("notes.jsonl"),
+        "{\"id\":\"r1\",\"note\":\"a cat\"}\n{\"id\":\"r2\",\"note\":\"a fern\"}\n",
+    )
+    .expect("write the input");
+    world.write_manifest(
+        "note-files",
+        &format!(
+            "api_version: clyote/v1
+kind: files
+format: jsonl
+streams:
+  - name: notes
+    path: file://{}/
+    primary_key: [id]
+    columns:
+      - {{name: id, type: string, nullable: false}}
+      - {{name: note, type: string}}
+",
+            input.display()
+        ),
+    );
+    let pipeline = world.pipeline_file("species-notes");
+    std::fs::write(
+        &pipeline,
+        format!(
+            "api_version: clyote/v1
+kind: pipeline
+id: species-notes
+source:
+  manifest: note-files
+destination:
+  manifest: local
+  config:
+    path: {}
+    format: parquet
+streams:
+  - name: notes
+    sync_mode: incremental
+enrich:
+  species-notes:
+    input: {{stream: notes}}
+    model:
+      provider: vertex
+      project: example-project
+      location: us-central1
+      name: example-model
+      thinking_budget: 0
+      endpoint: {}
+      pricing: {{input_text: 0.30, input_audio: 1.00, output: 2.50}}
+    budget:
+      max_tokens: 5000000
+      period: month
+    outputs:
+      note_kinds:
+        primary_key: [id]
+        operations:
+          kind:
+            kind: classification
+            from: input.note
+            taxonomy: {{name: species-notes, version: 1}}
+            labels: [{{id: animal, description: An animal.}}, {{id: plant, description: A plant.}}]
+            on_version_change: new_items_only
+",
+            world.destination().display(),
+            fake.endpoint
+        ),
+    )
+    .expect("write the pipeline");
+
+    let ran = result(&pipeline, "key-1");
+
+    assert_eq!(ran["status"], "succeeded", "{ran}");
+    assert_eq!(ran["items"], 2, "{ran}");
+    assert_eq!(generated.load(Ordering::SeqCst), 2, "{ran}");
+}
