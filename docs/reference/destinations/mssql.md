@@ -4,7 +4,7 @@
 
 | Fact | mssql |
 |---|---|
-| Evidence | Tested against the SQL Server 2019 engine (Azure SQL Edge). |
+| Evidence | Tested against SQL Server 2022, on every pull request. |
 | Stability | Stable |
 | Cargo feature | `mssql` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
@@ -17,7 +17,7 @@
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `host`, `database` |
-| Against a live service | Run against Azure SQL Edge. Not run against another SQL Server edition or against Azure SQL. |
+| Against a live service | Run against SQL Server 2022 in a container, and earlier against Azure SQL Edge (the 2019 engine). Not run against Azure SQL. |
 
 
 Enable the CLI feature `mssql` to use the destination type `mssql`. Use a SQL

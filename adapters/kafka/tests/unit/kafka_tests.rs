@@ -381,7 +381,7 @@ fn a_number_keeps_the_token_the_source_sent() {
 #[test]
 fn the_headers_name_the_stream_and_the_run() {
     let message = encoded(&json!({"id": 1}), 0);
-    assert_eq!(header(&message, STREAM_HEADER), b"[null,\"items\"]");
+    assert_eq!(header(&message, STREAM_HEADER), b"items");
     assert_eq!(header(&message, RUN_HEADER), b"run-1");
     assert_eq!(message.headers.len(), 2);
     assert_eq!(message.timestamp, context().extracted_at);

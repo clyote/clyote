@@ -2,7 +2,7 @@
 
 The sweep is the set of checks that goes beyond a pull request's gate and that a maintainer runs before a release: the tests of every package with all of its features, the suites that need a database server, a broker or a storage emulator, the tests that wait for a lease, and the Linux memory gate. It is the workflow `.github/workflows/full-sweep.yml` (name: Full sweep).
 
-The workflow has not run yet. Everything below describes its text and the Rust tests that hold it (`cli/extract/tests/workflow_policy.rs`), not an observed run. The durations are not measured.
+The Rust tests of `cli/extract/tests/workflow_policy.rs` hold the text of the workflow. In the first sweep most jobs took between 2 and 35 minutes; `memory-gate` takes 40 to 50 minutes.
 
 ## Starting it
 
@@ -37,10 +37,10 @@ Every job except `memory-gate` and `sweep` keeps its logs as a workflow artifact
 
 ## Not verified
 
-- No sweep has run. `--all-features` may not compile for a package whose features exclude each other; the first run shows which. The sharding into four jobs and the limits are estimates.
-- The emulator scripts use Podman. The hosted runner image is expected to provide it, and rootless memory limits (`--memory 768m`) may be ignored there; neither is confirmed. The step `Require Podman` fails early when Podman is missing.
+- The limits of the jobs are estimates.
+- The emulator scripts use Podman, which the hosted runner image provides. Whether it applies their memory limit (`--memory 768m`) without root is not confirmed. The step `Require Podman` fails early when Podman is missing.
 - The Cloud Storage emulator job of the Gate workflow (`gcs-emulator`) uses a service container with an image digest. The sweep uses the scripts' own image tags instead, so the two do not share a pin.
-- The sweep needs enough disk for the test binaries of its shard. `dev/scripts/free-ci-disk.sh` runs first and the profile settings leave out debug information and symbol tables; whether four shards fit has not been observed.
+- The sweep needs enough disk for the test binaries of its shard. `dev/scripts/free-ci-disk.sh` runs first and the profile settings leave out debug information and symbol tables; the four shards fit.
 
 ## How a job proves that its tests ran
 

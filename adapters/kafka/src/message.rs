@@ -139,7 +139,7 @@ pub fn encode_message(
         headers: vec![
             (
                 STREAM_HEADER.to_owned(),
-                context.stream_key.clone().into_bytes(),
+                clyote_core::commit::stream_label(&context.stream_key).into_bytes(),
             ),
             (RUN_HEADER.to_owned(), context.run_id.clone().into_bytes()),
         ],
