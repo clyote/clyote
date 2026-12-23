@@ -349,7 +349,7 @@ fn an_upload_whose_response_was_lost_returns_the_object_it_created() {
     );
 }
 
-const RECORD: &str = "bucket/base/_clyote/location/conn.json";
+const RECORD: &str = "bucket/base/_clyote/location/conn/place.json";
 const POINTER: &str = "pipelines/conn/commit-pointer.json";
 
 /// A declared place in the bucket `name`, with a store of its own that holds nothing.

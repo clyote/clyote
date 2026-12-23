@@ -11,7 +11,7 @@
 //! - `config/`: the configuration bundle an operator publishes (pipelines, sources,
 //!   destinations and manifests), under `[<prefix>/]_clyote/config/<kind>/...`.
 //! - `location/`: where the control records of a pipeline are when a `control` block names another
-//!   place, `[<prefix>/]_clyote/location/<pipeline id>.json`.
+//!   place, `[<prefix>/]_clyote/location/<pipeline id>/place.json`.
 //!
 //! The core names control records with logical paths (`pipelines/...`, `runs/...`,
 //! `commits/...`, `outcomes/...`, `maintenance/...`, `owners/...`, `quality/...`, `enrich/...`), and an object

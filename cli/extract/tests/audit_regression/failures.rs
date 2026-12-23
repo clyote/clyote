@@ -656,7 +656,10 @@ fn the_first_run_reads_only_its_own_pointer_before_it_takes_the_lease() {
         scenario.prefix(),
         clyote_core::legacy_store::HIDDEN_AREA
     );
-    let location = format!("{}/_clyote/location/fase1-nativo.json", scenario.prefix());
+    let location = format!(
+        "{}/_clyote/location/fase1-nativo/place.json",
+        scenario.prefix()
+    );
     // Its pointer, the records of the output contract version of its own data, its location
     // record and the probe: nothing of another pipeline, and nothing is there yet.
     let own = |object: &str| {

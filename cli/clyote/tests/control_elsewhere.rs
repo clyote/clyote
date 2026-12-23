@@ -369,7 +369,7 @@ fn a_control_block_added_after_a_run_is_refused_before_the_source_is_read() {
 fn a_removed_control_block_is_refused_until_the_state_is_reset() {
     let bundle = Bundle::new("removed", BLOCK);
     bundle.run("first");
-    let record = "lake/_clyote/location/items.json";
+    let record = "lake/_clyote/location/items/place.json";
     assert!(
         bundle.names(DATA).iter().any(|name| name == record),
         "{:?}",

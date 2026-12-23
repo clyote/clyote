@@ -154,7 +154,7 @@ The configured destination prefix, when present, precedes `_clyote/`:
 | `config/` | The operator-published bundle: `pipelines/` and `manifests/` |
 | `control/` | Mutable run state: `pipelines/` (commit pointers, cursors), `runs/`, `commits/`, `outcomes/`, `maintenance/`, `owners/` (raw-folder ownership) and `enrich/` |
 | `staging/` | Staged output, `staging/<pipeline>/<run>/<attempt>/...` |
-| `location/` | Where the control records of a Pipeline are when a `control` block names another place, `location/<pipeline id>.json` (see [Control records in another place](../reference/destinations/README.md#control-records-in-another-place)) |
+| `location/` | Where the control records of a Pipeline are when a `control` block names another place, `location/<pipeline id>/place.json` (see [Control records in another place](../reference/destinations/README.md#control-records-in-another-place)) |
 
 One layout applies to every process that shares a control root: Clyote, the transform stages, `clyote enrich` and
 `clyote ops`. Grant those processes object access on `_clyote/control/`, read access on

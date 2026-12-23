@@ -1,5 +1,6 @@
 //! The record, beside a destination's data, of where the control records of a pipeline are when a
-//! `control` block names another place: `[<prefix>/]_clyote/location/<pipeline id>.json`.
+//! `control` block names another place: `[<prefix>/]_clyote/location/<pipeline id>/place.json`, in a
+//! folder of the pipeline, so that an identity granted per pipeline folder can be granted it.
 //!
 //! It is written before the first commit pointer goes to that place, and read only when a store of
 //! the data finds no pointer where it looks. A removed or changed block is then refused: the
@@ -34,7 +35,7 @@ fn pipeline_of(path: &str) -> Option<&str> {
 }
 
 fn record_name(root: &str, pipeline_id: &str) -> String {
-    format!("{root}/{LOCATION_DIR}/{pipeline_id}.json")
+    format!("{root}/{LOCATION_DIR}/{pipeline_id}/place.json")
 }
 
 /// The record of `place`, `Null` for the destination itself.
