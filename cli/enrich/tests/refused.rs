@@ -64,7 +64,8 @@ fn answer(seen: &Seen) -> Reply {
     }))
 }
 
-/// A Pipeline that reads the whole origin in every run and asks `model` for a summary of each row.
+/// A stage that reads the rows of the origin it has not committed yet and asks `model` for a
+/// summary of each.
 fn pipeline(world: &World, endpoint: &str, model: &str) -> PathBuf {
     world.write_manifest(
         "origin-view",
@@ -155,7 +156,8 @@ fn an_answer_no_row_can_pass_leaves_the_table_and_says_what_to_do() {
     assert!(first.get("rows_failed").is_none(), "{first}");
     let good = committed(&world.destination());
 
-    // A model the server does not have: one call, and the table is as it was.
+    // A model the server does not have, over new rows: one call, and the table is as it was.
+    world.publish_origin("origin-2", &memos(&["r03", "r04"]));
     let before = server.seen().len();
     let (code, refused, stderr) = run("missing", "key-2");
     assert_eq!(code, Some(3), "{refused} {stderr}");
@@ -172,14 +174,20 @@ fn an_answer_no_row_can_pass_leaves_the_table_and_says_what_to_do() {
     assert_eq!(refused["code"], "ENR-ROWS-ALL-FAILED", "{refused}");
     assert_eq!(committed(&world.destination()), good);
 
-    // The answers paid for before are still there.
-    let (code, again, stderr) = run("local-model", "key-4");
+    // Nothing was committed, so the rows are still to do: a model that answers gets both.
+    let (code, taken, stderr) = run("local-model", "key-4");
+    assert_eq!(code, Some(0), "{taken} {stderr}");
+    assert_eq!(taken["provider_calls"], 2, "{taken}");
+
+    // The answers paid for before the refusals are still there: the first rows, read again.
+    world.publish_origin("origin-3", &memos(&["r00", "r01", "r02"]));
+    let (code, again, stderr) = run("local-model", "key-5");
     assert_eq!(code, Some(0), "{again} {stderr}");
     assert_eq!(again["provider_calls"], 0, "{again}");
 
     // One bad row among good ones is committed as failed, and the run says how many.
-    world.publish_origin("origin-2", &memos(&["r-long"]));
-    let (code, some, stderr) = run("local-model", "key-5");
+    world.publish_origin("origin-4", &memos(&["r05", "r-long"]));
+    let (code, some, stderr) = run("local-model", "key-6");
     assert_eq!(code, Some(0), "{some} {stderr}");
     assert_eq!(some["status"], "succeeded", "{some}");
     assert_eq!(some["rows_failed"], 1, "{some}");
@@ -192,11 +200,12 @@ fn an_answer_no_row_can_pass_leaves_the_table_and_says_what_to_do() {
 
     // Nothing listens at the address: the run says so, and the table stays as it was.
     let kept = committed(&world.destination());
+    world.publish_origin("origin-5", &memos(&["r06"]));
     let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let closed = format!("http://{}/v1", free.local_addr().unwrap());
     drop(free);
     let file = pipeline(&world, &closed, "other-model");
-    let (code, refused, stderr) = world.run(&file, "key-6");
+    let (code, refused, stderr) = world.run(&file, "key-7");
     assert_ne!(code, Some(0), "{refused} {stderr}");
     assert_eq!(refused["code"], "ENR-MODEL-UNREACHABLE", "{refused}");
     assert_eq!(refused["retryable"], true, "{refused}");
