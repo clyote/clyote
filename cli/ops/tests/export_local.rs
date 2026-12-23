@@ -645,6 +645,28 @@ fn a_stage_exports_the_tables_it_wrote() {
 }
 
 #[test]
+fn a_stage_that_has_not_run_is_told_to_run() {
+    let fixture = Fixture::new("stage-not-run", DestinationFormat::Parquet, &["alpha"]);
+    let pipeline = fs::read_to_string(fixture.pipeline_path()).unwrap();
+    fixture.write(
+        "pipelines/pipeline.yaml",
+        &format!(
+            "{pipeline}transform:\n  tidy:\n    inputs: [{{stream: alpha}}]\n    outputs:\n      alpha:\n        sql: sql/alpha.sql\n        primary_key: [id]\n        schema: {{type: object, required: [id], properties: {{id: {{type: integer}}}}}}\n"
+        ),
+    );
+    // Before anything ran, and after the store exists with no commit of the stage.
+    for _ in 0..2 {
+        let output = fixture.export(&["--stage", "tidy", "--jsonl"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("Stage tidy has not run"), "{stderr}");
+        assert!(stderr.contains("--stage tidy"), "{stderr}");
+        assert!(!stderr.contains("Check the pipeline ID"), "{stderr}");
+        LocalObjectStore::new(fixture.store_dir()).unwrap();
+    }
+}
+
+#[test]
 fn unknown_stream_exits_with_usage_code_and_lists_existing_streams() {
     let fixture = Fixture::new(
         "unknown-stream",

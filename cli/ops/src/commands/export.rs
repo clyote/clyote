@@ -119,6 +119,29 @@ fn emit_error(
     Exit::code(exit_code)
 }
 
+/// The refusal of a stage that has committed nothing. The Pipeline was found, so the registry's
+/// hint about its ID and control location does not apply: the stage has to run.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn stage_not_run(args: &ExportArgs, json: bool, stage: &str) -> Exit {
+    let message = format!("Stage {stage} has not run: there is nothing to export yet.");
+    let hint = format!(
+        "Run `clyote run <pipeline> --stage {stage}` (over MCP, `run` with `stage`); an enrich stage also needs --with-enrich."
+    );
+    if json {
+        let payload =
+            serde_json::json!({ "code": PIPELINE_NOT_FOUND, "message": message, "hint": hint });
+        if args.prints_rows() {
+            eprintln!("{payload}");
+        } else {
+            eprintln!("Export failed: {PIPELINE_NOT_FOUND}");
+            println!("{payload}");
+        }
+    } else {
+        eprintln!("Export failed: {PIPELINE_NOT_FOUND}\n{message}\nAction: {hint}");
+    }
+    Exit::code(EXIT_FAILURE)
+}
+
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn fail_with_diagnostics(
     args: &ExportArgs,
@@ -217,6 +240,9 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         })?;
         let root = PathBuf::from(&destination.bucket);
         if !root.exists() {
+            if let Some(stage) = &args.stage {
+                return Err(stage_not_run(args, json, stage));
+            }
             let message = format!(
                 "No commit found for pipeline '{}' (store directory {} does not exist yet).",
                 loaded.pipeline_id,
@@ -384,12 +410,10 @@ fn export_from_store<S: CommitControlPort>(
         );
     }
     if committed.is_empty() {
-        let message = match &args.stage {
-            Some(stage) => format!(
-                "No commit found for pipeline '{stage}': the stage has written no rows yet."
-            ),
-            None => format!("No commit found for pipeline '{}'.", loaded.pipeline_id),
-        };
+        if let Some(stage) = &args.stage {
+            return Err(stage_not_run(args, json, stage));
+        }
+        let message = format!("No commit found for pipeline '{}'.", loaded.pipeline_id);
         return Err(emit_error(
             args,
             json,

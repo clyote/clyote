@@ -584,6 +584,80 @@ fn not_the_audit_log(server: &Server, text: &str, argument: &str) -> Result<(), 
     Ok(())
 }
 
+/// The approval writes through a file beside `target`, which must not be there.
+fn pin_taxonomy_temporary(
+    server: &Server,
+    target: &Path,
+    argument: &str,
+    admitted: &mut Admitted,
+) -> Result<(), Refusal> {
+    let mut temporary = target.as_os_str().to_owned();
+    temporary.push(".enrich-tmp");
+    let temporary = PathBuf::from(temporary);
+    pin_output(
+        &server.workdir,
+        server.workdir.root(),
+        &temporary,
+        argument,
+        admitted,
+    )?;
+    if temporary.exists() {
+        return Err(Refusal::new(
+            ARGUMENT_INVALID,
+            argument,
+            "The taxonomy temporary path is occupied.",
+        ));
+    }
+    Ok(())
+}
+
+/// Every taxonomy file the document names.
+fn taxonomy_files<'a>(document: &'a Value, found: &mut Vec<&'a str>) {
+    match document {
+        Value::Object(object) => {
+            found.extend(
+                object
+                    .get("taxonomy")
+                    .and_then(|taxonomy| taxonomy["file"].as_str()),
+            );
+            for value in object.values() {
+                taxonomy_files(value, found);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                taxonomy_files(item, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Without `out` the approval writes a taxonomy file the Pipeline names: each one it could be is
+/// held to what `out` is held to.
+fn pin_default_taxonomy(server: &Server, admitted: &mut Admitted) -> Result<(), Refusal> {
+    let argument = pointer("pipeline");
+    let pipeline = admitted.pipeline().to_path_buf();
+    let Ok(document) = clyote_core::read_document_value(&pipeline, "pipeline") else {
+        return Ok(());
+    };
+    let directory = pipeline.parent().unwrap_or(Path::new("."));
+    let mut files = Vec::new();
+    taxonomy_files(&document, &mut files);
+    for file in files {
+        let file = directory.join(file);
+        let (Some(parent), Some(name)) = (file.parent().and_then(Path::to_str), file.file_name())
+        else {
+            continue;
+        };
+        let parent = server
+            .workdir
+            .inside(server.workdir.root(), parent, &argument)?;
+        pin_taxonomy_temporary(server, &parent.join(name), &argument, admitted)?;
+    }
+    Ok(())
+}
+
 fn pin_output(
     workdir: &Workdir,
     base: &Path,
@@ -1169,23 +1243,7 @@ pub(crate) fn admit(
                     ));
                 }
                 if tool.name == "enrich_taxonomy_approve" {
-                    let mut temporary = path.as_os_str().to_owned();
-                    temporary.push(".enrich-tmp");
-                    let temporary = PathBuf::from(temporary);
-                    pin_output(
-                        &server.workdir,
-                        server.workdir.root(),
-                        &temporary,
-                        &argument,
-                        &mut admitted,
-                    )?;
-                    if temporary.exists() {
-                        return Err(Refusal::new(
-                            ARGUMENT_INVALID,
-                            &argument,
-                            "The taxonomy temporary path is occupied.",
-                        ));
-                    }
+                    pin_taxonomy_temporary(server, &path, &argument, &mut admitted)?;
                 }
                 admitted.pins.push(Pinned::take(path.clone()));
                 admitted.paths.push((property.name, path));
@@ -1246,6 +1304,9 @@ pub(crate) fn admit(
             | Kind::Choice(_)
             | Kind::Confirm => {}
         }
+    }
+    if tool.name == "enrich_taxonomy_approve" && arguments.text("out").is_none() {
+        pin_default_taxonomy(server, &mut admitted)?;
     }
     if let Class::Deletes { effect, scope } = class {
         confirmed(admitted.pipeline(), arguments, effect, scope)?;

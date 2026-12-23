@@ -231,6 +231,10 @@ impl Tool {
             "ops_repartition" if arguments.contains_key("from_plan") => {
                 deletes("repartition_apply")
             }
+            // Without `out` the file is the Pipeline's own, and no name is typed for it.
+            "enrich_taxonomy_approve" if !arguments.contains_key("out") => {
+                deletes("taxonomy_approve")
+            }
             "ops_flat_parts" if enabled("prune") => deletes("flat_parts"),
             "ops_history_index" if enabled("plan") => Class::Read,
             "ops_history_index" if enabled("remove") || enabled("collect") => {
@@ -2470,6 +2474,33 @@ mod tests {
                 "{wrong}"
             );
         }
+    }
+
+    #[test]
+    fn a_taxonomy_approval_needs_no_out_and_is_still_confirmed() {
+        let tool = TOOLS
+            .iter()
+            .find(|tool| tool.name == "enrich_taxonomy_approve")
+            .unwrap();
+        let required = input_schema(tool)["required"].clone();
+        let required = required.as_array().unwrap();
+        assert!(!required.contains(&json!("out")), "{required:?}");
+        assert!(required.contains(&json!("confirm")), "{required:?}");
+        assert!(matches!(
+            tool.class_for(&Map::new()),
+            Class::Deletes {
+                effect: "taxonomy_approve",
+                scope: None
+            }
+        ));
+        let named = json!({"out": "topics.yaml"});
+        assert!(matches!(
+            tool.class_for(named.as_object().unwrap()),
+            Class::Deletes {
+                effect: "taxonomy_approve",
+                scope: Some("out")
+            }
+        ));
     }
 
     /// Whatever makes a call delete or reset, the tool takes `confirm`, and only the exact text

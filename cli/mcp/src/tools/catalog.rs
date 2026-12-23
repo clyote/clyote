@@ -1152,7 +1152,11 @@ pub(crate) const TOOLS: &[Tool] = &[
             STAGE,
             OPERATION,
             required("draft", Kind::Path, "Edited taxonomy draft."),
-            required("out", Kind::OutputPath, "Approved taxonomy output file."),
+            optional(
+                "out",
+                Kind::OutputPath,
+                "Approved taxonomy file. Default: the one the Pipeline names."
+            ),
             required("by", Kind::Text, "Approver name."),
             TYPED_CONFIRM,
         ],
