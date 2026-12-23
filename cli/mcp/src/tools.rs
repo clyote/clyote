@@ -34,7 +34,7 @@ use maintenance::{
     command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_migrate,
     ops_repartition, repair,
 };
-use manifest::manifest_with_report;
+use manifest::{create_manifest, detect_pagination, infer_schema};
 pub(crate) use output::catalog as output_schema_catalog;
 pub(crate) use output::offered as output_schemas_offered;
 use refusal::{Dispatched, NOT_REFUSED, UNKNOWN_TOOL, refuse};
@@ -43,6 +43,9 @@ pub(crate) use summary::LEADING;
 use summary::{DETAILS, EnrichStages, summarize};
 
 pub(crate) const EFFECTS_DISABLED: &str = "CLY-MCP-EFFECTS-DISABLED";
+/// The argument by which a tool that drafts or completes a manifest writes its file. Only a server
+/// started with `--allow-effects` offers it.
+pub(crate) const WRITE: &str = "write";
 // Known feature-gated commands are offered only if the installed binary reports them available.
 type FeatureCommand = (
     &'static str,
@@ -216,6 +219,11 @@ impl Tool {
         match self.name {
             _ if self.read_form().is_some_and(enabled) => Class::Read,
             "create_manifest" if enabled("from_registry") => Class::Writes("writes_files"),
+            "create_manifest" | "detect_pagination" | "infer_schema"
+                if enabled(WRITE) && !enabled("plan") =>
+            {
+                Class::Writes("writes_files")
+            }
             // A test notice leaves the machine for whoever the Pipeline names.
             "check" if enabled("notify") => Class::Writes("sends_notice"),
             "run" if run_spends(|name| arguments.get(name)) => Class::Spends,
@@ -261,6 +269,12 @@ impl Tool {
             | "enrich_taxonomy_propose" => Some("plan"),
             _ => None,
         }
+    }
+
+    fn takes_write(&self) -> bool {
+        self.properties
+            .iter()
+            .any(|property| property.name == WRITE)
     }
 
     fn accepts_conditional_confirmation(&self) -> bool {
@@ -387,6 +401,12 @@ impl<'a> Arguments<'a> {
         }
         // The published manifest is taken as it is.
         if tool.name == "create_manifest" && arguments.contains_key("from_registry") {
+            if arguments.contains_key(WRITE) {
+                return Err(invalid(
+                    WRITE,
+                    "Not with `from_registry`: it always writes.".into(),
+                ));
+            }
             for other in [
                 "stream",
                 "records_path",
@@ -410,7 +430,6 @@ impl<'a> Arguments<'a> {
                 ("max_returned_records", "all"),
                 ("input", "stage"),
             ],
-            "create_manifest" => &[("force", "from_registry")],
             // A Pipeline has its own values.
             "detect_pagination" | "infer_schema" => {
                 &[("source_value", "manifest"), ("source_secret", "manifest")]
@@ -427,6 +446,18 @@ impl<'a> Arguments<'a> {
             {
                 return Err(invalid(argument, format!("Give it with `{other}`.")));
             }
+        }
+        // A manifest that exists is replaced only by a call that writes one.
+        let writing = |name| arguments.get(name) == Some(&Value::Bool(true));
+        if tool.name == "create_manifest"
+            && arguments.contains_key("force")
+            && !writing(WRITE)
+            && !writing("from_registry")
+        {
+            return Err(invalid(
+                "force",
+                "Give it with `write` or `from_registry`.".into(),
+            ));
         }
         // A stage reads rows already committed, or its input file: as the command, it takes neither
         // the pages nor the whole read of the source.
@@ -525,10 +556,15 @@ impl<'a> Arguments<'a> {
     }
 }
 
-fn input_schema(tool: &Tool) -> Value {
+/// The `inputSchema` of `tool`. With `effects` false, on a server without `--allow-effects`, the
+/// argument that writes a manifest is not offered.
+fn input_schema(tool: &Tool, effects: bool) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
     for property in tool.properties {
+        if property.name == WRITE && !effects {
+            continue;
+        }
         let mut schema = match property.kind {
             Kind::Boolean => json!({"type": "boolean"}),
             Kind::TextList { .. } => {
@@ -555,7 +591,15 @@ fn input_schema(tool: &Tool) -> Value {
             }
             Kind::Choice(choices) => json!({"type": "string", "enum": choices}),
         };
-        schema["description"] = Value::from(property.description);
+        // The `plan` of a tool that only writes with `write` does nothing where that is not offered.
+        let idle = !effects
+            && property.name == "plan"
+            && matches!(tool.name, "detect_pagination" | "infer_schema");
+        schema["description"] = Value::from(if idle {
+            "No effect."
+        } else {
+            property.description
+        });
         properties.insert(property.name.to_owned(), schema);
         if property.required {
             required.push(property.name);
@@ -599,10 +643,10 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
                 .is_none_or(|companion| server.companions.get(companion).is_some())
         })
         .map(|tool| {
-            let mut schema = input_schema(tool);
-            // `create_manifest` writes with `from_registry`.
-            let mut reads = !tool.class.has_effect()
-                && !(server.allow_effects && tool.name == "create_manifest");
+            let mut schema = input_schema(tool, server.allow_effects);
+            // A tool that writes with `write` (`create_manifest` also with `from_registry`).
+            let mut reads =
+                !tool.class.has_effect() && !(server.allow_effects && tool.takes_write());
             // A server without effects deletes nothing, whatever a tool can do with them.
             let destructive = server.allow_effects
                 && (tool.class.is_destructive() || tool.accepts_conditional_confirmation());
@@ -777,6 +821,10 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
         let otherwise = tool
             .read_form()
             .map(|argument| format!(" With `{argument}`: true it writes nothing."))
+            .or_else(|| {
+                tool.takes_write()
+                    .then(|| format!(" Without `{WRITE}` it writes nothing."))
+            })
             .unwrap_or_default();
         return refuse(Refusal::new(
             EFFECTS_DISABLED,
@@ -1206,56 +1254,6 @@ fn create_pipeline(
     Ok(command_report(captured))
 }
 
-/// `clyote create manifest`. From a URL or an OpenAPI document it takes `--plan`, so the manifest
-/// comes back on standard output and nothing is written; from the published ones it writes into
-/// the bundle.
-fn create_manifest(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["create", "manifest"]);
-    let registry = arguments.value("from_registry") == Some(&Value::Bool(true));
-    if registry {
-        argv.extend(words(&["--json", "--from-registry"]));
-        argv.push(path_flag("--dir", admitted.path("dir")));
-        arguments.flag("force", "--force", &mut argv);
-        arguments.flag("plan", "--plan", &mut argv);
-    } else {
-        // `--plan` prints the manifest and writes nothing: the agent saves it. `--offline`: a
-        // person sees the hosts of the draft before anything is sent to them.
-        argv.extend(words(&["--plan", "--offline", "--report-json"]));
-        let openapi = admitted.path("from_openapi");
-        if !openapi.as_os_str().is_empty() {
-            argv.push(path_flag("--from-openapi", openapi));
-        }
-        for name in [
-            "url",
-            "stream",
-            "records_path",
-            "primary_key",
-            "param",
-            "header",
-            "auth",
-            "auth_header",
-            "auth_param",
-            "documentation",
-        ] {
-            arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
-        }
-    }
-    // The name is a positional value: after `--`, a text that starts with a dash is never a flag.
-    argv.push("--".into());
-    argv.push(arguments.required_text("name").into());
-    let captured = clyote(server, id, admitted, argv)?;
-    Ok(if registry {
-        command_report(captured)
-    } else {
-        manifest_with_report(captured)
-    })
-}
-
 fn show_pipeline(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -1287,83 +1285,6 @@ fn show_manifest(
         argv.push(file.into());
     }
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
-}
-
-/// A command that completes a manifest, `clyote <words> --plan`, of a Pipeline or of a manifest
-/// named alone: with `--plan` it writes nothing and the manifest comes back on standard output.
-fn manifest_helper(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-    command: &[&str],
-    flags: &[(&str, &str)],
-) -> Result<Reply, Stop> {
-    let mut argv = words(command);
-    argv.push("--plan".into());
-    let manifest = admitted.path("manifest");
-    if manifest.as_os_str().is_empty() {
-        argv.push("--pipeline".into());
-        argv.push(admitted.pipeline().into());
-    } else {
-        // A manifest named alone gets the values of this call and no other. The directory of the
-        // project is the file itself, which holds no Pipeline whose secrets could be taken.
-        argv.push(path_flag("--dir", manifest));
-    }
-    for (name, flag) in [
-        ("source_value", "--source-value"),
-        ("source_secret", "--source-secret"),
-        ("force", "--force"),
-    ]
-    .iter()
-    .chain(flags)
-    {
-        arguments.flag(name, flag, &mut argv);
-    }
-    if !manifest.as_os_str().is_empty() {
-        argv.push("--".into());
-        argv.push(manifest.into());
-    }
-    Ok(report(
-        clyote(server, id, admitted, argv)?,
-        Shape::Text("manifest"),
-    ))
-}
-
-fn infer_schema(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    manifest_helper(
-        server,
-        arguments,
-        id,
-        admitted,
-        &["infer", "schema"],
-        &[
-            ("stream", "--stream"),
-            ("max_pages", "--max-pages"),
-            ("max_records", "--max-records"),
-        ],
-    )
-}
-
-fn detect_pagination(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    manifest_helper(
-        server,
-        arguments,
-        id,
-        admitted,
-        &["detect", "pagination"],
-        &[("stream", "--stream"), ("max_requests", "--max-requests")],
-    )
 }
 
 /// What reads the commit pointer of a destination: the environment has the credentials of the
@@ -1713,7 +1634,7 @@ mod tests {
     #[test]
     fn every_tool_has_a_closed_schema_and_unknown_arguments_are_refused() {
         for tool in TOOLS {
-            let schema = input_schema(tool);
+            let schema = input_schema(tool, true);
             assert_eq!(schema["additionalProperties"], false, "{}", tool.name);
             let mut arguments = Map::new();
             arguments.insert("no_such_argument".to_owned(), json!(1));
@@ -2163,7 +2084,7 @@ mod tests {
         assert_eq!(span_effect(Some(tool), &planned), "none");
         assert_eq!(span_effect(Some(tool), &arguments(json!({}))), "migrate");
 
-        let schema = input_schema(tool);
+        let schema = input_schema(tool, true);
         assert_eq!(schema["required"], json!(["pipeline"]));
         assert_eq!(schema["properties"].as_object().unwrap().len(), 4);
         for name in ["pipeline", "plan", "timeout_seconds", "confirm"] {
@@ -2227,7 +2148,7 @@ mod tests {
                 Err("/arguments/max_runs".to_owned())
             );
         }
-        let schema = input_schema(tool);
+        let schema = input_schema(tool, true);
         assert_eq!(schema["required"], json!(["pipeline"]));
         assert_eq!(schema["properties"]["max_runs"]["minimum"], 1);
         assert_eq!(schema["properties"]["max_runs"]["maximum"], 1000);
@@ -2266,7 +2187,10 @@ mod tests {
                 .unwrap();
             assert_eq!(err.code, ARGUMENT_INVALID, "{rejected}");
         }
-        assert_eq!(input_schema(runs)["properties"]["limit"]["maximum"], 100);
+        assert_eq!(
+            input_schema(runs, true)["properties"]["limit"]["maximum"],
+            100
+        );
     }
 
     /// What a command takes only beside another argument is refused without it, and a run that
@@ -2291,6 +2215,11 @@ mod tests {
                 "create_manifest",
                 json!({"name": "a", "url": "https://a.test", "force": true}),
                 "force",
+            ),
+            (
+                "create_manifest",
+                json!({"name": "a", "from_registry": true, "write": true}),
+                "write",
             ),
             ("run", json!({"pipeline": "c", "backfill": "a"}), "backfill"),
             (
@@ -2326,6 +2255,10 @@ mod tests {
             );
         }
         for (name, given) in [
+            (
+                "create_manifest",
+                json!({"name": "a", "url": "https://a.test", "write": true, "force": true}),
+            ),
             (
                 "sample",
                 json!({"pipeline": "c", "all": true, "state": "s"}),
@@ -2389,6 +2322,22 @@ mod tests {
             ("reset_state", json!({}), "state_reset"),
             ("reset_state", json!({"plan": true}), "none"),
             ("create_manifest", json!({}), "none"),
+            ("create_manifest", json!({"write": true}), "writes_files"),
+            ("create_manifest", json!({"write": false}), "none"),
+            (
+                "create_manifest",
+                json!({"write": true, "plan": true}),
+                "none",
+            ),
+            ("detect_pagination", json!({}), "none"),
+            ("detect_pagination", json!({"write": true}), "writes_files"),
+            (
+                "detect_pagination",
+                json!({"write": true, "plan": true}),
+                "none",
+            ),
+            ("infer_schema", json!({"write": false}), "none"),
+            ("infer_schema", json!({"write": true}), "writes_files"),
             (
                 "create_manifest",
                 json!({"from_registry": true}),
@@ -2417,7 +2366,7 @@ mod tests {
     fn show_state_takes_a_pipeline_only_and_reads() {
         let tool = TOOLS.iter().find(|tool| tool.name == "show_state").unwrap();
         assert!(!tool.class.has_effect());
-        let schema = input_schema(tool);
+        let schema = input_schema(tool, true);
         assert_eq!(schema["required"], json!(["pipeline"]));
         assert_eq!(schema["properties"].as_object().unwrap().len(), 1);
         for rejected in [
@@ -2447,7 +2396,7 @@ mod tests {
         let mut argv = Vec::new();
         Arguments(planned).flag("plan", "--plan", &mut argv);
         assert_eq!(argv, ["--plan"]);
-        let schema = input_schema(tool);
+        let schema = input_schema(tool, true);
         assert_eq!(schema["required"], json!(["pipeline", "kind"]));
         assert_eq!(schema["properties"]["transform_input"]["type"], "array");
         // Every option of the command but `--pipeline` is an argument of the same name, beside
@@ -2489,7 +2438,7 @@ mod tests {
             .iter()
             .find(|tool| tool.name == "enrich_taxonomy_approve")
             .unwrap();
-        let required = input_schema(tool)["required"].clone();
+        let required = input_schema(tool, true)["required"].clone();
         let required = required.as_array().unwrap();
         assert!(!required.contains(&json!("out")), "{required:?}");
         assert!(required.contains(&json!("confirm")), "{required:?}");
@@ -2860,7 +2809,7 @@ mod tests {
     #[test]
     fn no_argument_of_run_spends_by_default() {
         let tool = TOOLS.iter().find(|tool| tool.name == "run").unwrap();
-        let schema = input_schema(tool);
+        let schema = input_schema(tool, true);
         assert_eq!(schema["required"], json!(["pipeline"]));
         for name in ["with_enrich", "max_runs"] {
             assert!(

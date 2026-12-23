@@ -127,8 +127,18 @@ const WRITE_PLAN: Property = optional(
     Kind::Boolean,
     "Say what would be written, and write nothing.",
 );
-/// `plan` of a tool whose command always runs with `--plan`.
-const ALWAYS_PLAN: Property = optional("plan", Kind::Boolean, "No effect.");
+/// `plan` of a tool that writes only with `write`: without it, the command runs with `--plan`.
+const ALWAYS_PLAN: Property = optional(
+    "plan",
+    Kind::Boolean,
+    "With `write`: only name the file. Else no effect.",
+);
+/// `write` of the tools that complete the manifest they read.
+const WRITE_BACK: Property = optional(
+    WRITE,
+    Kind::Boolean,
+    "Write the manifest read, as the command does.",
+);
 
 mod repair;
 use repair::{LIST_REPAIRS, REPAIR};
@@ -233,7 +243,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Writes and sends nothing; takes no credential value. With `from_registry`, download the published manifest `name` into the bundle: that writes and uses the network.",
+        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value; writes no file without `write`. With `from_registry`, download the published manifest `name` into the bundle: that writes and uses the network.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -309,7 +319,12 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "force",
                 Kind::Boolean,
-                "With `from_registry`: replace the bundle's manifest when it differs. Stored cursors are kept.",
+                "Replace the bundle's manifest that exists. Stored cursors are kept.",
+            ),
+            optional(
+                WRITE,
+                Kind::Boolean,
+                "Write manifests/<name>/manifest.yaml of `dir`. Not with `from_registry`, which always writes.",
             ),
             DIR,
             WRITE_PLAN,
@@ -582,7 +597,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "detect_pagination",
         title: "Detect pagination",
-        description: "`clyote detect pagination`: probe streams with a few GET requests and return the manifest YAML with the pagination found. A stream that declares one is kept, or refused when named, unless `force`. Writes no file.",
+        description: "`clyote detect pagination`: probe streams with a few GET requests and return the manifest YAML with the pagination found. A stream that declares one is kept, or refused when named, unless `force`. Writes no file without `write`.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -607,6 +622,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Boolean,
                 "Replace pagination a stream already has. Default: leave it.",
             ),
+            WRITE_BACK,
             ALWAYS_PLAN,
         ],
         call: detect_pagination,
@@ -614,7 +630,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "infer_schema",
         title: "Infer stream schemas",
-        description: "`clyote infer schema`: sample the source and return the manifest YAML with a schema for each stream that declares none. Writes no file.",
+        description: "`clyote infer schema`: sample the source and return the manifest YAML with a schema for each stream that declares none. Writes no file without `write`.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -644,6 +660,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Boolean,
                 "Replace a schema a stream already has. Default: leave it.",
             ),
+            WRITE_BACK,
             ALWAYS_PLAN,
         ],
         call: infer_schema,

@@ -7,7 +7,7 @@ use clyote_core::transform::{Tool, stages as stages_of, unlabelled};
 use clyote_runtime::exit::EXIT_RETRY_LATER;
 use serde_json::{Map, Value, json};
 
-use super::Reply;
+use super::{Reply, WRITE};
 use crate::report::output_codes;
 
 /// The keys that lead the text of a result, in this order.
@@ -556,6 +556,12 @@ fn usual_next(
     let asked = |argument| arguments.get(argument) == Some(&Value::Bool(true));
     let planned = asked("plan") || status == "confirm_required";
     let writes = matches!(name, "run" | "repair" | "reset_state") && !planned;
+    if status == "ok"
+        && asked(WRITE)
+        && let Some(next) = written_next(name, effects_allowed, arguments, body)
+    {
+        return Some(next);
+    }
     Some(match (status, name) {
         ("timed_out", _) if writes => "Call status before running again: the run may have written.",
         ("confirm_required", "enrich_taxonomy_propose") => {
@@ -667,6 +673,82 @@ fn usual_next(
             "The enrich stages did not run: they cost money. Call run with `with_enrich` and no `confirm` to see what they may cost."
         }
         ("ok", "run") => "Call status to see what is committed, or export to read the rows.",
+        _ => return None,
+    })
+}
+
+/// Whether a line of the command's messages in `body` holds `text`.
+fn mentioned(body: &Value, text: &str) -> bool {
+    body["messages"].as_array().is_some_and(|messages| {
+        messages
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|line| line.contains(text))
+    })
+}
+
+/// The next step after a call with `write`: it names the next tool, and never says to save what
+/// the command wrote.
+fn written_next(
+    name: &str,
+    effects_allowed: bool,
+    arguments: &Map<String, Value>,
+    body: &Value,
+) -> Option<&'static str> {
+    let written = body["written"].is_string();
+    let by_pipeline = arguments.contains_key("pipeline");
+    if arguments.get("plan") == Some(&Value::Bool(true)) {
+        return match (body.get("would_write"), name) {
+            (Some(Value::Null), _) => Some(
+                "Nothing was written, and without `plan` nothing would be: `messages` says why.",
+            ),
+            (Some(_), "create_manifest") if effects_allowed => Some(
+                "Nothing was written. Call again without `plan` to write `would_write`; to replace a file that exists, add `force`.",
+            ),
+            (Some(_), _) if effects_allowed => {
+                Some("Nothing was written. Call again without `plan` to write `would_write`.")
+            }
+            (Some(_), _) => Some(
+                "Nothing was written, and this server writes no file: save `manifest` yourself, or the person runs the command.",
+            ),
+            (None, _) => None,
+        };
+    }
+    Some(match name {
+        "create_manifest" if manifest_holds(body, PLACEHOLDER_HOST) => {
+            "`base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API, and `force`."
+        }
+        "create_manifest" if manifest_holds(body, "# GAP:") => {
+            "Read the `# GAP:` lines of `manifest`. Say what the API needs in the arguments or in the file `written`, then call detect_pagination with `manifest` set to it."
+        }
+        "create_manifest" if written => {
+            "Call detect_pagination with `manifest` set to `written`, and a `source_secret` for each secret the manifest declares."
+        }
+        "detect_pagination" if !written => {
+            "Nothing was written: `messages` and `diagnostics` say why. Where the API has more pages, add the pagination from its documentation; else call infer_schema."
+        }
+        "detect_pagination"
+            if mentioned(body, "was not detected")
+                || mentioned(body, "the stream was left as it is") =>
+        {
+            "Call infer_schema. Some streams got no pagination (see `messages`): where their API has more pages, add it from the documentation."
+        }
+        "detect_pagination"
+            if body["diagnostics"]
+                .as_array()
+                .is_some_and(|d| !d.is_empty()) =>
+        {
+            "Call infer_schema. `diagnostics` names the streams that could not be probed."
+        }
+        "detect_pagination" => "Call infer_schema.",
+        "infer_schema" if !written && by_pipeline => {
+            "Nothing was written: `messages` says why, and `force` replaces a schema. Call validate."
+        }
+        "infer_schema" if !written => {
+            "Nothing was written: `messages` says why, and `force` replaces a schema. Call create_pipeline."
+        }
+        "infer_schema" if by_pipeline => "Call validate.",
+        "infer_schema" => "Call create_pipeline.",
         _ => return None,
     })
 }

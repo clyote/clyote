@@ -33,7 +33,7 @@ const INVALID_PARAMS: i64 = -32602;
 /// The code the protocol gives a resource that does not exist.
 const RESOURCE_NOT_FOUND: i64 = -32002;
 
-const INSTRUCTIONS: &str = "A manifest describes one API, which is the source. A destination says where data goes. A pipeline connects the two and names the streams; `create_pipeline` writes it. Each tool carries the words of one `clyote` command, and a verb has one tool: `run`, `validate`, `sample` and `status` cover the `transform` and `enrich` stages too, with `stage`. For a new API, work in this order: create_manifest (with `from_openapi` when the API publishes an OpenAPI 3 document); save the returned manifest in the working directory; create_pipeline; detect_pagination; infer_schema; validate; sample; check; then run, when effects are allowed. A result starts with `status`, then `rows`, `cause` (file, key, fix) and `next`; `details: true` adds digests and estimates. Ask the person before anything that writes to a shared place, spends or deletes; the tools with effects need a server started with --allow-effects and an audit log, those that delete, reset or pay a model need a typed confirmation, and `plan: true` says what would happen and writes nothing. Credentials are references whose values the operator sets: never ask for or write a value. All paths are inside the working directory. `help` gives the commands, `explain` a diagnostic code, and the prompt create_manifest starts from documentation of the API, which you read yourself: the server fetches nothing.";
+const INSTRUCTIONS: &str = "A manifest describes one API, which is the source. A destination says where data goes. A pipeline connects the two and names the streams; `create_pipeline` writes it. Each tool carries the words of one `clyote` command, and a verb has one tool: `run`, `validate`, `sample` and `status` cover the `transform` and `enrich` stages too, with `stage`. For a new API, work in this order: create_manifest (with `from_openapi` when the API publishes an OpenAPI 3 document); detect_pagination and infer_schema on it (`manifest`); create_pipeline; validate; sample; check; then run, when effects are allowed. Where effects are allowed, `write: true` on the first three writes the manifest file; without it, save each returned `manifest` in the working directory yourself. A result starts with `status`, then `rows`, `cause` (file, key, fix) and `next`; `details: true` adds digests and estimates. Ask the person before anything that writes to a shared place, spends or deletes; the tools with effects need a server started with --allow-effects and an audit log, those that delete, reset or pay a model need a typed confirmation, and `plan: true` says what would happen and writes nothing. Credentials are references whose values the operator sets: never ask for or write a value. All paths are inside the working directory. `help` gives the commands, `explain` a diagnostic code, and the prompt create_manifest starts from documentation of the API, which you read yourself: the server fetches nothing.";
 
 enum Incoming {
     Message(Value),
@@ -509,12 +509,24 @@ mod tests {
             .collect();
         for name in [
             "create_manifest",
+            "detect_pagination",
+            "infer_schema",
             "create_pipeline",
             "run",
             "repair",
             "reset_state",
         ] {
             assert!(writes.contains(&name), "{name}");
+        }
+        // `write` is offered where the server allows effects, and nowhere else.
+        for name in ["create_manifest", "detect_pagination", "infer_schema"] {
+            let offered = |tools: &[Value]| {
+                named(tools, name).unwrap()["inputSchema"]["properties"]
+                    .get("write")
+                    .is_some()
+            };
+            assert!(offered(&allowed), "{name}");
+            assert!(!offered(&default), "{name}");
         }
         let run = named(&allowed, "run").unwrap();
         assert!(
