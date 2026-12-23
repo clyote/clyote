@@ -399,7 +399,15 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
         "{text}"
     );
     assert!(text.contains(" sample support\n"), "{text}");
-    assert!(text.ends_with(" run support\n"), "{text}");
+    // The reference typed is the one the variable is read from, so it is still to set.
+    assert!(
+        text.contains(" run support\n\nSet before running, as environment variables"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("  TICKETS_API_KEY  (source api_key)\n"),
+        "{text}"
+    );
     let command = done.equivalent.expect("the equivalent command is printed");
     assert!(
         command.starts_with("clyote create pipeline support --source tickets"),
