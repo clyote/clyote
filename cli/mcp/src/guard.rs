@@ -761,6 +761,8 @@ fn bundle(
 
 /// The one file `create_manifest` writes, `manifests/<id>/manifest.yaml` of the bundle: its folder
 /// and the file are pinned like the files of `create_pipeline`, and a link in the way is refused.
+/// A server started with `--allow-pipeline` does not let an agent write the manifest a listed
+/// Pipeline reads: it says where that Pipeline's secrets are sent.
 fn manifest_output(
     server: &Server,
     dir: &Path,
@@ -772,12 +774,22 @@ fn manifest_output(
     for relative in [format!("manifests/{id}"), file.clone()] {
         pin_output(&server.workdir, dir, Path::new(&relative), at, admitted)?;
     }
-    Ok(dir.join(file))
+    let target = dir.join(file);
+    let resolved = Workdir::resolve(&target);
+    let read_by = |pipeline: &PathBuf| {
+        source_manifest(pipeline).is_some_and(|manifest| Workdir::resolve(&manifest) == resolved)
+    };
+    if server.policy.pipelines.iter().any(read_by) {
+        return Err(Refusal::new(
+            NOT_ALLOWED,
+            at,
+            "A Pipeline this server was started with reads this manifest, so it is not written.",
+        ));
+    }
+    Ok(target)
 }
 
-/// The file `create_manifest` writes with `write`. A server started with `--allow-pipeline` does
-/// not let an agent write the manifest a listed Pipeline reads: it says where that Pipeline's
-/// secrets are sent.
+/// The file `create_manifest` writes with `write`.
 fn write_paths(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -790,17 +802,6 @@ fn write_paths(
         return Err(Refusal::new(ARGUMENT_INVALID, at, "Supply a manifest id."));
     }
     let target = manifest_output(server, dir, id, admitted)?;
-    let resolved = Workdir::resolve(&target);
-    let read_by = |pipeline: &PathBuf| {
-        source_manifest(pipeline).is_some_and(|manifest| Workdir::resolve(&manifest) == resolved)
-    };
-    if server.policy.pipelines.iter().any(read_by) {
-        return Err(Refusal::new(
-            NOT_ALLOWED,
-            at,
-            "A Pipeline this server was started with reads this manifest, so it is not written.",
-        ));
-    }
     admitted.paths.push((WRITE, target));
     Ok(())
 }

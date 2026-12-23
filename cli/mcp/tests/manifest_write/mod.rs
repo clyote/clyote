@@ -290,6 +290,13 @@ fn a_manifest_that_a_listed_pipeline_reads_is_not_replaced() {
     let refused = session.call("create_manifest", arguments.clone());
     assert_eq!(codes(&refused), ["CLY-MCP-NOT-ALLOWED"], "{refused}");
     assert_eq!(text(&own), before);
+    // Nor by the published manifest of the same name: refused before anything is downloaded.
+    let published = session.call(
+        "create_manifest",
+        json!({"name": "fase1-items", "from_registry": true, "force": true}),
+    );
+    assert_eq!(codes(&published), ["CLY-MCP-NOT-ALLOWED"], "{published}");
+    assert_eq!(text(&own), before);
     let other = session.call(
         "create_manifest",
         with(&arguments, json!({"name": "other"})),
