@@ -60,6 +60,10 @@ pub fn register_local() -> Result<(), RegistrationError> {
 pub struct LocalDestinationContract;
 
 impl DestinationContract for LocalDestinationContract {
+    fn keeps_control_on_this_machine(&self) -> bool {
+        true
+    }
+
     fn supports_control_store(&self) -> bool {
         true
     }

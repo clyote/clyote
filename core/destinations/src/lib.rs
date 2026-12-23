@@ -7,6 +7,7 @@
 //! (`clyote`, `clyote-transform`, `clyote enrich`) calls [`register`] and lists no destination itself.
 #[cfg(feature = "azure")]
 mod azure;
+mod config_objects;
 pub mod devnull;
 #[cfg(any(feature = "s3", feature = "azure", feature = "localfs"))]
 mod failure;
@@ -21,6 +22,7 @@ mod s3;
 
 #[cfg(feature = "azure")]
 pub use azure::AzureBlobRuntime;
+pub use config_objects::{ConfigReader, open_config_bucket};
 #[cfg(feature = "gcs")]
 pub use gcs::GcsRuntime;
 #[cfg(feature = "localfs")]

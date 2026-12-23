@@ -13,8 +13,8 @@
 //! `control/`. The configuration bundle is `<root>/config/` with the same child names as the
 //! bucket (`pipelines/`, `manifests/`); the runtime's local control area is `<root>/control/`,
 //! with the same child names as `_clyote/control/`. A selector with a path (an absolute path, a
-//! parent directory or a URI) is used as written, so local development and `gs://` bundles keep
-//! working.
+//! parent directory or a URI) is used as written, so local development and `gs://`, `s3://` and
+//! `az://` bundles keep working.
 use std::path::{Path, PathBuf};
 
 pub(crate) use clyote_runtime::pipeline_arg::config_root as root;

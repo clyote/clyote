@@ -26,7 +26,8 @@ mod store;
 mod table_format;
 pub use capabilities::*;
 pub use control::{
-    ControlAccess, ControlHandle, ControlOpenError, open_control, supports_control_store,
+    ControlAccess, ControlHandle, ControlOpenError, keeps_control_on_this_machine, open_control,
+    supports_control_store,
 };
 pub use objects::{
     OBJECT_DESTINATION_FIELDS, ObjectDestinationContract, ObjectDestinationPlan,
@@ -179,6 +180,12 @@ pub trait DestinationContract: Send + Sync {
     /// Whether this destination opens its commit control store through [`Self::open_control`].
     /// Checked offline by `serve` and the operator commands so no command keeps a type list.
     fn supports_control_store(&self) -> bool {
+        false
+    }
+
+    /// Whether its data and control records are files on the disk of the machine that runs it, so a
+    /// Pipeline read from a bucket cannot name it.
+    fn keeps_control_on_this_machine(&self) -> bool {
         false
     }
 

@@ -16,9 +16,50 @@ destination as blocks that name a manifest by id. The service fetches the Pipeli
 `_clyote/config/pipelines/<name>.yaml` and its source manifest at
 `_clyote/config/manifests/<id>/manifest.yaml`, the `manifests/<id>/manifest.yaml` of the bundle whose
 `pipelines/` folder holds the Pipeline. A destination is compiled into the binary, so nothing is
-fetched for it, and only a destination that keeps its control state in Cloud Storage is accepted. A
+fetched for it. A
 Pipeline in the retired form, which linked Source and Destination documents, is refused. A link
 cannot select another bucket or escape the expected prefix. Each fetched object is limited to 16 MiB.
+
+## A bundle in Cloud Storage, Amazon S3 or Azure Blob Storage
+
+The same object names work in three kinds of bucket, with `run` and with `serve`:
+
+```sh
+clyote run gs://<bucket>/_clyote/config/pipelines/<name>.yaml
+clyote run s3://<bucket>/_clyote/config/pipelines/<name>.yaml
+clyote serve az://<container>/_clyote/config/pipelines/<name>.yaml --port 8080
+```
+
+`s3://` and `az://` bundles are experimental: they were tried only against emulators.
+
+The address names the bucket and the object, and nothing else. `?` and `#` are refused in an
+`s3://` or `az://` address, so that no signature or token is written in one. Everything else comes
+from the environment:
+
+| Address | Build feature | What the environment gives |
+|---|---|---|
+| `gs://` | `gcp` | Application default credentials. |
+| `s3://` | `s3` | The region from `AWS_REGION` or `AWS_DEFAULT_REGION` (else `us-east-1`) and the credential chain of the `s3` destination. Another endpoint: `AWS_ENDPOINT_URL_S3`, else `AWS_ENDPOINT_URL`. |
+| `az://` | `azure` | The storage account from `AZURE_STORAGE_ACCOUNT`, required. The authorization is the first one set: `AZURE_STORAGE_KEY`, `AZURE_STORAGE_SAS_TOKEN`, a workload identity (`AZURE_FEDERATED_TOKEN_FILE`), else the managed identity (`AZURE_CLIENT_ID` picks one). Another endpoint: `AZURE_STORAGE_SERVICE_ENDPOINT`. |
+
+A custom endpoint is `https`, or plain `http` on a loopback address. A build without the feature
+refuses the address and names the feature.
+
+These variables are read for the bundle only. The `source` and `destination` blocks of the Pipeline
+keep their own settings, such as `region`, `endpoint` and `account`.
+
+A Pipeline read from a bucket can name a destination whose run state Clyote can open: `gcs`, `s3`,
+`azure_blob`, `bigquery`, `databricks`, `postgres`, `mysql`, `mssql`, `snowflake` and `redshift`.
+`bigquery` and `databricks` still need `CLYOTE_CONTROL_BUCKET`. It cannot name `local` or `duckdb`,
+which write to the disk of the machine that runs. `devnull` and `clickhouse` are refused too.
+
+One path of the machine is still read: `network.extra_ca_file` of the `source` block. It is never
+fetched from the bucket, and startup is refused when no file is there.
+
+Whoever can write `_clyote/config/` decides what a run reads, where it sends it and which secrets of
+the environment it names. Give write access to it only to who may run the service.
+
+## Other places
 
 A source manifest, shipped or new, is an object of the bundle: upload it under
 `_clyote/config/manifests/<id>/manifest.yaml` (or `<root>/config/manifests/<id>/manifest.yaml` locally).
@@ -44,7 +85,8 @@ limits, and output settings:
 clyote run <pipeline-document>
 ```
 
-A selector with a path (an absolute or relative path, or a `gs://` URI) is used as written.
+A selector with a path (an absolute or relative path, or a `gs://`, `s3://` or `az://` address) is
+used as written.
 
 Set `CLYOTE_PIPELINE_CONFIG_SHA256` to the hexadecimal SHA-256 of the exact Pipeline bytes.
 Set `CLYOTE_MANIFEST_SHA256` to the hexadecimal SHA-256 of the exact bytes of the source manifest.

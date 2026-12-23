@@ -171,6 +171,13 @@ pub fn supports_control_store(destination_type: &str) -> bool {
         .is_some_and(|registration| registration.contract.supports_control_store())
 }
 
+/// Whether the registered contract of `destination_type` writes its data and control records to
+/// this machine's disk. Pure offline check.
+pub fn keeps_control_on_this_machine(destination_type: &str) -> bool {
+    super::registered(destination_type)
+        .is_some_and(|registration| registration.contract.keeps_control_on_this_machine())
+}
+
 /// Open the control store the run of `request.loaded` writes, through the contract registered for
 /// its destination type. `Ok(None)` is a destination whose control store does not exist yet: no run
 /// has initialized it, so there is no pipeline to inspect.

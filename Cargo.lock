@@ -1268,6 +1268,7 @@ dependencies = [
  "clyote-local",
  "clyote-mssql",
  "clyote-mysql",
+ "clyote-object-store",
  "clyote-postgres",
  "clyote-pubsub",
  "clyote-redshift",

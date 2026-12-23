@@ -14,12 +14,12 @@ description = "The destination runtimes that run through the commit protocol's o
 default = []
 secrets = ["clyote-runtime/secrets"]
 # The GCS control client that a destination keeps its records with.
-cloud-control = ["dep:clyote-gcs", "dep:clyote-gcs-client"]
+cloud-control = ["dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-object-store"]
 gcp = ["cloud-control", "secrets"]
 gcs = ["cloud-control", "clyote-runtime/gcs"]
 localfs = ["dep:clyote-local", "clyote-runtime/localfs"]
-s3 = ["dep:clyote-s3", "dep:clyote-http", "clyote-runtime/object", "clyote-iceberg/object-store"]
-azure = ["dep:clyote-azure-blob", "dep:clyote-http", "clyote-runtime/object", "clyote-iceberg/object-store"]
+s3 = ["dep:clyote-s3", "dep:clyote-http", "dep:clyote-object-store", "clyote-runtime/object", "clyote-iceberg/object-store"]
+azure = ["dep:clyote-azure-blob", "dep:clyote-http", "dep:clyote-object-store", "clyote-runtime/object", "clyote-iceberg/object-store"]
 bigquery = ["gcp", "dep:clyote-bigquery"]
 databricks = ["gcp", "dep:clyote-databricks"]
 mssql = ["dep:clyote-mssql"]
@@ -49,6 +49,7 @@ clyote-http = { path = "../http", version = "=0.3.1", optional = true }
 clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.3.1", default-features = false, optional = true }
 clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.3.1", optional = true }
 clyote-local = { path = "../../adapters/local", version = "=0.3.1", optional = true }
+clyote-object-store = { path = "../object-store", version = "=0.3.1", optional = true }
 clyote-s3 = { path = "../../providers/aws/s3", version = "=0.3.1", optional = true }
 clyote-azure-blob = { path = "../../providers/azure/blob", version = "=0.3.1", optional = true }
 clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.3.1", default-features = false }

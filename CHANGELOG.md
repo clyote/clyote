@@ -7,6 +7,14 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- `run` and `serve` read a Pipeline bundle from `s3://` and `az://`, as they do from `gs://`: the same object names under `_clyote/config/`, the same limits and SHA-256 pins. The region, endpoint, storage account and credentials come from the standard environment variables. Experimental: tried only against emulators. See [A bundle in a bucket](docs/operations/clyote-config-outside-image.md#a-bundle-in-cloud-storage-amazon-s3-or-azure-blob-storage).
+
+### Changed
+
+- A Pipeline read from a bucket may name any destination whose run state Clyote opens, not only `gcs` and `bigquery`. It cannot name `local` or `duckdb`, which write to the disk of the machine. A `network.extra_ca_file` that is not on the machine is refused at startup.
+
 ## [0.3.1] - 2026-12-23
 
 Protect a field before it is written, hear of a failure, read only some rows, and see why a value is null.

@@ -207,16 +207,6 @@ pub(crate) fn load_executable_source_pipeline_with_ports(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ControlBucketInvalid;
 
-/// The control bucket that keeps a run's state when the destination does not
-/// keep it in its own bucket: the runtime of the destination type answers, and
-/// a type with no runtime in this build fails closed.
-/// Whether a destination type keeps its commit control records in Cloud Storage: `gcs`, and
-/// `bigquery`, whose control records are Cloud Storage objects by design.
-#[cfg(any(feature = "cloud-control", test))]
-pub(crate) fn keeps_control_in_cloud_storage(destination_type: &str) -> bool {
-    matches!(destination_type, "gcs" | "bigquery")
-}
-
 /// The refusal for a destination type a command does not support. The output names the type, so
 /// the operator can tell which document to change.
 pub(crate) fn destination_type_refusal(destination_type: &str) -> serde_json::Value {
@@ -226,6 +216,9 @@ pub(crate) fn destination_type_refusal(destination_type: &str) -> serde_json::Va
     })
 }
 
+/// The control bucket that keeps a run's state when the destination does not
+/// keep it in its own bucket: the runtime of the destination type answers, and
+/// a type with no runtime in this build fails closed.
 pub(crate) fn destination_control_bucket(
     destination_type: &str,
     configured: Option<String>,
