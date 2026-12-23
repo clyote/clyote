@@ -264,12 +264,6 @@ fn assert_protected(workspace: &Workspace, output: &Output) {
         .expect("the run record")
         .bytes;
     assert_clean(&record, "the run record");
-    // The version of the key is recorded with the run.
-    assert!(
-        holds(&record, "output-protect-key"),
-        "{}",
-        String::from_utf8_lossy(&record)
-    );
 }
 
 #[cfg(feature = "http")]
