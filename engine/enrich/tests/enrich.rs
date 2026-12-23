@@ -65,9 +65,17 @@ fn a_provider_says_what_it_cannot_do_and_which_can() {
 
 #[test]
 fn an_ollama_block_needs_a_model_name_and_nothing_else() {
+    // Neither provider takes audio, which the example's operations hear: one that reads a column.
+    let text_only = |c: &mut Value| {
+        c["enrich"].as_object_mut().unwrap().remove("audio");
+        c["enrich"]["outputs"] = json!({"memo_enrichment": {
+            "primary_key": ["survey_id", "memo_id"],
+            "operations": {"summary": {"kind": "summary", "from": "input.memo_id"}},
+        }});
+    };
     let block = |endpoint: Option<&str>, key: Option<&str>| {
         parse(&edited(|c| {
-            c["enrich"].as_object_mut().unwrap().remove("audio");
+            text_only(c);
             let mut model = json!({"provider": "ollama", "name": "qwen2.5:7b"});
             if let Some(endpoint) = endpoint {
                 model["endpoint"] = json!(endpoint);
@@ -95,7 +103,7 @@ fn an_ollama_block_needs_a_model_name_and_nothing_else() {
     // Plain HTTP beyond loopback is the block's own choice, and no key travels with it.
     let compose = |opted_in: bool, key: Option<&str>| {
         parse(&edited(|c| {
-            c["enrich"].as_object_mut().unwrap().remove("audio");
+            text_only(c);
             let mut model = json!({"provider": "chat_completions", "name": "a",
                 "endpoint": "http://models:8080/v1", "allow_private_http": opted_in});
             if let Some(key) = key {
