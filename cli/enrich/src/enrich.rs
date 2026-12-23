@@ -40,7 +40,7 @@ use crate::models::ModelFactory;
 use crate::notice::{self, Concern, Stop};
 use crate::plans::{BATCH_ROWS, Skips, TablePlan, Window, WindowFilter, input_count, item_limit};
 use crate::progress::Progress;
-use crate::refused::{Failure, SharedFailure};
+use crate::refused::{self, Failure, SharedFailure};
 use crate::spend::Journal;
 use clyote_core::destinations::DestinationStore;
 
@@ -62,6 +62,8 @@ pub struct Totals {
     pub items_skipped_too_large: u64,
     /// Rows in which an operation failed: status `failed` or `partial`.
     pub items_failed: u64,
+    /// The items with an answer refused because the server cut the text to fit its context.
+    pub items_cut: u64,
     /// The retries of the model calls, by the reason of each.
     pub retries: RetryReasons,
     /// The stage sets no `model.pricing`, so `cost_usd` says nothing about what was paid.
@@ -550,15 +552,19 @@ impl EnrichProducer {
                     return Err(stopped(&stop));
                 }
                 let mut broken = 0u64;
+                let mut cut = 0u64;
                 for row in &outcome.rows {
                     answered |= matches!(row.status(), "succeeded" | "partial");
                     failed_rows += u64::from(row.status() == "failed");
                     broken += u64::from(matches!(row.status(), "failed" | "partial"));
+                    let found = error_codes(row);
+                    cut += u64::from(found.iter().any(|code| code == refused::CONTEXT_EXCEEDED));
                     if row.status() == "failed" {
-                        codes.extend(error_codes(row));
+                        codes.extend(found);
                     }
                 }
                 self.totals.lock().items_failed += broken;
+                self.totals.lock().items_cut += cut;
                 all_retryable &= outcome
                     .rows
                     .iter()

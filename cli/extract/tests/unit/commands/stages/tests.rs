@@ -47,6 +47,25 @@ fn a_ceiling_over_estimated_tokens_says_about() {
     assert!(line("chat_completions").contains("may pass the limit"));
 }
 
+#[test]
+fn only_an_ollama_model_on_this_machine_with_no_price_says_no_cost() {
+    let line = |model: Value| {
+        let block = json!({"budget": {"max_tokens": 1000}, "model": model});
+        (kind::of(Tool::Enrich).ceiling)(&block)
+            .expect("an enrich stage has a ceiling")
+            .line()
+    };
+
+    assert!(line(json!({"provider": "ollama", "name": "qwen2.5:7b"})).contains("local, no cost"));
+    for model in [
+        json!({"provider": "ollama", "name": "qwen2.5:7b", "endpoint": "http://ollama:11434"}),
+        json!({"provider": "ollama", "name": "example:7b-cloud"}),
+        json!({"provider": "chat_completions", "name": "a", "endpoint": "http://127.0.0.1:1/v1"}),
+    ] {
+        assert!(!line(model.clone()).contains("local, no cost"), "{model}");
+    }
+}
+
 /// Every line of a run, on either stream, in the order a terminal shows them.
 #[cfg(unix)]
 #[derive(Default)]

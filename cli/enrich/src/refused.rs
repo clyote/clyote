@@ -10,6 +10,12 @@ use clyote_enrich::{ModelConfig, Provider, StopReason};
 /// Said at the end of each sentence: what the failure left behind.
 const KEPT: &str = "Nothing was committed: the tables stay as they were.";
 
+/// The code of a row whose text the model's server cut to fit its context.
+pub(crate) const CONTEXT_EXCEEDED: &str = "context_exceeded";
+
+/// What to do about it.
+pub(crate) const RAISE_CONTEXT: &str = "A text did not fit the model's context: raise it (OLLAMA_CONTEXT_LENGTH for the Ollama server, or num_ctx in a Modelfile) or send less text.";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Failure {
     /// The registered code of the refusal.
@@ -20,12 +26,17 @@ pub(crate) struct Failure {
 impl Failure {
     /// The failure of a stop that says no row can succeed; `None` for every other stop.
     pub(crate) fn of_stop(stop: &StopReason, model: &ModelConfig) -> Option<Self> {
-        let chat = model.provider == Provider::ChatCompletions;
+        let chat = model.provider.is_chat();
+        let ollama = model.provider == Provider::Ollama;
         let (code, said) = match stop {
             StopReason::Unreachable => return Some(Self::unreachable(model)),
             StopReason::ModelNotFound(model) => (
                 "ENR-MODEL-NOT-FOUND",
-                if chat {
+                if ollama {
+                    format!(
+                        "The model `{model}` is not on the server (404). Run `ollama pull {model}`, or fix model.name."
+                    )
+                } else if chat {
                     format!(
                         "The model `{model}` is not on the server (404). With Ollama: `ollama pull {model}`. Otherwise check model.name and model.endpoint."
                     )
@@ -60,21 +71,36 @@ impl Failure {
     /// Nothing listens at the model's address. Only a chat-completions client says so.
     pub(crate) fn unreachable(model: &ModelConfig) -> Self {
         let address = model.endpoint.as_deref().unwrap_or_default();
+        let start = if model.provider == Provider::Ollama {
+            "Start Ollama with `ollama serve` or open its app."
+        } else {
+            "With Ollama: start it with `ollama serve` or open its app. Otherwise check model.endpoint."
+        };
+        let private = if model.allow_private_http {
+            " With allow_private_http, every address of the host must be private."
+        } else {
+            ""
+        };
         Self {
             code: "ENR-MODEL-UNREACHABLE",
             message: format!(
-                "Nothing answers at {address}: the connection failed. With Ollama: start it with `ollama serve` or open its app. Otherwise check model.endpoint. {KEPT}"
+                "Nothing answers at {address}: the connection failed. {start}{private} {KEPT}"
             ),
         }
     }
 
     /// Every row of `table` that was asked failed. `codes` are the codes its rows hold.
     pub(crate) fn of_rows(table: &str, rows: u64, codes: &BTreeSet<String>) -> Self {
+        let advice = if codes.contains(CONTEXT_EXCEEDED) {
+            RAISE_CONTEXT
+        } else {
+            "Fix the cause, then run again."
+        };
         let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
         Self {
             code: "ENR-ROWS-ALL-FAILED",
             message: format!(
-                "No row of `{table}` was answered: {rows} row(s) failed ({}). {KEPT} Fix the cause, then run again.",
+                "No row of `{table}` was answered: {rows} row(s) failed ({}). {KEPT} {advice}",
                 codes.join(", ")
             ),
         }

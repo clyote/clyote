@@ -614,7 +614,7 @@ fn report(
         console.out(&line);
     }
     // A chat-completions endpoint counts no tokens before a call: the input is an estimate.
-    let (inputs, most) = if block.model.provider == Provider::ChatCompletions {
+    let (inputs, most) = if block.model.provider.is_chat() {
         ("About ", "about")
     } else {
         ("", "at most")
@@ -624,7 +624,15 @@ fn report(
     ));
     let unpriced = block.model.pricing.is_none();
     let estimated = crate::cost::amount(usd, unpriced);
-    console.out(&if unpriced {
+    let local = block.model.provider == Provider::Ollama
+        && usd == 0.0
+        && clyote_enrich::is_local_ollama(
+            block.model.endpoint.as_deref().unwrap_or_default(),
+            &block.model.name,
+        );
+    console.out(&if local {
+        "  Estimated cost: local, no cost.".to_owned()
+    } else if unpriced {
         format!("  Estimated {estimated}.")
     } else {
         format!("  Estimated cost: {most} {estimated}.")

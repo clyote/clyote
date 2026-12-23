@@ -460,7 +460,7 @@ fn ceiling(block: &EnrichBlock) -> Option<Value> {
         "max_tokens": max_tokens,
         "period": budget.period.map(Period::name),
         "max_usd": max_usd,
-        "approximate": block.model.provider == Provider::ChatCompletions,
+        "approximate": block.model.provider.is_chat(),
     }))
 }
 

@@ -639,13 +639,16 @@ fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig>
         Some(name) => {
             let provider = name.and_then(Provider::from_name);
             if provider.is_none() {
-                reader.invalid("/enrich/model/provider", "`vertex` or `chat_completions`");
+                reader.invalid(
+                    "/enrich/model/provider",
+                    "`vertex`, `chat_completions` or `ollama`",
+                );
             }
             provider
         }
     };
-    if provider == Some(Provider::ChatCompletions) {
-        return read_chat_model(reader, map);
+    if let Some(provider) = provider.filter(|provider| provider.is_chat()) {
+        return read_chat_model(reader, map, provider);
     }
     reader.only_near(
         map,
@@ -717,43 +720,64 @@ fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig>
         pricing,
         endpoint,
         allow_custom_endpoint,
+        allow_private_http: false,
     })
 }
 
-/// The `model` of a `chat_completions` stage: the endpoint, the name it knows the model by and the
-/// secret reference of its key.
-fn read_chat_model(reader: &mut Reader, map: &Map<String, Value>) -> Option<ModelConfig> {
+/// The `model` of a `chat_completions` or `ollama` stage: the endpoint, the name it knows the model
+/// by and, for `chat_completions`, the secret reference of its key. `ollama` has its address by
+/// default and costs nothing unless the block says otherwise.
+fn read_chat_model(
+    reader: &mut Reader,
+    map: &Map<String, Value>,
+    provider: Provider,
+) -> Option<ModelConfig> {
     let at = "/enrich/model";
-    reader.only_near(
-        map,
-        &[
-            "provider",
-            "endpoint",
-            "name",
-            "api_key_secret",
-            "pricing",
-            // Refused below as a capability the provider does not have.
-            "thinking_budget",
-        ],
-        MODEL_TOKEN_CAPS,
-        at,
-    );
+    let ollama = provider == Provider::Ollama;
+    let mut known = vec![
+        "provider",
+        "endpoint",
+        "name",
+        "pricing",
+        "allow_private_http",
+        // Refused below as a capability the provider does not have.
+        "thinking_budget",
+    ];
+    if !ollama {
+        known.push("api_key_secret");
+    }
+    reader.only_near(map, &known, MODEL_TOKEN_CAPS, at);
     if map.contains_key("thinking_budget") {
         unsupported(
             reader,
             "/enrich/model/thinking_budget",
-            Provider::ChatCompletions,
+            provider,
             Capability::ThinkingBudget,
         );
     }
-    let endpoint = reader.required_string(
-        map,
-        "endpoint",
-        at,
-        MAX_ENDPOINT_BYTES,
-        crate::endpoint::is_chat_base,
-        "the base URL of the endpoint: HTTPS, or HTTP on a loopback host with a port",
-    );
+    let allow_private_http = reader
+        .boolean(map, "allow_private_http", at)
+        .unwrap_or(false);
+    if allow_private_http && map.contains_key("api_key_secret") {
+        reader.invalid(
+            "/enrich/model/api_key_secret",
+            "no key with allow_private_http: true, which lets rows travel over plain HTTP",
+        );
+    }
+    let accept = |text: &str| {
+        crate::endpoint::is_chat_base(text)
+            || allow_private_http && crate::endpoint::is_private_http_base(text)
+    };
+    let expected = "the base URL of the endpoint: HTTPS, HTTP on a loopback host with a port, or, with allow_private_http: true, HTTP on a private network with a port";
+    let endpoint = if ollama {
+        let written = reader.string(map, "endpoint", at, MAX_ENDPOINT_BYTES, accept, expected);
+        Some(written.map_or_else(
+            || crate::endpoint::OLLAMA_ENDPOINT.to_owned(),
+            |written| crate::endpoint::ollama_base(&written),
+        ))
+    } else {
+        reader.required_string(map, "endpoint", at, MAX_ENDPOINT_BYTES, accept, expected)
+    };
     let name = reader.required_string(
         map,
         "name",
@@ -762,17 +786,29 @@ fn read_chat_model(reader: &mut Reader, map: &Map<String, Value>) -> Option<Mode
         |name| name.chars().all(|c| c.is_ascii_graphic()),
         "the model name the endpoint takes, without spaces",
     );
-    let api_key_secret = reader.string(
-        map,
-        "api_key_secret",
-        at,
-        512,
-        |reference| reference.contains([':', '/']),
-        "a secret reference such as env:NAME, never the key itself",
-    );
-    let pricing = map.get("pricing").and_then(|v| read_pricing(reader, v));
+    let api_key_secret = (!ollama)
+        .then(|| {
+            reader.string(
+                map,
+                "api_key_secret",
+                at,
+                512,
+                |reference| reference.contains([':', '/']),
+                "a secret reference such as env:NAME, never the key itself",
+            )
+        })
+        .flatten();
+    let mut pricing = map.get("pricing").and_then(|v| read_pricing(reader, v));
+    // A server of one's own has no price per token: zero is what it costs, not an unknown.
+    if ollama && !map.contains_key("pricing") {
+        pricing = Some(Pricing {
+            input_text: 0.0,
+            input_audio: 0.0,
+            output: 0.0,
+        });
+    }
     Some(ModelConfig {
-        provider: Provider::ChatCompletions,
+        provider,
         project: String::new(),
         location: String::new(),
         api_key_secret,
@@ -781,6 +817,7 @@ fn read_chat_model(reader: &mut Reader, map: &Map<String, Value>) -> Option<Mode
         pricing,
         endpoint: Some(endpoint?),
         allow_custom_endpoint: false,
+        allow_private_http,
     })
 }
 

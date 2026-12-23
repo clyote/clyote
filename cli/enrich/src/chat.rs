@@ -16,7 +16,7 @@ use clyote_enrich::{
     Charge, Model, ModelError, ModelErrorKind, ModelPart, ModelRequest, ModelResponse, Pricing,
     TokenCount, Usage,
 };
-use clyote_http::{HardenedOptions, hardened_blocking_client};
+use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
 use clyote_runtime::composition::LazySecrets;
 use reqwest::header::{AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
 use serde_json::{Value, json};
@@ -26,6 +26,9 @@ use crate::vertex::{error_body, http_error, json_schema, response_validator};
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 /// The bytes of one token in the local estimate. The request has no call that counts tokens.
 const ESTIMATE_BYTES_PER_TOKEN: u64 = 3;
+/// How far above half the context Ollama's count of a cut prompt may be: it keeps a few tokens of
+/// the start (`num_keep`) on top of the half.
+const CUT_MARGIN: u64 = 64;
 
 #[derive(Clone, Debug)]
 pub struct ChatConfig {
@@ -35,6 +38,10 @@ pub struct ChatConfig {
     pub api_key_secret: Option<String>,
     pub pricing: Pricing,
     pub request_timeout: Duration,
+    /// Accept plain HTTP to a private network, never with a key.
+    pub allow_private_http: bool,
+    /// The server is Ollama, which cuts a long prompt without saying so: see [`was_cut`].
+    pub ollama: bool,
 }
 
 /// Reads the value of a secret reference, or nothing when it cannot be read.
@@ -64,7 +71,8 @@ impl std::fmt::Debug for ChatModel {
 
 impl ChatModel {
     pub fn new(config: ChatConfig) -> Result<Self, ModelError> {
-        if !clyote_enrich::is_chat_base(&config.endpoint) || config.request_timeout.is_zero() {
+        let accepted = clyote_enrich::is_chat_base(&config.endpoint) || private_http(&config);
+        if !accepted || config.request_timeout.is_zero() {
             return Err(ModelError::new(ModelErrorKind::InvalidRequest));
         }
         Ok(Self {
@@ -100,6 +108,9 @@ impl ChatModel {
                 hardened_blocking_client(&HardenedOptions {
                     https_only: self.config.endpoint.starts_with("https://"),
                     never_retry: true,
+                    // Plain HTTP beyond loopback: the addresses the client connects to are the
+                    // ones judged, so a name cannot change between the check and the call.
+                    egress: private_http(&self.config).then(EgressPolicy::private_only),
                     ..HardenedOptions::https()
                 })
                 .map_err(|_| transport())?,
@@ -173,6 +184,84 @@ impl ChatModel {
         }
         serde_json::from_slice(&bytes).map_err(|_| invalid())
     }
+
+    /// The context `model` is loaded with, as Ollama lists its running models.
+    fn loaded_context(&self, model: &str) -> Option<u64> {
+        let base = self.config.endpoint.trim_end_matches('/');
+        let url = format!("{}/api/ps", base.strip_suffix("/v1").unwrap_or(base));
+        let response = self
+            .client
+            .as_ref()?
+            .get(url)
+            .timeout(self.config.request_timeout)
+            .send()
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        response
+            .take(MAX_RESPONSE_BYTES)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        let body: Value = serde_json::from_slice(&bytes).ok()?;
+        let wanted = tagged(model);
+        body["models"].as_array()?.iter().find(|loaded| {
+            loaded["name"]
+                .as_str()
+                .is_some_and(|name| tagged(name) == wanted)
+        })?["context_length"]
+            .as_u64()
+    }
+
+    /// Whether Ollama cut the prompt of `request` before it answered. The server is asked for the
+    /// context only when the text is long for the tokens the answer counts, as a cut one is.
+    fn cut(&self, request: &ModelRequest, response: &Value) -> bool {
+        let Some(counted) = response["usage"]["prompt_tokens"].as_u64() else {
+            return false;
+        };
+        let Ok(text) = user_text(request) else {
+            return false;
+        };
+        let bytes = (text.len() + request.system_instruction.len()) as u64;
+        counted > CUT_MARGIN
+            && bytes >= (counted - CUT_MARGIN).saturating_mul(5)
+            && self
+                .loaded_context(&request.model)
+                .is_some_and(|context| was_cut(counted, context, bytes))
+    }
+}
+
+/// Whether the endpoint is plain HTTP beyond loopback that the block may use: the opt-in, no key,
+/// and a host that is not an address outside the private ranges. The address is read as the client
+/// reads it, so no other spelling of a public one passes.
+fn private_http(config: &ChatConfig) -> bool {
+    config.allow_private_http
+        && config.api_key_secret.is_none()
+        && !clyote_enrich::is_chat_base(&config.endpoint)
+        && clyote_enrich::is_private_http_base(&config.endpoint)
+        && reqwest::Url::parse(&config.endpoint)
+            .is_ok_and(|url| EgressPolicy::private_only().check_url(&url).is_ok())
+}
+
+/// A model name with its tag, as Ollama lists it: a name without one is `:latest`.
+fn tagged(name: &str) -> String {
+    if name.rsplit('/').next().unwrap_or(name).contains(':') {
+        name.to_owned()
+    } else {
+        format!("{name}:latest")
+    }
+}
+
+/// Ollama cuts a prompt longer than the model's context and says nothing: it keeps the first few
+/// tokens and the end, which leaves about half the context, and answers about that. Its count of
+/// prompt tokens is the one sign: about half the context, for a text of at least two and a half
+/// bytes for every token the context holds. Text that is mostly digits or codes has fewer bytes a
+/// token and is not told apart.
+fn was_cut(counted: u64, context: u64, bytes: u64) -> bool {
+    let half = context / 2;
+    (half..=half.saturating_add(CUT_MARGIN)).contains(&counted)
+        && bytes.saturating_mul(2) >= context.saturating_mul(5)
 }
 
 /// What a `400` says about every request, when it is not about one input: the model, or a field
@@ -328,6 +417,11 @@ impl Model for ChatModel {
             }
             error
         })?;
+        if self.config.ollama && self.cut(request, &response) {
+            let mut error = ModelError::new(ModelErrorKind::ContextExceeded);
+            error.charge = Some(charge(&response, pricing).unwrap_or(assumed));
+            return Err(error);
+        }
         parse_response(&response, &validator, pricing, &request.model, assumed)
     }
 

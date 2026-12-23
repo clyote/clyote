@@ -1305,6 +1305,13 @@ fn print_result(
             totals.cache_hits,
             crate::cost::amount(totals.cost_usd, totals.unpriced)
         ));
+        if totals.items_cut > 0 {
+            console.err(&format!(
+                "{} row(s): {}",
+                totals.items_cut,
+                crate::refused::RAISE_CONTEXT
+            ));
+        }
     }
 }
 

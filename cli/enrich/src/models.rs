@@ -93,11 +93,13 @@ pub(crate) fn unreadable_key(block: &EnrichBlock) -> Option<Diagnostic> {
 fn build(block: &EnrichBlock) -> Result<Box<dyn Model>, ModelError> {
     match block.model.provider {
         Provider::Vertex => build_vertex(block),
-        Provider::ChatCompletions => ChatModel::new(ChatConfig {
+        Provider::ChatCompletions | Provider::Ollama => ChatModel::new(ChatConfig {
             endpoint: block.model.endpoint.clone().unwrap_or_default(),
             api_key_secret: block.model.api_key_secret.clone(),
             pricing: pricing(block),
             request_timeout: request_timeout(block),
+            allow_private_http: block.model.allow_private_http,
+            ollama: block.model.provider == Provider::Ollama,
         })
         .map(|model| Box::new(model) as _),
     }

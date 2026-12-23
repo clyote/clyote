@@ -13,6 +13,7 @@ fn model(provider: Provider, endpoint: Option<&str>) -> ModelConfig {
         pricing: None,
         endpoint: endpoint.map(str::to_owned),
         allow_custom_endpoint: false,
+        allow_private_http: false,
     }
 }
 

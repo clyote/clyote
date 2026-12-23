@@ -159,6 +159,9 @@ pub enum ModelErrorKind {
     RequestRejected,
     /// Any other non-retryable provider answer, such as a 400 about one input.
     Permanent,
+    /// The text did not fit the model's context and the server cut it: the answer is about part of
+    /// the input. Not retryable.
+    ContextExceeded,
     /// 429. Retryable, with an optional `Retry-After`.
     RateLimited,
     /// 500, 502, 503 or 504. Retryable.
@@ -207,6 +210,7 @@ impl ModelError {
             ModelErrorKind::ModelNotFound => "model_not_found",
             ModelErrorKind::RequestRejected => "request_rejected",
             ModelErrorKind::Permanent => "permanent",
+            ModelErrorKind::ContextExceeded => "context_exceeded",
             ModelErrorKind::RateLimited => "rate_limited",
             ModelErrorKind::Unavailable => "unavailable",
             ModelErrorKind::Transport => "transport",
