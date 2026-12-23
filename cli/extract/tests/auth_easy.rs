@@ -328,7 +328,7 @@ fn a_secret_that_expires_is_warned_about_from_fourteen_days_before_and_the_comma
     let event = "\"event\":\"clyote_secret_expiring\"";
     let near: &[(&str, &str)] = &[(VARIABLE, KEY), ("CLYOTE_TEST_TODAY", "2031-03-06")];
     for arguments in [
-        &["validate", "orders"][..],
+        &["validate", "pipeline", "orders"][..],
         &["check", "orders"],
         &["sample", "orders"],
         &["sample", "orders", "--all"],
@@ -343,13 +343,16 @@ fn a_secret_that_expires_is_warned_about_from_fourteen_days_before_and_the_comma
         assert!(text.contains("\"days_left\":9"), "{arguments:?}: {text}");
         no_key_in(&text);
     }
-    let text = succeeded(&project.run(&["validate", "orders", "--log-format", "human"], near));
+    let text = succeeded(&project.run(
+        &["validate", "pipeline", "orders", "--log-format", "human"],
+        near,
+    ));
     assert!(
         text.contains("Warning: api_token expires in 9 days"),
         "{text}"
     );
     let early = [("CLYOTE_TEST_TODAY", "2031-02-28")];
-    let text = succeeded(&project.run(&["validate", "orders"], &early));
+    let text = succeeded(&project.run(&["validate", "pipeline", "orders"], &early));
     assert!(!text.contains(event), "{text}");
 
     // After the date the run still tries.
