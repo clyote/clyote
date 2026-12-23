@@ -12,6 +12,7 @@
 //! server or the network closed it.
 use super::PgControlStore;
 use super::config::DestinationConfig;
+use chrono::{DateTime, Utc};
 use clyote_core::commit::hidden_area::{control_object_name, hidden_root, logical_control_path};
 use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, VersionedObject,
@@ -149,7 +150,36 @@ impl BlockControlStore {
     }
 }
 
+// Every method of the port is here or is said why not. `holds_former_name_store` keeps its
+// default, `false`: no release under the former name kept a control location in PostgreSQL, and the
+// table a `postgres` destination kept then holds that destination's state, not this location's, so
+// forwarding would refuse a Pipeline that only shares its ID with one. `verify_outputs` keeps its
+// default too: it calls `verify_output` below for each object, which is where a name is mapped.
 impl CommitControlPort for BlockControlStore {
+    fn object_namespace(&self) -> Option<&str> {
+        self.inner.object_namespace()
+    }
+
+    fn supervise_lease(
+        &mut self,
+        now: DateTime<Utc>,
+        timeout: Duration,
+    ) -> Result<Duration, CommitError> {
+        self.inner.supervise_lease(now, timeout)
+    }
+
+    fn lease_remaining(&self, now: DateTime<Utc>) -> Option<Duration> {
+        self.inner.lease_remaining(now)
+    }
+
+    fn output_verification_batch_size(&self) -> usize {
+        self.inner.output_verification_batch_size()
+    }
+
+    fn collects_objects(&self) -> bool {
+        self.inner.collects_objects()
+    }
+
     fn read(
         &mut self,
         path: &str,

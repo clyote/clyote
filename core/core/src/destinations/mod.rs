@@ -12,8 +12,9 @@ pub use catalog::{
 };
 pub use external_control::{
     CONTROL_FIELD, CONTROL_SECRET_FIELD, ControlLocation, ControlReceipt, ControlReceiptReader,
-    ControlledDestination, PublicationFacts, PublishFailure, PublishedStream, SharedHttp,
-    control_block, controlled_lease_policy, run_under_control,
+    ControlledDestination, MIN_CONTROLLED_DEADLINE_SECONDS, PublicationFacts, PublishFailure,
+    PublishedStream, SharedHttp, control_block, controlled_deadline_problem,
+    controlled_lease_policy, run_under_control,
 };
 mod objects;
 pub use objects::destination_document;

@@ -156,7 +156,7 @@ done
 # cli/clyote/tests/control_postgres.rs: a topic keeps its cursor, lease and receipts on this server
 # through the `control` block. A loopback server stands in for the source and for Pub/Sub.
 control_features=http,gcs,localfs,secrets,ops,postgres-destination,pubsub
-for test in an_incremental_stream_keeps_its_cursor_in_postgres of_two_competing_runs_one_holds_the_lease a_run_killed_between_publication_and_the_pointer_is_published_again pipelines_and_a_postgres_destination_share_one_schema; do
+for test in an_incremental_stream_keeps_its_cursor_in_postgres of_two_competing_runs_one_holds_the_lease a_control_connection_the_server_closed_is_opened_again a_pointer_write_whose_answer_is_lost_is_read_back a_run_killed_between_publication_and_the_pointer_is_published_again pipelines_and_a_postgres_destination_share_one_schema; do
   check control "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$control_features" --test integration "control_postgres::$test" -- --ignored --exact --nocapture
 done
 # A Clyote Transform stage and a Clyote Enrich stage write a table of their own on PostgreSQL. Both

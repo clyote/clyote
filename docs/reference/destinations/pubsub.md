@@ -143,6 +143,8 @@ extract:
 - `status`, `show state`, `show run`, `reset state`, `ops migrate` and `serve` readiness open the same server, so they need the same secret.
 - The role needs to read, insert, update and delete rows of the control table. It also needs the right to create the schema or the table when they do not exist.
 
+`limits.deadline_seconds` must be at least 31 when the Pipeline has a `control` block, of any type. A run keeps 30 seconds of it to write the receipt and move the pointer. `validate` refuses a shorter deadline.
+
 ## Publication is at-least-once
 
 A run is not one atomic publication. The records of a stream are sent in batches of `batch_size` messages, one `topics:publish` request for each batch, and a topic has no way to take a batch back.

@@ -548,6 +548,27 @@ pub struct PublicationFacts<'a> {
     pub budget: Duration,
 }
 
+/// The shortest `limits.deadline_seconds` of a run whose control records are at a declared location:
+/// the run keeps the time of one control call for its receipt and its pointer.
+pub const MIN_CONTROLLED_DEADLINE_SECONDS: u64 = IO.as_secs() + 1;
+
+/// What a Pipeline is told whose deadline leaves such a run no time to read.
+const SHORT_DEADLINE: &str = "With a control block, limits.deadline_seconds must be at least 31: a run keeps 30 seconds of it to write the receipt and move the pointer.";
+
+/// The refusal of a deadline too short for a destination that runs under its declared control
+/// location: the path in the Pipeline and the message. `None` for any other destination.
+#[must_use]
+pub fn controlled_deadline_problem(
+    destination_type: &str,
+    destination: &Value,
+    deadline_seconds: u64,
+) -> Option<(&'static str, &'static str)> {
+    (deadline_seconds < MIN_CONTROLLED_DEADLINE_SECONDS
+        && destination.get(CONTROL_FIELD).is_some()
+        && !super::supports_control_store(destination_type))
+    .then_some(("/limits/deadline_seconds", SHORT_DEADLINE))
+}
+
 /// The lease policy of a run under a declared control location. The lease outlives the run
 /// deadline, because a write to the target takes effect as soon as it is sent and the pointer
 /// cannot fence it afterwards.

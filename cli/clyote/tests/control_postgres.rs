@@ -6,6 +6,8 @@
 //! `CLYOTE_TEST_POSTGRES_PORT`, the disposable server the other PostgreSQL tests use (role and
 //! database `clyote_test`). `dev/scripts/test-postgres-local.sh` runs them one at a time.
 
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -245,6 +247,107 @@ impl Schema {
     }
 }
 
+impl Schema {
+    /// Ends every connection that last spoke about this schema, as a server or a network does to
+    /// one that sat idle. The number ended.
+    fn close_connections(&self) -> i64 {
+        connect(self.port)
+            .expect("connect")
+            .query_one(
+                "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND query LIKE '%' || $1 || '%'",
+                &[&self.name],
+            )
+            .expect("end the connections")
+            .get(0)
+    }
+}
+
+/// A forwarder in front of the server that can lose the answer of one publication of the commit
+/// pointer: the server runs the statement, and the client sees its connection close.
+struct Proxy {
+    port: u16,
+    armed: Arc<AtomicBool>,
+    lost: Arc<AtomicUsize>,
+}
+
+impl Proxy {
+    fn start(server: u16) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a proxy port");
+        let port = listener.local_addr().expect("an address").port();
+        let armed = Arc::new(AtomicBool::new(false));
+        let lost = Arc::new(AtomicUsize::new(0));
+        let (arm, count) = (Arc::clone(&armed), Arc::clone(&lost));
+        // The threads end with the connections; the listener ends with the test process.
+        std::thread::spawn(move || {
+            for client in listener.incoming().flatten() {
+                let Ok(upstream) = TcpStream::connect(("127.0.0.1", server)) else {
+                    continue;
+                };
+                forward(client, upstream, Arc::clone(&arm), Arc::clone(&count));
+            }
+        });
+        Self { port, armed, lost }
+    }
+}
+
+/// Carries one connection both ways. `armed` makes the next write of the commit pointer that names a
+/// receipt of the topic lose its answer.
+fn forward(client: TcpStream, upstream: TcpStream, armed: Arc<AtomicBool>, lost: Arc<AtomicUsize>) {
+    let drop_answer = Arc::new(AtomicBool::new(false));
+    let (Ok(mut from_client), Ok(mut to_server)) = (client.try_clone(), upstream.try_clone())
+    else {
+        return;
+    };
+    let flag = Arc::clone(&drop_answer);
+    std::thread::spawn(move || {
+        let mut chunk = [0_u8; 65_536];
+        // The messages since the last Sync, which ends one statement.
+        let mut statement = Vec::new();
+        while let Ok(read) = from_client.read(&mut chunk) {
+            if read == 0 {
+                break;
+            }
+            statement.extend_from_slice(&chunk[..read]);
+            let names = |needle: &[u8]| statement.windows(needle.len()).any(|part| part == needle);
+            if statement.ends_with(&[b'S', 0, 0, 0, 4]) {
+                if names(b"commit-pointer.json")
+                    && names(b"pubsub-commits/")
+                    && armed.swap(false, Ordering::SeqCst)
+                {
+                    flag.store(true, Ordering::SeqCst);
+                }
+                statement.clear();
+            }
+            if to_server.write_all(&chunk[..read]).is_err() {
+                break;
+            }
+        }
+        let _ = to_server.shutdown(Shutdown::Both);
+    });
+    let (mut from_server, mut to_client) = (upstream, client);
+    std::thread::spawn(move || {
+        let mut chunk = [0_u8; 65_536];
+        let mut answer = Vec::new();
+        while let Ok(read) = from_server.read(&mut chunk) {
+            if read == 0 {
+                break;
+            }
+            if drop_answer.load(Ordering::SeqCst) {
+                answer.extend_from_slice(&chunk[..read]);
+                // ReadyForQuery: the statement has run and is committed.
+                if answer.ends_with(&[b'Z', 0, 0, 0, 5, b'I']) {
+                    lost.fetch_add(1, Ordering::SeqCst);
+                    break;
+                }
+            } else if to_client.write_all(&chunk[..read]).is_err() {
+                break;
+            }
+        }
+        let _ = to_client.shutdown(Shutdown::Both);
+        let _ = from_server.shutdown(Shutdown::Both);
+    });
+}
+
 impl Drop for Schema {
     fn drop(&mut self) {
         if let Ok(mut client) = connect(self.port) {
@@ -259,6 +362,8 @@ struct Bundle {
     root: PathBuf,
     server: Loopback,
     schema: Schema,
+    /// The port the `control` block names: the server's, unless a test puts a forwarder there.
+    control_port: u16,
 }
 
 impl Bundle {
@@ -319,6 +424,7 @@ streams:
             root,
             server,
             schema: Schema::new(label, port),
+            control_port: port,
         }
     }
 
@@ -387,7 +493,7 @@ output:
     access_token_secret: env:CLYOTE_TEST_PUBSUB_TOKEN
     control_secret: env:CLYOTE_TEST_PG_PASSWORD
 ",
-            self.server.authority, self.schema.port, self.schema.name
+            self.server.authority, self.control_port, self.schema.name
         );
         self.write(id, id, &destination, "incremental", limits)
     }
@@ -566,6 +672,57 @@ fn of_two_competing_runs_one_holds_the_lease() {
     assert!(first.status.success(), "{}", rendered(&first));
     // The run that was refused published nothing.
     assert_eq!(bundle.server.published_after(0), ["r1", "r2"]);
+}
+
+#[test]
+#[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
+fn a_control_connection_the_server_closed_is_opened_again() {
+    let bundle = Bundle::new("closed");
+    bundle.server.rows(&[(1, 2), (2, 4)]);
+    let pipeline = bundle.topic("orders", "");
+
+    let (received, release) = bundle.server.hold_next_publish();
+    let first = reaches_the_topic(&received, bundle.start(&pipeline));
+    // The run waits for the topic, so its control connection sits idle: the server ends it.
+    assert!(
+        bundle.schema.close_connections() > 0,
+        "no connection of the run"
+    );
+    release.send(()).expect("the server waits");
+    let first = first.wait_with_output().expect("the run ends");
+    assert!(first.status.success(), "{}", rendered(&first));
+    let state = bundle.json(&["show", "state", &pipeline, "--json"]);
+    assert!(
+        state["streams"].to_string().contains("2026-01-04"),
+        "{state}"
+    );
+}
+
+#[test]
+#[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
+fn a_pointer_write_whose_answer_is_lost_is_read_back() {
+    let mut bundle = Bundle::new("lost");
+    let proxy = Proxy::start(bundle.control_port);
+    bundle.control_port = proxy.port;
+    bundle.server.rows(&[(1, 2), (2, 4)]);
+    let pipeline = bundle.topic("orders", "");
+
+    let (received, release) = bundle.server.hold_next_publish();
+    let first = reaches_the_topic(&received, bundle.start(&pipeline));
+    // The next write of the pointer is the publication's: the server does it, the answer is lost.
+    proxy.armed.store(true, Ordering::SeqCst);
+    release.send(()).expect("the server waits");
+    let first = first.wait_with_output().expect("the run ends");
+    assert_eq!(proxy.lost.load(Ordering::SeqCst), 1, "{}", rendered(&first));
+    assert!(first.status.success(), "{}", rendered(&first));
+
+    // The write had landed, and the run said so: nothing is published twice.
+    bundle.server.rows(&[(1, 2), (2, 4), (3, 6)]);
+    let publishes = bundle.server.publishes();
+    bundle.succeeds(&["run", "--json", "--pipeline", &pipeline]);
+    let sent = bundle.server.published_after(publishes);
+    assert!(sent.contains(&"r3".to_owned()), "{sent:?}");
+    assert!(!sent.contains(&"r1".to_owned()), "{sent:?}");
 }
 
 #[test]
