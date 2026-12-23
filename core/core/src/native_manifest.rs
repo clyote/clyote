@@ -2742,7 +2742,7 @@ mod tests {
             &ir,
             json!({
                 "config": {"page_size": 200},
-                "streams": [{"name": "pokemon", "sync_mode": "full_refresh"}]
+                "streams": [{"name": "orders", "sync_mode": "full_refresh"}]
             }),
         );
 
@@ -2780,7 +2780,7 @@ mod tests {
             &ir,
             json!({
                 "config": {"page_size": 200},
-                "streams": [{"name": "pokemon", "sync_mode": "full_refresh"}]
+                "streams": [{"name": "orders", "sync_mode": "full_refresh"}]
             }),
         );
     }
@@ -2808,7 +2808,7 @@ mod tests {
             &ir,
             json!({
                 "config": {"page_size": 200},
-                "streams": [{"name": "pokemon", "sync_mode": "full_refresh"}]
+                "streams": [{"name": "orders", "sync_mode": "full_refresh"}]
             }),
         );
     }
