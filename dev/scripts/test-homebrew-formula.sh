@@ -28,7 +28,13 @@ for platform in linux-amd64 linux-arm64 darwin-arm64; do
   [[ $found == "$expected" ]] || fail "$platform: expected $expected below its url, found '$found'"
   digit=$((digit + 1))
 done
-grep -Fq 'version "1.2.3"' "$work/clyote.rb" || fail 'no version line'
+# Homebrew takes the version of a release from the file name; a candidate states it.
+if grep -q '^  version ' "$work/clyote.rb"; then fail 'a redundant version line'; fi
+for platform in linux-amd64 linux-arm64 darwin-arm64; do
+  cp "$work/clyote-1.2.3-$platform.tar.gz.sha256" "$work/clyote-1.2.3-rc.1-$platform.tar.gz.sha256"
+done
+"$formula" 1.2.3-rc.1 "$work" >"$work/candidate.rb"
+grep -Fxq '  version "1.2.3-rc.1"' "$work/candidate.rb" || fail 'a candidate has no version line'
 grep -Fq 'generate_completions_from_executable(bin/"clyote", "completions"' "$work/clyote.rb" ||
   fail 'no completions'
 if command -v ruby >/dev/null 2>&1; then
