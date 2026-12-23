@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use clyote_enrich::{
     CreateOutcome, DEFAULT_CHUNK_TOKENS, Diagnostic, EnrichBlock, MIN_CHUNK_TOKENS, Period,
-    ProposeRequest, Provider, Reason, TaxonomyLockStore,
+    ProposeRequest, Reason, TaxonomyLockStore,
 };
 use clyote_runtime::limits;
 use clyote_runtime::result::{Console, start_failed};

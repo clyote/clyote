@@ -912,10 +912,15 @@ fn grouped(value: u64) -> String {
     out
 }
 
+/// The errors recorded on `row`; `None` when the list does not read.
+fn recorded_errors(row: &EnrichedRow) -> Option<Vec<Value>> {
+    let text = row.columns.get("_clyote_enrich_errors_json")?.as_str()?;
+    serde_json::from_str(text).ok()
+}
+
 /// Whether every error recorded on `row` is retryable. `None` when the list does not read.
 fn retryable_errors(row: &EnrichedRow) -> Option<bool> {
-    let text = row.columns.get("_clyote_enrich_errors_json")?.as_str()?;
-    let errors: Vec<Value> = serde_json::from_str(text).ok()?;
+    let errors = recorded_errors(row)?;
     Some(
         !errors.is_empty()
             && errors
@@ -926,10 +931,7 @@ fn retryable_errors(row: &EnrichedRow) -> Option<bool> {
 
 /// The codes of the errors recorded on `row`; none when the list does not read.
 fn error_codes(row: &EnrichedRow) -> Vec<String> {
-    row.columns
-        .get("_clyote_enrich_errors_json")
-        .and_then(Value::as_str)
-        .and_then(|text| serde_json::from_str::<Vec<Value>>(text).ok())
+    recorded_errors(row)
         .unwrap_or_default()
         .iter()
         .filter_map(|error| error["code"].as_str().map(str::to_owned))
