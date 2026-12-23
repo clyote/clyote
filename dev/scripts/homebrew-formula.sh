@@ -33,9 +33,10 @@ url_of() {
 mac=$(sha_of darwin-arm64)
 linux_arm=$(sha_of linux-arm64)
 linux_intel=$(sha_of linux-amd64)
-# Homebrew reads the version from the file name and calls the line redundant, but not for a candidate.
+# Homebrew reads the version from the address of a GitHub release and calls the line redundant. It
+# cannot for a candidate, and from another address it reads the 64 of the platform.
 version_line=
-[[ $version != *-rc.* ]] || version_line=$'\n  version "'$version'"'
+[[ $version != *-rc.* && -z ${CLYOTE_DOWNLOAD_BASE:-} ]] || version_line=$'\n  version "'$version'"'
 
 cat <<FORMULA
 # Written by dev/scripts/homebrew-formula.sh of clyote/clyote for the release v$version.
