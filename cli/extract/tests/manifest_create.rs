@@ -746,3 +746,24 @@ fn a_manifest_file_from_elsewhere_gets_no_secret_of_the_bundle() {
     }
     assert!(server.requests().is_empty(), "{:?}", server.requests());
 }
+
+#[test]
+fn the_name_of_a_shipped_manifest_is_refused_before_a_file_is_written() {
+    let workspace = Workspace::new();
+    for (name, more) in [
+        ("pokeapi", &["--offline"][..]),
+        ("pokeapi", &["--offline", "--plan"][..]),
+        // Refused before a request: this host does not resolve.
+        ("pokeapi", &["--force"][..]),
+    ] {
+        let mut arguments = vec!["create", "manifest", name];
+        arguments.extend(["--url", "https://api.example.invalid/v1/"]);
+        arguments.extend(["--stream", "orders=orders"]);
+        arguments.extend_from_slice(more);
+        let output = clyote(&workspace, &arguments);
+        let text = rendered(&output);
+        assert_eq!(output.status.code(), Some(2), "{text}");
+        assert!(text.contains("CLY-MANIFEST-ID-AMBIGUOUS"), "{text}");
+        assert!(!workspace.path("manifests").exists(), "{text}");
+    }
+}

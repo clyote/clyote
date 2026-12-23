@@ -280,6 +280,25 @@ fn manifest_text(description: &str) -> Value {
     json!({"type": "string", "description": description})
 }
 
+/// What a call with `write` adds to the manifest it returns.
+fn written_keys() -> [(&'static str, Value); 2] {
+    let path = |description: &str| json!({"type": ["string", "null"], "description": description});
+    [
+        (
+            "written",
+            path(
+                "With `write`: the file written, relative to the working directory; null when nothing was.",
+            ),
+        ),
+        (
+            "would_write",
+            path(
+                "With `write` and `plan`: the file the call without `plan` would write; null when it would write none.",
+            ),
+        ),
+    ]
+}
+
 pub(super) fn success(name: &str) -> Option<Success> {
     Some(match name {
         "create_manifest" => {
@@ -288,7 +307,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
                     (
                         "manifest",
                         manifest_text(
-                            "The new manifest, as YAML text. No file is written. With `from_registry`, `output` says what was written instead.",
+                            "The new manifest, as YAML text. A file is written only with `write`. With `from_registry`, `output` says what was written instead.",
                         ),
                     ),
                     (
@@ -309,26 +328,35 @@ pub(super) fn success(name: &str) -> Option<Success> {
                 &["manifest", "report"],
             );
             success.properties.push(("output", source_pull()));
+            success.properties.extend(written_keys());
             success.or(&["output"])
         }
-        "infer_schema" => keys(
-            vec![(
-                "manifest",
-                manifest_text(
-                    "The manifest, as YAML text, with the inferred schema of each stream sampled. No file is written.",
-                ),
-            )],
-            &["manifest"],
-        ),
-        "detect_pagination" => keys(
-            vec![(
-                "manifest",
-                manifest_text(
-                    "The manifest, as YAML text, with the pagination found, or a `# GAP:` comment when none was. No file is written.",
-                ),
-            )],
-            &["manifest"],
-        ),
+        "infer_schema" => {
+            let mut success = keys(
+                vec![(
+                    "manifest",
+                    manifest_text(
+                        "The manifest, as YAML text, with the inferred schema of each stream sampled. A file is written only with `write`.",
+                    ),
+                )],
+                &["manifest"],
+            );
+            success.properties.extend(written_keys());
+            success
+        }
+        "detect_pagination" => {
+            let mut success = keys(
+                vec![(
+                    "manifest",
+                    manifest_text(
+                        "The manifest, as YAML text, with the pagination found. Without `write` a `# GAP:` comment says none was.",
+                    ),
+                )],
+                &["manifest"],
+            );
+            success.properties.extend(written_keys());
+            success
+        }
         "show_manifest" => document(any_of([source_describe(), json!({"type": "object"})])),
         "list_manifests" => document(source_list()),
         "list_destinations" => document(destination_list()),

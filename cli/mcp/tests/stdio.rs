@@ -22,6 +22,9 @@ mod result_shapes;
 // Pinned runs of a Pipeline with stages, over a stand-in model.
 #[path = "pinned_stages/mod.rs"]
 mod pinned_stages;
+// `write` on the manifest tools, up to a run over MCP alone.
+#[path = "manifest_write/mod.rs"]
+mod manifest_write;
 
 use serde_json::{Value, json};
 use source::{BEARER_TOKEN, Fault, MockSource, URL_KEY};
@@ -4481,9 +4484,9 @@ fn the_server_announces_prompts_and_lists_four() {
     let instructions = initialized["result"]["instructions"].as_str().unwrap();
     let order = [
         "create_manifest",
-        "create_pipeline",
         "detect_pagination",
         "infer_schema",
+        "create_pipeline",
         "validate",
         "sample",
         "check",

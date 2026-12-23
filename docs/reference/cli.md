@@ -389,7 +389,8 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   and writes nothing. An
   existing file is replaced only with `--force` (otherwise `CLY-MANIFEST-CREATE-FILE-EXISTS`, also when
   another process creates the file while the manifest is being written: the file appears complete or not
-  at all). `--report-json` prints a JSON report on stderr; a refusal is a JSON array of diagnostics
+  at all). The name of a manifest this binary ships is refused with `CLY-MANIFEST-ID-AMBIGUOUS`, also
+  with `--force`. `--report-json` prints a JSON report on stderr; a refusal is a JSON array of diagnostics
   there, each with `code`, `document`, `path` (a JSON Pointer into the manifest) and `message`, and
   `hint` when the registry has an action for the code, and the command exits 2 without writing. The codes
   are `CLY-MANIFEST-CREATE-ID-INVALID`, `-BASE-URL-INVALID`, `-STREAM-INVALID`, `-REQUEST-INVALID`,

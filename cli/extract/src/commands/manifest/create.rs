@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clyote_core::authoring::{MAX_DOCUMENTATION, MAX_STREAMS};
+use clyote_core::product::command::CLI;
 
 const ID_INVALID: &str = "CLY-MANIFEST-CREATE-ID-INVALID";
 const BASE_URL_INVALID: &str = "CLY-MANIFEST-CREATE-BASE-URL-INVALID";
@@ -125,6 +126,21 @@ impl Undelivered {
             Self::Failed(message) => Err(message),
         }
     }
+}
+
+/// Refuses, before the API is read, the id of a manifest this binary ships: a new manifest under it
+/// would make the id mean two things, and `create pipeline` would refuse it.
+pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
+    if crate::commands::source::shipped(id).is_none() {
+        return Ok(());
+    }
+    Err(vec![refusal(
+        "CLY-MANIFEST-ID-AMBIGUOUS",
+        "/id",
+        format!(
+            "{id} is a manifest this binary ships: choose another name, or read it with `{CLI} create pipeline NAME --source {id}`."
+        ),
+    )])
 }
 
 /// Refuses, before the API is read, a target that [`deliver`] could not write: a path that is taken

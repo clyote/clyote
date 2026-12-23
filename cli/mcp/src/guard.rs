@@ -20,7 +20,7 @@ use serde_json::Value;
 use crate::confine::{
     ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, stage_destinations,
 };
-use crate::tools::{Arguments, Kind, Server, Tool, pointer};
+use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
 pub(crate) const CONFIRM_REQUIRED: &str = "CLY-MCP-CONFIRM-REQUIRED";
@@ -748,17 +748,100 @@ fn bundle(
     if tool.name == "create_pipeline" {
         create_paths(server, arguments, admitted, &dir)?;
     }
-    if tool.name == "create_manifest"
-        && arguments.value("from_registry") == Some(&Value::Bool(true))
-    {
-        pull_paths(server, arguments, admitted, &dir)?;
+    if tool.name == "create_manifest" {
+        if arguments.value("from_registry") == Some(&Value::Bool(true)) {
+            pull_paths(server, arguments, admitted, &dir)?;
+        } else if arguments.value(WRITE) == Some(&Value::Bool(true)) {
+            write_paths(server, arguments, admitted, &dir)?;
+        }
     }
     admitted.paths.push(("dir", dir));
     Ok(())
 }
 
-/// The one file `create_manifest` writes with `from_registry`, `manifests/<name>/manifest.yaml` of
-/// the bundle: its folder and the file are pinned like the files of `create_pipeline`, and a link in the way is refused.
+/// The one file `create_manifest` writes, `manifests/<id>/manifest.yaml` of the bundle: its folder
+/// and the file are pinned like the files of `create_pipeline`, and a link in the way is refused.
+/// A server started with `--allow-pipeline` does not let an agent write the manifest a listed
+/// Pipeline reads: it says where that Pipeline's secrets are sent.
+fn manifest_output(
+    server: &Server,
+    dir: &Path,
+    id: &str,
+    admitted: &mut Admitted,
+) -> Result<PathBuf, Refusal> {
+    let at = &pointer("name");
+    let file = format!("manifests/{id}/manifest.yaml");
+    for relative in [format!("manifests/{id}"), file.clone()] {
+        pin_output(&server.workdir, dir, Path::new(&relative), at, admitted)?;
+    }
+    let target = dir.join(file);
+    let resolved = Workdir::resolve(&target);
+    let read_by = |pipeline: &PathBuf| {
+        source_manifest(pipeline).is_some_and(|manifest| Workdir::resolve(&manifest) == resolved)
+    };
+    if server.policy.pipelines.iter().any(read_by) {
+        return Err(Refusal::new(
+            NOT_ALLOWED,
+            at,
+            "A Pipeline this server was started with reads this manifest, so it is not written.",
+        ));
+    }
+    Ok(target)
+}
+
+/// The file `create_manifest` writes with `write`.
+fn write_paths(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    admitted: &mut Admitted,
+    dir: &Path,
+) -> Result<(), Refusal> {
+    let at = &pointer("name");
+    let id = arguments.text("name").unwrap_or_default();
+    if !clyote_core::valid_document_id(id) {
+        return Err(Refusal::new(ARGUMENT_INVALID, at, "Supply a manifest id."));
+    }
+    let target = manifest_output(server, dir, id, admitted)?;
+    admitted.paths.push((WRITE, target));
+    Ok(())
+}
+
+/// The manifest file the source block of the Pipeline at `pipeline` names.
+fn source_manifest(pipeline: &Path) -> Option<PathBuf> {
+    let document = clyote_core::read_document_value(pipeline, "pipeline").ok()?;
+    clyote_core::resolve_pipeline_blocks(pipeline, &document)?.source_manifest_path
+}
+
+/// The file `detect_pagination` and `infer_schema` write with `write`: the manifest they read, of
+/// the call or of its Pipeline. It must be inside the working directory, links followed.
+fn completed_manifest(server: &Server, admitted: &mut Admitted) -> Result<(), Refusal> {
+    let named = admitted.path("manifest");
+    let (target, argument) = if named.as_os_str().is_empty() {
+        // Without one the command refuses the Pipeline, and it is run with `--plan`.
+        let Some(target) = source_manifest(admitted.pipeline()) else {
+            return Ok(());
+        };
+        (target, pointer("pipeline"))
+    } else {
+        (named.to_path_buf(), pointer("manifest"))
+    };
+    let text = target.to_str().ok_or_else(|| {
+        Refusal::new(
+            ARGUMENT_INVALID,
+            &argument,
+            "A UTF-8 output path is required.",
+        )
+    })?;
+    server
+        .workdir
+        .inside(server.workdir.root(), text, &argument)?;
+    not_the_audit_log(server, text, &argument)?;
+    admitted.pins.push(Pinned::take(target.clone()));
+    admitted.paths.push((WRITE, target));
+    Ok(())
+}
+
+/// The file `create_manifest` writes with `from_registry`.
 fn pull_paths(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -775,12 +858,7 @@ fn pull_paths(
             "Supply a manifest id, optionally followed by @ and a version.",
         ));
     }
-    for relative in [
-        format!("manifests/{id}"),
-        format!("manifests/{id}/manifest.yaml"),
-    ] {
-        pin_output(&server.workdir, dir, Path::new(&relative), at, admitted)?;
-    }
+    manifest_output(server, dir, id, admitted)?;
     Ok(())
 }
 
@@ -1305,6 +1383,9 @@ pub(crate) fn admit(
             | Kind::Choice(_)
             | Kind::Confirm => {}
         }
+    }
+    if tool.name != "create_manifest" && arguments.value(WRITE) == Some(&Value::Bool(true)) {
+        completed_manifest(server, &mut admitted)?;
     }
     if tool.name == "enrich_taxonomy_approve" && arguments.text("out").is_none() {
         pin_default_taxonomy(server, &mut admitted)?;

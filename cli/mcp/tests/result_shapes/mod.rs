@@ -34,13 +34,13 @@ mod runtime;
 mod transform;
 
 /// The output schemas a session lists, compiled.
-struct Shapes {
+pub(super) struct Shapes {
     schemas: BTreeMap<String, (Value, Validator)>,
 }
 
 impl Shapes {
     /// The schemas of the tools `session` offers, from the resource that holds them.
-    fn of(session: &mut Session) -> Self {
+    pub(super) fn of(session: &mut Session) -> Self {
         let read = session.request(
             "resources/read",
             json!({"uri": "clyote://mcp/output-schemas.json"}),
@@ -71,7 +71,7 @@ impl Shapes {
     /// requires out of the content makes the content invalid. `checked` is the list of the group
     /// that claims the tool.
     #[track_caller]
-    fn assert_success(&self, checked: &[&str], tool: &str, result: &Value) {
+    pub(super) fn assert_success(&self, checked: &[&str], tool: &str, result: &Value) {
         assert!(
             checked.contains(&tool),
             "{tool} is not in the CHECKED list of its group"

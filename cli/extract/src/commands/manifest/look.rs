@@ -73,6 +73,7 @@ pub(crate) fn before_writing(
     plan: bool,
     report: bool,
 ) -> Result<Option<Looked>, Vec<Problem>> {
+    super::create::check_id(id)?;
     if api.offline {
         return Ok(None);
     }
