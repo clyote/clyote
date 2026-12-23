@@ -351,6 +351,20 @@ fn a_secret_that_expires_is_warned_about_from_fourteen_days_before_and_the_comma
         text.contains("Warning: api_token expires in 9 days"),
         "{text}"
     );
+    // `validate` alone goes through every pipeline of the project.
+    let mut copy: Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(project.0.join(PIPELINE)).unwrap())
+            .unwrap();
+    copy["id"] = json!("again");
+    std::fs::create_dir_all(project.0.join("pipelines/again")).unwrap();
+    std::fs::write(
+        project.0.join("pipelines/again/pipeline.yaml"),
+        serde_saphyr::to_string(&copy).unwrap(),
+    )
+    .unwrap();
+    let text = succeeded(&project.run(&["validate"], near));
+    assert_eq!(text.matches(event).count(), 2, "{text}");
+    std::fs::remove_dir_all(project.0.join("pipelines/again")).unwrap();
     let early = [("CLYOTE_TEST_TODAY", "2031-02-28")];
     let text = succeeded(&project.run(&["validate", "pipeline", "orders"], &early));
     assert!(!text.contains(event), "{text}");

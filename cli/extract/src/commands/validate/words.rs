@@ -468,6 +468,7 @@ fn list(
     let mut reports = Vec::new();
     let mut every = true;
     for (name, path) in pipelines {
+        crate::commands::expiry::warn(Some(path));
         let mut report = serde_json::json!({
             "kind": "pipeline",
             "name": name,
