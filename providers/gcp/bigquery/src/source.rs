@@ -1890,7 +1890,9 @@ mod tests {
                 dry_run: status,
                 bodies: Vec::new(),
             };
-            let error = run(Mode::Extract, &mut http).expect_err("refused");
+            let Err(error) = run(Mode::Extract, &mut http) else {
+                panic!("the dry run refuses");
+            };
             assert_eq!(http.bodies.len(), 1);
             let shown = error.to_string();
             assert_eq!(

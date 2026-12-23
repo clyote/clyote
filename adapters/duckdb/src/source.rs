@@ -575,7 +575,8 @@ fn try_where(
     );
     let refused = |_: duckdb::Error| row_filter::refused(&format!("{schema}.{table}"));
     let mut statement = conn.prepare(&sql).map_err(refused)?;
-    statement.query([]).map_err(refused)?;
+    // Binding is done; no row is asked for.
+    let _rows = statement.query([]).map_err(refused)?;
     Ok(())
 }
 
