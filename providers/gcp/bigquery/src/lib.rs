@@ -22,6 +22,7 @@ mod contract_migration;
 mod runtime;
 pub mod source;
 mod source_cdc;
+mod where_rules;
 pub use runtime::BigQueryRuntime;
 pub use source::{BigQuerySource, register_source};
 

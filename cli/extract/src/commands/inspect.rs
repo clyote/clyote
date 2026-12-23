@@ -168,6 +168,7 @@ fn summary(loaded: &ValidatedConfiguration, document: &Value, secrets: &[String]
     }
     super::protected::mark(&mut summary, loaded);
     super::notify::mark(&mut summary, document, Some(loaded));
+    super::filtered::mark(&mut summary, loaded);
     if !loaded.normalized_config.is_null() {
         summary["config"] = loaded.normalized_config.clone();
     }
@@ -201,6 +202,7 @@ fn program_lines(loaded: &ValidatedConfiguration, secrets: &[String]) -> Vec<Str
         lines.push(format!("quality {stream}: {checks}"));
     }
     lines.extend(super::protected::lines(loaded));
+    lines.extend(super::filtered::lines(loaded));
     lines
 }
 
@@ -226,6 +228,7 @@ fn terminal_lines(
             .chain(super::notify::lines(document, Some(loaded)))
             .map(|line| table::clean(&line)),
     );
+    lines.extend(super::filtered::lines(loaded));
     let quality = loaded.plan.quality().describe();
     for (stream, checks) in quality.as_object().into_iter().flatten() {
         let title = format!("quality {}", clyote_core::commit::stream_label(stream));

@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-963 codes in 113 families.
+966 codes in 114 families.
 
 ## adapter
 
@@ -1531,3 +1531,11 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-VIEW-STREAM-DUPLICATE` | A clyote-view source selects the same origin stream twice. | Name each origin stream once in the streams list. |
 | `CLY-VIEW-STREAM-INVALID` | A clyote-view stream entry is not an object with a valid name. | Give each streams entry an object whose only field is a name of 1 to 512 characters, with no control characters. |
 | `CLY-VIEW-STREAMS-INVALID` | A clyote-view source selects no streams or more than 256 streams. | List between 1 and 256 origin streams in the streams field. |
+
+## where
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-WHERE-INVALID` | A stream's where is not one condition Clyote sends: it holds more than columns, values, comparisons and plain functions. | Write one condition over the stream's columns, with no subquery, statement, comment or placeholder. The message names the rule. |
+| `CLY-WHERE-REFUSED-BY-SOURCE` | The database refused a read with the stream's where. | Check the column names and value types in where against the table, and that the account may read them. Then run check. |
+| `CLY-WHERE-UNSUPPORTED` | where is on a stream that cannot take it: it does not read a database table, or it reads by change capture. | Remove where. Change capture must see every change, and an API takes its manifest's parameters: filter those with a transform. |

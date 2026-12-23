@@ -436,6 +436,12 @@
               "maxLength": 128
             }
           },
+          "where": {
+            "description": "Optional. One condition that keeps the rows to read from a database table (PostgreSQL, MySQL, SQL Server, DuckDB, BigQuery) with replication_method standard, written in the source's SQL: columns, values, comparisons, AND, OR, NOT, IN, BETWEEN, LIKE, IS NULL and plain built-in functions; no subquery, statement, comment or placeholder. The database runs it. On an incremental stream a changed condition does not bring back rows the cursor has passed. Other sources and change capture refuse it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
           "files": {
             "description": "Land the raw file each record points to, beside the data. The stream's manifest must declare a file_uploader. The operator reviews every value; none is read from a payload. Only destinations that accept files take this block (gcs and local); bigquery, duckdb and Iceberg tables refuse it with files_unsupported_destination.",
             "type": "object",

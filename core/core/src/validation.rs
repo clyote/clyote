@@ -1091,9 +1091,18 @@ pub(crate) fn validate_stream_selections(
                     crate::partition_retry::PARTITION_RETRY_FIELD,
                     crate::quality::QUALITY_FIELD,
                     crate::protect::FIELD,
+                    crate::sources::row_filter::FIELD,
                 ],
                 errors,
             );
+            if selection.get(crate::sources::row_filter::FIELD).is_some() {
+                errors.push(diagnostic(
+                    crate::sources::row_filter::CODE_UNSUPPORTED,
+                    "pipeline",
+                    format!("{path}/{}", crate::sources::row_filter::FIELD),
+                    "where reads only some rows of a database table. An HTTP API takes the parameters of its config_schema: use those, or a transform stage.",
+                ));
+            }
             if let Some(name) = selection.get(crate::raw_names::RAW_NAME_FIELD)
                 && !name
                     .as_str()

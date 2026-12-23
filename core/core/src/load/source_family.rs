@@ -112,9 +112,15 @@ pub(super) fn load_registered_source(
         return Err(ValidationFailure(errors));
     }
 
-    let source_plan =
-        sources::compile_source_document(&source_type, &source, &without_protection(&pipeline))
-            .map_err(|error| ValidationFailure(vec![error]))?;
+    let mut source_plan = sources::compile_source_document(
+        &source_type,
+        &source,
+        &sources::row_filter::without(without_protection(&pipeline)),
+    )
+    .map_err(|error| ValidationFailure(vec![error]))?;
+    let where_rules = sources::registered(&source_type).and_then(|adapter| adapter.where_rules());
+    sources::row_filter::apply(where_rules, &pipeline, &mut source_plan)
+        .map_err(ValidationFailure)?;
     if selected_destination_type.is_empty() {
         let mut plan = execution::ExecutionPlan::from_source_document_plan(
             source_plan.clone(),
