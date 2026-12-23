@@ -96,11 +96,12 @@ Next: clyote export github-issues --max-records 10
 Run step 3 again and it asks GitHub only for what changed since: here one record in 0.7 seconds, and still one row for each issue. Then ask the rows a question:
 
 ```sh
-clyote query github-issues \
-  "SELECT number, title FROM issues WHERE state = 'open' AND NOT is_pull_request ORDER BY comments DESC LIMIT 5"
+clyote query github-issues "SELECT number, title FROM issues
+  WHERE state = 'open' AND NOT is_pull_request
+  ORDER BY comments DESC LIMIT 5"
 ```
 
-Each row also keeps the record as GitHub sent it, as JSON. The data, the state and the run history are in `pipelines/github-issues/data`, a [local store](docs/operations/run-locally.md); `clyote export --out DIR` writes plain Parquet files. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
+Each row also keeps its whole record as JSON. The data, the state and the run history are in `pipelines/github-issues/data`, a [local store](docs/operations/run-locally.md); `clyote export --out DIR` writes plain Parquet files. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
 
 More APIs are ready to use, among them Stripe, HubSpot and Salesforce, in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
