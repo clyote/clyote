@@ -646,7 +646,8 @@ fn snapshot_table(
     session: &mut dyn CaptureSession,
     database: &str,
     table: &str,
-    select_list: &str,
+    // The columns the pipeline lists, as a select list; none when it lists none.
+    listed: Option<&str>,
     row_limit: Option<usize>,
 ) -> Result<Snapshot, ExecutionError> {
     let table_sql = format!("{}.{}", sql::quote(database), sql::quote(table));
@@ -660,6 +661,13 @@ fn snapshot_table(
     let read = opened.and_then(|(coord, columns)| {
         unlocked?;
         let limit = row_limit.map_or_else(String::new, |rows| format!(" LIMIT {rows}"));
+        // `SELECT *` leaves out an INVISIBLE column, which every row of the log carries: each
+        // column is named, so that the first copy and the changes hold the same ones.
+        let every = || {
+            let names: Vec<String> = columns.iter().map(|(name, _)| sql::quote(name)).collect();
+            names.join(", ")
+        };
+        let select_list = listed.map_or_else(every, str::to_owned);
         let rows = session.rows(&format!("SELECT {select_list} FROM {table_sql}{limit}"))?;
         Ok(Snapshot {
             coord,
@@ -928,8 +936,9 @@ pub(crate) fn execute_cdc(
         // The columns the pipeline lists for the stream. The snapshot selects only them; a binlog
         // row image carries every column, so only they are decoded from it.
         let (database, table, selected_columns) = stream_table(plan, selected.source_index)?;
-        let select_list =
-            clyote_core::sources::columns::select_list(selected_columns.as_deref(), &sql::quote);
+        let select_list = selected_columns
+            .as_deref()
+            .map(|columns| clyote_core::sources::columns::select_list(Some(columns), &sql::quote));
         // Only an incremental stream of a run that keeps positions has one. A full refresh, a
         // sample and a read take a snapshot: they read and propose no position.
         let tracked =
@@ -1106,7 +1115,13 @@ pub(crate) fn execute_cdc(
                 coord,
                 columns,
                 rows,
-            } = snapshot_table(&mut session, database, table, &select_list, row_limit)?;
+            } = snapshot_table(
+                &mut session,
+                database,
+                table,
+                select_list.as_deref(),
+                row_limit,
+            )?;
             context
                 .sink
                 .columns(selected.source_index, columns.iter().map(|(name, _)| name))?;
@@ -1494,7 +1509,7 @@ mod tests {
             coord,
             columns,
             rows,
-        } = snapshot_table(&mut session, "app", "orders", "*", None).expect("snapshot");
+        } = snapshot_table(&mut session, "app", "orders", None, None).expect("snapshot");
         assert_eq!(
             session.statements,
             vec![
@@ -1505,7 +1520,7 @@ mod tests {
                 "SELECT column_name, column_type, character_set_name FROM information_schema.columns \
                  WHERE table_schema = 'app' AND table_name = 'orders' ORDER BY ordinal_position",
                 "UNLOCK TABLES",
-                "SELECT * FROM `app`.`orders`",
+                "SELECT `id` FROM `app`.`orders`",
                 "COMMIT",
             ]
         );
@@ -1520,7 +1535,7 @@ mod tests {
             fail_on: Some("SHOW BINARY LOG STATUS"),
             ..FakeSession::default()
         };
-        snapshot_table(&mut session, "app", "orders", "*", None).expect("snapshot");
+        snapshot_table(&mut session, "app", "orders", None, None).expect("snapshot");
         assert_eq!(
             session.statements[3..5],
             ["SHOW BINARY LOG STATUS", "SHOW MASTER STATUS"]
@@ -1534,7 +1549,7 @@ mod tests {
             fail_on: Some("START TRANSACTION WITH CONSISTENT SNAPSHOT"),
             ..FakeSession::default()
         };
-        assert!(snapshot_table(&mut session, "app", "orders", "*", None).is_err());
+        assert!(snapshot_table(&mut session, "app", "orders", None, None).is_err());
         assert_eq!(
             session.statements[session.statements.len() - 2..],
             ["UNLOCK TABLES", "ROLLBACK"]
@@ -1551,7 +1566,7 @@ mod tests {
         // Both status statements fail: the second one is the fallback.
         session.fail_on = Some("SHOW MASTER STATUS");
         let mut failing = FailBoth(session);
-        assert!(snapshot_table(&mut failing, "app", "orders", "*", None).is_err());
+        assert!(snapshot_table(&mut failing, "app", "orders", None, None).is_err());
         assert_eq!(
             failing.0.statements.last().map(String::as_str),
             Some("ROLLBACK"),
@@ -1682,8 +1697,33 @@ mod tests {
             fail_on: Some("FLUSH TABLES WITH READ LOCK"),
             ..FakeSession::default()
         };
-        assert!(snapshot_table(&mut session, "app", "orders", "*", None).is_err());
+        assert!(snapshot_table(&mut session, "app", "orders", None, None).is_err());
         assert_eq!(session.statements, vec!["FLUSH TABLES WITH READ LOCK"]);
+    }
+
+    #[test]
+    fn the_first_copy_names_the_columns_that_select_star_leaves_out() {
+        let mut session = FakeSession {
+            // The second one is INVISIBLE on the server: its catalog row is like any other.
+            columns: vec![("id", "int", None), ("secret_note", "int", None)],
+            ..FakeSession::default()
+        };
+        snapshot_table(&mut session, "app", "orders", None, None).expect("snapshot");
+        assert!(
+            session
+                .statements
+                .contains(&"SELECT `id`, `secret_note` FROM `app`.`orders`".to_owned()),
+            "{:?}",
+            session.statements
+        );
+        // A listed stream selects what it lists.
+        let mut session = FakeSession::default();
+        snapshot_table(&mut session, "app", "orders", Some("`id`"), None).expect("snapshot");
+        assert!(
+            session
+                .statements
+                .contains(&"SELECT `id` FROM `app`.`orders`".to_owned())
+        );
     }
 
     fn settings_check(settings: &[(&'static str, &'static str)]) -> Result<bool, ExecutionError> {
@@ -2068,8 +2108,8 @@ mod tests {
 
         // The statement of a sample asks for one row more than it takes, and no other has a limit.
         let mut session = FakeSession::default();
-        snapshot_table(&mut session, "app", "orders", "*", Some(513)).expect("snapshot");
-        let select = "SELECT * FROM `app`.`orders` LIMIT 513".to_owned();
+        snapshot_table(&mut session, "app", "orders", None, Some(513)).expect("snapshot");
+        let select = "SELECT `id` FROM `app`.`orders` LIMIT 513".to_owned();
         assert!(session.statements.contains(&select));
     }
 
