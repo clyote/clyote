@@ -35,7 +35,7 @@ fn a_bad_line_is_known_by_its_number() {
 
 #[test]
 fn only_state_on_this_machine_reads_the_file_unasked() {
-    for connector in ["", "local", "duckdb", "devnull"] {
+    for connector in ["", "local", "devnull"] {
         assert!(state_is_local(connector, None), "{connector}");
     }
     for connector in ["bigquery", "gcs", "s3", "postgres", "snowflake", "pubsub"] {

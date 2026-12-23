@@ -121,7 +121,11 @@ pub(crate) fn destination(connector: &str, control: Option<&Value>) {
 fn state_is_local(connector: &str, control: Option<&Value>) -> bool {
     match control {
         Some(control) => control.get("type").and_then(Value::as_str) == Some("local"),
-        None => matches!(connector, "" | "local" | "duckdb" | "devnull"),
+        None => {
+            matches!(connector, "" | "local" | "devnull")
+                || crate::destinations::runtime(connector)
+                    .is_some_and(|runtime| runtime.state_is_a_local_file())
+        }
     }
 }
 
@@ -170,11 +174,10 @@ pub(super) fn value(name: &str) -> Option<String> {
     state.read.as_ref()?.1.get(name).cloned()
 }
 
-/// Whether the file is left unread because the run's state is not on this machine.
+/// Whether a run of a Pipeline that writes to `connector` leaves the file unread.
 #[must_use]
-pub fn withheld() -> bool {
-    let state = state();
-    state.shared && !told(&state).0
+pub fn withheld_for(connector: &str) -> bool {
+    !state_is_local(connector, None) && !told(&state()).0
 }
 
 /// What a message about an unset variable adds after naming it.

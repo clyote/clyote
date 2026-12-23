@@ -172,7 +172,8 @@ pub(super) fn to_fill_lines(done: &Done) -> String {
     } else {
         format!("`.env` in {}", done.dir.display())
     };
-    let place = if clyote_core::secrets::dotenv::withheld() {
+    let connector = done.destination.as_deref().unwrap_or_default();
+    let place = if clyote_core::secrets::dotenv::withheld_for(connector) {
         format!("{file} is read only with --dotenv here, as the run's state is not on this machine")
     } else {
         format!("or as NAME=value lines of {file}")
