@@ -16,6 +16,11 @@ node_modules
 sources/*
 !sources/image-manifest-allowlist.sha256
 !sources/index.json
+!sources/github/
+sources/github/*
+!sources/github/0.1.0/
+sources/github/0.1.0/*
+!sources/github/0.1.0/manifest.yaml
 !sources/pokeapi/
 sources/pokeapi/*
 !sources/pokeapi/0.1.1/

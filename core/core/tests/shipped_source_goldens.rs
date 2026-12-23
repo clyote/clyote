@@ -43,6 +43,7 @@ fn goldens() -> PathBuf {
 fn sample_config(id: &str) -> Value {
     match id {
         "api" => json!({"page_size": 100}),
+        "github" => json!({"owner": "rust-lang", "repositories": ["log"]}),
         "pokeapi" => json!({"page_size": 200}),
         "gtfs-realtime" => json!({
             "vehicle_positions_url": "https://feeds.example.com/vehicle-positions",

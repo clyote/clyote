@@ -1,0 +1,14 @@
+{
+  "origin": "Written for Clyote in the kind: manifest format against the public documentation of each API: PokeAPI (https://pokeapi.co/docs/v2, resource lists and pagination) and the GitHub REST API (https://docs.github.com/en/rest, the pages the manifest's description lists). The PokeAPI file replaced, on 2026-11-30, an earlier file whose independent authorship the audit disputed. The GitHub file is, byte for byte, the one published in clyote/clyote-sources.",
+  "license": "Listed in the image allowlist under the product license.",
+  "patterns": [
+    "sources/github/0.1.0/manifest.yaml",
+    "sources/pokeapi/0.1.0/manifest.yaml",
+    "sources/pokeapi/0.1.1/manifest.yaml"
+  ],
+  "files": [
+    "sources/github/0.1.0/manifest.yaml",
+    "sources/pokeapi/0.1.0/manifest.yaml",
+    "sources/pokeapi/0.1.1/manifest.yaml"
+  ]
+}
