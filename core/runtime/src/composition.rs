@@ -163,7 +163,7 @@ pub fn unset_env_secret(
     let message = clyote_core::dynamic_message(
         format!(
             "{place} reads {reference}, and that environment variable is not set or is empty. {}",
-            clyote_core::secrets::dotenv::hint()
+            clyote_core::secrets::dotenv::hint(reference)
         ),
         "An environment variable that a secret reference names is not set or is empty.",
     );

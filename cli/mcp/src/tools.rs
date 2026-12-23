@@ -855,11 +855,9 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
     let result = Arguments::checked(tool, arguments)
         .and_then(|arguments| {
             let admitted = guard::admit(server, tool, &arguments, class)?;
-            server.mask.add_dotenv(
-                server.workdir.root(),
-                admitted.every_path(),
-                &Value::Object(arguments.0.clone()).to_string(),
-            );
+            server
+                .mask
+                .add_dotenv(server.workdir.root(), admitted.every_path());
             Ok((arguments, admitted))
         })
         .map_err(Stop::from)
@@ -881,7 +879,9 @@ pub(crate) enum ChildEnvironment {
 
 impl ChildEnvironment {
     fn allows(self, name: &OsStr) -> bool {
-        if crate::BASE_ENVIRONMENT.iter().any(|base| name == *base) {
+        if crate::BASE_ENVIRONMENT.iter().any(|base| name == *base)
+            || name == clyote_core::product::env::DOTENV_NAMES
+        {
             return true;
         }
         let name = name.to_str();

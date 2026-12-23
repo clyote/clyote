@@ -671,6 +671,7 @@ directory for a Pipeline kept there.
   `always` does what `--dotenv` does, also for `clyote transform`, `clyote enrich` and `clyote ops`, which
   have no such option.
 - A file that other users can read is warned about.
+- A command started by `clyote mcp` takes only the names the server was given with `--secret-env`.
 
 When a source answers 401 or 403, the message names the secrets the source used and their references,
 never a value. For a manifest that sends no credential, it says that none is registered and how to add one.

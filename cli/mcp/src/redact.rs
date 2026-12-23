@@ -15,13 +15,15 @@ pub(crate) const MASK: &str = "[REDACTED]";
 
 /// The shortest value that is masked. A shorter one would also match ordinary text, such as a
 /// digit inside a count, and destroy the result.
-pub(crate) const MIN_SECRET_BYTES: usize = 6;
+pub(crate) const MIN_SECRET_BYTES: usize = dotenv::MIN_LISTED_BYTES;
 
 #[derive(Default)]
 pub(crate) struct Mask {
     /// Longest first, so a value that contains another is replaced whole. A value once added
     /// stays masked for as long as the server runs.
     needles: RwLock<Vec<String>>,
+    /// The names of `--secret-env`: the only ones a child takes from a `.env`.
+    listed: Vec<String>,
 }
 
 impl Mask {
@@ -45,40 +47,28 @@ impl Mask {
         needles.dedup();
     }
 
-    /// Mask what the `.env` files of a call's projects hold for the variables its documents and
-    /// arguments name: a command the server starts reads them, and no answer gives one back. The
-    /// projects are `root`, the folders between it and each of `paths`, and the configuration
-    /// directory.
-    pub(crate) fn add_dotenv<'a>(
-        &self,
-        root: &Path,
-        paths: impl Iterator<Item = &'a Path>,
-        arguments: &str,
-    ) {
-        let mut text = arguments.to_owned();
+    /// Take the values of `names` in a project's `.env` as secrets too (see [`Self::add_dotenv`]).
+    pub(crate) fn listing(mut self, names: Vec<String>) -> Self {
+        self.listed = names;
+        self
+    }
+
+    /// Mask what the `.env` files of a call's projects hold for the listed names: a command the
+    /// server starts reads them, and no answer gives one back. The projects are `root`, the
+    /// folders between it and each of `paths`, and the configuration directory. No other name is
+    /// looked up, so no answer depends on what else a file holds.
+    pub(crate) fn add_dotenv<'a>(&self, root: &Path, paths: impl Iterator<Item = &'a Path>) {
+        if self.listed.is_empty() {
+            return;
+        }
+        let names: Vec<&str> = self.listed.iter().map(String::as_str).collect();
         let mut folders: Vec<PathBuf> = vec![root.to_path_buf(), dotenv::config_root()];
         for path in paths {
-            if let Ok(document) = std::fs::read_to_string(path) {
-                text.push('\n');
-                text.push_str(&document);
-            }
             folders.extend(
                 path.ancestors()
                     .take_while(|folder| folder.starts_with(root))
                     .map(Path::to_path_buf),
             );
-        }
-        let names: Vec<&str> = text
-            .split("env:")
-            .skip(1)
-            .filter_map(|rest| {
-                rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                    .next()
-            })
-            .filter(|name| !name.is_empty())
-            .collect();
-        if names.is_empty() {
-            return;
         }
         folders.sort();
         folders.dedup();
@@ -158,25 +148,21 @@ mod tests {
     }
 
     #[test]
-    fn the_env_file_of_a_project_is_masked_for_the_names_a_call_names() {
+    fn the_env_file_of_a_project_is_masked_for_the_listed_names() {
         let root = std::env::temp_dir().join(format!("clyote-mcp-dotenv-{}", std::process::id()));
         let folder = root.join("shop/pipelines/orders");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(
             root.join("shop/.env"),
-            "SHOP_KEY=made-up-shop-value\nSHOP_ARG=made-up-arg-value\nOTHER=made-up-other\n",
+            "SHOP_KEY=made-up-shop-value\nOTHER=made-up-other\n",
         )
         .unwrap();
         let pipeline = folder.join("pipeline.yaml");
-        std::fs::write(&pipeline, "secrets:\n  api_key: env:SHOP_KEY\n").unwrap();
-        let mask = Mask::default();
-        mask.add_dotenv(
-            &root,
-            std::iter::once(pipeline.as_path()),
-            r#"{"source_secret":["api_key=env:SHOP_ARG"]}"#,
-        );
-        let text = mask.text("made-up-shop-value made-up-arg-value made-up-other");
-        assert_eq!(text, "[REDACTED] [REDACTED] made-up-other");
+        std::fs::write(&pipeline, "secrets:\n  api_key: env:OTHER\n").unwrap();
+        let mask = Mask::default().listing(vec!["SHOP_KEY".to_owned()]);
+        mask.add_dotenv(&root, std::iter::once(pipeline.as_path()));
+        let text = mask.text("made-up-shop-value made-up-other");
+        assert_eq!(text, "[REDACTED] made-up-other");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

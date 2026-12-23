@@ -118,8 +118,8 @@ struct ServerOptions {
     /// tool is refused until the server is started again.
     #[arg(long, value_name = "N", default_value_t = guard::DEFAULT_MAX_DESTRUCTIVE)]
     max_destructive_calls: usize,
-    /// Give `clyote` this environment variable, which holds a secret: its value is masked in
-    /// everything the server sends. Repeat for several. The value has at least 6 bytes.
+    /// Give `clyote` this variable, or the line of this name in a project's `.env`. It holds a
+    /// secret, masked in everything the server sends. Repeat for several. At least 6 bytes.
     #[arg(long, value_name = "NAME")]
     secret_env: Vec<String>,
     /// Give `clyote` this environment variable, which holds no secret. Repeat for several.
@@ -239,7 +239,9 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
     }
     for name in &cli.server.secret_env {
         let Some(value) = std::env::var_os(name) else {
-            eprintln!("clyote mcp: --secret-env {name}: the variable is not set");
+            eprintln!(
+                "clyote mcp: --secret-env {name}: the variable is not set; a line of a project's `.env` can give it"
+            );
             continue;
         };
         match value.to_str() {
@@ -255,7 +257,20 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
         }
         variables.push((OsString::from(name), value));
     }
-    Ok((variables, Mask::new(&secrets)))
+    // A name of a project's `.env` is taken only when it is listed, as a variable is. Last, so
+    // that it wins over anything passed on.
+    let listed: Vec<String> = cli
+        .server
+        .secret_env
+        .iter()
+        .filter(|name| !name.contains(','))
+        .cloned()
+        .collect();
+    variables.push((
+        OsString::from(clyote_core::product::env::DOTENV_NAMES),
+        OsString::from(listed.join(",")),
+    ));
+    Ok((variables, Mask::new(&secrets).listing(listed)))
 }
 
 /// Verify installed executables under a smaller deadline than tool requests.

@@ -85,7 +85,7 @@ Warning: api_token expires in 9 days
 ```
 
 A log reader gets the event `clyote_secret_expiring` with severity `WARNING`, the secret's name, the date and the
-days left, also in the OpenTelemetry export of a run. Days are counted in UTC. The date is a notice only: the exit
+days left. Over OpenTelemetry it is exported by `run` only: `validate`, `check` and `sample` export nothing. Days are counted in UTC. The date is a notice only: the exit
 code does not change, and after it the run still tries. A 401 then adds that the key has probably expired.
 `show pipeline` lists the dates.
 
@@ -94,11 +94,17 @@ runs the Pipeline before you add a date.
 
 ## What an agent sees over MCP
 
+An agent writes both the name of a reference and the address the key is sent to, and text it reads can lead it.
+So the MCP server uses only the keys you list when you start or install it, whether they are variables of your
+shell or lines of the project's `.env`:
+
+```sh
+clyote mcp install claude --project --secret-env ORDERS_API_API_TOKEN
+```
+
+- A name that is not listed is refused before any request. The message says to add `--secret-env NAME`, in the
+  same words whether or not your `.env` holds the name.
+- A variable that is set wins over the `.env`. A value has at least 6 bytes, so that it can be masked.
 - Names and references, never a value. `create_pipeline` returns the references still to fill as
-  `references_to_fill`.
-- A refused request names the secrets the source used and their references.
-- The commands the server starts read the project's `.env` by the same rules as yours, and the server masks the
-  values of the names the Pipeline references in what it sends back. The agent writes those names and the
-  address they are sent to: keep in that `.env` only keys scoped to the APIs under test.
-- A variable of your shell reaches those commands only when you started the server with `--secret-env NAME`.
-  See [the MCP server](mcp.md) for what a secret passed that way can and cannot protect.
+  `references_to_fill`, and a refused request names the secrets the source used and their references.
+- See [the MCP server](mcp.md) for what a listed secret can and cannot be protected from.

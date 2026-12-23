@@ -455,7 +455,7 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         // The server gives its children only the variables its start names.
         cause["fix"] = if SECRET_UNREAD.contains(&code) {
             Value::from(format!(
-                "{fix} The server passes a variable on only when it is started with `--secret-env NAME`, once for each name an `env:` reference gives."
+                "{fix} The server passes on a variable, or a line of the project's `.env`, only when it is started with `--secret-env NAME`, once for each name an `env:` reference gives."
             ))
         } else {
             Value::from(fix)

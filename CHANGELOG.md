@@ -9,7 +9,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Added
 
-- A command on your machine reads an `env:NAME` secret from the `.env` of the project when the variable is not set. Only the names the Pipeline references are taken, a set variable wins, `serve` never reads the file, and with the run's state elsewhere it takes `--dotenv`. See [Secrets from `.env`](docs/reference/cli.md#secrets-from-env).
+- A command on your machine reads an `env:NAME` secret from the `.env` of the project when the variable is not set. Only the names the Pipeline references are taken, a set variable wins, `serve` never reads the file, and with the run's state elsewhere it takes `--dotenv`. Under `clyote mcp`, only the names listed with `--secret-env` are taken. See [Secrets from `.env`](docs/reference/cli.md#secrets-from-env).
 - `clyote create pipeline` no longer refuses a required secret nobody gave: it writes `env:<MANIFEST>_<FIELD>`, adds `.env` to `.gitignore` and says what to set. `--json` and MCP list the references as `references_to_fill`.
 - A 401 or 403 from a source names the secrets the source used and their references. For a manifest with no authentication it says that none is registered and how to add one. `run --json` has it as `credentials`.
 - A secret may say when it expires, as a block of `from` and `expires_on`, or with `create pipeline --source-secret-expires` and `--destination-secret-expires`. From 14 days before, `validate`, `check`, `sample` and `run` warn (`clyote_secret_expiring`), and after the date a 401 adds that the key has probably expired. The exit code does not change. An older release refuses a Pipeline that has the block with `CLY-SECRET-REFERENCE-INVALID`.

@@ -319,7 +319,7 @@ fn resolution_failure(
         let message = dynamic_message(
             format!(
                 "`secrets.{key}` of the source reads {reference}, and that environment variable is not set or is empty. {}",
-                crate::secrets::dotenv::hint()
+                crate::secrets::dotenv::hint(reference)
             ),
             "An environment variable that a secret reference names is not set or is empty.",
         );

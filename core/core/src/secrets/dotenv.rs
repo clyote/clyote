@@ -8,7 +8,10 @@
 //!
 //! The file is read when the run's state is on this machine. With the state in a place others
 //! share, a laptop's test keys would move the shared cursors, so it is read only when the person
-//! asks (`--dotenv`). A server never reads it.
+//! asks (`--dotenv`). `clyote serve` never reads it.
+//!
+//! A process that `clyote mcp` starts takes only the names the server was started with
+//! (`--secret-env`): an agent writes both the name and the address a key is sent to.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -23,6 +26,8 @@ use crate::product::{CONFIG_DIRECTORY_NAME, env};
 /// The file, in the project folder.
 pub const FILE: &str = ".env";
 const MAX_FILE_BYTES: u64 = 1 << 20;
+/// The shortest value a server's child takes: a shorter one could not be masked.
+pub const MIN_LISTED_BYTES: usize = 6;
 /// What `CLYOTE_DOTENV` says to a process, and so to the children it starts.
 const NEVER: &str = "off";
 const ASKED: &str = "always";
@@ -46,6 +51,8 @@ fn state() -> MutexGuard<'static, State> {
 }
 
 /// The configuration directory, highest precedence first.
+// When the home folder moves to `~/.clyote` (`home.rs`, branch `control-anywhere`), take the path
+// from there, so that the home bundle's `.env` moves with it.
 #[must_use]
 pub fn config_root() -> PathBuf {
     let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
@@ -161,6 +168,14 @@ fn told(state: &State) -> (bool, bool) {
 
 /// The value the `.env` of the project holds for `name`, when the file is read at all.
 pub(super) fn value(name: &str) -> Option<String> {
+    let listed = listed();
+    // Before the file is opened, so that nothing tells whether it holds an unlisted name.
+    if listed
+        .as_deref()
+        .is_some_and(|listed| !is_listed(listed, name))
+    {
+        return None;
+    }
     let mut state = state();
     let (asked, forbidden) = told(&state);
     if forbidden || (state.shared && !asked) {
@@ -171,7 +186,17 @@ pub(super) fn value(name: &str) -> Option<String> {
         let values = load(&folder.join(FILE));
         state.read = Some((folder, values));
     }
-    state.read.as_ref()?.1.get(name).cloned()
+    let value = state.read.as_ref()?.1.get(name)?;
+    (listed.is_none() || value.len() >= MIN_LISTED_BYTES).then(|| value.clone())
+}
+
+/// The names the server that started this process lets it take from the file.
+fn listed() -> Option<String> {
+    std::env::var_os(env::DOTENV_NAMES).map(|names| names.to_string_lossy().into_owned())
+}
+
+fn is_listed(listed: &str, name: &str) -> bool {
+    listed.split(',').any(|each| each == name)
 }
 
 /// Whether a run of a Pipeline that writes to `connector` leaves the file unread.
@@ -180,22 +205,29 @@ pub fn withheld_for(connector: &str) -> bool {
     !state_is_local(connector, None) && !told(&state()).0
 }
 
-/// What a message about an unset variable adds after naming it.
+/// What a message about the unset variable of `reference` adds after naming it.
 #[must_use]
-pub fn hint() -> &'static str {
+pub fn hint(reference: &str) -> String {
+    let name = reference.strip_prefix("env:").unwrap_or(reference);
+    if listed().is_some_and(|listed| !is_listed(&listed, name)) {
+        return format!(
+            "The MCP server takes only the names it was started with: start it with `--secret-env {name}`."
+        );
+    }
     let state = state();
     let (asked, forbidden) = told(&state);
     let has_file = state
         .folder
         .as_ref()
         .is_some_and(|folder| folder.join(FILE).is_file());
-    if forbidden {
+    let words = if forbidden {
         "Set it, then run the command again."
     } else if state.shared && !asked && has_file {
         "Set it, then run the command again. `.env` is not read while the run's state is not on this machine: pass `--dotenv` to read it."
     } else {
         "Set it, or write it in the project's `.env`, then run the command again."
-    }
+    };
+    words.to_owned()
 }
 
 /// The values `folder/.env` holds for `names`: what a server that starts commands masks in what

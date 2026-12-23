@@ -46,6 +46,15 @@ fn only_state_on_this_machine_reads_the_file_unasked() {
 }
 
 #[test]
+fn a_listed_name_is_a_whole_name() {
+    assert!(is_listed("ORDERS_KEY,SHOP_KEY", "SHOP_KEY"));
+    for name in ["SHOP", "KEY", "ORDERS_KEY,SHOP_KEY", ""] {
+        assert!(!is_listed("ORDERS_KEY,SHOP_KEY", name), "{name}");
+    }
+    assert!(!is_listed("", "SHOP_KEY"));
+}
+
+#[test]
 fn a_server_masks_the_names_it_asks_for_and_no_other() {
     let folder = std::env::temp_dir().join(format!("clyote-dotenv-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
