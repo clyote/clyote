@@ -423,6 +423,46 @@ fn detect_pagination_and_infer_schema_write_the_manifest_they_read() {
     );
 }
 
+/// With `pipeline`, the file written is the manifest its source names.
+#[test]
+fn write_through_a_pipeline_completes_the_manifest_its_source_names() {
+    let dir = scenario_dir("write-through-pipeline");
+    let work = dir.join("work");
+    let api = Api::start(&dir);
+    let file = work.join(ORDERS);
+    let mut session = api.session(&dir, &["--allow-effects"]);
+    let created = session.call(
+        "create_manifest",
+        with(&api.manifest_arguments(), json!({"write": true})),
+    );
+    succeeded(&created);
+    let pipeline = session.call(
+        "create_pipeline",
+        json!({
+            "name": "orders",
+            "source": "orders-api",
+            "source_secret": [format!("api_token=env:{TOKEN}")],
+            "destination": "local",
+            "destination_value": [format!("path={}", work.join("data").display()), "format=parquet"],
+            "stream": ["orders"],
+        }),
+    );
+    succeeded(&pipeline);
+    for (tool, then) in [
+        ("detect_pagination", "Call infer_schema."),
+        ("infer_schema", "Call validate."),
+    ] {
+        let before = text(&file);
+        let completed = session.call(tool, json!({"pipeline": "orders", "write": true}));
+        let body = succeeded(&completed);
+        assert_eq!(body["written"], ORDERS, "{body}");
+        assert_eq!(body["next"], then, "{body}");
+        assert_ne!(text(&file), before, "{tool}");
+        assert_eq!(body["manifest"].as_str(), Some(text(&file).as_str()));
+    }
+    session.finish();
+}
+
 /// From an API to a run over MCP alone: the test writes no file in the working directory.
 #[test]
 fn an_agent_without_file_tools_goes_from_an_api_to_a_run() {
