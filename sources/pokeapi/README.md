@@ -1,8 +1,8 @@
 # pokeapi source
 
-Reads the public PokeAPI list of Pokémon, with no authentication. It is a bundled manifest of the `api` type, and the one the DuckDB quickstart of [Run locally](../../docs/operations/run-locally.md) loads.
+Reads the public PokeAPI list of Pokémon, with no authentication. It is a bundled manifest of the `api` type.
 
-Evidence: Tested, as the `api` type. That quickstart reads the public PokeAPI.
+Evidence: Tested, as the `api` type. The tests that read the public PokeAPI are ignored unless asked for.
 
 Reference: [docs/reference/sources/api.md](../../docs/reference/sources/api.md)
 

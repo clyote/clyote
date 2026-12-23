@@ -12,45 +12,50 @@ with `--no-default-features` adds it with `--features localfs` (the `local` prof
 
 ## The destination block
 
-A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds.
+A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds. The examples load the issues and pull requests of the public repository [rust-lang/log](https://github.com/rust-lang/log), which needs no account and no token.
 
 ```sh
-# 1. A bundle for this guide, and one Pipeline that reads the PokeAPI manifest shipped inside the binary.
+# 1. A bundle for this guide, and one Pipeline that reads the GitHub manifest shipped inside the binary.
 mkdir -p target/local-guide && cd target/local-guide
-clyote create pipeline pokeapi-raw --source pokeapi \
-  --destination local --destination-value path=data/raw --destination-value format=parquet \
-  --write-mode append --yes
+clyote create pipeline github-issues --source github \
+  --source-value owner=rust-lang --source-value 'repositories=["log"]' \
+  --stream issues:incremental --write-mode append_deduped \
+  --destination local --destination-value path=data/raw --destination-value format=parquet --yes
 
 # 2. Validate offline: no network, nothing written.
-clyote validate pipeline pipelines/pokeapi-raw/pipeline.yaml
+clyote validate pipeline github-issues
 ```
 
-Step 2 prints `Pipeline pokeapi-raw is valid. Source pokeapi and destination local are valid too.`, `1 stream selected.` and `Source type: api`; through a pipe, or with `--verbose`, the digests of the documents follow. The file the first command wrote is `pipelines/pokeapi-raw/pipeline.yaml`:
+Step 2 says that the Pipeline `github-issues` is valid, and so are its source and destination, then `1 stream selected.` and `Source type: api`; through a pipe, or with `--verbose`, the digests of the documents follow. The file the first command wrote is `pipelines/github-issues/pipeline.yaml`:
 
 ```yaml
 # yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json
 api_version: clyote/v1
 kind: pipeline
-id: pokeapi-raw
+id: github-issues
 
 extract:
   source:
-    manifest: pokeapi
+    manifest: github
+    config:
+      owner: rust-lang
+      repositories:
+        - log
   destination:
     manifest: local
     config:
       format: parquet
       path: data/raw
   streams:
-    - name: pokemon
-      sync_mode: full_refresh
+    - name: issues
+      sync_mode: incremental
   output:
-    write_mode: append
+    write_mode: append_deduped
 ```
 
-The command also copied the manifest to `manifests/pokeapi/manifest.yaml` and pinned it in `product.lock`. The write mode and an optional `prefix` below the directory belong to the Pipeline's `output` block, as for every destination.
+The command also copied the manifest to `manifests/github/manifest.yaml` and pinned it in `product.lock`. The write mode and an optional `prefix` below the directory belong to the Pipeline's `output` block, as for every destination.
 
-`path` takes the place of `bucket`. It may be absolute or relative to the directory of the Pipeline file (here `pipelines/pokeapi-raw/data/raw`), whatever the working directory is. A leading `./` is allowed; `..` is refused. `clyote validate` checks it offline without creating the store:
+`path` takes the place of `bucket`. It may be absolute or relative to the directory of the Pipeline file (here `pipelines/github-issues/data/raw`), whatever the working directory is. A leading `./` is allowed; `..` is refused. `clyote validate` checks it offline without creating the store:
 
 | Code | When |
 |---|---|
@@ -61,14 +66,14 @@ A local destination has no `bucket` and no `table: iceberg`, and its Pipeline ha
 
 ## Raw: Clyote writes a directory
 
-The Pipeline above is the whole configuration of the raw run. Any manifest works in its place, and a stream with a cursor can select `incremental` with `--stream NAME:incremental` when it is created. The stream is written with the schema its manifest declares. This command contacts `pokeapi.co`:
+The Pipeline above is the whole configuration of the raw run. Any manifest works in its place. The stream `issues` has a cursor, so step 1 selected it as `incremental` with `--stream issues:incremental`. The stream is written with the schema its manifest declares. This command contacts `api.github.com`, which without a token answers 60 requests an hour; this load takes 8:
 
 ```sh
-# 3. Read the list of Pokémon and commit it to pipelines/pokeapi-raw/data/raw.
-clyote run pipelines/pokeapi-raw/pipeline.yaml --idempotency-key pokeapi-raw-1
+# 3. Read the issues of rust-lang/log and commit them to pipelines/github-issues/data/raw.
+clyote run github-issues --idempotency-key github-issues-1
 ```
 
-A rerun with the same `--idempotency-key` returns the stored outcome (`"reused": true` with `--json`) and reads nothing. A run with a new key reads again, and from the cursor the previous run committed when the stream is incremental. Here the stream is `full_refresh` with `append`, so each new key adds the records again.
+A rerun with the same `--idempotency-key` returns the stored outcome (`"reused": true` with `--json`) and reads nothing. A run with a new key asks GitHub only for what changed since the cursor the previous run committed, and `append_deduped` keeps one row for each issue.
 
 ## Export committed data
 
@@ -76,10 +81,10 @@ Because a local store keeps objects under hashed names with a 20-byte header, us
 
 ```sh
 # Decode and print up to 5 committed rows as JSON Lines (default limit: 100)
-clyote export pipelines/pokeapi-raw/pipeline.yaml --jsonl --max-records 5
+clyote export github-issues --jsonl --max-records 5
 
 # Copy each committed part as a plain Parquet, Avro, CSV, ORC or JSON Lines file, one folder per stream
-clyote export pipelines/pokeapi-raw/pipeline.yaml --out ./exported
+clyote export github-issues --out ./exported
 ```
 
 `--stream <name>` limits either mode to one committed stream (an unknown stream exits 64 and lists the streams that exist). `--out` verifies each part's generation, size, and SHA-256 digest, strips the store header, refuses to overwrite an existing file, and prints a summary of streams, parts, bytes, and committed records. Use an output directory outside the store. `--jsonl` writes only JSON Lines to standard output in a stable order. A pipeline with no commit yet exits 1 (`pipeline_not_found`), which is what both commands print before step 3 has run.
@@ -90,52 +95,66 @@ A `transform` stage is held by the same Pipeline, under its `transform` key. `cl
 
 ```sh
 # 4. Add a transform stage to the Pipeline. The default is one output table for the one selected stream.
-clyote create stage --pipeline pipelines/pokeapi-raw/pipeline.yaml --kind transform
+clyote create stage --pipeline github-issues --kind transform
 ```
 
-The lines it adds to `pipeline.yaml` are:
+The lines it adds to `pipeline.yaml` begin with these; `properties` goes on with every column of the stream:
 
 ```yaml
 transform:
-  pokeapi-raw-transform:
+  github-issues-transform:
     # What the SQL reads: the rows committed for each stream.
     inputs:
-      - stream: pokemon
+      - stream: issues
     # The tables the stage writes. Edit the SQL file of each.
     outputs:
-      pokemon_clean:
-        sql: sql/pokemon_clean.sql
-        # No primary key to use: these are the required columns. Keep those that identify a row.
+      issues_clean:
+        sql: sql/issues_clean.sql
         primary_key:
-          - name
-          - url
+          - id
         schema:
           type: object
           properties:
-            name:
-              type: string
-            url:
-              type: string
-              format: uri
-          required:
-            - name
-            - url
+            assignees:
+              type:
+                - string
+                - "null"
 ```
 
-and `pipelines/pokeapi-raw/sql/pokemon_clean.sql` holds a query to edit: rename, cast and filter the columns of the relation `pokemon`, which is the raw rows.
+and `pipelines/github-issues/sql/issues_clean.sql` holds a query to edit: rename, cast and filter the columns of the relation `issues`, which is the raw rows.
 
 ```sql
--- Starter SQL of a transform stage for stream `pokemon`. Edit freely: rename, cast and filter columns.
--- `pokemon` is the raw relation: the rows the raw pipeline committed.
+-- Starter SQL of a transform stage for stream `issues`. Edit freely: rename, cast and filter columns.
+-- `issues` is the raw relation: the rows the raw pipeline committed.
+-- `assignees`, `labels`, `milestone`, `pull_request`, `user`: arrays, objects and mixed types arrive as JSON text, and the schema declares them as strings.
 SELECT
-  "name",
-  "url"
-FROM pokemon
+  "assignees",
+  "author_association",
+  "author_login",
+  "body",
+  "closed_at",
+  "comments",
+  "created_at",
+  "html_url",
+  "id",
+  "is_pull_request",
+  "labels",
+  "locked",
+  "milestone",
+  "number",
+  "pull_request",
+  "repository",
+  "state",
+  "state_reason",
+  "title",
+  "updated_at",
+  "user"
+FROM issues
 ```
 
 ```sh
 # 5. After step 3 has committed, transform what it committed.
-clyote run pipelines/pokeapi-raw/pipeline.yaml.pokeapi-raw-transform --idempotency-key pokeapi-raw-transform-1
+clyote run -s github-issues.transform --idempotency-key github-issues-transform-1
 ```
 
 The default build of `clyote` holds the transform stage ([transform stages](transform.md#stages-in-the-pipeline) describes them, `run PIPELINE.STAGE` and the stage's output pipeline). Each run of the stage reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
@@ -153,89 +172,47 @@ From the repository root:
 # 1. Build the cloud-free binary (features: http, duckdb, localfs).
 cargo build --release --locked -p clyote --no-default-features --features local
 
-# 2. Copy the PokeAPI manifest into a bundle and write the Pipeline document.
-mkdir -p target/quickstart/manifests/pokeapi target/quickstart/pipelines/pokeapi-duckdb
-cp sources/pokeapi/0.1.1/manifest.yaml target/quickstart/manifests/pokeapi/manifest.yaml
+# 2. Copy the GitHub manifest into a bundle and write the Pipeline document.
+mkdir -p target/quickstart/manifests/github target/quickstart/pipelines/github-issues-duckdb
+cp sources/github/0.1.0/manifest.yaml target/quickstart/manifests/github/manifest.yaml
 
-cat > target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml <<'EOF'
+cat > target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml <<'EOF'
 api_version: clyote/v1
 kind: pipeline
-id: pokeapi-duckdb
+id: github-issues-duckdb
 
 extract:
   source:
-    manifest: pokeapi
+    manifest: github
+    config:
+      owner: rust-lang
+      repositories:
+        - log
   destination:
     manifest: duckdb
     config:
-      path: target/pokeapi.duckdb
+      path: target/github.duckdb
   streams:
-    - name: pokemon
-      sync_mode: full_refresh
+    - name: issues
+      sync_mode: incremental
   output:
-    write_mode: overwrite
+    write_mode: append_deduped
     table_prefix: clyote
 EOF
 
 # 3. Validate the Pipeline and the manifest offline.
-./target/release/clyote validate pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
+./target/release/clyote validate pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 
 # 4. Read a few sample pages and check them against the schema. Writes nothing.
-./target/release/clyote sample target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
+./target/release/clyote sample target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 
-# 5. Extract the list of Pokémon into target/pokeapi.duckdb.
-./target/release/clyote run target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
+# 5. Load the issues of rust-lang/log into target/github.duckdb.
+./target/release/clyote run target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 ```
 
-Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote.clyote_pokemon`. A second run replaces the rows. The table `clyote_pokemon` has the typed columns `name` and `url`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). Count the rows with `duckdb -readonly target/pokeapi.duckdb "SELECT count(*) FROM clyote_pokemon"`.
+Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote.clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). Count the rows with `duckdb -readonly target/github.duckdb "SELECT count(*) FROM clyote_issues"`.
 
-The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the bundle (the parent of `pipelines/`). The DuckDB `path` is used as written, so it is relative to the directory you run `clyote` from.
-
-### The manifest this quickstart runs
-
-The PokeAPI manifest, written for Clyote from the [public documentation of the API](https://pokeapi.co/docs/v2), without its leading comment:
-
-```yaml
-api_version: clyote/v1
-kind: manifest
-id: pokeapi
-version: 0.1.1
-config_schema:
-  type: object
-  additionalProperties: false
-  properties:
-    page_size:
-      description: Resources requested per page (the `limit` query parameter).
-      type: integer
-      minimum: 1
-      maximum: 1000
-      default: 200
-base_url: https://pokeapi.co/api/v2/
-auth:
-  type: none
-streams:
-  - name: pokemon
-    path: pokemon
-    method: GET
-    records_path:
-      - results
-    pagination:
-      type: offset
-      page_size: "{{ config.page_size }}"
-      offset_param: offset
-      limit_param: limit
-    schema:
-      type: object
-      properties:
-        name:
-          type: string
-        url:
-          type: string
-          format: uri
-      required:
-        - name
-        - url
-```
+The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the bundle (the parent of `pipelines/`). The DuckDB `path` is used as written, so it is relative to the directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](../../sources/github/0.1.0/manifest.yaml) is written from GitHub's public documentation.
 
 ## Guarantees
 

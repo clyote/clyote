@@ -198,7 +198,7 @@ Examples that run it from an orchestrator: [`deploy/orchestrators/airflow/clyote
 
 - **Templates**: [`deploy/compose/compose.yaml`](../../deploy/compose/compose.yaml), [`deploy/compose/.env.example`](../../deploy/compose/.env.example).
 - **Status**: Example only. Validated as a file; not run (see [Docker Compose](docker-compose.md)).
-- **How it works**: One load of the bundled PokeAPI source into PostgreSQL 17 with `clyote run`, in an image built from `deploy/Dockerfile` with `http,postgres-destination`. The password is an `env:` reference. Compose runs the load once; a scheduler repeats it.
+- **How it works**: One load of the bundled GitHub source into PostgreSQL 17 with `clyote run`, in an image built from `deploy/Dockerfile` with `http,postgres-destination`. The password is an `env:` reference. Compose runs the load once; a scheduler repeats it.
 
 ### Kubernetes CronJob
 

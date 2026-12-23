@@ -262,10 +262,12 @@ which file is the source and which one connects it.
 At a terminal a question shows the values a setting allows and, in brackets, the one the destination
 suggests, which Enter takes. Without a terminal, or with `--yes`, a required value of the destination
 that has a suggestion takes it, and the output says so. For `local` these are `format: parquet` and
-`path: data`, a folder beside the Pipeline file, so this is a whole command:
+`path: data`, a folder beside the Pipeline file. The commands with `--source shop` read the manifest of an
+example shop, at `manifests/shop/manifest.yaml` ([one to copy](../examples/shop-transform/manifests/shop/manifest.yaml),
+whose address `https://api.example.com/v1/` is an example). With it in the bundle, this is a whole command:
 
 ```sh
-clyote create pipeline pokemon --source pokeapi --destination local
+clyote create pipeline orders --source shop --destination local
 ```
 
 A database is read the same way. Name each table with `--stream SCHEMA.TABLE`; at a terminal the command
@@ -294,12 +296,12 @@ Every question has a flag, so the same runs without a terminal. Over a manifest 
 entirely offline:
 
 ```sh
-clyote show manifest pokeapi
+clyote show manifest shop
 clyote show destination local
-clyote create pipeline pokemon --source pokeapi \
-  --destination local --destination-value path=/var/lib/clyote/pokemon \
+clyote create pipeline orders --source shop \
+  --destination local --destination-value path=/var/lib/clyote/orders \
   --destination-value format=parquet --dir ./pipelines-repo --yes
-clyote create pipeline pokemon --source pokeapi \
+clyote create pipeline orders-gcs --source shop \
   --destination gcs --destination-value bucket=example-bucket \
   --destination-value format=parquet --dir ./pipelines-repo --yes
 ```
@@ -410,7 +412,7 @@ Without a terminal the command never asks. `--interactive` without a terminal ex
 Validate the result and commit the generated files:
 
 ```sh
-clyote validate pipeline ./pipelines-repo/pipelines/pokemon/pipeline.yaml
+clyote validate pipeline ./pipelines-repo/pipelines/orders/pipeline.yaml
 ```
 
 ## clyote create manifest --from-registry
@@ -419,9 +421,9 @@ Every official source manifest is published in versions that never change, and t
 moves independently of the version of Clyote. `create manifest --from-registry` downloads one of them into the bundle:
 
 ```sh
-clyote create manifest pokeapi --from-registry                 # the newest version this binary supports
-clyote create manifest pokeapi@0.1.0 --from-registry --dir .   # one version
-clyote create manifest pokeapi --from-registry --force       # replace the manifest the bundle already has
+clyote create manifest github --from-registry                 # the newest version this binary supports
+clyote create manifest github@0.1.0 --from-registry --dir .   # one version
+clyote create manifest github --from-registry --force        # replace the manifest the bundle already has
 ```
 
 - **Where it reads.** The index `index.json` and the files come from the `main` branch of the public
@@ -613,15 +615,6 @@ There are two views for a person. Both need standard error to be a terminal.
 
 A command, with no level named, prints steps and no JSON events. One finished step is one line: a
 mark, a short label, the value, and details.
-
-```
-  ✓ Records      under results
-  ✓ Pagination   next_url (1 request)
-  ✓ Schema       2 fields from 60 records; the source may have more
-  ✓ Wrote        manifests/poke/manifest.yaml
-
-  Next: clyote create pipeline poke --source poke
-```
 
 `create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run` report steps.
 A run also prints the progress of each stream. A warning is one line. An error starts with

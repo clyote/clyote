@@ -14,11 +14,14 @@ The `schema` of a stream is the schema the stream is written with. A Pipeline do
 
 ## Golden Examples
 
-### 1. PokeAPI Full-Refresh (`offset` pagination)
+### 1. Shop full refresh (`offset` pagination)
+
+The orders of an example shop: `https://api.example.com/v1/` is an example address.
+
 ```yaml
 api_version: clyote/v1
 kind: manifest
-id: pokeapi
+id: shop
 version: 0.1.0
 config_schema:
   type: object
@@ -29,15 +32,15 @@ config_schema:
       minimum: 1
       maximum: 1000
       default: 200
-base_url: https://pokeapi.co/api/v2/
+base_url: https://api.example.com/v1/
 auth:
   type: none
 streams:
-  - name: pokemon
-    path: pokemon
+  - name: orders
+    path: orders
     method: GET
     records_path:
-      - results
+      - data
     pagination:
       type: offset
       page_size: "{{ config.page_size }}"
@@ -46,14 +49,20 @@ streams:
     schema:
       type: object
       properties:
-        name:
+        id:
+          type: integer
+        status:
           type: string
-        url:
+        total:
+          type: number
+        created_at:
           type: string
-          format: uri
+          format: date-time
       required:
-        - name
-        - url
+        - id
+        - status
+        - total
+        - created_at
 ```
 
 ### 2. Fixed-Window Incremental (Date Cursor)

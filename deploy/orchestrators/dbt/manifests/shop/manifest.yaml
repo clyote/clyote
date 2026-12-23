@@ -1,0 +1,124 @@
+# The API of an example shop: orders, customers and products. https://api.example.com/v1/ is an
+# example address: put the address of your own API in `base_url`. Each list answers a page under
+# `data` and takes the `limit` and `offset` query parameters; `orders` also takes
+# `updated_since`. The example needs no authentication.
+api_version: clyote/v1
+kind: manifest
+id: shop
+version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    page_size:
+      description: Records requested per page (the `limit` query parameter).
+      type: integer
+      minimum: 1
+      maximum: 1000
+      default: 200
+    start_date:
+      description: Where an incremental load of orders starts, by update time.
+      type: string
+      format: date-time
+      default: "2026-01-01T00:00:00Z"
+base_url: https://api.example.com/v1/
+auth:
+  type: none
+streams:
+  - name: orders
+    path: orders
+    method: GET
+    primary_key:
+      - id
+    records_path:
+      - data
+    pagination:
+      type: offset
+      page_size: "{{ config.page_size }}"
+      offset_param: offset
+      limit_param: limit
+    incremental:
+      cursor_field: updated_at
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      start: "{{ config.start_date }}"
+      start_param: updated_since
+      inject_into: request_parameter
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
+        customer_id:
+          type: integer
+        product_id:
+          type: integer
+        quantity:
+          type: integer
+        total:
+          type: number
+        status:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - total
+        - status
+        - created_at
+        - updated_at
+  - name: customers
+    path: customers
+    method: GET
+    primary_key:
+      - id
+    records_path:
+      - data
+    pagination:
+      type: offset
+      page_size: "{{ config.page_size }}"
+      offset_param: offset
+      limit_param: limit
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
+        country:
+          type: string
+        segment:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+        - id
+  - name: products
+    path: products
+    method: GET
+    primary_key:
+      - id
+    records_path:
+      - data
+    pagination:
+      type: offset
+      page_size: "{{ config.page_size }}"
+      offset_param: offset
+      limit_param: limit
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        category:
+          type: string
+        price:
+          type: number
+      required:
+        - id
+        - name

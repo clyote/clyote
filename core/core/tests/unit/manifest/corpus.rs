@@ -178,7 +178,7 @@ fn the_corpus_holds_the_official_sources_the_examples_and_the_fixtures() {
         "sources/pokeapi/0.1.0/manifest.yaml",
         "docs/examples/streaming-source/manifest.yaml",
         "core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml",
-        "docs/operations/run-locally.md#yaml-block-3",
+        "docs/examples/shop-transform/manifests/shop/manifest.yaml",
     ] {
         assert!(
             origins.iter().any(|origin| origin == expected),

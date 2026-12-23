@@ -930,9 +930,9 @@ fn the_old_words_of_a_stage_answer_with_the_new_command() {
 #[test]
 fn the_extract_and_transform_example_validates() {
     let example =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/pokeapi-transform");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/shop-transform");
     let output = Command::new(BINARY)
-        .args(["validate", "--pipeline", "pipelines/pokeapi/pipeline.yaml"])
+        .args(["validate", "--pipeline", "pipelines/orders/pipeline.yaml"])
         .current_dir(example)
         .stdin(Stdio::null())
         .output()
@@ -945,7 +945,7 @@ fn the_extract_and_transform_example_validates() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        stdout.contains("Stage species (transform): valid."),
+        stdout.contains("Stage orders-transform (transform): valid."),
         "{stdout}"
     );
 }

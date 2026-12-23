@@ -1,15 +1,15 @@
 //! Runs the commands and checks the documents of `docs/operations/run-locally.md` (the local
 //! directory sections) as they are written, on the default build, offline.
 //!
-//! The guide teaches one bundle, `target/local-guide`, with one Pipeline, `pokeapi-raw`, that has
+//! The guide teaches one bundle, `target/local-guide`, with one Pipeline, `github-issues`, that has
 //! a `local` destination block, and then a `transform` stage added to it. The test runs the `sh` blocks
 //! that need no network in a scratch directory with `sh -e`, and checks that each YAML and SQL block
 //! the guide shows is the file the command wrote. The blocks that send requests (`clyote run`) or
 //! need another executable (`clyote-transform run`, `clyote export`, which `cli/ops/tests/run_locally_guide.rs`
-//! runs) are not run here, and the ignored test runs the one that contacts `pokeapi.co`:
+//! runs) are not run here, and the ignored test runs the one that contacts `api.github.com`:
 //!
 //! ```sh
-//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote-extract --test run_locally_guide -- --ignored
+//! CLYOTE_LIVE_GITHUB=1 cargo test --locked -p clyote-extract --test run_locally_guide -- --ignored
 //! ```
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
 
@@ -20,7 +20,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const BUNDLE: &str = "target/local-guide";
-const PIPELINE: &str = "pipelines/pokeapi-raw/pipeline.yaml";
+const NAME: &str = "github-issues";
+const PIPELINE: &str = "pipelines/github-issues/pipeline.yaml";
 
 const DESTINATION: &str = "\n## The destination block\n";
 const RAW: &str = "\n## Raw: Clyote writes a directory\n";
@@ -188,10 +189,10 @@ fn every_command_of_the_local_sections_names_the_one_pipeline() {
                     continue;
                 }
                 seen += 1;
-                // The Pipeline, alone or with one of its parts after a dot.
+                // The Pipeline by name, alone or with one of its parts after a dot.
                 assert!(
                     command.split_whitespace().any(|word| word
-                        .strip_prefix(PIPELINE)
+                        .strip_prefix(NAME)
                         .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))),
                     "{command}"
                 );
@@ -220,11 +221,14 @@ fn the_destination_block_commands_work_as_written_and_write_the_document_shown()
     assert!(
         scratch
             .bundle()
-            .join("manifests/pokeapi/manifest.yaml")
+            .join("manifests/github/manifest.yaml")
             .is_file()
     );
     assert!(
-        !scratch.bundle().join("pipelines/pokeapi-raw/data").exists(),
+        !scratch
+            .bundle()
+            .join("pipelines/github-issues/data")
+            .exists(),
         "validate writes nothing"
     );
 }
@@ -312,7 +316,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     let add = blocks(derived, "sh")[0];
     assert_eq!(
         commands(add, "clyote"),
-        [format!("clyote create stage --pipeline {PIPELINE} --kind transform").as_str()]
+        [format!("clyote create stage --pipeline {NAME} --kind transform").as_str()]
     );
     succeeded(&scratch.run_in(&scratch.bundle(), add));
 
@@ -323,7 +327,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
         "the stage the guide shows is not in the file:\n{pipeline}"
     );
     assert_eq!(
-        scratch.document("pipelines/pokeapi-raw/sql/pokemon_clean.sql"),
+        scratch.document("pipelines/github-issues/sql/issues_clean.sql"),
         blocks(derived, "sql")[0]
     );
 
@@ -340,10 +344,10 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     let run = blocks(derived, "sh")[1];
     assert_eq!(
         commands(run, "clyote"),
-        [format!(
-            "clyote run {PIPELINE}.pokeapi-raw-transform --idempotency-key pokeapi-raw-transform-1"
-        )
-        .as_str()]
+        [
+            format!("clyote run -s {NAME}.transform --idempotency-key github-issues-transform-1")
+                .as_str()
+        ]
     );
 }
 
@@ -354,15 +358,15 @@ fn the_raw_run_is_the_one_command_that_sends_requests() {
     assert_eq!(raw.len(), 1);
     assert_eq!(
         commands(raw[0], "clyote"),
-        [format!("clyote run {PIPELINE} --idempotency-key pokeapi-raw-1").as_str()]
+        [format!("clyote run {NAME} --idempotency-key github-issues-1").as_str()]
     );
 }
 
 #[test]
-#[ignore = "sends requests to pokeapi.co; set CLYOTE_LIVE_POKEAPI=1 and pass --ignored"]
+#[ignore = "sends requests to api.github.com; set CLYOTE_LIVE_GITHUB=1 and pass --ignored"]
 fn the_raw_run_commits_to_the_directory_the_guide_names() {
-    if std::env::var("CLYOTE_LIVE_POKEAPI").as_deref() != Ok("1") {
-        eprintln!("CLYOTE_LIVE_POKEAPI is not 1: no request sent");
+    if std::env::var("CLYOTE_LIVE_GITHUB").as_deref() != Ok("1") {
+        eprintln!("CLYOTE_LIVE_GITHUB is not 1: no request sent");
         return;
     }
     let guide = guide();
@@ -379,7 +383,7 @@ fn the_raw_run_commits_to_the_directory_the_guide_names() {
     assert!(
         scratch
             .bundle()
-            .join("pipelines/pokeapi-raw/data/raw")
+            .join("pipelines/github-issues/data/raw")
             .is_dir()
     );
 }

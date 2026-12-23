@@ -150,9 +150,9 @@ them in order, and the second reads the committed view of the first:
 
 ```sh
 # 1. Extract and load the origin pipeline.
-clyote run pipelines/pokeapi/pipeline.yaml --idempotency-key "pokeapi-${RUN_DATE}"
+clyote run pipelines/orders/pipeline.yaml --idempotency-key "orders-${RUN_DATE}"
 # 2. Transform what step 1 committed.
-clyote run pipelines/pokeapi-derived/pipeline.yaml --idempotency-key "pokeapi-derived-${RUN_DATE}"
+clyote run pipelines/orders-view/pipeline.yaml --idempotency-key "orders-view-${RUN_DATE}"
 ```
 
 When one Pipeline holds both the extraction and its stages, `clyote run` does both: see
@@ -333,7 +333,7 @@ A stage merges its rows into its tables, so a row that the source no longer has 
 
 ```yaml
 transform:
-  pokeapi-transform:
+  orders-transform:
     output:
       write_mode: overwrite
 ```
@@ -422,7 +422,7 @@ Ready files, not run: [the three Cloud Run Jobs](../../deploy/gcp/cloud-run-job-
 ## Running one stage
 
 ```sh
-clyote run pipelines/pokeapi-derived/pipeline.yaml.pokeapi-derived --idempotency-key "pokeapi-derived-${RUN_DATE}" --json
+clyote run orders-view.orders-view --idempotency-key "orders-view-${RUN_DATE}" --json
 ```
 
 `run PIPELINE.STAGE` runs one stage over what is committed, without extracting. It takes the same document as `clyote run`: a Pipeline whose `source` and `destination` blocks name
@@ -464,8 +464,8 @@ and `CLYOTE_TRANSFORM_LOG_LEVEL`. The structured events on standard error keep `
 The `clyote` executable of a default build holds the transform stage.
 
 ```sh
-clyote run pipelines/pokeapi-derived/pipeline.yaml --json        # extraction, then stages
-clyote validate pipeline pipelines/pokeapi-derived/pipeline.yaml --json   # offline, stages included
+clyote run orders --json                  # extraction, then stages
+clyote validate pipeline orders --json   # offline, stages included
 ```
 
 The extract and load code (`clyote-extract`) has no dependency on `clyote-transform`, `clyote-transform-cli` or DataFusion;
@@ -790,8 +790,8 @@ schema to type an empty relation with, so SQL that names it fails with `CLY-TRAN
 `files` source, the empty relation has the stream's declared `columns`, or else the columns its last consuming run read,
 and a stream that declares none and never consumed an object has none.
 
-A join sees only the unconsumed increment of each side, never earlier rows of either. A new `pokemon` row does not
-find its `kind` row from an earlier run, and a new `kind` row does not find earlier `pokemon` rows. That is by design
+A join sees only the unconsumed increment of each side, never earlier rows of either. A new `orders` row does not
+find its `customers` row from an earlier run, and a new `customers` row does not find earlier `orders` rows. That is by design
 for an incremental derived table: the window is what the run commits and replays by key. A join against a slowly
 changing dimension is therefore not modelled as an incremental stream of the same pipeline. Model it as a separate
 pipeline that reads the dimension in full (a full-refresh view of the origin), and join in a later stage.

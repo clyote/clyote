@@ -1,0 +1,68 @@
+# Extract the orders of an example shop and build two tables from them, in one file. The
+# destination is a directory. The address of the API, in the manifest, is an example.
+#
+#   clyote run orders
+api_version: clyote/v1
+kind: pipeline
+id: orders
+
+extract:
+  source:
+    manifest: shop
+    config:
+      page_size: 200
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: orders
+      sync_mode: full_refresh
+  output:
+    write_mode: overwrite
+
+# Runs after each extraction, over what it committed.
+transform:
+  orders-transform:
+    inputs:
+      - stream: orders
+    outputs:
+      orders_clean:
+        sql: sql/orders_clean.sql
+        primary_key:
+          - id
+        schema:
+          type: object
+          required:
+            - id
+            - total
+          properties:
+            id:
+              type: integer
+            customer_id:
+              type: integer
+            total:
+              type: number
+            status:
+              type: string
+      orders_by_day:
+        sql: sql/orders_by_day.sql
+        primary_key:
+          - order_day
+        schema:
+          type: object
+          required:
+            - order_day
+            - orders
+          properties:
+            order_day:
+              type: string
+              format: date
+            orders:
+              type: integer
+            revenue:
+              type: number
+    # Each run replaces the stage's tables with what the SQL gives.
+    output:
+      write_mode: overwrite
