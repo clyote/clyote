@@ -12,7 +12,8 @@
 //! Commit protocol, lease, run record and idempotency-key reuse are the core's.
 //!
 //! The JSON result and the exit codes are `clyote-transform run`'s: `2` for a run that could not start, `3` for
-//! a failed run (a calls stop, the breaker, a model that refuses the credentials), `4` for a
+//! a failed run (a calls stop, the breaker, an answer every row would get, a window with no row
+//! answered), `4` for a
 //! cancelled one. A run that would pass a token total (`budget.max_tokens`, or the installation's
 //! `CLYOTE_TOKEN_LIMIT`) makes no further call, publishes nothing of its window and exits `0` with
 //! status `limit_reached` and a `limit` object. The result adds `provider_calls`, `cache_hits`, `cost_usd`, `skipped` and the token
@@ -71,6 +72,7 @@ use crate::limit_result::{emit_limit_event, print_limit};
 use crate::models;
 use crate::notice::{self, Stop, Warning};
 use crate::plans::{TablePlan, item_limit, plan_output};
+use crate::refused::{Failure, SharedFailure};
 use crate::stats;
 use crate::store::{ProcessStores, ResultStore};
 use crate::telemetry::Outcome;
@@ -812,6 +814,7 @@ pub fn execute<K: CancellationPort>(
         totals.set_unpriced(valid.block.model.pricing.is_none());
         let batch_waiting = SharedWaiting::default();
         let limit_stop = SharedLimit::default();
+        let failed = SharedFailure::default();
         // A run that fills analysis fields reads from the start by itself and keeps no record.
         let pass = if args.backfill.is_empty() {
             let begun = ProcessStores::open(&loaded, &bucket, &prefix)
@@ -842,7 +845,8 @@ pub fn execute<K: CancellationPort>(
                     totals.clone(),
                 )
                 .with_stats(run_id.clone(), run_stats.clone())
-                .with_limits(global.clone(), limit_stop.clone());
+                .with_limits(global.clone(), limit_stop.clone())
+                .with_failure(failed.clone());
                 if let Some(stage) = &batch {
                     producer = producer.with_batch(Arc::clone(stage), batch_waiting.clone());
                 } else {
@@ -909,6 +913,11 @@ pub fn execute<K: CancellationPort>(
                 )
             }
         })();
+        let failed = failed.get();
+        if let Some(found) = &failed {
+            clyote_runtime::derived::note_refusal(found.code, None);
+            console.err(&found.message);
+        }
         let refusal = take_refusal();
         let usage = totals.get();
         crate::telemetry::usage(&crate::telemetry::Usage {
@@ -1037,6 +1046,7 @@ pub fn execute<K: CancellationPort>(
                             &totals,
                             &note(None),
                             None,
+                            None,
                         );
                     }
                     continue;
@@ -1057,6 +1067,7 @@ pub fn execute<K: CancellationPort>(
                     add_totals(&mut value, &totals, &labels);
                     add_rows_waiting(&mut value, rows);
                     mark_refusal(&mut value, &manifest, reused, refusal.as_ref());
+                    add_message(&mut value, &manifest, reused, failed.as_ref());
                     console.out(&value.to_string());
                 } else {
                     print_result(
@@ -1068,6 +1079,7 @@ pub fn execute<K: CancellationPort>(
                         &totals,
                         &note(rows),
                         refusal.as_ref(),
+                        failed.as_ref(),
                     );
                 }
                 // A stored outcome returned for the same key keeps its own status.
@@ -1081,19 +1093,34 @@ pub fn execute<K: CancellationPort>(
                 }
             }
             Err(failure) => {
+                // The refusal of the stage says more than the closed word of the failure.
+                let code = refusal
+                    .as_ref()
+                    .filter(|_| failure.safe_code() == "execution_failed")
+                    .map_or(failure.safe_code(), |refusal| refusal.code.as_str());
+                // A run past its time limit can have no run record to print: its JSON still
+                // carries the sentence of the stage, as a recorded failure does.
+                let said = failed.as_ref().filter(|failed| json && failed.code == code);
                 result::print_run_error_with_history(
                     console,
-                    json,
+                    json && said.is_none(),
                     Some(&run_id),
                     display_idempotency_key,
-                    // The refusal of the stage says more than the closed word of the failure.
-                    refusal
-                        .as_ref()
-                        .filter(|_| failure.safe_code() == "execution_failed")
-                        .map_or(failure.safe_code(), |refusal| refusal.code.as_str()),
+                    code,
                     None,
                     failure.history_diagnostic(),
                 );
+                if let Some(failed) = said {
+                    let mut value = result::run_error_value(
+                        Some(&run_id),
+                        display_idempotency_key,
+                        code,
+                        None,
+                        failure.history_diagnostic(),
+                    );
+                    value["message"] = json!(failed.message);
+                    console.out(&value.to_string());
+                }
                 return failure_exit;
             }
         }
@@ -1217,6 +1244,9 @@ pub(crate) fn add_totals(value: &mut Value, totals: &Totals, waiting: &[String])
     value["skipped"] = json!(totals.skips.total());
     value["skipped_reasons"] = totals.skips.to_json();
     value["items"] = json!(totals.items);
+    if totals.items_failed > 0 {
+        value["rows_failed"] = json!(totals.items_failed);
+    }
     value["input_tokens"] = json!(totals.input_tokens);
     value["output_tokens"] = json!(totals.output_tokens);
 }
@@ -1237,6 +1267,7 @@ fn print_result(
     totals: &Totals,
     wait: &Wait<'_>,
     refusal: Option<&Refusal>,
+    failed: Option<&Failure>,
 ) {
     result::print_run_result_with(
         console,
@@ -1251,6 +1282,7 @@ fn print_result(
             add_totals(value, totals, wait.operations);
             add_rows_waiting(value, wait.rows);
             mark_refusal(value, manifest, reused, refusal);
+            add_message(value, manifest, reused, failed);
         },
     );
     if !json {
@@ -1270,14 +1302,41 @@ fn print_result(
                 console.out(&line);
             }
         }
+        let rows = if totals.items_failed > 0 {
+            let enriched = totals
+                .items
+                .saturating_sub(totals.items_failed + totals.items_skipped_too_large);
+            format!(
+                "{enriched} of {} row(s), {} failed",
+                totals.items, totals.items_failed
+            )
+        } else {
+            format!("{} row(s)", totals.items)
+        };
         console.out(&format!(
-            "Enriched {} row(s), skipped {}: {} model call(s), {} cache hit(s), {}.",
-            totals.items,
+            "Enriched {rows}, skipped {}: {} model call(s), {} cache hit(s), {}.",
             totals.skips.total(),
             totals.provider_calls,
             totals.cache_hits,
             crate::cost::amount(totals.cost_usd, totals.unpriced)
         ));
+        if totals.items_cut > 0 {
+            console.err(&format!(
+                "{} row(s): {}",
+                totals.items_cut,
+                crate::refused::RAISE_CONTEXT
+            ));
+        }
+    }
+}
+
+/// The sentence that says why the model's answers failed the run, in its result.
+fn add_message(value: &mut Value, manifest: &RunManifest, reused: bool, failed: Option<&Failure>) {
+    if let Some(failed) = failed
+        && !reused
+        && manifest.status == TerminalStatus::Failed
+    {
+        value["message"] = json!(failed.message);
     }
 }
 

@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-967 codes in 115 families.
+971 codes in 116 families.
 
 ## adapter
 
@@ -490,7 +490,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-CONFIGURATION` | A source or pipeline field has a value Clyote does not accept, such as a wrong type, an out-of-range value, or a missing required option. | Fix the field the message names: give it the right type, a value in range, or the missing required option. |
 | `CLY-EXECUTION-CURSOR-BEYOND-CEILING` | A record is dated after the cursor ceiling (the earlier of the window end and the run clock); incremental.beyond is fail, so the run stops. | Set incremental.end to the real end of the data, fix the source's date, or choose incremental.beyond: clamp or drop. |
 | `CLY-EXECUTION-CURSOR-UNREADABLE` | A page, or the whole read, holds no readable cursor value and some in a form the stream does not read, so the run stops. | Add the form the source sends to incremental.read_formats, or name the right field in incremental.cursor_field; then run again. |
-| `CLY-EXECUTION-DEADLINE` | The run's time limit ran out before its work finished, so the run stops. | Raise limits.deadline_seconds in the Pipeline, or narrow the work; the next run starts from the committed state. |
+| `CLY-EXECUTION-DEADLINE` | The run's time limit ran out before its work finished, so the run stops. | Raise limits.deadline_seconds (a stage has its own in its limits), or narrow the work; the next run starts from the committed state. |
 | `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED` | The in-memory dedup buffer is full: the rows of a deduplicating stream passed its budget (64 MiB at 512 MiB of instance memory) with no spill directory set. | Set CLYOTE_DEDUP_SPILL_DIR to an absolute writable directory on a mounted volume or disk, so the deduplicating merge spills to disk instead of memory. |
 | `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED` | The opt-in dedup spill files would pass their byte cap, so the run stops before publishing; the spill directory is removed. | Raise CLYOTE_DEDUP_SPILL_MAX_BYTES within the disk the spill directory has, or append and deduplicate in the warehouse. |
 | `CLY-EXECUTION-DEDUP-SPILL-UNUSABLE` | The opt-in dedup spill directory is missing, relative, unwritable or full, or its byte cap is not a positive integer, so the run stops. | Set CLYOTE_DEDUP_SPILL_DIR to an absolute writable directory on a mounted volume or disk, and CLYOTE_DEDUP_SPILL_MAX_BYTES to a positive integer. |
@@ -854,7 +854,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `ENR-MODEL-AUTH-FAILED` | The model refused the credentials (401 or 403), so the run stopped and committed nothing. | Grant the caller the Vertex AI user role in the project, then run again. |
+| `ENR-MODEL-AUTH-FAILED` | The model refused the credentials (401 or 403), so the run stopped and committed nothing. | Check model.api_key_secret, or grant the caller the Vertex AI user role in the project, then run again. |
+| `ENR-MODEL-NOT-FOUND` | The server has no model of this name (404), so the run stopped and committed nothing. | Fix enrich.<stage>.model.name or model.endpoint; with Ollama, `ollama pull <name>`. Then run again. |
+| `ENR-MODEL-REQUEST-REFUSED` | The server refuses the model or a field every request holds (400), so the run stopped and committed nothing. | Use a chat model that takes a JSON schema, then run again. |
+| `ENR-MODEL-UNREACHABLE` | Nothing answers at the model's address, so the stage stopped and committed nothing. | Start the model server (with Ollama: ollama serve) or check model.endpoint, then run again. |
 
 ## mssql
 
@@ -1226,6 +1229,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-RETRY-BACKOFF-REGEX-INVALID` | A backoff regex fails to compile within Clyote's limits, such as look-around, backreferences, or a pattern over 512 bytes. | Use a pattern of at most 512 bytes that the Rust regex engine compiles, without look-around or backreferences. |
 | `CLY-RETRY-BACKOFF-TEMPLATE-UNSUPPORTED` | A backoff template reads a clock, stream, secret or other disallowed value, or does not render to a usable value. | Limit the template to the inputs its backoff rule allows, and keep secret values out of it. |
 | `CLY-RETRY-BACKOFF-UNSUPPORTED` | A backoff rule uses a strategy, field or value that Clyote does not run. | Use one to eight supported strategies, with supported fields and values. |
+
+## rows
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `ENR-ROWS-ALL-FAILED` | Every row that was asked failed, so the run committed nothing and the tables stay as they were. | Read the message of the run, fix the cause and run again: the paid results are cached. |
 
 ## run
 

@@ -152,14 +152,24 @@ pub enum ModelErrorKind {
     InvalidRequest,
     /// Credentials missing, or the provider answered 401 or 403. A run-level stop.
     Auth,
-    /// Any other non-retryable provider answer, such as 400.
+    /// The provider has no such model (404). No row can succeed. A run-level stop.
+    ModelNotFound,
+    /// The provider refuses the model or the form of the request, which every row shares. A
+    /// run-level stop.
+    RequestRejected,
+    /// Any other non-retryable provider answer, such as a 400 about one input.
     Permanent,
+    /// The text did not fit the model's context and the server cut it: the answer is about part of
+    /// the input. Not retryable.
+    ContextExceeded,
     /// 429. Retryable, with an optional `Retry-After`.
     RateLimited,
     /// 500, 502, 503 or 504. Retryable.
     Unavailable,
     /// Timeout or connection failure. Retryable.
     Transport,
+    /// No connection to the address: refused, or the name does not resolve. Retryable.
+    Unreachable,
     /// A safety or prohibited-content block. Not retryable.
     Blocked,
     /// A `RECITATION` block. Not retryable like the others, but the executor asks once more: the
@@ -197,10 +207,14 @@ impl ModelError {
         match self.kind {
             ModelErrorKind::InvalidRequest => "invalid_request",
             ModelErrorKind::Auth => "auth",
+            ModelErrorKind::ModelNotFound => "model_not_found",
+            ModelErrorKind::RequestRejected => "request_rejected",
             ModelErrorKind::Permanent => "permanent",
+            ModelErrorKind::ContextExceeded => "context_exceeded",
             ModelErrorKind::RateLimited => "rate_limited",
             ModelErrorKind::Unavailable => "unavailable",
             ModelErrorKind::Transport => "transport",
+            ModelErrorKind::Unreachable => "unreachable",
             ModelErrorKind::Blocked => "blocked",
             ModelErrorKind::Recitation => "recitation",
             ModelErrorKind::OutputTruncated => "output_truncated",
@@ -211,7 +225,10 @@ impl ModelError {
     pub fn retryable(&self) -> bool {
         matches!(
             self.kind,
-            ModelErrorKind::RateLimited | ModelErrorKind::Unavailable | ModelErrorKind::Transport
+            ModelErrorKind::RateLimited
+                | ModelErrorKind::Unavailable
+                | ModelErrorKind::Transport
+                | ModelErrorKind::Unreachable
         )
     }
 }

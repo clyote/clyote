@@ -11,6 +11,7 @@
 | `postgres` | PostgreSQL 17 with the database `clyote`, the role `clyote` and a volume for its data. It is ready when `pg_isready` answers. |
 | `create` | Writes the Pipeline `pokeapi-postgres` into the `bundle` volume with `clyote create pipeline`, then exits. |
 | `run` | Runs `clyote run` on that Pipeline once the `create` service has completed, then exits. |
+| `ollama` | Optional, in the profile `ollama`: a model server for an `enrich` stage. It does not start unless you ask for it. |
 
 `create` and `run` use one image, built from `deploy/Dockerfile` with `CLYOTE_FEATURES=http,postgres-destination`, the slim binary with extract and load alone: the [HTTP source](../reference/sources/api.md) and the [PostgreSQL destination](../reference/destinations/postgres.md), which are separate [build features](build-features.md). The image runs as the user `clyote` and holds the bundled manifests under `/usr/share/clyote/manifests/`, so `--source pokeapi` finds the PokeAPI manifest ([release image](release-image.md)).
 
@@ -40,6 +41,29 @@ docker compose exec postgres psql --username clyote --dbname clyote \
   --command 'SELECT _clyote_record_json FROM clyote_pokemon LIMIT 1'
 docker compose down --volumes     # removes the database and the bundle
 ```
+
+## A local model (optional)
+
+The load above calls no model. To [enrich](enrich.md#enrich-with-a-local-model-experimental) the table with a model that
+stays on the Compose network, start the `ollama` service and pull a model into its volume:
+
+```sh
+docker compose --profile ollama up --detach ollama
+docker compose --profile ollama exec ollama ollama pull qwen2.5:7b
+```
+
+A stage reaches it by the service name, over plain HTTP that the block has to accept:
+
+```yaml
+    model:
+      provider: ollama
+      name: qwen2.5:7b
+      endpoint: http://ollama:11434
+      allow_private_http: true
+```
+
+Like the rest of the file, the service has not been run. It runs on the CPU as written; a GPU needs the settings of your
+container engine. `docker compose --profile ollama down --volumes` removes the pulled models with the rest.
 
 ## What this example does not cover
 

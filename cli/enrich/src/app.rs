@@ -85,6 +85,10 @@ enum Command {
         /// declares: what `create stage` writes into the file.
         #[arg(long, value_name = "TABLE", hide = true)]
         print_schema: Option<String>,
+        /// Ask the model server whether it has the stage's models, without a generation: what
+        /// `check` runs.
+        #[arg(long, hide = true, conflicts_with = "print_schema")]
+        reach_model: bool,
     },
     /// Print what a pipeline's enrich stage reads, calls and writes, offline: the input stream,
     /// what each operation reads, the model, the three token limits and, per output table, its complete
@@ -295,6 +299,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             name,
             mut args,
             print_schema,
+            reach_model,
         } => {
             let quiet = args.json || cli.quiet;
             match clyote_runtime::companion::receive_candidate().and_then(|candidate| {
@@ -304,6 +309,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             }) {
                 Ok(_candidate) => match print_schema {
                     Some(table) => crate::validate::print_schema(&args, &table),
+                    None if reach_model => crate::reach::reach(&args),
                     None => validate(&args),
                 },
                 Err(code) => code,
