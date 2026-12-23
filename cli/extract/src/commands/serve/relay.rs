@@ -100,12 +100,14 @@ const CURSOR_PART_NAMES: [&str; 7] = [
 pub(super) const TELEMETRY_EVENT_FIELDS: [&str; 5] =
     ["signal", "failures", "items_lost", "dropped", "suppressed"];
 
+/// The fields only the notice of an expiring secret carries: names, a date and its words, never a
+/// reference or a value. Every other forwarded event drops them.
+const EXPIRING_FIELDS: [&str; 5] = ["owner", "secret_name", "expires_on", "days_left", "notice"];
+
 /// The fields only `clyote_enrich_stopped` carries beyond the shared ones, for a stop that says
 /// what it concerns: the JSON pointer of the pipeline value, a column name, the two types of a
 /// value that does not fit it and two counts. (`limit` is shared with other events and checked
 /// with them.) Every other forwarded event drops them.
-const EXPIRING_FIELDS: [&str; 5] = ["owner", "secret_name", "expires_on", "days_left", "notice"];
-
 pub(super) const ENRICH_STOP_FIELDS: [&str; 6] = [
     "pointer",
     "column",

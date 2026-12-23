@@ -223,7 +223,7 @@ pub fn hint(reference: &str) -> String {
     let words = if forbidden {
         "Set it, then run the command again."
     } else if state.shared && !asked && has_file {
-        "Set it, then run the command again. `.env` is not read while the run's state is not on this machine: pass `--dotenv` to read it."
+        "Set it, then run the command again. `.env` is not read while the run's state is not on this machine: pass `--dotenv`, or set CLYOTE_DOTENV=always, to read it."
     } else {
         "Set it, or write it in the project's `.env`, then run the command again."
     };
