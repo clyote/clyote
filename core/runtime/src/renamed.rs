@@ -102,7 +102,7 @@ fn leading_words(args: &[OsString]) -> (bool, Vec<&str>) {
     let mut rest = args.iter().skip(1).map(|argument| argument.to_str());
     while let Some(Some(argument)) = rest.next() {
         match argument {
-            "--json" | "-q" | "--quiet" | "--verbose" => {}
+            "--json" | "-q" | "--quiet" | "--verbose" | "--dotenv" => {}
             "--log-level" | "--log_level" | "--log-format" => {
                 let _ = rest.next();
             }

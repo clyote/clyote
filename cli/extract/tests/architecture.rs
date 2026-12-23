@@ -4889,6 +4889,7 @@ const SPLIT_INTERPRETER: &[&str] = &[
     "execution::compile_properties",
     "execution::freshness",
     "execution::compile_recovery",
+    "execution::credentials",
     "execution::compile_router",
     "execution::compile_selection",
     "execution::quality_plan",

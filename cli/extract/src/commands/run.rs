@@ -268,6 +268,7 @@ impl RunArgs {
 /// The body of `clyote run`, for the process or a host: its exit code, with every line of output in
 /// `console`. The Pipeline's stages run after the extraction.
 pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
+    super::expiry::warn(args.pipeline.as_deref());
     if args.plan {
         return dispatch(args, console, host);
     }

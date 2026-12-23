@@ -325,6 +325,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--destination <id>` | An id `list destinations` shows as available. Without it, without a terminal, the Pipeline has no destination and cannot `run`. |
 | `--source-value NAME=VALUE`, `--destination-value NAME=VALUE` | A non-secret value. `NAME` is the property name, dotted for a nested property. The text is read as the schema's `type` says, so numbers and booleans keep their type. Repeatable. |
 | `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
+| `--source-secret-expires NAME=YYYY-MM-DD`, `--destination-secret-expires NAME=YYYY-MM-DD` | The day that secret expires: it is written as a block of `from` and `expires_on`, and commands warn from 14 days before. See [when a key expires](../operations/pipeline-keys.md#when-a-key-expires). Repeatable. |
 | `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
 | `--all` | Select every static stream. This is also the default when no `--stream` is given. |
 | `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. |
@@ -352,6 +353,10 @@ What the command checks, before any file is written:
 - **Every missing required value is named.** Without a terminal, or with `--yes`, each one is reported as
   `CLY-VALUE-REQUIRED` with the flag that gives it. With `--json` each diagnostic carries a `value` object
   in the shape of the `values` of `show manifest --json`.
+- **A required secret nobody gave is not missing.** The Pipeline gets `env:<MANIFEST>_<FIELD>` in capitals, such as
+  `env:STRIPE_API_KEY`, and the last lines say which variables to set. `--json` and MCP list them as
+  `references_to_fill`, each with `role`, `name` and `reference`. A reference given with a flag stays as given.
+  With `--url` or `--from-openapi`, the API is not read while one of those variables has no value.
 - **A secret is never raw on the command line.** `--source-value` or `--destination-value` naming a
   property the schema marks `secret: true` exits 2 with `CLY-INLINE-SECRET` and names the `--...-secret`
   flag to use. A `--...-secret` whose text is not a reference exits 2 with `CLY-SECRET-REFERENCE-INVALID`. Neither message repeats the
@@ -649,6 +654,28 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
 - Colour only repeats a word or a mark: violet for a finished step and `[INFO]`, red for an error,
   dim for details and `[DEBUG]`, bold for `Warning`. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.
   Without a UTF-8 locale the mark `✓` is written `ok` and `✗` is left out.
+
+## Secrets from `.env`
+
+An `env:NAME` reference takes the variable `NAME` of the process. When the process has none, a command
+takes `NAME` from the `.env` of the project: the folder that holds `pipelines/`, or the configuration
+directory for a Pipeline kept there.
+
+- One `NAME=value` a line. A value may be in `"` or `'`; a line or what follows a space and `#` is a comment.
+  Nothing is expanded. A line of another shape is ignored, with a warning that gives its number.
+- Only the names the Pipeline references are taken. Nothing enters the environment, and a variable that is
+  set wins, even when it is empty.
+- The file is read while the run's state is on this machine: a `local`, `duckdb` or `devnull` destination,
+  none at all, or a `control` block of type `local`. With the state elsewhere, `--dotenv` reads it.
+- `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it, and set to
+  `always` does what `--dotenv` does, also for `clyote transform`, `clyote enrich` and `clyote ops`, which
+  have no such option.
+- A file that other users can read is warned about.
+- A command started by `clyote mcp` takes only the names the server was given with `--secret-env`.
+
+When a source answers 401 or 403, the message names the secrets the source used and their references,
+never a value. For a manifest that sends no credential, it says that none is registered and how to add one.
+On a 401, a secret whose `expires_on` has come is said to have probably expired.
 
 ## Run output
 

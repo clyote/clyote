@@ -7,7 +7,7 @@ use clyote_runtime::log::HTTP_ERROR_FIELDS;
 
 /// The structured events a `run` child writes that the service forwards to its own log. Every other
 /// event of the child is dropped, so a child's free text never reaches the service log.
-pub(super) const FORWARDED_EVENTS: [&str; 46] = [
+pub(super) const FORWARDED_EVENTS: [&str; 47] = [
     "clyote_run_lifecycle",
     "clyote_run_terminal",
     "clyote_serve_backoff_skipped",
@@ -42,6 +42,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 46] = [
     clyote_core::product::event::MORE_PAGES,
     clyote_core::product::event::CURSOR_WARNING,
     clyote_core::product::event::PARALLEL_ADJUSTED,
+    clyote_core::product::event::SECRET_EXPIRING,
     "clyote_file_retry",
     "clyote_secret_rotation_failed",
     "clyote_telemetry_exporter_failed",
@@ -103,6 +104,8 @@ pub(super) const TELEMETRY_EVENT_FIELDS: [&str; 5] =
 /// what it concerns: the JSON pointer of the pipeline value, a column name, the two types of a
 /// value that does not fit it and two counts. (`limit` is shared with other events and checked
 /// with them.) Every other forwarded event drops them.
+const EXPIRING_FIELDS: [&str; 5] = ["owner", "secret_name", "expires_on", "days_left", "notice"];
+
 pub(super) const ENRICH_STOP_FIELDS: [&str; 6] = [
     "pointer",
     "column",
@@ -142,6 +145,7 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
     let telemetry_event = event_name == "clyote_telemetry_exporter_failed";
     let enrich_stop = event_name == "clyote_enrich_stopped";
     let definition_change = event_name == "clyote_stream_definition_changed";
+    let secret_expiring = event_name == clyote_core::product::event::SECRET_EXPIRING;
     if let Some(fields) = event.as_object_mut() {
         // The etag refusal names `unknown form` with a space, which the closed-token check
         // below would drop, so the three values the producer writes are kept apart.
@@ -259,9 +263,13 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
                 || (telemetry_event && TELEMETRY_EVENT_FIELDS.contains(&key.as_str()))
                 || (enrich_stop && ENRICH_STOP_FIELDS.contains(&key.as_str()))
                 || (definition_change && DEFINITION_CHANGE_FIELDS.contains(&key.as_str()))
+                || (secret_expiring && EXPIRING_FIELDS.contains(&key.as_str()))
         });
         if definition_change {
             project_definition_change(fields);
+        }
+        if secret_expiring {
+            project_expiring(fields);
         }
         project_partition_warning(fields, "warning");
         project_error_fields(fields);
@@ -282,6 +290,19 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
         return Some(event);
     }
     None
+}
+
+/// The notice of an expiring secret keeps its names and date as short printable text and its days
+/// as a whole number. It never carries a value or a reference.
+fn project_expiring(fields: &mut serde_json::Map<String, serde_json::Value>) {
+    for key in EXPIRING_FIELDS {
+        let valid = fields.get(key).is_none_or(|value| {
+            value.is_i64() && key == "days_left" || value.as_str().is_some_and(is_advice_text)
+        });
+        if !valid {
+            fields.remove(key);
+        }
+    }
 }
 
 /// A definition-change event keeps its two versions as bounded printable names, its two digest

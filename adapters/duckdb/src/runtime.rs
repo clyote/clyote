@@ -14,6 +14,10 @@ use serde_json::{Value, json};
 pub struct DuckDbRuntime;
 
 impl DestinationRuntime for DuckDbRuntime {
+    fn state_is_a_local_file(&self) -> bool {
+        true
+    }
+
     fn control_database_path(&self, loaded: &ValidatedConfiguration) -> Option<PathBuf> {
         crate::destination_config(loaded).map(|config| PathBuf::from(&config.path))
     }

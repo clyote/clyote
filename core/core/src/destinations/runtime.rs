@@ -333,6 +333,12 @@ pub trait DestinationRuntime: Send + Sync {
         None
     }
 
+    /// Whether a run's state stays on this machine when the document has no `control` block,
+    /// because it is in a file the destination writes.
+    fn state_is_a_local_file(&self) -> bool {
+        false
+    }
+
     /// A local control database that the destination's own document names.
     fn control_database_path(&self, _loaded: &ValidatedConfiguration) -> Option<PathBuf> {
         None

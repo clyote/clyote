@@ -89,10 +89,11 @@ pub(crate) fn parse_pipeline(bytes: &[u8], path: &Path) -> Result<(Value, bool),
     if !under_extract {
         crate::documents::refuse_parallel_at_top(&value)?;
     }
+    crate::secrets::expiry::lift(&mut value, under_extract)?;
     Ok((value, under_extract))
 }
 
-fn parse_as_written(
+pub(crate) fn parse_as_written(
     bytes: &[u8],
     document: &'static str,
     path: &Path,

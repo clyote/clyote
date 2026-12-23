@@ -5,6 +5,7 @@
 ```sh
 clyote mcp install                      # the clients found on this machine
 clyote mcp install claude --project     # this project: the server and the agent files
+clyote mcp install claude --project --secret-env ORDERS_API_API_TOKEN   # and one key it may use
 clyote mcp install codex                # every project of this user
 clyote mcp install cursor --plan        # show the configuration, write nothing
 clyote mcp remove claude --project
@@ -29,7 +30,7 @@ With `--project`, every client also gets the skill that teaches an agent the pat
 - Running it again changes nothing. An entry or an agent file that differs is kept unless you add `--force`, which keeps no copy of what it replaces.
 - The entry starts `clyote mcp`, or the full path of the running executable when `PATH` does not find it.
 - The server only reads unless you add `--allow-effects`, which needs `--workdir` and `--audit-log`; `--allow-pipeline`, `--allow-destination-location`, `--secret-env` and `--pass-env` are written into the entry too ([Start-up options](mcp.md#start-up-options)).
-- A secret is named, never written. Codex does not forward your environment, so the installer lists the names in `env_vars`.
+- A secret is named, never written. The server takes a key, from your environment or from the project's `.env`, only for a name given with `--secret-env`. Codex does not forward your environment, so the installer lists the names in `env_vars`.
 - When the client is not installed, the command prints the configuration to copy and exits with an error.
 - `remove` takes out the entry and keeps the file. A VS Code file that then lists no server is named, so you can delete it if `install` created it.
 

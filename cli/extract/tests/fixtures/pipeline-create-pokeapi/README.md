@@ -6,4 +6,4 @@ Next steps:
 2. Run `clyote validate pipeline <id>`.
 3. Commit this repository, including `product.lock`, schemas and `manifests/`.
 
-Set referenced secrets outside this repository before running a pipeline.
+Before running a pipeline, set the secrets it references as environment variables or as `NAME=value` lines of `.env`, which Git ignores.

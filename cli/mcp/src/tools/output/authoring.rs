@@ -255,7 +255,12 @@ fn pipeline_create() -> Value {
             "files": {"type": "array", "items": {"type": "string"}, "description": "The files written, relative to the bundle; with `plan`, the ones that would be."},
             "equivalent_command": {"type": ["string", "null"], "description": "The command line that gives the same result, when values were asked for."},
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
-            "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."}
+            "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."},
+            "references_to_fill": {
+                "type": "array",
+                "items": {"type": "object"},
+                "description": "Required secrets nobody gave, each with `role`, `name` and the `reference` written: the person sets that variable, or a `NAME=value` line of the project's `.env`."
+            }
         }),
         &["schema_version", "pipeline", "files", "equivalent_command"],
     )

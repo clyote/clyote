@@ -225,7 +225,7 @@ The two index pages also say what the tests ran against:
 
 | To | Read |
 |---|---|
-| Give a pipeline its keys | [Secret references](docs/operations/deployment-contract.md#secret-references) |
+| Give a pipeline its keys | [`.env`, secret stores and expiry dates](docs/operations/pipeline-keys.md) |
 | Leave personal data out, or hash it | [Personal data](docs/operations/personal-data.md) |
 | Schedule it | [Cloud Run](docs/operations/cloud-run-scheduling.md), [Kubernetes](docs/operations/kubernetes.md), [Docker Compose](docs/operations/docker-compose.md), [orchestrators](docs/operations/orchestrators.md), [dbt](docs/operations/dbt.md) |
 | Watch it, and hear of a failure | [Observability](docs/operations/observability.md), [notifications](docs/operations/notify.md) |

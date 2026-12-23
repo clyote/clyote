@@ -905,6 +905,9 @@ fn notes(client: Client, scope: Scope, entry: &Entry, config: &Config) -> Vec<St
             .filter(|_| !entry.args.iter().any(|arg| arg == "--workdir")),
     };
     let mut notes: Vec<String> = scoped.map(str::to_owned).into_iter().collect();
+    if !entry.args.iter().any(|arg| arg == "--secret-env") {
+        notes.push("A key, from a variable or a project's `.env`, is used only for a name listed with `--secret-env NAME`: install again with it and --force.".to_owned());
+    }
     if spec.variables_by_hand && !entry.env_names.is_empty() {
         notes.push(format!(
             "If the server does not receive the variables, list them under `env` in {}.",

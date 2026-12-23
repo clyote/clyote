@@ -154,6 +154,7 @@ impl RecordSink for ShowSink {
 }
 
 pub(crate) fn sample(args: SampleArgs, json: bool) -> ExitCode {
+    super::expiry::warn(args.execution.pipeline.as_deref());
     if let (Some(stage), Some(pipeline)) = (&args.stage, &args.execution.pipeline) {
         return ExitCode::from(super::stages::sample(
             pipeline,

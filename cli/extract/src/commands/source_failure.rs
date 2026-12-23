@@ -93,6 +93,11 @@ impl std::fmt::Display for SourceOperationError {
             Self::Preflight(message) => formatter.write_str(message),
             Self::Runtime(error) => error.fmt(formatter),
             Self::Validation(failure) => failure.fmt(formatter),
+        }?;
+        // Which secrets a refused request went with.
+        match clyote_core::execution::credential_note(self.http_error()) {
+            Some(note) => write!(formatter, "\n{note}"),
+            None => Ok(()),
         }
     }
 }

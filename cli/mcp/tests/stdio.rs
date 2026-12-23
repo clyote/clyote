@@ -1725,6 +1725,46 @@ fn the_network_rules_of_the_source_and_the_environment_of_the_server_apply() {
 }
 
 #[test]
+fn a_name_of_the_env_file_is_used_only_when_the_server_lists_it() {
+    let dir = scenario_dir("dotenv");
+    let source = MockSource::start();
+    install(&dir.join("work"), "bearer", &source);
+    let arguments = json!({"pipeline": "pipelines/pipeline.yaml"});
+    let env_file = dir.join("work/.env");
+    let holds_it = format!("FASE1_SECRET={BEARER_TOKEN}\n");
+
+    // Not listed: refused before any request, with the option to add.
+    std::fs::write(&env_file, &holds_it).unwrap();
+    let mut unlisted = Session::start(&dir, &[], &[]);
+    let present = unlisted.call("sample", arguments.clone());
+    assert_eq!(present["isError"], true, "{present}");
+    assert_eq!(codes(&present), ["CLY-EXECUTION-SECRET"]);
+    let said = present.to_string();
+    assert!(said.contains("--secret-env FASE1_SECRET"), "{said}");
+    assert!(!said.contains(BEARER_TOKEN), "{said}");
+    // The same answer whether the file holds the name, another one, or is not there.
+    std::fs::write(&env_file, "OTHER=made-up-other-value\n").unwrap();
+    let other = unlisted.call("sample", arguments.clone());
+    std::fs::remove_file(&env_file).unwrap();
+    let none = unlisted.call("sample", arguments.clone());
+    for answer in [other, none] {
+        assert_eq!(
+            answer["structuredContent"]["diagnostics"],
+            present["structuredContent"]["diagnostics"]
+        );
+    }
+    assert_eq!(source.request_count(), 0);
+
+    // Listed: the file is one more place the name is looked for.
+    std::fs::write(&env_file, &holds_it).unwrap();
+    let mut listed = Session::start(&dir, &["--secret-env", "FASE1_SECRET"], &[]);
+    let sample = listed.call("sample", arguments);
+    assert_eq!(sample["isError"], false, "{sample}");
+    assert_eq!(source.request_count(), 1);
+    assert!(!sample.to_string().contains(BEARER_TOKEN), "{sample}");
+}
+
+#[test]
 fn a_cancelled_request_ends_its_child_and_gets_no_response() {
     let dir = scenario_dir("cancel");
     let source = MockSource::start();

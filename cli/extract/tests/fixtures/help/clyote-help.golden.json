@@ -46,6 +46,13 @@
       "required": false,
       "repeatable": false,
       "help": "Print hashes and memory estimates in the lines for people too"
+    },
+    {
+      "long": "--dotenv",
+      "value_type": "boolean",
+      "required": false,
+      "repeatable": false,
+      "help": "Read the project's `.env` also when the run's state is not on this machine. `serve` never reads it"
     }
   ],
   "commands": [
@@ -168,6 +175,14 @@
           "help": "A secret of the source, given as a reference: NAME=env:VARIABLE or NAME=projects/P/secrets/S/versions/V. Repeatable"
         },
         {
+          "long": "--source-secret-expires",
+          "value_name": "NAME=YYYY-MM-DD",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "The day a secret of the source expires: NAME=YYYY-MM-DD. A warning starts 14 days before. Repeatable"
+        },
+        {
           "long": "--destination-value",
           "value_name": "NAME=VALUE",
           "value_type": "key_value",
@@ -182,6 +197,14 @@
           "required": false,
           "repeatable": true,
           "help": "A secret of the destination, given as a reference, NAME=REFERENCE. Repeatable"
+        },
+        {
+          "long": "--destination-secret-expires",
+          "value_name": "NAME=YYYY-MM-DD",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "The day a secret of the destination expires, NAME=YYYY-MM-DD. Repeatable"
         },
         {
           "long": "--stream",

@@ -515,6 +515,9 @@ pub fn run_result_value_with(
     if let Some(diagnostic) = &manifest.http_error {
         result["http_error"] = serde_json::json!(diagnostic);
     }
+    if let Some(note) = clyote_core::execution::credential_note(manifest.http_error.as_ref()) {
+        result["credentials"] = serde_json::json!(note);
+    }
     if manifest.status == TerminalStatus::Failed {
         add_retry_class(
             &mut result,
@@ -709,6 +712,9 @@ fn print_run_result_to(
         }
         if let Some(diagnostic) = &manifest.http_error {
             console.err(&ExecutionError::SourceHttp(diagnostic.clone()).to_string());
+            if let Some(note) = clyote_core::execution::credential_note(Some(diagnostic)) {
+                console.err(&note);
+            }
         }
         if let Some(failure) = &manifest.execution_failure {
             console.err(&format!(

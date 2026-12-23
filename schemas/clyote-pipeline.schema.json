@@ -245,10 +245,17 @@
           "type": "object"
         },
         "secrets": {
-          "description": "Map from a config field name (or dotted path) to the reference of its secret: env:NAME locally or a Secret Manager version path. A secret enters only by reference.",
+          "description": "Map from a config field name (or dotted path) to the reference of its secret: env:NAME locally or a Secret Manager version path. A secret enters only by reference. An entry is the reference, or a block of from and expires_on for a secret that expires.",
           "type": "object",
           "additionalProperties": {
-            "type": "string"
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/expiring_secret"
+              }
+            ]
           }
         },
         "network": {
@@ -331,11 +338,18 @@
           }
         },
         "secrets": {
-          "description": "Map from a value the destination's config_schema marks secret to the reference of its secret: env:NAME locally or a Secret Manager version path.",
+          "description": "Map from a value the destination's config_schema marks secret to the reference of its secret: env:NAME locally or a Secret Manager version path. An entry is the reference, or a block of from and expires_on for a secret that expires.",
           "type": "object",
           "additionalProperties": {
-            "type": "string",
-            "minLength": 1
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "$ref": "#/$defs/expiring_secret"
+              }
+            ]
           },
           "propertyNames": {
             "not": {
@@ -1109,6 +1123,29 @@
     "transform": {
       "description": "Optional. The `transform` stages of this Pipeline, a map from stage id to stage, each naming the streams it reads in inputs, and one SQL file (in sql, relative to this document) and one primary key (in primary_key) per output table. The map is described by transform-stage.schema.json; `clyote run` extracts and then runs them, and `clyote run --stage` runs one alone.",
       "$ref": "transform-stage.schema.json"
+    }
+  },
+  "$defs": {
+    "expiring_secret": {
+      "description": "A secret that says when it expires. validate, check, sample and run warn from 14 days before the date; the date stops nothing.",
+      "type": "object",
+      "required": [
+        "from",
+        "expires_on"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "The reference to the secret, such as env:NAME.",
+          "type": "string",
+          "minLength": 1
+        },
+        "expires_on": {
+          "description": "The day the secret expires, as YYYY-MM-DD, counted in UTC.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      }
     }
   }
 }
