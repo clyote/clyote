@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Stand-ins only. Never run against an account. |
 | Stability | Experimental |
-| Cargo feature | `snowflake` |
+| Cargo feature | `snowflake` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite` |
 | Incremental write modes | `append` |
 | Deduplication | No. There is no deduplicating write mode. |
@@ -30,8 +30,8 @@ run receipt and the committed cursors, so a reader sees the rows of the previous
 this one. [Delivery guarantees](../delivery-guarantees.md) says what a commit makes visible for
 every destination.
 
-Build the command line with the `snowflake` Cargo feature. See
-[Build features](../../operations/build-features.md).
+The `clyote` executable holds the `snowflake` Cargo feature by default. A build without it rejects
+`type: snowflake` with `CLY-TYPE-NOT-COMPILED`; see [Build features](../../operations/build-features.md).
 
 > **Not run against the service.** This destination was written against Snowflake's public
 > documentation and has not been run against a Snowflake account. The offline tests drive the

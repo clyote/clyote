@@ -16,4 +16,4 @@ The `api` source type reads an HTTP API described by a manifest. Any API is a so
 | Change capture | No. Where an API offers a stream, a manifest stream can read it (server-sent events, NDJSON, WebSocket, webhooks, gRPC); those forms are experimental and `incremental` only. |
 | What a stream is | One stream of a manifest: an API resource, such as a list endpoint. |
 | Required settings | A manifest: `base_url`, `auth` and `streams`. The Pipeline names it by id. |
-| Against a real server | The tests run against loopback servers. The quickstart reads the public PokeAPI. No other third-party API is run by this repository's tests. |
+| Against a real server | The tests run against loopback servers. Those that read a public API are ignored unless asked for: the README's quickstart reads GitHub, and others read PokeAPI. |

@@ -36,7 +36,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote remove manifest <name>` | Removes a manifest under `manifests/` that no pipeline uses, the same way. | the manifest and its pin in `product.lock` |
 | `clyote remove stage <name> --pipeline P` | Removes one stage from a pipeline without reformatting the rest, the same way. SQL and taxonomy files stay. | the pipeline |
 | `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the bundle: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
-| `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the bundle. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. The shipped ones are `pokeapi` and one manifest for each database, file and spreadsheet source type the binary reads (`bigquery`, `duckdb`, `files`, `mssql`, `mysql`, `postgres`, `sheets`, those of its build). A local manifest under a shipped id with bytes of no published version of it is marked as shadowing the shipped one; under the id of a source type it is yours to edit and shadows only when its `kind` differs. | nothing |
+| `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the bundle. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. The shipped ones are `github`, `pokeapi` and one manifest for each database, file and spreadsheet source type the binary reads (`bigquery`, `duckdb`, `files`, `mssql`, `mysql`, `postgres`, `sheets`, those of its build). A local manifest under a shipped id with bytes of no published version of it is marked as shadowing the shipped one; under the id of a source type it is yours to edit and shadows only when its `kind` differs. | nothing |
 | `clyote list destinations` | Every destination of the compiled catalog: `id`, `destination_type`, `available`, `stability` (`stable` or `experimental`), and the Cargo feature that provides one this build leaves out. | nothing |
 | `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes: a table at a terminal, and one line of JSON elsewhere or with `--json`. It reads the source. | nothing |
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
@@ -536,13 +536,19 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   `$ref` or named properties) is left as it is and not read; a schema without properties gets them
   and keeps the rest of what it says. A column that is null in every row of the sample is written as
   string or null, and is named in the output and in a comment of the manifest: change it where the
-  API documents another type.
+  API documents another type. A `format` is written on a column when every sampled value has it, and
+  never inside an object or an array. In a later run, a value that an optional column cannot hold is
+  [written as null and counted](../operations/run-status-and-logs.md#schema-validation-of-a-run); a
+  value inside an object or an array that is not of the declared type fails the run.
 - `clyote detect pagination NAME` uses bounded HTTP GET probes to find the pagination of
   `--stream <name>`, or of every stream, and writes it to the manifest, with the same `--plan` and
   `--out`. It reads the `Link` header and the objects of the response outside the records: the next
   page's address or token, and the parameters the answer repeats (`skip`/`limit`, `start`/`count`,
   `page`/`per_page` and the like). A paginator that needs a parameter is written when the second page
-  it asks for holds other records. `page_size` is written only when the request sends it or the
+  it asks for holds other records. Records are told apart by the stream's `primary_key`, else by an
+  `id`, `_id`, `uuid` or `guid` field, else by the fields that do not change between two requests;
+  when that proves nothing, or no request is left, no paginator is written and the command says why.
+  `page_size` is written only when the request sends it or the
   response repeats it: without it the read ends at the first empty page. When the response says there is more and no paginator is
   confirmed, it says what it saw and what to write by hand. A stream that already declares
   `pagination` is left as it is and not probed. A query

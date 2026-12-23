@@ -196,6 +196,7 @@ jobs:
           - transform
           - transform-features
           - enrich
+          - ops
           - runtime-core
           - product-binary
     env:

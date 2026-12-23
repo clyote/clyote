@@ -21,10 +21,10 @@ use datafusion::execution::TaskContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::object_store::ObjectStoreRegistry;
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
-use datafusion::physical_plan::SendableRecordBatchStream;
 use datafusion::physical_plan::stream::RecordBatchReceiverStreamBuilder;
 use datafusion::physical_plan::streaming::PartitionStream;
-use datafusion::prelude::{SessionConfig, SessionContext};
+use datafusion::physical_plan::{SendableRecordBatchStream, execute_stream};
+use datafusion::prelude::{DataFrame, SessionConfig, SessionContext};
 use object_store::ObjectStore;
 use url::Url;
 
@@ -390,6 +390,17 @@ fn session(
     Ok(ctx)
 }
 
+/// The frame of one `SELECT`, parsed as [`crate::dialect`] reads it: names and types are resolved,
+/// and nothing is optimized or run.
+async fn frame(ctx: &SessionContext, sql: &str) -> DfResult<DataFrame> {
+    let mut statements = crate::dialect::parse(sql)?;
+    let (Some(statement), true) = (statements.pop_front(), statements.is_empty()) else {
+        return Err(DataFusionError::Plan("expected one statement".to_owned()));
+    };
+    let plan = ctx.state().statement_to_plan(statement).await?;
+    ctx.execute_logical_plan(plan).await
+}
+
 /// The query thread: plans the SQL, then sends the result schema and each result batch. A send
 /// waits for the caller, so the thread holds one batch besides those in the channel.
 fn query(
@@ -409,7 +420,7 @@ fn query(
         .build()
         .map_err(|e| EngineError::Other(e.to_string()))?;
     let result = runtime.block_on(async {
-        let df = ctx.sql(sql).await.map_err(plan_failure)?;
+        let df = frame(&ctx, sql).await.map_err(plan_failure)?;
         let schema: SchemaRef = Arc::new(df.schema().as_arrow().clone());
         // The caller went away: it already has its answer.
         let gone = |_| EngineError::Cancelled;
@@ -422,7 +433,10 @@ fn query(
         tokio::select! {
             () = stopped => Err(EngineError::Cancelled),
             result = async {
-                let mut stream = df.execute_stream().await.map_err(run_failure)?;
+                // Optimizing and planning read no row, so what they refuse can be said.
+                let task = Arc::new(df.task_ctx());
+                let planned = df.create_physical_plan().await.map_err(plan_failure)?;
+                let mut stream = execute_stream(planned, task).map_err(run_failure)?;
                 while let Some(batch) =
                     std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await
                 {
@@ -471,7 +485,7 @@ pub(crate) fn plan(
         .build()
         .map_err(|e| EngineError::Other(e.to_string()))?;
     runtime.block_on(async {
-        let df = ctx.sql(sql).await.map_err(plan_failure)?;
+        let df = frame(&ctx, sql).await.map_err(plan_failure)?;
         let schema: SchemaRef = Arc::new(df.schema().as_arrow().clone());
         df.create_physical_plan().await.map_err(plan_failure)?;
         Ok(schema)
@@ -491,8 +505,9 @@ impl Relation for NoRows {
     }
 }
 
-/// A failure to parse or plan the SQL. No input row has been read yet, so the engine's message can
-/// only name columns, functions and fragments of the SQL text: it is kept, printable and truncated.
+/// A failure to parse, optimize or plan the SQL. No input row has been read yet, so the engine's
+/// message can only name columns, functions and fragments of the SQL text: it is kept, printable
+/// and truncated.
 fn plan_failure(error: DataFusionError) -> EngineError {
     match error.find_root() {
         DataFusionError::ResourcesExhausted(_) => EngineError::ResourcesExhausted,

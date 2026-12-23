@@ -27,6 +27,21 @@
         }
       ]
     },
+    "github": {
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-22",
+          "files": [
+            {
+              "path": "github/0.1.0/manifest.yaml",
+              "sha256": "dec69924ae0adc4a30cf92f7b9a94b5b491438afec31356606ddd2e655bf2313"
+            }
+          ]
+        }
+      ]
+    },
     "gtfs-realtime": {
       "versions": [
         {

@@ -1,5 +1,7 @@
-"""Emit the notices file followed by the notices of the locked workspace graph."""
+"""Emit the notices file, those of the statically linked DuckDB when DUCKDB_LIB_DIR holds them
+(deploy/build-duckdb.sh), and those of the locked workspace graph."""
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -7,6 +9,9 @@ metadata = json.loads(subprocess.check_output(
     ["cargo", "metadata", "--locked", "--all-features", "--format-version", "1"]
 ))
 print(Path("docs/compatibility/THIRD_PARTY_NOTICES.md").read_text())
+duckdb = Path(os.environ.get("DUCKDB_LIB_DIR") or ".") / "NOTICES.duckdb"
+if duckdb.is_file():
+    print("\n" + duckdb.read_text(errors="replace"))
 for package in sorted(metadata["packages"], key=lambda p: (p["name"], p["version"])):
     if package["source"] is None:
         continue

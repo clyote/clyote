@@ -10,7 +10,7 @@ databases, which tests run against a real server. The words of the status are th
 | `mysql` | Tested; change capture is Experimental | MySQL 8.4 in a container, in the `mysql` job of the Gate: whole tables, cursors and change capture | [MySQL](../reference/sources/mysql.md) |
 | `mssql` | Experimental | SQL Server 2022 in a container, in the `mssql` job of the Gate: whole tables, cursors and change capture | [SQL Server](../reference/sources/mssql.md) |
 | `bigquery` | Experimental | none: the tests run against a stand-in of the API | [BigQuery](../reference/sources/bigquery.md) |
-| `duckdb` | Tested; not in the default build | a DuckDB file | [DuckDB](../reference/sources/duckdb.md) |
+| `duckdb` | Tested; not in a default build from source | a DuckDB file | [DuckDB](../reference/sources/duckdb.md) |
 
 The tests run through the `clyote` executable, from the source to a committed destination. No test runs against a
 managed service of a cloud provider, so a service that differs from the server in the container (its log settings,

@@ -104,7 +104,7 @@ group by 1
 
 Both models are tables in `warehouse.duckdb`, so the results stay when the next export replaces the files. With `write_mode: append` the committed rows would hold every load again, and the `unique` test would fail.
 
-A `clyote` built with the `duckdb` feature can write a DuckDB file itself, with no export step; the released executable cannot.
+The released `clyote` can also write a DuckDB file itself (`type: duckdb`), with no export step; a default build from source cannot.
 
 ## In a warehouse
 
