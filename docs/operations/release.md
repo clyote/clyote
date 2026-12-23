@@ -4,6 +4,18 @@ This page holds the release rules of the production image: the procedure, what t
 
 The workflow is `.github/workflows/release.yml`. Its header records that it has run on GitHub as a dry run and as a tag push (the release candidates, `v0.1.0` and `v0.1.1` were published with it), and version tags exist in git through `v0.1.8`. This page does not say which of them the workflow published: the Actions page of the repository does. Every statement below about what a tag push does describes the workflow text and the Rust tests that hold it (`cli/extract/tests/release_workflow.rs`); a signed image is one that `cosign verify` accepts, as below.
 
+## Which number comes next
+
+Versions go up one at a time: 0.3.0, 0.3.1, 0.3.2, 0.4.0. What a release asks of the person who upgrades decides which part goes up.
+
+| Goes up | When | What the person does |
+|---|---|---|
+| `0.3.x` | Fixes and additions. Pipelines, manifests, stored state and commands keep working; an old form of a command may print one line with the new one | Upgrades |
+| `0.x.0` | A command, a document or a default changes or goes away, or data, configuration or state move to another place | Reads the changelog, then upgrades |
+| `1.0.0` | The commands, the documents and the output columns are declared stable | |
+
+A security fix or a wrong result may have to refuse something that worked, even in `0.3.x`. The changelog then says so under `Changed` or `Fixed`.
+
 ## Release procedure
 
 1. Move `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` and leave a new empty `## [Unreleased]` above it. The section must not be empty.
