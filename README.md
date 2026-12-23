@@ -9,6 +9,9 @@
 
 <p align="center">
   <a href="https://github.com/clyote/clyote/actions/workflows/gate.yml"><img src="https://github.com/clyote/clyote/actions/workflows/gate.yml/badge.svg?branch=main" alt="Gate workflow status"></a>
+  <a href="https://github.com/clyote/clyote/releases/latest"><img src="https://img.shields.io/github/v/release/clyote/clyote?label=release&color=6b46f0" alt="Latest release"></a>
+  <a href="https://crates.io/crates/clyote"><img src="https://img.shields.io/crates/v/clyote?color=6b46f0" alt="Version on crates.io"></a>
+  <a href="docs/operations/mcp.md"><img src="https://img.shields.io/badge/MCP-server-6b46f0" alt="Has an MCP server"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
 </p>
 

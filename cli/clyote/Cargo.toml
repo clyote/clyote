@@ -6,7 +6,9 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 autotests = false
-description = "The clyote executable: every command of Clyote in one binary, chosen by its first word or by the name it is run under."
+description = "Load APIs, databases and files into your bucket or warehouse: ETL and ELT described in YAML, with SQL transforms, LLM enrichment and an MCP server for AI agents."
+keywords = ["etl", "elt", "data-engineering", "mcp", "cdc"]
+categories = ["command-line-utilities", "database"]
 
 [[bin]]
 name = "clyote"
