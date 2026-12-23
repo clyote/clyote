@@ -38,6 +38,7 @@ use commands::run::RunArgs;
 use commands::serve::ServeArgs;
 use commands::show::ShowArgs;
 use commands::status::StatusArgs;
+use commands::validate::ValidateArgs;
 
 /// The headings of `clyote --help` and the commands under each, in order.
 pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
@@ -128,24 +129,13 @@ enum Command {
     Detect(DetectArgs),
     /// Infer each stream's schema, and write it to the manifest.
     Infer(InferArgs),
-    /// Check a pipeline with source and destination, or one file, offline.
+    /// Check a pipeline, a manifest, a serve project or everything here, offline.
     ///
-    /// The `kind` of the file decides what is checked: a pipeline with the source and destination it
-    /// names, a manifest alone, or a serve project with every pipeline it lists. A name is a
-    /// pipeline. Nothing is read from the network or a cloud.
-    Validate {
-        #[command(flatten)]
-        name: PipelineName,
-        /// Pipeline document; it names its source and destination.
-        #[arg(long, hide = true)]
-        pipeline: Option<PathBuf>,
-        /// Emit the report/diagnostics as JSON.
-        #[arg(long)]
-        json: bool,
-        /// Check the tool of one stage only, beside the Pipeline's documents.
-        #[arg(long, value_name = "NAME")]
-        stage: Option<String>,
-    },
+    /// The word after `validate` says what is checked: a pipeline with the source and destination
+    /// it names, a manifest alone, or a serve project with every pipeline it lists. Without a word,
+    /// every pipeline and every manifest under manifests/ is checked. Nothing is read from the
+    /// network or a cloud.
+    Validate(ValidateArgs),
     /// Reach a pipeline's source and destination, writing nothing.
     Check {
         #[command(flatten)]
@@ -169,10 +159,10 @@ enum Command {
     },
     /// Run pipelines on requests, or on schedules with --serve-project.
     ///
-    /// `serve NAME` answers requests and starts no run on a timer: a scheduler outside, such as
+    /// `serve PIPELINE` answers requests and starts no run on a timer: a scheduler outside, such as
     /// cron or an orchestrator, calls `POST /run`. `serve --serve-project FILE` hosts the
     /// pipelines the file lists and starts their runs itself, from `schedule` or
-    /// `interval_seconds`. `serve NAME --rules FILE` runs a transform stage when an upstream
+    /// `interval_seconds`. `serve PIPELINE --rules FILE` runs a transform stage when an upstream
     /// pipeline commits.
     #[command(args_conflicts_with_subcommands = true)]
     Serve {
@@ -181,7 +171,7 @@ enum Command {
         /// Its name or its file; not needed when there is only one pipeline.
         #[arg(
             id = "name",
-            value_name = "NAME",
+            value_name = "PIPELINE",
             conflicts_with_all = ["pipeline", "serve_project"]
         )]
         name: Option<String>,
@@ -230,7 +220,7 @@ enum Command {
     },
     /// Evaluate models, propose labels and release budget.
     Enrich {
-        /// Arguments of `clyote enrich`, as `clyote enrich eval NAME` passes `eval NAME`
+        /// Arguments of `clyote enrich`, as `clyote enrich eval PIPELINE` passes `eval PIPELINE`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,
@@ -460,6 +450,30 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             unavailable_feature: None,
         },
         Ann {
+            path: &["validate", "pipeline"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["validate", "manifest"],
+            takes_documents: &["manifest:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["validate", "project"],
+            takes_documents: &["serve_project:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
             path: &["check"],
             takes_documents: &["pipeline:reads", "destination_manifest:reads"],
             effect: Effect::None,
@@ -645,6 +659,27 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
             start_failure_class: "validation",
         },
     ),
+    (
+        &["validate", "pipeline"],
+        CommandTelemetry::Observed {
+            operation: "clyote.validate.pipeline",
+            start_failure_class: "validation",
+        },
+    ),
+    (
+        &["validate", "manifest"],
+        CommandTelemetry::Observed {
+            operation: "clyote.validate.manifest",
+            start_failure_class: "validation",
+        },
+    ),
+    (
+        &["validate", "project"],
+        CommandTelemetry::Observed {
+            operation: "clyote.validate.project",
+            start_failure_class: "validation",
+        },
+    ),
     (&["check"], observed("clyote.check")),
     (&["sample"], observed("clyote.sample")),
     (&["run"], CommandTelemetry::Own),
@@ -824,7 +859,7 @@ fn settle_view(cli: &Cli) {
         Command::Run { args, .. } => (true, args.json),
         Command::Sample { args, .. } => (true, args.execution.json),
         Command::Check { args, .. } => (true, args.execution.json),
-        Command::Validate { json, .. } => (true, *json),
+        Command::Validate(args) => (true, args.json()),
         _ => (false, false),
     };
     view::settle(view::Asked {
@@ -956,22 +991,6 @@ fn dispatch(cli: Cli) -> ExitCode {
                 &names,
             )
         }
-        Command::Validate {
-            name,
-            mut pipeline,
-            json,
-            stage,
-        } => {
-            let json_asked = json || cli.json;
-            match name.select_into(&mut pipeline, "validate", json_asked) {
-                Ok(()) => match pipeline.as_deref().filter(|_| name.name.is_some()) {
-                    Some(path) => commands::validate::validate_named(path, json, stage.as_deref()),
-                    None => {
-                        commands::validate::validate(pipeline.as_deref(), json, stage.as_deref())
-                    }
-                },
-                Err(code) => code,
-            }
-        }
+        Command::Validate(args) => commands::validate::run(args, cli.json),
     }
 }

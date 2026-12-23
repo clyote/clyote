@@ -435,6 +435,8 @@ impl<'a> Arguments<'a> {
                 &[("source_value", "manifest"), ("source_secret", "manifest")]
             }
             "run" => &[("backfill", "stage")],
+            // A stage belongs to a Pipeline.
+            "validate" => &[("stage", "pipeline")],
             "ops_clean" => &[("keep", "cache"), ("retention_days", "cache")],
             // `--from-plan` takes what the plan file says.
             "ops_repartition" => &[("stream", "out"), ("timeout_seconds", "out")],
@@ -1066,13 +1068,24 @@ fn validate(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["validate", "--json"]);
-    arguments.flag("stage", "--stage", &mut argv);
+    // The word after `validate` says which kind the call named.
     let project = admitted.path("serve_project");
-    if project.as_os_str().is_empty() {
-        name_pipeline(&mut argv, admitted);
+    let manifest = admitted.path("manifest");
+    let (word, file) = if !project.as_os_str().is_empty() {
+        ("project", Some(project))
+    } else if !manifest.as_os_str().is_empty() {
+        ("manifest", Some(manifest))
     } else {
-        argv.push(project.into());
+        ("pipeline", None)
+    };
+    let mut argv = words(&["validate", word, "--json"]);
+    arguments.flag("stage", "--stage", &mut argv);
+    match file {
+        Some(file) => {
+            argv.push("--".into());
+            argv.push(file.into());
+        }
+        None => name_pipeline(&mut argv, admitted),
     }
     let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
     Ok(report(captured, Shape::Json))
@@ -1696,6 +1709,18 @@ mod tests {
         (
             "clyote remove stage",
             "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote validate pipeline",
+            "The `validate` tool does this with `pipeline`.",
+        ),
+        (
+            "clyote validate manifest",
+            "The `validate` tool does this with `manifest`.",
+        ),
+        (
+            "clyote validate project",
+            "The `validate` tool does this with `serve_project`.",
         ),
         (
             "clyote completions",

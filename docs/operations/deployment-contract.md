@@ -194,7 +194,7 @@ Procedure:
 
 1. Edit the pipeline document. Keep the file Terraform reads as `pipeline_config_file` byte-identical to the object the runtime reads.
 2. Publish the bundle under `_clyote/config/`, or mount it in the configuration directory.
-3. Run `clyote validate <selector>` and take the `Pipeline SHA-256:` line. Or run `sha256sum <pipeline file>`. Both give the same value.
+3. Run `clyote validate pipeline <selector>` and take the `Pipeline SHA-256:` line. Or run `sha256sum <pipeline file>`. Both give the same value.
 4. Set `CLYOTE_PIPELINE_CONFIG_SHA256` to that value and deploy the revision. Plan and apply.
 
 ## Secret references

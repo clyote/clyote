@@ -21,15 +21,17 @@ and the MCP server. Transform stages run under `clyote run`; the other three are
 
 ## The commands
 
-A command is `clyote <verb> [thing] [name] [options]`: one verb for each action, and without a thing
-the verb acts on a pipeline. Every command takes the global `--json`.
+A command is `clyote <verb> [kind] [name] [options]`: one verb for each action. The kind is a word after
+the verb (`create`, `show`, `list`, `remove`, `validate`); a command that works on pipelines only takes
+the pipeline's name at once (`run`, `sample`, `check`, `repair`, `status`, `export`, `query`). An option
+says how, never what. Every command takes the global `--json`.
 
 | Command | What it does | Writes |
 |---|---|---|
-| `clyote create pipeline [NAME]` | Connects a source to a destination ([below](#clyote-create-pipeline)). Offline for a manifest that exists; `--from-openapi` and `--url` write the manifest first and read the API. | `pipelines/<id>/pipeline.yaml`, `manifests/<id>/manifest.yaml`, `product.lock` |
+| `clyote create pipeline [pipeline]` | Connects a source to a destination ([below](#clyote-create-pipeline)). Offline for a manifest that exists; `--from-openapi` and `--url` write the manifest first and read the API. | `pipelines/<id>/pipeline.yaml`, `manifests/<id>/manifest.yaml`, `product.lock` |
 | `clyote create manifest <name> --url URL --stream NAME=PATH` | Writes a source manifest from flags and reads the API to complete it; `--from-openapi FILE\|URL` derives it from an OpenAPI 3 document instead. [`--offline`](#manifest-helpers) contacts no API. | `manifests/<name>/manifest.yaml`, or `--out` |
 | `clyote create manifest <name>[@<version>] --from-registry [--dir DIR] [--force] [--plan]` | Downloads one published version of an official manifest into the bundle. See [`clyote create manifest --from-registry`](#clyote-create-manifest---from-registry). | `manifests/<name>/manifest.yaml` |
-| `clyote create stage [name] --pipeline P --kind transform\|enrich` | Adds one stage to a Pipeline; `--plan` writes nothing. | the Pipeline, and a transform's SQL files |
+| `clyote create stage [stage] --pipeline P --kind transform\|enrich` | Adds one stage to a Pipeline; `--plan` writes nothing. | the Pipeline, and a transform's SQL files |
 | `clyote remove pipeline <name>` | Removes the pipeline's file. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. Data and state at the destination stay. | the pipeline |
 | `clyote remove manifest <name>` | Removes a manifest under `manifests/` that no pipeline uses, the same way. | the manifest and its pin in `product.lock` |
 | `clyote remove stage <name> --pipeline P` | Removes one stage from a pipeline without reformatting the rest, the same way. SQL and taxonomy files stay. | the pipeline |
@@ -44,9 +46,12 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
 | `clyote show state [pipeline]` | The committed state of each stream. | nothing |
 | `clyote show run <run-id> [--pipeline P]` | One run; the file of a run record works too. | nothing |
-| `clyote detect pagination <name> [--stream S]` | Probes how the API of a manifest pages and writes what it finds; `--plan` writes nothing. | the manifest |
-| `clyote infer schema <name>` | Infers each stream's schema from a sample of the API of a manifest; `--plan` writes nothing. | the manifest |
-| `clyote validate [pipeline\|file]` | Checks documents, offline. | nothing |
+| `clyote detect pagination <manifest> [--stream S]` | Probes how the API of a manifest pages and writes what it finds; `--plan` writes nothing. | the manifest |
+| `clyote infer schema <manifest>` | Infers each stream's schema from a sample of the API of a manifest; `--plan` writes nothing. | the manifest |
+| `clyote validate` | Checks everything in the bundle, offline: every pipeline with what it names and every manifest ([below](#clyote-validate)). | nothing |
+| `clyote validate pipeline [pipeline]` | One pipeline, with its source, destination and stages; `--stage NAME` checks one stage. | nothing |
+| `clyote validate manifest [manifest]` | One manifest alone. | nothing |
+| `clyote validate project <file>` | One serve project and every pipeline it lists. | nothing |
 | `clyote check [pipeline] [--only source\|destination] [--notify] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). | nothing |
 | `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline. | the destination |
@@ -63,7 +68,7 @@ with exit code 64 and the command that replaces it.
 
 ## Naming a pipeline
 
-`run`, `validate`, `check`, `sample`, `status`, `export`, `query`, `repair`, `reset state`, `show pipeline`,
+`run`, `validate pipeline`, `check`, `sample`, `status`, `export`, `query`, `repair`, `reset state`, `show pipeline`,
 `show state`, `list streams`, `list runs` and `list repairs` take the pipeline as an argument, as do the
 `transform` and `enrich` commands that read one:
 
@@ -79,15 +84,43 @@ With no argument and exactly one pipeline, the command uses it and says which; `
 The `--pipeline <file>` option of 0.2.0 still works on these commands until 0.4.0. It is left out of the help, and
 giving it together with the argument is a usage error.
 
-`validate` also takes one file of another kind, and the file's `kind` decides what is checked:
+The other commands take only a pipeline; given another kind they say which kind the file is. With several
+pipelines and no name, a command says once which there are.
 
-| `kind` | What `clyote validate <file>` checks |
+## `clyote validate`
+
+The word after `validate` says what is checked. A value that is a file is checked as that kind.
+
+| Command | What is checked |
 |---|---|
-| `pipeline` | The Pipeline with the source and destination it names. |
-| `manifest` | The manifest alone. What needs a pipeline's values, such as templates that read `config`, and requests to the source are not checked, and the output says so. |
-| `serve` | The serve project and every Pipeline it lists. |
+| `clyote validate pipeline [pipeline]` | The Pipeline with the source, destination and stages it names. With no name, the only pipeline. |
+| `clyote validate manifest [manifest]` | The manifest alone, by its id under `manifests/` or its file. With no name, the only manifest. What needs a pipeline's values, such as templates that read `config`, and requests to the source are not checked, and the output says so. |
+| `clyote validate project <file>` | The serve project and every Pipeline it lists. |
+| `clyote validate` | Every pipeline and every manifest of the bundle and of the configuration directory. A serve project is checked by its file only. |
 
-The other commands take only a pipeline; given another kind they say which kind the file is.
+`clyote validate` alone exits with `0` when all is valid and `2` when anything is not. A folder with no
+pipeline and no manifest is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.
+
+- With one pipeline whose manifest is the only manifest, or no manifest, it prints what
+  `validate pipeline` prints, and with `--json` the same one document. With one manifest and no
+  pipeline, the same for `validate manifest`.
+- Otherwise it prints one line for each. A pipeline with notes says which command shows them. The
+  diagnostics go to standard error.
+- With `--json`, standard output is then one list, with one object for each:
+
+```json
+[
+  {"kind": "pipeline", "name": "orders", "path": "pipelines/orders/pipeline.yaml", "valid": true, "report": {}},
+  {"kind": "manifest", "name": "customers", "path": "manifests/customers/manifest.yaml", "valid": false, "diagnostics": []}
+]
+```
+
+`report` is the document the command with the word prints. `diagnostics` is there for one that does not
+load, and `failed_stage` names a stage its tool refused.
+
+The form of 0.3.x, `clyote validate <name|file>`, still runs: a name is a pipeline, and a file is read by
+its `kind`. It prints one line on standard error with the new form; with `--json`, only after a success.
+It goes away in a later release.
 
 ## Commands of the other surfaces
 
@@ -309,7 +342,7 @@ Without a terminal the command never asks. `--interactive` without a terminal ex
 Validate the result and commit the generated files:
 
 ```sh
-clyote validate ./pipelines-repo/pipelines/pokemon/pipeline.yaml
+clyote validate pipeline ./pipelines-repo/pipelines/pokemon/pipeline.yaml
 ```
 
 ## clyote create manifest --from-registry
@@ -472,7 +505,7 @@ Pipeline of the bundle (`--dir`) reads that manifest file, its values, secrets a
 are used, and the command says so. Another file with the same `id` gets none of them. On these two commands `--pipeline` takes a Pipeline, by name or file, not the manifest, and then the manifest
 is the one it reads; `infer schema` then samples the streams it selects.
 
-`clyote create stage [NAME] --pipeline <name|file> --kind transform|enrich` adds one stage to a Pipeline
+`clyote create stage [STAGE] --pipeline <name|file> --kind transform|enrich` adds one stage to a Pipeline
 file, inserting its lines without changing the rest; `--stream` names a stream the stage reads, and
 `--plan` shows the lines and writes nothing. A transform stage takes `--stream` several times, as
 `STREAM`, `STAGE:TABLE` for a table another stage of this file writes, or `PIPELINE:STREAM` for
@@ -582,7 +615,7 @@ prints the error object of the failing run with the same `run_ids`, so the runs 
 `--idempotency-key <key>` names a run: a run started again with the same key returns the outcome of
 the first instead of running twice. The key has 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`.
 
-`clyote validate` first says what it checked, as in
+`clyote validate pipeline` first says what it checked, as in
 `Pipeline orders is valid. Source orders and destination local are valid too.`, then
 `<n> stream(s) selected.`, `Source type: <type>` and, through a pipe
 or with `--verbose`, the digests of the Pipeline, its source and its destination. When the destination type is
@@ -703,7 +736,7 @@ The verbs cover the `transform` and `enrich` stages of a Pipeline, and `--stage 
 |---|---|
 | `clyote run` | Runs the `transform` stages after the extraction, and the `enrich` stages with `--with-enrich`. `--step extract`, `transform` or `enrich` runs one step alone, for [three separate jobs](../operations/transform.md#one-job-or-three). `--stage NAME` runs one stage over what is committed. |
 | `clyote run --plan` | Says what would run and the most the `enrich` stages may cost. Nothing is written and no model is called. |
-| `clyote validate` | Checks the stages offline. |
+| `clyote validate pipeline` | Checks the stages offline. |
 | `clyote sample --stage NAME` | Runs a `transform` stage and prints the result, writing nothing; `--input FILE` reads a local Parquet file. |
 | `clyote show pipeline <file> --stage NAME` | Shows the stage, the columns it writes and, for an `enrich` stage, [what it sends to the model](../operations/enrich.md#what-a-stage-sends). |
 | `clyote status` | Lists each stage's last run; with `--stage NAME`, the state of that stage. |

@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-966 codes in 114 families.
+967 codes in 115 families.
 
 ## adapter
 
@@ -1510,6 +1510,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `ENR-UNKNOWN-KEY` | A document holds a key it does not define. | Remove the key or fix its spelling. |
+
+## validate
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-VALIDATE-BUNDLE-EMPTY` | There is no pipeline and no manifest to validate here. | Create one with clyote create pipeline or clyote create manifest, or name a file after clyote validate pipeline or clyote validate manifest. |
 
 ## value
 

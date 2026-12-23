@@ -1,4 +1,4 @@
-//! `clyote create manifest NAME --url URL`: write a valid native manifest from flags.
+//! `clyote create manifest MANIFEST --url URL`: write a valid native manifest from flags.
 //!
 //! The flags give the keys a first manifest needs (`id`, `version`, `base_url`, `auth`,
 //! `config_schema`, `check`, `streams`). The API is then read for how it pages and what a record
@@ -27,7 +27,7 @@ const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
     /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name.
-    #[arg(id = "name", value_name = "NAME")]
+    #[arg(id = "name", value_name = "MANIFEST")]
     pub(crate) id: Option<String>,
     /// The base URL of the API, `https://` only, without user information, query or fragment.
     /// Without --stream it may be the address of one list: see --stream. With --from-openapi it
@@ -36,7 +36,7 @@ pub(crate) struct CreateArgs {
     pub(crate) base_url: Option<String>,
     /// One stream, NAME=PATH: its name and its request path relative to the base URL, which may
     /// end in a query (`orders=orders?status=open`). Repeatable. Without it, the last part of the
-    /// path of --url is the one stream and names it. With --from-openapi, NAME alone: only that
+    /// path of --url is the one stream and names it. With --from-openapi, MANIFEST alone: only that
     /// stream of the document is written.
     #[arg(long = "stream", value_name = "NAME=PATH")]
     pub(crate) stream: Vec<String>,
@@ -71,7 +71,7 @@ pub(crate) struct CreateArgs {
     /// opened or fetched. Repeatable.
     #[arg(long, value_name = "REFERENCE")]
     pub(crate) documentation: Vec<String>,
-    /// Write the manifest to this file, not to `manifests/NAME/manifest.yaml` of the bundle.
+    /// Write the manifest to this file, not to `manifests/MANIFEST/manifest.yaml` of the bundle.
     #[arg(short = 'o', long)]
     pub(crate) out: Option<PathBuf>,
     /// Replace the manifest when its file exists.
@@ -138,7 +138,7 @@ pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
         "CLY-MANIFEST-ID-AMBIGUOUS",
         "/id",
         format!(
-            "{id} is a manifest this binary ships: choose another name, or read it with `{CLI} create pipeline NAME --source {id}`."
+            "{id} is a manifest this binary ships: choose another name, or read it with `{CLI} create pipeline PIPELINE --source {id}`."
         ),
     )])
 }

@@ -466,7 +466,7 @@ The `clyote` executable of a default build holds the transform stage.
 
 ```sh
 clyote run pipelines/pokeapi-derived/pipeline.yaml --json        # extraction, then stages
-clyote validate pipelines/pokeapi-derived/pipeline.yaml --json   # offline, stages included
+clyote validate pipeline pipelines/pokeapi-derived/pipeline.yaml --json   # offline, stages included
 ```
 
 The extract and load code (`clyote-extract`) has no dependency on `clyote-transform`, `clyote-transform-cli` or DataFusion;
@@ -546,7 +546,7 @@ pipelines:
   block and that the transform executable is found; the stage reaches its own secrets and control store when it runs.
   `GET /status` answers `501 status_unavailable` for a transform pipeline. `POST /run?pipeline=<id>` runs it now,
   under the same admission.
-- **Validation.** `clyote validate serve.yaml` checks each such pipeline with the stage's own check in a child, offline. A refusal is `CLY-SERVE-TRANSFORM-INVALID` for the entry, followed by
+- **Validation.** `clyote validate project serve.yaml` checks each such pipeline with the stage's own check in a child, offline. A refusal is `CLY-SERVE-TRANSFORM-INVALID` for the entry, followed by
   the stage's own diagnostics with the entry's place in their path. Without a transform executable the check is skipped
   with the warning `CLY-SERVE-TRANSFORM-MISSING` (exit `0`); `clyote serve` refuses to start instead, and runs the same
   check before it listens.
@@ -622,8 +622,8 @@ that header.
 ## Checking a stage
 
 ```sh
-clyote validate pipelines/orders-derived/pipeline.yaml
-clyote validate pipelines/orders-derived/pipeline.yaml --stage orders-derived --json
+clyote validate pipeline pipelines/orders-derived/pipeline.yaml
+clyote validate pipeline pipelines/orders-derived/pipeline.yaml --stage orders-derived --json
 ```
 
 `clyote validate` is the check for a CI job that must reject a bad pipeline or SQL before a deploy. It takes the
@@ -707,7 +707,7 @@ join the two inside a transform stage: a survey and its survey_memos usually arr
 Join the two derived tables on the survey id in a BigQuery view. Select no names or
 attributes in either query.
 
-Run `clyote validate <pipeline document>` in the project to plan it offline. Append
+Run `clyote validate pipeline <pipeline document>` in the project to plan it offline. Append
 deduplication keeps the newest row per key and does not retract rows.
 
 ## Post-commit publications and build features

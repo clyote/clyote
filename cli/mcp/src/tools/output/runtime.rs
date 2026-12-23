@@ -255,10 +255,22 @@ fn validate() -> Value {
             "warnings",
         ],
     );
+    let manifest = object(
+        json!({
+            "kind": string(),
+            "id": string(),
+            "valid": {"type": "boolean"},
+            "streams": counter(),
+            "dynamic_stream_groups": counter(),
+            "not_checked": string()
+        }),
+        &["kind", "id", "valid", "streams"],
+    );
     json!({
-        "description": "The report of a valid Pipeline (the digests of its documents, the streams selected and the streams left out), or, with `serve_project`, the report of the project.",
+        "description": "The report of a valid Pipeline (the digests of its documents, the streams selected and the streams left out), with `manifest` of the manifest, with `serve_project` of the project.",
         "anyOf": [
             pipeline,
+            manifest,
             serve_project
         ]
     })

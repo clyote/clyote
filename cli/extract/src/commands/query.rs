@@ -12,7 +12,7 @@ use clyote_runtime::pipeline_arg::PipelineName;
 #[derive(clap::Args)]
 pub(crate) struct QueryArgs {
     /// Its name or its file.
-    #[arg(value_name = "NAME")]
+    #[arg(value_name = "PIPELINE")]
     name: String,
     /// One SELECT over the committed tables.
     #[arg(

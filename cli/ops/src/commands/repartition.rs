@@ -288,6 +288,10 @@ fn apply(args: ApplyArgs) -> Result<(), Exit> {
 #[cfg(feature = "gcs")]
 fn load_target(config: &ConfigArgs) -> Result<clyote_core::ValidatedConfiguration, Refusal> {
     let loaded = super::load_pipeline(config.pipeline.as_deref()).map_err(|failure| {
+        // With no Pipeline named, the diagnostic says which there are.
+        if config.pipeline.is_none() {
+            eprint!("{}", failure.stderr_text());
+        }
         Refusal::Code(clyote_runtime::load::operator_configuration_code(&failure))
     })?;
     if loaded.destination_type != clyote_gcs::GCS_DESTINATION_TYPE

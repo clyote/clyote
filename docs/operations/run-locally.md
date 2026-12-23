@@ -22,7 +22,7 @@ clyote create pipeline pokeapi-raw --source pokeapi \
   --write-mode append --yes
 
 # 2. Validate offline: no network, nothing written.
-clyote validate pipelines/pokeapi-raw/pipeline.yaml
+clyote validate pipeline pipelines/pokeapi-raw/pipeline.yaml
 ```
 
 Step 2 prints `Pipeline pokeapi-raw is valid. Source pokeapi and destination local are valid too.`, `1 stream selected.` and `Source type: api`; through a pipe, or with `--verbose`, the digests of the documents follow. The file the first command wrote is `pipelines/pokeapi-raw/pipeline.yaml`:
@@ -178,7 +178,7 @@ extract:
 EOF
 
 # 3. Validate the Pipeline and the manifest offline.
-./target/release/clyote validate target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
+./target/release/clyote validate pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
 
 # 4. Read a few sample pages and check them against the schema. Writes nothing.
 ./target/release/clyote sample target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml

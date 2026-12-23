@@ -9,10 +9,17 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Added
 
+- `clyote validate` says what it checks: `validate pipeline [PIPELINE]`, `validate manifest [MANIFEST]` and `validate project FILE`. See [`clyote validate`](docs/reference/cli.md#clyote-validate).
+- `clyote validate` alone checks everything in the bundle: every pipeline with what it names and every manifest, one line each, and exit code 2 when any is invalid. With `--json` and more than one document it prints a list of reports. An empty folder is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.
+- The MCP tool `validate` takes `manifest` beside `pipeline` and `serve_project`.
 - The MCP tools `create_manifest`, `detect_pagination` and `infer_schema` take `write`. With it, and on a server started with `--allow-effects`, they write the manifest file as the commands of the same names do, so an agent with no file tools can go from an API to a run. Without it they answer as before. See [Writing the manifest](docs/operations/mcp.md#writing-the-manifest).
 
 ### Changed
 
+- `clyote validate NAME` and `clyote validate FILE` still run and print one line with the new form. They go away in a later release.
+- Help names what a position takes: `[PIPELINE]`, `[MANIFEST]`, `[STAGE]` or `[DESTINATION]`, not `[NAME]`.
+- A command that needs a pipeline and finds several says so in one message, with their names.
+- `clyote repair` and `clyote list repairs` of a pipeline that never ran say that nothing is committed and give the `clyote run` command. The code is still `pipeline_not_found`.
 - `clyote create manifest NAME`, with `--url` or `--from-openapi`, refuses the name of a manifest the binary ships (`CLY-MANIFEST-ID-AMBIGUOUS`). Before, it wrote a manifest that `clyote create pipeline` then refused.
 - Over MCP, on a server started with `--allow-pipeline`, `create_manifest` with `from_registry` is refused when a listed Pipeline reads that manifest.
 

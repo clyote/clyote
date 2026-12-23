@@ -25,8 +25,9 @@ use uuid::Uuid;
 
 use super::report::{Outcome, RunSummary};
 use super::shared::{
-    READ_TIMEOUT, RunArguments, YIELD_POLL, dedup_refusal_detail, name_stream_in_full, open_failed,
-    open_refusal_detail, open_store, refuse, snapshot_pipeline,
+    READ_TIMEOUT, RunArguments, YIELD_POLL, dedup_refusal_detail, name_stream_in_full,
+    never_ran_detail, open_failed, open_refusal_detail, open_store, refuse, refuse_resolution,
+    snapshot_pipeline,
 };
 use super::{DedupArg, PipelineArgs};
 use crate::commands::open::{Open, Opened, open_pipeline};
@@ -123,7 +124,8 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
     let mut store = match open_store(&*runtime, &loaded, ControlAccess::ReadWrite) {
         Ok(store) => Some(store),
         Err(code) => {
-            return refuse(console, json, code, &open_refusal_detail(code, &loaded));
+            let detail = open_refusal_detail(code, &loaded, given.as_deref());
+            return refuse(console, json, code, &detail);
         }
     };
     let run_arguments = |resolution: &RepairResolution| RunArguments {
@@ -194,7 +196,10 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
         {
             Ok(resolution) => resolution,
             Err(refusal) => {
-                return refuse(console, json, refusal.code.code(), &refusal.detail);
+                let never_ran = pointer
+                    .is_none()
+                    .then(|| never_ran_detail(&loaded.pipeline_id, given.as_deref()));
+                return refuse_resolution(console, json, &refusal, never_ran);
             }
         };
         if let Some(defaults) = loaded

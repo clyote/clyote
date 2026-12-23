@@ -134,6 +134,8 @@ mod toolchain_agreement;
 mod transform_block;
 #[path = "usage_exit.rs"]
 mod usage_exit;
+#[path = "validate_words.rs"]
+mod validate_words;
 // `vocabulary.rs` declares a module `vocabulary` itself; a module of the same name
 // inside it would trip `clippy::module_inception`, so this one is named differently.
 #[path = "vocabulary.rs"]

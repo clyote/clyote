@@ -1,6 +1,6 @@
 //! What the four repair commands share: refusals, the pipeline a command was given, the control
 //! store behind the destination's port, and the arguments of `repair run` that `plan` prints.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -10,11 +10,15 @@ use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DestinationRuntime,
     REPAIR_DESTINATION_UNSUPPORTED,
 };
+use clyote_core::execution::{RepairRefusal, RepairRefusalCode};
 use clyote_runtime::exit::EXIT_NOT_STARTED;
 use clyote_runtime::result::Console;
 use serde_json::{Value, json};
 
 use crate::commands::open::OpenFailure;
+
+/// The code of a repair of a Pipeline that has no commit pointer.
+pub(super) const PIPELINE_NOT_FOUND: &str = "pipeline_not_found";
 
 /// How long one read of the commit pointer may take.
 pub(super) const READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -57,6 +61,36 @@ pub(super) fn refuse(console: &mut dyn Console, json: bool, code: &str, detail: 
     EXIT_NOT_STARTED
 }
 
+/// What a refusal says of a Pipeline that never ran: nothing is committed, and the command that
+/// runs it, naming the Pipeline as `given` does.
+pub(super) fn never_ran_detail(pipeline_id: &str, given: Option<&Path>) -> String {
+    let cli = clyote_core::product::command::CLI;
+    let run = given.map_or_else(String::new, |path| {
+        format!(" {}", quote(&clyote_runtime::pipeline_arg::shown(path)))
+    });
+    format!(
+        "nothing is committed yet for pipeline {pipeline_id}: no run has written to its \
+         destination. Run `{cli} run{run}` first."
+    )
+}
+
+/// Print why the resolution of a repair refused it and return `2`. Without any committed state the
+/// reason behind a missing cursor is that the Pipeline never ran, and `never_ran` says so.
+pub(super) fn refuse_resolution(
+    console: &mut dyn Console,
+    json: bool,
+    refusal: &RepairRefusal,
+    never_ran: Option<String>,
+) -> u8 {
+    let code = refusal.code.code();
+    match never_ran {
+        Some(detail) if refusal.code == RepairRefusalCode::NoLiveCursor => {
+            refuse(console, json, code, &detail)
+        }
+        _ => refuse(console, json, code, &refusal.detail),
+    }
+}
+
 /// Write `stream` in full when it is the bare name of the one selected stream that has it in a
 /// namespace, or refuse with the streams that share it.
 pub(super) fn name_stream_in_full(
@@ -76,7 +110,7 @@ pub(super) fn name_stream_in_full(
         Err(several) => Err(refuse(
             console,
             json,
-            clyote_core::execution::RepairRefusalCode::StreamNotSelected.code(),
+            RepairRefusalCode::StreamNotSelected.code(),
             &format!(
                 "more than one selected stream is named `{stream}`. Name one of: {}.",
                 several.join(", ")
@@ -141,7 +175,7 @@ pub(super) fn open_store(
         access,
     }) {
         Ok(Some(store)) => Ok(store),
-        Ok(None) => Err("pipeline_not_found"),
+        Ok(None) => Err(PIPELINE_NOT_FOUND),
         Err(ControlOpenError::Unsupported) => Err(REPAIR_DESTINATION_UNSUPPORTED),
         Err(ControlOpenError::Invalid(code)) => Err(code),
         Err(ControlOpenError::Unavailable) => Err("storage_failed"),
@@ -149,9 +183,17 @@ pub(super) fn open_store(
 }
 
 /// The sentence that goes with a refusal of [`open_store`]: the destination's type for a destination
-/// that takes no part in a repair, nothing for the other codes.
-pub(super) fn open_refusal_detail(code: &str, loaded: &ValidatedConfiguration) -> String {
-    if code == REPAIR_DESTINATION_UNSUPPORTED || code == "CLY-REPAIR-WRITE-MODE-UNSUPPORTED" {
+/// that takes no part in a repair, the command that runs a Pipeline that never ran, nothing for the
+/// other codes.
+pub(super) fn open_refusal_detail(
+    code: &str,
+    loaded: &ValidatedConfiguration,
+    given: Option<&Path>,
+) -> String {
+    if code == PIPELINE_NOT_FOUND {
+        never_ran_detail(&loaded.pipeline_id, given)
+    } else if code == REPAIR_DESTINATION_UNSUPPORTED || code == "CLY-REPAIR-WRITE-MODE-UNSUPPORTED"
+    {
         crate::commands::open::repair_refusal_detail(code, &loaded.destination_type)
     } else {
         String::new()
@@ -264,7 +306,7 @@ pub(super) fn bounds_supported(
     runtime: &dyn DestinationRuntime,
     loaded: &ValidatedConfiguration,
     resolution: &clyote_core::execution::RepairResolution,
-) -> Result<(), clyote_core::execution::RepairRefusal> {
+) -> Result<(), RepairRefusal> {
     if resolution.dedup != RepairDedup::Replace
         || matches!(
             resolution.disposition,

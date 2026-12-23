@@ -39,7 +39,7 @@ const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwr
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
-    #[arg(value_name = "NAME")]
+    #[arg(value_name = "PIPELINE")]
     name: Option<String>,
     /// A manifest id `list manifests` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`.
     #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
@@ -250,7 +250,7 @@ fn summary(done: &Done) -> String {
     text
 }
 
-const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
+const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
 
 /// The refusal of a source type this build lacks; `message` names its Cargo feature.
 fn type_not_compiled(message: String) -> Vec<Problem> {

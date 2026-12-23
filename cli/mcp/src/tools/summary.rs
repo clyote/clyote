@@ -417,7 +417,11 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
             None | Some("pipeline") => arguments.get("pipeline").and_then(Value::as_str),
             Some(kind) => {
                 cause["document"] = Value::from(kind);
-                None
+                // A call that named a manifest alone has one file it can be in.
+                arguments
+                    .get("manifest")
+                    .and_then(Value::as_str)
+                    .filter(|_| name == "validate")
             }
         },
     };
@@ -653,6 +657,7 @@ fn usual_next(
             "Nothing was written. `content` holds the Pipeline: save it yourself with your file tools as pipelines/<name>/pipeline.yaml, or the person creates it with create pipeline."
         }
         ("ok", "create_pipeline" | "create_stage") => "Call validate, then sample.",
+        ("ok", "validate") if arguments.contains_key("manifest") => "Call create_pipeline.",
         ("ok", "validate") => "Call sample.",
         ("ok", "sample") if effects_allowed => {
             "Compare the rows with the API. run writes: ask the person first."

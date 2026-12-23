@@ -19,7 +19,7 @@ pub(crate) enum ShowCommand {
     /// Show what a pipeline selects, its configuration and its checks, with no secret value.
     Pipeline {
         /// Its name or its file; not needed when there is only one pipeline.
-        #[arg(value_name = "NAME")]
+        #[arg(value_name = "PIPELINE")]
         name: Option<String>,
         /// Show one stage of the pipeline: what it reads, calls and writes.
         #[arg(long, value_name = "NAME")]
@@ -28,7 +28,7 @@ pub(crate) enum ShowCommand {
     /// Show one manifest: its streams and every value its config_schema asks for.
     Manifest {
         /// A manifest id `list manifests` shows, or a file.
-        #[arg(id = "name", value_name = "NAME")]
+        #[arg(id = "name", value_name = "MANIFEST")]
         target: String,
         /// The bundle: the directory that holds `manifests/` and `pipelines/`.
         #[arg(long, default_value = ".")]
@@ -37,7 +37,7 @@ pub(crate) enum ShowCommand {
     /// Show one destination: its write modes, formats and every value its config_schema asks for.
     Destination {
         /// A destination id `list destinations` shows, or a file.
-        #[arg(id = "name", value_name = "NAME")]
+        #[arg(id = "name", value_name = "DESTINATION")]
         target: String,
     },
     /// Show the committed state of a pipeline: cursor, output schema and last committed run.
@@ -77,7 +77,7 @@ pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
             const COMMAND: &str = "show pipeline";
             let name = PipelineName { name };
             match name
-                .select_into(&mut pipeline, COMMAND, json)
+                .select_into(&mut pipeline, json)
                 .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
             {
                 Ok(path) => match stage {

@@ -160,7 +160,7 @@ Every table goes to the destination of `extract`, unless a stage names a `destin
 
 | Command | What it does with that file |
 |---|---|
-| `clyote validate` | Checks it offline |
+| `clyote validate pipeline` | Checks it offline |
 | `clyote run` | Loads the source, then runs the [`transform`](docs/operations/transform.md) stages over what it committed |
 | `clyote run --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages: each row goes to a model, which costs money. `clyote run --plan` says the most it can cost first. Experimental |
 | `clyote run --step transform` | Runs one step alone: `extract`, `transform` or `enrich` |

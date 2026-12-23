@@ -123,6 +123,9 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote detect pagination` | `detect_pagination` |
 | `clyote infer schema` | `infer_schema` |
 | `clyote validate` | `validate` |
+| `clyote validate pipeline` | None. The `validate` tool does this with `pipeline`. |
+| `clyote validate manifest` | None. The `validate` tool does this with `manifest`. |
+| `clyote validate project` | None. The `validate` tool does this with `serve_project`. |
 | `clyote check` | `check` |
 | `clyote sample` | `sample` |
 | `clyote run` | `run` |
@@ -178,7 +181,7 @@ The tools accept named arguments in closed JSON schemas. Each tool's schema desc
 
 `check` writes no data. With `notify: true` it sends one test notice to each [`notify`](notify.md) target, which needs `--allow-effects`. A read-only server reaches the source alone; with `--allow-effects` it reaches the destination too, asking it for write access with the server's credentials (a `local` destination gets the store's lock file). `ops_migrate` moves the data of a Pipeline's destination to the current output contract version, in place (`clyote ops migrate`): it rewrites committed data, so it is of the delete class and takes the typed `confirm` `<pipeline id>:migrate`. `plan` reports what would be rewritten or renamed and writes, renames and deletes nothing; a call with `plan` true needs no `confirm`, is the read class and does not count against `--max-destructive-calls`. `timeout_seconds` is 1 to 900 (the server stops any tool after 900 seconds, while the command's own bound is longer); a migration that stopped halfway is finished by calling the tool again. A destination that cannot be migrated, or a Pipeline whose run is active, is refused by the command, with its own code. `run` takes `max_runs` (1 to 1000, default 1, as the command's `--max-runs`): it runs again while each run succeeds leaving windows for the next, and a streaming source ignores it. `ops_history_index` rebuilds a run index. With `collect` it deletes the index objects nothing reaches, and with `remove` it takes the index off the pointer; `plan` says what would be done and writes nothing. Deletion or reset flags require typed confirm in addition to the flag.
 
-validate accepts either pipeline or serve_project. Every Pipeline named in a serve project goes through confinement and allow-list checks. Network and paid operations use credentials configured by the operator. `run` with `plan` makes no model calls. `enrich_taxonomy_propose` follows a run `with_enrich`: without `confirm`, or with `plan`, it answers with the plan and calls no model; the call that pays takes the typed `confirm` and needs the same approval digest and model restrictions.
+`validate` takes one of `pipeline`, `manifest` or `serve_project`, as `clyote validate` takes the word `pipeline`, `manifest` or `project`. Every Pipeline named in a serve project goes through confinement and allow-list checks. Network and paid operations use credentials configured by the operator. `run` with `plan` makes no model calls. `enrich_taxonomy_propose` follows a run `with_enrich`: without `confirm`, or with `plan`, it answers with the plan and calls no model; the call that pays takes the typed `confirm` and needs the same approval digest and model restrictions.
 
 ### Writing the manifest
 
@@ -267,7 +270,7 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 
 | Tool | `output` of a success | Checked against a |
 |---|---|---|
-| `validate` | The report of the Pipeline: the digests of its documents, `selected_streams`, `ignored_streams`, and the notices that apply. With `serve_project`: the report of the project. The line `clyote validate --json` prints for each valid stage goes to standard error, so `output` is always the document. | real result and a recorded one |
+| `validate` | The report of the Pipeline: the digests of its documents, `selected_streams`, `ignored_streams`, and the notices that apply. With `manifest`: `kind`, `id`, `valid` and the counts of streams. With `serve_project`: the report of the project. The line `clyote validate --json` prints for each valid stage goes to standard error, so `output` is always the document. | real result and a recorded one |
 | `explain` | `code`, `summary`, `action` of the registered diagnostic. No `exit_code`: the server answers itself. | real result and a recorded one |
 | `help` | Without `command`: `commands`, each with its `about` or `subcommands`. With one: its `command`, `about`, `effect` and `arguments`, or the `commands` of a group. | real result and a recorded one |
 | `create_pipeline` | `pipeline` (the path), `files` and `equivalent_command`. With `plan`: also `plan` and `content`, the Pipeline document, and nothing is written. | real result and a recorded one |
@@ -449,7 +452,7 @@ A client that also has file tools reads and writes the working directory itself,
 
 - `status`, `list_runs`, `show_run` and `show_state` take a `gcs`, `bigquery`, `duckdb` or `local` destination; a `local` directory and a DuckDB file must be inside the working directory. Their command gets no secret value and only the Google Cloud credential settings, so read an `s3`, `azure_blob` or database destination with `clyote status` itself. `list_runs` lists the newest runs (`limit`, default 10, at most 100); `show_state` always hides cursor values. The result of `run` carries the status of that run.
 - `sample` with `all` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `sample` without `all` then gives a count of a few pages, and it returns records only with `show`.
-- `validate` takes a pipeline or a serve project: the server validates a manifest only through a pipeline that reads it.
+- `validate` with `manifest` checks the manifest alone, as `clyote validate manifest` does: what needs a Pipeline's values is not checked. A server started with `--allow-pipeline` refuses it, since only the listed Pipelines say what may be read.
 - The stdio transport is the only one. There is no HTTP transport and no OAuth authentication, so a client that connects to a remote server cannot reach it.
 - Some tests run the real `clyote-transform` and `clyote-enrich` executables, without a live Google Cloud service or model call: a `transform` stage runs over a local directory, and an `enrich` run is refused by `clyote enrich`'s own configuration check before any call. Other tests use stub executables that record their invocation. The test gate builds clyote, `clyote-transform`, `clyote enrich` and `clyote ops` in the same profile before running the MCP tests.
 - A batch pipeline (`mode: batch`) is run through `run` with `with_enrich` like any other; the server adds no separate tool for its jobs.

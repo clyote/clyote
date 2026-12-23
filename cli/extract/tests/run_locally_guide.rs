@@ -327,7 +327,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     // The whole Pipeline, stage included, validates offline.
     let stdout = succeeded(&scratch.run_with(
         &scratch.bundle(),
-        &format!("clyote validate {PIPELINE}\n"),
+        &format!("clyote validate pipeline {PIPELINE}\n"),
         &scratch.accepting_transform(),
     ));
     assert!(stdout.contains("1 stream selected."), "{stdout}");

@@ -4,7 +4,7 @@ Reads the public [PokeAPI](https://pokeapi.co) list of Pokémon into a local dir
 from it with one SQL file. It needs no account.
 
 ```sh
-clyote validate pipelines/pokeapi/pipeline.yaml
+clyote validate pipeline pipelines/pokeapi/pipeline.yaml
 clyote run pipelines/pokeapi/pipeline.yaml
 clyote status pipelines/pokeapi/pipeline.yaml
 ```

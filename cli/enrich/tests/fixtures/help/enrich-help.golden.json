@@ -44,7 +44,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -187,7 +187,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -320,7 +320,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -408,7 +408,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,

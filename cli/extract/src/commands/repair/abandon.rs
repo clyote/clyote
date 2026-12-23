@@ -31,6 +31,7 @@ pub(crate) fn run(args: AbandonArgs) -> ExitCode {
 
 fn execute(mut args: AbandonArgs, console: &mut dyn Console) -> u8 {
     let json = args.json;
+    let given = args.target.pipeline.clone();
     let _snapshot = match snapshot_pipeline(&mut args.target.pipeline) {
         Ok(snapshot) => snapshot,
         Err(error) => {
@@ -62,7 +63,8 @@ fn execute(mut args: AbandonArgs, console: &mut dyn Console) -> u8 {
     let mut store = match open_store(&*runtime, &loaded, access) {
         Ok(store) => store,
         Err(code) => {
-            return refuse(console, json, code, &open_refusal_detail(code, &loaded));
+            let detail = open_refusal_detail(code, &loaded, given.as_deref());
+            return refuse(console, json, code, &detail);
         }
     };
     // What the entry held when it was ended, for the report.

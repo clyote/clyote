@@ -201,5 +201,5 @@ fn the_more_pages_hint_names_the_manifest_by_position_and_finds_the_same_file() 
         open(&detected(&words)).unwrap().pipeline_file,
         Some(pipeline)
     );
-    assert_eq!(detect_words(None), "NAME");
+    assert_eq!(detect_words(None), "MANIFEST");
 }

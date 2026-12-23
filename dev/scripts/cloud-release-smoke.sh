@@ -196,8 +196,8 @@ export CLYOTE_TEST_CA_CERT="$work/ca.pem"
 sed -i.bak "s/OWNER/$owner/" "$work"/pipelines/*/pipeline.yaml && rm -f "$work"/pipelines/*/*.bak
 pipeline_file() { echo "$work/pipelines/$1/pipeline.yaml"; } # gcs | bq | iam
 
-"$bin" validate "$(pipeline_file gcs)" >/dev/null 2>&1 || { record preflight failed "GCS pipeline does not validate"; exit 1; }
-"$bin" validate "$(pipeline_file bq)" >/dev/null 2>&1 || { record preflight failed "BigQuery pipeline does not validate"; exit 1; }
+"$bin" validate pipeline "$(pipeline_file gcs)" >/dev/null 2>&1 || { record preflight failed "GCS pipeline does not validate"; exit 1; }
+"$bin" validate pipeline "$(pipeline_file bq)" >/dev/null 2>&1 || { record preflight failed "BigQuery pipeline does not validate"; exit 1; }
 
 requests() { wc -l <"$work/requests.log" | tr -d ' '; }
 cli_run() { # name suffix key [extra env assignments...] ; sets rc, output file $work/NAME.json

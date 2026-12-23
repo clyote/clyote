@@ -21,13 +21,13 @@ fn rows() -> Vec<Row> {
             args: &["validate"],
             code: 2,
             stdout: "",
-            stderr: "CLY-CLI-PIPELINE-REQUIRED [pipeline] Name the pipeline.\n  Action: Give its name or its file after the command, as in clyote run NAME.\nRun `clyote explain CLY-CLI-PIPELINE-REQUIRED` for what this code means.\n",
+            stderr: "CLY-VALIDATE-BUNDLE-EMPTY [pipeline] There is no pipeline and no manifest to validate here.\n  Action: Create one with clyote create pipeline or clyote create manifest, or name a file after clyote validate pipeline or clyote validate manifest.\nRun `clyote explain CLY-VALIDATE-BUNDLE-EMPTY` for what this code means.\n",
         },
         Row {
             args: &["validate", "--json"],
             code: 2,
             stdout: "",
-            stderr: "[{\"code\":\"CLY-CLI-PIPELINE-REQUIRED\",\"document\":\"pipeline\",\"path\":\"\",\"message\":\"Name the pipeline.\",\"hint\":\"Give its name or its file after the command, as in clyote run NAME.\"}]\n",
+            stderr: "[{\"code\":\"CLY-VALIDATE-BUNDLE-EMPTY\",\"document\":\"pipeline\",\"path\":\"\",\"message\":\"There is no pipeline and no manifest to validate here.\",\"hint\":\"Create one with clyote create pipeline or clyote create manifest, or name a file after clyote validate pipeline or clyote validate manifest.\"}]\n",
         },
         Row {
             args: &["validate", "--pipeline", "missing.yaml"],
@@ -153,13 +153,13 @@ fn rows() -> Vec<Row> {
             args: &["run"],
             code: 2,
             stdout: "",
-            stderr: "configuration_invalid\nAction: Run clyote validate against the same pipeline and fix the diagnostics.\nRun `clyote explain configuration_invalid` for what this code means.\nCLY-CLI-PIPELINE-REQUIRED [pipeline] Name the pipeline.\n  Action: Give its name or its file after the command, as in clyote run NAME.\nRun `clyote explain CLY-CLI-PIPELINE-REQUIRED` for what this code means.\n",
+            stderr: "CLY-CLI-PIPELINE-REQUIRED [pipeline] Name the pipeline.\n  Action: Give its name or its file after the command, as in clyote run NAME.\nRun `clyote explain CLY-CLI-PIPELINE-REQUIRED` for what this code means.\n",
         },
         Row {
             args: &["run", "--json"],
             code: 2,
             stdout: "{\"code\":\"configuration_invalid\",\"diagnostics\":[{\"code\":\"CLY-CLI-PIPELINE-REQUIRED\",\"document\":\"pipeline\",\"hint\":\"Give its name or its file after the command, as in clyote run NAME.\",\"message\":\"Name the pipeline.\",\"path\":\"\"}],\"hint\":\"Run clyote validate against the same pipeline and fix the diagnostics.\",\"retry_class\":\"input\",\"retryable\":false}\n",
-            stderr: "configuration_invalid\nAction: Run clyote validate against the same pipeline and fix the diagnostics.\nRun `clyote explain configuration_invalid` for what this code means.\nCLY-CLI-PIPELINE-REQUIRED [pipeline] Name the pipeline.\n  Action: Give its name or its file after the command, as in clyote run NAME.\nRun `clyote explain CLY-CLI-PIPELINE-REQUIRED` for what this code means.\n",
+            stderr: "configuration_invalid\nCLY-CLI-PIPELINE-REQUIRED [pipeline] Name the pipeline.\n  Action: Give its name or its file after the command, as in clyote run NAME.\nRun `clyote explain CLY-CLI-PIPELINE-REQUIRED` for what this code means.\n",
         },
         Row {
             args: &["serve"],

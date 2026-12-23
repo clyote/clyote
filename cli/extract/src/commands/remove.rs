@@ -34,7 +34,7 @@ enum RemoveCommand {
     /// Remove a pipeline's file. Its data and state at the destination stay.
     Pipeline {
         /// The pipeline, by name or file.
-        #[arg(id = "name", value_name = "NAME")]
+        #[arg(id = "name", value_name = "PIPELINE")]
         target: String,
         /// The bundle: the directory that holds `manifests/` and `pipelines/`.
         #[arg(long, default_value = ".")]
@@ -45,7 +45,7 @@ enum RemoveCommand {
     /// Remove a manifest of the bundle that no pipeline uses.
     Manifest {
         /// The id of a manifest under `manifests/`.
-        #[arg(id = "name", value_name = "NAME")]
+        #[arg(id = "name", value_name = "MANIFEST")]
         id: String,
         /// The bundle: the directory that holds `manifests/` and `pipelines/`.
         #[arg(long, default_value = ".")]
@@ -56,7 +56,7 @@ enum RemoveCommand {
     /// Remove one transform or enrich stage from a pipeline, without reformatting its file.
     Stage {
         /// The id of the stage.
-        #[arg(id = "name", value_name = "NAME")]
+        #[arg(id = "name", value_name = "STAGE")]
         id: String,
         /// The pipeline of the stage, by name or file; not needed when there is only one.
         #[arg(long)]

@@ -897,6 +897,16 @@ fn validate_names_the_code_and_the_field_of_an_invalid_manifest() {
     assert_eq!(valid["isError"], false, "{valid}");
     assert_eq!(valid["structuredContent"]["exit_code"], 0);
     assert_eq!(valid["structuredContent"]["output"]["selected_streams"], 1);
+    // A manifest is checked alone; a stage belongs to a Pipeline.
+    let alone = session.call("validate", json!({"manifest": fixture_manifest("bearer")}));
+    assert_eq!(alone["isError"], false, "{alone}");
+    assert_eq!(alone["structuredContent"]["output"]["kind"], "manifest");
+    assert_eq!(alone["structuredContent"]["next"], "Call create_pipeline.");
+    let staged = session.call(
+        "validate",
+        json!({"manifest": fixture_manifest("bearer"), "stage": "x"}),
+    );
+    assert_eq!(codes(&staged), ["CLY-MCP-ARGUMENT-INVALID"], "{staged}");
 
     edit(
         &dir.join("work").join(manifest_file("bearer")),

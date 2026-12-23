@@ -433,6 +433,35 @@ fn the_diagnostics_of_a_failure_carry_the_action_of_each_code() {
     );
 }
 
+#[test]
+fn a_command_given_no_pipeline_says_so_once() {
+    let printed = |json: bool| {
+        let failure = ValidationFailure(vec![clyote_core::diagnostic(
+            "CLY-CLI-PIPELINE-REQUIRED",
+            "pipeline",
+            "",
+            "Name the pipeline.",
+        )]);
+        let mut console = Collect::default();
+        print_run_error(
+            &mut console,
+            json,
+            None,
+            None,
+            "configuration_invalid",
+            Some(failure),
+        );
+        console.stderr
+    };
+    let action = clyote_core::diagnostic_registry::hint("CLY-CLI-PIPELINE-REQUIRED").unwrap();
+    let block = format!(
+        "CLY-CLI-PIPELINE-REQUIRED [pipeline] Name the pipeline.\n  Action: {action}\nRun `clyote explain CLY-CLI-PIPELINE-REQUIRED` for what this code means.\n"
+    );
+    assert_eq!(printed(false), block);
+    // With `--json` the code of the object on standard output is on standard error too.
+    assert_eq!(printed(true), format!("configuration_invalid\n{block}"));
+}
+
 /// A person reads the result and the rows. The key, the run record, the object paths and the
 /// schema counters wait for `--verbose`; a mismatch with the schema is always said.
 #[test]

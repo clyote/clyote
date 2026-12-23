@@ -148,7 +148,9 @@ fn the_quickstart_works_as_written_up_to_the_first_request() {
     let script = quickstart();
     let offline = &script[..script.find(FIRST_NETWORK_STEP).unwrap()];
     // The pipeline that step 1 wrote is named by position, offline.
-    let stdout = succeeded(&scratch.run(&format!("{offline}\nclyote validate pokeapi-local\n")));
+    let stdout = succeeded(&scratch.run(&format!(
+        "{offline}\nclyote validate pipeline pokeapi-local\n"
+    )));
     assert!(stdout.contains("1 stream selected."), "{stdout}");
     let bundle = scratch.0.join("target/quickstart");
     for document in [

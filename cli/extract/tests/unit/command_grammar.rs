@@ -106,7 +106,7 @@ const WRITTEN_APART: &[(&str, &str)] = &[("create manifest", "--stream")];
 /// taking the server out of a client.
 const THINGS: &[&str] = &["show run", "mcp remove"];
 
-/// The commands whose `NAME` is not the pipeline, so `--pipeline` names it.
+/// The commands whose position is not the pipeline, so `--pipeline` names it.
 const NAMES_ANOTHER: &[&str] = &[
     "create stage",
     "remove stage",
@@ -291,13 +291,13 @@ fn the_pipeline_is_named_by_position_and_one_way() {
     let mut another = BTreeSet::new();
     for entry in tree() {
         let path = entry.path();
-        // One word for the name, wherever a command takes one.
+        // The help says what the name is, wherever a command takes one.
         for argument in &entry.arguments {
-            if argument["positional"].is_string() {
+            if argument["positional"] == "name" {
                 assert!(
-                    !matches!(
+                    matches!(
                         argument["value_name"].as_str(),
-                        Some("PIPELINE" | "MANIFEST")
+                        Some("PIPELINE" | "MANIFEST" | "STAGE" | "DESTINATION")
                     ),
                     "`{path}`: {argument}"
                 );
@@ -313,12 +313,19 @@ fn the_pipeline_is_named_by_position_and_one_way() {
         // Shown only where the name is something else; elsewhere it is the option of 0.2.0, left
         // out of the help, beside the position.
         if option["deprecated"] == true {
+            // `validate` takes the kind as a word, so the Pipeline's position is after it.
+            let path_of_position = if path == "validate" {
+                "validate pipeline".to_owned()
+            } else {
+                path.clone()
+            };
             assert!(
-                entry
-                    .arguments
+                tree()
                     .iter()
+                    .filter(|known| known.path() == path_of_position)
+                    .flat_map(|known| &known.arguments)
                     .any(|argument| argument["positional"] == "name"
-                        && argument["value_name"] == "NAME"),
+                        && argument["value_name"] == "PIPELINE"),
                 "`{path}` hides {option} and takes no position"
             );
         } else {

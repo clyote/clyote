@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{Places, Selection, select, shown_in};
+use super::{Places, Selection, required_message, select, shown_in};
 
 struct Scratch(PathBuf);
 
@@ -108,4 +108,39 @@ fn a_hint_names_a_pipeline_by_its_name_when_that_finds_the_file() {
 
     assert_eq!(shown_in(&places, &named), "orders");
     assert_eq!(shown_in(&places, &other), other.display().to_string());
+}
+
+#[test]
+fn manifests_are_listed_and_a_missing_name_says_which_pipelines_there_are() {
+    let scratch = Scratch::new("kinds");
+    let places = scratch.places();
+    assert!(places.manifests().is_empty());
+    assert_eq!(required_message(&places), "Name the pipeline.");
+    let manifest = scratch.write("project/manifests/orders/manifest.yaml");
+    scratch.write("config-root/config/manifests/orders/manifest.yaml");
+    let bundled = scratch.write("config-root/config/manifests/users/manifest.yaml");
+    assert_eq!(
+        places.manifests().into_iter().collect::<Vec<_>>(),
+        [
+            ("orders".to_owned(), manifest),
+            ("users".to_owned(), bundled)
+        ]
+    );
+    scratch.write("project/pipelines/orders/pipeline.yaml");
+    assert_eq!(required_message(&places), "Name the pipeline.");
+    scratch.write("project/pipelines/users/pipeline.yaml");
+    assert_eq!(
+        required_message(&places),
+        "Name the pipeline: there are several (orders, users)."
+    );
+    // A list past the length of a diagnostic gives the count and the command.
+    for number in 0..20 {
+        scratch.write(&format!(
+            "project/pipelines/pipeline-{number:02}/pipeline.yaml"
+        ));
+    }
+    assert_eq!(
+        required_message(&places),
+        "Name the pipeline: there are 22, as `clyote list pipelines` shows."
+    );
 }

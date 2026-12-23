@@ -31,6 +31,8 @@ fn u12_t19_help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
         &["reset"][..],
         &["reset", "state"][..],
         &["validate"][..],
+        &["validate", "pipeline"][..],
+        &["validate", "manifest"][..],
         &["help"][..],
     ] {
         let mut help_args = vec!["help"];
@@ -315,13 +317,30 @@ fn u12_t20_golden_help_json() {
     let state_reset = find(&["reset", "state"]);
     assert_eq!(state_reset["effect"], "changes_state");
 
-    let validate = find(&["validate"]);
-    assert_eq!(validate["effect"], "none");
+    let show_state = find(&["show", "state"]);
     assert!(
-        validate["conflicts"]
+        show_state["conflicts"]
             .as_array()
             .unwrap()
             .contains(&serde_json::json!(["--pipeline", "name"]))
+    );
+
+    // `validate` takes the kind as a word: its own position is out of the help.
+    for (path, value_name) in [
+        (&["validate", "pipeline"][..], "PIPELINE"),
+        (&["validate", "manifest"][..], "MANIFEST"),
+        (&["validate", "project"][..], "FILE"),
+    ] {
+        let word = find(path);
+        assert_eq!(word["effect"], "none", "{path:?}");
+        assert_eq!(word["arguments"][0]["value_name"], value_name, "{path:?}");
+    }
+    assert!(
+        find(&["validate"])["arguments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|argument| argument["positional"].is_null())
     );
 }
 

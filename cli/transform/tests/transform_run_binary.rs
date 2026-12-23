@@ -101,7 +101,7 @@ fn a_run_without_inputs_refuses_with_the_input_selection_code_and_exit_code_2() 
     assert_eq!(text(&output.stdout), "");
     assert_eq!(
         without_start_event(&text(&output.stderr)),
-        "configuration_invalid\nAction: Run clyote validate against the same pipeline and fix the diagnostics.\nRun `clyote explain configuration_invalid` for what this code means.\nCLY-CLI-PIPELINE-REQUIRED [pipeline] Name the pipeline.\n  Action: Give its name or its file after the command, as in clyote run NAME.\nRun `clyote explain CLY-CLI-PIPELINE-REQUIRED` for what this code means.\n"
+        "CLY-CLI-PIPELINE-REQUIRED [pipeline] Name the pipeline.\n  Action: Give its name or its file after the command, as in clyote run NAME.\nRun `clyote explain CLY-CLI-PIPELINE-REQUIRED` for what this code means.\n"
     );
     // A failed `--json` run prints its error document on stdout and the code as text on stderr.
     let output = transform(&["run", "--json"], &[], &dir);
@@ -112,7 +112,7 @@ fn a_run_without_inputs_refuses_with_the_input_selection_code_and_exit_code_2() 
     );
     assert_eq!(
         without_start_event(&text(&output.stderr)),
-        "configuration_invalid\nAction: Run clyote validate against the same pipeline and fix the diagnostics.\nRun `clyote explain configuration_invalid` for what this code means.\nCLY-CLI-PIPELINE-REQUIRED [pipeline] Name the pipeline.\n  Action: Give its name or its file after the command, as in clyote run NAME.\nRun `clyote explain CLY-CLI-PIPELINE-REQUIRED` for what this code means.\n"
+        "configuration_invalid\nCLY-CLI-PIPELINE-REQUIRED [pipeline] Name the pipeline.\n  Action: Give its name or its file after the command, as in clyote run NAME.\nRun `clyote explain CLY-CLI-PIPELINE-REQUIRED` for what this code means.\n"
     );
 }
 

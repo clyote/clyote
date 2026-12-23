@@ -247,9 +247,11 @@ fn main() {
             if !flag("FAKE_SCENARIOS") {
                 process::exit(1);
             }
-            // `validate FILE` and `run FILE`: the Pipeline document is the positional argument.
+            // `validate pipeline FILE` and `run FILE`: the Pipeline document is the positional
+            // argument.
             if args[0] == "validate" {
-                assert!(Path::new(&args[1]).is_file(), "no pipeline at {}", args[1]);
+                assert_eq!(args[1], "pipeline");
+                assert!(Path::new(&args[2]).is_file(), "no pipeline at {}", args[2]);
                 return;
             }
             if args[0] == "show" && args[1] == "run" {

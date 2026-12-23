@@ -22,7 +22,7 @@ use std::{
 #[derive(clap::Args, Debug)]
 pub(crate) struct AddArgs {
     /// The stage id. Default `<pipeline id>-transform` or `<pipeline id>-enrich`.
-    #[arg(value_name = "NAME")]
+    #[arg(value_name = "STAGE")]
     name: Option<String>,
     /// The pipeline to add the stage to, by name or file; not needed when there is only one.
     #[arg(long)]
@@ -219,11 +219,11 @@ fn next_step(done: &Done) -> String {
         .collect();
     if sql.is_empty() {
         format!(
-            "Next: run `{cli} validate {pipeline}`, then `{cli} run {pipeline} --plan --stage {stage}` to see what it would call."
+            "Next: run `{cli} validate pipeline {pipeline}`, then `{cli} run {pipeline} --plan --stage {stage}` to see what it would call."
         )
     } else {
         format!(
-            "Next: edit {}, then run `{cli} validate {pipeline}`. After a run, `{cli} sample {pipeline} --stage {stage}` shows what the stage gives.",
+            "Next: edit {}, then run `{cli} validate pipeline {pipeline}`. After a run, `{cli} sample {pipeline} --stage {stage}` shows what the stage gives.",
             sql.join(" and ")
         )
     }

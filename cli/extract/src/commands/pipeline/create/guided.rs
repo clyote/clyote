@@ -66,7 +66,7 @@ fn confirm(prompter: &mut dyn Prompter, question: &str) -> bool {
         .is_some_and(|answer| matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
 }
 
-/// The Pipeline's name, from `NAME` or the terminal.
+/// The Pipeline's name, from `PIPELINE` or the terminal.
 pub(super) fn name(
     args: &CreateArgs,
     prompter: &mut dyn Prompter,
@@ -78,13 +78,13 @@ pub(super) fn name(
     if !asking {
         return Err(missing(
             "/id",
-            "Give the Pipeline's name, as `create pipeline NAME`.",
+            "Give the Pipeline's name, as `create pipeline PIPELINE`.",
         ));
     }
     let given = ask(
         prompter,
         "Name of the pipeline (its folder under pipelines/):",
-        "NAME",
+        "PIPELINE",
         |answer| {
             if clyote_core::valid_document_id(answer) {
                 Ok(answer.to_owned())

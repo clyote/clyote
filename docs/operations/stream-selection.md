@@ -50,7 +50,7 @@ clyote create pipeline selected --source events \
   --destination-value format=parquet --dir ./pipelines-repo \
   --stream items --stream events:incremental --source-value page_size=50 --yes
 
-clyote validate ./pipelines-repo/pipelines/selected/pipeline.yaml
+clyote validate pipeline ./pipelines-repo/pipelines/selected/pipeline.yaml
 ```
 
 An unknown name or unsupported mode is refused before any files are installed.

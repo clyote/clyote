@@ -114,7 +114,7 @@ echo "proof: configs written to $CONFIGS" >&2
 if [[ -n "${CLOUD_PROOF_BIN:-}" ]]; then
     cloud_proof_require_binary
     for config in origin cas bulk failing derived derived-rss; do
-        "$CLOUD_PROOF_BIN" validate --pipeline "$(cloud_proof_pipeline_file "$config")" --json >/dev/null
+        "$CLOUD_PROOF_BIN" validate pipeline "$(cloud_proof_pipeline_file "$config")" --json >/dev/null
         echo "PASS validate $config"
     done
 fi

@@ -382,7 +382,7 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     ExitCode::from(EXIT_SUCCESS)
 }
 
-/// What a person who starts `serve NAME` reads about runs this process will not start: it answers
+/// What a person who starts `serve PIPELINE` reads about runs this process will not start: it answers
 /// requests and keeps no timer. `None` for a Pipeline with neither `interval_seconds` (`interval`)
 /// nor `schedule`.
 fn unkept_cadence(pipeline: &serde_json::Value, interval: bool) -> Option<String> {

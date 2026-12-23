@@ -1,4 +1,4 @@
-//! `clyote create manifest NAME --from-openapi`: derive a draft Clyote manifest from an OpenAPI 3 document.
+//! `clyote create manifest MANIFEST --from-openapi`: derive a draft Clyote manifest from an OpenAPI 3 document.
 use clyote_core::product::command::CLI;
 use std::path::{Path, PathBuf};
 

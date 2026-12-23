@@ -67,7 +67,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -309,7 +309,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "MANIFEST",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -437,7 +437,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Download the published manifest NAME, or NAME@VERSION, into the bundle"
+          "help": "Download the published manifest MANIFEST, or MANIFEST@VERSION, into the bundle"
         },
         {
           "long": "--dir",
@@ -572,7 +572,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "STAGE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -764,7 +764,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": true,
           "repeatable": false,
@@ -815,7 +815,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "MANIFEST",
           "value_type": "string",
           "required": true,
           "repeatable": false,
@@ -865,7 +865,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "STAGE",
           "value_type": "string",
           "required": true,
           "repeatable": false,
@@ -973,7 +973,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1019,7 +1019,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1074,7 +1074,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1117,7 +1117,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1146,7 +1146,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "MANIFEST",
           "value_type": "string",
           "required": true,
           "repeatable": false,
@@ -1176,7 +1176,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "DESTINATION",
           "value_type": "string",
           "required": true,
           "repeatable": false,
@@ -1200,7 +1200,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1295,7 +1295,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "MANIFEST",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1407,7 +1407,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "MANIFEST",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1514,7 +1514,7 @@
       "path": [
         "validate"
       ],
-      "about": "Check a pipeline with source and destination, or one file, offline",
+      "about": "Check a pipeline, a manifest, a serve project or everything here, offline",
       "takes_documents": [
         "pipeline:reads",
         "serve_project:reads",
@@ -1522,14 +1522,6 @@
       ],
       "effect": "none",
       "arguments": [
-        {
-          "positional": "name",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Its name or its file; not needed when there is only one pipeline"
-        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -1554,12 +1546,98 @@
           "repeatable": false,
           "help": "Check the tool of one stage only, beside the Pipeline's documents"
         }
+      ]
+    },
+    {
+      "path": [
+        "validate",
+        "pipeline"
       ],
-      "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ]
+      "about": "Check a pipeline, with the source, the destination and the stages it names",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "none",
+      "arguments": [
+        {
+          "positional": "name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--json",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Emit the report/diagnostics as JSON"
+        },
+        {
+          "long": "--stage",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Check the tool of one stage only, beside the Pipeline's documents"
+        }
+      ]
+    },
+    {
+      "path": [
+        "validate",
+        "manifest"
+      ],
+      "about": "Check a manifest alone",
+      "takes_documents": [
+        "manifest:reads"
+      ],
+      "effect": "none",
+      "arguments": [
+        {
+          "positional": "name",
+          "value_name": "MANIFEST",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its id under manifests/ or its file; not needed when there is only one manifest"
+        },
+        {
+          "long": "--json",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Emit the report/diagnostics as JSON"
+        }
+      ]
+    },
+    {
+      "path": [
+        "validate",
+        "project"
+      ],
+      "about": "Check a serve project and every pipeline it lists",
+      "takes_documents": [
+        "serve_project:reads"
+      ],
+      "effect": "none",
+      "arguments": [
+        {
+          "positional": "file",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": true,
+          "repeatable": false,
+          "help": "The serve project file"
+        },
+        {
+          "long": "--json",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Emit the report/diagnostics as JSON"
+        }
       ]
     },
     {
@@ -1582,7 +1660,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1683,7 +1761,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1829,7 +1907,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1978,7 +2056,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -2121,7 +2199,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -2177,7 +2255,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -2262,7 +2340,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": true,
           "repeatable": false,
@@ -2316,7 +2394,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -2531,7 +2609,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "NAME",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -2600,7 +2678,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote enrich`, as `clyote enrich eval NAME` passes `eval NAME`"
+          "help": "Arguments of `clyote enrich`, as `clyote enrich eval PIPELINE` passes `eval PIPELINE`"
         }
       ],
       "experimental": true

@@ -309,7 +309,7 @@ fn without_a_terminal_a_missing_name_or_source_names_its_option() {
     let bundle = Bundle::new();
     let mut script = Script::new(&[]);
     let text = refusal(create(bare(&bundle, &[]), &mut script, false));
-    assert!(text.contains("create pipeline NAME"), "{text}");
+    assert!(text.contains("create pipeline PIPELINE"), "{text}");
     let text = refusal(create(bare(&bundle, &["support"]), &mut script, false));
     assert!(text.contains("--from-openapi FILE|URL"), "{text}");
     assert!(script.asked.is_empty());

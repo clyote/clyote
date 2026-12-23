@@ -69,7 +69,7 @@ spec:
                   containerName: clyote
                   resource: limits.memory
                   divisor: "1"
-            # Optional pin: sha256 of pipeline.yaml (`clyote validate` prints it).
+            # Optional pin: sha256 of pipeline.yaml (`clyote validate pipeline` prints it).
             # - name: CLYOTE_PIPELINE_CONFIG_SHA256
             #   value: "<sha256-of-pipeline-document>"
             # Required for BigQuery destinations; ignored by GCS destinations.

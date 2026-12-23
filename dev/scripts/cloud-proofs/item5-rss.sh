@@ -93,7 +93,7 @@ echo "proof: origin view objects=$origin_objects rows=$origin_rows distinct=$ori
 cloud_proof_check "100k or more rows in the origin view" "$([[ "$origin_rows" -ge 100000 ]] && echo 0 || echo 1)" "rows=$origin_rows"
 
 # Cold start: the offline validation of the derived project, measured on its own.
-read -r cold_rss cold_wall < <(cloud_proof_measure "$CLOUD_PROOF_BIN" validate --pipeline "$DERIVED_PIPELINE" --json)
+read -r cold_rss cold_wall < <(cloud_proof_measure "$CLOUD_PROOF_BIN" validate pipeline "$DERIVED_PIPELINE" --json)
 echo "proof: cold start validate max_rss_bytes=$cold_rss wall_seconds=$cold_wall" >&2
 
 # Full read: a fresh derived pipeline reads the whole segmented origin view.

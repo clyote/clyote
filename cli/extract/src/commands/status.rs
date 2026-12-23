@@ -579,6 +579,14 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
         }
         return ExitCode::from(exit_code);
     }
+    // The diagnostic says which pipelines there are; the bare code would not.
+    if !json
+        && value["code"] == "CLY-CLI-PIPELINE-REQUIRED"
+        && let Err(failure) = clyote_runtime::load::required_pipeline(None)
+    {
+        eprint!("{}", failure.stderr_text());
+        return ExitCode::from(exit_code);
+    }
     let code = match value["code"].as_str() {
         Some("CLY-STATUS-RUN-NOT-FOUND") => "CLY-STATUS-RUN-NOT-FOUND",
         Some("CLY-STATUS-RUN-ID-INVALID") => "CLY-STATUS-RUN-ID-INVALID",
