@@ -33,19 +33,23 @@ url_of() {
 mac=$(sha_of darwin-arm64)
 linux_arm=$(sha_of linux-arm64)
 linux_intel=$(sha_of linux-amd64)
+# Homebrew reads the version from the file name and calls the line redundant, but not for a candidate.
+version_line=
+[[ $version != *-rc.* ]] || version_line=$'\n  version "'$version'"'
 
 cat <<FORMULA
 # Written by dev/scripts/homebrew-formula.sh of clyote/clyote for the release v$version.
 class Clyote < Formula
   desc "Load data from APIs into files, object storage and databases"
-  homepage "https://github.com/clyote/clyote"
-  version "$version"
+  homepage "https://github.com/clyote/clyote"$version_line
   license "Apache-2.0"
 
   on_macos do
-    url "$(url_of darwin-arm64)"
-    sha256 "$mac"
     depends_on arch: :arm64
+    on_arm do
+      url "$(url_of darwin-arm64)"
+      sha256 "$mac"
+    end
   end
 
   on_linux do
@@ -62,7 +66,7 @@ class Clyote < Formula
   def install
     bin.install "clyote"
     prefix.install "NOTICE", "THIRD_PARTY_NOTICES"
-    generate_completions_from_executable(bin/"clyote", "completions", shells: [:bash, :zsh, :fish])
+    generate_completions_from_executable(bin/"clyote", "completions")
   end
 
   test do

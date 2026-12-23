@@ -34,7 +34,7 @@ jobs:
             echo "the formula is current"
             exit 0
           fi
-          version=$(sed -n 's/^ *version "\(.*\)"$/\1/p' clyote.rb)
+          version=$(sed -n '\|/releases/download/v|{s|.*/releases/download/v\([^/]*\)/.*|\1|p;q}' clyote.rb)
           # The contents API commits as the workflow's own bot account.
           arguments=(-f "message=clyote $version" -f "content=$(base64 --wrap=0 clyote.rb)")
           if [[ -f Formula/clyote.rb ]]; then
