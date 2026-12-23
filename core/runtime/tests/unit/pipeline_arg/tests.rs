@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use super::{Places, Selection, name_to_file, required_message, select, shown_in};
+use super::{
+    Places, Selection, name_to_file, never_ran, required_message, select, shell_word, shown_in,
+};
 
 struct Scratch(PathBuf);
 
@@ -153,9 +155,30 @@ fn a_name_given_to_the_former_option_becomes_its_file() {
     let mut given = PathBuf::from("orders");
     name_to_file(&places, &mut given);
     assert_eq!(given, path);
-    for kept in ["ordres", "gs://bucket/pipeline.yaml", "pipelines/orders.yaml"] {
+    for kept in [
+        "ordres",
+        "gs://bucket/pipeline.yaml",
+        "pipelines/orders.yaml",
+    ] {
         let mut given = PathBuf::from(kept);
         name_to_file(&places, &mut given);
         assert_eq!(given, PathBuf::from(kept));
     }
+}
+
+#[test]
+fn a_pipeline_that_never_ran_has_one_sentence() {
+    assert_eq!(
+        never_ran("orders", None, None),
+        "nothing is committed yet for pipeline orders: no run has written to its destination. \
+         Run `clyote run orders` first."
+    );
+    assert_eq!(
+        never_ran("orders", Some("gs://bucket/_clyote/"), None),
+        "nothing is committed yet for pipeline orders: no run has written to \
+         gs://bucket/_clyote/. Run `clyote run orders` first, or check the destination in the \
+         Pipeline."
+    );
+    assert_eq!(shell_word("a b"), "'a b'");
+    assert_eq!(shell_word("it's"), "'it'\\''s'");
 }

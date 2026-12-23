@@ -55,8 +55,12 @@ pub(super) fn gc_local(
     }
     let not_found = || {
         eprintln!(
-            "{PIPELINE_NOT_FOUND}: no commit pointer for this pipeline under {}; check the destination path",
-            root.display()
+            "{PIPELINE_NOT_FOUND}: {}",
+            clyote_runtime::pipeline_arg::never_ran(
+                &loaded.pipeline_id,
+                Some(&root.display().to_string()),
+                args.pipeline.as_deref(),
+            )
         );
         fail(args.json, PIPELINE_NOT_FOUND)
     };

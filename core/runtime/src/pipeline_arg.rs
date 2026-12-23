@@ -131,6 +131,31 @@ pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, Exit
     })
 }
 
+/// [`require`] for a command whose position names something else, such as a stage or a run: the
+/// pipeline is named with `--pipeline`.
+pub fn require_option(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, ExitCode> {
+    pipeline.ok_or_else(|| {
+        eprintln!("error: {}", option_needed(&Places::of_process(), command));
+        ExitCode::from(EXIT_USAGE)
+    })
+}
+
+/// What [`require_option`] says.
+#[must_use]
+pub fn option_needed(places: &Places, command: &str) -> String {
+    let names: Vec<String> = places.pipelines().into_keys().collect();
+    let several = if names.len() > 1 {
+        format!(" There are several: {}.", names.join(", "))
+    } else {
+        String::new()
+    };
+    format!(
+        "`{} {command}` needs a pipeline: name it with `--pipeline NAME`, or give its file \
+         there.{several}",
+        clyote_core::product::command::CLI
+    )
+}
+
 /// The message of a command that was given no Pipeline and cannot pick one: with several, it says
 /// which there are.
 #[must_use]
@@ -307,6 +332,39 @@ pub fn shown_in(places: &Places, path: &Path) -> String {
 #[must_use]
 pub fn shown(path: &Path) -> String {
     shown_in(&Places::of_process(), path)
+}
+
+/// `argument` as a shell word: bare when it needs no quoting, else in single quotes.
+#[must_use]
+pub fn shell_word(argument: &str) -> String {
+    let plain = !argument.is_empty()
+        && argument
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c));
+    if plain {
+        argument.to_owned()
+    } else {
+        format!("'{}'", argument.replace('\'', "'\\''"))
+    }
+}
+
+/// What every command says of a Pipeline that never ran: nothing is committed, and the command
+/// that runs it. `location` is where the commit pointer was looked for, when a store was opened;
+/// `pipeline` is the document the command was given.
+#[must_use]
+pub fn never_ran(pipeline_id: &str, location: Option<&str>, pipeline: Option<&Path>) -> String {
+    let cli = clyote_core::product::command::CLI;
+    let name = shell_word(&pipeline.map_or_else(|| pipeline_id.to_owned(), shown));
+    match location {
+        Some(location) => format!(
+            "nothing is committed yet for pipeline {pipeline_id}: no run has written to \
+             {location}. Run `{cli} run {name}` first, or check the destination in the Pipeline."
+        ),
+        None => format!(
+            "nothing is committed yet for pipeline {pipeline_id}: no run has written to its \
+             destination. Run `{cli} run {name}` first."
+        ),
+    }
 }
 
 /// What a command's `[PIPELINE]` argument, or its absence, selects.

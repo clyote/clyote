@@ -32,6 +32,7 @@ pub(crate) fn show_state(args: ShowStateArgs) -> ExitCode {
                 &mut control,
                 &location,
                 &loaded.pipeline_id,
+                args.pipeline.as_deref(),
                 args.redact_cursors,
                 &cancellation,
             )
@@ -59,6 +60,7 @@ fn state_of_existing(
     control: &mut impl clyote_core::commit::CommitControlPort,
     location: &str,
     pipeline_id: &str,
+    pipeline: Option<&std::path::Path>,
     redact: bool,
     cancellation: &impl clyote_core::execution::CancellationPort,
 ) -> (u8, serde_json::Value) {
@@ -86,7 +88,7 @@ fn state_of_existing(
                 serde_json::to_value(&view).expect("state view serializes"),
             )
         }
-        Ok(None) => missing_pointer(pipeline_id, location),
+        Ok(None) => missing_pointer(pipeline_id, location, pipeline),
         Err(error) => status_error(error),
     }
 }

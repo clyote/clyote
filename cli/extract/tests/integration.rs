@@ -48,6 +48,8 @@ mod failure_streams;
 mod features;
 #[path = "files_source_cli.rs"]
 mod files_source_cli;
+#[path = "first_answers.rs"]
+mod first_answers;
 #[path = "help.rs"]
 mod help;
 #[path = "http_manifest_features.rs"]

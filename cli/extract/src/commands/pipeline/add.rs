@@ -103,10 +103,10 @@ struct Done {
 }
 
 pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
-    use clyote_runtime::pipeline_arg::{require, resolve_flag};
+    use clyote_runtime::pipeline_arg::{require_option, resolve_flag};
     const COMMAND: &str = "create stage";
     let pipeline = match resolve_flag(&mut args.pipeline, COMMAND, json)
-        .and_then(|()| require(args.pipeline.clone(), COMMAND))
+        .and_then(|()| require_option(args.pipeline.clone(), COMMAND))
     {
         Ok(path) => path,
         Err(code) => return code,

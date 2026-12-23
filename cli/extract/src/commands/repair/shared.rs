@@ -16,6 +16,7 @@ use clyote_runtime::result::Console;
 use serde_json::{Value, json};
 
 use crate::commands::open::OpenFailure;
+pub(super) use clyote_runtime::pipeline_arg::shell_word as quote;
 
 /// The code of a repair of a Pipeline that has no commit pointer.
 pub(super) const PIPELINE_NOT_FOUND: &str = "pipeline_not_found";
@@ -29,19 +30,6 @@ pub(super) const YIELD_POLL: Duration = Duration::from_secs(2);
 /// An instant as RFC 3339 in UTC, the form every repair output prints.
 pub(super) fn rfc(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::AutoSi, true)
-}
-
-/// `argument` as a shell word: bare when it needs no quoting, else in single quotes.
-pub(super) fn quote(argument: &str) -> String {
-    let plain = !argument.is_empty()
-        && argument
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c));
-    if plain {
-        argument.to_owned()
-    } else {
-        format!("'{}'", argument.replace('\'', "'\\''"))
-    }
 }
 
 /// Print a refusal and return `2`: the command could not start. Text prints `CODE: detail`, JSON
@@ -61,17 +49,9 @@ pub(super) fn refuse(console: &mut dyn Console, json: bool, code: &str, detail: 
     EXIT_NOT_STARTED
 }
 
-/// What a refusal says of a Pipeline that never ran: nothing is committed, and the command that
-/// runs it, naming the Pipeline as `given` does.
+/// What a refusal says of a Pipeline that never ran, naming the Pipeline as `given` does.
 pub(super) fn never_ran_detail(pipeline_id: &str, given: Option<&Path>) -> String {
-    let cli = clyote_core::product::command::CLI;
-    let run = given.map_or_else(String::new, |path| {
-        format!(" {}", quote(&clyote_runtime::pipeline_arg::shown(path)))
-    });
-    format!(
-        "nothing is committed yet for pipeline {pipeline_id}: no run has written to its \
-         destination. Run `{cli} run{run}` first."
-    )
+    clyote_runtime::pipeline_arg::never_ran(pipeline_id, None, given)
 }
 
 /// Print why the resolution of a repair refused it and return `2`. Without any committed state the

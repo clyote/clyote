@@ -116,7 +116,7 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
         } => {
             const COMMAND: &str = "remove stage";
             let path = match pipeline_arg::resolve_flag(&mut pipeline, COMMAND, json)
-                .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
+                .and_then(|()| pipeline_arg::require_option(pipeline, COMMAND))
             {
                 Ok(path) => path,
                 Err(code) => return code,

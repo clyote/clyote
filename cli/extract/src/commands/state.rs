@@ -95,9 +95,6 @@ fn open_stream_state(
     access: ControlAccess,
 ) -> Result<(String, ControlHandle, String), Cow<'static, str>> {
     use clyote_core::destinations::{ControlOpenError, ControlRequest};
-    const NO_POINTER: &str =
-        "pipeline_not_found: no commit pointer in the destination control store";
-
     let loaded = super::load_pipeline(args.pipeline.as_deref()).map_err(|failure| {
         let code = clyote_runtime::load::operator_configuration_code(&failure);
         if let Some(diagnostic) = failure.0.iter().find(|diagnostic| diagnostic.code == code) {
@@ -114,7 +111,7 @@ fn open_stream_state(
     };
     let mut control = match clyote_core::destinations::open_control(request) {
         Ok(Some(control)) => control,
-        Ok(None) => return Err(NO_POINTER.into()),
+        Ok(None) => return Err(never_ran(&loaded.pipeline_id, None, args).into()),
         Err(ControlOpenError::Unsupported) => {
             return Err(format!(
                 "{} for destination type {}",
@@ -126,13 +123,14 @@ fn open_stream_state(
         Err(ControlOpenError::Invalid(code)) => return Err(code.into()),
         Err(ControlOpenError::Unavailable) => return Err("storage_failed".into()),
     };
+    let location = control.location().to_owned();
     let pointer = clyote_core::commit::read_pointer_snapshot(
         &mut control,
         &loaded.pipeline_id,
         Duration::from_secs(10),
     )
     .map_err(|error| state_commit_error(&error))?
-    .ok_or(NO_POINTER)?;
+    .ok_or_else(|| never_ran(&loaded.pipeline_id, Some(&location), args))?;
     let selected = loaded
         .plan
         .selected_stream_descriptors()
@@ -140,6 +138,14 @@ fn open_stream_state(
         .map(|stream| stream.stream_key);
     let stream = resolve_stream(&args.stream, selected, &pointer)?;
     Ok((loaded.pipeline_id.clone(), control, stream))
+}
+
+/// The refusal of a Pipeline with nothing committed: the code, then the sentence every command
+/// says.
+fn never_ran(pipeline_id: &str, location: Option<&str>, args: &ResetStateArgs) -> String {
+    let said =
+        clyote_runtime::pipeline_arg::never_ran(pipeline_id, location, args.pipeline.as_deref());
+    format!("pipeline_not_found: {said}")
 }
 
 /// The code of the refusal of a stream there is nothing to reset for.
