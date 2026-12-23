@@ -1,6 +1,6 @@
 # DuckDB source
 
-The `duckdb` source type reads tables of a DuckDB database file. DuckDB neither downloads nor loads an extension: a view that needs one that the library does not hold, such as `spatial` or `httpfs`, fails. A stream with a `cursor_field` can run `incremental`. The cursor column holds integers; `cursor_kind: datetime` is refused with `CLY-DUCKDB-CURSOR-KIND-INVALID` ([database cursor columns](README.md#cursor-columns-of-database-sources)).
+The `duckdb` source type reads tables of a DuckDB database file. DuckDB neither downloads nor loads an extension: a view that needs one that the library does not hold, such as `httpfs` or `spatial`, fails. A stream with a `cursor_field` can run `incremental`. The cursor column holds integers; `cursor_kind: datetime` is refused with `CLY-DUCKDB-CURSOR-KIND-INVALID` ([database cursor columns](README.md#cursor-columns-of-database-sources)).
 
 - [DuckDB destination](../destinations/duckdb.md).
 - [Source types](../../compatibility/native-source-families.md): the support boundary and the evidence.

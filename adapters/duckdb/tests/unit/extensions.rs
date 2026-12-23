@@ -93,11 +93,11 @@ impl Repository {
     }
 }
 
-/// A function of the `spatial` extension and a file that only `httpfs` reads: neither is inside
-/// the library.
+/// A function of the `fts` extension and a file that only `httpfs` reads: neither is inside the
+/// library, and DuckDB loads both by itself when it may.
 fn statements_that_need_another_extension(address: &str) -> [String; 2] {
     [
-        "SELECT st_point(1, 2)".to_owned(),
+        "SELECT stem('running', 'porter')".to_owned(),
         format!("SELECT * FROM '{address}/rows.csv'"),
     ]
 }
