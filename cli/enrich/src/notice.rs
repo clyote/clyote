@@ -54,6 +54,8 @@ impl Stop {
     pub(crate) const CACHE_FAILED: Stop = Stop("cache_failed");
     /// The run reached a token total: the engine's `token_limit`, reported where the total is read.
     pub(crate) const TOKEN_LIMIT: Stop = Stop("token_limit");
+    /// The run's time limit ran out, so the stage stopped its work.
+    pub(crate) const DEADLINE: Stop = Stop("deadline_exceeded");
 
     /// The stop of the executor.
     pub(crate) fn of(reason: &StopReason) -> Self {
@@ -203,6 +205,8 @@ struct Scope {
     pipeline_id: Option<String>,
     run_id: Option<String>,
     stop: Option<Stop>,
+    /// The run's time limit ran out: a cancellation that follows is its effect.
+    out_of_time: bool,
 }
 
 impl Scope {
@@ -211,6 +215,7 @@ impl Scope {
             pipeline_id: Some(pipeline_id.to_owned()),
             run_id: run_id.map(str::to_owned),
             stop: None,
+            out_of_time: false,
         }
     }
 
@@ -224,6 +229,7 @@ static SCOPE: Mutex<Scope> = Mutex::new(Scope {
     pipeline_id: None,
     run_id: None,
     stop: None,
+    out_of_time: false,
 });
 
 fn scope() -> MutexGuard<'static, Scope> {
@@ -234,6 +240,11 @@ fn scope() -> MutexGuard<'static, Scope> {
 /// the stop of an earlier run. A command calls it once, after it has loaded its pipeline.
 pub(crate) fn begin(pipeline_id: &str, run_id: Option<&str>) {
     *scope() = Scope::of(pipeline_id, run_id);
+}
+
+/// Says that the workers are about to be cancelled because the run's time limit ran out.
+pub(crate) fn out_of_time() {
+    scope().out_of_time = true;
 }
 
 /// The first stop this process reported, for the run's counter.
@@ -332,6 +343,11 @@ pub(crate) fn stopped_about(
 ) {
     let event = {
         let mut scope = scope();
+        let stop = if scope.out_of_time && stop.name() == "cancelled" {
+            Stop::DEADLINE
+        } else {
+            stop
+        };
         scope.note(stop);
         let mut event = stopped_event(stop, code, step, &scope);
         concern.add_to(&mut event);

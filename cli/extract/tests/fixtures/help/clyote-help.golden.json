@@ -680,11 +680,12 @@
           "value_type": "string",
           "possible_values": [
             "vertex",
-            "chat_completions"
+            "chat_completions",
+            "ollama"
           ],
           "required": false,
           "repeatable": false,
-          "help": "The model provider: vertex, the default, or chat_completions, any endpoint that takes the chat-completions request (experimental)"
+          "help": "The model provider: vertex, the default; ollama, a model server of yours; or chat_completions, any endpoint that takes the chat-completions request. The last two are experimental"
         },
         {
           "long": "--enrich-endpoint",
@@ -692,7 +693,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The base URL of a chat_completions endpoint: HTTPS, or HTTP on a loopback host with a port"
+          "help": "The base URL of a chat_completions or ollama endpoint: HTTPS, or HTTP on a loopback host with a port. Ollama's default is http://127.0.0.1:11434/v1"
         },
         {
           "long": "--enrich-model",
@@ -700,7 +701,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The model: the name a chat_completions endpoint takes, or PROJECT/LOCATION/NAME for vertex"
+          "help": "The model: the name a chat_completions or ollama server takes, or PROJECT/LOCATION/NAME for vertex"
         },
         {
           "long": "--enrich-api-key-secret",
@@ -1867,6 +1868,13 @@
           "required": false,
           "repeatable": false,
           "help": "Also send one marked test notice to each `notify` target"
+        },
+        {
+          "long": "--keyless-models",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Ask only a model server that takes no key, so that no model key is sent"
         }
       ],
       "conflicts": [

@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Stand-ins only. Never run against a cluster. |
 | Stability | Experimental |
-| Cargo feature | `redshift` |
+| Cargo feature | `redshift` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite` |
 | Incremental write modes | `append` |
 | Deduplication | No. There is no deduplicating write mode. |

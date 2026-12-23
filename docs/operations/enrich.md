@@ -10,7 +10,7 @@ or local destination. The `enrich` stages of a Pipeline document say what runs a
 | Command | What it does |
 | --- | --- |
 | `clyote validate` | Checks the documents, the `enrich` stages, the prompt and taxonomy files and the output table schemas. Exit code 0 or 2. |
-| `clyote run --plan` | Prints what the next run would call and cost: items, model calls, results already in the cache, input tokens, the host the rows go to, an upper bound in tokens ("about" for a `chat_completions` endpoint) and the USD figure of the price list, and for each operation the model it calls and its cost line (see [The model](#the-model)). Nothing is paid and nothing is written. |
+| `clyote run --plan` | Prints what the next run would call and cost: items, model calls, results already in the cache, input tokens, the host the rows go to, an upper bound in tokens ("about" for a `chat_completions` or `ollama` model) and the USD figure of the price list, and for each operation the model it calls and its cost line (see [The model](#the-model)). Nothing is paid and nothing is written. |
 | `clyote run --with-enrich` | Runs the stage after the extraction, if the source has one, and commits each output table as the pipeline `<pipeline>--<table>`. `clyote run PIPELINE.STAGE` runs one stage alone; with it, `--backfill <field>[,<field>]` fills named analysis fields for the rows that lack them, from the start of the input. |
 | `clyote status PIPELINE.STAGE` | Read only. Lists the batch jobs of a stage and their phase, the holds of the installation ledger (one for each open batch job and one for each running invocation) and the tokens used in the period at each level. No model is called and nothing is written or released. See [Token limits](#token-limits). |
 | `clyote enrich eval` | Runs one operation over a small labelled set for two or more models and prints each model's agreement with the labels and its cost. It calls the models. Unverified: see [Evaluating models on a labelled set](#evaluating-models-on-a-labelled-set). |
@@ -98,7 +98,8 @@ Pipeline holds more than one `clyote enrich` stage (`CLY-STAGE-REQUIRED`) and re
 (`CLY-STAGE-NOT-FOUND`). `clyote create stage --pipeline FILE --kind enrich` adds a stage from flags: the stream,
 what the model reads (`--enrich-input text:COLUMN`, `file` or `files:CONTENT_TYPE_PREFIX`), the taxonomy or the default
 one to propose and approve, the model and `--enrich-max-tokens`. The model is `--enrich-model PROJECT/LOCATION/NAME` for
-`vertex`; for a [chat-completions endpoint](#chat-completions-endpoints-experimental) it is `--enrich-provider chat_completions
+`vertex`; for a [local model](#enrich-with-a-local-model-experimental) it is `--enrich-provider ollama --enrich-model NAME`; for a
+[chat-completions endpoint](#chat-completions-endpoints-experimental) it is `--enrich-provider chat_completions
 --enrich-endpoint URL --enrich-model NAME`, with `--enrich-api-key-secret REF` when it takes a key. `clyote enrich taxonomy approve` still writes its backfill as
 three files beside the Pipeline, described below, for a Pipeline in either form.
 
@@ -116,8 +117,8 @@ greatest `order_by` wins; `_clyote_enrich_enriched_at` by default). The origin c
   counted as `no_file`. `list` and `pick` go together, and with them the single-file columns (`path`, `sha256`,
   `content_type`, `size`, `status`) are not named. The cache key and the operation digest do not change: they come
   from the model and the operation, and the audio is keyed by its own SHA-256.
-- A row that fails is committed with `_clyote_enrich_status` `failed` or `partial` and the error in
-  `_clyote_enrich_errors_json`. That holds for an error a repeat cannot fix (a blocked answer, an unsupported file), and
+- A row that fails, when others of the window were answered, is committed with `_clyote_enrich_status` `failed` or
+  `partial` and the error in `_clyote_enrich_errors_json`, and the run says how many (`rows_failed`). That holds for an error a repeat cannot fix (a blocked answer, an unsupported file), and
   also for one it could (a model that is overloaded) when other rows of the window succeeded: the cursor moves on, so
   the next run does not ask for that row again. Look at `_clyote_enrich_status` after a run, and use `--backfill` to ask
   again.
@@ -125,9 +126,18 @@ greatest `order_by` wins; `_clyote_enrich_enriched_at` by default). The origin c
   operation can take the name of a row column.
 - The run fails with exit code 3, commits nothing and leaves the cursor where it was when `enrich.<stage>.limits.max_calls_per_run`
   would be passed (`ENR-BUDGET-EXHAUSTED`), when 20 calls in a row fail (`ENR-CIRCUIT-OPEN`), when every row of the
-  window failed on a retryable error, when the model refuses the credentials (`ENR-MODEL-AUTH-FAILED`), or when the
-  installation's token ledger cannot be read or written (`ENR-TOKEN-LEDGER-UNREACHABLE`). Every paid result is already
-  in the cache, so the next run, under a new idempotency key, makes only the calls that are missing.
+  window failed on a retryable error, or when the installation's token ledger cannot be read or written
+  (`ENR-TOKEN-LEDGER-UNREACHABLE`). Every paid result is already in the cache, so the next run, under a new
+  idempotency key, makes only the calls that are missing.
+- It ends the same way, at once, on an answer that every row would get: the server has no model of that name (404,
+  `ENR-MODEL-NOT-FOUND`), it refuses the key (401 or 403, `ENR-MODEL-AUTH-FAILED`), or it refuses the model or a
+  field every request holds (400, `ENR-MODEL-REQUEST-REFUSED`). A 400 about one text, such as one that is too long,
+  fails that row only.
+- When nothing answers at the model's address, the run says so (`ENR-MODEL-UNREACHABLE`) and ends the same way: nothing
+  is committed. It applies to `chat_completions` and `ollama`.
+- A run in which no row was answered is not a success either: every row that was asked failed, whatever the reason
+  (`ENR-ROWS-ALL-FAILED`). The tables stay as they were, also with `write_mode: overwrite`. In batch mode the
+  recorded failures are forgotten, so the next run submits those calls again.
 - A token limit (below) is not a failure. The run stops before the call that would pass it, publishes nothing, leaves
   the cursor where it was and ends with exit code 0, the status `limit_reached` and a `limit` object.
 - A SIGTERM stops the claiming of rows, lets the calls in flight finish and cache their results, and ends the run
@@ -274,8 +284,13 @@ non-JSON output line leaves that call unanswered, recorded as `invalid_output`.
 
 ## The model
 
-A stage names its model provider in `enrich.<stage>.model.provider`: `vertex`, or the experimental
-[`chat_completions`](#chat-completions-endpoints-experimental).
+A stage names its model provider in `enrich.<stage>.model.provider`:
+
+| Provider | Where rows go | Key | Price | Audio, batch, thinking |
+| --- | --- | --- | --- | --- |
+| `vertex` | Vertex AI in your project | Application Default Credentials | `model.pricing` | yes |
+| [`ollama`](#enrich-with-a-local-model-experimental) (experimental) | your Ollama server, on this machine by default | none | zero, unless `model.pricing` says otherwise | no |
+| [`chat_completions`](#chat-completions-endpoints-experimental) (experimental) | the endpoint you name | `model.api_key_secret`, or none | `model.pricing` | no |
 
 With `vertex`, `clyote enrich` calls Vertex AI with the caller's Application Default Credentials: on your own
 machine, what `gcloud auth application-default login` writes; in a job, its service account, or the file
@@ -313,16 +328,78 @@ across all tables, including retries. Cache hits and token-counting requests use
 A Gemini 3 model takes a thinking level. `thinking_budget: 0` sends `thinkingLevel: MINIMAL`, and a budget above
 zero is refused. Set `enrich.<stage>.model.location: global` for a model that requires the global endpoint.
 
+### Enrich with a local model (experimental)
+
+`provider: ollama` sends the rows to an [Ollama](https://ollama.com) server you run. Install Ollama, pull a model with
+`ollama pull qwen2.5:7b`, and name it:
+
+```yaml
+    model:
+      provider: ollama
+      name: qwen2.5:7b                          # the name `ollama list` shows
+    rate:
+      max_concurrency: 1                        # one request at a time on a slow machine
+    limits:
+      deadline_seconds: 3600                    # 600 when left out
+```
+
+The address is `http://127.0.0.1:11434/v1` unless `endpoint` says otherwise, an address written without a path gets
+`/v1`, there is no key, and the price is zero. It is the same client as
+[`chat_completions`](#chat-completions-endpoints-experimental), so what is said there about cached answers, estimated
+token counts and what a stage cannot do holds here too.
+
+- `clyote check orders` asks the server whether it has the model, without a generation. A model it does not have fails
+  the check, and a run stops with `ENR-MODEL-NOT-FOUND` and commits nothing: pull it, then run again. A server that
+  does not run is `ENR-MODEL-UNREACHABLE`: start it with `ollama serve` or open its app.
+- **What stays on the machine.** With a loopback address, Clyote sends the rows to your Ollama server and nowhere else,
+  and the plan says `local, no cost`. A model whose name ends in `:cloud` or `-cloud` is not local: your server passes
+  its rows to Ollama's cloud, and the plan does not call it local.
+- **A local model is slow**, and how slow depends on your hardware. In one trial on a CPU, 18 calls to
+  `qwen2.5:1.5b` took 33 seconds. A server that answers one request at a time makes the others wait, and the wait counts
+  against `rate.request_timeout_seconds` (300): on a slow machine set `rate.max_concurrency: 1`.
+- **Time limit.** A run of the stage lasts 600 seconds unless `enrich.<stage>.limits.deadline_seconds` (20 to 86400)
+  says otherwise; the Pipeline's own `limits` bound the extraction, not the stage. A run that reaches it stops with
+  `CLY-EXECUTION-DEADLINE` and commits nothing. The answers it received are in the result cache, so the next run asks
+  only for the rest. It waits for the requests already sent, so it can end some time after the limit.
+- **Quality is the model's.** The JSON Schema makes an answer well formed, not right: in the same trial the small model
+  invented the title of a film. Read the answers before you rely on them, and compare models with
+  [`clyote enrich eval`](#evaluating-models-on-a-labelled-set).
+- **Context.** Ollama loads a model with a context that is often 4,096 tokens, and many of its models answer about a
+  longer prompt after cutting it, without saying so. Clyote refuses such an answer: the row fails with
+  `context_exceeded` when the answer counts about half the loaded context as its prompt, for a text of many more bytes.
+  Give the model a larger context with `OLLAMA_CONTEXT_LENGTH` for the server, or with `PARAMETER num_ctx` in a
+  Modelfile ([Ollama's context length](https://docs.ollama.com/context-length)). The check reads what Ollama does
+  today and is not a guarantee: text that is mostly digits or codes can be cut unnoticed, as can a model whose
+  `num_keep` is above 64. Keep rows well inside the context.
+
+#### Another host on a private network
+
+Plain HTTP is accepted on loopback only. For a server at another name, such as an Ollama service in Docker Compose, say
+so in the block:
+
+```yaml
+    model:
+      provider: ollama
+      name: qwen2.5:7b
+      endpoint: http://ollama:11434
+      allow_private_http: true
+```
+
+The rows then cross that network unencrypted. Every address the host resolves to must be private (`10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) or loopback at the moment Clyote connects, or nothing is sent. A block
+with `allow_private_http: true` takes no `api_key_secret`: a key never travels over plain HTTP. The key works for
+`chat_completions` too. The [Compose example](docker-compose.md) has an optional Ollama service.
+
 ### Chat-completions endpoints (experimental)
 
 `provider: chat_completions` sends each call to `POST <endpoint>/chat/completions`, the request many hosted services and
-local model servers accept, with the answer's JSON Schema as `response_format`. Tested against a fake server only: no real
-service or local model has been run.
+local model servers accept, with the answer's JSON Schema as `response_format`. Tested against a fake server, and in one
+trial by hand with a local Ollama server; no hosted service has been run.
 
 ```yaml
     model:
       provider: chat_completions
-      endpoint: http://127.0.0.1:8080/v1        # HTTPS, or HTTP on a loopback host with a port
+      endpoint: http://127.0.0.1:8080/v1        # HTTPS, or HTTP on loopback (see allow_private_http)
       name: local-model                         # the name the endpoint takes
       # api_key_secret: env:MODEL_API_KEY       # a secret reference, never the key itself
       pricing:

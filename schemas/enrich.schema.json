@@ -319,7 +319,7 @@
                   "pattern": "^[!-~]+$"
                 },
                 "endpoint": {
-                  "description": "The base URL of the endpoint; `/chat/completions` is added to it. HTTPS, or HTTP on a loopback host with an explicit port.",
+                  "description": "The base URL of the endpoint; `/chat/completions` is added to it. HTTPS, or HTTP on a loopback host with an explicit port; on a private network with `allow_private_http`.",
                   "pattern": "^https?://[^?#@\\s\\\\]+$"
                 },
                 "project": false,
@@ -327,17 +327,40 @@
                 "thinking_budget": false,
                 "allow_custom_endpoint": false
               }
+            },
+            {
+              "title": "ollama (experimental)",
+              "properties": {
+                "provider": {
+                  "const": "ollama"
+                },
+                "name": {
+                  "pattern": "^[!-~]+$"
+                },
+                "endpoint": {
+                  "description": "Where the Ollama server listens. Default `http://127.0.0.1:11434/v1`; an address without a path gets `/v1`.",
+                  "pattern": "^https?://[^?#@\\s\\\\]+$"
+                },
+                "project": false,
+                "location": false,
+                "thinking_budget": false,
+                "allow_custom_endpoint": false,
+                "api_key_secret": false
+              }
             }
           ],
           "properties": {
             "provider": {
-              "description": "`vertex`, or the experimental `chat_completions`.",
+              "description": "`vertex`, or the experimental `ollama` and `chat_completions`.",
               "anyOf": [
                 {
                   "const": "vertex"
                 },
                 {
                   "const": "chat_completions"
+                },
+                {
+                  "const": "ollama"
                 }
               ]
             },
@@ -382,8 +405,13 @@
               "type": "boolean",
               "default": false
             },
+            "allow_private_http": {
+              "description": "With `ollama` or `chat_completions`, accept an HTTP endpoint on a private network, such as http://ollama:11434 in Docker Compose. Every address of the host must be private when the client connects. Not with `api_key_secret`.",
+              "type": "boolean",
+              "default": false
+            },
             "pricing": {
-              "description": "USD per million tokens for all models in the block. For reports only: no limit is in USD. Without prices, `clyote enrich` warns and reports zero USD.",
+              "description": "USD per million tokens for all models in the block. For reports only: no limit is in USD. Without prices, `clyote enrich` warns and reports zero USD; `ollama` without prices costs zero and does not warn.",
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -492,6 +520,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 4294967296
+            },
+            "deadline_seconds": {
+              "description": "The time limit of one run of the stage, in seconds: 600 when left out. A run that reaches it commits nothing and keeps the answers it received in the result cache, so the next run asks only for the rest. A slow model, such as a local one on a CPU, needs more.",
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 86400
             }
           }
         },

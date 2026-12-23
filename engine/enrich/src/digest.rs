@@ -107,7 +107,9 @@ pub fn manual_identity(classification: &Classification) -> Option<TaxonomyIdenti
 pub(crate) fn model_address(model: &ModelConfig) -> Option<String> {
     match model.provider {
         Provider::Vertex => None,
-        Provider::ChatCompletions => model.endpoint.as_deref().map(endpoint::normalized_base),
+        Provider::ChatCompletions | Provider::Ollama => {
+            model.endpoint.as_deref().map(endpoint::normalized_base)
+        }
     }
 }
 

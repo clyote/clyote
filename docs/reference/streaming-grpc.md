@@ -8,15 +8,16 @@ This page covers only what is specific to the `grpc` form. The shared streaming 
 
 ## Building it in
 
-The feed is behind the `grpc` Cargo feature, which is off by default:
+The feed is in the `grpc` Cargo feature, which the `clyote` executable holds by default. A build of your own
+without the defaults names it:
 
 ```sh
-cargo build -p clyote --features grpc
+cargo build -p clyote --no-default-features --features grpc,localfs
 ```
 
 Without the feature, a manifest with `form: grpc` loads and validates, and a run fails with `CLY-EXECUTION-UNSUPPORTED`.
 
-The feature uses [tonic](https://crates.io/crates/tonic) 0.14 as the HTTP/2 client and [prost-reflect](https://crates.io/crates/prost-reflect) for the dynamic message types. tonic sits on the same `h2`, `hyper` and `rustls` crates that the default build already links for the Google Secret Manager client, so the feature adds no second TLS stack and no C toolchain requirement. It adds three small crates (`prost-reflect`, `serde-value`, `ordered-float`) and about 700 lines of adapter code in `clyote-http`. The size of the binary was not measured.
+The feature uses [tonic](https://crates.io/crates/tonic) 0.14 as the HTTP/2 client and [prost-reflect](https://crates.io/crates/prost-reflect) for the dynamic message types. tonic sits on the same `h2`, `hyper` and `rustls` crates that the build already links for the Google Secret Manager client, so the feature adds no second TLS stack and no C toolchain requirement. It adds three small crates (`prost-reflect`, `serde-value`, `ordered-float`) and about 700 lines of adapter code in `clyote-http`. The size of the binary was not measured.
 
 The transport lives in `clyote-http`, so it uses the same egress policy, resolver checks, pinned connection address, and extra root certificates as every other request. `clyote-core` holds only the port (`HttpPort::open_grpc_stream`) and the feed.
 

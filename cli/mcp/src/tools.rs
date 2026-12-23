@@ -1283,6 +1283,8 @@ fn check(
     if !server.allow_effects {
         extra.push("--only=source".into());
     }
+    // A model key goes only to a Pipeline the operator approved by digest, which a check is not.
+    extra.push("--keyless-models".into());
     source_command(server, id, admitted, &["check"], extra)
 }
 

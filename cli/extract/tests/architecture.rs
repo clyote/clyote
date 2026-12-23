@@ -1639,9 +1639,11 @@ fn feature_closure(table: &BTreeMap<String, Vec<String>>, initial: &[String]) ->
     seen
 }
 
-/// The extract-and-load binaries compile every opt-in adapter out by default, and no default
+/// The libraries of the command surfaces compile every opt-in adapter out by default, and no default
 /// feature pulls another adapter's feature. Before this guard, adding `bigquery` to `default`, or
-/// `dep:clyote-bigquery` to `gcs`, passed every other architecture test.
+/// `dep:clyote-bigquery` to `gcs`, passed every other architecture test. The `clyote` executable
+/// holds every adapter but DuckDB, which the release adds (deploy/build-binaries.sh), and never the
+/// crash points of the tests.
 #[test]
 fn extract_and_load_defaults_keep_opt_in_adapters_off() {
     let members = members();
@@ -1668,34 +1670,44 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
         "snowflake",
         "clickhouse",
     ];
-    // The `clyote` executable ships every stable destination and the database sources; its
-    // libraries stay minimal.
-    let shipped_by_clyote = [
-        "azure",
-        "bigquery",
-        "mssql",
-        "mysql",
-        "postgres",
-        "postgres-destination",
-        "s3",
-    ];
+    // What the `clyote` executable leaves to a feature: DuckDB, whose C++ a build has to link, and
+    // what exists for tests only. `local` is DuckDB under another name.
+    let left_out_of_clyote = ["duckdb", "local", "crash-points"];
     for (name, expected) in [
         (
             "clyote",
             &[
+                "aws-secrets",
                 "azure",
+                "biglake",
                 "bigquery",
+                "clickhouse",
+                "databricks",
+                "events",
+                "files",
                 "full",
                 "gcs",
+                "grpc",
                 "http",
+                "iceberg",
+                "iceberg-rest",
+                "kafka",
                 "localfs",
                 "mssql",
                 "mysql",
+                "ops-http",
                 "otel-otlp",
                 "postgres",
                 "postgres-destination",
+                "postgres-iam",
+                "protobuf",
+                "pubsub",
+                "redshift",
                 "s3",
                 "secrets",
+                "sheets",
+                "snowflake",
+                "view",
             ][..],
         ),
         (
@@ -1719,10 +1731,11 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
             "{name}: the default build must stay the minimal one; an opt-in adapter belongs behind its feature"
         );
         let closure = feature_closure(&table, &default);
-        let opt_in: Vec<&str> = opt_in
-            .into_iter()
-            .filter(|feature| name != "clyote" || !shipped_by_clyote.contains(feature))
-            .collect();
+        let opt_in: Vec<&str> = if name == "clyote" {
+            left_out_of_clyote.to_vec()
+        } else {
+            opt_in.to_vec()
+        };
         for feature in &opt_in {
             assert!(
                 !closure.contains(*feature),
@@ -1737,6 +1750,18 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
                 assert!(
                     !entries.contains(&(*off).to_owned()),
                     "{name}: default feature `{feature}` pulls `{off}`"
+                );
+            }
+        }
+        if name == "clyote" {
+            // Every other feature is in the default build: a new adapter has to be added to it, or
+            // be named above as left out.
+            for feature in table.keys().filter(|feature| *feature != "default") {
+                assert!(
+                    closure.contains(feature)
+                        || left_out_of_clyote.contains(&feature.as_str())
+                        || ["cloud-control", "gcp", "otel"].contains(&feature.as_str()),
+                    "clyote: the default build leaves `{feature}` out"
                 );
             }
         }

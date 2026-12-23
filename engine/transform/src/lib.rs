@@ -10,6 +10,7 @@
 //! holds, with each output collected.
 
 mod check;
+mod dialect;
 mod engine;
 mod error;
 mod json_bool;

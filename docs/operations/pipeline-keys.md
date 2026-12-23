@@ -98,6 +98,7 @@ runs the Pipeline before you add a date.
   `references_to_fill`.
 - A refused request names the secrets the source used and their references.
 - The commands the server starts read the project's `.env` by the same rules as yours, and the server masks the
-  values of the names the Pipeline references in what it sends back.
+  values of the names the Pipeline references in what it sends back. The agent writes those names and the
+  address they are sent to: keep in that `.env` only keys scoped to the APIs under test.
 - A variable of your shell reaches those commands only when you started the server with `--secret-env NAME`.
   See [the MCP server](mcp.md) for what a secret passed that way can and cannot protect.

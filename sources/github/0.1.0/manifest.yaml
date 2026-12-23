@@ -1,0 +1,797 @@
+api_version: clyote/v1
+kind: manifest
+id: github
+version: 0.1.0
+min_clyote: 0.3.1
+description: |
+  GitHub: the repositories of one user or organisation, and the issues, pull requests, commits and
+  releases of the repositories you name. REST API, version 2026-03-10. Read only.
+
+  Public data needs no account: leave `auth_mode` at `none`. GitHub then allows 60 requests an
+  hour for your network address, which is enough only for small repositories. With `auth_mode:
+  token` and a `token` the limit is 5,000 an hour, and private repositories the token may read
+  are included. A fine-grained token needs read access to metadata, issues, pull requests and
+  contents. When the limit is reached the run waits for its reset, if the wait fits in what
+  remains of the run: `limits.deadline_seconds` of the Pipeline, 600 by default. A longer wait
+  ends the run with `CLY-EXECUTION-WAIT-EXCEEDS-BUDGET`; run again after the reset.
+
+  The `repositories` stream of a user (`owner_type: users`) lists public ones only, also with a
+  token. For an organisation (`orgs`) a token also brings the private ones it may read.
+  `issues`, `pull_requests`, `commits` and `releases` read only the names listed in
+  `repositories`, each name without the owner.
+
+  `issues` holds pull requests too, as GitHub's list does: `is_pull_request` tells them apart.
+  `issues` and `pull_requests` can be read incrementally by `updated_at`; load them with
+  `append_deduped`, in a Pipeline of their own, and the other streams with `overwrite` in
+  another. An item that is deleted or moved away is not reported, and keeps its row. An item
+  updated while a full read is paging can be missed by that read; a later one has it. An
+  `overwrite` in which a selected stream has no record at all, as `releases` of repositories
+  that never had one, is refused unless the destination sets `reject_empty_overwrite: false`.
+  `repositories`, `commits` and `releases` are read in full. `commits` has no incremental load
+  on purpose: GitHub filters commits by the commit's date, so a branch merged later with older
+  commits would be skipped without a sign. `commits` holds the history of the default branch;
+  `commits_since` shortens it. Draft releases are returned only to a token that may write to the
+  repository.
+
+  `author_login` is the account's login, and empty text when there is no account, as for a
+  commit whose e-mail address is not linked to one. `commit_message`, `commit_author` and
+  `commit_committer` are copied from `commit`.
+
+  Not covered: comments, reviews, events, branches, tags, labels, milestones, workflow runs,
+  stargazers, members and the statistics endpoints.
+
+  Written from the public documentation:
+  https://docs.github.com/en/rest/about-the-rest-api/api-versions
+  https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
+  https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api
+  https://docs.github.com/en/rest/repos/repos
+  https://docs.github.com/en/rest/issues/issues
+  https://docs.github.com/en/rest/pulls/pulls
+  https://docs.github.com/en/rest/commits/commits
+  https://docs.github.com/en/rest/releases/releases
+
+  The names of the service belong to their owner and imply no endorsement.
+config_schema:
+  type: object
+  additionalProperties: false
+  required:
+    - owner
+    - repositories
+  properties:
+    owner:
+      description: The user or organisation that owns the repositories.
+      type: string
+      maxLength: 39
+      pattern: '^[A-Za-z0-9][A-Za-z0-9_-]*$'
+    owner_type:
+      description: Which kind of account `owner` is.
+      type: string
+      enum:
+        - users
+        - orgs
+      default: users
+    repositories:
+      description: >-
+        The repositories, by name, whose issues, pull requests, commits and releases are read.
+      type: array
+      minItems: 1
+      uniqueItems: true
+      items:
+        type: string
+        maxLength: 100
+        pattern: '^(\.?[A-Za-z0-9_-][A-Za-z0-9_.-]*|\.\.[A-Za-z0-9_.-]+)$'
+    auth_mode:
+      description: '`token` to sign in with `token`, `none` to read public data without one.'
+      type: string
+      enum:
+        - none
+        - token
+      default: none
+    token:
+      description: A personal access token. Only with `auth_mode` set to `token`.
+      type: string
+      secret: true
+    start_date:
+      description: >-
+        Where an incremental load of issues and pull requests starts, by update time.
+      type: string
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+      # GitHub answers `since=1970-01-01T00:00:00Z` with an empty list, so the earliest is one
+      # day later.
+      not:
+        const: "1970-01-01T00:00:00Z"
+      default: "1970-01-02T00:00:00Z"
+    commits_since:
+      description: Read only commits dated at or after this UTC time.
+      type: string
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+      not:
+        const: "1970-01-01T00:00:00Z"
+  # A token is never ignored, and `auth_mode: token` never runs without one.
+  dependentSchemas:
+    token:
+      required:
+        - auth_mode
+      properties:
+        auth_mode:
+          const: token
+  if:
+    required:
+      - auth_mode
+    properties:
+      auth_mode:
+        const: token
+  then:
+    required:
+      - token
+base_url: https://api.github.com/
+auth:
+  type: selective
+  selection_path:
+    - auth_mode
+  authenticators:
+    none:
+      type: none
+    token:
+      type: bearer
+      token: "{{ config.token }}"
+headers:
+  Accept: application/vnd.github+json
+  X-GitHub-Api-Version: "2026-03-10"
+retry:
+  max_attempts: 6
+  max_total_wait_seconds: 3600
+  backoff:
+    # A secondary limit that says how long to wait.
+    - from_header:
+        header: Retry-After
+        max_wait_seconds: 3600
+    # The hourly limit is used up: wait for its reset.
+    - from_response:
+        wait_seconds: >-
+          {{ (headers.get('x-ratelimit-reset') | int) - (now_utc().timestamp() | int) + 1
+          if headers.get('x-ratelimit-remaining') == '0' else none }}
+        max_wait_seconds: 3600
+    # A secondary limit without a wait: at least a minute.
+    - from_response:
+        wait_seconds: >-
+          {{ 60 if response.message is defined and 'secondary rate limit' in response.message
+          else none }}
+        max_wait_seconds: 3600
+    - exponential:
+        factor: 2
+  rules:
+    - action: fail
+      http_codes:
+        - 401
+        - 404
+        - 422
+    - action: rate_limited
+      predicate: >-
+        {{ response.message is defined and headers.get('retry-after') is not none }}
+    - action: rate_limited
+      predicate: >-
+        {{ response.message is defined and headers.get('x-ratelimit-remaining') == '0' }}
+    - action: rate_limited
+      predicate: >-
+        {{ response.message is defined and 'secondary rate limit' in response.message }}
+    - action: rate_limited
+      http_codes:
+        - 429
+    - action: retry
+      http_codes:
+        - 500
+        - 502
+        - 503
+        - 504
+api_budget:
+  max_requests: 900
+  window_seconds: 60
+  max_concurrency: 1
+check:
+  stream_names:
+    - repositories
+streams:
+  - name: repositories
+    path: "{{ config.owner_type }}/{{ config.owner }}/repos"
+    method: GET
+    params:
+      per_page: "100"
+    records_path: []
+    primary_key:
+      - id
+    pagination:
+      type: link_header
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - integer
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        full_name:
+          type:
+            - string
+            - "null"
+        private:
+          type:
+            - boolean
+            - "null"
+        visibility:
+          type:
+            - string
+            - "null"
+        fork:
+          type:
+            - boolean
+            - "null"
+        archived:
+          type:
+            - boolean
+            - "null"
+        description:
+          type:
+            - string
+            - "null"
+        language:
+          type:
+            - string
+            - "null"
+        default_branch:
+          type:
+            - string
+            - "null"
+        size:
+          type:
+            - integer
+            - "null"
+        stargazers_count:
+          type:
+            - integer
+            - "null"
+        forks_count:
+          type:
+            - integer
+            - "null"
+        open_issues_count:
+          type:
+            - integer
+            - "null"
+        html_url:
+          type:
+            - string
+            - "null"
+        created_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updated_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        pushed_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        owner:
+          type:
+            - object
+            - "null"
+        license:
+          type:
+            - object
+            - "null"
+        topics:
+          type:
+            - array
+            - "null"
+  - name: issues
+    path: repos/{{ config.owner }}/{{ stream_partition.repository }}/issues
+    method: GET
+    partitions:
+      values: "{{ config.repositories }}"
+      param: repository
+      inject_into: path
+    params:
+      state: all
+      sort: updated
+      direction: desc
+      per_page: "100"
+    records_path: []
+    primary_key:
+      - id
+    pagination:
+      type: link_header
+    incremental:
+      cursor_field: updated_at
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      start: "{{ config.start_date }}"
+      lookback: PT10M
+      start_param: since
+    transformations:
+      add_fields:
+        repository:
+          value: >-
+            {{ stream_partition.repository }}
+          value_type: string
+        author_login:
+          value: >-
+            {{ record.user.login if record.user else '' }}
+          value_type: string
+        is_pull_request:
+          value: >-
+            {{ true if record.pull_request else false }}
+          value_type: boolean
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - integer
+            - "null"
+        repository:
+          type:
+            - string
+            - "null"
+        number:
+          type:
+            - integer
+            - "null"
+        title:
+          type:
+            - string
+            - "null"
+        state:
+          type:
+            - string
+            - "null"
+        author_login:
+          type:
+            - string
+            - "null"
+        is_pull_request:
+          type:
+            - boolean
+            - "null"
+        state_reason:
+          type:
+            - string
+            - "null"
+        comments:
+          type:
+            - integer
+            - "null"
+        locked:
+          type:
+            - boolean
+            - "null"
+        author_association:
+          type:
+            - string
+            - "null"
+        body:
+          type:
+            - string
+            - "null"
+        html_url:
+          type:
+            - string
+            - "null"
+        created_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updated_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        closed_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        user:
+          type:
+            - object
+            - "null"
+        labels:
+          type:
+            - array
+            - "null"
+        assignees:
+          type:
+            - array
+            - "null"
+        milestone:
+          type:
+            - object
+            - "null"
+        pull_request:
+          type:
+            - object
+            - "null"
+  - name: pull_requests
+    path: repos/{{ config.owner }}/{{ stream_partition.repository }}/pulls
+    method: GET
+    partitions:
+      values: "{{ config.repositories }}"
+      param: repository
+      inject_into: path
+    params:
+      state: all
+      sort: updated
+      direction: desc
+      per_page: "100"
+    records_path: []
+    primary_key:
+      - id
+    pagination:
+      type: link_header
+    incremental:
+      cursor_field: updated_at
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      start: "{{ config.start_date }}"
+      lookback: PT10M
+      is_data_feed: true
+    transformations:
+      add_fields:
+        repository:
+          value: >-
+            {{ stream_partition.repository }}
+          value_type: string
+        author_login:
+          value: >-
+            {{ record.user.login if record.user else '' }}
+          value_type: string
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - integer
+            - "null"
+        repository:
+          type:
+            - string
+            - "null"
+        number:
+          type:
+            - integer
+            - "null"
+        title:
+          type:
+            - string
+            - "null"
+        state:
+          type:
+            - string
+            - "null"
+        author_login:
+          type:
+            - string
+            - "null"
+        draft:
+          type:
+            - boolean
+            - "null"
+        author_association:
+          type:
+            - string
+            - "null"
+        body:
+          type:
+            - string
+            - "null"
+        html_url:
+          type:
+            - string
+            - "null"
+        created_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updated_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        closed_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        merged_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        user:
+          type:
+            - object
+            - "null"
+        labels:
+          type:
+            - array
+            - "null"
+        assignees:
+          type:
+            - array
+            - "null"
+        requested_reviewers:
+          type:
+            - array
+            - "null"
+        milestone:
+          type:
+            - object
+            - "null"
+        head:
+          type:
+            - object
+            - "null"
+        base:
+          type:
+            - object
+            - "null"
+  - name: commits
+    path: repos/{{ config.owner }}/{{ stream_partition.repository }}/commits
+    method: GET
+    partitions:
+      values: "{{ config.repositories }}"
+      param: repository
+      inject_into: path
+    params:
+      since: "{{ config.commits_since }}"
+      per_page: "100"
+    records_path: []
+    primary_key:
+      - repository
+      - sha
+    pagination:
+      type: link_header
+    retry:
+      max_attempts: 6
+      max_total_wait_seconds: 3600
+      backoff:
+        # A secondary limit that says how long to wait.
+        - from_header:
+            header: Retry-After
+            max_wait_seconds: 3600
+        # The hourly limit is used up: wait for its reset.
+        - from_response:
+            wait_seconds: >-
+              {{ (headers.get('x-ratelimit-reset') | int) - (now_utc().timestamp() | int) + 1
+              if headers.get('x-ratelimit-remaining') == '0' else none }}
+            max_wait_seconds: 3600
+        # A secondary limit without a wait: at least a minute.
+        - from_response:
+            wait_seconds: >-
+              {{ 60 if response.message is defined and 'secondary rate limit' in response.message
+              else none }}
+            max_wait_seconds: 3600
+        - exponential:
+            factor: 2
+      rules:
+        # An empty repository answers 409: it has no commits.
+        - action: ignore
+          http_codes:
+            - 409
+        - action: fail
+          http_codes:
+            - 401
+            - 404
+            - 422
+        - action: rate_limited
+          predicate: >-
+            {{ response.message is defined and headers.get('retry-after') is not none }}
+        - action: rate_limited
+          predicate: >-
+            {{ response.message is defined and headers.get('x-ratelimit-remaining') == '0' }}
+        - action: rate_limited
+          predicate: >-
+            {{ response.message is defined and 'secondary rate limit' in response.message }}
+        - action: rate_limited
+          http_codes:
+            - 429
+        - action: retry
+          http_codes:
+            - 500
+            - 502
+            - 503
+            - 504
+    transformations:
+      # Copied, not rendered: a message such as `123` stays text.
+      flatten_object:
+        path:
+          - commit
+        prefix: commit_
+      add_fields:
+        repository:
+          value: >-
+            {{ stream_partition.repository }}
+          value_type: string
+        author_login:
+          value: >-
+            {{ record.author.login if record.author else '' }}
+          value_type: string
+        authored_at:
+          value: >-
+            {{ record.commit.author.date if record.commit.author else none }}
+        committed_at:
+          value: >-
+            {{ record.commit.committer.date if record.commit.committer else none }}
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        sha:
+          type:
+            - string
+            - "null"
+        repository:
+          type:
+            - string
+            - "null"
+        commit_message:
+          type:
+            - string
+            - "null"
+        commit_comment_count:
+          type:
+            - integer
+            - "null"
+        author_login:
+          type:
+            - string
+            - "null"
+        authored_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        committed_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        html_url:
+          type:
+            - string
+            - "null"
+        commit:
+          type:
+            - object
+            - "null"
+        commit_author:
+          type:
+            - object
+            - "null"
+        commit_committer:
+          type:
+            - object
+            - "null"
+        author:
+          type:
+            - object
+            - "null"
+        committer:
+          type:
+            - object
+            - "null"
+        parents:
+          type:
+            - array
+            - "null"
+  - name: releases
+    path: repos/{{ config.owner }}/{{ stream_partition.repository }}/releases
+    method: GET
+    partitions:
+      values: "{{ config.repositories }}"
+      param: repository
+      inject_into: path
+    params:
+      per_page: "100"
+    records_path: []
+    primary_key:
+      - id
+    pagination:
+      type: link_header
+    transformations:
+      add_fields:
+        repository:
+          value: >-
+            {{ stream_partition.repository }}
+          value_type: string
+        author_login:
+          value: >-
+            {{ record.author.login if record.author else '' }}
+          value_type: string
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - integer
+            - "null"
+        repository:
+          type:
+            - string
+            - "null"
+        tag_name:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        draft:
+          type:
+            - boolean
+            - "null"
+        prerelease:
+          type:
+            - boolean
+            - "null"
+        target_commitish:
+          type:
+            - string
+            - "null"
+        author_login:
+          type:
+            - string
+            - "null"
+        body:
+          type:
+            - string
+            - "null"
+        html_url:
+          type:
+            - string
+            - "null"
+        created_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        published_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updated_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        author:
+          type:
+            - object
+            - "null"
+        assets:
+          type:
+            - array
+            - "null"
+
+questions:
+  - "Which open issues that are not pull requests have gone longest without an update?"
+  - "How long does a merged pull request take from created_at to merged_at, in each repository?"
+  - "Which authors opened the most pull requests?"
+  - "How many commits were authored in each month, by repository?"
+  - "Which repositories have the most stargazers and open issues?"
+  - "When was the latest release of each repository published?"
+  - "Which labels appear on the most open issues?"

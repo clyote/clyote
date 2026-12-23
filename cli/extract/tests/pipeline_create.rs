@@ -443,6 +443,10 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
         "--yes",
     ]));
     assert!(text.contains("CLY-MANIFEST-NOT-FOUND"), "{text}");
+    assert!(
+        text.contains("`clyote create manifest nothing --from-registry`"),
+        "{text}"
+    );
     let text = refused(&workspace.create(&[
         "x",
         "--source",
@@ -862,6 +866,8 @@ fn placeholder(value: &Value) -> String {
     }
     match value["name"].as_str().unwrap() {
         "path" => "/var/lib/clyote/store".to_owned(),
+        // The repositories of the `github` manifest: a JSON array of names.
+        "repositories" => r#"["example"]"#.to_owned(),
         "bucket" => "example-bucket".to_owned(),
         "host" => "db.example.invalid".to_owned(),
         "project_id" => "example-project".to_owned(),
@@ -986,9 +992,9 @@ fn azure_blob_writes_a_reference_to_fill_unless_an_identity_method_is_chosen() {
     ));
 }
 
-/// What a source type is created with: the values its manifest requires, a user and a password
-/// where it takes them, and one table where the manifest declares none.
-fn type_source_flags(source: &str) -> Vec<String> {
+/// What a shipped source is created with: the values its manifest requires, a user and a password
+/// where it takes them, and for a source type one table where the manifest declares none.
+fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {
     let described = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["show", "manifest", source, "--json"])
         .output()
@@ -1009,7 +1015,7 @@ fn type_source_flags(source: &str) -> Vec<String> {
             flags.push(format!("{name}={}", placeholder(value)));
         }
     }
-    if !matches!(source, "files" | "sheets") {
+    if !api && !matches!(source, "files" | "sheets") {
         flags.extend(["--stream".to_owned(), "orders".to_owned()]);
     }
     flags
@@ -1035,11 +1041,7 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
         // `local`, and an API manifest into every destination.
         let api = source["kind"] == "manifest";
         let source = source["id"].as_str().unwrap();
-        let of_source = if api {
-            Vec::new()
-        } else {
-            type_source_flags(source)
-        };
+        let of_source = shipped_source_flags(source, api);
         for destination in listed["destinations"].as_array().unwrap() {
             if destination["available"] != true || (!api && destination["id"] != "local") {
                 continue;

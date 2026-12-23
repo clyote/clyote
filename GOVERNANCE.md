@@ -19,3 +19,9 @@ The project has one maintainer: the author named in [NOTICE](NOTICE), who owns t
 There is no fixed quota or timeline. A contributor who has sent several accepted changes, has reviewed other people's work well and shows they understand the contracts above may be invited to become a maintainer. Say in an issue that you would like to help with review; the maintainer decides and grants the permission. A maintainer who becomes inactive may be moved back to contributor by the maintainer, and may return at any time.
 
 The Apache-2.0 licence lets anyone fork the project and continue it, if the maintainer can no longer run it.
+
+## History
+
+The first release under the name Clyote is `v0.2.0`. Earlier versions had another name and a separate repository, kept only as history. Clyote does not read data they wrote; [Upgrading](docs/operations/upgrading.md) says what happens when it meets some.
+
+The history of this repository begins at the 0.1.3 release. Earlier history was kept private because it included internal planning notes and imported third-party connector manifests whose licences do not all allow redistribution. I directed and reviewed extensive work by AI coding agents and checked the results with the test suites, emulator runs and database runs listed in the [changelog](CHANGELOG.md).

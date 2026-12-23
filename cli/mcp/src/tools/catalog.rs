@@ -404,18 +404,18 @@ pub(crate) const TOOLS: &[Tool] = &[
             ),
             optional(
                 "enrich_provider",
-                Kind::Choice(&["vertex", "chat_completions"]),
-                "The model provider. Default `vertex`. `chat_completions` is experimental.",
+                Kind::Choice(&["vertex", "chat_completions", "ollama"]),
+                "The model provider. Default `vertex`. The others are experimental.",
             ),
             optional(
                 "enrich_endpoint",
                 Kind::Text,
-                "The base URL of a `chat_completions` endpoint, where the rows are sent: HTTPS, or HTTP on a loopback host with a port.",
+                "Where rows are sent with `chat_completions` or `ollama` (optional): HTTPS, or HTTP on a loopback host with a port.",
             ),
             optional(
                 "enrich_model",
                 Kind::Text,
-                "The model: `PROJECT/LOCATION/NAME` for `vertex`, or the name the endpoint takes for `chat_completions`.",
+                "The model: `PROJECT/LOCATION/NAME` for `vertex`, else the name the server takes.",
             ),
             optional(
                 "enrich_api_key_secret",

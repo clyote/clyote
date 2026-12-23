@@ -5,6 +5,7 @@ fn scope() -> Scope {
         pipeline_id: Some("orders".to_owned()),
         run_id: Some("run-1".to_owned()),
         stop: None,
+        out_of_time: false,
     }
 }
 
@@ -119,6 +120,7 @@ fn a_line_without_a_scope_has_no_pipeline_and_no_run() {
         pipeline_id: None,
         run_id: None,
         stop: None,
+        out_of_time: false,
     };
     let event = stopped_event(Stop::NOT_STARTED, None, None, &empty);
     assert!(event.get("pipeline_id").is_none());

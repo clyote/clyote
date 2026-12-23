@@ -58,13 +58,13 @@ pub(crate) struct AddArgs {
     /// The output table's key, COLUMN[,COLUMN]. Default the stream's primary key.
     #[arg(long = "enrich-key", value_name = "COLUMNS")]
     enrich_key: Option<String>,
-    /// The model provider: vertex, the default, or chat_completions, any endpoint that takes the chat-completions request (experimental).
-    #[arg(long = "enrich-provider", value_parser = ["vertex", "chat_completions"])]
+    /// The model provider: vertex, the default; ollama, a model server of yours; or chat_completions, any endpoint that takes the chat-completions request. The last two are experimental.
+    #[arg(long = "enrich-provider", value_parser = ["vertex", "chat_completions", "ollama"])]
     enrich_provider: Option<String>,
-    /// The base URL of a chat_completions endpoint: HTTPS, or HTTP on a loopback host with a port.
+    /// The base URL of a chat_completions or ollama endpoint: HTTPS, or HTTP on a loopback host with a port. Ollama's default is http://127.0.0.1:11434/v1.
     #[arg(long = "enrich-endpoint", value_name = "URL")]
     enrich_endpoint: Option<String>,
-    /// The model: the name a chat_completions endpoint takes, or PROJECT/LOCATION/NAME for vertex.
+    /// The model: the name a chat_completions or ollama server takes, or PROJECT/LOCATION/NAME for vertex.
     #[arg(long = "enrich-model", value_name = "MODEL")]
     enrich_model: Option<String>,
     /// The endpoint's key as a secret by reference, such as env:NAME, never the key itself.

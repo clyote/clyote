@@ -353,6 +353,18 @@ impl BatchStore {
             .map(|failure| failure.code))
     }
 
+    /// Deletes every recorded failure.
+    ///
+    /// # Errors
+    /// The store's failure.
+    pub(crate) fn forget_failures(&self) -> Result<(), String> {
+        for key in self.failed_keys()? {
+            self.results
+                .delete_object(&format!("{}/failures/{key}.json", self.area))?;
+        }
+        Ok(())
+    }
+
     /// Records that the call `key` failed with `code`. A failure that is recorded stays.
     ///
     /// # Errors

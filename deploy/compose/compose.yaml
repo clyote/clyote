@@ -78,6 +78,17 @@ services:
     volumes:
       - bundle:/home/clyote
 
+  # Optional: a model server for an `enrich` stage with `provider: ollama`. It starts only with
+  # `--profile ollama`. A stage reaches it at `endpoint: http://ollama:11434` with
+  # `allow_private_http: true`. Read docs/operations/docker-compose.md.
+  ollama:
+    image: ollama/ollama:0.40.16
+    profiles:
+      - ollama
+    volumes:
+      - ollama-data:/root/.ollama
+
 volumes:
   postgres-data:
   bundle:
+  ollama-data:

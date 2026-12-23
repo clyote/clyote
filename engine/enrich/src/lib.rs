@@ -77,6 +77,8 @@ pub use digest::{
 };
 pub use endpoint::is_acceptable as is_acceptable_model_endpoint;
 pub use endpoint::is_chat_base;
+pub use endpoint::is_local_ollama;
+pub use endpoint::is_private_http_base;
 pub use enrich::parse as parse_enrich;
 pub use executor::{
     AudioInput, Checkpoint, DEFAULT_BREAKER_THRESHOLD, DEFAULT_MAX_OUTPUT_TOKENS, EnrichedRow,

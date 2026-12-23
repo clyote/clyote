@@ -274,19 +274,32 @@ fn a_later_run_does_not_send_the_calls_an_open_job_holds_and_polls_only_when_due
 }
 
 #[test]
-fn a_call_the_job_could_not_answer_is_a_failed_row_and_the_window_commits() {
+fn a_call_the_job_could_not_answer_is_a_partial_row_and_the_window_commits() {
     let world = World::new("batch-item-failure");
     world.publish_origin("origin-1", &survey_memos(2));
     let script = script(0);
-    script.batch.lock().unwrap().error_operations = vec!["transcript".to_owned()];
+    script.batch.lock().unwrap().error_operations = vec!["second_pass".to_owned()];
     let (fake, _) = responder::start(script);
-    let pipeline = world.write_pipeline(&batch_settings("surveys-failed", &fake.endpoint));
+    let mut settings = batch_settings("surveys-failed", &fake.endpoint);
+    let mut schema = metrics_schema();
+    schema["properties"]["second_pass"] = serde_json::json!({"type": "string"});
+    settings.stream_schema = Some(schema);
+    let pipeline = world.write_pipeline(&settings);
+    // A second operation on the audio, so that a row can be answered in part.
+    let text = std::fs::read_to_string(&pipeline)
+        .expect("the pipeline")
+        .replace(
+            "kind: transcription\n",
+            "kind: transcription\n          second_pass:\n            kind: transcription\n",
+        );
+    std::fs::write(&pipeline, text).expect("write the pipeline");
     let (_, first, _) = world.run(&pipeline, "key-1");
     assert_eq!(first["status"], "waiting_for_batch", "{first}");
 
     let (code, second, stderr) = world.run(&pipeline, "key-2");
     assert_eq!(code, Some(0), "{second} {stderr}");
     assert_eq!(second["status"], "succeeded", "{second}");
+    assert_eq!(second["rows_failed"], 2, "{second}");
     assert_eq!(
         generate_calls(&fake),
         0,
@@ -299,7 +312,7 @@ fn a_call_the_job_could_not_answer_is_a_failed_row_and_the_window_commits() {
     );
     assert_eq!(rows.len(), 2);
     for row in &rows {
-        assert_eq!(row["_clyote_enrich_status"], "failed", "{row}");
+        assert_eq!(row["_clyote_enrich_status"], "partial", "{row}");
         let errors: Value =
             serde_json::from_str(row["_clyote_enrich_errors_json"].as_str().unwrap()).unwrap();
         assert_eq!(errors[0]["code"], "permanent", "{row}");
@@ -308,7 +321,7 @@ fn a_call_the_job_could_not_answer_is_a_failed_row_and_the_window_commits() {
 }
 
 #[test]
-fn a_call_a_succeeded_job_left_out_of_its_output_fails_without_an_online_call() {
+fn a_window_whose_job_answered_nothing_commits_nothing_and_is_submitted_again() {
     let world = World::new("batch-missing");
     world.publish_origin("origin-1", &survey_memos(2));
     let script = script(0);
@@ -318,18 +331,19 @@ fn a_call_a_succeeded_job_left_out_of_its_output_fails_without_an_online_call() 
     world.run(&pipeline, "key-1");
     let (code, second, stderr) = world.run(&pipeline, "key-2");
     // The job left no line at all, so the file is empty of answers: every call failed.
-    assert_eq!(code, Some(0), "{second} {stderr}");
-    assert_eq!(generate_calls(&fake), 0);
-    let rows = view_rows(
-        &world.destination(),
-        "surveys-missing--memo_enrichment",
-        TABLE,
+    assert_eq!(code, Some(3), "{second} {stderr}");
+    assert_eq!(second["code"], "ENR-ROWS-ALL-FAILED", "{second}");
+    assert_eq!(
+        generate_calls(&fake),
+        0,
+        "a failed call is not asked online"
     );
-    assert!(
-        rows.iter()
-            .all(|row| row["_clyote_enrich_status"] == "failed"),
-        "{rows:?}"
-    );
+    assert!(!committed(&world, "surveys-missing"));
+
+    // The calls wait for the next job, which the submit interval holds back for now.
+    let (_, third, stderr) = world.run(&pipeline, "key-3");
+    assert_eq!(third["status"], "waiting_for_batch", "{third} {stderr}");
+    assert_eq!(third["batch"]["queued_calls"], 2, "{third}");
 }
 
 #[test]

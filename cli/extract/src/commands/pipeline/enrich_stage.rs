@@ -47,9 +47,24 @@ fn model_block(flags: &Flags) -> Result<Value, Problem> {
         }
         return Ok(model);
     }
+    if flags.provider.as_deref() == Some("ollama") {
+        if flags.api_key_secret.is_some() {
+            return Err(Problem::refused(
+                "--enrich-api-key-secret goes with --enrich-provider chat_completions: ollama takes no key",
+            ));
+        }
+        let name = flags.model.as_deref().ok_or_else(|| {
+            Problem::refused("--enrich-model NAME is required: no default model is safe")
+        })?;
+        let mut model = json!({"provider": "ollama", "name": name});
+        if let Some(endpoint) = &flags.endpoint {
+            model["endpoint"] = json!(endpoint);
+        }
+        return Ok(model);
+    }
     if flags.endpoint.is_some() || flags.api_key_secret.is_some() {
         return Err(Problem::refused(
-            "--enrich-endpoint and --enrich-api-key-secret go with --enrich-provider chat_completions",
+            "--enrich-endpoint and --enrich-api-key-secret go with --enrich-provider chat_completions or ollama",
         ));
     }
     let model = flags.model.as_deref().ok_or_else(|| {
@@ -261,7 +276,12 @@ fn check_required(read: Option<&Read>, selected: &[String], flags: &Flags) -> Re
         ));
     }
     if flags.model.is_none() {
-        missing.push(if chat {
+        missing.push(if flags.provider.as_deref() == Some("ollama") {
+            (
+                "--enrich-model NAME",
+                "--enrich-model qwen2.5:7b".to_owned(),
+            )
+        } else if chat {
             ("--enrich-model NAME", "--enrich-model my-model".to_owned())
         } else {
             (

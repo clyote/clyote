@@ -668,11 +668,19 @@ fn create(
         .ok_or_else(|| {
             source::not_built(&source_id).map_or_else(
                 || {
+                    // Only a well-formed id is repeated in a command to copy.
+                    let named = if valid_document_id(&source_id) {
+                        source_id.as_str()
+                    } else {
+                        "ID"
+                    };
                     vec![Problem::new(
                         "CLY-MANIFEST-NOT-FOUND",
                         "source",
                         "/extract/source",
-                        "No manifest has this id: run `clyote list manifests` to see the ids.",
+                        format!(
+                            "No manifest has this id: run `clyote list manifests` to see the ids, or `clyote create manifest {named} --from-registry` to download it from the registry."
+                        ),
                     )]
                 },
                 type_not_compiled,

@@ -48,7 +48,7 @@ With a `postgres` or `bigquery` destination there is no export step: dbt reads t
 
 The YAML for both is in [dbt](../../../docs/operations/dbt.md#in-a-warehouse). Neither was run.
 
-A `clyote` built with the `duckdb` feature can write a DuckDB file itself, with no export step; the released executable cannot.
+The released `clyote` can also write a DuckDB file itself (`type: duckdb`), with no export step; a default build from source cannot.
 
 ## Status
 

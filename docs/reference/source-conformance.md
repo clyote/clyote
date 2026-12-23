@@ -6,7 +6,7 @@ A recording holds the HTTP exchanges of a run of a source: each request and its 
 
 A recording marked hand-written was written from the public documentation of the API. No request was observed, so it shows that the manifest and the paginator agree with that documentation, not that the live API answers so. It stays unverified until `clyote sample --record <folder>` has recorded the live source.
 
-2 of 12 sources have a recording that replays.
+2 of 13 sources have a recording that replays.
 
 | Source | Transport | Recording | Exchanges | Origin | Replay |
 | --- | --- | --- | --- | --- | --- |
@@ -15,6 +15,7 @@ A recording marked hand-written was written from the public documentation of the
 | `derived` | not HTTP | none | - | - | not applicable |
 | `duckdb` | not HTTP | none | - | - | not applicable |
 | `files` | not HTTP | none | - | - | not applicable |
+| `github` | HTTP | none | - | - | no recording |
 | `gtfs-realtime` | HTTP | none | - | - | no recording |
 | `mssql` | not HTTP | none | - | - | not applicable |
 | `mysql` | not HTTP | none | - | - | not applicable |

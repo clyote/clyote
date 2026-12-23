@@ -27,9 +27,10 @@ pub fn read_pipeline_limits(pipeline: Option<&Path>) -> execution::PipelineLimit
 
 /// The limits a stage of `tool` runs within, read before loading as [`read_pipeline_limits`] is.
 ///
-/// A `transform` stage gives its `limits` key and a `clyote enrich` stage none: the raw
-/// Pipeline's limits bound the extraction, never a stage (the run caps of a `clyote enrich` stage are in its
-/// block). A Pipeline that holds no such stage gives its own `limits`.
+/// A `transform` stage gives its `limits` key and a `clyote enrich` stage the
+/// `limits.deadline_seconds` of its block: the raw Pipeline's limits bound the extraction, never a
+/// stage (the other run caps of a `clyote enrich` stage are read with its block). A Pipeline that
+/// holds no such stage gives its own `limits`.
 pub fn read_stage_limits(
     pipeline: Option<&Path>,
     tool: crate::transform::Tool,
@@ -43,10 +44,12 @@ pub fn read_stage_limits(
     };
     match crate::transform::select(&document, tool, stage) {
         Ok(entry) => {
-            let limits = entry
-                .value
-                .get("limits")
-                .filter(|_| tool == crate::transform::Tool::Transform);
+            let limits = entry.value.get("limits").and_then(|limits| match tool {
+                crate::transform::Tool::Transform => Some(limits.clone()),
+                crate::transform::Tool::Enrich => limits
+                    .get("deadline_seconds")
+                    .map(|seconds| serde_json::json!({"deadline_seconds": seconds})),
+            });
             execution::PipelineLimits::from_pipeline(&serde_json::json!({"limits": limits}))
         }
         Err(_) => execution::PipelineLimits::from_pipeline(&document),

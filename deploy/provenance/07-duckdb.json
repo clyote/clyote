@@ -1,10 +1,12 @@
 {
-  "origin": "duckdb/duckdb v1.5.6, obtained by the optional local installation script.",
-  "license": "MIT. The release image does not install this library.",
+  "origin": "duckdb/duckdb v1.5.6, pinned by commit: the release compiles it from source into the executable, and the optional local installation script downloads the project's prebuilt library.",
+  "license": "MIT, with the third-party code of its source tree under the licenses that the release writes into THIRD_PARTY_NOTICES.",
   "patterns": [
+    "deploy/build-duckdb.sh",
     "dev/scripts/install-libduckdb.sh"
   ],
   "files": [
+    "deploy/build-duckdb.sh",
     "dev/scripts/install-libduckdb.sh"
   ]
 }
