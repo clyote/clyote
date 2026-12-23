@@ -11,6 +11,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - The MCP tools `create_manifest`, `detect_pagination` and `infer_schema` take `write`. With it, and on a server started with `--allow-effects`, they write the manifest file as the commands of the same names do, so an agent with no file tools can go from an API to a run. Without it they answer as before. See [Writing the manifest](docs/operations/mcp.md#writing-the-manifest).
 
+### Fixed
+
+- A secret of a Pipeline with `dynamic_streams` whose environment variable is not set now says which secret and which variable, not that the resolution failed within its bounds.
+
 ## [0.3.1] - 2026-12-23
 
 Protect a field before it is written, hear of a failure, read only some rows, and see why a value is null.

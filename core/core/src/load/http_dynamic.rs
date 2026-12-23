@@ -1,4 +1,6 @@
 use super::*;
+use crate::diagnostics::dynamic_message;
+use crate::secrets::EnvSecrets;
 
 /// [`load_merged_documents`] with ports: the transport resolves the HTTP dynamic streams.
 #[allow(clippy::too_many_arguments)]
@@ -118,20 +120,7 @@ pub(super) fn load_merged_documents_with_ports(
             execution::Mode::Extract,
             &BTreeMap::new(),
         )
-        .map_err(|error| {
-            let mut failure = diagnostic(
-                if error == execution::ExecutionError::Budget {
-                    "CLY-MANIFEST-BUDGET-EXCEEDED"
-                } else {
-                    "CLY-MANIFEST-DYNAMIC-RESOLUTION-FAILED"
-                },
-                "source",
-                "/dynamic_streams",
-                "HTTP dynamic stream resolution failed within the configured bounds.",
-            );
-            failure.http_error = error.source_http_diagnostic().cloned();
-            ValidationFailure(vec![failure])
-        })?;
+        .map_err(|error| resolution_failure(&resolver_plan, &error))?;
     let mut results = std::collections::BTreeMap::new();
     for (dynamic_index, resolver_stream_index) in resolver_stream_map {
         results.insert(
@@ -313,6 +302,46 @@ pub(super) fn prepare_source_only_http_preflight(
     Ok((preflight, probes))
 }
 
+/// The refusal of a resolver read that failed. A secret whose environment variable is not set is
+/// named with its variable, as the other paths name it, and its value never.
+fn resolution_failure(
+    plan: &execution::ExecutionPlan,
+    error: &execution::ExecutionError,
+) -> ValidationFailure {
+    let unset = |reference: &str| EnvSecrets::handles(reference) && !EnvSecrets::is_set(reference);
+    if matches!(error.primary_error(), execution::ExecutionError::Secret)
+        && let Some((key, reference)) = plan
+            .secret_references()
+            .iter()
+            .find(|(_, reference)| unset(reference))
+    {
+        let message = dynamic_message(
+            format!(
+                "`secrets.{key}` of the source reads {reference}, and that environment variable is not set or is empty. Set it, then run the command again."
+            ),
+            "An environment variable that a secret reference names is not set or is empty.",
+        );
+        return ValidationFailure(vec![diagnostic(
+            "CLY-EXECUTION-SECRET",
+            "pipeline",
+            "",
+            message,
+        )]);
+    }
+    let mut failure = diagnostic(
+        if *error == execution::ExecutionError::Budget {
+            "CLY-MANIFEST-BUDGET-EXCEEDED"
+        } else {
+            "CLY-MANIFEST-DYNAMIC-RESOLUTION-FAILED"
+        },
+        "source",
+        "/dynamic_streams",
+        "HTTP dynamic stream resolution failed within the configured bounds.",
+    );
+    failure.http_error = error.source_http_diagnostic().cloned();
+    ValidationFailure(vec![failure])
+}
+
 pub(super) fn resolve_source_dynamic_streams(
     source: &Value,
     pipeline: &Value,
@@ -352,20 +381,7 @@ pub(super) fn resolve_source_dynamic_streams(
             execution::Mode::Extract,
             &BTreeMap::new(),
         )
-        .map_err(|error| {
-            let mut failure = diagnostic(
-                if error == execution::ExecutionError::Budget {
-                    "CLY-MANIFEST-BUDGET-EXCEEDED"
-                } else {
-                    "CLY-MANIFEST-DYNAMIC-RESOLUTION-FAILED"
-                },
-                "source",
-                "/dynamic_streams",
-                "HTTP dynamic stream resolution failed within the configured bounds.",
-            );
-            failure.http_error = error.source_http_diagnostic().cloned();
-            ValidationFailure(vec![failure])
-        })?;
+        .map_err(|error| resolution_failure(&plan, &error))?;
     let streams = resolver_stream_map
         .into_iter()
         .map(|(dynamic_index, resolver_stream_index)| {

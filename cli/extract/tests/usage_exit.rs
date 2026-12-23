@@ -256,38 +256,47 @@ fn inspection_parse_errors_use_a_generic_message() {
 }
 
 /// A secret whose variable holds no value is named by the Pipeline's key and the reference, by each
-/// command that reads it. No request is sent.
+/// command that reads it, also where it is first read to list the streams (`dynamic_streams`). No
+/// request is sent.
 #[cfg(all(feature = "http", feature = "localfs"))]
 #[test]
 fn a_missing_secret_names_its_key_and_its_variable() {
-    let repository = PipelinesRepository::new();
-    repository.write(
-        "pipelines/bearer/pipeline.yaml",
-        &include_str!("fixtures/audit-battery/bearer/pipelines/pipeline.yaml")
-            .replace("env:FASE1_SECRET", "env:CLYOTE_TEST_UNSET_TOKEN")
-            .replacen(
-                "streams:\n",
-                "destination:\n  manifest: local\n  config:\n    path: data\n    format: parquet\nstreams:\n",
-                1,
-            ),
-    );
-    repository.write(
-        "manifests/fase1-bearer/manifest.yaml",
-        include_str!("fixtures/audit-battery/bearer/manifests/fase1-bearer/manifest.yaml"),
-    );
-    for arguments in [&["check"][..], &["sample"], &["run"], &["--json", "run"]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(arguments)
-            .arg(repository.0.join("pipelines/bearer/pipeline.yaml"))
-            .env_remove("CLYOTE_TEST_UNSET_TOKEN")
-            .env_remove("CLYOTE_LOCAL_SECRETS_FILE")
-            .output()
-            .unwrap();
-        assert_ne!(output.status.code(), Some(0), "{arguments:?}");
-        let said = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            said.contains("secrets.api_token") && said.contains("env:CLYOTE_TEST_UNSET_TOKEN"),
-            "{arguments:?}: {said}"
+    let pipeline = include_str!("fixtures/audit-battery/bearer/pipelines/pipeline.yaml")
+        .replace("env:FASE1_SECRET", "env:CLYOTE_TEST_UNSET_TOKEN")
+        .replacen(
+            "streams:\n",
+            "destination:\n  manifest: local\n  config:\n    path: data\n    format: parquet\nstreams:\n",
+            1,
         );
+    let manifest =
+        include_str!("fixtures/audit-battery/bearer/manifests/fase1-bearer/manifest.yaml");
+    let dynamic = format!(
+        "{manifest}dynamic_streams:\n  - name: lists\n    instances:\n      request: {{ path: secure/items, records_path: [results] }}\n    template:\n      name: \"items_{{{{ instance.name }}}}\"\n      path: secure/items\n      method: GET\n      records_path: [results]\n      schema: {{ type: object }}\n"
+    );
+    let selected = pipeline.replacen("- name: items\n", "- name: items_first\n", 1);
+    assert_ne!(selected, pipeline);
+    for (manifest, pipeline) in [(manifest, &pipeline), (dynamic.as_str(), &selected)] {
+        let repository = PipelinesRepository::new();
+        repository.write("pipelines/bearer/pipeline.yaml", pipeline);
+        repository.write("manifests/fase1-bearer/manifest.yaml", manifest);
+        for arguments in [&["check"][..], &["sample"], &["run"], &["--json", "run"]] {
+            let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+                .args(arguments)
+                .arg(repository.0.join("pipelines/bearer/pipeline.yaml"))
+                .env_remove("CLYOTE_TEST_UNSET_TOKEN")
+                .env_remove("CLYOTE_LOCAL_SECRETS_FILE")
+                .output()
+                .unwrap();
+            assert_ne!(output.status.code(), Some(0), "{arguments:?}");
+            let said = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                said.contains("secrets.api_token") && said.contains("env:CLYOTE_TEST_UNSET_TOKEN"),
+                "{arguments:?}: {said}"
+            );
+        }
     }
 }
