@@ -61,3 +61,103 @@ fn the_object_store_registry_refuses_copy_when_the_statement_check_is_bypassed()
         target.display()
     );
 }
+
+/// Invented sightings: one JSON document for each row.
+fn sightings() -> std::collections::BTreeMap<String, Vec<RecordBatch>> {
+    let table = |rows: &[(&str, &str)]| {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Utf8, false),
+            Field::new("doc", DataType::Utf8, true),
+        ]));
+        let column = |values: Vec<&str>| Arc::new(StringArray::from(values)) as _;
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![
+                column(rows.iter().map(|row| row.0).collect()),
+                column(rows.iter().map(|row| row.1).collect()),
+            ],
+        )
+        .expect("batch");
+        vec![batch]
+    };
+    std::collections::BTreeMap::from([
+        (
+            "seen".to_owned(),
+            table(&[
+                ("1", r#"{"name":"vesta"}"#),
+                ("2", r#"{"name":"orla"}"#),
+                ("3", "{}"),
+            ]),
+        ),
+        ("dens".to_owned(), table(&[("1", r#"{"name":"vesta"}"#)])),
+    ])
+}
+
+/// The `id` column of the result of `sql`, sorted, or the engine's refusal.
+fn ids(sql: &str) -> Result<Vec<String>, crate::TransformError> {
+    let limits = crate::Limits {
+        max_memory_bytes: 64 << 20,
+        max_input_rows: 1_000,
+        max_input_bytes: 64 << 20,
+    };
+    let mut out = crate::run(&sightings(), &[("out", sql)], &limits)?;
+    let mut ids = Vec::new();
+    for batch in out.remove("out").unwrap_or_default() {
+        let column = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .expect("an id is text");
+        ids.extend(column.iter().flatten().map(str::to_owned));
+    }
+    ids.sort();
+    Ok(ids)
+}
+
+/// `doc->>'name' = 'vesta'` is `(doc->>'name') = 'vesta'`, in `WHERE` and in `ON`.
+#[test]
+fn a_json_operator_binds_more_tightly_than_a_comparison() {
+    for (sql, expected) in [
+        (
+            "SELECT id FROM seen WHERE doc->>'name' = 'vesta'",
+            &["1"][..],
+        ),
+        ("SELECT id FROM seen WHERE 'orla' = doc->>'name'", &["2"]),
+        ("SELECT id FROM seen WHERE doc->>'name' LIKE 'v%'", &["1"]),
+        (
+            "SELECT id FROM seen WHERE doc->>'name' IS NOT NULL",
+            &["1", "2"],
+        ),
+        (
+            "SELECT id FROM seen WHERE doc->>'name' IN ('vesta', 'orla')",
+            &["1", "2"],
+        ),
+        (
+            "SELECT s.id FROM seen s JOIN dens d ON s.doc->>'name' = d.doc->>'name'",
+            &["1"],
+        ),
+        (
+            "SELECT s.id FROM seen s LEFT JOIN dens d ON s.id = d.id AND s.doc->>'name' = d.doc->>'name'",
+            &["1", "2", "3"],
+        ),
+    ] {
+        assert_eq!(
+            ids(sql).map_err(|e| e.to_string()),
+            Ok(expected.iter().map(|id| (*id).to_owned()).collect()),
+            "{sql}"
+        );
+    }
+}
+
+/// An argument of the wrong type is found while the query is planned, before a row is read, so
+/// the engine's words are kept.
+#[test]
+fn what_planning_refuses_is_said() {
+    let refused = ids("SELECT json_as_text(doc, true) FROM seen")
+        .expect_err("a key is text or a number")
+        .to_string();
+    assert!(
+        refused.contains("Unexpected argument type to 'json_as_text'"),
+        "{refused}"
+    );
+}

@@ -1163,4 +1163,126 @@ mod tests {
             "https://api.example.test/x?page=2"
         );
     }
+
+    const FIRST: &str = "https://api.example.test/v1/things?q=vesta";
+
+    /// A stand-in for an API: `answer` gives the body of the response to a URL.
+    struct Api<F>(F);
+
+    impl<F: FnMut(&str) -> Value> HttpPort for Api<F> {
+        fn send(
+            &mut self,
+            request: &HttpRequest,
+            _max_bytes: usize,
+            _timeout: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            Ok(HttpResponse {
+                status: 200,
+                headers: BTreeMap::new(),
+                body: (self.0)(&request.url).to_string().into_bytes(),
+            })
+        }
+    }
+
+    /// The number a query parameter of `url` carries.
+    fn asked(url: &str, name: &str) -> Option<u64> {
+        url.split(['?', '&'])
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(own, _)| *own == name)
+            .and_then(|(_, value)| value.parse().ok())
+    }
+
+    /// The pagination detection writes for an API that answers each URL with `answer`.
+    fn detected(mut answer: impl FnMut(&str) -> Value, _key: &[&str]) -> Option<Value> {
+        let first = answer(FIRST);
+        let records = vec!["data".to_owned()];
+        let items = first["data"].as_array().map_or(0, Vec::len);
+        let captured = CapturedExchange {
+            request_url: FIRST.to_owned(),
+            request_headers: BTreeMap::new(),
+            request_transport: Default::default(),
+            response_headers: BTreeMap::new(),
+            response_body: first.to_string().into_bytes(),
+        };
+        let candidates = detect_paginator(&BTreeMap::new(), &first, &records, items, FIRST);
+        let mut http = GetProbeHttpPort::new(Api(answer), MAX_REQUESTS_CAP);
+        http.requests_sent = 1;
+        let limits = Limits::default();
+        confirm(
+            candidates,
+            &mut http,
+            &captured,
+            &records,
+            MAX_REQUESTS_CAP,
+            &limits,
+        )
+        .map(|found| found.paginator)
+    }
+
+    /// A search that pages by `page`, repeats `offset` and `limit`, ignores an `offset` it is sent,
+    /// and scores the same record a little differently each time.
+    fn search(honours_page: bool) -> impl FnMut(&str) -> Value {
+        let mut request = 0_u32;
+        move |url: &str| {
+            request += 1;
+            let page = asked(url, "page").filter(|_| honours_page).unwrap_or(1);
+            let data: Vec<Value> = (0..3)
+                .map(|row| {
+                    let id = (page - 1) * 3 + row;
+                    json!({"_score": f64::from(request) + 0.5, "id": id, "title": format!("work {id}")})
+                })
+                .collect();
+            json!({
+                "pagination": {"total": 130, "limit": 3, "offset": (page - 1) * 3,
+                               "total_pages": 44, "current_page": page},
+                "data": data,
+            })
+        }
+    }
+
+    #[test]
+    fn a_parameter_the_api_ignores_is_not_proposed_when_scores_move() {
+        let found = detected(search(true), &["id"]).unwrap();
+        assert_eq!(found["type"], "page_number", "{found}");
+        assert_eq!(found["page_param"], "page");
+        assert_eq!(found["page_size"], 3);
+    }
+
+    #[test]
+    fn nothing_is_proposed_for_an_api_that_ignores_every_parameter() {
+        assert_eq!(detected(search(false), &["id"]), None);
+        assert_eq!(detected(search(false), &[]), None);
+    }
+
+    /// Records with no key: a title stays, and the time of the answer does not.
+    #[test]
+    fn without_a_key_the_fields_that_stay_tell_two_pages_apart() {
+        let stamped = |honours_offset: bool| {
+            let mut request = 0_u32;
+            move |url: &str| {
+                request += 1;
+                let from = asked(url, "offset").filter(|_| honours_offset).unwrap_or(0);
+                let data: Vec<Value> = (from..from + 3)
+                    .map(|row| json!({"title": format!("work {row}"), "served": format!("answer {request}, row {row}")}))
+                    .collect();
+                json!({"offset": from, "limit": 3, "total": 90, "data": data})
+            }
+        };
+        assert_eq!(detected(stamped(false), &[]), None);
+        assert_eq!(detected(stamped(true), &[]).unwrap()["type"], "offset");
+    }
+
+    #[test]
+    fn the_declared_key_names_a_record() {
+        // Every field but the key changes from one answer to the next.
+        let mut request = 0_u32;
+        let answer = move |_: &str| {
+            request += 1;
+            let data: Vec<Value> = (0..3)
+                .map(|row| json!({"sku": format!("A{row}"), "note": format!("{request}-{row}")}))
+                .collect();
+            json!({"offset": 0, "limit": 3, "total": 90, "data": data})
+        };
+        assert_eq!(detected(answer, &["sku"]), None);
+    }
 }
