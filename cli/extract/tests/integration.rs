@@ -76,6 +76,8 @@ mod native_manifest_e2e;
 // inside it would trip `clippy::module_inception`, so this one is named differently.
 #[path = "clyote_view_dedup.rs"]
 mod clyote_view_dedup;
+#[path = "notify_local.rs"]
+mod notify_local;
 #[path = "otlp.rs"]
 mod otlp_tests;
 #[path = "packaging.rs"]
@@ -88,6 +90,8 @@ mod pipeline_alone;
 mod pipeline_create;
 #[path = "pipeline_document_identity.rs"]
 mod pipeline_document_identity;
+#[path = "protect_local.rs"]
+mod protect_local;
 #[path = "raw_files_destinations.rs"]
 mod raw_files_destinations;
 #[path = "raw_files_orphans.rs"]

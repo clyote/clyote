@@ -38,8 +38,10 @@ The formula installs the release archive and the bash, zsh and fish completions.
 There is no archive for musl (Alpine), Intel Macs or Windows. Use the container image `ghcr.io/clyote/clyote`, or build from source with Rust 1.98.1 or later:
 
 ```sh
-cargo install --git https://github.com/clyote/clyote --locked clyote
+cargo install --locked clyote
 ```
+
+This takes the newest version from [crates.io](https://crates.io/crates/clyote); `clyote@X.Y.Z` picks one. It compiles every dependency, which took 48 minutes on a machine with 2 cores. For a commit that is not released, use `cargo install --git https://github.com/clyote/clyote --locked clyote`.
 
 For Windows see the [operator commands](../reference/windows-ops.md).
 

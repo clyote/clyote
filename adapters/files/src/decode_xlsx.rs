@@ -26,6 +26,7 @@ use crate::decode_tabular::{
     Cell, Columns, RowSink, TableReader, table_to_batches, table_to_declared_batches,
 };
 use crate::format::FormatOptions;
+use clyote_core::execution::NullReason;
 
 /// Upper bound on total decompressed XML bytes read from one `.xlsx` workbook.
 const MAX_XML_UNPACK_MULTIPLIER: usize = 8;
@@ -40,7 +41,7 @@ pub(crate) fn decode_xlsx(
     budget: DecodeBudget,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), DecodeError> {
     let table = open_xlsx(&bytes, options.sheet.as_deref(), budget)?;
-    table_to_batches(&table, stream, bytes.len(), budget)
+    table_to_batches(&table, stream, &options.text, bytes.len(), budget)
 }
 
 pub(crate) fn decode_xlsx_declared(
@@ -526,6 +527,15 @@ impl TableReader for Worksheet {
                     }
                     b"row" if in_row => {
                         in_row = false;
+                        // A header cell in error names no column, and a row of nothing but
+                        // errors is no row, as an empty one is none.
+                        if header.is_none()
+                            || current_row
+                                .values()
+                                .all(|cell| matches!(cell, Cell::Replaced(_)))
+                        {
+                            current_row.retain(|_, cell| !matches!(cell, Cell::Replaced(_)));
+                        }
                         let Some(&max_col) = current_row.keys().next_back() else {
                             continue;
                         };
@@ -542,7 +552,9 @@ impl TableReader for Worksheet {
                                         Value::String(s.to_string()).to_string()
                                     }
                                     Some(Cell::Value(other)) => other.to_string(),
-                                    None => format!("column_{}", idx + 1),
+                                    Some(Cell::Replaced(_)) | None => {
+                                        format!("column_{}", idx + 1)
+                                    }
                                 };
                                 columns.push(label)?;
                             }
@@ -603,6 +615,7 @@ fn is_blank_cell(cell: &Cell) -> bool {
         Cell::Shared(text) => text.trim().is_empty(),
         Cell::Value(Value::String(text)) => text.trim().is_empty(),
         Cell::Value(value) => value.is_null(),
+        Cell::Replaced(_) => true,
     }
 }
 
@@ -654,9 +667,11 @@ fn decode_cell(
         "b" => match raw.trim() {
             "1" | "true" | "TRUE" => Value::Bool(true),
             "0" | "false" | "FALSE" => Value::Bool(false),
-            _ => Value::Null,
+            "" => Value::Null,
+            _ => return Some(Cell::Replaced(NullReason::Unreadable)),
         },
-        "e" => Value::Null,
+        // A formula error, such as `#DIV/0!`: the cell holds it in the place of a value.
+        "e" => return Some(Cell::Replaced(NullReason::Unreadable)),
         _ => number_cell(cell_style, raw, date_styles),
     };
     (!value.is_null()).then_some(Cell::Value(value))

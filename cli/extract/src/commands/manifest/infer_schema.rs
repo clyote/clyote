@@ -449,7 +449,7 @@ pub(crate) fn sample_records(
         http,
         secrets,
         clock,
-        sink: &mut sink,
+        sink: clyote_core::protect::SourceSink::new(&mut sink, plan.protection()),
         lease_supervisor: None,
         cancellation: None,
     };

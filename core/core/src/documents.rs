@@ -42,6 +42,7 @@ pub const PIPELINE_DOCUMENT_FIELDS: &[&str] = &[
     "parallel",
     "transform",
     "enrich",
+    crate::notify::KEY_FIELD,
 ];
 
 /// The block a Pipeline writes what it extracts under: what it reads, where it lands and the
@@ -165,6 +166,7 @@ pub const OUTPUT_FIELDS: &[&str] = &[
     "date_partitioning",
     "events",
     "schema_drift",
+    crate::protect::KEY_FIELD,
 ];
 
 /// The `output` field that holds the schema of each output table of the Pipeline a companion reads,
@@ -301,7 +303,8 @@ pub(crate) fn pointer_segment(key: &str) -> String {
 /// `budget_group` and `network` when present.
 fn merged_pipeline(pipeline: &Value, source: &Value) -> Value {
     let mut merged: Map<String, Value> = pipeline.as_object().cloned().unwrap_or_default();
-    // `parallel` says how fast a run goes: left out, no digest of the merged values holds it.
+    // `parallel` says how fast a run goes and `notify` whom it tells: left out, no digest of the
+    // merged values holds them.
     for key in [
         "api_version",
         "kind",
@@ -309,6 +312,7 @@ fn merged_pipeline(pipeline: &Value, source: &Value) -> Value {
         "destination",
         "output",
         crate::parallel::FIELD,
+        crate::notify::KEY_FIELD,
     ] {
         merged.remove(key);
     }
@@ -322,6 +326,13 @@ fn merged_pipeline(pipeline: &Value, source: &Value) -> Value {
         for key in STREAM_OUTPUT_FIELDS {
             stream.remove(*key);
         }
+    }
+    // The hash key is the source's to apply: it goes with the pipeline, not the destination.
+    if let Some(key) = pipeline
+        .get("output")
+        .and_then(|output| output.get(crate::protect::KEY_FIELD))
+    {
+        merged.insert(crate::protect::KEY_FIELD.to_owned(), key.clone());
     }
     for key in SOURCE_FIELDS_IN_PIPELINE {
         if let Some(value) = source.get(*key) {
@@ -342,7 +353,9 @@ fn merged_destination(destination: &Value, pipeline: &Value) -> Value {
     }
     if let Some(output) = pipeline.get("output").and_then(Value::as_object) {
         for (key, value) in output {
-            merged.insert(key.clone(), value.clone());
+            if key != crate::protect::KEY_FIELD {
+                merged.insert(key.clone(), value.clone());
+            }
         }
     }
     let mut schemas = Map::new();
@@ -461,6 +474,7 @@ pub(crate) fn check_pipeline_blocks(pipeline: &Value) -> Result<BlockManifests, 
     }
     check_pipeline_output(pipeline, &mut errors);
     crate::parallel::validate(pipeline, &mut errors);
+    crate::notify::validate(pipeline, &mut errors);
     match (source, destination) {
         (Some(source), Some(destination)) if errors.is_empty() => Ok(BlockManifests {
             source,

@@ -11,6 +11,7 @@ pub mod failure;
 pub mod failure_class;
 mod objects;
 pub use objects::SourceObjectStore;
+pub mod row_filter;
 mod sample;
 pub use sample::TableSample;
 pub mod warnings;
@@ -94,7 +95,8 @@ pub struct SourceRunContext<'a> {
     pub http: &'a mut dyn crate::execution::HttpPort,
     pub secrets: &'a mut dyn crate::execution::SecretPort,
     pub clock: &'a mut dyn crate::execution::Clock,
-    pub sink: &'a mut dyn crate::execution::RecordSink,
+    /// Every row the adapter hands over passes the stream's `protect` here.
+    pub sink: crate::protect::SourceSink<'a>,
     pub lease_supervisor: Option<&'a mut dyn crate::execution::LeaseSupervisor>,
     pub cancellation: Option<&'a dyn crate::execution::CancellationPort>,
 }
@@ -353,11 +355,31 @@ impl SourceDocumentPlan {
     }
 }
 
+/// What the rows of a source are, as `protect` holds them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordShape {
+    /// Rows of a table. The source names the columns it reads before the first page of a
+    /// protected stream, and a row holds no other.
+    Table,
+    /// Documents: a field may be absent from any record.
+    Document,
+}
+
 /// A source family that produces bounded records and candidate state through
 /// the ports shared by the run coordinator.
 pub trait SourceAdapter: Send + Sync {
     /// Stable project-manifest adapter ID.
     fn source_type(&self) -> &'static str;
+
+    /// What the rows are. No default: a table source also names its columns, see
+    /// [`SourceSink::columns`](crate::protect::SourceSink::columns).
+    fn record_shape(&self) -> RecordShape;
+
+    /// What this source takes in a stream's [`row_filter`] `where`. `None` (the default): the key
+    /// is refused, because the source does not read a table of a database.
+    fn where_rules(&self) -> Option<row_filter::WhereRules> {
+        None
+    }
 
     /// The `kind` of the manifest document this family reads. A Pipeline names a manifest by id,
     /// and the manifest's `kind` selects the adapter. It is the adapter ID unless a family names
@@ -406,6 +428,12 @@ pub trait SourceAdapter: Send + Sync {
     /// The row read last is then the current one: a deduplicating write ranks by the order of the
     /// read, and the cursor need not be a typed column of the destination. `false` by default.
     fn reads_oldest_first(&self) -> bool {
+        false
+    }
+
+    /// Whether a nested value of this source's records is one text, so that no path goes into
+    /// it.
+    fn nested_values_are_text(&self) -> bool {
         false
     }
 
@@ -656,19 +684,57 @@ fn validate_configuration_against_schema(schema: &Value, config: &Value) -> Vec<
         .collect()
 }
 
+/// What one source operation ends with.
+type Executed = Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError>;
+
 /// Dispatch one source operation through the selected registered adapter, or
-/// through the built-in plan when its adapter ID is selected.
+/// through the built-in plan when its adapter ID is selected. The hash key of `protect` is read
+/// here for a registered adapter, unless the caller already did; the built-in source reads it
+/// with its other secrets.
 pub fn execute_selected(
     built_in: &dyn SourceAdapter,
     selected_id: &str,
-    context: SourceRunContext<'_>,
-) -> Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError> {
+    mut context: SourceRunContext<'_>,
+) -> Executed {
     if selected_id == built_in.source_type() {
-        return built_in.execute(context);
+        context.sink.set_shape(built_in.record_shape());
+        return noting_unseen(built_in, context);
     }
-    registered(selected_id)
-        .ok_or(crate::execution::ExecutionError::Configuration)?
-        .execute(context)
+    let adapter = registered(selected_id).ok_or(crate::execution::ExecutionError::Configuration)?;
+    context.sink.set_shape(adapter.record_shape());
+    // A discovery reads no row.
+    let version = if matches!(context.mode, crate::execution::Mode::Discover) {
+        None
+    } else {
+        context
+            .sink
+            .resolve_key(context.pins, &mut *context.secrets, context.limits.elapsed)?
+    };
+    let mut outcome = noting_unseen(adapter.as_ref(), context)?;
+    if let Some(version) = version {
+        outcome
+            .secret_pins
+            .insert(crate::protect::KEY_PIN.to_owned(), version);
+    }
+    Ok(outcome)
+}
+
+/// Run `adapter`, and note each protected field that none of its stream's records held: a
+/// misspelled or renamed one is written as the source sends it. A table source names its columns
+/// before its rows, so it cannot miss one this way.
+fn noting_unseen(adapter: &dyn SourceAdapter, context: SourceRunContext<'_>) -> Executed {
+    let protection = context.sink.protection().clone();
+    let watched = adapter.record_shape() != RecordShape::Table
+        && !matches!(context.mode, crate::execution::Mode::Discover);
+    // What a run that failed left behind is not this run's.
+    let _ = protection.take_unseen();
+    let outcome = adapter.execute(context)?;
+    if watched {
+        for (stream, field) in protection.take_unseen() {
+            crate::protect::note_unseen(stream, field);
+        }
+    }
+    Ok(outcome)
 }
 
 pub(crate) fn valid_adapter_id(id: &str) -> bool {

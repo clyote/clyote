@@ -129,7 +129,7 @@ NFR-10 requires each release's base images to be pinned by digest. The productio
 | Stage | Reference | Digest read |
 |---|---|---|
 | `builder` (the toolchain image, default of `GATE_TOOLCHAIN_IMAGE`) | `rust:1.98.1-slim-bookworm@sha256:ff521445a372125ed4f76e1453a1f8098f2d05332d1601d30db1c1f62757e730` | 2026-11-12 |
-| `base` (default of `GATE_RUNTIME_IMAGE`) | `debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc` | 2026-11-12 |
+| `base` (default of `GATE_RUNTIME_IMAGE`) | `debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c` | 2026-12-23 |
 
 The digests were read from the local image store, which records the digest a tag resolved to when the image was pulled. Both were later read from the registry with `podman manifest inspect docker.io/library/<name>@sha256:<digest>`: each is an OCI image index that lists `linux/amd64` and `linux/arm64`, so the check below passes for both. Repeat it whenever a digest changes.
 

@@ -21,7 +21,7 @@ use base64::Engine;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
-    DiscoveredStream, ExecutionError, ExecutionOutcome, SourceRefusal, SyncMode,
+    DiscoveredStream, ExecutionError, ExecutionOutcome, RowNulls, SourceRefusal, SyncMode,
 };
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
@@ -41,7 +41,7 @@ use serde_json::{Map, Value, json};
 use crate::cdc_log::{self, Change, LogReading};
 use crate::charset;
 use crate::source::{
-    bit_value, count_nulled, exact_decimal, mysql_type_to_json_schema, row_to_json,
+    bit_value, exact_decimal, mysql_type_to_json_schema, note_nulled, row_to_json,
 };
 use crate::sql;
 use crate::table_layout::{self, Saved};
@@ -413,7 +413,8 @@ impl CaptureSession for ConnSession<'_> {
 }
 
 pub(crate) const ROW_IMAGE_SETTINGS_SQL: &str = "SHOW GLOBAL VARIABLES WHERE Variable_name IN \
-     ('log_bin', 'binlog_format', 'binlog_row_image', 'binlog_row_value_options')";
+     ('log_bin', 'binlog_format', 'binlog_row_image', 'binlog_row_value_options', \
+     'binlog_row_metadata')";
 const GRANTS_SQL: &str = "SHOW GRANTS FOR CURRENT_USER()";
 const LOCK_SQL: &str = "FLUSH TABLES WITH READ LOCK";
 const UNLOCK_SQL: &str = "UNLOCK TABLES";
@@ -442,9 +443,12 @@ fn refused(code: &'static str, detail: String) -> ExecutionError {
 /// replace a JSON value with a diff. Neither can be told apart from a real null once it is a
 /// record, so capture is refused before any read, naming the settings. A server that has no
 /// `binlog_row_value_options` setting cannot write partial JSON updates and passes.
+///
+/// `true` when the server also writes the column names beside each row
+/// (`binlog_row_metadata=FULL`), which no capture requires.
 pub(crate) fn require_full_row_images(
     session: &mut dyn CaptureSession,
-) -> Result<(), ExecutionError> {
+) -> Result<bool, ExecutionError> {
     let mut settings = BTreeMap::new();
     for row in session.text_rows(ROW_IMAGE_SETTINGS_SQL)? {
         let mut cells = row.into_iter();
@@ -480,7 +484,7 @@ pub(crate) fn require_full_row_images(
         ));
     }
     if wrong.is_empty() {
-        Ok(())
+        Ok(is("binlog_row_metadata", "FULL"))
     } else {
         Err(refused(SETTINGS_CODE, wrong.join(" ")))
     }
@@ -642,7 +646,8 @@ fn snapshot_table(
     session: &mut dyn CaptureSession,
     database: &str,
     table: &str,
-    select_list: &str,
+    // The columns the pipeline lists, as a select list; none when it lists none.
+    listed: Option<&str>,
     row_limit: Option<usize>,
 ) -> Result<Snapshot, ExecutionError> {
     let table_sql = format!("{}.{}", sql::quote(database), sql::quote(table));
@@ -656,6 +661,13 @@ fn snapshot_table(
     let read = opened.and_then(|(coord, columns)| {
         unlocked?;
         let limit = row_limit.map_or_else(String::new, |rows| format!(" LIMIT {rows}"));
+        // `SELECT *` leaves out an INVISIBLE column, which every row of the log carries: each
+        // column is named, so that the first copy and the changes hold the same ones.
+        let every = || {
+            let names: Vec<String> = columns.iter().map(|(name, _)| sql::quote(name)).collect();
+            names.join(", ")
+        };
+        let select_list = listed.map_or_else(every, str::to_owned);
         let rows = session.rows(&format!("SELECT {select_list} FROM {table_sql}{limit}"))?;
         Ok(Snapshot {
             coord,
@@ -805,24 +817,41 @@ struct Delivered {
     bytes: usize,
 }
 
+/// The records of the next page of a stream, and what was written as null in them.
+#[derive(Default)]
+struct Batch {
+    records: Vec<Value>,
+    nulls: Vec<(usize, RowNulls)>,
+}
+
+impl Batch {
+    /// Note the values of the record that joins the batch next.
+    fn note(&mut self, nulled: Vec<String>) {
+        note_nulled(&mut self.nulls, self.records.len(), nulled);
+    }
+}
+
 /// Give the sink the records gathered for a stream.
 fn flush(
-    batch: &mut Vec<Value>,
+    batch: &mut Batch,
     delivered: &mut Delivered,
     context: &mut SourceRunContext<'_>,
     outcome: &mut ExecutionOutcome,
     source_index: usize,
 ) -> Result<(), ExecutionError> {
-    if batch.is_empty() {
+    if batch.records.is_empty() {
         return Ok(());
     }
     if delivered.pages >= TableSample::run_pages(context.mode, context.limits) {
         return Err(ExecutionError::Budget);
     }
-    let emitted = batch.len();
+    let emitted = batch.records.len();
     context
         .sink
-        .owned_page(source_index, std::mem::take(batch))?;
+        .note_replaced(&mut outcome.report, source_index, &mut batch.nulls);
+    context
+        .sink
+        .owned_page(source_index, std::mem::take(&mut batch.records))?;
     outcome.report.records += emitted;
     outcome.report.pages += 1;
     delivered.pages += 1;
@@ -832,7 +861,7 @@ fn flush(
 /// Add a record to the batch of its stream, and send the batch when it is a page long.
 fn deliver(
     record: Value,
-    batch: &mut Vec<Value>,
+    batch: &mut Batch,
     delivered: &mut Delivered,
     context: &mut SourceRunContext<'_>,
     outcome: &mut ExecutionOutcome,
@@ -849,8 +878,8 @@ fn deliver(
     }
     delivered.records += 1;
     delivered.bytes += bytes;
-    batch.push(record);
-    if batch.len() >= PAGE_ROWS {
+    batch.records.push(record);
+    if batch.records.len() >= PAGE_ROWS {
         flush(batch, delivered, context, outcome, source_index)?;
     }
     Ok(())
@@ -867,13 +896,13 @@ fn deliver_snapshot(
     source_index: usize,
 ) -> Result<(), ExecutionError> {
     let mut sample = TableSample::of(context.mode, context.limits);
-    let mut batch = Vec::with_capacity(PAGE_ROWS);
+    let mut batch = Batch::default();
     for (row, nulled) in rows {
         if sample.full() {
             outcome.report.incomplete_sampling = true;
             break;
         }
-        count_nulled(outcome, source_index, &nulled);
+        batch.note(nulled);
         let mut val = row;
         if let Some(obj) = val.as_object_mut() {
             obj.insert(CDC_OP_COLUMN.to_owned(), json!("r"));
@@ -901,7 +930,7 @@ pub(crate) fn execute_cdc(
     outcome: &mut ExecutionOutcome,
 ) -> Result<(), ExecutionError> {
     let _cdc = clyote_core::sources::CdcRead::start();
-    require_full_row_images(&mut ConnSession { runtime, conn })?;
+    let names_written = require_full_row_images(&mut ConnSession { runtime, conn })?;
 
     let mut delivered = Delivered::default();
     let selected_streams = context.selected_streams.clone();
@@ -924,8 +953,9 @@ pub(crate) fn execute_cdc(
         // The columns the pipeline lists for the stream. The snapshot selects only them; a binlog
         // row image carries every column, so only they are decoded from it.
         let (database, table, selected_columns) = stream_table(plan, selected.source_index)?;
-        let select_list =
-            clyote_core::sources::columns::select_list(selected_columns.as_deref(), &sql::quote);
+        let select_list = selected_columns
+            .as_deref()
+            .map(|columns| clyote_core::sources::columns::select_list(Some(columns), &sql::quote));
         // Only an incremental stream of a run that keeps positions has one. A full refresh, a
         // sample and a read take a snapshot: they read and propose no position.
         let tracked =
@@ -940,9 +970,13 @@ pub(crate) fn execute_cdc(
         if let Some((start, saved)) = committed {
             let columns =
                 load_column_metadata(&mut ConnSession { runtime, conn }, database, table)?;
+            // The rows are placed under these names, so `protect` is held against them.
+            context
+                .sink
+                .columns(selected.source_index, columns.iter().map(|(name, _)| name))?;
             let label = format!("{database}.{table}");
             let mut log = LogReading::new(start.file.clone(), start.pos);
-            let mut batch = Vec::with_capacity(PAGE_ROWS);
+            let mut batch = Batch::default();
 
             let stream_conn = runtime
                 .block_on(Conn::new(opts.clone()))
@@ -1011,7 +1045,14 @@ pub(crate) fn execute_cdc(
                 let width =
                     usize::try_from(tme.columns_count()).map_err(|_| ExecutionError::Response)?;
                 let names = table_layout::event_column_names(tme)?;
-                let slots = table_layout::place(&label, &columns, &saved, width, names.as_deref())?;
+                let slots = table_layout::place(&label, &columns, &saved, width, names.as_deref())
+                    .map_err(|error| {
+                        if names_written {
+                            table_layout::without_names_advice(error)
+                        } else {
+                            error
+                        }
+                    })?;
                 let cursor_str = log.place();
                 let deleted_at = if op == "d" {
                     event_time()
@@ -1045,7 +1086,7 @@ pub(crate) fn execute_cdc(
                     obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
                     obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), deleted_at.clone());
                     context.observe_cdc(Some(op), event_time);
-                    count_nulled(outcome, selected.source_index, &nulled);
+                    batch.note(nulled);
                     deliver(
                         Value::Object(obj),
                         &mut batch,
@@ -1091,7 +1132,16 @@ pub(crate) fn execute_cdc(
                 coord,
                 columns,
                 rows,
-            } = snapshot_table(&mut session, database, table, &select_list, row_limit)?;
+            } = snapshot_table(
+                &mut session,
+                database,
+                table,
+                select_list.as_deref(),
+                row_limit,
+            )?;
+            context
+                .sink
+                .columns(selected.source_index, columns.iter().map(|(name, _)| name))?;
             let cursor_str = format!("{}:{}", coord.file, coord.pos);
             deliver_snapshot(
                 rows,
@@ -1476,7 +1526,7 @@ mod tests {
             coord,
             columns,
             rows,
-        } = snapshot_table(&mut session, "app", "orders", "*", None).expect("snapshot");
+        } = snapshot_table(&mut session, "app", "orders", None, None).expect("snapshot");
         assert_eq!(
             session.statements,
             vec![
@@ -1487,7 +1537,7 @@ mod tests {
                 "SELECT column_name, column_type, character_set_name FROM information_schema.columns \
                  WHERE table_schema = 'app' AND table_name = 'orders' ORDER BY ordinal_position",
                 "UNLOCK TABLES",
-                "SELECT * FROM `app`.`orders`",
+                "SELECT `id` FROM `app`.`orders`",
                 "COMMIT",
             ]
         );
@@ -1502,7 +1552,7 @@ mod tests {
             fail_on: Some("SHOW BINARY LOG STATUS"),
             ..FakeSession::default()
         };
-        snapshot_table(&mut session, "app", "orders", "*", None).expect("snapshot");
+        snapshot_table(&mut session, "app", "orders", None, None).expect("snapshot");
         assert_eq!(
             session.statements[3..5],
             ["SHOW BINARY LOG STATUS", "SHOW MASTER STATUS"]
@@ -1516,7 +1566,7 @@ mod tests {
             fail_on: Some("START TRANSACTION WITH CONSISTENT SNAPSHOT"),
             ..FakeSession::default()
         };
-        assert!(snapshot_table(&mut session, "app", "orders", "*", None).is_err());
+        assert!(snapshot_table(&mut session, "app", "orders", None, None).is_err());
         assert_eq!(
             session.statements[session.statements.len() - 2..],
             ["UNLOCK TABLES", "ROLLBACK"]
@@ -1533,7 +1583,7 @@ mod tests {
         // Both status statements fail: the second one is the fallback.
         session.fail_on = Some("SHOW MASTER STATUS");
         let mut failing = FailBoth(session);
-        assert!(snapshot_table(&mut failing, "app", "orders", "*", None).is_err());
+        assert!(snapshot_table(&mut failing, "app", "orders", None, None).is_err());
         assert_eq!(
             failing.0.statements.last().map(String::as_str),
             Some("ROLLBACK"),
@@ -1664,11 +1714,36 @@ mod tests {
             fail_on: Some("FLUSH TABLES WITH READ LOCK"),
             ..FakeSession::default()
         };
-        assert!(snapshot_table(&mut session, "app", "orders", "*", None).is_err());
+        assert!(snapshot_table(&mut session, "app", "orders", None, None).is_err());
         assert_eq!(session.statements, vec!["FLUSH TABLES WITH READ LOCK"]);
     }
 
-    fn settings_check(settings: &[(&'static str, &'static str)]) -> Result<(), ExecutionError> {
+    #[test]
+    fn the_first_copy_names_the_columns_that_select_star_leaves_out() {
+        let mut session = FakeSession {
+            // The second one is INVISIBLE on the server: its catalog row is like any other.
+            columns: vec![("id", "int", None), ("secret_note", "int", None)],
+            ..FakeSession::default()
+        };
+        snapshot_table(&mut session, "app", "orders", None, None).expect("snapshot");
+        assert!(
+            session
+                .statements
+                .contains(&"SELECT `id`, `secret_note` FROM `app`.`orders`".to_owned()),
+            "{:?}",
+            session.statements
+        );
+        // A listed stream selects what it lists.
+        let mut session = FakeSession::default();
+        snapshot_table(&mut session, "app", "orders", Some("`id`"), None).expect("snapshot");
+        assert!(
+            session
+                .statements
+                .contains(&"SELECT `id` FROM `app`.`orders`".to_owned())
+        );
+    }
+
+    fn settings_check(settings: &[(&'static str, &'static str)]) -> Result<bool, ExecutionError> {
         let mut session = FakeSession {
             settings: settings.to_vec(),
             ..FakeSession::default()
@@ -1686,7 +1761,12 @@ mod tests {
             ("binlog_row_image", "FULL"),
             ("binlog_row_value_options", ""),
         ];
-        settings_check(&full).expect("full images pass");
+        assert!(!settings_check(&full).expect("full images pass"));
+        for (metadata, written) in [("MINIMAL", false), ("FULL", true)] {
+            let mut settings = full.to_vec();
+            settings.push(("binlog_row_metadata", metadata));
+            assert_eq!(settings_check(&settings).expect("passes"), written);
+        }
         // A server without the partial JSON setting cannot write partial JSON updates.
         settings_check(&full[..3]).expect("older server passes");
 
@@ -1720,7 +1800,7 @@ mod tests {
             );
         }
         assert!(refused_with(
-            settings_check(&[("log_bin", "ON"), ("binlog_format", "ROW")]),
+            settings_check(&[("log_bin", "ON"), ("binlog_format", "ROW")]).map(|_| ()),
             SETTINGS_CODE
         ));
     }
@@ -2008,7 +2088,7 @@ mod tests {
             http: &mut http,
             secrets: &mut secrets,
             clock: &mut clock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(&mut sink, &Default::default()),
             lease_supervisor: None,
             cancellation: None,
         };
@@ -2045,8 +2125,8 @@ mod tests {
 
         // The statement of a sample asks for one row more than it takes, and no other has a limit.
         let mut session = FakeSession::default();
-        snapshot_table(&mut session, "app", "orders", "*", Some(513)).expect("snapshot");
-        let select = "SELECT * FROM `app`.`orders` LIMIT 513".to_owned();
+        snapshot_table(&mut session, "app", "orders", None, Some(513)).expect("snapshot");
+        let select = "SELECT `id` FROM `app`.`orders` LIMIT 513".to_owned();
         assert!(session.statements.contains(&select));
     }
 
@@ -2267,7 +2347,10 @@ mod tests {
                 http: &mut NoHttp,
                 secrets: &mut FixedSecret(password.clone()),
                 clock: &mut FixedClock,
-                sink: &mut sink,
+                sink: clyote_core::protect::SourceSink::new(
+                    &mut sink,
+                    &clyote_core::protect::UNPROTECTED,
+                ),
                 lease_supervisor: None,
                 cancellation: None,
             })
@@ -2309,7 +2392,10 @@ mod tests {
                 http: &mut NoHttp,
                 secrets: &mut FixedSecret(password.clone()),
                 clock: &mut FixedClock,
-                sink: &mut sink,
+                sink: clyote_core::protect::SourceSink::new(
+                    &mut sink,
+                    &clyote_core::protect::UNPROTECTED,
+                ),
                 lease_supervisor: None,
                 cancellation: None,
             })
@@ -2353,7 +2439,10 @@ mod tests {
                 http: &mut NoHttp,
                 secrets: &mut FixedSecret(password.clone()),
                 clock: &mut FixedClock,
-                sink: &mut sink2,
+                sink: clyote_core::protect::SourceSink::new(
+                    &mut sink2,
+                    &clyote_core::protect::UNPROTECTED,
+                ),
                 lease_supervisor: None,
                 cancellation: None,
             })
@@ -2385,7 +2474,10 @@ mod tests {
                 http: &mut NoHttp,
                 secrets: &mut FixedSecret(password.clone()),
                 clock: &mut FixedClock,
-                sink: &mut sink3,
+                sink: clyote_core::protect::SourceSink::new(
+                    &mut sink3,
+                    &clyote_core::protect::UNPROTECTED,
+                ),
                 lease_supervisor: None,
                 cancellation: None,
             })

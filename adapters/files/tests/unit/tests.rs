@@ -745,7 +745,10 @@ fn run_plan(
             http: &mut NoHttp,
             secrets: &mut NoSecrets,
             clock: &mut Fixed,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: Some(lease),
             cancellation: None,
         },

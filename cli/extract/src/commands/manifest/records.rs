@@ -56,6 +56,37 @@ pub(crate) fn records_field(body: &Value) -> Result<Option<String>, Vec<String>>
     }
 }
 
+/// How the first page of a stream compares with where a document puts its records.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// The records are where the document says.
+    AsDocumented,
+    /// They are under these fields; none for a response that is the list.
+    Under(Vec<String>),
+    /// The page has no list where the document says, and several that could be it.
+    Several(Vec<String>),
+    /// The page shows no list at all.
+    Nowhere,
+}
+
+/// Compare `body`, the first page of a stream, with `path`, where an OpenAPI document puts its
+/// records; `list` says that the document has many of them in one response.
+pub(crate) fn against_document(path: &[String], list: bool, body: &Value) -> Shown {
+    match value_at(body, path) {
+        Some(Value::Array(_)) => return Shown::AsDocumented,
+        Some(Value::Object(_)) if !list => return Shown::AsDocumented,
+        _ => {}
+    }
+    if body.is_array() {
+        return Shown::Under(Vec::new());
+    }
+    match records_field(body) {
+        Ok(Some(field)) => Shown::Under(field.split('.').map(str::to_owned).collect()),
+        Ok(None) => Shown::Nowhere,
+        Err(fields) => Shown::Several(fields),
+    }
+}
+
 /// The value at `path`, a list of object keys.
 pub(crate) fn value_at<'a>(body: &'a Value, path: &[String]) -> Option<&'a Value> {
     path.iter().try_fold(body, |value, key| value.get(key))
@@ -87,9 +118,11 @@ pub(crate) fn records_of(stream: &Value, body: &Value) -> (Vec<String>, usize) {
     (path, count)
 }
 
-/// Write into the stream that its records are under `field`, such as `data` or `data.items`.
+/// Write into the stream that its records are under `field`, such as `data` or `data.items`; an
+/// empty `field` is a response that is the records.
 pub(crate) fn set_records_path(stream: &mut Value, field: &str) {
-    stream["records_path"] = json!(field.split('.').collect::<Vec<_>>());
+    let path: Vec<&str> = field.split('.').filter(|key| !key.is_empty()).collect();
+    stream["records_path"] = json!(path);
 }
 
 /// For a stream that does not say where its records are: find them in its first response, `body`,

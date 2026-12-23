@@ -28,8 +28,11 @@ for platform in linux-amd64 linux-arm64 darwin-arm64; do
   [[ $found == "$expected" ]] || fail "$platform: expected $expected below its url, found '$found'"
   digit=$((digit + 1))
 done
-# Homebrew takes the version of a release from the file name; a candidate states it.
+# Homebrew takes the version of a release from its address on GitHub; another address and a
+# candidate state it.
 if grep -q '^  version ' "$work/clyote.rb"; then fail 'a redundant version line'; fi
+CLYOTE_DOWNLOAD_BASE=http://127.0.0.1:8124 "$formula" 1.2.3 "$work" >"$work/local.rb"
+grep -Fxq '  version "1.2.3"' "$work/local.rb" || fail 'another address has no version line'
 for platform in linux-amd64 linux-arm64 darwin-arm64; do
   cp "$work/clyote-1.2.3-$platform.tar.gz.sha256" "$work/clyote-1.2.3-rc.1-$platform.tar.gz.sha256"
 done

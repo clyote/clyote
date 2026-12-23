@@ -238,6 +238,34 @@ fn a_default_is_written_only_when_the_command_line_gave_it() {
 }
 
 #[test]
+fn a_manifest_over_plain_http_names_the_list_that_would_accept_it() {
+    let workspace = Workspace::new();
+    workspace.manifest(
+        "local-api",
+        "api_version: clyote/v1\nkind: manifest\nid: local-api\nversion: 0.1.0\n\
+         base_url: http://api.example.internal/\nstreams:\n- name: items\n  path: items\n\
+         \x20 records_path:\n  - items\n  schema:\n    type: object\n",
+    );
+    let before = files(&workspace.repo());
+    let output = workspace.create(&[
+        "--source",
+        "local-api",
+        "items",
+        "--destination",
+        "local",
+        "--yes",
+    ]);
+    let text = refused(&output);
+    assert!(
+        text.contains("CLY-EGRESS-INSECURE-HTTP-HOST-NOT-LISTED"),
+        "{text}"
+    );
+    assert!(text.contains("network.insecure_http_hosts"), "{text}");
+    assert!(text.contains("by hand"), "{text}");
+    assert_eq!(before, files(&workspace.repo()));
+}
+
+#[test]
 fn a_secret_given_as_a_value_is_refused_without_echo_and_nothing_is_written() {
     let workspace = Workspace::new();
     workspace.manifest("tickets", TICKETS);

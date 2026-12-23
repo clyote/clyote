@@ -131,6 +131,10 @@ impl SourceAdapter for TestAdapter {
         self.id
     }
 
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
+    }
+
     fn specification(&self) -> Option<serde_json::Value> {
         Some(serde_json::json!({
             "type":"Spec",
@@ -140,7 +144,7 @@ impl SourceAdapter for TestAdapter {
 
     fn execute(
         &self,
-        context: SourceRunContext<'_>,
+        mut context: SourceRunContext<'_>,
     ) -> Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         assert_eq!(
@@ -278,7 +282,7 @@ fn registration_makes_an_adapter_selectable_and_is_idempotent() {
             http: &mut http,
             secrets: &mut secrets,
             clock: &mut clock,
-            sink: &mut sink,
+            sink: crate::protect::SourceSink::new(&mut sink, &crate::protect::UNPROTECTED),
             lease_supervisor: None,
             cancellation: None,
         },
@@ -352,6 +356,10 @@ struct KindAdapter {
 impl SourceAdapter for KindAdapter {
     fn source_type(&self) -> &'static str {
         self.id
+    }
+
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
     }
 
     fn document_kind(&self) -> &'static str {

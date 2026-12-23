@@ -10,10 +10,11 @@ use std::time::Duration;
 use chrono::{DateTime, SecondsFormat, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
-    CursorColumn, DateCursor, ExecutionError, ExecutionOutcome, HttpMethod, HttpRequest, Mode,
+    CursorColumn, ExecutionError, ExecutionOutcome, HttpMethod, HttpRequest, HttpResponse, Mode,
     SyncMode, check_cursor_column, check_cursor_nulls, parse_cursor_time,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
+use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition, TableSample,
@@ -40,6 +41,14 @@ pub fn register_source() -> Result<bool, sources::RegistrationError> {
 impl SourceAdapter for BigQuerySource {
     fn source_type(&self) -> &'static str {
         SOURCE_TYPE
+    }
+
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
+    }
+
+    fn where_rules(&self) -> Option<clyote_core::sources::row_filter::WhereRules> {
+        Some(crate::where_rules::RULES)
     }
 
     fn reads_oldest_first(&self) -> bool {
@@ -643,6 +652,22 @@ pub(crate) fn send_json(
     body: Option<Value>,
     requests_used: &mut usize,
 ) -> Result<Value, ExecutionError> {
+    let resp = send_request(context, method, url, token, body, requests_used)?;
+    if !(200..300).contains(&resp.status) {
+        return Err(ExecutionError::Http);
+    }
+    serde_json::from_slice(&resp.body).map_err(|_| ExecutionError::Response)
+}
+
+/// Sends one request and gives the answer with its status, whatever it is.
+fn send_request(
+    context: &mut SourceRunContext<'_>,
+    method: HttpMethod,
+    url: String,
+    token: &str,
+    body: Option<Value>,
+    requests_used: &mut usize,
+) -> Result<HttpResponse, ExecutionError> {
     if *requests_used >= context.limits.requests {
         return Err(ExecutionError::Budget);
     }
@@ -669,10 +694,55 @@ pub(crate) fn send_json(
         .http
         .send(&req, context.limits.response_bytes, timeout)?;
     *requests_used += 1;
-    if !(200..300).contains(&resp.status) {
-        return Err(ExecutionError::Http);
+    Ok(resp)
+}
+
+/// Try the stream's `where` as a dry run, which checks names and types and runs no job, so a
+/// column or a value the service refuses stops here.
+fn try_where(
+    context: &mut SourceRunContext<'_>,
+    api_root: &str,
+    token: &str,
+    query: &Value,
+    requests_used: &mut usize,
+) -> Result<(), ExecutionError> {
+    let Some(condition) = row_filter::condition(query) else {
+        return Ok(());
+    };
+    let name = |key: &str, valid: fn(&str) -> bool| {
+        query[key]
+            .as_str()
+            .filter(|name| valid(name))
+            .ok_or(ExecutionError::Configuration)
+    };
+    let project = name("project", valid_bq_project)?;
+    let dataset = name("dataset", valid_bq_ident)?;
+    let table = name("table", valid_bq_ident)?;
+    let mut body = json!({
+        "query": format!(
+            "SELECT 1 FROM `{project}.{dataset}.{table}`{} LIMIT 0",
+            row_filter::clause(Some(condition), None)
+        ),
+        "useLegacySql": false,
+        "dryRun": true,
+    });
+    if let Some(location) = context.config.get("location").and_then(Value::as_str) {
+        body["location"] = Value::String(location.to_owned());
     }
-    serde_json::from_slice(&resp.body).map_err(|_| ExecutionError::Response)
+    let url = format!("{api_root}/projects/{project}/queries");
+    let resp = send_request(
+        context,
+        HttpMethod::Post,
+        url,
+        token,
+        Some(body),
+        requests_used,
+    )?;
+    match resp.status {
+        200..=299 => Ok(()),
+        400 => Err(row_filter::refused(&format!("{dataset}.{table}"))),
+        _ => Err(ExecutionError::Http),
+    }
 }
 
 /// Runs one query job through to its last result page.
@@ -871,6 +941,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     field,
                 )?;
             }
+            try_where(&mut context, &api_root, &token, query, &mut requests_used)?;
         }
         outcome.report.requests = requests_used;
         return Ok(outcome);
@@ -987,6 +1058,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         };
 
         let shown = format!("{dataset}.{table}");
+        try_where(&mut context, &api_root, &token, query, &mut requests_used)?;
+        let condition = row_filter::condition(query);
+        if condition.is_some() && committed_cursor.is_some() {
+            row_filter::note_resumed(&shown);
+        }
         let mut column_type = String::new();
         if incremental {
             let field = cursor_field.ok_or(ExecutionError::Configuration)?;
@@ -1008,7 +1084,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             if column.nullable {
                 let mut counted = json!({
                     "query": format!(
-                        "SELECT COUNT(*) FROM `{project}.{dataset}.{table}` WHERE `{field}` IS NULL"
+                        "SELECT COUNT(*) FROM `{project}.{dataset}.{table}`{}",
+                        row_filter::clause(condition, Some(&format!("`{field}` IS NULL")))
                     ),
                     "useLegacySql": false,
                 });
@@ -1050,6 +1127,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             max_results,
             location.as_deref(),
             clyote_core::sources::columns::from_plan(query)?.as_deref(),
+            condition,
         )?;
         // A page of a sample is 512 rows, whatever a page of the service holds.
         let sample = TableSample::of(context.mode, context.limits);
@@ -1066,7 +1144,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .as_deref_mut()
                 .map(|lease| lease.take_cursor_boundary(selected.source_index))
                 .unwrap_or_default();
-            DateCursor::resume(committed, delivered)
+            context
+                .sink
+                .date_cursor(selected.source_index, committed, delivered)
         });
         let sink_index = selected.source_index;
         run_query_job(
@@ -1135,6 +1215,12 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     page_records.push(record);
                 }
                 let emitted = page_records.len();
+                context.sink.columns(
+                    sink_index,
+                    schema_fields
+                        .iter()
+                        .filter_map(|field| field.get("name").and_then(Value::as_str)),
+                )?;
                 if emitted == 0 && sample.rows().is_some() {
                     return Ok(());
                 }
@@ -1243,6 +1329,7 @@ fn build_query_request(
     max_results: u64,
     location: Option<&str>,
     columns: Option<&[String]>,
+    condition: Option<&str>,
 ) -> Result<Value, ExecutionError> {
     let fq_table = format!("`{project}.{dataset}.{table}`");
     let select_list =
@@ -1252,7 +1339,8 @@ fn build_query_request(
         match committed_cursor {
             Some(CursorValue::Integer(n)) => (
                 format!(
-                    "SELECT {select_list} FROM {fq_table} WHERE `{cursor}` > @cursor ORDER BY `{cursor}` ASC"
+                    "SELECT {select_list} FROM {fq_table}{} ORDER BY `{cursor}` ASC",
+                    row_filter::clause(condition, Some(&format!("`{cursor}` > @cursor")))
                 ),
                 Some(json!([{
                     "name": "cursor",
@@ -1266,7 +1354,8 @@ fn build_query_request(
                 let (kind, value) = time_parameter(column_type, *dt);
                 (
                     format!(
-                        "SELECT {select_list} FROM {fq_table} WHERE `{cursor}` >= @cursor ORDER BY `{cursor}` ASC"
+                        "SELECT {select_list} FROM {fq_table}{} ORDER BY `{cursor}` ASC",
+                        row_filter::clause(condition, Some(&format!("`{cursor}` >= @cursor")))
                     ),
                     Some(json!([{
                         "name": "cursor",
@@ -1276,12 +1365,21 @@ fn build_query_request(
                 )
             }
             None => (
-                format!("SELECT {select_list} FROM {fq_table} ORDER BY `{cursor}` ASC"),
+                format!(
+                    "SELECT {select_list} FROM {fq_table}{} ORDER BY `{cursor}` ASC",
+                    row_filter::clause(condition, None)
+                ),
                 None,
             ),
         }
     } else {
-        (format!("SELECT {select_list} FROM {fq_table}"), None)
+        (
+            format!(
+                "SELECT {select_list} FROM {fq_table}{}",
+                row_filter::clause(condition, None)
+            ),
+            None,
+        )
     };
     let mut req = json!({
         "query": sql,
@@ -1472,7 +1570,10 @@ mod tests {
             http: &mut http,
             secrets: &mut FixedSecret,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1500,7 +1601,10 @@ mod tests {
             http: &mut http,
             secrets: &mut FixedSecret,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1599,7 +1703,7 @@ mod tests {
             http: &mut http,
             secrets: &mut FixedSecret,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(&mut sink, &Default::default()),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1654,5 +1758,149 @@ mod tests {
             time_parameter("DATE", at),
             ("DATE", "2026-12-22".to_owned())
         );
+    }
+
+    /// A table of one nullable `id`, and every query body asked. A dry run answers `dry_run`.
+    struct FilteredHttp {
+        dry_run: u16,
+        bodies: Vec<Value>,
+    }
+
+    impl HttpPort for FilteredHttp {
+        fn send(
+            &mut self,
+            request: &HttpRequest,
+            _: usize,
+            _: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            let fields = json!([{ "name": "id", "type": "INT64", "mode": "NULLABLE" }]);
+            let mut status = 200;
+            let payload = match request.body.as_deref() {
+                None => json!({ "schema": { "fields": fields } }),
+                Some(body) => {
+                    let body: Value = serde_json::from_slice(body).unwrap();
+                    let counted = body["query"].as_str().unwrap().contains("COUNT(*)");
+                    let dry_run = body["dryRun"] == true;
+                    self.bodies.push(body);
+                    if dry_run {
+                        status = self.dry_run;
+                    }
+                    json!({
+                        "jobComplete": true,
+                        "schema": { "fields": fields },
+                        "rows": [{ "f": [{ "v": if counted { "0" } else { "6" } }] }],
+                    })
+                }
+            };
+            Ok(HttpResponse {
+                status,
+                headers: BTreeMap::new(),
+                body: serde_json::to_vec(&payload).unwrap(),
+            })
+        }
+    }
+
+    #[test]
+    fn where_is_tried_as_a_dry_run_and_is_in_every_query() {
+        let _ = register_source();
+        let doc = json!({
+            "api_version": "clyote/v1",
+            "kind": "bigquery",
+            "streams": [{ "name": "orders", "cursor_field": "id", "cursor_kind": "incrementing" }]
+        });
+        let mut conn_doc = json!({
+            "config": {
+                "project": "acme-data",
+                "dataset": "sales",
+                "api_root": "http://127.0.0.1:9050/bigquery/v2"
+            },
+            "secrets": { "access_token": "env:BQ_TOKEN" },
+            "streams": [{ "name": "orders", "sync_mode": "incremental" }]
+        });
+        let mut plan = compile_document(&doc, &conn_doc).expect("compile");
+        conn_doc["streams"][0]["where"] = json!("note != 'canary' or note is null");
+        row_filter::apply(BigQuerySource.where_rules(), &conn_doc, &mut plan).expect("where");
+        let cfg = conn_doc["config"].as_object().unwrap().clone();
+        let secret_refs = BTreeMap::from([(
+            "access_token".into(),
+            clyote_core::secrets::SecretRef::from_backend("env:BQ_TOKEN".into()),
+        )]);
+        let limits = Limits::default();
+        let run = |mode: Mode, http: &mut FilteredHttp| {
+            execute(SourceRunContext {
+                config: &cfg,
+                secret_references: &secret_refs,
+                selected_streams: vec![SelectedStreamDescriptor {
+                    source_index: 0,
+                    stream_key: "[sales,\"orders\"]".into(),
+                    source_mode: SourceSyncMode::Incremental,
+                    primary_key_paths: Vec::new(),
+                    cursor_field: Some("id".into()),
+                }],
+                adapter_plan: Some(&plan.adapter_plan),
+                committed_cursor_states: BTreeMap::from([(0, json!({ "value": 5 }))]),
+                limits: &limits,
+                mode,
+                allow_incremental: true,
+                pins: &BTreeMap::new(),
+                http,
+                secrets: &mut FixedSecret,
+                clock: &mut FixedClock,
+                sink: clyote_core::protect::SourceSink::new(
+                    &mut CollectSink::default(),
+                    &clyote_core::protect::UNPROTECTED,
+                ),
+                lease_supervisor: None,
+                cancellation: None,
+            })
+        };
+        let kept = "(note <> 'canary' OR note IS NULL)";
+        let table = "`acme-data.sales.orders`";
+        let statements = |http: &FilteredHttp| -> Vec<String> {
+            http.bodies
+                .iter()
+                .map(|body| body["query"].as_str().unwrap().to_owned())
+                .collect()
+        };
+
+        let mut http = FilteredHttp {
+            dry_run: 200,
+            bodies: Vec::new(),
+        };
+        run(Mode::Check, &mut http).expect("check");
+        assert_eq!(
+            statements(&http),
+            [format!("SELECT 1 FROM {table} WHERE {kept} LIMIT 0")]
+        );
+        assert_eq!(http.bodies[0]["dryRun"], json!(true));
+
+        http.bodies.clear();
+        run(Mode::Extract, &mut http).expect("extract");
+        assert_eq!(
+            statements(&http)[1..],
+            [
+                format!("SELECT COUNT(*) FROM {table} WHERE {kept} AND `id` IS NULL"),
+                format!("SELECT * FROM {table} WHERE {kept} AND `id` > @cursor ORDER BY `id` ASC"),
+            ]
+        );
+
+        // A refused dry run stops before any query job, and keeps the condition out of the error.
+        for (status, refused) in [(400, true), (403, false)] {
+            let mut http = FilteredHttp {
+                dry_run: status,
+                bodies: Vec::new(),
+            };
+            let Err(error) = run(Mode::Extract, &mut http) else {
+                panic!("the dry run refuses");
+            };
+            assert_eq!(http.bodies.len(), 1);
+            let shown = error.to_string();
+            assert_eq!(
+                shown.starts_with(row_filter::CODE_REFUSED),
+                refused,
+                "{shown}"
+            );
+            assert!(!shown.contains("canary"), "{shown}");
+        }
     }
 }

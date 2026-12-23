@@ -43,7 +43,7 @@ The script checks the download against its SHA-256, puts one executable in `~/.l
 
 - **Archive.** Take the one for your platform from a [release](https://github.com/clyote/clyote/releases), check it with its `.sha256` file and unpack it.
 - **Container image.** `ghcr.io/clyote/clyote:X.Y.Z`, signed; there is no `latest` tag. [Verify it](docs/operations/release.md#verify-a-published-image) before you pin it.
-- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --git https://github.com/clyote/clyote --tag vX.Y.Z --locked clyote`. This is also how you [add features](docs/operations/build-features.md).
+- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles everything, which took 48 minutes on a machine with 2 cores. This is also how you [add features](docs/operations/build-features.md).
 
 </details>
 
@@ -260,6 +260,24 @@ The rows keep each record as JSON. For a column of its own for each field, list 
 
 [Change capture](docs/reference/change-capture.md) says what each database needs switched on. Experimental. Without it, `replication_method: standard` reads whole tables, or only the rows past the last value of a cursor column.
 
+## Read less, and protect what you read
+
+Two keys of a stream decide what leaves the source and what is written:
+
+```yaml
+  streams:
+    - name: customers
+      sync_mode: full_refresh
+      where: country = 'BR'          # databases only: the other rows are not read
+      protect:
+        email: hash                  # the same person gives the same value, so joins work
+        address.street: drop         # removed before anything is written
+  output:
+    protect_key: env:CUSTOMERS_HASH_KEY
+```
+
+The original value of a protected field reaches no table, file, log or state. A hash is pseudonymization: whoever has the key can test guesses. See [`where`](docs/reference/sources/README.md#read-only-some-rows) and [`protect`](docs/operations/personal-data.md#protect-a-field-before-it-is-written).
+
 ## Use it from an AI agent
 
 ```sh
@@ -294,6 +312,18 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 clyote run pokeapi-local
 - **Rows, prompts and model answers stay out of it,** and nothing is added to the requests sent to the API. Without the variable nothing is sent.
 
 [Observability](docs/operations/observability.md) lists every span, metric and event.
+
+To hear of a failure without watching, give the Pipeline a webhook:
+
+```yaml
+notify:
+  - url: env:ALERT_WEBHOOK_URL
+    on:
+      - failure
+      - recovery
+```
+
+`clyote check --notify` sends a test. The message holds no row and no value: [what it says](docs/operations/notify.md#what-the-message-holds).
 
 ## How it works
 

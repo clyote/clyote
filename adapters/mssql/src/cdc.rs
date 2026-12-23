@@ -693,6 +693,7 @@ fn read_tracked_streams(
                 records_used += 1;
                 total_bytes += rec_bytes;
                 context.observe_cdc(val[CDC_OP_COLUMN].as_str(), || None);
+                announce_columns(context, selected.source_index, &batch, &val)?;
                 batch.push(val);
                 if batch.len() >= PAGE_ROWS {
                     if pages_used >= page_limit {
@@ -745,6 +746,7 @@ fn read_tracked_streams(
                 records_used += 1;
                 total_bytes += rec_bytes;
                 context.observe_cdc(val[CDC_OP_COLUMN].as_str(), || None);
+                announce_columns(context, selected.source_index, &batch, &val)?;
                 batch.push(val);
                 if batch.len() >= PAGE_ROWS {
                     if pages_used >= page_limit {
@@ -797,6 +799,21 @@ const PRIMARY_KEY_SQL: &str = "SELECT kcu.COLUMN_NAME \
        AND kcu.TABLE_SCHEMA = @P1 \
        AND kcu.TABLE_NAME = @P2 \
      ORDER BY kcu.ORDINAL_POSITION";
+
+/// Every row of a result holds each of its columns, so the first row of a page names them.
+fn announce_columns(
+    context: &mut SourceRunContext<'_>,
+    source_index: usize,
+    batch: &[Value],
+    row: &Value,
+) -> Result<(), ExecutionError> {
+    match row.as_object() {
+        Some(row) if batch.is_empty() && context.sink.needs_columns(source_index) => {
+            context.sink.columns(source_index, row.keys())
+        }
+        _ => Ok(()),
+    }
+}
 
 fn fetch_primary_key_columns(
     session: &mut dyn TrackingSession,
@@ -998,7 +1015,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut NoSecret,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         };

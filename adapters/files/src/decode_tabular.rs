@@ -9,7 +9,8 @@
 //! then, before any is allocated, and the second pass fills them one row at a time.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use arrow::array::{
@@ -19,6 +20,7 @@ use arrow::array::{
 };
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use clyote_core::execution::{NullReason, Replaced, RowNulls};
 use serde_json::{Map, Value};
 
 use crate::columns::{ColumnType, Declared};
@@ -32,6 +34,47 @@ pub(crate) enum Cell {
     Value(Value),
     /// A shared string of a workbook: every cell that shows it points at the one copy.
     Shared(Arc<str>),
+    /// A value the file holds and no column can: its column holds null.
+    Replaced(NullReason),
+}
+
+thread_local! {
+    /// The [`Cell::Replaced`] values of the object last built on this thread, by row.
+    static REPLACED: RefCell<Vec<(usize, RowNulls)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The values replaced by null while the object last decoded on this thread was built, by the row
+/// of its batch.
+pub(crate) fn take_replaced() -> Vec<(usize, RowNulls)> {
+    REPLACED.take()
+}
+
+/// Add to `replaced` the values of `batch` that its rows as JSON, `records`, hold as null: a
+/// number or date JSON cannot hold.
+pub(crate) fn note_unheld(
+    batch: &RecordBatch,
+    records: &[Value],
+    replaced: &mut Vec<(usize, RowNulls)>,
+) {
+    let schema = batch.schema();
+    let mut found = Vec::new();
+    for (column, field) in schema.fields().iter().enumerate() {
+        let array = batch.column(column);
+        for (row, record) in records.iter().enumerate() {
+            if record.get(field.name()).is_some_and(Value::is_null) && !array.is_null(row) {
+                found.push((row, Replaced::new(field.name(), NullReason::OutOfRange)));
+            }
+        }
+    }
+    if found.is_empty() {
+        return;
+    }
+    // One entry for each row.
+    let mut rows: BTreeMap<usize, RowNulls> = std::mem::take(replaced).into_iter().collect();
+    for (row, value) in found {
+        rows.entry(row).or_default().replaced.push(value);
+    }
+    replaced.extend(rows);
 }
 
 /// The columns of an object, as one pass over it meets them.
@@ -122,7 +165,8 @@ impl<'a> Columns<'a> {
     }
 }
 
-/// What a reader calls with each row: its values that are not null, by column position.
+/// What a reader calls with each row: its values that are not null, by column position, and the
+/// ones it replaced by null.
 pub(crate) type RowSink<'a> = dyn FnMut(&[(usize, Cell)]) -> Result<(), DecodeError> + 'a;
 
 /// The rows of one object, read from its bytes as many times as asked, the same each time.
@@ -152,6 +196,7 @@ struct Seen {
 impl Seen {
     fn note(&mut self, cell: &Cell, cells_are_text: bool, infer: bool) {
         let value = match cell {
+            Cell::Replaced(_) => return,
             Cell::Shared(text) => {
                 self.other = true;
                 self.text = self.text.saturating_add(text.len());
@@ -256,15 +301,17 @@ fn survey<'a>(
 }
 
 /// Reads a table into Arrow [`RecordBatch`]es, conforming to `stream` when an earlier object
-/// already established the stream schema, or inferring a normalized schema otherwise.
+/// already established the stream schema, or inferring a normalized schema otherwise. The columns
+/// named in `text` are text whatever their cells hold.
 pub(crate) fn table_to_batches(
     table: &dyn TableReader,
     stream: Option<&SchemaRef>,
+    text: &BTreeSet<String>,
     held_bytes: usize,
     budget: DecodeBudget,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), DecodeError> {
     let survey = survey(table, None, budget)?;
-    let inferred = infer_schema(&survey, table.cells_are_text());
+    let inferred = infer_schema(&survey, table.cells_are_text(), text);
     let schema = match stream {
         Some(existing) => {
             check_schema_match(&inferred, existing)?;
@@ -337,7 +384,7 @@ fn compatible_inferred(found: &DataType, expected: &DataType) -> bool {
         )
 }
 
-fn infer_schema(survey: &Survey<'_>, cells_are_text: bool) -> SchemaRef {
+fn infer_schema(survey: &Survey<'_>, cells_are_text: bool, text: &BTreeSet<String>) -> SchemaRef {
     let names = &survey.columns.names;
     let mut order: Vec<usize> = (0..names.len()).collect();
     // Columns met by name have no order of their own: a header's columns keep theirs.
@@ -347,7 +394,11 @@ fn infer_schema(survey: &Survey<'_>, cells_are_text: bool) -> SchemaRef {
     let fields: Vec<Field> = order
         .into_iter()
         .map(|position| {
-            let data_type = survey.seen[position].data_type(cells_are_text);
+            let data_type = if text.contains(&names[position]) {
+                DataType::Utf8
+            } else {
+                survey.seen[position].data_type(cells_are_text)
+            };
             Field::new(&names[position], data_type, true)
         })
         .collect();
@@ -532,19 +583,30 @@ fn build_batches(
     let mut again = Columns::new(survey.columns.declared, budget.memory_bytes);
     // Where each column of the object is in the row at hand.
     let mut at = vec![usize::MAX; survey.columns.names.len()];
+    let mut replaced = Vec::new();
+    let mut row = 0_usize;
     table.read(&mut again, &mut |cells| {
         for (index, (position, _)) in cells.iter().enumerate() {
             at[*position] = index;
         }
+        let mut nulls = RowNulls::default();
         for ((column, field), source) in columns.iter_mut().zip(schema.fields()).zip(&sources) {
             let found = cells.get(at[*source]).map(|(_, found)| found);
             column.append(field, found, cells_are_text, strict_declared)?;
+            if let Some(Cell::Replaced(reason)) = found {
+                nulls.replaced.push(Replaced::new(field.name(), *reason));
+            }
         }
+        if !nulls.is_empty() {
+            replaced.push((row, nulls));
+        }
+        row += 1;
         for (position, _) in cells {
             at[*position] = usize::MAX;
         }
         Ok(())
     })?;
+    REPLACED.set(replaced);
     let batch = RecordBatch::try_new_with_options(
         schema.clone(),
         columns.into_iter().map(Column::finish).collect(),
@@ -575,7 +637,7 @@ fn cell<'a>(found: Option<&'a Cell>, data_type: &DataType, cells_are_text: bool)
         }
         Some(Cell::Value(value)) => Cow::Borrowed(value),
         Some(Cell::Shared(text)) => Cow::Owned(Value::String(text.to_string())),
-        None => Cow::Owned(Value::Null),
+        Some(Cell::Replaced(_)) | None => Cow::Owned(Value::Null),
     }
 }
 

@@ -739,7 +739,7 @@ streams:
           type: string
 ```
 
-The manifest above is `cli/extract/tests/fixtures/http-manifest-features/dynamic-streams.yaml`; `cli/extract/tests/http_manifest_features.rs` runs it against a local server. A manifest with `dynamic_streams` may have no `streams`.
+The manifest above is `cli/extract/tests/fixtures/http-manifest-features/dynamic-streams.yaml`; `cli/extract/tests/http_manifest_features.rs` runs it against a local server. A manifest with `dynamic_streams` may declare no stream of its own: it then has `streams: []`.
 
 ---
 
@@ -895,6 +895,19 @@ The native schema also accepts `decoder: default` to use the implicit JSON decod
 additional cursor read formats. An incremental bound can be a string using the cursor format,
 a `{datetime, format}` mapping with its own optional format, or a `{template}` mapping for a
 bare date expression.
+
+### Example questions and the oldest version
+
+Two optional keys at the top of a manifest are for the people and the agents that use it:
+
+```yaml
+min_clyote: 0.3.1
+questions:
+  - Which customers paid late in the last 90 days?
+  - How many invoices are open, by currency?
+```
+
+`questions` holds up to 10 plain sentences, of at most 200 characters, about what the data can answer. `clyote show manifest` prints them, and the MCP prompt `explore_data` gives them to an agent as data, not as instructions. `min_clyote` is the oldest Clyote that reads the manifest: an older one refuses it with `CLY-MANIFEST-CLYOTE-TOO-OLD`. Clyote 0.3.0 and earlier know neither key and refuse a manifest that has one of them as an unknown field.
 
 ### Integer cursors and one cursor for all partitions
 

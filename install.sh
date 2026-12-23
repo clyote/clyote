@@ -40,7 +40,7 @@ usage() {
 }
 
 source_hint() {
-  say "Build it from source (Rust 1.98.1 or later): cargo install --git $repository --locked clyote"
+  say "Build it from source (Rust 1.98.1 or later): cargo install --locked clyote"
 }
 
 sha256_of() {

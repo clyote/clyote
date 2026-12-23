@@ -108,6 +108,10 @@ impl SourceAdapter for OutputFamily {
         SOURCE_TYPE
     }
 
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
+    }
+
     fn specification(&self) -> Option<Value> {
         Some(json!({
             "type": "Spec",
@@ -185,7 +189,10 @@ impl SourceAdapter for OutputFamily {
         Ok(plan)
     }
 
-    fn execute(&self, context: SourceRunContext<'_>) -> Result<ExecutionOutcome, ExecutionError> {
+    fn execute(
+        &self,
+        mut context: SourceRunContext<'_>,
+    ) -> Result<ExecutionOutcome, ExecutionError> {
         let slot = context
             .config
             .get("slot")

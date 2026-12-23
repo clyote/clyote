@@ -401,6 +401,7 @@ where
             write_mode: plan.expected_mode,
             output: plan.target_identity.clone(),
             maintenance_sha256: Some(maintenance_sha256),
+            protect_sha256: None,
         };
         let holder = commit::Holder {
             pipeline_id: &plan.pipeline_id,

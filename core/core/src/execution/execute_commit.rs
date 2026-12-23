@@ -3,6 +3,7 @@
 //! atomically.
 mod drift;
 mod preflight;
+mod protect_drift;
 
 pub(super) use super::execute_commit_entry::view_runs;
 use super::execute_commit_entry::{RunDeduplicationProgress, remaining_run_work};
@@ -171,7 +172,7 @@ impl ExecutionPlan {
         allow_idle: bool,
         observed: Option<crate::commit::VersionedObject>,
     ) -> std::result::Result<CommittedExecution, CommittedExecutionError> {
-        let destination_pins =
+        let mut destination_pins =
             super::destination_secret::pin_map(destination_pins, self.secrets.as_map(), pins)
                 .map_err(CommittedExecutionError::Execution)?;
         let selected_source_type = self
@@ -211,6 +212,20 @@ impl ExecutionPlan {
             .ok_or(CommittedExecutionError::Commit(
                 crate::commit::CommitError::InvalidPreparedOutput,
             ))?;
+        let (protection, key_version) = self
+            .source_protection(pins, &mut *secrets, limits.elapsed)
+            .map_err(CommittedExecutionError::Execution)?;
+        // The API source reads the key again and records its version with its other secrets: hold
+        // it to the version whose check this run compares. No other source records it.
+        let mut source_pins = pins.clone();
+        if let Some(version) = key_version {
+            let recorded = if selected_source_type == crate::sources::SourceType::API.as_str() {
+                &mut source_pins
+            } else {
+                &mut destination_pins
+            };
+            recorded.insert(crate::protect::KEY_PIN.to_owned(), version);
+        }
         // Reserve the destination before claiming the run or issuing source requests. Keep the
         // same budget for the runner, and hold a fallback permit when the sink cannot retain it.
         let (run_memory, _destination_reservation) = self
@@ -275,6 +290,7 @@ impl ExecutionPlan {
             pointer_generation: lease_generation,
             contexts,
             deferred_metadata,
+            protection_updates,
         } = self.prepare_selected_streams(
             store,
             pipeline_id,
@@ -289,6 +305,7 @@ impl ExecutionPlan {
             sink.wants_record_contexts(),
             sink.reserves_record_metadata(),
             defer_record_metadata,
+            &protection,
         )?;
         sink.set_record_contexts(contexts.clone());
         let elapsed_before_execution = clock.elapsed().saturating_sub(run_started_elapsed);
@@ -379,11 +396,11 @@ impl ExecutionPlan {
                     limits: &execution_limits,
                     mode: Mode::Extract,
                     allow_incremental: true,
-                    pins,
+                    pins: &source_pins,
                     http,
                     secrets,
                     clock,
-                    sink: &mut source_sink,
+                    sink: crate::protect::SourceSink::new(&mut source_sink, &protection),
                     lease_supervisor: Some(&mut supervisor),
                     cancellation: Some(cancellation),
                 },
@@ -422,6 +439,7 @@ impl ExecutionPlan {
                     &holder,
                     &|| clock.now(),
                     lease_policy.renewal_timeout,
+                    &protection,
                 );
             }
             (
@@ -462,6 +480,9 @@ impl ExecutionPlan {
                         crate::commit::TerminalStatus::Failed,
                         crate::quality::CODE_CHECK_FAILED,
                     ),
+                    ExecutionError::Protect(fault) => {
+                        (crate::commit::TerminalStatus::Failed, fault.code)
+                    }
                     ExecutionError::OutputRowsInvalid => (
                         crate::commit::TerminalStatus::Failed,
                         crate::execution::CODE_OUTPUT_ROWS_INVALID,
@@ -503,6 +524,12 @@ impl ExecutionPlan {
                 return Err(CommittedExecutionError::Execution(error));
             }
         };
+        self.record_nulls(
+            store,
+            (pipeline_id, &run_id, &attempt_id),
+            &outcome.report,
+            lease_policy.renewal_timeout,
+        );
         if let Some(hold) = &repair_hold {
             let report = outcome.report.repair.get_or_insert_with(Default::default);
             report.repair_id = hold.repair_id.clone();
@@ -776,6 +803,9 @@ impl ExecutionPlan {
                         (crate::commit::TerminalStatus::Failed, "commit_failed")
                     }
                     // A stage produces its outputs while the input run finishes.
+                    ExecutionError::Protect(fault) => {
+                        (crate::commit::TerminalStatus::Failed, fault.code)
+                    }
                     ExecutionError::OutputRowsInvalid => (
                         crate::commit::TerminalStatus::Failed,
                         crate::execution::CODE_OUTPUT_ROWS_INVALID,
@@ -811,6 +841,7 @@ impl ExecutionPlan {
                         &holder,
                         &|| clock.now(),
                         lease_policy.renewal_timeout,
+                        &protection,
                     );
                 }
                 crate::commit::finish_failed_run_with_diagnostic(
@@ -1053,6 +1084,7 @@ impl ExecutionPlan {
                 &holder,
                 &|| clock.now(),
                 lease_policy.renewal_timeout,
+                &protection,
             );
             crate::commit::finish_failed_run(
                 store,
@@ -1123,7 +1155,7 @@ impl ExecutionPlan {
                 Some(outcome.report.memory),
                 outcome.continuation.streams.clone(),
                 run_progress,
-                allow_idle && !checkpoints_published,
+                allow_idle && !checkpoints_published && !self.keep_idle_record,
             )
         };
         #[cfg(feature = "otel")]
@@ -1176,6 +1208,7 @@ impl ExecutionPlan {
                         &holder,
                         &|| clock.now(),
                         lease_policy.renewal_timeout,
+                        &protection,
                     );
                 }
                 let finished = crate::commit::finish_failed_run(
@@ -1205,6 +1238,12 @@ impl ExecutionPlan {
             self.record_freshness(pipeline_id, &checkpoints, clock);
         }
         if commit.idle.is_none() {
+            self.record_protections(
+                store,
+                pipeline_id,
+                &protection_updates,
+                lease_policy.renewal_timeout,
+            );
             let holder = (pipeline_id, run_id.as_str(), attempt_id.as_str());
             self.record_quality(store, holder, "committed", lease_policy.renewal_timeout);
         }

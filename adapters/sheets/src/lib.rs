@@ -15,8 +15,9 @@
 use clyote_core::Diagnostic;
 use clyote_core::execution::{
     CancellationPort, Clock, ExecutionError, ExecutionOutcome, HttpMethod, HttpPort, HttpRequest,
-    HttpTransportOptions, LeaseSupervisor, Mode, RecordSink, SyncMode,
+    HttpTransportOptions, LeaseSupervisor, Mode, SyncMode,
 };
+use clyote_core::protect::SourceSink;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceDocumentPlan, SourceRunContext,
     SourceStreamDefinition,
@@ -53,6 +54,10 @@ pub fn register() -> Result<bool, sources::RegistrationError> {
 impl SourceAdapter for GoogleSheetsSource {
     fn source_type(&self) -> &'static str {
         SOURCE_TYPE
+    }
+
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
     }
 
     fn specification(&self) -> Option<Value> {
@@ -339,7 +344,7 @@ fn plan_sheet(sheets: &[Value], index: usize) -> Result<PlanSheet, ExecutionErro
 struct Reader<'a, T> {
     http: &'a mut dyn HttpPort,
     clock: &'a mut dyn Clock,
-    sink: &'a mut dyn RecordSink,
+    sink: SourceSink<'a>,
     lease: Option<&'a mut dyn LeaseSupervisor>,
     cancellation: Option<&'a dyn CancellationPort>,
     deadline: Duration,
@@ -365,6 +370,7 @@ impl<T: GoogleTokenPort> Reader<'_, T> {
             }
             Some(_) => {}
         }
+        self.sink.columns(source_index, &sheet.columns)?;
         let mut start = 2_usize;
         loop {
             let end = start + batch_rows - 1;

@@ -331,6 +331,40 @@ fn a_request_lists_the_boards_and_each_board_is_a_stream() {
 }
 
 #[test]
+fn a_secret_of_the_environment_reads_the_list_and_then_the_streams() {
+    let workspace = Workspace::new("dynamic-secret");
+    let server = Server::start(boards(&[("b1", "design"), ("b2", "ops")]));
+    let manifest = fixture("dynamic-streams.yaml", server.port).replacen(
+        "dynamic_streams:\n",
+        "auth:\n  type: bearer\n  token: \"{{ config['token'] }}\"\nconfig_schema:\n  type: object\n  additionalProperties: false\n  required: [token]\n  properties:\n    token: {type: string, secret: true}\ndynamic_streams:\n",
+        1,
+    );
+    // The streams are read at the version of the secret that listed them.
+    let output = clyote(
+        &workspace,
+        &["run", "--json", "--idempotency-key", "dynamic-secret-1"],
+        &manifest,
+        &pipeline(
+            server.port,
+            &["cards_design", "cards_ops"],
+            "secrets:\n  token: env:EXAMPLE_BOARDS_TOKEN\n",
+        ),
+        &[("EXAMPLE_BOARDS_TOKEN", CANARY_A)],
+    );
+    let result = succeeded(&output);
+    assert_eq!(records(&result), 4, "{result}");
+    assert!(!rendered(&output).contains(CANARY_A));
+    let bearer = format!("Bearer {CANARY_A}");
+    let requests = server.requests();
+    assert!(requests.len() >= 3, "{}", requests.len());
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.authorization.as_deref() == Some(bearer.as_str()))
+    );
+}
+
+#[test]
 fn a_board_that_disappears_is_reported_and_not_silently_dropped() {
     let workspace = Workspace::new("dynamic-gone");
     let server = Server::start(boards(&[("b1", "design")]));

@@ -65,6 +65,7 @@ fn cursor_observation_error_releases_charged_original_sidecar() {
             context: &context,
             view,
             provenance: Some((&budget, 4096)),
+            protect: crate::protect::Guard::NONE,
         };
         let mut batch = Batch::default();
         judge
@@ -97,6 +98,7 @@ fn cursor_observation_error_releases_charged_original_sidecar() {
             start: Duration::ZERO,
             now: chrono::DateTime::UNIX_EPOCH,
             config: Map::new(),
+            protection: Default::default(),
             report: execution::ExecutionReport::default(),
             usage: Arc::clone(&usage),
             retry_delay: Arc::new(Mutex::new(Duration::ZERO)),
@@ -232,6 +234,7 @@ fn filter_before_transform_drops_row_without_reserving_original_snapshot() {
             response_record_count: 1,
         },
         provenance: Some((&budget, 64)),
+        protect: crate::protect::Guard::NONE,
     };
     let mut batch = Batch::default();
     let mut split = SplitCursor::default();

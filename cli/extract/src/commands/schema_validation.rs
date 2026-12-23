@@ -66,10 +66,11 @@ pub(crate) fn mark_result(value: &mut Value, validations: &BTreeMap<String, Sche
 }
 
 /// One line per stream that had a record that did not match its declared schema or a value written
-/// as null; a clean run prints nothing.
+/// as null, each followed by the lines `of_stream` gives for it; a clean run prints nothing.
 pub(crate) fn print_lines(
     console: &mut dyn Console,
     validations: &BTreeMap<String, SchemaValidation>,
+    of_stream: &dyn Fn(&str) -> Vec<String>,
 ) {
     for (stream, validation) in validations
         .iter()
@@ -93,6 +94,9 @@ pub(crate) fn print_lines(
             "Schema validation warning: {}: {examined}{nulled}.",
             clyote_core::commit::stream_label(stream),
         ));
+        for line in of_stream(stream) {
+            console.out(&line);
+        }
     }
 }
 

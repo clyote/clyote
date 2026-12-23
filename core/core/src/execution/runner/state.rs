@@ -22,6 +22,8 @@ pub(in crate::execution) struct Runner<'a, 'lease, 'cancel, H: ?Sized, C: ?Sized
     pub(in crate::execution) start: Duration,
     pub(in crate::execution) now: DateTime<Utc>,
     pub(in crate::execution) config: Map<String, Value>,
+    /// The plan's `protect`, holding the hash key once the run resolved it.
+    pub(in crate::execution) protection: crate::protect::Protection,
     pub(in crate::execution) report: ExecutionReport,
     pub(in crate::execution) usage: Arc<super::super::concurrency::RunUsage>,
     pub(in crate::execution) retry_delay: Arc<Mutex<Duration>>,

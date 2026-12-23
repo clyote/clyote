@@ -367,7 +367,7 @@ pub fn decode_format(
         crate::format::Format::Parquet => decode(bytes, stream, budget),
         crate::format::Format::Csv => crate::decode_csv::decode_csv(bytes, stream, options, budget),
         crate::format::Format::Json | crate::format::Format::Jsonl => {
-            crate::decode_json::decode_json(bytes, stream, budget)
+            crate::decode_json::decode_json(bytes, stream, options, budget)
         }
         crate::format::Format::Avro => crate::decode_avro::decode_avro(bytes, stream, budget),
         crate::format::Format::Orc => crate::decode_orc::decode_orc(bytes, stream, budget),

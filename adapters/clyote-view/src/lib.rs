@@ -129,6 +129,10 @@ impl SourceAdapter for ClyoteViewSource {
         SOURCE_TYPE
     }
 
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Document
+    }
+
     fn document_kind(&self) -> &'static str {
         DOCUMENT_KIND
     }

@@ -671,7 +671,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "check",
         title: "Reach source and destination",
-        description: "`clyote check`: reach the source and, with --allow-effects, the destination of a pipeline. Writes nothing.",
+        description: "`clyote check`: reach the source and, with --allow-effects, the destination of a pipeline. Writes nothing; sends nothing without `notify`.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -679,6 +679,11 @@ pub(crate) const TOOLS: &[Tool] = &[
         properties: &[
             required("pipeline", Kind::Pipeline(Use::Write), PIPELINE),
             TIMEOUT,
+            optional(
+                "notify",
+                Kind::Boolean,
+                "Send one test notice to each `notify` target. Needs --allow-effects.",
+            ),
             DETAILED,
         ],
         call: check,
@@ -1152,7 +1157,11 @@ pub(crate) const TOOLS: &[Tool] = &[
             STAGE,
             OPERATION,
             required("draft", Kind::Path, "Edited taxonomy draft."),
-            required("out", Kind::OutputPath, "Approved taxonomy output file."),
+            optional(
+                "out",
+                Kind::OutputPath,
+                "Approved taxonomy file. Default: the one the Pipeline names."
+            ),
             required("by", Kind::Text, "Approver name."),
             TYPED_CONFIRM,
         ],

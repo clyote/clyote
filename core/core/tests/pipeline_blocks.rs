@@ -709,3 +709,42 @@ fn a_parallel_value_out_of_range_is_refused_at_its_path() {
         );
     }
 }
+
+const NOTIFY: &str =
+    "notify:\n  - url: env:ALERT_WEBHOOK_URL\n    on:\n      - failure\n      - recovery\n";
+
+/// `notify` says whom a run tells: with and without it the Pipeline loads to the same extraction,
+/// so no state is lost when a team adds it.
+#[test]
+fn notify_changes_nothing_a_run_is_identified_by() {
+    common::register_objects();
+    let staged = Staged::new("notify-same");
+    let without = format!("{}{CLEAN_STAGE}", pipeline(SOURCE, DESTINATION));
+    let plain = staged.write("plain.yaml", &without);
+    let notified = staged.write("notified.yaml", &format!("{without}{NOTIFY}"));
+
+    let first = load(&plain).unwrap();
+    let second = load(&notified).unwrap();
+
+    assert_same_load(&first, &second);
+}
+
+#[test]
+fn a_literal_notify_address_is_refused_at_its_path() {
+    common::register_objects();
+    let (_staged, path) = stage(
+        "notify-literal",
+        &format!(
+            "{}notify:\n  - url: https://hooks.example.invalid/canary-token\n",
+            pipeline(SOURCE, DESTINATION)
+        ),
+    );
+    assert_reports(
+        load(&path),
+        "CLY-INLINE-SECRET",
+        "pipeline",
+        "/notify/0/url",
+    );
+    let shown = format!("{:?}", failure_of(load(&path)));
+    assert!(!shown.contains("canary-token"), "{shown}");
+}

@@ -460,6 +460,14 @@ impl Client {
         })
     }
 
+    /// The second name the client's file may have, for one that reads `.json` and `.jsonc`.
+    pub(super) fn other_file(self, file: &Path) -> Option<PathBuf> {
+        let commented = file.extension().is_some_and(|name| name == "jsonc");
+        self.spec()
+            .or_jsonc
+            .then(|| file.with_extension(if commented { "json" } else { "jsonc" }))
+    }
+
     fn cli(self, scope: Scope) -> Option<&'static Cli> {
         let spec = self.spec();
         match scope {

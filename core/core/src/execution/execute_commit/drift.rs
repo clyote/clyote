@@ -34,6 +34,7 @@ pub(super) fn check(
     pipeline_id: &str,
     stream_key: &str,
     mode: WriteMode,
+    recorded: Option<(u64, StreamDefinition)>,
     current: Current<'_>,
     timeout: Duration,
 ) -> Result<(), CommitError> {
@@ -43,7 +44,6 @@ pub(super) fn check(
         policy,
     } = current;
     let committed = crate::commit::committed_output(store, pipeline_id, stream_key, timeout)?;
-    let recorded = crate::commit::read_stream_definition(store, pipeline_id, stream_key, timeout)?;
     // A run that declares no cursor is a full refresh, such as a re-baseline. It does not change
     // the cursor of the stream: the recorded one stays, for the next incremental run to be held to.
     let rebaseline = definition.cursor_field.is_none() && definition.cursor_kind.is_none();

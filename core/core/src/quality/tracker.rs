@@ -95,6 +95,8 @@ struct ValidationCounts {
     examined: u64,
     mismatching: u64,
     rows_with_nulled_values: u64,
+    /// The records their nulls make invalid ([`crate::execution::NulledValues::rows_invalid`]).
+    rows_invalid: u64,
 }
 
 impl ValidationCounts {
@@ -104,6 +106,7 @@ impl ValidationCounts {
             examined: count(validation.examined),
             mismatching: count(validation.mismatching),
             rows_with_nulled_values: count(validation.rows_with_nulled_values),
+            rows_invalid: count(validation.replaced.rows_invalid),
         }
     }
 
@@ -115,13 +118,14 @@ impl ValidationCounts {
             rows_with_nulled_values: self
                 .rows_with_nulled_values
                 .saturating_sub(earlier.rows_with_nulled_values),
+            rows_invalid: self.rows_invalid.saturating_sub(earlier.rows_invalid),
         }
     }
 
     /// The records counted invalid: the larger of the two numbers, as
     /// [`SchemaValidation::invalid_records`] counts.
     fn invalid(self) -> u64 {
-        self.mismatching.max(self.rows_with_nulled_values)
+        self.mismatching.max(self.rows_invalid)
     }
 }
 

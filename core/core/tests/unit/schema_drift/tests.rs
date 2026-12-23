@@ -395,6 +395,7 @@ fn definition(key: &[&[&str]], field: Option<&str>, kind: Option<&str>) -> Strea
             .collect(),
         cursor_field: field.map(str::to_owned),
         cursor_kind: kind.map(str::to_owned),
+        ..StreamDefinition::default()
     }
 }
 

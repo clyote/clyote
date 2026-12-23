@@ -7,6 +7,17 @@ fn env_reference_resolves_a_present_variable_and_refuses_an_absent_one() {
         .expect("PATH is set for every test process");
     assert_eq!(present.version, "env:PATH@1");
     assert!(!present.value.is_empty());
+    // A run reads a secret again at the version it recorded.
+    let again = EnvSecrets
+        .access(&present.version, Duration::from_secs(1))
+        .expect("the recorded version");
+    assert_eq!(
+        (again.version, again.value),
+        (present.version, present.value)
+    );
+    for refused in ["env:PATH@2", "env:PATH@1@1"] {
+        assert!(EnvSecrets.access(refused, Duration::from_secs(1)).is_err());
+    }
     assert!(matches!(
         EnvSecrets.access(
             "env:CLYOTE_ABSENT_VARIABLE_FOR_TESTS",

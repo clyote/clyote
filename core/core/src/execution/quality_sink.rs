@@ -261,6 +261,18 @@ impl RecordSink for QualitySink<'_> {
         self.inner.source_schema_observations(observations);
     }
 
+    fn replaced_in_next_page(
+        &mut self,
+        stream_index: usize,
+        rows: &[(usize, super::RowNulls)],
+    ) -> bool {
+        self.inner.replaced_in_next_page(stream_index, rows)
+    }
+
+    fn take_replaced_values(&mut self) -> BTreeMap<usize, super::NulledValues> {
+        self.inner.take_replaced_values()
+    }
+
     fn schema_validations(&mut self, validations: &BTreeMap<usize, super::SchemaValidation>) {
         self.run.schema_validations(validations);
         self.inner.schema_validations(validations);
@@ -339,6 +351,8 @@ pub(crate) fn execute_checked<T>(
         lease_supervisor,
         cancellation,
     } = context;
+    // The checks sit under `protect`: they read the rows as they will be written.
+    let (sink, protection) = sink.into_parts();
     let mut checked = QualitySink::new(sink, run);
     let result = execute(SourceRunContext {
         config,
@@ -353,7 +367,7 @@ pub(crate) fn execute_checked<T>(
         http,
         secrets,
         clock,
-        sink: &mut checked,
+        sink: crate::protect::SourceSink::new(&mut checked, &protection),
         // Reborrowed for the shorter life of the wrapper, which the object bound must follow.
         lease_supervisor: lease_supervisor
             .map(|supervisor| -> &mut dyn super::LeaseSupervisor { supervisor }),

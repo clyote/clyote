@@ -6,7 +6,7 @@ use super::cursor::{Cursor, CursorKind, Partition};
 use super::pagination::Pagination;
 use super::request::{BodyValue, QueryParameter};
 use super::retry::Rule;
-use super::{ExecutionError, ExecutionOutcome, HttpMethod, Result};
+use super::{DestinationFormat, ExecutionError, ExecutionOutcome, HttpMethod, Result};
 use crate::transform::Replacement;
 use crate::{expression::Template, mapping::Mapper, secrets::SecretRef};
 use chrono::{DateTime, Utc};
@@ -196,6 +196,10 @@ impl StreamSlots {
         self.0.get(index)?.as_ref()
     }
 
+    pub(super) fn get_mut(&mut self, index: usize) -> Option<&mut Stream> {
+        self.0.get_mut(index)?.as_mut()
+    }
+
     pub(super) fn take(&mut self, index: usize) -> Option<Stream> {
         self.0.get_mut(index)?.take()
     }
@@ -230,6 +234,8 @@ pub struct ExecutionPlan {
     pub(super) request_observer: Option<Arc<dyn super::RequestObserver>>,
     /// The repair this plan runs instead of the stream's live read (`set_repair`).
     pub(super) repair: Option<super::RepairResolution>,
+    /// An idle run stores its record (`set_keep_idle_record`).
+    pub(super) keep_idle_record: bool,
     /// What a run may retain at once and how its batches are cut. Set by the caller; the
     /// default suits a general-purpose instance.
     pub(super) resources: super::ResourceLimits,
@@ -320,21 +326,8 @@ pub struct ExecutionPlan {
     pub(super) schema_validation: super::SchemaValidationSlot,
     /// The sessions of the streams read as streams, kept from run to run.
     pub(super) streaming: super::streaming_read::StreamingSessions,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DestinationFormat {
-    Avro,
-    Parquet,
-    /// RFC 4180 text with a header row. A CSV object carries no schema: a reader takes its columns
-    /// from the stream's schema.
-    Csv,
-    /// Apache ORC, written by the `orc-rust` library. Decimals and times are text in the file.
-    Orc,
-    /// JSON Lines: one JSON object per record per line, in the columns of the other formats. An
-    /// object carries its own key names, and a reader still takes the types from the stream's
-    /// schema.
-    Jsonl,
+    /// The fields each stream protects (`protect`), by source index.
+    pub(super) protection: crate::protect::Protection,
 }
 
 /// An object destination's compression codec. `Default` is the format's own default: Snappy for
@@ -398,6 +391,12 @@ pub struct StreamDestinationOverride {
 }
 
 impl ExecutionPlan {
+    /// Store the record of a run that found nothing new, which otherwise only releases its lease.
+    /// For the run that follows a failure: without it the history would end in the failure.
+    pub fn set_keep_idle_record(&mut self) {
+        self.keep_idle_record = true;
+    }
+
     /// Build the common fenced-execution envelope around a plan compiled by a
     /// registered source-family adapter. The adapter owns parsing/execution;
     /// Clyote retains selection, sink, lease, cursor checkpoint, and destination
@@ -443,6 +442,7 @@ impl ExecutionPlan {
             freshness_observer: None,
             request_observer: None,
             repair: None,
+            keep_idle_record: false,
             resources: super::ResourceLimits::default(),
             shared_memory: None,
             parent_cache_bytes: super::ResourceLimits::default().parent_cache_bytes,
@@ -494,6 +494,7 @@ impl ExecutionPlan {
             schema_validation: Default::default(),
             resume_from: None,
             replacement: None,
+            protection: Default::default(),
         })
     }
 

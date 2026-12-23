@@ -724,6 +724,34 @@ metrics report the same counts (see [Observability](observability.md)), and the
 records. A run with a record that did not match or a value written as null prints a line naming the
 stream and the counts.
 
+#### Which values became null, and why
+
+Under that line a run prints each field with its count, the reason and a command that reads some of the rows:
+
+```text
+  amount: 12 value(s) written as null (not the declared type). Find the rows: clyote query orders "SELECT * FROM orders WHERE _clyote_raw_id IN ('…','…','…')"
+```
+
+`clyote run --json`, `clyote status --json` and `clyote show run` give the same as `null_values`, by stream key, and so does the MCP tool `show_run`. It never holds a value:
+
+| Key | What it holds |
+|---|---|
+| `rows` | The records with a value written as null |
+| `fields` | Up to 20 pairs of `field` and `reason`, with the `count`, up to 20 `raw_ids` (the `_clyote_raw_id` of the rows) and `find_rows`, the command that reads them |
+| `other_fields`, `other_values` | How many pairs and values are not listed |
+| `null_in_source`, `other_null_in_source` | Values that were already null in the source, in a field that does not declare it. They are not counted as replaced |
+| `deduplicated` | The stream keeps one row for each key, so a listed row may have been replaced by a later one |
+
+| `reason` | The value |
+|---|---|
+| `type_mismatch` | is not of the type the column declares |
+| `invalid_date` | is not a date or time |
+| `out_of_range` | is a number or a date the row cannot hold, such as a NaN |
+| `unreadable` | is an error in the source, such as `#DIV/0!` in a spreadsheet |
+| `not_sent` | was left out of the change by the database, as PostgreSQL does with a large value that did not change |
+
+`find_rows` is there for a `local` or `gcs` destination, where `clyote query` reads. For another destination look the ids up in the table; where the run does not know the ids, it gives the count alone. A run that resumed after a failure names no row of what an earlier attempt wrote.
+
 A database or file source declares no schema that its records are examined against. Its streams
 report the values written as null, with `examined`, `matching` and `mismatching` at 0.
 

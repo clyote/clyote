@@ -87,12 +87,20 @@ mod ports;
 mod preparation;
 mod profile;
 mod progress_check;
+mod protect_plan;
+pub(crate) use numeric_identity::plain_decimal;
 mod quality_plan;
 pub(crate) mod quality_sink;
 pub use quality_plan::quality_failure;
 mod repair_defaults;
 mod repair_range;
+mod replaced;
 pub use repair_defaults::{DEFAULT_REPAIR_STEP, RepairDefaults, RepairPartitions};
+pub use replaced::{
+    FieldNulls, MAX_IDS_PER_FIELD, MAX_PAIRS_LISTED, MAX_PAIRS_WITH_IDS, MAX_SOURCE_NULLS_LISTED,
+    NULLS_RECORD_VERSION, Named, NullReason, NullsRecord, Replaced, RowNulls, StreamNulls,
+    nulls_record_path,
+};
 mod request;
 pub use repair_range::{
     RangePosition, RecordVerdict, RepairDataCountError, RepairDisposition, RepairOptions,
@@ -154,8 +162,8 @@ pub use continuation::{
 pub use destination_secret::{DestinationSecretPin, resolve_destination_secret};
 pub use error::{
     CODE_OUTPUT_ROWS_INVALID, ExecutionError, ExecutionFailure, FailureKind, FailureStep,
-    FileLandingFault, SourceHttpAction, SourceHttpDiagnostic, SourceHttpFailureCategory,
-    SourceHttpStopReason, is_retryable, retry_class,
+    FileLandingFault, ProtectFault, SourceHttpAction, SourceHttpDiagnostic,
+    SourceHttpFailureCategory, SourceHttpStopReason, is_retryable, retry_class,
 };
 pub use execute_commit::{CommittedExecution, CommittedExecutionError};
 pub use execute_publish::DestinationRunContext;
@@ -176,19 +184,19 @@ pub use memory::{
 };
 pub use pagination::PageSnapshot;
 pub use plan::{
-    Compression, DestinationConfig, DestinationFormat, DiscoveredStream, ExecutionPlan,
-    SelectedStreamDescriptor, StreamDestinationOverride, SyncMode, WriteMode,
+    Compression, DestinationConfig, DiscoveredStream, ExecutionPlan, SelectedStreamDescriptor,
+    StreamDestinationOverride, SyncMode, WriteMode,
 };
 mod grpc_port;
 pub use grpc_port::{GrpcCall, GrpcFailure, GrpcKeepAlive, GrpcMessages, GrpcPoll, GrpcSchema};
 pub use ports::{
     BidirectionalStream, BudgetLimit, BudgetRefusal, CancellationPort, Clock, CommittedObject,
     CommittedRowsVisitor, CompletingRecordSink, DeduplicationProgress, DestinationBufferMetrics,
-    DestinationRecordSink, DiscardSink, HttpMethod, HttpPort, HttpRequest, HttpResponse,
-    HttpStreamResponse, HttpTransportOptions, LeaseSupervisor, MAX_SOURCE_JOB_RECORD_BYTES,
-    NeverCancelled, ObjectPort, RecordSink, RepairHold, RepairWindowCommit, RepairWindowCommitted,
-    SecretBackend, SecretPort, SecretValue, SecretWritePort, SinkCompletion, SystemClock,
-    write_immutable_part,
+    DestinationFormat, DestinationRecordSink, DiscardSink, HttpMethod, HttpPort, HttpRequest,
+    HttpResponse, HttpStreamResponse, HttpTransportOptions, LeaseSupervisor,
+    MAX_SOURCE_JOB_RECORD_BYTES, NeverCancelled, ObjectPort, RecordSink, RepairHold,
+    RepairWindowCommit, RepairWindowCommitted, SecretBackend, SecretPort, SecretValue,
+    SecretWritePort, SinkCompletion, SystemClock, write_immutable_part,
 };
 pub use preparation::prepare_record_metadata;
 pub use profile::{InstanceLimits, MIB, ResourceProfile};

@@ -122,8 +122,7 @@ fn definition(key: &[&[&str]]) -> StreamDefinition {
             .iter()
             .map(|path| path.iter().map(|part| (*part).to_owned()).collect())
             .collect(),
-        cursor_field: None,
-        cursor_kind: None,
+        ..StreamDefinition::default()
     }
 }
 
@@ -225,11 +224,14 @@ fn run(
     let before = store.objects.clone();
     take_applied();
     take_refused();
+    let recorded =
+        crate::commit::read_stream_definition(&mut store, PIPELINE, STREAM, TIMEOUT).unwrap();
     let result = check(
         &mut store,
         PIPELINE,
         STREAM,
         mode,
+        recorded,
         Current {
             identity: &new_identity,
             definition: now,
@@ -493,4 +495,42 @@ fn the_same_changes_of_an_object_view_are_compared_in_an_append_mode() {
         outcome.result,
         Err(CommitError::SchemaDriftRefused(DriftClass::Breaking))
     );
+}
+
+#[test]
+fn a_pending_protect_is_recorded_beside_the_committed_one_and_cleared_with_the_commit() {
+    let mut store = TestStore::default();
+    let read = |store: &mut TestStore| {
+        crate::commit::read_stream_definition(store, PIPELINE, STREAM, TIMEOUT)
+            .expect("a read")
+            .expect("a record")
+            .1
+    };
+    record_stream_definition(
+        &mut store,
+        PIPELINE,
+        STREAM,
+        None,
+        &definition(&[&["id"]]),
+        TIMEOUT,
+    );
+    let protect = BTreeMap::from([("email".to_owned(), "hash".to_owned())]);
+    let pending = StreamDefinition {
+        pending: Some(crate::schema_drift::PendingProtect {
+            protect: protect.clone(),
+            protect_key_check: None,
+            reset: true,
+        }),
+        ..definition(&[&["id"]])
+    };
+    crate::commit::record_stream_protection(&mut store, PIPELINE, STREAM, &pending, TIMEOUT)
+        .expect("pending is written");
+    assert_eq!(read(&mut store), pending);
+    let done = StreamDefinition {
+        protect,
+        ..definition(&[&["id"]])
+    };
+    crate::commit::record_stream_protection(&mut store, PIPELINE, STREAM, &done, TIMEOUT)
+        .expect("the commit is recorded");
+    assert_eq!(read(&mut store), done);
 }

@@ -1109,6 +1109,7 @@ pub(super) fn compile_with_declarations(
         freshness_observer: None,
         request_observer: None,
         repair: None,
+        keep_idle_record: false,
         resources: super::ResourceLimits::default(),
         shared_memory: None,
         parent_cache_bytes: super::ResourceLimits::default().parent_cache_bytes,
@@ -1159,6 +1160,7 @@ pub(super) fn compile_with_declarations(
         quality: Default::default(),
         schema_validation: Default::default(),
         streaming: Default::default(),
+        protection: Default::default(),
     };
     plan.preflight_locating(DateTime::from_timestamp(0, 0).unwrap(), failed_stream)?;
     Ok(plan)

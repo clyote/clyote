@@ -62,7 +62,7 @@ extract:
           on_fail: warn
 ```
 
-Without the check a run that finds a type that changed (a number sent as text, for example) still succeeds and writes a null in the typed column, and only the counts of the run's result, the `clyote_schema_validation` event and the metrics show it. With the check a unit above the ratio stops before its commit, with `CLY-QUALITY-VALID-RECORDS-FAILED`, and the cursor stays. The check reads counters the run keeps, so it adds no per-record work. A stream with no declared schema has nothing to match: its records never mismatch, and only the values the mapper wrote as null count. A run resumed from a continuation carries the source observations of the earlier attempt but not its values written as null.
+Without the check a run that finds a type that changed (a number sent as text, for example) still succeeds and writes a null in the typed column, and only the counts of the run's result, the `clyote_schema_validation` event and the metrics show it. With the check a unit above the ratio stops before its commit, with `CLY-QUALITY-VALID-RECORDS-FAILED`, and the cursor stays. The check reads counters the run keeps, so it adds no per-record work. A stream with no declared schema has nothing to match: its records never mismatch, and only the values the mapper wrote as null count: those that are not of the declared type or not a date, and those already null in the source. A value written as null for [another reason](../operations/run-status-and-logs.md#which-values-became-null-and-why) is reported and does not make a record invalid. A run resumed from a continuation carries the source observations of the earlier attempt but not its values written as null.
 
 ### Native sources refuse a quality block
 

@@ -23,6 +23,10 @@ pub enum CommitError {
     /// class given. Nothing was written. The stream, field and types are noted by
     /// [`crate::schema_drift::note`].
     SchemaDriftRefused(crate::schema_drift::DriftClass),
+    /// `protect` or its key changed on a stream with written rows, and the run cannot replace
+    /// them. Nothing was written. The stream and the change are noted by
+    /// [`crate::schema_drift::note_diagnostic`].
+    ProtectChanged,
     PointerTooLarge,
     /// The compatibility view reader would exceed its documented materialization bound.
     ViewMaterializationLimitExceeded,
@@ -99,6 +103,7 @@ impl CommitError {
             Self::InvalidPreparedOutput => "CLY-COMMIT-INVALID-PREPARED-OUTPUT",
             Self::AppendIdentityMismatch => "CLY-COMMIT-APPEND-IDENTITY-MISMATCH",
             Self::SchemaDriftRefused(class) => class.code(),
+            Self::ProtectChanged => crate::protect::CODE_CHANGED,
             Self::PointerTooLarge => "CLY-COMMIT-POINTER-TOO-LARGE",
             Self::ViewMaterializationLimitExceeded => {
                 "CLY-COMMIT-VIEW-MATERIALIZATION-LIMIT-EXCEEDED"

@@ -97,6 +97,10 @@ fn checked_read(args: ReadArgs) -> Result<(), Exit> {
             result.partition_states_evicted
         );
     }
+    for stream in loaded.plan.protection().described() {
+        eprintln!("{}", stream.line());
+    }
+    super::protected::print_noted(false);
     for (key, record) in result.records {
         let (namespace, name) = decode_stream_key(&key);
         println!(
@@ -203,7 +207,7 @@ fn execute_source_read_parts(
         http,
         secrets,
         clock,
-        sink: &mut sink,
+        sink: clyote_core::protect::SourceSink::new(&mut sink, plan.protection()),
         lease_supervisor: None,
         cancellation: None,
     };

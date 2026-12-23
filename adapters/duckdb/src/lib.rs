@@ -19,6 +19,7 @@ mod runtime;
 mod sink;
 pub mod source;
 mod staging;
+mod where_rules;
 
 pub use config::{
     DestinationConfig, DuckDbDestinationContract, LoadedDuckDb, destination_config, register,

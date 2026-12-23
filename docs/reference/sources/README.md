@@ -76,6 +76,30 @@ output:
 
 Put an index on the cursor column of a large table: the bound is sent with the type of the column, so the database can use it.
 
+## Read only some rows
+
+`where` on a stream reads only the rows of a table that one condition keeps. PostgreSQL, MySQL, SQL Server, BigQuery and DuckDB take it, with `replication_method: standard`:
+
+```yaml
+extract:
+  streams:
+    - name: orders
+      sync_mode: incremental
+      where: status <> 'draft' AND country IN ('BR', 'PT')
+```
+
+The database runs the condition, in every read of the stream, so the other rows never leave it. `clyote check` tries the condition without reading rows, and finds a column that does not exist (`CLY-WHERE-REFUSED-BY-SOURCE`).
+
+**What you can write.** One condition in the SQL of the source: column names, values, comparisons, `AND`, `OR`, `NOT`, `IN`, `BETWEEN`, `LIKE`, `IS NULL`, `CASE`, `CAST` and a short list of plain functions, such as `lower`, `coalesce` and `now`. Text goes in single quotes. A subquery, a second statement, a comment, a placeholder, a backslash and a `table.column` name are refused with `CLY-WHERE-INVALID`, and the message names the rule. For more than that, read from a view.
+
+**With a cursor.** An incremental stream does not go back. A row that starts to match after the cursor passed it is not read, so if the condition is on a column that changes, use a cursor that moves with it, such as `updated_at`. After you change `where`, reset the state of the stream to read the older rows: `clyote reset state orders --stream orders`. A run that resumes a cursor under a `where` prints this as a warning.
+
+**Rows already written.** A row that stops matching is not read again, and is not removed from the destination: only a write that replaces the table (`write_mode: overwrite`) leaves it out.
+
+**Where it does not apply.** Change capture refuses `where`, because a row that stops matching would look unchanged. An API and files refuse it too (`CLY-WHERE-UNSUPPORTED`): use the parameters of the manifest, or a `transform` stage.
+
+`clyote show pipeline` and `clyote run --plan` print the condition. Logs, run records and the data do not hold it. With PostgreSQL and MySQL, a run with a `where` also reads in a session that cannot write.
+
 ## Samples of a table
 
 `clyote sample` reads `--pages` pages of 512 rows of each stream of a database source, and asks the database for no more than that. It ends with success. With `--json`, `incomplete_sampling` says that a table holds more rows. `sample --all` reads every row, under the limits of the Pipeline.

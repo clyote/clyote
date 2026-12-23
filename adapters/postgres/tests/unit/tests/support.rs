@@ -117,7 +117,7 @@ pub(super) fn execute_with(
         http: &mut http,
         secrets: &mut secret,
         clock: &mut clock,
-        sink,
+        sink: clyote_core::protect::SourceSink::new(sink, &clyote_core::protect::UNPROTECTED),
         lease_supervisor: None,
         cancellation: None,
     })

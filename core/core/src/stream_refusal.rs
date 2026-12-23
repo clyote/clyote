@@ -300,6 +300,7 @@ fn compile_cause(error: &execution::ExecutionError) -> (IgnoredCause, &'static s
     use execution::ExecutionError as E;
     let code = match error {
         E::TemplateUnsupported => crate::clyote_template::TEMPLATE_UNSUPPORTED,
+        E::InsecureHttpRefused => crate::insecure_http::NOT_LISTED,
         _ => "CLY-MANIFEST-COMPONENT-UNSUPPORTED",
     };
     let cause = match error {

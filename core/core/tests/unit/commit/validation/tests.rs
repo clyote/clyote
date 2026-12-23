@@ -1,6 +1,6 @@
 use super::{
-    labelled_by_stream, stream_key, stream_key_of_label, stream_label, valid_digest,
-    valid_stream_key,
+    find_stream_key, labelled_by_stream, stream_key, stream_key_of_label, stream_label,
+    valid_digest, valid_stream_key,
 };
 use std::collections::BTreeMap;
 
@@ -23,6 +23,31 @@ fn stream_key_is_the_json_tuple_of_namespace_and_name() {
     // The encoding escapes what a name may hold, so two streams never share a key.
     assert_eq!(stream_key(None, "a\"b"), r#"[null,"a\"b"]"#);
     assert!(valid_stream_key(&stream_key(Some("shop"), "orders")));
+}
+
+#[test]
+fn a_bare_name_names_the_only_stream_that_has_it() {
+    let crm = stream_key(Some("crm"), "orders");
+    let shop = stream_key(Some("shop"), "orders");
+    let users = stream_key(Some("shop"), "users");
+    let bare = stream_key(None, "items");
+    let keys = [&crm, &shop, &users, &bare].map(String::as_str);
+    let find = |label: &str| find_stream_key(label, keys);
+    assert_eq!(find("users"), Ok(Some(users.clone())));
+    assert_eq!(find("shop/orders"), Ok(Some(shop.clone())));
+    assert_eq!(find("items"), Ok(Some(bare.clone())));
+    assert_eq!(find("absent"), Ok(None));
+    assert_eq!(find("crm/users"), Ok(None));
+    assert_eq!(
+        find("orders"),
+        Err(vec!["crm/orders".to_owned(), "shop/orders".to_owned()])
+    );
+    // A stream without a namespace is the one its name names, whatever else is called so.
+    let namespaced = stream_key(Some("crm"), "items");
+    assert_eq!(
+        find_stream_key("items", [namespaced.as_str(), bare.as_str()]),
+        Ok(Some(bare.clone()))
+    );
 }
 
 #[test]

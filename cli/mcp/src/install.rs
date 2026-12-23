@@ -36,6 +36,9 @@ const CONFLICT: &str = "CLY-MCP-INSTALL-CONFLICT";
 const COMMAND_FAILED: &str = "CLY-MCP-CLIENT-COMMAND-FAILED";
 /// How long a client's own command may take.
 const COMMAND_DEADLINE: Duration = Duration::from_secs(60);
+/// How long the entry is waited for once the command ended: an editor may hand the writing to the
+/// window that is open. A made-up client of a test writes before it ends.
+const READ_BACK_WAIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 5_000 });
 /// The most of a client's standard error that is kept.
 const MAX_SAID_BYTES: usize = 8 * 1024;
 /// What an editor replaces with the folder it has open.
@@ -530,6 +533,42 @@ fn drain(mut pipe: impl Read + Send + 'static) -> (Arc<Mutex<Vec<u8>>>, mpsc::Re
     (kept, done)
 }
 
+/// The file that holds `entry` under `name` once the client's command ended, read until one does
+/// or the wait is over. A command can end without an error and write nothing, or write elsewhere.
+fn read_back(
+    host: &Host,
+    client: Client,
+    scope: Scope,
+    name: &str,
+    entry: &Entry,
+) -> Option<PathBuf> {
+    let started = Instant::now();
+    loop {
+        if let Some(config) = client.config(host, scope) {
+            let other = client.other_file(&config.file).map(|file| Config {
+                file,
+                servers: config.servers,
+            });
+            let held = std::iter::once(config).chain(other).find(|config| {
+                let text = files::read(&config.file).ok().flatten();
+                current(config, text.as_deref(), name)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|(command, args, _)| {
+                        command == entry.command && args == entry.args
+                    })
+            });
+            if let Some(config) = held {
+                return Some(config.file);
+            }
+        }
+        if started.elapsed() >= READ_BACK_WAIT {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// The entry `name` of a client's file, which its own command is about to change.
 struct Guarded<'a> {
     config: &'a Config,
@@ -712,6 +751,7 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     });
     let mut lines = Vec::new();
     let mut ran = None;
+    let mut file = config.file.clone();
     if same {
         lines.push(format!(
             "{} already has `{}` in {}. Nothing to change.",
@@ -757,6 +797,19 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
                         .map_err(|why| uneditable(&config, why))?;
                     write(&config.file, &edited, scope)?;
                 }
+                file = read_back(host, client, scope, &at.name, &entry).ok_or_else(|| {
+                    let mut failure = Failure::new(
+                        COMMAND_FAILED,
+                        format!(
+                            "`{}` ended without an error, but {} holds no `{}` with this command, so it is not added.",
+                            shown(client.program(), &add),
+                            config.file.display(),
+                            at.name
+                        ),
+                    );
+                    failure.show = Some(snippet(client, &config, &at.name, &entry));
+                    failure
+                })?;
                 Ok(())
             })?;
             ran = Some(shown(client.program(), &add));
@@ -781,7 +834,7 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
             "{}: added `{}` to {}.",
             client.title(),
             at.name,
-            config.file.display()
+            file.display()
         ));
     }
     let mut written = Vec::new();
@@ -813,7 +866,7 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     lines.extend(notes.iter().cloned());
     let value = json!({
         "status": "ok", "client": client.id(), "scope": scope.name(),
-        "file": config.file.display().to_string(), "changed": changed,
+        "file": file.display().to_string(), "changed": changed,
         "command": ran, "agent_files": written, "notes": notes,
     });
     Ok(Outcome { lines, value })

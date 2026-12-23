@@ -277,7 +277,7 @@ impl ExecutionPlan {
         ) -> std::result::Result<Receipt, CommittedExecutionError>,
         Sink: DestinationRecordSink,
     {
-        let destination_pins =
+        let mut destination_pins =
             super::destination_secret::pin_map(destination_pins, self.secrets.as_map(), pins)
                 .map_err(CommittedExecutionError::Execution)?;
         let selected_source_type = self
@@ -293,6 +293,20 @@ impl ExecutionPlan {
         lease_policy
             .validate()
             .map_err(CommittedExecutionError::Commit)?;
+        let (protection, key_version) = self
+            .source_protection(pins, &mut *secrets, limits.elapsed)
+            .map_err(CommittedExecutionError::Execution)?;
+        // The API source reads the key again and records its version with its other secrets: hold
+        // it to the version whose check this run compares. No other source records it.
+        let mut source_pins = pins.clone();
+        if let Some(version) = key_version {
+            let recorded = if selected_source_type == crate::sources::SourceType::API.as_str() {
+                &mut source_pins
+            } else {
+                &mut destination_pins
+            };
+            recorded.insert(crate::protect::KEY_PIN.to_owned(), version);
+        }
         // A publication-only resume does not run a source or allocate a new extraction sink.
         let admitted = if resume.is_none() {
             Some(
@@ -362,6 +376,7 @@ impl ExecutionPlan {
             pointer_generation: lease_generation,
             contexts,
             deferred_metadata: _,
+            protection_updates,
         } = self.prepare_selected_streams(
             store,
             pipeline_id,
@@ -376,6 +391,7 @@ impl ExecutionPlan {
             sink.wants_record_contexts(),
             sink.reserves_record_metadata(),
             false,
+            &protection,
         )?;
         sink.set_record_contexts(contexts.clone());
         let elapsed_before_execution = clock.elapsed().saturating_sub(run_started_elapsed);
@@ -460,11 +476,11 @@ impl ExecutionPlan {
                         limits: &execution_limits,
                         mode: Mode::Extract,
                         allow_incremental: true,
-                        pins,
+                        pins: &source_pins,
                         http,
                         secrets,
                         clock,
-                        sink: &mut source_sink,
+                        sink: crate::protect::SourceSink::new(&mut source_sink, &protection),
                         lease_supervisor: Some(&mut control),
                         cancellation: Some(cancellation),
                     },
@@ -493,6 +509,9 @@ impl ExecutionPlan {
                             crate::commit::TerminalStatus::Failed,
                             crate::quality::CODE_CHECK_FAILED,
                         )
+                    }
+                    ExecutionError::Protect(fault) => {
+                        (crate::commit::TerminalStatus::Failed, fault.code)
                     }
                     ExecutionError::OutputRowsInvalid => (
                         crate::commit::TerminalStatus::Failed,
@@ -528,6 +547,12 @@ impl ExecutionPlan {
                 return Err(CommittedExecutionError::Execution(error));
             }
         };
+        self.record_nulls(
+            &mut *control.store,
+            (pipeline_id, &run_id, &attempt_id),
+            &outcome.report,
+            lease_policy.renewal_timeout,
+        );
         if cancellation.is_cancelled() {
             control
                 .finish_failed(
@@ -654,6 +679,12 @@ impl ExecutionPlan {
             Err(error) => publish_span.fail(crate::commit::safe_execution_error(error)),
         }
         let receipt = published?;
+        self.record_protections(
+            control.store,
+            pipeline_id,
+            &protection_updates,
+            lease_policy.renewal_timeout,
+        );
         if let Some(checkpoints) = freshness_checkpoints {
             self.record_freshness(pipeline_id, &checkpoints, clock);
         }

@@ -11,10 +11,11 @@ use std::time::Duration;
 use chrono::{DateTime, SecondsFormat, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
-    CursorColumn, DateCursor, ExecutionError, ExecutionOutcome, Mode, SyncMode,
-    check_cursor_column, check_cursor_nulls, parse_cursor_time,
+    CursorColumn, ExecutionError, ExecutionOutcome, Mode, SyncMode, check_cursor_column,
+    check_cursor_nulls, parse_cursor_time,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
+use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition, TableSample,
@@ -42,6 +43,14 @@ pub fn register_source() -> Result<bool, sources::RegistrationError> {
 impl SourceAdapter for MssqlSource {
     fn source_type(&self) -> &'static str {
         SOURCE_TYPE
+    }
+
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
+    }
+
+    fn where_rules(&self) -> Option<clyote_core::sources::row_filter::WhereRules> {
+        Some(crate::where_rules::RULES)
     }
 
     fn reads_oldest_first(&self) -> bool {
@@ -853,6 +862,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let shown = format!("{schema}.{table}");
                 check_cursor_column(datetime, column.class(), &shown, field)?;
             }
+            if !cdc_enabled {
+                try_where(&runtime, &mut client, schema, table, query)?;
+            }
             outcome.report.checked_streams += 1;
         }
         if cdc_enabled {
@@ -963,6 +975,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             quote(table).map_err(|_| ExecutionError::Configuration)?
         );
         let shown = format!("{schema}.{table}");
+        try_where(&runtime, &mut client, schema, table, query)?;
+        let condition = row_filter::condition(query);
+        if condition.is_some() && committed_cursor.is_some() {
+            row_filter::note_resumed(&shown);
+        }
         let mut column_type = String::new();
         if incremental {
             let field = cursor_field.ok_or(ExecutionError::Configuration)?;
@@ -975,8 +992,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             )?;
             if column.nullable {
                 let column_name = quote(field).map_err(|_| ExecutionError::Configuration)?;
-                let sql =
-                    format!("SELECT COUNT_BIG(*) FROM {table_sql} WHERE {column_name} IS NULL");
+                let sql = format!(
+                    "SELECT COUNT_BIG(*) FROM {table_sql}{}",
+                    row_filter::clause(condition, Some(&format!("{column_name} IS NULL")))
+                );
                 let rows = runtime.block_on(async {
                     let row = client
                         .query(&sql, &[])
@@ -1005,7 +1024,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             match &committed_cursor {
                 Some(CursorValue::Integer(n)) => {
                     let sql = format!(
-                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} > @P1 ORDER BY {cursor_col} ASC"
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(condition, Some(&format!("{cursor_col} > @P1")))
                     );
                     runtime.block_on(async {
                         client
@@ -1022,7 +1042,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 Some(CursorValue::Datetime(dt)) => {
                     let (bound, value) = time_bound(&column_type, *dt);
                     let sql = format!(
-                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} >= {bound} ORDER BY {cursor_col} ASC"
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(condition, Some(&format!("{cursor_col} >= {bound}")))
                     );
                     runtime.block_on(async {
                         client
@@ -1035,8 +1056,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     })?
                 }
                 None => {
-                    let sql =
-                        format!("SELECT {select_list} FROM {table_sql} ORDER BY {cursor_col} ASC");
+                    let sql = format!(
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(condition, None)
+                    );
                     runtime.block_on(async {
                         client
                             .query(&sql, &[])
@@ -1049,7 +1072,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 }
             }
         } else {
-            let sql = format!("SELECT {select_list} FROM {table_sql}");
+            let sql = format!(
+                "SELECT {select_list} FROM {table_sql}{}",
+                row_filter::clause(condition, None)
+            );
             runtime.block_on(async {
                 client
                     .query(&sql, &[])
@@ -1060,6 +1086,13 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     .map_err(|_| ExecutionError::Http)
             })?
         };
+
+        if let Some(row) = rows.first() {
+            context.sink.columns(
+                selected.source_index,
+                row.columns().iter().map(|column| column.name()),
+            )?;
+        }
 
         let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
         let mut batch_bytes = 0usize;
@@ -1074,7 +1107,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .as_deref_mut()
                 .map(|lease| lease.take_cursor_boundary(selected.source_index))
                 .unwrap_or_default();
-            DateCursor::resume(committed, delivered)
+            context
+                .sink
+                .date_cursor(selected.source_index, committed, delivered)
         });
 
         for row in rows {
@@ -1231,6 +1266,32 @@ fn time_bound(data_type: &str, at: DateTime<Utc>) -> (&'static str, String) {
         "smalldatetime" => ("CAST(CAST(@P1 AS datetime2(7)) AS smalldatetime)", naive()),
         _ => ("CAST(@P1 AS datetime2(7))", naive()),
     }
+}
+
+/// Try the stream's `where` on no row, so a column or a value the server refuses stops here.
+fn try_where(
+    runtime: &tokio::runtime::Runtime,
+    client: &mut Client<tokio_util::compat::Compat<TcpStream>>,
+    schema: &str,
+    table: &str,
+    query: &Value,
+) -> Result<(), ExecutionError> {
+    let Some(condition) = row_filter::condition(query) else {
+        return Ok(());
+    };
+    let sql = format!(
+        "SELECT TOP (0) 1 AS kept FROM {}.{}{}",
+        quote(schema).map_err(|_| ExecutionError::Configuration)?,
+        quote(table).map_err(|_| ExecutionError::Configuration)?,
+        row_filter::clause(Some(condition), None)
+    );
+    runtime
+        .block_on(async { client.simple_query(sql).await?.into_results().await })
+        .map(drop)
+        .map_err(|error| match error {
+            tiberius::error::Error::Server(_) => row_filter::refused(&format!("{schema}.{table}")),
+            _ => ExecutionError::Http,
+        })
 }
 
 fn cursor_column(

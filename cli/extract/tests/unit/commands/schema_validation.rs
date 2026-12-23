@@ -1,10 +1,13 @@
 use super::*;
-use clyote_core::execution::{NulledValues, SourceSchemaObservation};
+use clyote_core::execution::{NullReason, NulledValues, RowNulls, SourceSchemaObservation};
 
 fn validation(examined: usize, mismatching: usize, nulled_rows: usize) -> SchemaValidation {
     let mut nulled = NulledValues::default();
     for _ in 0..nulled_rows {
-        nulled.note_row(&["amount".to_owned()]);
+        nulled.note_row(
+            None,
+            &RowNulls::of(["amount".to_owned()], NullReason::TypeMismatch),
+        );
     }
     SchemaValidation::of(
         Some(SourceSchemaObservation {
@@ -74,6 +77,7 @@ fn the_warning_speaks_of_a_declared_schema_only_when_records_were_examined() {
         print_lines(
             &mut console,
             &BTreeMap::from([("[null,\"items\"]".to_owned(), validated)]),
+            &|_| Vec::new(),
         );
         console.stdout
     };

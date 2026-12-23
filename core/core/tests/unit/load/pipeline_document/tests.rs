@@ -25,6 +25,10 @@ impl SourceAdapter for MemoryFamily {
         ADAPTER
     }
 
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
+    }
+
     fn specification(&self) -> Option<Value> {
         Some(json!({
             "type": "Spec",

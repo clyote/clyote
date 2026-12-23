@@ -24,6 +24,7 @@ The `mysql` source type reads tables of a MySQL database. A stream with a `curso
 - **`datetime`, `timestamp` and `date`** with a month or a day of zero (`0000-00-00`, `2026-05-00`), or a day that its month does not have, are null in the result, because no destination takes them. The run counts them by column and warns.
 - **Text in change capture** is read in the character set of its column: `utf8mb4`, `utf8mb3` (`utf8`), `ascii` and `latin1`. A column in another one is refused with `CLY-MYSQL-CDC-CHARSET`, by `check` and by `run`: convert the column, or leave it out with [`columns`](#column-selection). A read of the table without change capture takes every character set, because the server converts the text.
 - **`json` in change capture** is the document as a read of the table gives it. A decimal, a date or a time inside it keeps its form.
+- **Invisible columns** are read by change capture, in the first copy and in the changes. A table copied by a version before 0.3.1 gets them in its older rows only after `clyote reset state <pipeline> --stream <stream>`.
 
 ## When the table changes
 

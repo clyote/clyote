@@ -214,6 +214,7 @@ impl ExecutionPlan {
         workers: Vec<WorkerPorts>,
         cursor_states: &BTreeMap<usize, Value>,
         config: &Map<String, Value>,
+        protection: &crate::protect::Protection,
         report: &mut ExecutionReport,
         http_sink: &mut dyn RecordSink,
         limits: &Limits,
@@ -294,6 +295,7 @@ impl ExecutionPlan {
                         start,
                         now,
                         config: config.clone(),
+                        protection: protection.clone(),
                         report: ExecutionReport::default(),
                         usage: Arc::clone(&usage),
                         retry_delay: Arc::clone(&worker_retry_delay),
@@ -917,6 +919,12 @@ impl ExecutionPlan {
             let mut accessed: BTreeMap<String, SecretValue> = BTreeMap::new();
             // Validate all supplied pins before the first credential access.
             for (key, pin) in pins {
+                if key == crate::protect::KEY_PIN
+                    && let Some(reference) = self.protection.unresolved_key()
+                {
+                    validate_pin(reference, pin)?;
+                    continue;
+                }
                 let reference = self.secrets.resource(key).ok_or(ExecutionError::Secret)?;
                 // A rotated key's pin is a later version of its secret than the one referenced.
                 if self.rotating_keys.contains(key) {
@@ -957,6 +965,36 @@ impl ExecutionPlan {
                 if !crate::secret_paths::insert(&mut config, key, value.value.clone().into()) {
                     return Err(ExecutionError::Collision);
                 }
+            }
+            // The hash key is read like a secret but never enters `config`, which templates and
+            // requests read.
+            let mut protection = self.protection.clone();
+            if let Some(reference) = self.protection.unresolved_key()
+                && !matches!(mode, Mode::Discover)
+            {
+                if cancellation.is_some_and(CancellationPort::is_cancelled) {
+                    return Err(ExecutionError::Cancelled);
+                }
+                if let Some(supervisor) = lease_supervisor.as_deref_mut() {
+                    supervisor.before_effect(clock.now())?;
+                }
+                let reference = pins
+                    .get(crate::protect::KEY_PIN)
+                    .map_or(reference, String::as_str);
+                let mut remaining = limits
+                    .elapsed
+                    .checked_sub(clock.elapsed().saturating_sub(start))
+                    .filter(|d| !d.is_zero())
+                    .ok_or(ExecutionError::Deadline)?;
+                if let Some(supervisor) = lease_supervisor.as_deref() {
+                    remaining = supervisor.bound_timeout(clock.now(), remaining)?;
+                }
+                let value = secrets
+                    .access(reference, remaining)
+                    .map_err(|_| ExecutionError::Secret)?;
+                validate_pin(reference, &value.version)?;
+                pinned.insert(crate::protect::KEY_PIN.to_owned(), value.version);
+                protection = protection.with_key(value.value)?;
             }
             if matches!(mode, Mode::Check) && requested_streams.is_none() {
                 for (key, value) in &self.check_config_overrides {
@@ -1024,6 +1062,7 @@ impl ExecutionPlan {
                     start,
                     now,
                     config,
+                    protection,
                     report,
                     usage: Arc::clone(&usage),
                     retry_delay: Arc::clone(&retry_delay),
@@ -1112,6 +1151,7 @@ impl ExecutionPlan {
                     worker_ports,
                     &cursor_states,
                     &config,
+                    &protection,
                     &mut report,
                     sink,
                     limits,

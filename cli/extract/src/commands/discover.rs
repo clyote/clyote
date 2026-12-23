@@ -129,6 +129,7 @@ fn discover_plan(
     use clyote_core::execution::DiscardSink;
     let mut streams = plan.discover_streams();
     let selected_streams = plan.selected_stream_descriptors();
+    let mut discard = DiscardSink;
     let context = clyote_core::sources::SourceRunContext {
         config: plan.source_config(),
         secret_references: plan.secret_references(),
@@ -142,7 +143,7 @@ fn discover_plan(
         http,
         secrets,
         clock,
-        sink: &mut DiscardSink,
+        sink: clyote_core::protect::SourceSink::new(&mut discard, plan.protection()),
         lease_supervisor: None,
         cancellation: None,
     };

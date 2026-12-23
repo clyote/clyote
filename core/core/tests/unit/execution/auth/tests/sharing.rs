@@ -319,6 +319,7 @@ fn token_waiters_observe_cancellation_deadline_and_lease_loss_before_any_provide
             start: Duration::ZERO,
             now: DateTime::from_timestamp(BASE, 0).unwrap(),
             config: Map::new(),
+            protection: Default::default(),
             report: Default::default(),
             usage: Arc::new(RunUsage::default()),
             retry_delay: Arc::new(Mutex::new(Duration::ZERO)),

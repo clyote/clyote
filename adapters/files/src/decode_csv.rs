@@ -20,7 +20,7 @@ pub(crate) fn decode_csv(
     budget: DecodeBudget,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), DecodeError> {
     let table = CsvTable::new(&bytes, options.delimiter, budget)?;
-    table_to_batches(&table, stream, bytes.len(), budget)
+    table_to_batches(&table, stream, &options.text, bytes.len(), budget)
 }
 
 pub(crate) fn decode_csv_declared(

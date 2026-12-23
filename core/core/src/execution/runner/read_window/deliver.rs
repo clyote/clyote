@@ -32,12 +32,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             ..
         } = *window;
         let Batch {
-            mut records,
+            records,
             mut originals,
             dropped_after_reset,
             outside_range,
             client_filtered,
         } = batch;
+        let mut records = records.into_values();
         if outside_range > 0 {
             let repair = self.report.repair.get_or_insert_with(Default::default);
             repair.counts.rows_outside_range = repair

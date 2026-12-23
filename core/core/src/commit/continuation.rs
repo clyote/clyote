@@ -95,6 +95,10 @@ pub struct ContinuationIdentity {
     /// Maintenance's saved plan and limits digest; absent when no maintenance plan applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance_sha256: Option<String>,
+    /// The digest of the stream's `protect` and of the check of its key: pages staged before
+    /// `protect` or under another key are another generation. Absent for a stream with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protect_sha256: Option<String>,
 }
 
 impl ContinuationIdentity {
@@ -117,6 +121,10 @@ impl ContinuationIdentity {
             && super::valid_identity(&self.output)
             && self
                 .maintenance_sha256
+                .as_ref()
+                .is_none_or(|digest| valid_digest(digest))
+            && self
+                .protect_sha256
                 .as_ref()
                 .is_none_or(|digest| valid_digest(digest))
     }

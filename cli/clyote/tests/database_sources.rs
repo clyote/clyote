@@ -15,6 +15,8 @@ use super::{BINARY, scratch, text};
 
 /// The variable the Pipeline reads the password of the source from.
 const PASSWORD: &str = "E2E_SOURCE_PASSWORD";
+/// The variable a Pipeline with `protect` reads the hash key from.
+const PROTECT_KEY: &str = "E2E_PROTECT_KEY";
 
 /// A table `orders(id, status)` of a test's own, holding the rows 1, 2 and 3.
 trait Orders {
@@ -144,6 +146,7 @@ impl Bundle {
             }
         }
         command.env(PASSWORD, &self.password);
+        command.env(PROTECT_KEY, "e2e-protect-key-0123456789abcdef");
         command.output().expect("the binary starts")
     }
 
@@ -216,6 +219,27 @@ impl Bundle {
             .collect()
     }
 
+    /// Makes the Pipeline hash the primary key `id`: lines no flag of `create pipeline` gives.
+    fn hash_id(&self) {
+        let written = self.written();
+        let mut lines = Vec::new();
+        for line in written.lines() {
+            let indent = &line[..line.len() - line.trim_start().len()];
+            lines.push(line.to_owned());
+            if line.trim_start().starts_with("sync_mode:") {
+                lines.push(format!("{indent}protect:\n{indent}  id: hash"));
+            } else if line.trim_start() == "output:" {
+                lines.push(format!("{indent}  protect_key: env:{PROTECT_KEY}"));
+            }
+        }
+        let edited = lines.join("\n") + "\n";
+        assert!(
+            edited.contains("id: hash") && edited.contains("protect_key:"),
+            "{written}"
+        );
+        std::fs::write(self.pipeline(), edited).expect("write");
+    }
+
     /// Makes the Pipeline read `orders` by its `id` column and keep what it has read: the lines no
     /// flag of `create pipeline` gives.
     fn read_by_id(&self) {
@@ -240,6 +264,41 @@ impl Bundle {
         );
         std::fs::write(self.pipeline(), edited).expect("write");
     }
+
+    /// Gives the stream `key` with `value`, in place of the one it has. The value is written as
+    /// JSON, which YAML reads.
+    fn keep_in_stream(&self, key: &str, value: &Value) {
+        let written = self.written();
+        let prefix = format!("{key}:");
+        let mut lines = Vec::new();
+        for line in written.lines() {
+            if line.trim_start().starts_with(&prefix) {
+                continue;
+            }
+            let indent = &line[..line.len() - line.trim_start().len()];
+            lines.push(line.to_owned());
+            if line.trim_start().starts_with("sync_mode:") {
+                lines.push(format!("{indent}{prefix} {value}"));
+            }
+        }
+        let edited = lines.join("\n") + "\n";
+        assert!(edited.contains(&format!("{prefix} ")), "{written}");
+        std::fs::write(self.pipeline(), edited).expect("write");
+    }
+}
+
+/// Whether a file under `dir` holds `text`.
+fn holds(dir: &std::path::Path, text: &str) -> bool {
+    std::fs::read_dir(dir).expect("a folder").any(|entry| {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            return holds(&path, text);
+        }
+        let bytes = std::fs::read(path).expect("a file");
+        bytes
+            .windows(text.len())
+            .any(|part| part == text.as_bytes())
+    })
 }
 
 fn id(row: &Value) -> i64 {
@@ -308,6 +367,37 @@ fn by_cursor(server: &mut dyn Orders) {
     ));
     bundle.run();
     assert_eq!(ids(&bundle.rows()), [1, 2, 3, 4]);
+}
+
+/// A `where` reads the rows it keeps and no other, on a first read and past the cursor. Its text
+/// is in nothing a run prints or writes, and `check` refuses a column the server does not know.
+fn filtered(server: &mut dyn Orders) {
+    let bundle = Bundle::create("where", server, &[]);
+    bundle.read_by_id();
+    // An OR beside the cursor condition: without its parentheses a second run would read again.
+    let condition = "status = 'new' OR status = 'sent' OR status = 'canary-7f3'";
+    bundle.keep_in_stream("where", &Value::from(condition));
+    bundle.clyote(&["check", "shop"]);
+    let run = || {
+        let output = bundle.output(&["run", "shop"]);
+        let printed = format!("{}{}", text(&output.stdout), text(&output.stderr));
+        assert!(output.status.success(), "{printed}");
+        assert!(!printed.contains("canary-7f3"), "{printed}");
+    };
+    run();
+    assert_eq!(ids(&bundle.rows()), [1, 3]);
+    let table = server.table();
+    server.sql(&format!(
+        "INSERT INTO {table} (id, status) VALUES (4, 'paid'), (5, 'new')"
+    ));
+    run();
+    assert_eq!(ids(&bundle.rows()), [1, 3, 5]);
+    assert!(!holds(&bundle.dir.join("data"), "canary-7f3"));
+
+    bundle.keep_in_stream("where", &Value::from("missing_column = 'canary-7f3'"));
+    let printed = bundle.refused(&["check", "shop"]);
+    assert!(printed.contains("CLY-WHERE-REFUSED-BY-SOURCE"), "{printed}");
+    assert!(!printed.contains("canary-7f3"), "{printed}");
 }
 
 /// A run reads the rows at or past the last date it read and leaves out those it delivered, and
@@ -446,6 +536,41 @@ fn changes(server: &mut dyn Orders) {
     assert_eq!(bundle.rows().len(), 6, "a run with nothing new adds no row");
 }
 
+/// A hashed primary key has one value in the snapshot, in an update and in a delete, so that a
+/// deleted row still names the row it deletes.
+fn hashed_key(server: &mut dyn Orders) {
+    let bundle = Bundle::create(
+        "hashed",
+        server,
+        &["--source-value", "replication_method=cdc"],
+    );
+    bundle.hash_id();
+    bundle.run();
+    let table = server.table();
+    server.sql(&format!(
+        "UPDATE {table} SET status = 'shipped' WHERE id = 1"
+    ));
+    server.sql(&format!("DELETE FROM {table} WHERE id = 2"));
+    bundle.run();
+    let rows = bundle.rows();
+    assert_eq!(rows.len(), 5, "{rows:?}");
+    let key = |column: &str, value: &str| {
+        let row = rows
+            .iter()
+            .find(|row| row[column] == value)
+            .unwrap_or_else(|| panic!("no row with {column} {value}: {rows:?}"));
+        let key = row["id"].as_str().unwrap_or_else(|| panic!("{row}"));
+        assert!(
+            key.len() == 64 && key.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "{row}"
+        );
+        key.to_owned()
+    };
+    // The rows of the snapshot are told apart by their status.
+    assert_eq!(key("status", "new"), key("_clyote_cdc_op", "u"));
+    assert_eq!(key("status", "paid"), key("_clyote_cdc_op", "d"));
+}
+
 /// Adds the columns of `values()` to `orders` and gives its row 1 their values.
 fn add_values(server: &mut dyn Orders) {
     let table = server.table();
@@ -555,8 +680,8 @@ mod mysql {
     use mysql_async::{Conn, Opts, OptsBuilder, prelude::Queryable};
 
     use super::{
-        Bundle, Column, Orders, by_cursor, by_date, changes, disposable_port, keeps_values,
-        operations, required, whole_tables,
+        Bundle, Column, Orders, by_cursor, by_date, changes, disposable_port, filtered, hashed_key,
+        keeps_values, operations, required, whole_tables,
     };
     use serde_json::Value;
 
@@ -673,6 +798,12 @@ mod mysql {
 
     #[test]
     #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_reads_filtered_rows() {
+        filtered(&mut Mysql::new("where"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
     fn mysql_reads_by_date() {
         // Whole seconds, so two changes of a row can hold one date.
         by_date(&mut Mysql::new("date"), "DATETIME", "2026-01-02 10:00:00");
@@ -682,6 +813,12 @@ mod mysql {
     #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
     fn mysql_captures_changes() {
         changes(&mut Mysql::new("changes"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_hashes_a_key_in_changes() {
+        hashed_key(&mut Mysql::new("hashed"));
     }
 
     #[test]
@@ -697,6 +834,30 @@ mod mysql {
         let printed = captured.refused(&["run", "shop"]);
         assert!(printed.contains("CLY-MYSQL-CDC-TABLE-MISSING"), "{printed}");
         assert_eq!(captured.rows().len(), read, "a refused run adds no row");
+    }
+
+    /// `SELECT *` leaves an INVISIBLE column out, and every row of the log carries it: the first
+    /// copy and a later change both hold it.
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_captures_changes_of_an_invisible_column() {
+        let mut server = Mysql::new("invisible");
+        let table = server.table();
+        server.sql(&format!(
+            "ALTER TABLE {table} ADD note VARCHAR(20) NULL INVISIBLE"
+        ));
+        server.sql(&format!("UPDATE {table} SET note = 'first' WHERE id = 1"));
+        let bundle = Bundle::create(
+            "invisible",
+            &server,
+            &["--source-value", "replication_method=cdc"],
+        );
+        bundle.run();
+        assert_eq!(bundle.row_one()["note"], "first", "first copy");
+
+        server.sql(&format!("UPDATE {table} SET note = 'later' WHERE id = 1"));
+        bundle.run();
+        assert_eq!(bundle.row_one()["note"], "later", "change");
     }
 
     /// A row of the binlog holds its values by position, and the server writes no column names by
@@ -826,8 +987,8 @@ mod mssql {
     use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
     use super::{
-        Column, Orders, by_cursor, by_date, changes, disposable_port, keeps_values, required,
-        whole_tables,
+        Column, Orders, by_cursor, by_date, changes, disposable_port, filtered, hashed_key,
+        keeps_values, required, whole_tables,
     };
 
     /// A database of the test's own with Change Tracking and snapshot isolation, dropped whatever
@@ -971,6 +1132,12 @@ mod mssql {
 
     #[test]
     #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
+    fn mssql_reads_filtered_rows() {
+        filtered(&mut SqlServer::new("where"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
     fn mssql_reads_by_date() {
         // Seven fraction digits, one more than the state keeps.
         let last = "2026-01-02 10:00:00.1234567";
@@ -981,6 +1148,12 @@ mod mssql {
     #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
     fn mssql_captures_changes() {
         changes(&mut SqlServer::new("changes"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
+    fn mssql_hashes_a_key_in_changes() {
+        hashed_key(&mut SqlServer::new("hashed"));
     }
 
     #[test]
@@ -997,8 +1170,8 @@ mod postgresql {
     use serde_json::{Value, json};
 
     use super::{
-        Bundle, Column, Orders, Relation, by_cursor, by_date, changes, disposable_port,
-        keeps_values, required, whole_tables,
+        Bundle, Column, Orders, Relation, by_cursor, by_date, changes, disposable_port, filtered,
+        hashed_key, keeps_values, operations, required, whole_tables,
     };
 
     /// 10 KB of text the server cannot compress into the row, so it stores it out of line.
@@ -1196,6 +1369,12 @@ transform:
 
     #[test]
     #[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
+    fn postgres_reads_filtered_rows() {
+        filtered(&mut Postgres::shared("where"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
     fn postgres_reads_by_date() {
         let last = "2026-01-02 10:00:00.123456";
         by_date(&mut Postgres::shared("date"), "timestamp", last);
@@ -1209,7 +1388,59 @@ transform:
 
     #[test]
     #[ignore = "needs a PostgreSQL server with wal_level=logical: dev/scripts/test-postgres-local.sh"]
+    fn postgres_hashes_a_key_in_changes() {
+        hashed_key(&mut Postgres::logical("hashed"));
+    }
+
+    #[test]
+    #[ignore = "needs a PostgreSQL server with wal_level=logical: dev/scripts/test-postgres-local.sh"]
     fn postgres_captures_values() {
         keeps_values(&mut Postgres::logical("values"));
+    }
+
+    /// A change written after `RENAME COLUMN` holds a column that `columns:` lists under another
+    /// name: the run stops and keeps its position, and a reset with the new name reads the rows.
+    #[test]
+    #[ignore = "needs a PostgreSQL server with wal_level=logical: dev/scripts/test-postgres-local.sh"]
+    fn postgres_refuses_a_renamed_column_until_the_state_is_reset() {
+        let mut server = Postgres::logical("renamed");
+        let bundle = Bundle::create(
+            "renamed",
+            &server,
+            &["--source-value", "replication_method=cdc"],
+        );
+        bundle.keep_in_stream("columns", &json!(["id", "status"]));
+        bundle.run();
+        let position = || {
+            let state = bundle.clyote(&["show", "state", "shop", "--json"]);
+            let state: Value = serde_json::from_str(&state).expect("a JSON state");
+            state["streams"][0]["cursor"]["value"].clone()
+        };
+        let kept = position();
+        assert!(!kept.is_null(), "the first run keeps a position");
+
+        let table = server.table();
+        server.sql(&format!(
+            "ALTER TABLE {table} RENAME COLUMN status TO state"
+        ));
+        server.sql(&format!(
+            "UPDATE {table} SET state = 'shipped' WHERE id = 1"
+        ));
+        let printed = bundle.refused(&["run", "shop"]);
+        assert!(
+            printed.contains("CLY-POSTGRES-CDC-COLUMNS-CHANGED"),
+            "{printed}"
+        );
+        assert_eq!(position(), kept, "a refused run keeps the position");
+        assert_eq!(bundle.rows().len(), 3, "a refused run adds no row");
+
+        bundle.keep_in_stream("columns", &json!(["id", "state"]));
+        let stream = format!("{}/orders", server.schema);
+        bundle.clyote(&["reset", "state", "shop", "--stream", &stream, "--yes"]);
+        bundle.run();
+        let rows = bundle.rows();
+        let snapshot: Vec<(String, i64)> = (1..=3).map(|key| ("r".to_owned(), key)).collect();
+        assert_eq!(operations(&rows[3..]), snapshot);
+        assert_eq!(bundle.row_one()["state"], "shipped");
     }
 }

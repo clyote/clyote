@@ -9,8 +9,12 @@ use std::collections::BTreeSet;
 use base64::Engine;
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
-use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, SyncMode};
+use clyote_core::execution::{
+    DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, NullReason, Replaced, RowNulls,
+    SyncMode,
+};
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
+use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition, TableSample,
@@ -34,6 +38,14 @@ pub fn register_source() -> Result<bool, sources::RegistrationError> {
 impl SourceAdapter for DuckDbSource {
     fn source_type(&self) -> &'static str {
         SOURCE_TYPE
+    }
+
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
+    }
+
+    fn where_rules(&self) -> Option<clyote_core::sources::row_filter::WhereRules> {
+        Some(crate::where_rules::RULES)
     }
 
     fn specification(&self) -> Option<Value> {
@@ -548,6 +560,29 @@ fn open_source_connection(config: &Map<String, Value>) -> Result<Connection, Exe
     Connection::open_with_flags(path, cfg).map_err(|_| ExecutionError::Http)
 }
 
+/// Try the stream's `where` on no row, so a column or a value the engine refuses stops here.
+fn try_where(
+    conn: &Connection,
+    schema: &str,
+    table: &str,
+    query: &Value,
+) -> Result<(), ExecutionError> {
+    let Some(condition) = row_filter::condition(query) else {
+        return Ok(());
+    };
+    let sql = format!(
+        "SELECT 1 FROM {}.{}{} LIMIT 0",
+        quote_identifier(schema),
+        quote_identifier(table),
+        row_filter::clause(Some(condition), None)
+    );
+    let refused = |_: duckdb::Error| row_filter::refused(&format!("{schema}.{table}"));
+    let mut statement = conn.prepare(&sql).map_err(refused)?;
+    // Binding is done; no row is asked for.
+    let _rows = statement.query([]).map_err(refused)?;
+    Ok(())
+}
+
 fn check_control(context: &mut SourceRunContext<'_>) -> Result<(), ExecutionError> {
     if let Some(cancel) = context.cancellation
         && cancel.is_cancelled()
@@ -615,6 +650,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             if exists == 0 {
                 return Err(ExecutionError::Response);
             }
+            try_where(&conn, schema, table, query)?;
         }
         return Ok(outcome);
     }
@@ -692,6 +728,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         };
 
         let table_sql = format!("{}.{}", quote_identifier(schema), quote_identifier(table));
+        try_where(&conn, schema, table, query)?;
+        let condition = row_filter::condition(query);
+        if condition.is_some() && committed_cursor.is_some() {
+            row_filter::note_resumed(&format!("{schema}.{table}"));
+        }
         // Only the columns the pipeline lists are selected; none listed reads them all.
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
         let select_list = clyote_core::sources::columns::select_list(
@@ -703,23 +744,40 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             match &committed_cursor {
                 Some(CursorValue::Integer(n)) => (
                     format!(
-                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} > CAST(? AS BIGINT) ORDER BY {cursor_col} ASC"
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(
+                            condition,
+                            Some(&format!("{cursor_col} > CAST(? AS BIGINT)"))
+                        )
                     ),
                     Some(n.to_string()),
                 ),
                 Some(CursorValue::Datetime(dt)) => (
                     format!(
-                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} > CAST(? AS TIMESTAMPTZ) ORDER BY {cursor_col} ASC"
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(
+                            condition,
+                            Some(&format!("{cursor_col} > CAST(? AS TIMESTAMPTZ)"))
+                        )
                     ),
                     Some(dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
                 ),
                 None => (
-                    format!("SELECT {select_list} FROM {table_sql} ORDER BY {cursor_col} ASC"),
+                    format!(
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(condition, None)
+                    ),
                     None,
                 ),
             }
         } else {
-            (format!("SELECT {select_list} FROM {table_sql}"), None)
+            (
+                format!(
+                    "SELECT {select_list} FROM {table_sql}{}",
+                    row_filter::clause(condition, None)
+                ),
+                None,
+            )
         };
 
         let mut sample = TableSample::of(context.mode, context.limits);
@@ -740,8 +798,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             .as_ref()
             .ok_or(ExecutionError::Response)?
             .column_names();
+        context.sink.columns(selected.source_index, &column_names)?;
 
         let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
+        let mut nulls = Vec::new();
         let mut batch_bytes = 0usize;
         let mut max_cursor: Option<CursorValue> = None;
 
@@ -754,9 +814,19 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 return Err(ExecutionError::Budget);
             }
             let mut obj = Map::with_capacity(column_names.len());
+            let mut replaced = RowNulls::default();
             for (idx, col_name) in column_names.iter().enumerate() {
                 let raw = row.get_ref(idx).map_err(|_| ExecutionError::Response)?;
-                obj.insert(col_name.clone(), value_ref_to_json(raw));
+                let held = !matches!(raw, ValueRef::Null);
+                let value = value_ref_to_json(raw);
+                // A number or a date that JSON and the row cannot hold, such as `NaN` or an
+                // infinite date, is written as null.
+                if held && value.is_null() {
+                    replaced
+                        .replaced
+                        .push(Replaced::new(col_name.clone(), NullReason::OutOfRange));
+                }
+                obj.insert(col_name.clone(), value);
             }
             let record = Value::Object(obj);
             let record_bytes = serde_json::to_vec(&record)
@@ -798,6 +868,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let emitted = batch.len();
                 context
                     .sink
+                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
+                context
+                    .sink
                     .owned_page(selected.source_index, std::mem::take(&mut batch))?;
                 outcome.report.records += emitted;
                 outcome.report.pages += 1;
@@ -808,6 +881,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     outcome.report.incomplete_sampling = true;
                     break;
                 }
+            }
+            if !replaced.is_empty() {
+                nulls.push((batch.len(), replaced));
             }
             batch.push(record);
             records_used += 1;
@@ -820,6 +896,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 }
                 check_control(&mut context)?;
                 let emitted = batch.len();
+                context
+                    .sink
+                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
                 context
                     .sink
                     .owned_page(selected.source_index, std::mem::take(&mut batch))?;
@@ -837,6 +916,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             }
             check_control(&mut context)?;
             let emitted = batch.len();
+            context
+                .sink
+                .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
             context.sink.owned_page(selected.source_index, batch)?;
             outcome.report.records += emitted;
             outcome.report.pages += 1;
@@ -1288,7 +1370,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut NoSecrets,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1308,7 +1393,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut NoSecrets,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1334,7 +1422,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut NoSecrets,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1367,7 +1458,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut NoSecrets,
             clock: &mut FixedClock,
-            sink: &mut sink2,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink2,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1413,6 +1507,16 @@ mod tests {
         mode: Mode,
         committed: BTreeMap<usize, Value>,
     ) -> (ExecutionOutcome, BTreeMap<usize, Vec<Value>>) {
+        try_read(config, plan, mode, committed).expect("read")
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn try_read(
+        config: &Map<String, Value>,
+        plan: &SourceDocumentPlan,
+        mode: Mode,
+        committed: BTreeMap<usize, Value>,
+    ) -> Result<(ExecutionOutcome, BTreeMap<usize, Vec<Value>>), ExecutionError> {
         let limits = Limits::default();
         let mut sink = CollectSink::default();
         let outcome = execute(SourceRunContext {
@@ -1438,12 +1542,155 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut NoSecrets,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(&mut sink, &Default::default()),
             lease_supervisor: None,
             cancellation: None,
-        })
-        .expect("read");
-        (outcome, sink.0)
+        })?;
+        Ok((outcome, sink.0))
+    }
+
+    /// `plan` with `condition` as the `where` of its one stream, as the loader puts it.
+    fn filtered(plan: &SourceDocumentPlan, condition: &str) -> SourceDocumentPlan {
+        let mut plan = plan.clone();
+        let pipeline = json!({ "streams": [{ "name": "orders", "where": condition }] });
+        row_filter::apply(DuckDbSource.where_rules(), &pipeline, &mut plan).expect("where");
+        plan
+    }
+
+    #[test]
+    fn where_keeps_its_rows_in_every_read_of_a_stream() {
+        let (path, config, plan) = tables(
+            "where",
+            "CREATE TABLE orders (id BIGINT, status VARCHAR);
+             INSERT INTO orders VALUES (1, 'paid'), (2, 'draft'), (3, 'sent'), (4, 'draft');",
+            json!([{ "name": "orders", "cursor_field": "id", "cursor_kind": "incrementing" }]),
+            json!([{ "name": "orders", "sync_mode": "incremental" }]),
+        );
+        // An OR: without its parentheses, the second read would give the rows of `paid` again.
+        let plan = filtered(&plan, "status = 'paid' OR status = 'sent'");
+        let ids = |records: &BTreeMap<usize, Vec<Value>>| -> Vec<i64> {
+            records.get(&0).map_or_else(Vec::new, |rows| {
+                rows.iter().filter_map(|row| row["id"].as_i64()).collect()
+            })
+        };
+        read(&config, &plan, Mode::Check, BTreeMap::new());
+        let (_, full) = read(&config, &plan, Mode::Read, BTreeMap::new());
+        assert_eq!(ids(&full), [1, 3]);
+        let _ = sources::warnings::take();
+        let (first, rows) = read(&config, &plan, Mode::Extract, BTreeMap::new());
+        assert_eq!(ids(&rows), [1, 3]);
+        assert!(sources::warnings::take().is_empty());
+
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "UPDATE orders SET status = 'sent' WHERE id = 2;
+                 INSERT INTO orders VALUES (5, 'draft'), (6, 'paid');",
+            )
+            .unwrap();
+        let (_, next) = read(
+            &config,
+            &plan,
+            Mode::Extract,
+            first.next_cursor_states.clone(),
+        );
+        // Row 2 matches now, behind the cursor: it is not read, and the run says so.
+        assert_eq!(ids(&next), [6]);
+        let warnings = sources::warnings::take();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("main.orders"));
+        assert!(!warnings[0].contains("paid"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_pipeline_with_where_loads_with_the_condition_in_its_plan() {
+        let _ = register_source();
+        let _ = crate::register();
+        let root =
+            std::env::temp_dir().join(format!("clyote-duckdb-where-load-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("manifests/db")).unwrap();
+        std::fs::create_dir_all(root.join("pipelines")).unwrap();
+        std::fs::write(
+            root.join("manifests/db/manifest.yaml"),
+            "api_version: clyote/v1\nkind: duckdb\nstreams:\n  - name: orders\n    json_schema:\n      type: object\n      properties:\n        id:\n          type: integer\n",
+        )
+        .unwrap();
+        let path = root.join("pipelines/pipeline.json");
+        let pipeline = json!({
+            "api_version": "clyote/v1",
+            "kind": "pipeline",
+            "id": "where-load",
+            "source": {
+                "manifest": "db",
+                "config": { "path": root.join("source.duckdb").to_str().unwrap() }
+            },
+            "destination": {
+                "manifest": "duckdb",
+                "config": { "path": root.join("destination.duckdb").to_str().unwrap() }
+            },
+            "streams": [{ "name": "orders", "sync_mode": "full_refresh", "where": "id != 1" }],
+            "output": {
+                "write_mode": "overwrite",
+                "schema": { "type": "object", "properties": { "id": { "type": "integer" } } }
+            }
+        });
+        std::fs::write(&path, serde_json::to_vec(&pipeline).unwrap()).unwrap();
+        let loaded =
+            clyote_core::load_pipeline(&path, clyote_core::LoadScope::All, None).expect("load");
+        let queries = &loaded.plan.source_adapter_plan().expect("a plan")["queries"];
+        assert_eq!(row_filter::condition(&queries[0]), Some("id <> 1"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_where_the_engine_refuses_stops_check_and_run_without_its_text() {
+        let (path, config, plan) = tables(
+            "where-refused",
+            "CREATE TABLE orders (id BIGINT);",
+            json!([{ "name": "orders" }]),
+            json!([{ "name": "orders" }]),
+        );
+        let plan = filtered(&plan, "canary_column = 'canary@example.test'");
+        for mode in [Mode::Check, Mode::Read] {
+            let Err(error) = try_read(&config, &plan, mode, BTreeMap::new()) else {
+                panic!("the column does not exist");
+            };
+            let shown = error.to_string();
+            assert!(shown.starts_with(row_filter::CODE_REFUSED), "{shown}");
+            assert!(shown.contains("main.orders"), "{shown}");
+            assert!(!shown.contains("canary"), "{shown}");
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_value_json_cannot_hold_is_counted_as_replaced_and_a_null_is_not() {
+        let (path, config, plan) = tables(
+            "replaced",
+            "CREATE TABLE readings (id BIGINT, level DOUBLE, day DATE);
+             INSERT INTO readings VALUES
+               (1, CAST('nan' AS DOUBLE), DATE '2026-01-01'),
+               (2, NULL, NULL),
+               (3, CAST('infinity' AS DOUBLE), CAST('infinity' AS DATE));",
+            json!([{ "name": "readings" }]),
+            json!([{ "name": "readings" }]),
+        );
+        let (outcome, rows) = read(&config, &plan, Mode::Read, BTreeMap::new());
+        assert_eq!(rows[&0].len(), 3);
+        let nulled = &outcome.report.nulled_values[&0];
+        assert_eq!(nulled.rows, 2);
+        assert_eq!(
+            nulled.by_field,
+            BTreeMap::from([("day".to_owned(), 1), ("level".to_owned(), 2)])
+        );
+        assert!(
+            nulled
+                .reasons
+                .keys()
+                .all(|(_, reason)| *reason == NullReason::OutOfRange)
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

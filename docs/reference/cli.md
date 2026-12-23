@@ -47,7 +47,7 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote detect pagination <name> [--stream S]` | Probes how the API of a manifest pages and writes what it finds; `--plan` writes nothing. | the manifest |
 | `clyote infer schema <name>` | Infers each stream's schema from a sample of the API of a manifest; `--plan` writes nothing. | the manifest |
 | `clyote validate [pipeline\|file]` | Checks documents, offline. | nothing |
-| `clyote check [pipeline] [--only source\|destination] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. | nothing |
+| `clyote check [pipeline] [--only source\|destination] [--notify] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). | nothing |
 | `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline. | the destination |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` or `interval_seconds` of each pipeline the file lists and starts the runs itself. `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. | the destination |
@@ -432,7 +432,7 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
 - `clyote infer schema NAME` reads a bounded sample from the API of a manifest, infers each stream's
   JSON Schema and writes it to the manifest. `NAME` is its id under `manifests/`, or its file; `--plan`
   prints the manifest and writes nothing, and `--out` writes another file. A stream is keyed by namespace
-  and name: `--stream` takes `NAME` or `NAMESPACE/NAME`, and streams of one name in different namespaces
+  and name: `--stream` takes `NAME` or `NAMESPACE/NAME` (here and in every command that names a stream, `NAME` alone is enough when one stream has it), and streams of one name in different namespaces
   each get the schema of their own records. Each stream is sampled on its own: `--max-pages` bounds its
   pages, and `--max-records` is shared among the streams. A sample that reaches a bound uses what it
   read and says that the source may have more. A stream that already declares a schema (a file, a
@@ -686,6 +686,7 @@ would happen and writes nothing.
 - `--record <folder>` runs the command against the live source as usual and, when it succeeds, writes the folder: `index.json`, one `NNNN.request.json` and `NNNN.response.json` per exchange, and a copy of the pipeline document as `pipeline.yaml`. The folder must not exist. The last line of the command says that it holds the records the source returned. The index holds the SHA-256 digest of every file, and a replay refuses a file that does not match. `--record` writes files, so it is an effect of the command, and `clyote mcp` does not pass it.
 - `--replay <folder>` runs the same command against the recording: nothing leaves the machine, and secrets are answered with a placeholder. The run fails with `CLY-RECORDING-UNMATCHED` when it sends a request the recording does not hold, and with `CLY-RECORDING-UNUSED` when it leaves an exchange unasked for. A request matches on method, URL and body; the order of the query parameters and a fragment decide nothing, and headers are not compared. Each exchange answers once.
 - The two flags cannot be used together.
+- `--record` is refused for a Pipeline with [`protect`](../operations/personal-data.md#protect-a-field-before-it-is-written) (`CLY-PROTECT-RECORDING`): a recording keeps what the source sent.
 
 **A recording holds the records of the source as they came, personal data included.** Record against test data, or read the files before you commit them. The credentials are removed by construction, not by review. Only the `accept` and `content-type` request headers are kept, response headers that set cookies or carry credentials are dropped, and every value of every secret the run read, and every token the run obtained with one (a login, an OAuth grant, a signed assertion), is replaced by `redacted` in URLs and bodies, in its raw, percent-encoded, JSON-escaped and Base64 spellings. A secret or a token shorter than 8 bytes cannot be removed safely, and the recording is refused. So is a recording of a source whose answer echoes a credential, a run that sends more than 64 requests, a body over 256 KiB or a recording over 2 MiB. Nothing is written when a recording is refused. The codes are `CLY-RECORDING-REFUSED`, `CLY-RECORDING-INVALID`, `CLY-RECORDING-IO`, `CLY-RECORDING-UNMATCHED` and `CLY-RECORDING-UNUSED`; see the [diagnostic codes](diagnostics.md).
 

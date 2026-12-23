@@ -560,6 +560,15 @@ impl Pagination {
         self.templates().any(Template::may_read_last_record)
     }
 
+    /// What the token of a next page reads of the response or its last record (see
+    /// [`Template::page_record_keys`]): the value a continued read saves.
+    pub(super) fn token_reads(&self) -> Option<Vec<Vec<String>>> {
+        match &self.strategy {
+            Strategy::Cursor { value, .. } => value.page_record_keys(),
+            Strategy::Increment { .. } => Some(Vec::new()),
+        }
+    }
+
     /// Whether a saved position can resume this paginator: a cursor token sent as a request
     /// option or a JSON body field. A `RequestPath` token is a whole URL and a count is not a
     /// token, so neither is saved.

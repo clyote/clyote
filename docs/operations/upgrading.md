@@ -1,5 +1,15 @@
 # Upgrading
 
+## From 0.3.0 to 0.3.1
+
+Your data, state and documents stay as they are. Five things behave differently:
+
+- **PostgreSQL change capture with `columns:`** stops with `CLY-POSTGRES-CDC-COLUMNS-CHANGED` after a listed column is renamed. Before, its values were left out. [Column selection](../reference/sources/postgres.md#column-selection) says how to go on.
+- **MySQL change capture** reads invisible columns in the first copy too. A table that was already copied keeps its older rows without them until you reset the state of the stream.
+- **The counts of values written as null** leave out what was already null in the source, and take in values that were not counted before. An alert on `rows_with_nulled_values` can change its number. The `valid_records` check gives the same verdicts.
+- **`clyote mcp install`** says "added" only after it finds the entry in the client's configuration. A script that ignored a client that writes nothing now sees `CLY-MCP-CLIENT-COMMAND-FAILED`.
+- **A Pipeline or a manifest that uses a new key** (`protect`, `notify`, `where`, `questions`, `min_clyote`) is refused by 0.3.0 as an unknown field. Remove those keys before you go back.
+
 ## From 0.2.0 to 0.3.0
 
 Your data and state stay as they are, and your documents are still read: the output contract version is still 3 and `api_version` is still `clyote/v1`. What changes is what you type, what a schedule does, how a new Pipeline is laid out, and [a few runs that behave differently](#runs-that-behave-differently).

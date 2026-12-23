@@ -300,7 +300,9 @@ jobs:
         run: |
           grep -q '^test cdc::tests::live_postgres_dynamic_discover_and_logical_replication_cdc ' target/ci/postgres/tests.log
           grep -q '^test database_sources::postgresql::postgres_captures_changes ' target/ci/postgres/tests.log
+          grep -q '^test database_sources::postgresql::postgres_hashes_a_key_in_changes ' target/ci/postgres/tests.log
           grep -q '^test database_sources::postgresql::postgres_captures_values ' target/ci/postgres/tests.log
+          grep -q '^test database_sources::postgresql::postgres_refuses_a_renamed_column_until_the_state_is_reset ' target/ci/postgres/tests.log
       - name: Stop the logical-replication PostgreSQL
         if: always()
         run: docker rm --force clyote-postgres-cdc >/dev/null 2>&1 || true
@@ -446,8 +448,8 @@ jobs:
             exit 1
           fi
           # How many tests ran, were ignored or filtered out; fails when none ran.
-          # 32 = 12 (the client: 10 and 2 in two files), 2 (conformance), 4 (flat parts run), 2 (audit battery), 1 (end-to-end proof), 1 (schema drift proof), 1 (contract migration proof) and 9 (write-mode suite: the 8 scenarios and the resume after a crash, each over every output format).
-          dev/scripts/count-executed-tests.sh 'Cloud Storage emulator (gate subset)' target/ci/gcs-emulator/tests.log 32
+          # 33 = 12 (the client: 10 and 2 in two files), 2 (conformance), 4 (flat parts run), 2 (audit battery), 2 (end-to-end proof and notify recovery), 1 (schema drift proof), 1 (contract migration proof) and 9 (write-mode suite: the 8 scenarios and the resume after a crash, each over every output format).
+          dev/scripts/count-executed-tests.sh 'Cloud Storage emulator (gate subset)' target/ci/gcs-emulator/tests.log 33
       - name: Retain the emulator's own log
         if: always()
         run: docker logs ${{ job.services.floci-gcp.id }} > target/ci/gcs-emulator/emulator.log 2>&1 || true

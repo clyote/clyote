@@ -3,8 +3,8 @@
 //!
 //! The scratch folder is in the system's temporary folder, so a failure or an interrupt leaves no
 //! file in the bundle.
-use super::{create::render_pipeline, install::Stage, manifest_yaml};
-use crate::commands::manifest::{detect_pagination, infer_schema, records, subject};
+use super::{create::render_pipeline, install::Stage};
+use crate::commands::manifest::{detect_pagination, edit, infer_schema, records, subject};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -155,9 +155,11 @@ pub(crate) fn read_page(pipeline: &Path, stream: &str) -> Result<Page, String> {
     })
 }
 
-/// Set where the records of `stream` are, from the field a response holds them in.
+/// Set where the records of `stream` are, from the field a response holds them in. The comments
+/// of the draft stay.
 pub(crate) fn set_records_path(scratch: &Scratch, stream: &str, field: &str) -> Result<(), String> {
-    let mut manifest = scratch.document()?;
+    let before = scratch.document()?;
+    let mut manifest = before.clone();
     if let Some(found) = manifest["streams"].as_array_mut().and_then(|streams| {
         streams
             .iter_mut()
@@ -165,7 +167,9 @@ pub(crate) fn set_records_path(scratch: &Scratch, stream: &str, field: &str) -> 
     }) {
         records::set_records_path(found, field);
     }
-    let yaml = manifest_yaml(&manifest);
+    let text =
+        String::from_utf8(scratch.text()?).map_err(|_| "the draft is not text".to_owned())?;
+    let yaml = edit::rewrite(&scratch.manifest, &text, &before, &manifest, false)?;
     std::fs::write(&scratch.manifest, yaml).map_err(|_| "the draft could not be staged".to_owned())
 }
 

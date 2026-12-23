@@ -51,6 +51,7 @@ pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
                 }
             }
         }
+        super::source::print_questions(&clyote_core::native_manifest::questions(&value));
         print_run_progress(&value);
     }
     ExitCode::from(EXIT_SUCCESS)
@@ -102,6 +103,9 @@ fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
                 }
             } else {
                 for line in program_lines(&loaded, &secrets) {
+                    println!("{line}");
+                }
+                for line in super::notify::lines(&document, Some(&loaded)) {
                     println!("{line}");
                 }
             }
@@ -162,6 +166,9 @@ fn summary(loaded: &ValidatedConfiguration, document: &Value, secrets: &[String]
     if !stages.is_empty() {
         summary["stages"] = Value::Array(stages);
     }
+    super::protected::mark(&mut summary, loaded);
+    super::notify::mark(&mut summary, document, Some(loaded));
+    super::filtered::mark(&mut summary, loaded);
     if !loaded.normalized_config.is_null() {
         summary["config"] = loaded.normalized_config.clone();
     }
@@ -194,6 +201,8 @@ fn program_lines(loaded: &ValidatedConfiguration, secrets: &[String]) -> Vec<Str
     for (stream, checks) in quality.as_object().into_iter().flatten() {
         lines.push(format!("quality {stream}: {checks}"));
     }
+    lines.extend(super::protected::lines(loaded));
+    lines.extend(super::filtered::lines(loaded));
     lines
 }
 
@@ -213,6 +222,13 @@ fn terminal_lines(
     if !secrets.is_empty() {
         lines.push(table::clean(&format!("secrets: {}", secrets.join(", "))));
     }
+    lines.extend(
+        super::protected::lines(loaded)
+            .into_iter()
+            .chain(super::notify::lines(document, Some(loaded)))
+            .map(|line| table::clean(&line)),
+    );
+    lines.extend(super::filtered::lines(loaded));
     let quality = loaded.plan.quality().describe();
     for (stream, checks) in quality.as_object().into_iter().flatten() {
         let title = format!("quality {}", clyote_core::commit::stream_label(stream));

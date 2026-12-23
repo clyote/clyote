@@ -1,5 +1,6 @@
 //! Versioned destination control columns and durable record context projection.
 use super::{Mapper, MappingError, PAYLOAD_FIELD, lossless_json};
+use crate::execution::RowNulls;
 use serde_json::{Map, Value};
 
 use crate::output_contract::{ControlValues, RowInput};
@@ -46,8 +47,8 @@ impl Mapper {
         .map(|(mapped, _)| mapped)
     }
 
-    /// [`map_record_with_metadata`](Self::map_record_with_metadata), and the names of the
-    /// declared fields whose value was written as null (never a value).
+    /// [`map_record_with_metadata`](Self::map_record_with_metadata), and what was written as
+    /// null in the record (never a value).
     pub fn map_record_with_metadata_counted(
         &self,
         stream_index: usize,
@@ -55,7 +56,7 @@ impl Mapper {
         record: &Value,
         extracted_at: chrono::DateTime<chrono::Utc>,
         key_fields: &[&str],
-    ) -> Result<(Value, Vec<String>), MappingError> {
+    ) -> Result<(Value, RowNulls), MappingError> {
         self.map_record_metadata(
             stream_index,
             record_index,
@@ -78,7 +79,7 @@ impl Mapper {
         extracted_at: chrono::DateTime<chrono::Utc>,
         key_fields: &[&str],
         as_sent: Option<&str>,
-    ) -> Result<(Value, Vec<String>), MappingError> {
+    ) -> Result<(Value, RowNulls), MappingError> {
         self.map_record_metadata(
             stream_index,
             record_index,
@@ -101,7 +102,7 @@ impl Mapper {
         context: &RecordContext,
         key_fields: &[&str],
         as_sent: Option<&str>,
-    ) -> Result<(Value, Vec<String>), MappingError> {
+    ) -> Result<(Value, RowNulls), MappingError> {
         self.map_record_metadata(
             stream_index,
             record_index,
@@ -139,8 +140,8 @@ impl Mapper {
         .map(|(mapped, _)| mapped)
     }
 
-    /// [`map_record_with_context`](Self::map_record_with_context), and the names of the declared
-    /// fields whose value was written as null (never a value).
+    /// [`map_record_with_context`](Self::map_record_with_context), and what was written as null
+    /// in the record (never a value).
     pub fn map_record_with_context_counted(
         &self,
         stream_index: usize,
@@ -148,7 +149,7 @@ impl Mapper {
         record: &Value,
         context: &RecordContext,
         key_fields: &[&str],
-    ) -> Result<(Value, Vec<String>), MappingError> {
+    ) -> Result<(Value, RowNulls), MappingError> {
         self.map_record_metadata(
             stream_index,
             record_index,
@@ -172,11 +173,11 @@ impl Mapper {
         context: Option<&RecordContext>,
         key_fields: &[&str],
         as_sent: Option<&str>,
-    ) -> Result<(Value, Vec<String>), MappingError> {
+    ) -> Result<(Value, RowNulls), MappingError> {
         let Some(names) = &self.metadata_names else {
             return self
                 .map_record(stream_index, record_index, record)
-                .map(|mapped| (mapped, Vec::new()));
+                .map(|mapped| (mapped, RowNulls::default()));
         };
         let canonical = lossless_json(record).map_err(|_| {
             MappingError::new(

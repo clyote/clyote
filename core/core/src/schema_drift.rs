@@ -354,6 +354,41 @@ pub struct StreamDefinition {
     pub cursor_field: Option<String>,
     /// The kind of the cursor (`datetime`, `incrementing`, `sync_token`), when it has one.
     pub cursor_kind: Option<String>,
+    /// The `protect` the committed rows of the stream were written under: each path, as the
+    /// source sends it, with `hash` or `drop`. Empty when they were written as the source sent
+    /// them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub protect: BTreeMap<String, String>,
+    /// What tells one hash key from another, when a field is hashed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protect_key_check: Option<String>,
+    /// The protection of a run that changed it and has not committed: it may have published
+    /// rows under it already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<PendingProtect>,
+}
+
+/// The `protect` of a run that has not committed, recorded before any of its rows can be
+/// published and cleared when its commit is recorded.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PendingProtect {
+    /// As [`StreamDefinition::protect`].
+    #[serde(default)]
+    pub protect: BTreeMap<String, String>,
+    /// As [`StreamDefinition::protect_key_check`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protect_key_check: Option<String>,
+    /// The run took the change after a state reset, which keeps the rows written before.
+    #[serde(default)]
+    pub reset: bool,
+}
+
+impl PendingProtect {
+    /// Whether a run under `definition` writes rows as this one did.
+    #[must_use]
+    pub fn matches(&self, definition: &StreamDefinition) -> bool {
+        self.protect == definition.protect && self.protect_key_check == definition.protect_key_check
+    }
 }
 
 impl StreamDefinition {

@@ -33,7 +33,9 @@ pub use config::{ConfiguredWriteMode, DestinationConfig, StagingMethod};
 pub use plan::{
     JOB_ID_CLAIM_SQL, QueryPlan, WriteMode, combine_transaction_plans, plan_write, query_job_id,
 };
-pub use record::{OutputMetadata, RecordError, map_output_record, map_record};
+pub use record::{
+    OutputMetadata, RecordError, map_output_record, map_output_record_counted, map_record,
+};
 pub use schema::{
     FieldSchema, ROW_ORDINAL_COLUMN, SchemaError, output_schema, project_schema,
     staging_table_definition,

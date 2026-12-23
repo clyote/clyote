@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::{ExecutionError, ExecutionOutcome, Result};
 use crate::commit::{CursorStateKind, MAX_BOUNDARY_RECORD_DIGESTS};
 use crate::digest::sha256_hex;
+use crate::protect::Protection;
 
 /// The column holds dates or times and the stream does not say `cursor_kind: datetime`.
 pub const CURSOR_NEEDS_DATETIME_CODE: &str = "CLY-SOURCE-CURSOR-NEEDS-DATETIME";
@@ -121,7 +122,10 @@ pub fn parse_cursor_time(value: &str) -> Option<DateTime<Utc>> {
 
 /// The read of one stream by a date or time column. The query takes the committed instant again
 /// (`>=`), and a row the last run delivered at that instant is dropped. A row is known by a digest
-/// of all of it, so one that changed without its cursor moving is delivered again.
+/// of all of it as the stream's `protect` leaves it, so one whose written columns changed without
+/// its cursor moving is delivered again.
+///
+/// An adapter gets one from [`SourceSink::date_cursor`](crate::protect::SourceSink::date_cursor).
 pub struct DateCursor {
     committed: Option<DateTime<Utc>>,
     /// The rows of the committed instant that were delivered, by digest, with their number.
@@ -130,17 +134,33 @@ pub struct DateCursor {
     /// The rows of `latest`, or `None` when they are too many to keep: the next run then
     /// delivers that instant again, and loses nothing.
     held: Option<BTreeMap<String, u32>>,
+    /// Applied to a row before its digest: the state keeps the digests, and a plain one of a row
+    /// that held a protected value could be guessed.
+    protection: Protection,
+    stream_index: usize,
 }
 
 impl DateCursor {
     /// `committed` is the saved value, and `delivered` what the checkpoint kept beside it.
-    pub fn resume(committed: Option<DateTime<Utc>>, delivered: BTreeMap<String, u32>) -> Self {
+    pub(crate) fn resume(
+        committed: Option<DateTime<Utc>>,
+        delivered: BTreeMap<String, u32>,
+    ) -> Self {
         Self {
             committed,
             delivered,
             latest: None,
             held: None,
+            protection: Protection::none(),
+            stream_index: 0,
         }
+    }
+
+    /// Digest the rows of the stream at `stream_index` as `protection` leaves them.
+    pub(crate) fn protected_by(mut self, protection: &Protection, stream_index: usize) -> Self {
+        self.protection = protection.clone();
+        self.stream_index = stream_index;
+        self
     }
 
     /// Whether the row whose cursor value is `at` is to be delivered: `false` for a row the last
@@ -155,7 +175,13 @@ impl DateCursor {
         }
         // The exact text of the row: the canonical form of RFC 8785 rounds large numbers, so two
         // rows that differ in a long integer or a decimal would look alike in it.
-        let digest = sha256_hex(serde_json::to_vec(record).map_err(|_| ExecutionError::Response)?);
+        let text = if self.protection.protects(self.stream_index) {
+            let guard = self.protection.guard(self.stream_index);
+            serde_json::to_vec(guard.clear(record.clone())?.0.value())
+        } else {
+            serde_json::to_vec(record)
+        };
+        let digest = sha256_hex(text.map_err(|_| ExecutionError::Response)?);
         if self.latest == Some(at)
             && let Some(held) = self.held.as_mut()
         {

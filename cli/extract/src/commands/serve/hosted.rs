@@ -233,12 +233,20 @@ impl HostedRunner for InProcessRunner {
         };
         if entry.transform {
             return match &self.transform {
-                Some(transform) => transform.run(
-                    &pipeline.id,
+                Some(transform) => crate::commands::notify::hosted_stage(
                     &entry.pipeline,
                     entry.stage.as_deref(),
                     entry.pin.as_deref(),
-                    idempotency_key,
+                    &self.cancellation,
+                    || {
+                        transform.run(
+                            &pipeline.id,
+                            &entry.pipeline,
+                            entry.stage.as_deref(),
+                            entry.pin.as_deref(),
+                            idempotency_key,
+                        )
+                    },
                 ),
                 None => (500, br#"{"code":"runtime_unavailable"}"#.to_vec()),
             };

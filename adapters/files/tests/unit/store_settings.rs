@@ -167,7 +167,10 @@ fn run(
         http: &mut UnusedHttp,
         secrets,
         clock: &mut FixedClock,
-        sink: &mut NullSink,
+        sink: clyote_core::protect::SourceSink::new(
+            &mut NullSink,
+            &clyote_core::protect::UNPROTECTED,
+        ),
         lease_supervisor: None,
         cancellation: None,
     })

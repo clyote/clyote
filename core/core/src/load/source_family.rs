@@ -95,9 +95,11 @@ pub(super) fn load_registered_source(
             "config",
             "transform",
             "enrich",
+            crate::protect::KEY_FIELD,
         ],
         &mut errors,
     );
+    let protected = declared_protection(&source_type, &pipeline, &mut errors);
     crate::validation::validate_source_identity(&pipeline, &mut errors);
     crate::execution::validate_pipeline_limits(&pipeline, &mut errors);
     crate::execution::validate_pipeline_resources(&pipeline, &mut errors);
@@ -110,8 +112,15 @@ pub(super) fn load_registered_source(
         return Err(ValidationFailure(errors));
     }
 
-    let source_plan = sources::compile_source_document(&source_type, &source, &pipeline)
-        .map_err(|error| ValidationFailure(vec![error]))?;
+    let mut source_plan = sources::compile_source_document(
+        &source_type,
+        &source,
+        &sources::row_filter::without(without_protection(&pipeline)),
+    )
+    .map_err(|error| ValidationFailure(vec![error]))?;
+    let where_rules = sources::registered(&source_type).and_then(|adapter| adapter.where_rules());
+    sources::row_filter::apply(where_rules, &pipeline, &mut source_plan)
+        .map_err(ValidationFailure)?;
     if selected_destination_type.is_empty() {
         let mut plan = execution::ExecutionPlan::from_source_document_plan(
             source_plan.clone(),
@@ -130,6 +139,8 @@ pub(super) fn load_registered_source(
                 "Source type returned an invalid compiled plan.",
             )])
         })?;
+        plan.bind_family_protection(protected, None)
+            .map_err(ValidationFailure)?;
         let source_semantic_sha256 =
             semantic_sha256(&source).map_err(|error| ValidationFailure(vec![error]))?;
         let pipeline_semantic_sha256 =
@@ -246,6 +257,23 @@ pub(super) fn load_registered_source(
     let destination_bytes = if !derived
         && crate::documents::default_output_schemas(&mut destination, &names, &schemas, false)
     {
+        serde_json::to_vec(&destination).expect("a JSON value serializes")
+    } else {
+        destination_bytes
+    };
+    // The rows written no longer hold what was protected: the declared schema says so.
+    if !protected.is_empty() {
+        let declared: Vec<_> = source_plan
+            .selected_streams
+            .iter()
+            .map(|selected| {
+                let stream = &source_plan.streams[selected.source_index];
+                (stream.name.as_str(), stream.json_schema.as_ref())
+            })
+            .collect();
+        errors.extend(protected.shared_drops(&destination, false, &declared));
+    }
+    let destination_bytes = if protected.rewrite_destination(&mut destination, false) {
         serde_json::to_vec(&destination).expect("a JSON value serializes")
     } else {
         destination_bytes
@@ -480,6 +508,8 @@ pub(super) fn load_registered_source(
         )])
     })?;
     super::object_destination::validate_partition_plan(&plan)?;
+    plan.bind_family_protection(protected, Some(&destination))
+        .map_err(ValidationFailure)?;
     let source_semantic_sha256 =
         semantic_sha256(&source).map_err(|error| ValidationFailure(vec![error]))?;
     let pipeline_semantic_sha256 =
@@ -637,4 +667,57 @@ fn deduplication_refusals(
             })
         })
         .collect()
+}
+
+/// What a family Pipeline protects. Refused where the rows are not this source's to protect: a
+/// view reads rows already written, and a stage reads its source itself.
+fn declared_protection(
+    source_type: &str,
+    pipeline: &Value,
+    errors: &mut Vec<Diagnostic>,
+) -> crate::protect::Declared {
+    let view = sources::committed_record_key_of(source_type).is_some();
+    let staged = pipeline.get("transform").is_some() || pipeline.get("enrich").is_some();
+    if view || staged {
+        let message = if view {
+            "A view reads rows already written. Add protect to the Pipeline that writes them."
+        } else {
+            "A transform or enrich stage reads this source itself, so protect cannot apply. Write the protected rows with a Pipeline of their own and let the stage read them."
+        };
+        let streams = pipeline.get("streams").and_then(Value::as_array);
+        for (position, stream) in streams.into_iter().flatten().enumerate() {
+            if stream.get(crate::protect::FIELD).is_some() {
+                errors.push(diagnostic(
+                    crate::protect::CODE_SOURCE_UNSUPPORTED,
+                    "pipeline",
+                    format!("/streams/{position}/{}", crate::protect::FIELD),
+                    message,
+                ));
+            }
+        }
+        return crate::protect::Declared::default();
+    }
+    let mut declared = crate::protect::Declared::parse(pipeline).unwrap_or_else(|found| {
+        errors.extend(found);
+        crate::protect::Declared::default()
+    });
+    declared.flat =
+        sources::registered(source_type).is_some_and(|adapter| adapter.nested_values_are_text());
+    declared
+}
+
+/// The Pipeline as a source family reads it: the core applies what it protects, and a family
+/// refuses a key it does not know.
+fn without_protection(pipeline: &Value) -> Value {
+    let mut pipeline = pipeline.clone();
+    if let Some(map) = pipeline.as_object_mut() {
+        map.remove(crate::protect::KEY_FIELD);
+    }
+    let streams = pipeline.get_mut("streams").and_then(Value::as_array_mut);
+    for stream in streams.into_iter().flatten() {
+        if let Some(stream) = stream.as_object_mut() {
+            stream.remove(crate::protect::FIELD);
+        }
+    }
+    pipeline
 }

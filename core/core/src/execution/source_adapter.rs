@@ -6,17 +6,24 @@ impl crate::sources::SourceAdapter for ExecutionPlan {
         crate::sources::SourceType::API.as_str()
     }
 
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
+    }
+
     fn execute(
         &self,
         context: crate::sources::SourceRunContext<'_>,
     ) -> Result<ExecutionOutcome, ExecutionError> {
         let started = context.clock.elapsed();
         let mode = context.mode;
+        // This source protects each record as it judges it, so its pages do not pass the
+        // context's sink again.
+        let (sink, _) = context.sink.into_parts();
         let mut outcome = self.execute_with_cursor_state(
             context.http,
             context.secrets,
             context.clock,
-            context.sink,
+            sink,
             context.limits,
             context.mode,
             context.pins,

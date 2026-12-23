@@ -23,7 +23,87 @@ Clyote runs on your machine or in your cloud account. The project receives no da
 - **Do not send it to a model.** Use `allow_input`, or a transform stage that [masks the text first](enrich.md#sending-less-to-the-model-allow_input).
 - **Limit who reads it.** Access is that of your bucket, directory or database. Encryption at rest is theirs too. In a local directory, Clyote creates files with the permissions your `umask` gives: `umask 077` keeps them from the other accounts of the machine.
 
-Every other field stays in the raw table, because `_clyote_record_json` holds the whole record. Mask it in a transform stage, and restrict who can read the raw tables.
+Every other field stays in the raw table, because `_clyote_record_json` holds the whole record. A transform
+stage reads rows that are already written. To keep a value out of them, use
+[`protect`](#protect-a-field-before-it-is-written).
+
+## Protect a field before it is written
+
+`protect` on a stream removes a field, or replaces its value with a keyed hash, as each record is read. The original value then reaches no table, file, raw copy, `_clyote_record_json`, sample, export, log or state.
+
+```yaml
+api_version: clyote/v1
+kind: pipeline
+id: customers
+
+extract:
+  source:
+    manifest: crm
+    secrets:
+      token: env:CRM_TOKEN
+  destination:
+    manifest: local
+    config:
+      format: parquet
+      path: data
+  streams:
+    - name: customers
+      sync_mode: full_refresh
+      protect:
+        email: hash
+        address.street: drop
+  output:
+    write_mode: overwrite
+    protect_key: env:CUSTOMERS_HASH_KEY
+```
+
+- A path is names joined by dots, as the source sends them. An array on the way applies to each element. A `files` source writes a nested value as one text column, so protect the whole column. A column whose name holds a dot must be declared in the source's `columns`.
+- `drop` removes the field. A field of the primary key cannot be dropped.
+- `hash` writes HMAC-SHA-256 of the value as 64 hexadecimal digits. `output.protect_key` is a secret reference, never the key itself. The key holds at least 32 bytes: `openssl rand -base64 32` makes one.
+
+`clyote validate`, `clyote run --plan`, `clyote show pipeline` and `clyote sample` print a `Protected:` line for each stream. Before the first run, check it and read a sample: `clyote sample` shows rows as a run writes them, and needs the key.
+
+### What a hash does not hide
+
+A keyed hash is pseudonymization. Equal values give equal hashes, in every stream and Pipeline that uses the key, so joins still work and rows about one person still link. **Whoever has the key can test guesses:** hash a known email address and look for it. Keep the key away from the people who read the data.
+
+The same hash needs the same text. Upper and lower case differ. A number is hashed as its plain decimal spelling, so the number `10.50` and the text `"10.5"` give one hash, and the text `"10.50"` another. A date or a binary value is hashed as the source writes it. In a CSV or JSON file a hashed column is hashed as the file writes it, so `+5511999990000` keeps its `+` and a long identifier keeps every digit. Excel keeps 15 digits of a number: store identifiers as text there.
+
+### Change `protect` later
+
+`protect` changes nothing already written. Old rows, old versions of a table and the run history keep what they held.
+
+A change to `protect` on a stream with written rows is refused with `CLY-PROTECT-CHANGED`, except in these two cases:
+
+- A run with `write_mode: overwrite` or `overwrite_deduped` into files replaces the rows. Earlier versions of the table keep the original values.
+- After `clyote reset state <pipeline> --stream <stream>`, a run into files takes the change in any write mode. The rows written before keep the original values.
+
+A run that changed `protect` may have written rows before it failed. Until a run commits, the stream takes only the same `protect`, an overwrite into files, or a change made after another reset.
+
+Know these before you rely on the refusal:
+
+- **A table destination is not checked after a reset.** The run goes on without a warning, and the old originals stay beside the new rows. Empty the table first.
+- **A reset with `append_deduped` can double rows.** If the primary key is newly hashed, or hashed under another key, the new rows do not match the old ones and both stay.
+- **ClickHouse, Kafka, Pub/Sub and Google Sheets destinations keep no record of `protect`.** A later change is not detected there. `clyote validate` says so.
+- **A new key** hashes the same value differently, so old and new rows no longer join. The first run warns with `CLY-PROTECT-KEY-CHANGED`. It is refused where rows are matched on a hashed primary key. In `append` mode, a database stream with a date cursor writes the rows at the last cursor instant once more.
+
+### What `protect` refuses and does not cover
+
+`clyote validate` refuses a protected field that something else reads or keeps, such as a cursor, date partitioning, a filter, an added field, the paginator or a quality check, and names that use. A view and a `transform` or `enrich` stage cannot protect: add `protect` to the Pipeline that writes the rows. Streams that share one `output.schema` must not lose or retype a column another one keeps. `clyote sample --record` and `clyote check --record` refuse a Pipeline with `protect`, because a recording keeps what the source sent.
+
+A child stream keeps a digest of each partition value in its state, and `partition_retry` keeps the value itself. `clyote validate` refuses a protected field with the name of the partition field or of the parent key. It cannot tell when a record holds the same value under another name, so do not protect a field that partitions its stream.
+
+With change capture on PostgreSQL, a change logged before a column was dropped still holds the column, and a protected stream stops. List the columns to read with the stream's [`columns`](../reference/sources/postgres.md#column-selection), or reset the stream.
+
+A protected field that is not there does not always stop a run:
+
+- For a database table, a column that is missing or renamed stops the run.
+- For an API or a file, a run where no record had the field warns with `CLY-PROTECT-FIELD-UNSEEN`. Check the spelling: if the source renamed the field, its value is not protected.
+
+Not covered:
+
+- What is inside a file that a run lands as it is.
+- `clyote create manifest`, `clyote detect pagination` and `clyote infer schema`, which read an API with no Pipeline. What they write keeps field names and types, not values.
 
 ## Erase it
 

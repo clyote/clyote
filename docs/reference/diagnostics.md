@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-946 codes in 111 families.
+966 codes in 114 families.
 
 ## adapter
 
@@ -750,6 +750,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-MANIFEST-BUDGET-EXCEEDED` | Conditional streams exceed the bounded stream expansion limit. | Reduce the conditional streams so that the manifest expands to fewer streams than the bounded limit. |
+| `CLY-MANIFEST-CLYOTE-TOO-OLD` | The manifest's min_clyote names a newer Clyote than this one. | Install the Clyote version that min_clyote names, or a newer one. |
 | `CLY-MANIFEST-COMPONENT-UNSUPPORTED` | The manifest uses a component, field or template outside the subset Clyote runs. | Remove or replace the element at the reported path. |
 | `CLY-MANIFEST-CONFIG-SCHEMA-INVALID` | The config schema of the manifest or of the source type is absent from its place, malformed or unsupported. | Declare a valid config_schema in the manifest, or fix the one the message names. |
 | `CLY-MANIFEST-CONFIG-SCHEMA-MISSING` | The manifest or the registered source type does not declare a config schema. | Declare config_schema in the manifest. |
@@ -916,6 +917,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MYSQL-STREAM-INVALID` | A MySQL source stream has a missing, mistyped, or unknown field. | Give each stream a valid name and only allowed fields. |
 | `CLY-MYSQL-STREAMS-INVALID` | The MySQL source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the manifest. |
 
+## notify
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-NOTIFY-NOT-DELIVERED` | A notify target did not get its notice, or the run history that recovery is read from could not be read. The run is unchanged. | See reason. The secret in notify.url must hold a reachable https address (a private host needs network.allow_hosts). Test with clyote check --notify. |
+
 ## only
 
 | Code | Meaning | Action |
@@ -991,6 +998,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-POSTGRES-AUTH-INVALID` | The pipeline auth mode is neither password nor gcp_iam. | Use auth: password or auth: gcp_iam. |
+| `CLY-POSTGRES-CDC-COLUMNS-CHANGED` | A change in the log holds its columns under other names than the table has now, so columns: would leave a value out of it. | Name the columns in columns: as the table has them now, then run clyote reset state <pipeline> --stream <stream> for a new snapshot. |
 | `CLY-POSTGRES-CDC-RELATION-UNSUPPORTED` | A stream of a PostgreSQL change capture names a relation whose changes the log does not report under that name. | Name an ordinary logged table as the stream, as the message says, or read the relation with replication_method standard. |
 | `CLY-POSTGRES-CLIENT-CERTIFICATE-INCOMPLETE` | Client authentication names only one of client_certificate and client_key. | Supply both in secrets, or neither. |
 | `CLY-POSTGRES-CLIENT-CERTIFICATE-NEEDS-TLS` | Client authentication is configured with ssl_mode disable. | Use verify-full with a client certificate. |
@@ -1041,6 +1049,25 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `ENR-PROMPT-FILE-UNREADABLE` | A prompt file cannot be read, or is not a valid MiniJinja template. | Fix the path or the template syntax. |
+
+## protect
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-PROTECT-CHANGED` | protect or protect_key changed on a stream with written rows. Only an overwrite of a view, or a run after a state reset, takes the change. | Reset the stream with clyote reset state and reload it, or write it under a new stream name. |
+| `CLY-PROTECT-CURSOR` | protect names a cursor field or a field of the streaming position, whose value is kept in the state. | Remove the field from protect, or use a cursor that holds nothing to protect. |
+| `CLY-PROTECT-FIELD-IN-USE` | protect names a field used outside its record: by another stream, the paginator, a filter, a file, partitioning or a quality check. | Remove the field from protect, or remove the use of it that the message names. |
+| `CLY-PROTECT-FIELD-MISMATCH` | A record does not fit a protected path (another spelling or shape, a rename, or a column the table did not name), so it is not written. | Write the path in protect as the source sends it. If a column was dropped or renamed, list the stream's columns, or reset the stream. |
+| `CLY-PROTECT-FIELD-UNDECLARED` | The stream's schema declares nothing at the level of a protected field, so validate cannot check how it is spelled. | Check the spelling with clyote sample, or declare the field in the manifest. |
+| `CLY-PROTECT-FIELD-UNKNOWN` | The stream's schema declares fields at that level and none has the name written in protect. | Correct the name, or declare the field in the manifest. |
+| `CLY-PROTECT-FIELD-UNSEEN` | No record of the run had a protected field. | Check the spelling. If the source renamed the field, its value is not protected. |
+| `CLY-PROTECT-INVALID` | A protect map is malformed, is on a stream the source does not read, or leaves a stream schema that does not compile. | Write protect as a map of field paths to hash or drop, on a stream the source lists. The message names the rule. |
+| `CLY-PROTECT-KEY-CHANGED` | protect_key changed since the last committed run: values hashed from now on do not match the older rows. | Restore the earlier key to keep them matching, or reload the stream so that every row is hashed under one key. |
+| `CLY-PROTECT-KEY-INVALID` | protect_key does not name a secret, or the secret it names holds fewer than 32 bytes. | Set output.protect_key to a reference such as env:NAME, to a value of at least 32 bytes. |
+| `CLY-PROTECT-KEY-REQUIRED` | A field is hashed and the Pipeline has no protect_key. | Add output.protect_key with the name of a secret, such as env:NAME. |
+| `CLY-PROTECT-PRIMARY-KEY` | protect drops a field of the primary key, which rows are matched on. | Use hash, which keeps rows matching. |
+| `CLY-PROTECT-RECORDING` | sample or check was asked to record a Pipeline with protect: a recording keeps what the source sent. | Run without --record, or record test data with a Pipeline without protect. |
+| `CLY-PROTECT-SOURCE-UNSUPPORTED` | protect is on a view, or on a source that a transform or enrich stage reads itself, so it cannot be applied. | Add protect to the Pipeline that writes the rows, and let the view or the stage read its output. |
 
 ## protobuf
 
@@ -1296,7 +1323,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-SOURCE-BUDGET-GROUP-INVALID` | budget_group is not a lowercase name of at most 64 bytes: a letter, then letters, digits, hyphens or underscores. | Write budget_group as a name such as example-api-main. |
 | `CLY-SOURCE-BUDGET-GROUP-WITHOUT-BUDGET` | The source names a budget_group but its manifest declares no api_budget, so there is no window to share. | Remove budget_group, or use a manifest that declares an api_budget. |
-| `CLY-SOURCE-CDC-COLUMNS-CHANGED` | A MySQL table changed since the saved binlog position, so a row of the log cannot be placed under its columns with certainty. | Run clyote reset state <pipeline> --stream <stream> for a new snapshot; binlog_row_metadata=FULL on the server lets added and dropped columns pass. |
+| `CLY-SOURCE-CDC-COLUMNS-CHANGED` | A MySQL table changed since the saved binlog position, so a row of the log cannot be placed under its columns with certainty. | Run clyote reset state <pipeline> --stream <stream> for a new snapshot. |
 | `CLY-SOURCE-CDC-LOG-UNREADABLE` | A change of the MySQL binary log could not be read or is not carried as rows, so no position past it was saved. | Run clyote reset state <pipeline> --stream <stream> for a new snapshot; keep binlog_format=ROW and the log until Clyote has read it. |
 | `CLY-SOURCE-CONFIG-INVALID` | A source-declared configuration validation failed. | Fix the config value the message names so that it satisfies the config_schema of the manifest. |
 | `CLY-SOURCE-CURSOR-NEEDS-DATETIME` | The cursor column of an incremental database stream holds dates or times, and the stream does not say cursor_kind: datetime. | Add the line cursor_kind: datetime beside cursor_field in the stream of the Pipeline. |
@@ -1352,7 +1379,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-STATE-IDENTITY-MISMATCH` | A stream's cursor meaning changed. The run went on from the stored value, or started the stream again, and removed nothing. A new source_identity refuses it. | The warning names the change. To cover the gap, run clyote repair --plan or set a lookback. To read it again, run clyote reset state, or restore the setting. |
 | `CLY-STATE-RESET-CONFIRMATION-REQUIRED` | reset state was not confirmed: --yes is missing and no stream name was typed back, so nothing was reset. | Pass --yes, or run it at a terminal and type the stream name. |
 | `CLY-STATE-RESET-SCOPE-INVALID` | reset state was given an empty pipeline name or --stream, so it has no stream to reset. | Name the Pipeline document and the one stream to reset. |
-| `CLY-STATE-RESET-STREAM-UNKNOWN` | reset state was given a stream the pipeline does not select and holds no state for, so nothing was reset. | Use one of the streams the message lists. clyote list streams shows the ones the pipeline has. |
+| `CLY-STATE-RESET-STREAM-UNKNOWN` | reset state was given a stream the pipeline does not select and holds no state for, or a name that streams of several namespaces share, so nothing was reset. | Use one of the streams the message lists. clyote list streams shows the ones the pipeline has. |
 
 ## status
 
@@ -1504,3 +1531,11 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-VIEW-STREAM-DUPLICATE` | A clyote-view source selects the same origin stream twice. | Name each origin stream once in the streams list. |
 | `CLY-VIEW-STREAM-INVALID` | A clyote-view stream entry is not an object with a valid name. | Give each streams entry an object whose only field is a name of 1 to 512 characters, with no control characters. |
 | `CLY-VIEW-STREAMS-INVALID` | A clyote-view source selects no streams or more than 256 streams. | List between 1 and 256 origin streams in the streams field. |
+
+## where
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-WHERE-INVALID` | A stream's where is not one condition Clyote sends: it holds more than columns, values, comparisons and plain functions. | Write one condition over the stream's columns, with no subquery, statement, comment or placeholder. The message names the rule. |
+| `CLY-WHERE-REFUSED-BY-SOURCE` | The database refused a read with the stream's where. | Check the column names and value types in where against the table, and that the account may read them. Then run check. |
+| `CLY-WHERE-UNSUPPORTED` | where is on a stream that cannot take it: it does not read a database table, or it reads by change capture. | Remove where. Change capture must see every change, and an API takes its manifest's parameters: filter those with a transform. |

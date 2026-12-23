@@ -71,6 +71,30 @@ pub fn load_pipeline_stream(
         .map_err(|failure| written.locate(failure))
 }
 
+/// The stream of the Pipeline at `path` that a `--stream` value names, as a label to pass on: a
+/// bare name stands for the only selected stream that has it in any namespace, and `Err` lists the
+/// labels when several have it. A value that names none, or a Pipeline that does not read, gives
+/// the value back for the command's own refusal.
+pub fn selected_stream_label(path: &Path, label: &str) -> Result<String, Vec<String>> {
+    let Ok(merged) = read_pipeline(path, None) else {
+        return Ok(label.to_owned());
+    };
+    let keys = merged
+        .pipeline
+        .get("streams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|selection| {
+            let name = selection.get("name").and_then(Value::as_str)?;
+            let namespace = selection.get("namespace").and_then(Value::as_str);
+            Some(crate::commit::stream_key(namespace, name))
+        })
+        .collect::<Vec<_>>();
+    let found = crate::commit::find_stream_key(label, keys.iter().map(String::as_str))?;
+    Ok(found.map_or_else(|| label.to_owned(), |key| crate::commit::stream_label(&key)))
+}
+
 /// Keep the one selection entry that names `label` in the merged pipeline, when there is one.
 fn narrow_to_stream(merged: &mut Merged, label: &str) -> Result<(), ValidationFailure> {
     let wanted = crate::commit::stream_key_of_label(label);

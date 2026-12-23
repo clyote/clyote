@@ -10,18 +10,22 @@ use crate::commands::pipeline::{
 use crate::commands::values::ValueDescription;
 use clyote_core::product::command::CLI;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::records::{records_field, records_of};
+use super::records::{Shown, against_document, records_field, records_of};
 
 /// How `create manifest` treats the API of its draft.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Api {
     /// Contact nothing.
     pub(crate) offline: bool,
     /// The values the API is read with, as `detect pagination` takes them.
     pub(crate) source_value: Vec<String>,
     pub(crate) source_secret: Vec<String>,
+    /// The streams whose records path comes from an OpenAPI document, each with whether the
+    /// document has a list there. The first page is compared with it.
+    pub(crate) documented: BTreeMap<String, bool>,
 }
 
 /// What was found for one stream.
@@ -35,6 +39,8 @@ struct Found {
     schema: Value,
     /// The fields that could each hold the records.
     lists: Vec<String>,
+    /// Where the OpenAPI document put the records, when the page has them elsewhere.
+    in_document: Option<Vec<String>>,
     /// The response shows more pages than a pagination was found for.
     more_pages: bool,
     /// What could not be read, and why.
@@ -127,9 +133,10 @@ fn look(api: &Api, id: &str, yaml: &str, report: bool) -> Result<Looked, Vec<Pro
         .write_pipeline(&config, &secrets, &names)
         .map_err(unstaged)?;
     for name in names.iter().take(MAX_PROBED_STREAMS) {
+        let documented = api.documented.get(name).copied();
         looked
             .streams
-            .push(read(&scratch, name, report).map_err(unstaged)?);
+            .push(read(&scratch, name, documented, report).map_err(unstaged)?);
     }
     if !report && !looked.others.is_empty() {
         eprintln!(
@@ -147,7 +154,12 @@ fn look(api: &Api, id: &str, yaml: &str, report: bool) -> Result<Looked, Vec<Pro
 
 /// Read one stream of the draft and write into it what was found. `Err` is a failure of the
 /// scratch folder; what the API did not give is in the answer.
-fn read(scratch: &Scratch, name: &str, report: bool) -> Result<Found, String> {
+fn read(
+    scratch: &Scratch,
+    name: &str,
+    documented: Option<bool>,
+    report: bool,
+) -> Result<Found, String> {
     // `--quiet` leaves out the steps, never what failed.
     let steps = !report && log::enabled("INFO");
     let step = |line: &str| {
@@ -182,9 +194,8 @@ fn read(scratch: &Scratch, name: &str, report: bool) -> Result<Found, String> {
     };
     if let Some(page) = &page {
         let draft = scratch.document()?;
-        if probe::declared_stream(&draft, name)
-            .is_some_and(|declared| declared.get("records_path").is_none())
-        {
+        let declared = probe::declared_stream(&draft, name);
+        if declared.is_some_and(|declared| declared.get("records_path").is_none()) {
             match records_field(&page.body) {
                 Ok(Some(field)) => {
                     step(&format!("The records are under `{field}`"));
@@ -201,6 +212,54 @@ fn read(scratch: &Scratch, name: &str, report: bool) -> Result<Found, String> {
                     failed(&mut found.problems, line);
                     found.lists = fields;
                 }
+            }
+        } else if let Some(list) = documented
+            && let Some(declared) = declared
+            && (page.body.is_object() || page.body.is_array())
+        {
+            let said: Vec<String> = declared["records_path"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|key| key.as_str().map(str::to_owned))
+                .collect();
+            let place = |path: &[String]| {
+                if path.is_empty() {
+                    "at the top of the response".to_owned()
+                } else {
+                    format!("under `{}`", path.join("."))
+                }
+            };
+            match against_document(&said, list, &page.body) {
+                Shown::AsDocumented => {}
+                Shown::Under(path) => {
+                    probe::set_records_path(scratch, name, &path.join("."))?;
+                    if !report {
+                        eprintln!(
+                            "The document puts the records of stream {name} {}, and the page has them {}: records_path follows the page.",
+                            place(&said),
+                            place(&path)
+                        );
+                    }
+                    found.in_document = Some(said);
+                }
+                Shown::Several(fields) => {
+                    let message = format!(
+                        "The response of stream {name} has no list {}, where the document puts it, and holds several ({}), so its pagination was not looked for.",
+                        place(&said),
+                        fields.join(", ")
+                    );
+                    let line = Problem::new("CLY-VALUE-REQUIRED", "manifest", "", message).text();
+                    failed(&mut found.problems, line);
+                    found.lists = fields;
+                }
+                Shown::Nowhere => failed(
+                    &mut found.problems,
+                    format!(
+                        "The response of stream {name} shows no list {}, where the document puts it; records_path was kept as the document says.",
+                        place(&said)
+                    ),
+                ),
             }
         }
         if found.lists.is_empty() {
@@ -243,15 +302,52 @@ impl Looked {
         self.streams
             .iter()
             .map(|found| {
-                json!({
+                let mut entry = json!({
                     "stream": found.name,
                     "records_path": found.records_path,
                     "pagination": found.pagination,
                     "schema": found.schema,
                     "problems": found.problems,
-                })
+                });
+                if let Some(said) = &found.in_document {
+                    entry["records_path_in_document"] = json!(said);
+                }
+                entry
             })
             .collect()
+    }
+
+    /// Make the pagination gap of an OpenAPI draft, in the list and in its comment, say what the
+    /// reading found: it goes when every stream pages, and names the others when only some do.
+    pub(crate) fn settle_pagination(&mut self, gaps: &mut Vec<String>) {
+        let unpaged: Vec<&str> = self
+            .streams
+            .iter()
+            .filter(|found| found.pagination.is_null())
+            .map(|found| found.name.as_str())
+            .chain(self.others.iter().map(String::as_str))
+            .collect();
+        if unpaged.len() == self.streams.len() + self.others.len() {
+            return;
+        }
+        let Some(at) = gaps.iter().position(|gap| gap.starts_with("pagination: ")) else {
+            return;
+        };
+        let now = (!unpaged.is_empty()).then(|| {
+            format!(
+                "pagination: found for some streams only; add a paginator to these if they answer in pages: {}",
+                unpaged.join(", ")
+            )
+        });
+        let comment = |gap: &str| format!("# GAP: {gap}\n");
+        let written = now.as_deref().map(comment).unwrap_or_default();
+        self.yaml = self.yaml.replacen(&comment(&gaps[at]), &written, 1);
+        match now {
+            Some(now) => gaps[at] = now,
+            None => {
+                gaps.remove(at);
+            }
+        }
     }
 
     /// What is still to do, one sentence each; none for a manifest that was read whole.

@@ -527,6 +527,20 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         self.inner.schema_validations(validations);
     }
 
+    fn replaced_in_next_page(
+        &mut self,
+        stream_index: usize,
+        rows: &[(usize, clyote_core::execution::RowNulls)],
+    ) -> bool {
+        self.inner.replaced_in_next_page(stream_index, rows)
+    }
+
+    fn take_replaced_values(
+        &mut self,
+    ) -> std::collections::BTreeMap<usize, clyote_core::execution::NulledValues> {
+        self.inner.take_replaced_values()
+    }
+
     fn partition_states_evicted(&mut self, stream_index: usize, count: usize) {
         self.inner.partition_states_evicted(stream_index, count);
         if count > 0 {

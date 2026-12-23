@@ -12,10 +12,11 @@ use base64::Engine;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
-    CursorColumn, DateCursor, ExecutionError, ExecutionOutcome, Mode, SyncMode,
+    CursorColumn, ExecutionError, ExecutionOutcome, Mode, NullReason, RowNulls, SyncMode,
     check_cursor_column, check_cursor_nulls, parse_cursor_time,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
+use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition, TableSample,
@@ -39,6 +40,14 @@ pub fn register_source() -> Result<bool, sources::RegistrationError> {
 impl SourceAdapter for MysqlSource {
     fn source_type(&self) -> &'static str {
         SOURCE_TYPE
+    }
+
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
+    }
+
+    fn where_rules(&self) -> Option<clyote_core::sources::row_filter::WhereRules> {
+        Some(crate::where_rules::RULES)
     }
 
     fn reads_oldest_first(&self) -> bool {
@@ -676,6 +685,12 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         .get("replication_method")
         .and_then(Value::as_str)
         == Some("cdc");
+    // A `where` only chooses rows, and the session that runs it cannot write either.
+    if row_filter::in_use(&plan) {
+        runtime
+            .block_on(conn.query_drop("SET SESSION TRANSACTION READ ONLY"))
+            .map_err(|_| ExecutionError::Http)?;
+    }
 
     if matches!(context.mode, Mode::Check) {
         for selected in &context.selected_streams {
@@ -706,6 +721,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let column = cursor_column(&runtime, &mut conn, database, table, field)?;
                 let shown = format!("{database}.{table}");
                 check_cursor_column(datetime, column.class, &shown, field)?;
+            }
+            if !cdc_enabled {
+                try_where(&runtime, &mut conn, database, table, query)?;
             }
             outcome.report.checked_streams += 1;
         }
@@ -817,6 +835,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
         let table_sql = format!("{}.{}", sql::quote(database), sql::quote(table));
         let shown = format!("{database}.{table}");
+        try_where(&runtime, &mut conn, database, table, query)?;
+        let condition = row_filter::condition(query);
+        if condition.is_some() && committed_cursor.is_some() {
+            row_filter::note_resumed(&shown);
+        }
         let mut date_column = false;
         if incremental {
             let field = cursor_field.ok_or(ExecutionError::Configuration)?;
@@ -830,8 +853,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             if column.nullable {
                 let rows: Option<u64> = runtime
                     .block_on(conn.query_first(format!(
-                        "SELECT COUNT(*) FROM {table_sql} WHERE {} IS NULL",
-                        sql::quote(field)
+                        "SELECT COUNT(*) FROM {table_sql}{}",
+                        row_filter::clause(
+                            condition,
+                            Some(&format!("{} IS NULL", sql::quote(field)))
+                        )
                     )))
                     .map_err(|_| ExecutionError::Http)?;
                 check_cursor_nulls(rows.unwrap_or(0), &shown, field)?;
@@ -847,7 +873,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             match &committed_cursor {
                 Some(CursorValue::Integer(n)) => (
                     format!(
-                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} > ? ORDER BY {cursor_col} ASC"
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(condition, Some(&format!("{cursor_col} > ?")))
                     ),
                     vec![MysqlValue::Int(*n)],
                 ),
@@ -855,17 +882,27 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 // written since, and the ones delivered are dropped.
                 Some(CursorValue::Datetime(dt)) => (
                     format!(
-                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} >= ? ORDER BY {cursor_col} ASC"
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(condition, Some(&format!("{cursor_col} >= ?")))
                     ),
                     vec![MysqlValue::Bytes(time_bound(*dt, date_column).into_bytes())],
                 ),
                 None => (
-                    format!("SELECT {select_list} FROM {table_sql} ORDER BY {cursor_col} ASC"),
+                    format!(
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(condition, None)
+                    ),
                     Vec::new(),
                 ),
             }
         } else {
-            (format!("SELECT {select_list} FROM {table_sql}"), Vec::new())
+            (
+                format!(
+                    "SELECT {select_list} FROM {table_sql}{}",
+                    row_filter::clause(condition, None)
+                ),
+                Vec::new(),
+            )
         };
 
         let mut sample = TableSample::of(context.mode, context.limits);
@@ -877,8 +914,17 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         let rows: Vec<Row> = runtime
             .block_on(conn.exec(&query_sql, params))
             .map_err(|_| ExecutionError::Http)?;
+        if let Some(row) = rows.first() {
+            context.sink.columns(
+                selected.source_index,
+                row.columns_ref()
+                    .iter()
+                    .map(|column| column.name_str().into_owned()),
+            )?;
+        }
 
         let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
+        let mut nulls = Vec::new();
         let mut batch_bytes = 0usize;
         let mut max_cursor: Option<CursorValue> = None;
         let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
@@ -891,7 +937,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .as_deref_mut()
                 .map(|lease| lease.take_cursor_boundary(selected.source_index))
                 .unwrap_or_default();
-            DateCursor::resume(committed, delivered)
+            context
+                .sink
+                .date_cursor(selected.source_index, committed, delivered)
         });
 
         for row in rows {
@@ -953,6 +1001,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let emitted = batch.len();
                 context
                     .sink
+                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
+                context
+                    .sink
                     .owned_page(selected.source_index, std::mem::take(&mut batch))?;
                 outcome.report.records += emitted;
                 outcome.report.pages += 1;
@@ -964,7 +1015,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     break;
                 }
             }
-            count_nulled(&mut outcome, selected.source_index, &nulled);
+            note_nulled(&mut nulls, batch.len(), nulled);
             batch.push(record);
             records_used += 1;
             total_bytes += record_bytes;
@@ -977,6 +1028,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 }
                 check_control(&mut context)?;
                 let emitted = batch.len();
+                context
+                    .sink
+                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
                 context
                     .sink
                     .owned_page(selected.source_index, std::mem::take(&mut batch))?;
@@ -995,6 +1049,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             }
             check_control(&mut context)?;
             let emitted = batch.len();
+            context
+                .sink
+                .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
             context.sink.owned_page(selected.source_index, batch)?;
             outcome.report.records += emitted;
             outcome.report.pages += 1;
@@ -1014,6 +1071,31 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
     let _ = runtime.block_on(conn.disconnect());
     Ok(outcome)
+}
+
+/// Try the stream's `where` on no row, so a column or a value the server refuses stops here.
+fn try_where(
+    runtime: &tokio::runtime::Runtime,
+    conn: &mut Conn,
+    database: &str,
+    table: &str,
+    query: &Value,
+) -> Result<(), ExecutionError> {
+    let Some(condition) = row_filter::condition(query) else {
+        return Ok(());
+    };
+    let sql = format!(
+        "SELECT 1 FROM {}.{}{} LIMIT 0",
+        sql::quote(database),
+        sql::quote(table),
+        row_filter::clause(Some(condition), None)
+    );
+    runtime
+        .block_on(conn.query_drop(sql))
+        .map_err(|error| match error {
+            mysql_async::Error::Server(_) => row_filter::refused(&format!("{database}.{table}")),
+            _ => ExecutionError::Http,
+        })
 }
 
 /// What the cursor column of a table is, as `information_schema` says.
@@ -1164,11 +1246,10 @@ pub(crate) fn row_to_json(row: &Row) -> (Value, Vec<String>) {
     (Value::Object(obj), nulled)
 }
 
-/// Counts in the run's report a delivered record with values written as null here.
-pub(crate) fn count_nulled(outcome: &mut ExecutionOutcome, source_index: usize, fields: &[String]) {
+/// Notes the values written as null here ([`row_to_json`]) in the row at `row` of the next page.
+pub(crate) fn note_nulled(nulls: &mut Vec<(usize, RowNulls)>, row: usize, fields: Vec<String>) {
     if !fields.is_empty() {
-        let nulled = outcome.report.nulled_values.entry(source_index);
-        nulled.or_default().note_row(fields);
+        nulls.push((row, RowNulls::of(fields, NullReason::InvalidDate)));
     }
 }
 
@@ -1576,7 +1657,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut FixedSecret(password.clone()),
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1600,7 +1684,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut FixedSecret(password.clone()),
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1643,7 +1730,10 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut FixedSecret(password.clone()),
             clock: &mut FixedClock,
-            sink: &mut sink2,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink2,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         })
@@ -1716,7 +1806,7 @@ mod tests {
             http: &mut NoHttp,
             secrets: &mut FixedSecret(password.clone()),
             clock: &mut FixedClock,
-            sink: &mut sampled,
+            sink: clyote_core::protect::SourceSink::new(&mut sampled, &Default::default()),
             lease_supervisor: None,
             cancellation: None,
         })

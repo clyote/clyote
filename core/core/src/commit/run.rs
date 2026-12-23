@@ -151,6 +151,7 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
                 ExecutionError::Cancelled => "cancelled",
                 ExecutionError::CheckpointCommit => "commit_failed",
                 ExecutionError::DedupBufferExceeded => "CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED",
+                ExecutionError::Protect(fault) => fault.code,
                 ExecutionError::SourceOriginMismatch => "CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH",
                 ExecutionError::CursorBeyondCeiling => "CLY-EXECUTION-CURSOR-BEYOND-CEILING",
                 ExecutionError::CursorUnreadable { .. } => "CLY-EXECUTION-CURSOR-UNREADABLE",
@@ -221,6 +222,7 @@ pub fn safe_commit_error(error: &crate::commit::CommitError) -> &'static str {
         CommitError::StagingLimitExceeded => "gc_object_limit_exceeded",
         CommitError::RunIndexUnavailable => "run_index_unavailable",
         CommitError::SchemaDriftRefused(class) => class.code(),
+        CommitError::ProtectChanged => error.code(),
         CommitError::ViewMaterializationLimitExceeded => "view_materialization_limit_exceeded",
         CommitError::RepairLimit => "CLY-REPAIR-LIMIT",
         CommitError::RepairOverlap => "CLY-REPAIR-OVERLAP",
@@ -530,7 +532,8 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
                 | ExecutionError::RepairReplaceMemory(_)
                 | ExecutionError::RepairReplaceRead
                 | ExecutionError::SourceRefused(_)
-                | ExecutionError::QualityCheckFailed,
+                | ExecutionError::QualityCheckFailed
+                | ExecutionError::Protect(_),
             ),
         ) => {
             if let crate::execution::CommittedExecutionError::Execution(

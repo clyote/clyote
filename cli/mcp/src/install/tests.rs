@@ -143,26 +143,75 @@ fn an_edited_file_keeps_the_rest_leaves_no_copy_and_does_not_change_twice() {
     }
 }
 
+/// A client that is a shell, whose `mcp add` writes `text` to `file`, a path below the project.
+fn writing_client(machine: &Machine, program: &str, file: &str, text: &str) {
+    let link = machine.root.join("bin").join(program);
+    if !link.exists() {
+        symlink("/bin/sh", link).unwrap();
+    }
+    let directory = Path::new(file).parent().unwrap().to_str().unwrap();
+    machine.put(
+        "project/mcp",
+        &format!(
+            "case \"$1\" in\nadd) /bin/mkdir -p \"./{directory}\"; printf '%s' '{text}' > \"./{file}\" ;;\nesac\n"
+        ),
+    );
+}
+
 #[test]
 fn a_client_with_a_command_is_changed_by_it() {
-    let machine = Machine::new("command", &["claude", "opencode", "code", "agy"]);
-    for (client, command) in [
+    let machine = Machine::new("command", &[]);
+    let listed = r#"{"mcpServers": {"clyote": {"command": "clyote", "args": ["mcp"]}}}"#;
+    // OpenCode writes a `.jsonc` file as well as a `.json` one.
+    let opencode =
+        r#"{"mcp": {"servers": {"clyote": {"type": "local", "command": ["clyote", "mcp"]}}}}"#;
+    for (client, file, text, command) in [
         (
             Client::Claude,
+            "../home/.claude.json",
+            listed,
             "claude mcp add --scope user clyote -- clyote mcp",
         ),
         (
             Client::Opencode,
+            concat!("../home", "/.config/opencode/opencode.jsonc"),
+            opencode,
             "opencode mcp add clyote --global -- clyote mcp",
         ),
         (
-            Client::Vscode,
-            "code --add-mcp '{\"args\":[\"mcp\",\"--workdir\",\"${workspaceFolder}\"],\"command\":\"clyote\",\"name\":\"clyote\",\"type\":\"stdio\"}'",
+            Client::Agy,
+            concat!("../home", "/.gemini/config/mcp_config.json"),
+            listed,
+            "agy mcp add clyote -- clyote mcp",
         ),
-        (Client::Agy, "agy mcp add clyote -- clyote mcp"),
     ] {
+        writing_client(&machine, client.program(), file, text);
         let outcome = install(&machine.host, &add(client, false)).unwrap();
         assert_eq!(outcome.value["command"], command);
+        let written = machine.root.join("project").join(file);
+        let written = written.canonicalize().unwrap();
+        assert_eq!(outcome.value["file"], written.display().to_string());
+    }
+}
+
+#[test]
+fn a_command_that_adds_nothing_is_not_reported_as_added() {
+    let machine = Machine::new("silent", &["claude", "opencode", "code", "agy", "codex"]);
+    for client in [
+        Client::Claude,
+        Client::Opencode,
+        Client::Vscode,
+        Client::Agy,
+        Client::Codex,
+    ] {
+        let failure = install(&machine.host, &add(client, false)).unwrap_err();
+        assert_eq!(failure.code, COMMAND_FAILED, "{client:?}");
+        assert!(
+            failure.message.contains("so it is not added"),
+            "{}",
+            failure.message
+        );
+        assert!(failure.show.unwrap().contains("clyote"), "{client:?}");
     }
     // The commands are `true`: whatever is on disk is the work of the installer, and there is none.
     assert_eq!(machine.files("home"), 0);
@@ -447,7 +496,13 @@ fn a_file_that_cannot_be_read_as_its_format_is_left_alone() {
 
 #[test]
 fn a_project_gets_the_agent_files_and_an_edited_one_is_kept() {
-    let machine = Machine::new("agent", &["claude", "cursor"]);
+    let machine = Machine::new("agent", &["cursor"]);
+    writing_client(
+        &machine,
+        "claude",
+        ".mcp.json",
+        r#"{"mcpServers": {"clyote": {"command": "clyote", "args": ["mcp"]}}}"#,
+    );
     let outcome = install(&machine.host, &add(Client::Claude, true)).unwrap();
     assert_eq!(
         outcome.value["agent_files"],
@@ -587,7 +642,11 @@ fn nothing_but_the_files_of_the_client_is_written() {
             );
             let mut before = Vec::new();
             below(&machine.root, &mut before);
-            install(&machine.host, &add(client, project)).unwrap();
+            // A client changed by its command is `true` here: nothing is added, and said so.
+            let by_command = matches!(client, Client::Claude | Client::Opencode)
+                || !project && matches!(client, Client::Codex | Client::Agy | Client::Vscode);
+            let outcome = install(&machine.host, &add(client, project));
+            assert_eq!(outcome.is_err(), by_command, "{client:?} {project}");
             let scope = if project { Scope::Project } else { Scope::User };
             let config = client.config(&machine.host, scope).unwrap();
             let mut allowed = vec![config.file];

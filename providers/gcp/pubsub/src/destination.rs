@@ -252,6 +252,10 @@ fn capabilities() -> OperationCapabilities {
 struct PubSubDestinationContract;
 
 impl DestinationContract for PubSubDestinationContract {
+    fn records_protection(&self) -> bool {
+        false
+    }
+
     fn storage_requirements(&self) -> destinations::StorageRequirements {
         destinations::StorageRequirements {
             data: destinations::DataStorage::AdapterManaged,
@@ -760,7 +764,7 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: PubSubDestinationConf
             http,
             secrets: &mut dyn_secrets,
             clock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(&mut sink, loaded.plan.protection()),
             lease_supervisor: None,
             cancellation: Some(cancellation),
         };

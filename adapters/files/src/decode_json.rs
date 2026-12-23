@@ -9,14 +9,16 @@ use crate::decode::{DecodeBudget, DecodeError};
 use crate::decode_tabular::{
     Columns, RowSink, TableReader, table_to_batches, table_to_declared_batches,
 };
+use crate::format::FormatOptions;
 
 pub(crate) fn decode_json(
     bytes: Vec<u8>,
     stream: Option<&SchemaRef>,
+    options: &FormatOptions,
     budget: DecodeBudget,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), DecodeError> {
     let table = JsonTable::new(&bytes, budget)?;
-    table_to_batches(&table, stream, bytes.len(), budget)
+    table_to_batches(&table, stream, &options.text, bytes.len(), budget)
 }
 
 pub(crate) fn decode_json_declared(

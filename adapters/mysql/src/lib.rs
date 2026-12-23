@@ -12,6 +12,7 @@ pub mod source;
 mod sql;
 mod statements;
 mod table_layout;
+mod where_rules;
 
 pub use config::register;
 pub use run::MysqlRuntime;

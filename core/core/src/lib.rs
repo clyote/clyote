@@ -51,6 +51,7 @@ mod manifest;
 pub mod mapping;
 pub mod more_pages;
 pub mod native_manifest;
+pub mod notify;
 pub mod object_failure;
 pub mod output_contract;
 mod overlay;
@@ -59,6 +60,7 @@ mod partial;
 pub mod partition_retry;
 pub mod postgres_contract;
 pub mod product;
+pub mod protect;
 pub mod protobuf;
 mod pycompat;
 pub mod quality;
@@ -101,7 +103,7 @@ pub use load::{
     load_source_execution, load_source_execution_files_with_ports,
     load_source_execution_with_ports, load_source_read_files_with_ports,
     load_source_read_with_ports, load_stage, read_pipeline_limits, read_pipeline_source,
-    read_stage_limits, resolve_pipeline_blocks,
+    read_stage_limits, resolve_pipeline_blocks, selected_stream_label,
 };
 pub use load::{StageInput, stage_inputs};
 pub use partial::{IgnoredCause, IgnoredKind, IgnoredStream, IgnoredStreams};

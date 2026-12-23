@@ -239,6 +239,10 @@ pub const CLICKHOUSE_MODE_PAIRS: &[destinations::ModePair] = &[
 struct ClickHouseContract;
 
 impl DestinationContract for ClickHouseContract {
+    fn records_protection(&self) -> bool {
+        false
+    }
+
     fn storage_requirements(&self) -> destinations::StorageRequirements {
         destinations::StorageRequirements {
             data: destinations::DataStorage::AdapterManaged,

@@ -40,7 +40,9 @@ use clyote_core::Diagnostic;
 use clyote_core::commit::{
     CommitError, CursorStateKind, MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS, StagedListing,
 };
-use clyote_core::execution::{ExecutionError, ExecutionOutcome, Limits, SyncMode};
+use clyote_core::execution::{
+    ExecutionError, ExecutionOutcome, ExecutionReport, Limits, RowNulls, SyncMode,
+};
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceObjectStore, SourceRunContext, SourceStreamDefinition,
@@ -125,6 +127,14 @@ pub fn register_configured(
 impl SourceAdapter for FilesSource {
     fn source_type(&self) -> &'static str {
         SOURCE_TYPE
+    }
+
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Document
+    }
+
+    fn nested_values_are_text(&self) -> bool {
+        true
     }
 
     fn specification(&self) -> Option<Value> {
@@ -572,7 +582,11 @@ fn stream_plans(adapter_plan: &Value) -> Result<Vec<StreamPlan>, ExecutionError>
                 bucket: text("bucket")?,
                 prefix: text("prefix")?,
                 format,
-                options: FormatOptions { delimiter, sheet },
+                options: FormatOptions {
+                    delimiter,
+                    sheet,
+                    ..FormatOptions::default()
+                },
                 columns: match stream.get("columns") {
                     None => None,
                     Some(plan) => {
@@ -647,7 +661,7 @@ fn execute_steps(
         committed_cursor_states,
         limits,
         mode,
-        sink,
+        mut sink,
         clock,
         lease_supervisor,
         cancellation,
@@ -664,6 +678,20 @@ fn execute_steps(
     for selected in &selected_streams {
         let index = selected.source_index;
         let stream = plans.get(index).ok_or(ExecutionError::Configuration)?;
+        // A hashed column of a text format is hashed as the file writes it.
+        let text = if stream.format.is_read_from_text() {
+            sink.hashed_columns(index)
+        } else {
+            BTreeSet::new()
+        };
+        let columns = stream
+            .columns
+            .as_ref()
+            .map(|declared| declared.as_text(&text));
+        let options = FormatOptions {
+            text,
+            ..stream.options.clone()
+        };
         let path = format!("/streams/{index}");
         at.set(step::CURSOR_READ);
         let committed = committed_cursor_states
@@ -755,22 +783,16 @@ fn execute_steps(
                 Err(_) => return Err(ExecutionError::Sink),
             };
             at.set(step::OBJECT_DECODE);
-            let decoded = match &stream.columns {
-                Some(declared) => decode::decode_declared_format(
-                    stream.format,
-                    bytes,
-                    declared,
-                    &stream.options,
-                    budget,
-                )
-                .map(|batches| (declared.schema.clone(), batches)),
-                None => decode::decode_format(
-                    stream.format,
-                    bytes,
-                    schema.as_ref(),
-                    &stream.options,
-                    budget,
-                ),
+            // Forget what an earlier decode on this thread left behind.
+            let _ = decode_tabular::take_replaced();
+            let decoded = match &columns {
+                Some(declared) => {
+                    decode::decode_declared_format(stream.format, bytes, declared, &options, budget)
+                        .map(|batches| (declared.schema.clone(), batches))
+                }
+                None => {
+                    decode::decode_format(stream.format, bytes, schema.as_ref(), &options, budget)
+                }
             };
             let (object_schema, batches) = match decoded {
                 Ok(decoded) => decoded,
@@ -804,6 +826,7 @@ fn execute_steps(
                 }
             };
             at.set(step::ROWS_EMIT);
+            let mut replaced = decode_tabular::take_replaced();
             if matches!(mode, clyote_core::execution::Mode::Discover) {
                 schema.get_or_insert(object_schema);
                 break;
@@ -813,7 +836,13 @@ fn execute_steps(
                 let _ = sink.typed_page(index, &RecordBatch::new_empty(object_schema.clone()))?;
             }
             for batch in &batches {
-                total_emitted = emit_batch(sink, index, batch, limits.records, total_emitted)?;
+                total_emitted = emit_batch(
+                    (&mut sink, &mut outcome.report),
+                    index,
+                    (batch, &mut replaced),
+                    limits.records,
+                    total_emitted,
+                )?;
             }
             schema.get_or_insert(object_schema);
             read.insert(object_id(&object.path, object.generation));
@@ -915,9 +944,12 @@ fn arrow_schema_to_json_schema(schema: &arrow::datatypes::SchemaRef) -> Value {
 /// Hands one Arrow batch to the sink via `typed_page` when supported (`clyote-transform`/`clyote enrich`), or converts
 /// each row into JSON records for standard Clyote sinks (`clyote run`, `read`, `sample`, etc.).
 fn emit_batch(
-    sink: &mut dyn clyote_core::execution::RecordSink,
+    (sink, report): (
+        &mut dyn clyote_core::execution::RecordSink,
+        &mut ExecutionReport,
+    ),
     index: usize,
-    batch: &RecordBatch,
+    (batch, replaced): (&RecordBatch, &mut Vec<(usize, RowNulls)>),
     max_records: usize,
     already_emitted: usize,
 ) -> Result<usize, ExecutionError> {
@@ -930,6 +962,8 @@ fn emit_batch(
     }
     let records = decode_tabular::batch_to_json_records(batch)
         .map_err(|_| ExecutionError::SourceObjectIntegrity)?;
+    decode_tabular::note_unheld(batch, &records, replaced);
+    report.note_replaced(sink, index, replaced);
     sink.owned_page(index, records)?;
     Ok(next_total)
 }

@@ -20,7 +20,7 @@ fn a_stream_dir_is_one_safe_segment_unique_per_stream_key() {
 #[test]
 fn golden_declarations_sha256_is_fixed_for_record_and_scope_composition() {
     use crate::date_partitioning::{DateFieldKind, DatePartitionPolicy};
-    use crate::execution::plan::{DestinationFormat, WriteMode};
+    use crate::execution::{DestinationFormat, WriteMode};
     let destination = || DestinationConfig {
         date_partitioning: Some(
             DatePartitionPolicy::new(vec!["updated_at".into()], DateFieldKind::DateTime).unwrap(),

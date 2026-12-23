@@ -25,8 +25,8 @@ use uuid::Uuid;
 
 use super::report::{Outcome, RunSummary};
 use super::shared::{
-    READ_TIMEOUT, RunArguments, YIELD_POLL, dedup_refusal_detail, open_failed, open_refusal_detail,
-    open_store, refuse, snapshot_pipeline,
+    READ_TIMEOUT, RunArguments, YIELD_POLL, dedup_refusal_detail, name_stream_in_full, open_failed,
+    open_refusal_detail, open_store, refuse, snapshot_pipeline,
 };
 use super::{DedupArg, PipelineArgs};
 use crate::commands::open::{Open, Opened, open_pipeline};
@@ -86,6 +86,10 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
         return refuse(console, json, "max_runs_invalid", "");
     }
     let pin = clyote_runtime::invocation::configured_pipeline_digest();
+    let pipeline = args.target.pipeline.as_deref();
+    if let Err(exit) = name_stream_in_full(console, json, pipeline, &mut args.stream) {
+        return exit;
+    }
     let Opened {
         mut loaded,
         runtime,

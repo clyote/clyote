@@ -255,6 +255,11 @@ fn scan_inline_secrets(
                             && !oauth))
                     || (document == "destination"
                         && matches!(key.as_str(), "schema" | "stream_schemas"))
+                    // The keys of a `protect` map are the names of fields, `api_token` among
+                    // them; only a map of `hash` and `drop` passes.
+                    || (document == "pipeline"
+                        && key == crate::protect::FIELD
+                        && crate::protect::only_actions(child))
                 {
                     continue;
                 }
@@ -376,9 +381,15 @@ fn scan_inline_secrets(
                     && child
                         .as_str()
                         .is_some_and(crate::secrets::matches_registered_syntax);
+                let protect_key_reference = document == "pipeline"
+                    && key == crate::protect::KEY_FIELD
+                    && child
+                        .as_str()
+                        .is_some_and(crate::secrets::reference_is_valid);
                 let inline_secret = if secret_key(key)
                     && !destination_reference
                     && !model_key_reference
+                    && !protect_key_reference
                     && !token_metadata
                     && !token_count
                     && !structural
@@ -644,6 +655,7 @@ pub(crate) fn validate_configs(
             crate::egress::NETWORK_FIELD,
             "transform",
             "enrich",
+            crate::protect::KEY_FIELD,
         ],
         &mut errors,
     );
@@ -1078,9 +1090,19 @@ pub(crate) fn validate_stream_selections(
                     crate::raw_names::RAW_NAME_FIELD,
                     crate::partition_retry::PARTITION_RETRY_FIELD,
                     crate::quality::QUALITY_FIELD,
+                    crate::protect::FIELD,
+                    crate::sources::row_filter::FIELD,
                 ],
                 errors,
             );
+            if selection.get(crate::sources::row_filter::FIELD).is_some() {
+                errors.push(diagnostic(
+                    crate::sources::row_filter::CODE_UNSUPPORTED,
+                    "pipeline",
+                    format!("{path}/{}", crate::sources::row_filter::FIELD),
+                    "where reads only some rows of a database table. An HTTP API takes the parameters of its config_schema: use those, or a transform stage.",
+                ));
+            }
             if let Some(name) = selection.get(crate::raw_names::RAW_NAME_FIELD)
                 && !name
                     .as_str()

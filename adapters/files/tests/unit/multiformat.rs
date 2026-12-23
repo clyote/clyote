@@ -191,7 +191,10 @@ fn execute_mem(
             http: &mut UnusedHttp,
             secrets: &mut UnusedSecrets,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         },
@@ -581,7 +584,10 @@ fn local_directory_source_store_reads_file_uris_and_blocks_symlink_escape() {
             http: &mut UnusedHttp,
             secrets: &mut UnusedSecrets,
             clock: &mut FixedClock,
-            sink: &mut sink,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
             lease_supervisor: None,
             cancellation: None,
         },
@@ -680,6 +686,29 @@ fn xlsx_accepts_blank_cells_beyond_the_header_width() {
     let (sink, _) = execute_mem(&xlsx_document(), &store, Mode::Extract).expect("blank cells");
     assert_eq!(sink.records[&0].len(), 1);
     assert_eq!(sink.records[&0][0]["name"], json!("Ann"));
+}
+
+#[test]
+fn xlsx_counts_a_cell_in_error_as_replaced_and_an_empty_cell_as_nothing() {
+    let store = MemStore::default();
+    // Row 2 holds an error, row 3 an empty cell, row 4 nothing but an error.
+    let rows = format!(
+        r#"{XLSX_HEADER}<row r="2"><c r="A2"><v>1</v></c><c r="B2" t="e"><v>#DIV/0!</v></c></row><row r="3"><c r="A3"><v>2</v></c><c r="B3"/></row><row r="4"><c r="B4" t="e"><v>#N/A</v></c></row>"#
+    );
+    store.put("exports/wide/a.xlsx", xlsx_with_rows(&rows));
+    let (sink, outcome) = execute_mem(&xlsx_document(), &store, Mode::Extract).expect("rows");
+    // A row of errors alone is no row, as before.
+    assert_eq!(sink.records[&0].len(), 2);
+    assert_eq!(sink.records[&0][0]["name"], Value::Null);
+    let nulled = &outcome.report.nulled_values[&0];
+    assert_eq!(nulled.rows, 1);
+    assert_eq!(
+        nulled.reasons.keys().cloned().collect::<Vec<_>>(),
+        [(
+            "name".to_owned(),
+            clyote_core::execution::NullReason::Unreadable
+        )]
+    );
 }
 
 #[test]
@@ -1216,5 +1245,52 @@ fn a_json_array_is_read_one_element_at_a_time() {
         "[1]",
     ] {
         assert_eq!(read(text), Err(DecodeError::Unreadable), "{text}");
+    }
+}
+
+#[test]
+fn a_hashed_column_of_a_text_format_is_read_as_the_file_writes_it() {
+    let options = FormatOptions {
+        text: ["phone".to_owned(), "card".to_owned()].into(),
+        ..FormatOptions::default()
+    };
+    let budget = crate::decode::DecodeBudget {
+        max_bytes: 1 << 20,
+        max_records: 10,
+        memory_bytes: 1 << 20,
+    };
+    let declared = crate::columns::Declared::new(
+        ["phone", "card"]
+            .map(|name| crate::columns::Column {
+                name: name.to_owned(),
+                column_type: crate::columns::ColumnType::Integer,
+                nullable: true,
+            })
+            .to_vec(),
+    )
+    .as_text(&options.text);
+    let expected = json!({"phone": "+5511999990000", "card": "12345678901234567890123"});
+    for (format, body) in [
+        (
+            crate::format::Format::Csv,
+            "phone,card\n+5511999990000,12345678901234567890123\n",
+        ),
+        (
+            crate::format::Format::Jsonl,
+            "{\"phone\":\"+5511999990000\",\"card\":12345678901234567890123}\n",
+        ),
+    ] {
+        let read = |batches: Vec<RecordBatch>| {
+            crate::decode_tabular::batch_to_json_records(&batches[0]).expect("rows")
+        };
+        let body = body.as_bytes().to_vec();
+        let (_, inferred) =
+            crate::decode::decode_format(format, body.clone(), None, &options, budget)
+                .expect("an inferred read");
+        assert_eq!(read(inferred)[0], expected, "{format:?}");
+        let typed =
+            crate::decode::decode_declared_format(format, body, &declared, &options, budget)
+                .expect("a declared read");
+        assert_eq!(read(typed)[0], expected, "{format:?}");
     }
 }

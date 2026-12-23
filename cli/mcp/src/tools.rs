@@ -216,6 +216,8 @@ impl Tool {
         match self.name {
             _ if self.read_form().is_some_and(enabled) => Class::Read,
             "create_manifest" if enabled("from_registry") => Class::Writes("writes_files"),
+            // A test notice leaves the machine for whoever the Pipeline names.
+            "check" if enabled("notify") => Class::Writes("sends_notice"),
             "run" if run_spends(|name| arguments.get(name)) => Class::Spends,
             "repair" if arguments.contains_key("abandon") => deletes("repair_abandon"),
             "repair" if catalog::replaces_rows(arguments) => catalog::REPAIR_REPLACE,
@@ -230,6 +232,10 @@ impl Tool {
             "ops_clean" if enabled("cache") => Class::Writes("writes_destination"),
             "ops_repartition" if arguments.contains_key("from_plan") => {
                 deletes("repartition_apply")
+            }
+            // Without `out` the file is the Pipeline's own, and no name is typed for it.
+            "enrich_taxonomy_approve" if !arguments.contains_key("out") => {
+                deletes("taxonomy_approve")
             }
             "ops_flat_parts" if enabled("prune") => deletes("flat_parts"),
             "ops_history_index" if enabled("plan") => Class::Read,
@@ -1142,6 +1148,8 @@ fn check(
 ) -> Result<Reply, Stop> {
     let mut extra = Vec::new();
     arguments.flag("timeout_seconds", "--timeout-seconds", &mut extra);
+    // Reaches this line only with --allow-effects: a call with `notify` is one with an effect.
+    arguments.flag("notify", "--notify", &mut extra);
     // The destination check asks the store for write access with the server's credentials, so a
     // read-only server reaches the source alone.
     if !server.allow_effects {
@@ -2393,6 +2401,9 @@ mod tests {
             ),
             ("create_pipeline", json!({}), "writes_files"),
             ("create_pipeline", json!({"plan": true}), "none"),
+            ("check", json!({}), "none"),
+            ("check", json!({"notify": false}), "none"),
+            ("check", json!({"notify": true}), "sends_notice"),
         ] {
             assert_eq!(
                 effect(name, arguments.clone()),
@@ -2470,6 +2481,33 @@ mod tests {
                 "{wrong}"
             );
         }
+    }
+
+    #[test]
+    fn a_taxonomy_approval_needs_no_out_and_is_still_confirmed() {
+        let tool = TOOLS
+            .iter()
+            .find(|tool| tool.name == "enrich_taxonomy_approve")
+            .unwrap();
+        let required = input_schema(tool)["required"].clone();
+        let required = required.as_array().unwrap();
+        assert!(!required.contains(&json!("out")), "{required:?}");
+        assert!(required.contains(&json!("confirm")), "{required:?}");
+        assert!(matches!(
+            tool.class_for(&Map::new()),
+            Class::Deletes {
+                effect: "taxonomy_approve",
+                scope: None
+            }
+        ));
+        let named = json!({"out": "topics.yaml"});
+        assert!(matches!(
+            tool.class_for(named.as_object().unwrap()),
+            Class::Deletes {
+                effect: "taxonomy_approve",
+                scope: Some("out")
+            }
+        ));
     }
 
     /// Whatever makes a call delete or reset, the tool takes `confirm`, and only the exact text

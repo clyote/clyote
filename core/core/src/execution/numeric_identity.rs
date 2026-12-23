@@ -83,6 +83,35 @@ fn decimal(number: &Number) -> Option<Decimal> {
     })
 }
 
+/// `number` written without an exponent and without trailing fraction zeros, so that two
+/// spellings of one value are one text. `None` past 1,000 digits.
+pub(crate) fn plain_decimal(number: &Number) -> Option<String> {
+    let Decimal {
+        negative,
+        coefficient,
+        exponent,
+    } = decimal(number)?;
+    if coefficient.is_empty() {
+        return Some("0".to_owned());
+    }
+    let scale = usize::try_from(exponent.unsigned_abs()).ok()?;
+    if coefficient.len().saturating_add(scale) > 1_000 {
+        return None;
+    }
+    let sign = if negative { "-" } else { "" };
+    Some(if exponent >= 0 {
+        format!("{sign}{coefficient}{}", "0".repeat(scale))
+    } else if coefficient.len() > scale {
+        let (whole, fraction) = coefficient.split_at(coefficient.len() - scale);
+        format!("{sign}{whole}.{fraction}")
+    } else {
+        format!(
+            "{sign}0.{}{coefficient}",
+            "0".repeat(scale - coefficient.len())
+        )
+    })
+}
+
 #[cfg(test)]
 #[path = "../../tests/unit/execution/numeric_identity/tests.rs"]
 mod tests;

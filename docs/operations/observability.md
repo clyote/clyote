@@ -242,7 +242,7 @@ endpoint is set. `clyote.serve.requests` is not counted by the hosted pipelines 
 yet: its routes answer through the same code, but the project's own telemetry is not passed to it.
 
 **Relayed events.** The service forwards these events of a child: `clyote_run_lifecycle`,
-`clyote_run_terminal`, `clyote_serve_backoff_skipped`, `clyote_insecure_transport`,
+`clyote_run_terminal`, `clyote_serve_backoff_skipped`, `clyote_insecure_transport`, `clyote_notify_not_delivered`,
 `clyote_run_progress`, `clyote_partition_retries`, `clyote_quality_checks`,
 `clyote_schema_validation`, `clyote_schema_undeclared`, `clyote_schema_coerced`,
 `clyote_stream_definition_changed`,
@@ -302,6 +302,7 @@ like every other event. Before, each was written straight to stderr and never ex
 | --- | --- | --- | --- |
 | `clyote_serve_stage_not_run` | `NOTICE` | `pipeline_id`, `stage` | `clyote serve` will not run an enrich stage, which does not say `serve: true`; once for each, at start |
 | `clyote_parallel_adjusted` | `WARNING` | `pipeline_id`, `reason`, `notice` | a run with `extract.parallel` or `--parallel` reads or writes something one at a time, or fewer at once than asked; `reason` is a closed token and `notice` the sentence. `clyote serve` forwards `pipeline_id` and `reason` |
+| `clyote_notify_not_delivered` | `WARNING` | `pipeline_id`, `run_id`, `operation`, `code` (`CLY-NOTIFY-NOT-DELIVERED`), `reason`, `remedy` | a `notify` target did not get its notice, or the run history could not be read for `recovery`; `operation` is the event and `reason` a closed token. The address is never written. The run is unchanged |
 | `clyote_serve_listening` | `NOTICE` | `address`, `port` | `clyote serve` bound its listener, once per process; with `--port 0` it holds the port the system chose |
 | `clyote_serve_unauthorized` | `WARNING` | `method`, `route`, `reason` (`token_rejected`), `suppressed` | a request failed the token check |
 | `clyote_store_etag_unreadable` | `ERROR` | `provider`, `operation`, `object`, `reason` | an object store client refused an ETag; the line goes to the process's event sink, the one the run index warnings use |

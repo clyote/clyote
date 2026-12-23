@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::protect::{Action, Field, Rules};
 
 fn at(text: &str) -> DateTime<Utc> {
     parse_cursor_time(text).unwrap()
@@ -102,6 +103,48 @@ fn more_rows_at_one_instant_than_are_kept_are_delivered_again_and_not_lost() {
         .collect();
     let (_, outcome) = run(None, BTreeMap::new(), &rows);
     assert!(outcome.cursor_boundary.is_empty());
+}
+
+/// The state keeps the digests: none is of a row that holds a protected value, and the next run
+/// still knows the row.
+#[test]
+fn a_protected_row_is_digested_as_protect_leaves_it() {
+    let rules = Rules {
+        stream: "people".to_owned(),
+        namespace: None,
+        fields: vec![
+            Field::new("email", Action::Hash),
+            Field::new("card", Action::Drop),
+        ],
+    };
+    let protection = Protection::new(BTreeMap::from([(0, rules)]), Some("env:HASH_KEY"))
+        .with_key("k".repeat(32))
+        .expect("the key is long enough");
+    let row = json!({"id": 7, "email": "canary@example.org", "card": "CANARY-4111"});
+    let instant = at("2026-01-01T10:00:00Z");
+    let read = |committed, delivered| {
+        let mut cursor = DateCursor::resume(committed, delivered).protected_by(&protection, 0);
+        let admitted = cursor.admit(instant, &row).unwrap();
+        let mut outcome = ExecutionOutcome::new();
+        cursor.finish(0, &mut outcome).unwrap();
+        (admitted, outcome.cursor_boundary[&0].clone())
+    };
+    let digest = |row: &Value| sha256_hex(serde_json::to_vec(row).unwrap());
+    let written = protection
+        .guard(0)
+        .clear(row.clone())
+        .unwrap()
+        .0
+        .into_value();
+
+    let (admitted, held) = read(None, BTreeMap::new());
+    assert!(admitted);
+    assert!(!held.contains_key(&digest(&row)), "a digest of the raw row");
+    assert_eq!(held, BTreeMap::from([(digest(&written), 1)]));
+
+    let (admitted, again) = read(Some(instant), held.clone());
+    assert!(!admitted);
+    assert_eq!(again, held);
 }
 
 #[test]

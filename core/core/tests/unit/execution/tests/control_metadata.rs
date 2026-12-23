@@ -225,7 +225,14 @@ impl crate::sources::SourceAdapter for NativeControlSource {
     fn source_type(&self) -> &'static str {
         "test-native-control-columns"
     }
-    fn execute(&self, context: crate::sources::SourceRunContext<'_>) -> Result<ExecutionOutcome> {
+
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
+    }
+    fn execute(
+        &self,
+        mut context: crate::sources::SourceRunContext<'_>,
+    ) -> Result<ExecutionOutcome> {
         context
             .sink
             .page(0, &[json!({"id":77,"undeclared":{"retained":true}})])?;
@@ -916,4 +923,73 @@ fn the_pointer_is_not_read_again_for_each_batch_of_a_stream() {
         few, many,
         "pointer reads must not grow with the number of batches"
     );
+}
+
+#[test]
+fn a_committed_run_keeps_which_rows_had_a_value_replaced_by_null() {
+    let mut store = CommitStore::default();
+    let at = parse_datetime("2026-10-01T12:00:00Z").unwrap();
+    let (source, pipeline) = documents();
+    let mapper = crate::mapping::Mapper::compile_with_metadata(
+        &json!({"type":"object","properties":{"id":{"type":"integer"},"amount":{"type":"number"}}}),
+        "avro",
+    )
+    .unwrap();
+    let mut destination = metadata_plan(false).destination.unwrap();
+    destination.schema = mapper.format_schema().clone();
+    let plan = compile_with_mapper(&source, &pipeline, Some(mapper), Some(destination)).unwrap();
+    let time = Rc::new(Cell::new(at));
+    let rows = Rc::new(std::cell::RefCell::new(Vec::new()));
+    plan.execute_and_commit_selected_streams(
+        &mut store,
+        "test",
+        "replaced-1".into(),
+        "attempt".into(),
+        "worker",
+        crate::commit::LeasePolicy::new(
+            Duration::from_secs(60),
+            Duration::from_secs(5),
+            Duration::from_secs(1),
+            Duration::from_secs(30),
+            Duration::from_secs(5),
+        )
+        .unwrap(),
+        &NeverCancelled,
+        &mut MetadataHttp {
+            inner: Http::new(vec![(
+                200,
+                json!({"items":[{"id":1,"amount":"private"},{"id":2,"amount":null},{"id":3,"amount":2}]}),
+            )]),
+            clock: time.clone(),
+            at,
+        },
+        &mut Secrets::default(),
+        &mut MetadataClock(time.clone()),
+        MetadataSink {
+            run: "replaced-1".into(),
+            rows: rows.clone(),
+            clock: time,
+            finished_at: at,
+            fail: false,
+        },
+        &Limits::default(),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let record = NullsRecord::read(&mut store, "test", "replaced-1", Duration::from_secs(1))
+        .expect("the run keeps a record");
+    let stream = &record.streams[&plan.selected_stream_keys[0]];
+    assert_eq!(stream.rows, 1);
+    assert_eq!(stream.fields.len(), 1);
+    assert_eq!(stream.fields[0].reason, NullReason::TypeMismatch);
+    assert_eq!(
+        stream.fields[0].raw_ids,
+        [rows.borrow()[0]["_clyote_raw_id"].as_str().unwrap()]
+    );
+    assert_eq!(
+        stream.null_in_source,
+        BTreeMap::from([("amount".to_owned(), 1)])
+    );
+    // Never the value.
+    assert!(!serde_json::to_string(&record).unwrap().contains("private"));
 }

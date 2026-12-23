@@ -41,12 +41,12 @@ pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
     if args.plan {
         // The plan is refused where the reset would be: it reads the pointer and writes nothing.
         return match scope(&args).and_then(|()| open_stream_state(&args, ControlAccess::ReadOnly)) {
-            Ok(_) => {
+            Ok((_, _, stream)) => {
                 println!(
                     "Would reset the state of stream {}: its cursor and committed identity are \
                      released, and its source data may be read and written again. Nothing was \
                      written.",
-                    args.stream
+                    clyote_core::commit::stream_label(&stream)
                 );
                 ExitCode::from(EXIT_SUCCESS)
             }
@@ -55,12 +55,13 @@ pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
     }
     let confirmed = args.yes || typed_back(&args.stream) == Some(true);
     let result = reset_state_with(&args, confirmed, || {
-        let (pipeline_id, mut control) = open_stream_state(&args, ControlAccess::ReadWrite)?;
+        let (pipeline_id, mut control, stream) =
+            open_stream_state(&args, ControlAccess::ReadWrite)?;
         let reset_id = Uuid::new_v4().to_string();
         clyote_core::commit::reset_stream_state(
             &mut control,
             &pipeline_id,
-            &clyote_core::commit::stream_key_of_label(&args.stream),
+            &stream,
             &reset_id,
             chrono::Utc::now(),
             Duration::from_secs(10),
@@ -86,13 +87,13 @@ fn failed(error: &str) -> ExitCode {
     ExitCode::from(EXIT_NOT_STARTED)
 }
 
-/// The control store of the Pipeline, with the Pipeline's ID, once it is known that there is
-/// something to reset: the Pipeline selects the stream, or its commit pointer holds state for it.
-/// Nothing is written.
+/// The control store of the Pipeline, with the Pipeline's ID and the key of the stream, once it is
+/// known that there is something to reset: the Pipeline selects the stream, or its commit pointer
+/// holds state for it. Nothing is written.
 fn open_stream_state(
     args: &ResetStateArgs,
     access: ControlAccess,
-) -> Result<(String, ControlHandle), Cow<'static, str>> {
+) -> Result<(String, ControlHandle, String), Cow<'static, str>> {
     use clyote_core::destinations::{ControlOpenError, ControlRequest};
     const NO_POINTER: &str =
         "pipeline_not_found: no commit pointer in the destination control store";
@@ -137,39 +138,44 @@ fn open_stream_state(
         .selected_stream_descriptors()
         .into_iter()
         .map(|stream| stream.stream_key);
-    if let Some(refusal) = unknown_stream(&args.stream, selected, &pointer) {
-        return Err(refusal.into());
-    }
-    Ok((loaded.pipeline_id.clone(), control))
+    let stream = resolve_stream(&args.stream, selected, &pointer)?;
+    Ok((loaded.pipeline_id.clone(), control, stream))
 }
 
 /// The code of the refusal of a stream there is nothing to reset for.
 const STREAM_UNKNOWN: &str = "CLY-STATE-RESET-STREAM-UNKNOWN";
 
-/// The refusal of a stream there is nothing to reset for, naming the streams there is. A stream
+/// The key of the stream `label` names, or the refusal that lists the streams there are. A stream
 /// the Pipeline no longer selects stays known for as long as the pointer holds state for it.
-fn unknown_stream(
+fn resolve_stream(
     label: &str,
     selected: impl IntoIterator<Item = String>,
     pointer: &CommitPointer,
-) -> Option<String> {
+) -> Result<String, String> {
     let mut known: BTreeSet<String> = selected.into_iter().collect();
     known.extend(pointer.streams.keys().cloned());
     known.extend(pointer.external_streams.keys().cloned());
     known.extend(pointer.cursor_states.keys().cloned());
     known.extend(pointer.continuations.keys().cloned());
-    if known.contains(&clyote_core::commit::stream_key_of_label(label)) {
-        return None;
+    match clyote_core::commit::find_stream_key(label, known.iter().map(String::as_str)) {
+        Ok(Some(key)) => Ok(key),
+        Ok(None) => {
+            let listed = known
+                .iter()
+                .map(|key| clyote_core::commit::stream_label(key))
+                .collect::<Vec<_>>()
+                .join(", ");
+            Err(format!(
+                "{STREAM_UNKNOWN}: the pipeline does not select stream `{label}` and holds \
+                 no state for it, so nothing was reset. Known streams: {listed}."
+            ))
+        }
+        Err(several) => Err(format!(
+            "{STREAM_UNKNOWN}: more than one stream is named `{label}`, so nothing was reset. \
+             Name one of: {}.",
+            several.join(", ")
+        )),
     }
-    let listed = known
-        .iter()
-        .map(|key| clyote_core::commit::stream_label(key))
-        .collect::<Vec<_>>()
-        .join(", ");
-    Some(format!(
-        "{STREAM_UNKNOWN}: the pipeline does not select stream `{label}` and holds \
-         no state for it, so nothing was reset. Known streams: {listed}."
-    ))
 }
 
 /// The lines a reset prints for audit: the receipt, then what the reset cleared for the stream.

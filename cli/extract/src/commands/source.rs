@@ -535,6 +535,16 @@ fn pull(
     Ok(())
 }
 
+/// The example questions of a manifest, as `show manifest` prints them.
+pub(super) fn print_questions(questions: &[&str]) {
+    if !questions.is_empty() {
+        println!("\nquestions (examples from the manifest's author):");
+        for question in questions {
+            println!("  - {question}");
+        }
+    }
+}
+
 fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
     let manifest = collect(dir)?
         .into_iter()
@@ -569,8 +579,9 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
     }
     let values = values_of(&schema, Role::Source);
     let streams = streams_of(&document);
+    let questions = clyote_core::native_manifest::questions(&document);
     if json {
-        let described = json!({
+        let mut described = json!({
             "schema_version": 1,
             "role": "source",
             "id": manifest.id,
@@ -581,6 +592,9 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
             "streams": streams,
             "values": values.iter().map(|value| value.to_json()).collect::<Vec<_>>(),
         });
+        if !questions.is_empty() {
+            described["questions"] = json!(questions);
+        }
         println!(
             "{}",
             serde_json::to_string_pretty(&described).expect("a source description serializes")
@@ -632,5 +646,6 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
     for value in &values {
         print!("{}", text_of(value));
     }
+    print_questions(&questions);
     Ok(())
 }

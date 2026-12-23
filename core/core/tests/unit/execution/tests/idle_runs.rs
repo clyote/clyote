@@ -923,6 +923,10 @@ fn record_sink_not_reserving_metadata_idles_when_empty_and_commits_on_cursor_cha
             "test-nonreserving-idle"
         }
 
+        fn record_shape(&self) -> crate::sources::RecordShape {
+            crate::sources::RecordShape::Document
+        }
+
         fn specification(&self) -> Option<Value> {
             Some(json!({
                 "type": "Spec",
@@ -962,7 +966,7 @@ fn record_sink_not_reserving_metadata_idles_when_empty_and_commits_on_cursor_cha
 
         fn execute(
             &self,
-            context: crate::sources::SourceRunContext<'_>,
+            mut context: crate::sources::SourceRunContext<'_>,
         ) -> std::result::Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError>
         {
             let stream_index = context

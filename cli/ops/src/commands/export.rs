@@ -18,7 +18,7 @@ use std::time::Duration;
 #[cfg(any(feature = "local", feature = "gcs"))]
 use clyote_core::commit::{
     CommitControlPort, CommitError, MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS, ObjectRef, StreamView,
-    parse_pointer_object, pointer_path, read_schema_document, stream_key_of_label, stream_label,
+    find_stream_key, parse_pointer_object, pointer_path, read_schema_document, stream_label,
     valid_digest, valid_identity, view_objects,
 };
 use clyote_core::diagnostic_registry::with_hint;
@@ -119,6 +119,30 @@ fn emit_error(
     Exit::code(exit_code)
 }
 
+/// The refusal of a stage that has committed nothing. The Pipeline was found, so the registry's
+/// hint about its ID and control location does not apply: the stage has to run.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn stage_not_run(args: &ExportArgs, json: bool, stage: &str) -> Exit {
+    let message = format!("Stage {stage} has not run: there is nothing to export yet.");
+    let hint = format!(
+        "Run `{} run <pipeline> --stage {stage}` (over MCP, `run` with `stage`); an enrich stage also needs --with-enrich.",
+        clyote_core::product::command::CLI
+    );
+    if json {
+        let payload =
+            serde_json::json!({ "code": PIPELINE_NOT_FOUND, "message": message, "hint": hint });
+        if args.prints_rows() {
+            eprintln!("{payload}");
+        } else {
+            eprintln!("Export failed: {PIPELINE_NOT_FOUND}");
+            println!("{payload}");
+        }
+    } else {
+        eprintln!("Export failed: {PIPELINE_NOT_FOUND}\n{message}\nAction: {hint}");
+    }
+    Exit::code(EXIT_FAILURE)
+}
+
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn fail_with_diagnostics(
     args: &ExportArgs,
@@ -217,6 +241,9 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         })?;
         let root = PathBuf::from(&destination.bucket);
         if !root.exists() {
+            if let Some(stage) = &args.stage {
+                return Err(stage_not_run(args, json, stage));
+            }
             let message = format!(
                 "No commit found for pipeline '{}' (store directory {} does not exist yet).",
                 loaded.pipeline_id,
@@ -384,12 +411,10 @@ fn export_from_store<S: CommitControlPort>(
         );
     }
     if committed.is_empty() {
-        let message = match &args.stage {
-            Some(stage) => format!(
-                "No commit found for pipeline '{stage}': the stage has written no rows yet."
-            ),
-            None => format!("No commit found for pipeline '{}'.", loaded.pipeline_id),
-        };
+        if let Some(stage) = &args.stage {
+            return Err(stage_not_run(args, json, stage));
+        }
+        let message = format!("No commit found for pipeline '{}'.", loaded.pipeline_id);
         return Err(emit_error(
             args,
             json,
@@ -402,27 +427,38 @@ fn export_from_store<S: CommitControlPort>(
 
     // With `--stage`, `--stream` has already chosen the pipelines.
     if let Some(requested) = args.stream.as_deref().filter(|_| args.stage.is_none()) {
-        let by_label = stream_key_of_label(requested);
-        let wanted = if committed.iter().any(|(_, key, _)| key == requested) {
-            requested.to_owned()
-        } else {
-            by_label
+        let keys = committed.iter().map(|(_, key, _)| key.as_str());
+        // The raw key of a commit record is accepted as it is.
+        let found = match committed.iter().find(|(_, key, _)| key == requested) {
+            Some((_, key, _)) => Ok(Some(key.clone())),
+            None => find_stream_key(requested, keys),
         };
-        if !committed.iter().any(|(_, key, _)| *key == wanted) {
-            let existing = committed
-                .iter()
-                .map(|(_, key, _)| stream_label(key))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let message = format!("Unknown stream '{requested}'. Committed streams: {existing}.");
-            return Err(emit_error(
-                args,
-                json,
-                EXIT_USAGE,
-                "export_stream_unknown",
-                Some(&message),
-            ));
-        }
+        let wanted = match found {
+            Ok(Some(key)) => key,
+            missed => {
+                let message = match missed {
+                    Err(several) => format!(
+                        "Several streams are named '{requested}'. Name one of: {}.",
+                        several.join(", ")
+                    ),
+                    Ok(_) => format!(
+                        "Unknown stream '{requested}'. Committed streams: {}.",
+                        committed
+                            .iter()
+                            .map(|(_, key, _)| stream_label(key))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                };
+                return Err(emit_error(
+                    args,
+                    json,
+                    EXIT_USAGE,
+                    "export_stream_unknown",
+                    Some(&message),
+                ));
+            }
+        };
         committed.retain(|(_, key, _)| *key == wanted);
     }
 

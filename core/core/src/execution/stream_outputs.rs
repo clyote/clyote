@@ -289,6 +289,52 @@ impl ExecutionPlan {
             .or(self.mapper.as_ref())
     }
 
+    /// Whether the selected stream of `stream_key` is written deduplicated.
+    #[must_use]
+    pub fn deduplicates(&self, stream_key: &str) -> bool {
+        // The write modes are listed in the order of the selection, as the descriptors are.
+        self.selected_stream_descriptors()
+            .iter()
+            .position(|stream| stream.stream_key == stream_key)
+            .and_then(|position| self.selected_destination_write_modes().get(position))
+            .is_some_and(|mode| mode.is_deduplicated())
+    }
+
+    /// Keep what a run that extracted wrote as null, before it publishes. A run that nulled
+    /// nothing keeps no record and touches the control store no more than before.
+    pub(super) fn record_nulls(
+        &self,
+        store: &mut (impl crate::commit::CommitControlPort + ?Sized),
+        (pipeline_id, run_id, attempt_id): (&str, &str, &str),
+        report: &super::ExecutionReport,
+        timeout: std::time::Duration,
+    ) {
+        if report.nulled_values.is_empty() {
+            return;
+        }
+        let streams = self
+            .selected_stream_descriptors()
+            .into_iter()
+            .filter_map(|stream| {
+                let nulls = super::StreamNulls::of(
+                    report.nulled_values.get(&stream.source_index)?,
+                    self.deduplicates(&stream.stream_key),
+                )?;
+                Some((stream.stream_key, nulls))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if streams.is_empty() {
+            return;
+        }
+        let record = super::NullsRecord {
+            version: super::NULLS_RECORD_VERSION,
+            run_id: run_id.to_owned(),
+            attempt_id: attempt_id.to_owned(),
+            streams,
+        };
+        let _ = record.write(store, pipeline_id, timeout);
+    }
+
     /// The output identity a stream's view is written under.
     pub fn output_identity_of(&self, stream_index: usize) -> Option<&OutputIdentity> {
         self.stream_outputs

@@ -26,9 +26,21 @@ struct ReportWithNotices<'a> {
     /// Present only when a stage's tables keep rows the source no longer has.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept_rows_notice: Option<String>,
+    /// The streams with `protect`, and what is done to each field.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    protected: Vec<clyote_core::protect::ProtectedStream>,
+    /// Present only when the destination keeps no record a changed `protect` is compared with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    protect_notice: Option<String>,
     /// Present only when the declared formats of a cursor show records lost or written again.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<String>,
+    /// The targets of `notify`: the secret reference and the events of each.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notify: Option<serde_json::Value>,
+    /// Present only when the destination keeps no history a `recovery` is read from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notify_notice: Option<String>,
 }
 
 /// What the cursor formats of `loaded` already show, in the words of a run's warnings.
@@ -292,18 +304,22 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
         let held = parallel_notice(pipeline, &mut loaded);
         (loaded, held)
     });
-    let kept = super::selected_pipeline(pipeline)
+    let document = super::selected_pipeline(pipeline)
         .ok()
         .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok())
-        .and_then(|document| kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id)));
+        .unwrap_or_default();
+    let kept = kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id));
+    let notify = clyote_core::notify::described(&document);
     match checked {
         Ok((loaded, held))
             if json
                 && held.is_none()
                 && kept.is_none()
+                && notify.is_none()
                 && loaded.plan.insecure_http_hosts().is_empty()
                 && loaded.plan.interval_shorter_than_deadline().is_none()
                 && !is_experimental(&loaded.destination_type)
+                && loaded.plan.protection().is_empty()
                 && cursor_warnings(&loaded).is_empty() =>
         {
             println!(
@@ -322,7 +338,11 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
                     experimental_destination: experimental_report(&loaded.destination_type),
                     parallel_notice: held,
                     kept_rows_notice: kept,
+                    protected: super::protected::streams(&loaded),
+                    protect_notice: super::protected::unrecorded(&loaded),
                     warnings: cursor_warnings(&loaded),
+                    notify_notice: super::notify::unrecorded(&document, &loaded),
+                    notify,
                 })
                 .expect("report serializes")
             );
@@ -330,10 +350,19 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
         }
         Ok((loaded, held)) => {
             println!("{}", checked_line(pipeline, &loaded));
+            let protected = [
+                super::protected::lines(&loaded),
+                super::protected::warnings(&loaded),
+                super::notify::lines(&document, Some(&loaded)),
+            ]
+            .concat();
             let warnings = cursor_warnings(&loaded);
             let report = loaded.report;
             println!("{} selected.", counted(report.selected_streams, "stream"));
             println!("Source type: {}", report.source_type);
+            for line in protected {
+                println!("{line}");
+            }
             if let Some(overlay) = &report.applied_overlay {
                 println!(
                     "Applied adaptation: {} ({})",
