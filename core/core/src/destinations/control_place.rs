@@ -38,7 +38,7 @@ pub const ROWS_AND_POINTER_TOGETHER: &str = "This destination commits its rows a
 pub fn specify_control(properties: &mut Value) {
     properties[CONTROL_FIELD] = serde_json::json!({
         "type": "object",
-        "description": "Another place for the control records than the default one: a bucket of gcs, s3 or azure_blob, or postgres. Staged and published objects stay with the data."
+        "description": "Another place for the control records than the default one: a bucket of an object store, or a database server, named by `type`. Staged and published objects stay with the data."
     });
     properties[CONTROL_SECRET_FIELD] = serde_json::json!({
         "type": "string", "maxLength": 512, "secret": true,

@@ -1,6 +1,6 @@
 //! Which destinations take a `control` block, what `validate` refuses, and which control bucket a
 //! run is given.
-#![allow(unused_imports)]
+#![allow(dead_code, unused_imports)]
 use super::*;
 use crate::tests::FixtureDir;
 
