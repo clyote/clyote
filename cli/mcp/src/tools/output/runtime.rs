@@ -716,7 +716,7 @@ fn run() -> Value {
                 ("http_error", json!({"type": "object"})),
                 (
                     "credentials",
-                    json!({"type": "string", "description": "After a 401 or 403: the secrets the source used, by name and reference, or how to register one."}),
+                    json!({"type": "string", "description": "After a 401 or 403: the secrets used, or how to add one."}),
                 ),
                 ("retryable", json!({"type": "boolean"})),
                 ("retry_class", string()),
@@ -802,7 +802,7 @@ fn inspect() -> Value {
                 "selected_streams": counter(),
                 "config": {"type": "object"},
                 "secrets": {"type": "array", "items": string()},
-                "secret_expiry": {"type": "array", "items": {"type": "object"}},
+                "secret_expiry": {"type": "array"},
                 "quality": {"type": "object"}
             }),
             &["kind", "selected_streams"],

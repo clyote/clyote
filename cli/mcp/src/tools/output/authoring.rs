@@ -258,8 +258,7 @@ fn pipeline_create() -> Value {
             "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."},
             "references_to_fill": {
                 "type": "array",
-                "items": {"type": "object"},
-                "description": "Required secrets nobody gave, each with `role`, `name` and the `reference` written: the person sets that variable, or a `NAME=value` line of the project's `.env`."
+                "description": "Secrets still to set."
             }
         }),
         &["schema_version", "pipeline", "files", "equivalent_command"],

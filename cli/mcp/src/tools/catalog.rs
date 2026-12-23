@@ -214,7 +214,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "source_secret_expires",
                 Kind::TextList { secrets: false },
-                "Source NAME=YYYY-MM-DD expiry dates.",
+                "Source NAME=YYYY-MM-DD expiry.",
             ),
             optional(
                 "destination_value",
@@ -229,7 +229,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "destination_secret_expires",
                 Kind::TextList { secrets: false },
-                "Destination NAME=YYYY-MM-DD expiry dates.",
+                "Destination NAME=YYYY-MM-DD.",
             ),
             optional(
                 "stream",
