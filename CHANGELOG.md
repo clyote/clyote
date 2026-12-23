@@ -11,6 +11,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - Experimental: `provider: ollama` for `enrich` stages. With `name` alone the stage asks an Ollama server on this machine, with no key and no price, and `create stage --enrich-provider ollama --enrich-model NAME` writes it. An answer to a prompt that Ollama cut to fit the model's context is refused (`context_exceeded`). See [Enrich with a local model](docs/operations/enrich.md#enrich-with-a-local-model-experimental).
 - `enrich.<stage>.model.allow_private_http` accepts plain HTTP to a server on a private network, such as `http://ollama:11434` in Docker Compose, for `ollama` and `chat_completions`. Every address must be private when Clyote connects, and no key goes with it.
+- `enrich.<stage>.limits.deadline_seconds` sets the time limit of one run of the stage, 600 seconds when left out. Before, nothing in a Pipeline set it.
 - `clyote check` asks the model server of an `ollama` or `chat_completions` stage whether it has the model, without a generation.
 - The Compose example has an optional Ollama service.
 - `clyote validate` says what it checks: `validate pipeline [PIPELINE]`, `validate manifest [MANIFEST]` and `validate project FILE`. See [`clyote validate`](docs/reference/cli.md#clyote-validate).
@@ -39,6 +40,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- A run whose work went on past its time limit, such as an enrich stage waiting for a slow model, ended as `lease_lost` and asked you to look for a concurrent operation. It now ends for its time limit (`CLY-EXECUTION-DEADLINE`), and an enrich stage says that the answers it received are kept for the next run.
 - An enrich stage whose model server does not run says that nothing answers at that address (`ENR-MODEL-UNREACHABLE`), and with Ollama how to start it, in place of `ENR-CIRCUIT-OPEN`.
 - An enrich stage whose model does not exist ended as succeeded and put empty rows in place of the answers in its table. Now an answer that every row would get stops the stage at the first call, with exit code 3 and nothing committed: `ENR-MODEL-NOT-FOUND` (404), `ENR-MODEL-REQUEST-REFUSED` (400 about the model or the form of the request) and `ENR-MODEL-AUTH-FAILED` (401 or 403). The result and standard error say which model and what to do.
 - An enrich run in which every row that was asked failed is no success, whatever the reason (`ENR-ROWS-ALL-FAILED`), in batch mode too. A run in which only some rows failed commits as before and says how many (`rows_failed`, and "8 of 10 row(s), 2 failed").

@@ -337,6 +337,10 @@ zero is refused. Set `enrich.<stage>.model.location: global` for a model that re
     model:
       provider: ollama
       name: qwen2.5:7b                          # the name `ollama list` shows
+    rate:
+      max_concurrency: 1                        # one request at a time on a slow machine
+    limits:
+      deadline_seconds: 3600                    # 600 when left out
 ```
 
 The address is `http://127.0.0.1:11434/v1` unless `endpoint` says otherwise, an address written without a path gets
@@ -350,9 +354,13 @@ token counts and what a stage cannot do holds here too.
 - **What stays on the machine.** With a loopback address, Clyote sends the rows to your Ollama server and nowhere else,
   and the plan says `local, no cost`. A model whose name ends in `:cloud` or `-cloud` is not local: your server passes
   its rows to Ollama's cloud, and the plan does not call it local.
-- **Speed** depends on your hardware. In one trial on a CPU, 18 calls to `qwen2.5:1.5b` took 33 seconds. A server that
-  answers one request at a time makes the others wait, and the wait counts against `rate.request_timeout_seconds`
-  (300): on a slow machine set `rate.max_concurrency: 1`.
+- **A local model is slow**, and how slow depends on your hardware. In one trial on a CPU, 18 calls to
+  `qwen2.5:1.5b` took 33 seconds. A server that answers one request at a time makes the others wait, and the wait counts
+  against `rate.request_timeout_seconds` (300): on a slow machine set `rate.max_concurrency: 1`.
+- **Time limit.** A run of the stage lasts 600 seconds unless `enrich.<stage>.limits.deadline_seconds` (20 to 86400)
+  says otherwise; the Pipeline's own `limits` bound the extraction, not the stage. A run that reaches it stops with
+  `CLY-EXECUTION-DEADLINE` and commits nothing. The answers it received are in the result cache, so the next run asks
+  only for the rest. It waits for the requests already sent, so it can end some time after the limit.
 - **Quality is the model's.** The JSON Schema makes an answer well formed, not right: in the same trial the small model
   invented the title of a film. Read the answers before you rely on them, and compare models with
   [`clyote enrich eval`](#evaluating-models-on-a-labelled-set).

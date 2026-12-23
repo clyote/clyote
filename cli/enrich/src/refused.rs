@@ -68,6 +68,17 @@ impl Failure {
         })
     }
 
+    /// The run's time limit ran out while the stage was asking the model.
+    pub(crate) fn out_of_time(stage: &str) -> Self {
+        let key = format!("enrich.{stage}.limits.deadline_seconds");
+        Self {
+            code: "CLY-EXECUTION-DEADLINE",
+            message: format!(
+                "The run's time limit ran out before the stage finished. {KEPT} The answers received are kept in the result cache, so the next run asks only for the rest: run again, or raise {key}."
+            ),
+        }
+    }
+
     /// Nothing listens at the model's address. Only a chat-completions client says so.
     pub(crate) fn unreachable(model: &ModelConfig) -> Self {
         let address = model.endpoint.as_deref().unwrap_or_default();

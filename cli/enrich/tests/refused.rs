@@ -203,3 +203,42 @@ fn an_answer_no_row_can_pass_leaves_the_table_and_says_what_to_do() {
     assert!(stderr.contains("`ollama serve`"), "{stderr}");
     assert_eq!(committed(&world.destination()), kept);
 }
+
+/// The stage's time limit ends while a request is at the model, which answers after the lease of
+/// the run has lapsed too: the run names the limit, not another run, and keeps both answers.
+#[test]
+fn a_run_that_reaches_its_time_limit_says_so_and_keeps_the_answers() {
+    let world = World::new("out-of-time");
+    let memos: Vec<_> = ["r00", "r01"].iter().map(|id| Memo::stored(id)).collect();
+    world.publish_origin("origin-1", &memos);
+    let server = FakeVertex::start_with(Box::new(|seen, asked| {
+        // The second request is held past the shortest time limit a run takes, 20 seconds.
+        if asked == 1 {
+            std::thread::sleep(std::time::Duration::from_secs(26));
+        }
+        answer(seen)
+    }));
+    let file = pipeline(&world, &server.endpoint, "slow-model");
+    let unbounded = std::fs::read_to_string(&file).expect("read the pipeline");
+    let bounded = unbounded.replace(
+        "    rate:\n",
+        "    limits:\n      deadline_seconds: 20\n    rate:\n",
+    );
+    assert_ne!(bounded, unbounded);
+    std::fs::write(&file, bounded).expect("write the pipeline");
+    let (code, late, stderr) = world.run(&file, "key-1");
+    assert_eq!(code, Some(3), "{late} {stderr}");
+    assert_eq!(late["code"], "CLY-EXECUTION-DEADLINE", "{late} {stderr}");
+    assert!(
+        stderr.contains(&format!("enrich.{PIPELINE}.limits.deadline_seconds")),
+        "{stderr}"
+    );
+    assert!(stderr.contains("deadline_exceeded"), "{stderr}");
+    assert!(!stderr.contains("lease_lost"), "{stderr}");
+
+    std::fs::write(&file, unbounded).expect("write the pipeline");
+    let (code, next, stderr) = world.run(&file, "key-2");
+    assert_eq!(code, Some(0), "{next} {stderr}");
+    assert_eq!(next["provider_calls"], 0, "{next}");
+    assert_eq!(server.seen().len(), 2);
+}

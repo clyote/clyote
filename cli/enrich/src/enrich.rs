@@ -709,6 +709,9 @@ fn supervise<T: Send>(
             if interrupted.is_none()
                 && let Err(error) = progress.checkpoint()
             {
+                if matches!(error, ExecutionError::Deadline) {
+                    notice::out_of_time();
+                }
                 interrupted = Some(error);
                 cancel.store(true, Ordering::SeqCst);
             }
@@ -773,6 +776,11 @@ impl OutputProducer for EnrichProducer {
         progress: &mut dyn DeduplicationProgress,
     ) -> Result<Vec<RecordBatch>, ExecutionError> {
         self.run_table(relations, output, progress)
+            .inspect_err(|error| {
+                if matches!(error, ExecutionError::Deadline) {
+                    self.failed.set(Failure::out_of_time(&self.pipeline));
+                }
+            })
     }
 }
 
