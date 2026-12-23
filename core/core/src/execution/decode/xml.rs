@@ -67,8 +67,7 @@ impl XmlNode {
     }
 }
 
-pub(super) fn xml_name(bytes: &[u8]) -> Result<String> {
-    let name = std::str::from_utf8(bytes).map_err(|_| ExecutionError::Response)?;
+pub(super) fn xml_name(name: &str) -> Result<String> {
     let mut characters = name.chars();
     if !characters.next().is_some_and(xml_name_start)
         || characters.any(|character| !xml_name_char(character))
@@ -89,12 +88,11 @@ fn xml_ncname(part: &str) -> bool {
 
 /// The name as written and the name it has in the output, under `mode`. `Refuse` reads a name
 /// as `xml_name` does, so that mode refuses what it always refused.
-fn xml_names(bytes: &[u8], mode: XmlNamespaces) -> Result<(String, String)> {
+fn xml_names(written: &str, mode: XmlNamespaces) -> Result<(String, String)> {
     if mode == XmlNamespaces::Refuse {
-        let name = xml_name(bytes)?;
+        let name = xml_name(written)?;
         return Ok((name.clone(), name));
     }
-    let written = std::str::from_utf8(bytes).map_err(|_| ExecutionError::Response)?;
     let (prefix, local) = match written.split_once(':') {
         Some((prefix, local)) => (Some(prefix), local),
         None => (None, written),
@@ -131,7 +129,6 @@ pub(super) fn xml_name_char(character: char) -> bool {
 
 pub(super) fn xml_node(
     start: &quick_xml::events::BytesStart<'_>,
-    decoder: quick_xml::encoding::Decoder,
     mode: XmlNamespaces,
 ) -> Result<XmlNode> {
     let (qualified, name) = xml_names(start.name().as_ref(), mode)?;
@@ -148,7 +145,7 @@ pub(super) fn xml_node(
             _ => {}
         }
         let value = attribute
-            .decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|_| ExecutionError::Response)?;
         if attributes
             .insert(format!("@{key}"), Value::String(value.into_owned()))
@@ -232,13 +229,13 @@ pub(super) fn decode_xml(body: &[u8], mode: XmlNamespaces) -> Result<Value> {
                 if stack.len() >= MAX_XML_DEPTH {
                     return Err(ExecutionError::Budget);
                 }
-                stack.push(xml_node(&start, reader.decoder(), mode)?);
+                stack.push(xml_node(&start, mode)?);
             }
             Event::Empty(start) => {
                 if stack.len() >= MAX_XML_DEPTH {
                     return Err(ExecutionError::Budget);
                 }
-                let node = xml_node(&start, reader.decoder(), mode)?;
+                let node = xml_node(&start, mode)?;
                 let name = node.name.clone();
                 let written = node.qualified.clone();
                 let value = node.finish();
@@ -253,7 +250,7 @@ pub(super) fn decode_xml(body: &[u8], mode: XmlNamespaces) -> Result<Value> {
                 // A well-formed XML document must close the element that was
                 // opened at this depth. Without this check `<a></b>` could be
                 // accepted and silently mapped as an `a` record.
-                if node.qualified.as_bytes() != end.name().as_ref() {
+                if node.qualified != end.name().as_ref() {
                     return Err(ExecutionError::Response);
                 }
                 let name = node.name.clone();
@@ -266,29 +263,19 @@ pub(super) fn decode_xml(body: &[u8], mode: XmlNamespaces) -> Result<Value> {
                 }
             }
             Event::Text(text) => {
+                let content = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
                 if let Some(node) = stack.last_mut() {
-                    let decoded = text
-                        .xml_content(quick_xml::XmlVersion::Implicit1_0)
-                        .map_err(|_| ExecutionError::Response)?;
-                    let text = quick_xml::escape::unescape(&decoded)
+                    let text = quick_xml::escape::unescape(&content)
                         .map_err(|_| ExecutionError::Response)?;
                     node.text.push_str(&text);
-                } else if !text
-                    .xml_content(quick_xml::XmlVersion::Implicit1_0)
-                    .map_err(|_| ExecutionError::Response)?
-                    .trim()
-                    .is_empty()
-                {
+                } else if !content.trim().is_empty() {
                     return Err(ExecutionError::Response);
                 }
             }
             Event::CData(text) => {
                 if let Some(node) = stack.last_mut() {
-                    node.text.push_str(
-                        &text
-                            .xml_content(quick_xml::XmlVersion::Implicit1_0)
-                            .map_err(|_| ExecutionError::Response)?,
-                    );
+                    node.text
+                        .push_str(&text.xml_content(quick_xml::XmlVersion::Implicit1_0));
                 } else {
                     return Err(ExecutionError::Response);
                 }
@@ -299,11 +286,7 @@ pub(super) fn decode_xml(body: &[u8], mode: XmlNamespaces) -> Result<Value> {
                     .map_err(|_| ExecutionError::Response)?
                 {
                     Some(character) => character,
-                    None => match reference
-                        .decode()
-                        .map_err(|_| ExecutionError::Response)?
-                        .as_ref()
-                    {
+                    None => match reference.as_ref() {
                         "amp" => '&',
                         "lt" => '<',
                         "gt" => '>',

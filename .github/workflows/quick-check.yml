@@ -36,6 +36,8 @@ jobs:
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - name: Formatting
@@ -52,6 +54,8 @@ jobs:
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - name: Install checked native DuckDB 1.5.6

@@ -35,7 +35,7 @@ minijinja.workspace = true
 aes.workspace = true
 cbc = { workspace = true, features = ["block-padding"] }
 flate2 = "1.1.10"
-quick-xml = { version = "0.41", features = ["serialize"] }
+quick-xml = "0.42"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 # Protobuf messages as JSON from a descriptor (the `protobuf` feature). The version `clyote-http`'s
 # `grpc` feature already locks, so the feature adds no crate to Cargo.lock.

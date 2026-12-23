@@ -25,6 +25,7 @@ The test holds every workflow to these rules:
 - Every job that runs steps has `timeout-minutes`. A job that calls a reusable workflow has neither a runner nor a timeout; the called file is checked on its own.
 - `runs-on` is `ubuntu-24.04`, `ubuntu-24.04-arm` or `macos-15`. `-latest` aliases are refused.
 - No `run:` script interpolates `github.event` or `github.head_ref`, and none pipes `curl` or `wget` into `sh`, `bash` or `sudo`.
+- Every `actions/checkout` step says `persist-credentials: false`, so the token does not stay in the git configuration for later steps. `KEEPS_CREDENTIALS` in the test names the jobs that run `git fetch` afterwards and keep it.
 
 Existing violations are listed in `KNOWN_GAPS` in the test, with a reason. The test fails on any violation not in that list and on any listed gap that no longer occurs, so a fixed gap must be removed from the list. Do not add a gap to hide a new violation. Fix the workflow, or get an owner decision recorded in the change.
 
