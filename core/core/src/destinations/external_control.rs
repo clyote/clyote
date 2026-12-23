@@ -1085,16 +1085,19 @@ mod tests {
 
     #[test]
     fn a_recorded_place_holds_no_user_name_and_no_secret() {
-        let destination = serde_json::json!({
-            "control": {
+        // Built directly: `parse` checks a reference against the syntaxes of the whole process.
+        let location = ControlLocation {
+            destination_type: "records_db".to_owned(),
+            namespace: "state".to_owned(),
+            prefix: "/team/".to_owned(),
+            document: serde_json::json!({
                 "type": "records_db", "host": "db.example.com", "port": 6000,
                 "database": "state", "username": "writer", "target_schema": "ledger",
                 "ssl_mode": "verify-full", "endpoint": "https://user:pw@example.com",
-                "prefix": "/team/"
-            },
-            "control_secret": "env:RECORDS_PASSWORD"
-        });
-        let location = ControlLocation::parse(&destination).unwrap().unwrap();
+                "secret": "env:RECORDS_PASSWORD"
+            }),
+            secret: Some("env:RECORDS_PASSWORD".to_owned()),
+        };
         assert_eq!(
             location.place(),
             serde_json::json!({
