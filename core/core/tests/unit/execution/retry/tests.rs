@@ -1116,26 +1116,53 @@ fn configured_failure_type_only_overrides_fail_and_messages_never_escape() {
 }
 
 #[test]
-fn composite_decisions_preserve_continue_actions_first_cap_and_flattened_backoffs() {
-    for continued in ["FAIL", "RATE_LIMITED", "REFRESH_TOKEN_THEN_RETRY"] {
+fn the_first_matching_rule_of_a_chain_decides_with_its_own_handlers_backoff() {
+    for (first, expected) in [
+        ("FAIL", SourceHttpAction::Fail),
+        ("RATE_LIMITED", SourceHttpAction::RateLimited),
+        (
+            "REFRESH_TOKEN_THEN_RETRY",
+            SourceHttpAction::RefreshTokenThenRetry,
+        ),
+    ] {
         let handler = json!({"type":"ErrorRuleChain","error_rule_chain":[
             {"type":"ErrorRules","max_retries":1,
-             "response_rules":[{"type":"ResponseRule","http_codes":[429],"action":continued}],
+             "response_rules":[{"type":"ResponseRule","http_codes":[403,429],"action":first}],
              "backoffs":[{"type":"WaitFromHeader","header":"x-wait"}]},
             {"type":"ErrorRules","max_retries":9,
-             "response_rules":[{"type":"ResponseRule","http_codes":[429],"action":"RETRY"}],
+             "response_rules":[{"type":"ResponseRule","http_codes":[500],"action":"RETRY"}],
              "backoffs":[{"type":"ConstantBackoff","backoff_time_in_seconds":2}]}
         ]});
         let compiled = super::rules(&handler, &serde_json::Map::new(), &|_| false).unwrap();
+        for status in [403, 429] {
+            let response = HttpResponse {
+                status,
+                headers: BTreeMap::from([("x-wait".into(), "3".into())]),
+                body: vec![],
+            };
+            let resolved =
+                super::resolve_response(&compiled, &response, "https://example.invalid/items")
+                    .unwrap();
+            assert_eq!(resolved.action, expected, "{first} {status}");
+            assert_eq!(resolved.rule.retries, 1, "the first handler's attempts");
+            assert_eq!(
+                resolved
+                    .rule
+                    .retry_wait(0, Some(&response), TestClock::default().now())
+                    .unwrap()
+                    .0,
+                Duration::from_secs(3)
+            );
+        }
+        // The second handler's rule waits as the second handler says, not as the first does.
         let response = HttpResponse {
-            status: 429,
-            headers: BTreeMap::new(),
+            status: 500,
+            headers: BTreeMap::from([("x-wait".into(), "3".into())]),
             body: vec![],
         };
         let resolved =
             super::resolve_response(&compiled, &response, "https://example.invalid/items").unwrap();
-        assert_eq!(resolved.action, SourceHttpAction::Retry, "{continued}");
-        assert_eq!(resolved.rule.retries, 1);
+        assert_eq!(resolved.action, SourceHttpAction::Retry);
         assert_eq!(
             resolved
                 .rule
@@ -1144,32 +1171,55 @@ fn composite_decisions_preserve_continue_actions_first_cap_and_flattened_backoff
                 .0,
             Duration::from_secs(2)
         );
-        // A header recognized by the first child wins for a retry selected by the second.
+    }
+}
+
+#[test]
+fn an_unmatched_response_follows_the_first_handler_without_rules() {
+    let constant =
+        |seconds: u64| json!([{"type":"ConstantBackoff","backoff_time_in_seconds":seconds}]);
+    let ruled = json!({"type":"ErrorRules","backoffs":constant(1),
+        "response_rules":[{"type":"ResponseRule","http_codes":[429],"action":"RETRY"}]});
+    let bare = |seconds: u64| json!({"type":"ErrorRules","backoffs":constant(seconds)});
+    for (handlers, expected) in [
+        (json!([ruled, bare(2), bare(3)]), 2),
+        (json!([ruled, ruled]), 1),
+    ] {
+        let chain = json!({"type":"ErrorRuleChain","error_rule_chain":handlers});
+        let compiled = super::rules(&chain, &serde_json::Map::new(), &|_| false).unwrap();
         let response = HttpResponse {
-            headers: BTreeMap::from([("x-wait".into(), "3".into())]),
-            ..response
+            status: 500,
+            headers: BTreeMap::new(),
+            body: vec![],
         };
+        let resolved =
+            super::resolve_response(&compiled, &response, "https://example.invalid/items").unwrap();
+        assert_eq!(resolved.action, SourceHttpAction::Retry);
+        // The same rule answers a request that got no answer.
+        assert!(resolved.rule.transport);
+        assert_eq!(compiled.iter().filter(|rule| rule.transport).count(), 1);
         assert_eq!(
             resolved
                 .rule
                 .retry_wait(0, Some(&response), TestClock::default().now())
                 .unwrap()
                 .0,
-            Duration::from_secs(3)
+            Duration::from_secs(expected)
         );
     }
 }
 
 #[test]
-fn composite_default_fallback_can_stop_before_a_later_explicit_filter() {
+fn a_later_handlers_rule_comes_before_the_default_mapping() {
     let handler = json!({"type":"ErrorRuleChain","error_rule_chain":[
         {"type":"ErrorRules"},
         {"type":"ErrorRules","response_rules":[{"type":"ResponseRule","http_codes":[409,429],"action":"IGNORE"}]}
     ]});
     let compiled = super::rules(&handler, &serde_json::Map::new(), &|_| false).unwrap();
     for (status, expected) in [
-        (409, SourceHttpAction::Retry),
+        (409, SourceHttpAction::Ignore),
         (429, SourceHttpAction::Ignore),
+        (500, SourceHttpAction::Retry),
     ] {
         let response = HttpResponse {
             status,
@@ -1291,7 +1341,7 @@ fn explicit_redirect_filters_preserve_manifest_decisions_without_following_urls(
 }
 
 #[test]
-fn default_and_composite_filters_share_one_ordered_backoff_allocation() {
+fn the_rules_of_one_handler_share_one_ordered_backoff_allocation() {
     fn assert_shared(rules: &[super::Rule], expected: &[u64]) {
         assert!(rules.len() > 1);
         let backoff = &rules[0].backoff;
@@ -1333,9 +1383,13 @@ fn default_and_composite_filters_share_one_ordered_backoff_allocation() {
     let composite = json!({"type":"ErrorRuleChain",
         "error_rule_chain":(0..32).map(|index| handler(index*2)).collect::<Vec<_>>()});
     let rules = super::rules(&composite, &serde_json::Map::new(), &|_| false).unwrap();
-    assert_eq!(rules.len(), 32 * 4);
-    assert_shared(&rules, &(0..64).collect::<Vec<_>>());
-    // Sharing must leave the first usable strategy and first child's cap unchanged.
+    // Three rules of each handler and the one default rule of the chain.
+    assert_eq!(rules.len(), 32 * 3 + 1);
+    for (index, child) in rules[..32 * 3].chunks(3).enumerate() {
+        let offset = u64::try_from(index).unwrap() * 2;
+        assert_shared(child, &[offset, offset + 1]);
+    }
+    // No handler is without rules: the first one's backoff answers for the chain.
     assert_eq!(
         rules
             .last()

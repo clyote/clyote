@@ -111,11 +111,16 @@ for test in "${destination_tests[@]}"; do
 done
 # cli/extract/tests/mssql_destination.rs: the binary end to end.
 for test in the_binary_writes_a_loopback_source_into_sql_server_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
-  check end-to-end "$test" -p clyote --no-default-features --features http,mssql --test mssql_destination
+  check end-to-end "$test" -p clyote-extract --no-default-features --features http,mssql --test mssql_destination
+done
+# cli/clyote/tests/database_sources.rs: the binary reads this server as a source (whole tables, a
+# cursor and Change Tracking) and `export` reads the result back.
+for test in mssql_reads_whole_tables mssql_reads_by_cursor mssql_reads_by_date mssql_captures_changes mssql_keeps_values; do
+  check source "database_sources::mssql::$test" -p clyote --no-default-features --features ops,gcs,localfs,secrets,mssql --test integration
 done
 # The operator commands on a SQL Server destination, through the destination contract.
-check serve serve_reports_ready_for_live_mssql -p clyote --no-default-features --features http,localfs,mssql --test serve_every_destination
-check status status_and_state_work_on_mssql_and_obey_lease -p clyote --no-default-features --features http,localfs,mssql --test operator_control_stores
+check serve serve_reports_ready_for_live_mssql -p clyote-extract --no-default-features --features http,localfs,mssql --test serve_every_destination
+check status status_and_state_work_on_mssql_and_obey_lease -p clyote-extract --no-default-features --features http,localfs,mssql --test operator_control_stores
 check history history_every_destination::history_audit_and_index_work_on_mssql -p clyote-ops --features mssql --test integration
 # Each loop above passed only after the harness check saw exactly one passing test, so this counts
 # tests that ran. It fails when none did, as an empty list or a mode that selects nothing would.

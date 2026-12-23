@@ -1,9 +1,9 @@
 //! The composition root's side of the `transform` block.
 //!
-//! Clyote Transform runs every output's SQL over named Arrow batches, one list of batches per input stream.
+//! `clyote-transform` runs every output's SQL over named Arrow batches, one list of batches per input stream.
 //! Each result is then checked against its destination table schema, so the caller receives either
 //! every output, checked, or one diagnostic and nothing. No output reaches a commit on a failure.
-//! Clyote Transform itself reads no file and opens no connection; the reserved `_clyote_*` columns are
+//! `clyote-transform` itself reads no file and opens no connection; the reserved `_clyote_*` columns are
 //! checked here, and for an Iceberg destination so are the field IDs, from the destination schema
 //! the caller supplies.
 //!
@@ -119,7 +119,7 @@ pub fn run_outputs_cancellable(
         let target = &targets[&table];
         checked.insert(
             table.clone(),
-            conform(&table, batches, target).map_err(Stop::Refused)?,
+            conform(&table, &outputs[&table], batches, target).map_err(Stop::Refused)?,
         );
     }
     Ok(checked)
@@ -165,20 +165,22 @@ pub fn stream_output<E>(
     mut emit: impl FnMut(RecordBatch) -> Result<(), E>,
 ) -> Result<(), StreamStop<E>> {
     check_target(table, target, kind).map_err(StreamStop::Refused)?;
+    let mut nulls = vec![0; target.fields().len()];
     let ran = clyote_transform::run_streaming(
         inputs,
         &[(table, sql)],
         limits,
         max_query,
         cancel,
-        |_, batch| {
-            let batch = conform_batch(table, batch, target)
-                .map_err(|refusal| Streamed::Stop(StreamStop::Refused(refusal)))?;
-            emit(batch).map_err(|error| Streamed::Stop(StreamStop::Emit(error)))
+        |_, batch| match conform_batch(table, batch, target, &mut nulls)
+            .map_err(|refusal| Streamed::Stop(StreamStop::Refused(refusal)))?
+        {
+            Some(batch) => emit(batch).map_err(|error| Streamed::Stop(StreamStop::Emit(error))),
+            None => Ok(()),
         },
     );
     match ran {
-        Ok(()) => Ok(()),
+        Ok(()) => refuse_nulls(table, sql, target, &nulls).map_err(StreamStop::Refused),
         Err(Streamed::Stop(stop)) => Err(stop),
         Err(Streamed::Engine(TransformError::Cancelled { .. })) => Err(StreamStop::Cancelled),
         Err(Streamed::Engine(other)) => Err(StreamStop::Refused(engine_diagnostic(other))),
@@ -188,21 +190,30 @@ pub fn stream_output<E>(
 /// Checks one output against its target and returns its batches in the target's column order.
 fn conform(
     table: &str,
+    sql: &str,
     batches: Vec<RecordBatch>,
     target: &SchemaRef,
 ) -> Result<Vec<RecordBatch>, Diagnostic> {
-    batches
-        .into_iter()
-        .map(|batch| conform_batch(table, batch, target))
-        .collect()
+    let mut nulls = vec![0; target.fields().len()];
+    let mut conformed = Vec::with_capacity(batches.len());
+    for batch in batches {
+        conformed.extend(conform_batch(table, batch, target, &mut nulls)?);
+    }
+    refuse_nulls(table, sql, target, &nulls)?;
+    Ok(conformed)
 }
 
-/// Checks one batch of an output against its target and returns it in the target's column order.
+/// Checks one batch of an output against its target and returns it in the target's column order. A
+/// column the table requires is judged by its values: a query result that may hold a null is taken
+/// while it holds none. The nulls of those columns are added to `nulls`, one count for each column of
+/// the target. Once one is found no batch is returned, and [`refuse_nulls`] refuses the output after
+/// the last.
 fn conform_batch(
     table: &str,
     batch: RecordBatch,
     target: &SchemaRef,
-) -> Result<RecordBatch, Diagnostic> {
+    nulls: &mut [usize],
+) -> Result<Option<RecordBatch>, Diagnostic> {
     check_output(table, &batch.schema(), target)?;
     let columns = target
         .fields()
@@ -210,8 +221,51 @@ fn conform_batch(
         .map(|field| batch.column_by_name(field.name()).cloned())
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| mismatch(table, "the output lacks a column the table declares."))?;
+    for ((field, column), count) in target.fields().iter().zip(&columns).zip(nulls.iter_mut()) {
+        if !field.is_nullable() {
+            *count += column.null_count();
+        }
+    }
+    if nulls.iter().any(|count| *count > 0) {
+        return Ok(None);
+    }
     RecordBatch::try_new(target.clone(), columns)
+        .map(Some)
         .map_err(|_| mismatch(table, "a column the table requires holds a null."))
+}
+
+/// Refuses an output in which a column the table requires holds a null. A line for each such column
+/// names the output, the column, the number of rows and the SQL that finds them. It holds no value
+/// of a row, not even of its primary key.
+fn refuse_nulls(
+    table: &str,
+    sql: &str,
+    target: &SchemaRef,
+    nulls: &[usize],
+) -> Result<(), Diagnostic> {
+    // The closing parenthesis goes on its own line, so that a comment on the last line of the SQL
+    // does not take it.
+    let sql = sql.trim_end().trim_end_matches(';').trim_end();
+    let mut refused = false;
+    for (field, count) in target.fields().iter().zip(nulls) {
+        if *count == 0 {
+            continue;
+        }
+        refused = true;
+        let (rows, them) = match count {
+            1 => ("1 row holds".to_owned(), "it"),
+            _ => (format!("{count} rows hold"), "them"),
+        };
+        emit_detail(format!(
+            "transform output {table}: column `{}` is required, and {rows} a null there. This SQL over the input streams finds {them}:\nSELECT * FROM (\n{sql}\n) AS refused WHERE \"{}\" IS NULL",
+            field.name(),
+            field.name().replace('"', "\"\""),
+        ));
+    }
+    if refused {
+        return Err(mismatch(table, "a column the table requires holds a null."));
+    }
+    Ok(())
 }
 
 fn check_output(table: &str, output: &Schema, target: &Schema) -> Result<(), Diagnostic> {
@@ -235,12 +289,6 @@ fn check_output(table: &str, output: &Schema, target: &Schema) -> Result<(), Dia
                 "a column has another type than the table declares.",
             ));
         }
-        if !declared.is_nullable() && field.is_nullable() {
-            return Err(mismatch(
-                table,
-                "a column the table requires may be null in the output.",
-            ));
-        }
     }
     for field in target.fields() {
         if !names.contains(field.name().as_str()) {
@@ -254,7 +302,7 @@ fn check_output(table: &str, output: &Schema, target: &Schema) -> Result<(), Dia
 }
 
 /// Prints one line that names why the SQL of an output failed, below the diagnostic. The text is
-/// Clyote Transform's: the engine's planning message (columns, functions and SQL fragments, at most 512
+/// `clyote-transform`'s: the engine's planning message (columns, functions and SQL fragments, at most 512
 /// bytes), or only the class of an error raised while the query ran over the input. It never holds a
 /// value of the input. The line goes to standard error and nowhere else: the structured log and the
 /// run outcome carry the registered code only.
@@ -340,6 +388,11 @@ fn engine_diagnostic(error: TransformError) -> Diagnostic {
             let path = output
                 .as_deref()
                 .map_or_else(|| "/transform".to_owned(), output_path);
+            let code = match kind {
+                LimitKind::Duration => "CLY-TRANSFORM-STAGE-TIMEOUT",
+                _ => "CLY-TRANSFORM-LIMIT-EXCEEDED",
+            };
+            clyote_runtime::derived::note_refusal(code, Some(kind.name()));
             match kind {
                 LimitKind::Duration => diagnostic(
                     "CLY-TRANSFORM-STAGE-TIMEOUT",

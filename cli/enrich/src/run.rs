@@ -1,4 +1,4 @@
-//! `clyote-enrich run`: enrich what Clyote committed, and write each output table to the pipeline's GCS or
+//! `clyote enrich run`: enrich what Clyote committed, and write each output table to the pipeline's GCS or
 //! local destination.
 //!
 //! The command does what `clyote-transform run` does for a transform pipeline, step for step: read the limits
@@ -35,7 +35,6 @@ use clyote_enrich::LockError;
 use clyote_runtime::cancellation::{self, SignalCancellation};
 use clyote_runtime::cloud_execution::{attach_cloud_run_execution, cloud_run_execution_reference};
 use clyote_runtime::composition;
-use clyote_runtime::derived::Block;
 use clyote_runtime::derived::output::{
     OutputConfig, OutputSpec, destination_value, output_configurations,
 };
@@ -44,6 +43,7 @@ use clyote_runtime::derived::publication::{
     output_retry_shared, output_runner_reporting, retry_idle_outputs,
 };
 use clyote_runtime::derived::run::{NoHttp, OutputProducer, Stage, run_derived};
+use clyote_runtime::derived::{Block, Refusal, take_refusal};
 use clyote_runtime::exit::{EXIT_SUCCESS, failed_exit_code, run_failure_exit_code};
 use clyote_runtime::invocation::{
     chained_run_id, configured_pipeline_digest, pipeline_digest_matches, runs_again,
@@ -70,7 +70,7 @@ pub use crate::limit_result::{LIMIT_REACHED, limit_value};
 use crate::limit_result::{emit_limit_event, print_limit};
 use crate::models;
 use crate::notice::{self, Stop, Warning};
-use crate::plans::{TablePlan, plan_output};
+use crate::plans::{TablePlan, item_limit, plan_output};
 use crate::stats;
 use crate::store::{ProcessStores, ResultStore};
 use crate::telemetry::Outcome;
@@ -102,15 +102,19 @@ pub struct RunArgs {
     /// the next (`windows_remaining`). Each run has its own deadline and limits.
     #[arg(long, default_value_t = 1)]
     pub max_runs: u32,
-    /// Backfill these analysis fields (comma-separated): the input is read from its start, and each
-    /// row that lacks one of them asks the model once, for the missing fields only. The cursor of
-    /// the pipeline is not moved, and rows that need nothing make no call.
+    /// Backfill these analysis fields or classifications (comma-separated): the input is read from
+    /// its start, its rows are written again, and only a result that is not cached is asked of the
+    /// model. The cursor of the pipeline is not moved.
     #[arg(long, value_delimiter = ',')]
     pub backfill: Vec<String>,
+    /// Say on standard error, in lines for a person, how far the run is. `clyote run` passes it to
+    /// the stage when a person reads it.
+    #[arg(long, hide = true)]
+    pub progress: bool,
 }
 
 impl RunArgs {
-    /// The same documents, as the arguments of `clyote-enrich validate`.
+    /// The same documents, as the arguments of `clyote enrich validate`.
     pub fn validate_args(&self) -> ValidateArgs {
         ValidateArgs {
             pipeline: self.pipeline.clone(),
@@ -120,7 +124,7 @@ impl RunArgs {
     }
 }
 
-/// The process entry of `clyote-enrich run`.
+/// The process entry of `clyote enrich run`.
 pub fn run(args: &RunArgs) -> ExitCode {
     // First, so a SIGTERM that arrives while the run is still loading cancels it instead of
     // killing it.
@@ -205,6 +209,11 @@ pub fn output_specs(
     Ok(specs)
 }
 
+/// Whether the outputs are identified by content: the input of a `files` source.
+pub(crate) fn content_identity(loaded: &ValidatedConfiguration) -> bool {
+    loaded.source_type == clyote_files::SOURCE_TYPE
+}
+
 /// The planned operations of each output table of the block.
 pub fn tables(valid: &Valid) -> BTreeMap<String, TablePlan> {
     valid
@@ -267,7 +276,7 @@ where
         producer,
     } = invocation;
     let specs = output_specs(loaded, valid).map_err(refused_start)?;
-    let content_identity = loaded.source_type == clyote_files::SOURCE_TYPE;
+    let content_identity = content_identity(loaded);
     let outputs = output_configurations(Block::ENRICH, loaded, &specs, content_identity)
         .map_err(refused_start)?;
     let mut prepared_catalogs = Catalogs::new();
@@ -402,7 +411,7 @@ fn lock_taxonomies(
 /// Records what a committed run did, and runs the drift check of each classification that sets it.
 /// The run has committed, so a failure here is reported on stderr and changes nothing: the stats of
 /// that run are missing from the drift window, and the drift check is made by the
-/// next run or by `clyote-enrich taxonomy drift`.
+/// next run or by `clyote enrich taxonomy drift`.
 fn record_run(
     valid: &Valid,
     pipeline_id: &str,
@@ -427,13 +436,20 @@ fn record_run(
 
 /// Loads the stage the run executes. Its source is the Pipeline's own committed view or a
 /// `clyote-view` or `files` source, which sends no request, so no port is needed to load it.
-fn load_for_run(args: &RunArgs) -> Result<ValidatedConfiguration, ValidationFailure> {
-    load::load_executable_stage(
+/// The documents as the run executes them, loaded again after the offline check `valid`. What the
+/// check gave the documents, the schema of a table that declares none, is given to them here.
+fn load_for_run(
+    args: &RunArgs,
+    valid: &Valid,
+) -> Result<ValidatedConfiguration, ValidationFailure> {
+    let mut loaded = load::load_executable_stage(
         args.pipeline.as_deref(),
         clyote_core::transform::Tool::Enrich,
         args.stage.as_deref(),
         documents::register,
-    )
+    )?;
+    validate::derive_schemas(&mut loaded, &valid.block, valid.inputs.as_ref());
+    Ok(loaded)
 }
 
 /// Runs the command and returns the process exit code. See the module documentation for the steps.
@@ -488,11 +504,21 @@ pub fn execute<K: CancellationPort>(
         }
     };
     validate::warn_if_unpriced(&valid, console);
+    if let Err(diagnostic) = backfill::check_names(&tables(&valid), &args.backfill) {
+        return start_failed(
+            console,
+            json,
+            None,
+            None,
+            "configuration_invalid",
+            Some(failure_of(validate::Failure(vec![diagnostic]))),
+        );
+    }
     // From here every event of the process names the pipeline, including a start failure.
     panic_hook::set_pipeline(&valid.loaded.pipeline_id);
     notice::begin(&valid.loaded.pipeline_id, None);
     if !pipeline_digest_matches(
-        &valid.loaded.report.pipeline_sha256,
+        valid.loaded.pipeline_file_sha256(),
         configured_pipeline_digest().as_deref(),
     ) {
         return start_failed(
@@ -504,6 +530,24 @@ pub fn execute<K: CancellationPort>(
             None,
         );
     }
+    // A model key that cannot be read stops the run before it opens or calls anything.
+    if let Some(found) = models::unreadable_key(&valid.block) {
+        let found = validate::in_stage(found);
+        console.err(&format!(
+            "{}: {}: {}. No model was called.",
+            found.code,
+            found.path,
+            found.detail.as_deref().unwrap_or_default()
+        ));
+        return start_failed(
+            console,
+            json,
+            None,
+            None,
+            "configuration_invalid",
+            Some(failure_of(validate::Failure(vec![found]))),
+        );
+    }
     // Local secrets are checked before the run opens anything. Cloud secrets keep their lazy
     // access, so their preflight waits for the full load.
     if secrets.is_local()
@@ -512,7 +556,7 @@ pub fn execute<K: CancellationPort>(
         return start_failed(console, json, None, None, code, None);
     }
     let mut clock = SystemClock::default();
-    let mut loaded = match load_for_run(args) {
+    let mut loaded = match load_for_run(args, &valid) {
         Ok(loaded) => loaded,
         Err(failure) => {
             return start_failed(
@@ -525,6 +569,20 @@ pub fn execute<K: CancellationPort>(
             );
         }
     };
+    // This is a second read of the file, and it is the one the run goes on with.
+    if !pipeline_digest_matches(
+        loaded.pipeline_file_sha256(),
+        configured_pipeline_digest().as_deref(),
+    ) {
+        return start_failed(
+            console,
+            json,
+            None,
+            None,
+            "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
+            None,
+        );
+    }
     if let Err(code) = secrets.preflight(&loaded.plan) {
         return start_failed(console, json, None, None, code, None);
     }
@@ -619,6 +677,60 @@ pub fn execute<K: CancellationPort>(
             Some(failure),
         );
     }
+    let plans = tables(&valid);
+    let held = waiting::held(&plans);
+    let labels = waiting::classifications(&plans);
+    let stage_id = loaded.pipeline_id.clone();
+    let note = |rows: Option<u64>| Wait {
+        operations: &labels,
+        rows,
+        stage_id: &stage_id,
+        max_items_per_run: item_limit(&valid.block),
+        pipeline: args.pipeline.as_deref(),
+        stage: args.stage.as_deref(),
+    };
+    // The rows a run would read from `from`, the committed cursors when `None`.
+    let count = |loaded: &mut ValidatedConfiguration, from: Option<&waiting::Record>| {
+        let from = from.map(|record| waiting::by_index(loaded, &record.from));
+        loaded.plan.read_from(from);
+        let rows = output_specs(loaded, &valid).ok().and_then(|specs| {
+            let real = ProcessStores::open(loaded, &bucket, &prefix).ok()?;
+            waiting::count_input(loaded, &valid, specs, &limits, Some(real))
+        });
+        loaded.plan.read_from(None);
+        rows
+    };
+    if waiting::nothing_can_run(&plans) {
+        let record = match waiting::read(&results, &loaded.pipeline_id) {
+            Ok((record, _)) => record,
+            Err(_) => {
+                return start_failed(
+                    console,
+                    json,
+                    None,
+                    display_idempotency_key,
+                    "commit_failed",
+                    None,
+                );
+            }
+        };
+        let began = (!record.operations.is_empty()).then_some(&record);
+        let rows = count(&mut loaded, began);
+        let outputs_written = match ProcessStores::open(&loaded, &bucket, &prefix) {
+            Ok(mut control) => waiting::written(&mut control, &loaded.pipeline_id, plans.keys()),
+            Err(code) => {
+                return start_failed(console, json, None, display_idempotency_key, code, None);
+            }
+        };
+        waiting::print_blocked(
+            console,
+            json,
+            display_idempotency_key,
+            &note(rows),
+            outputs_written,
+        );
+        return EXIT_SUCCESS;
+    }
     // The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.
     let global = match ledger::open_from_env() {
         Ok(global) => global,
@@ -697,13 +809,25 @@ pub fn execute<K: CancellationPort>(
             },
         );
         let totals = SharedTotals::default();
+        totals.set_unpriced(valid.block.model.pricing.is_none());
         let batch_waiting = SharedWaiting::default();
         let limit_stop = SharedLimit::default();
-        let waiting: Vec<String> = tables(&valid)
-            .into_values()
-            .flat_map(|plan| plan.waiting)
-            .collect();
+        // A run that fills analysis fields reads from the start by itself and keeps no record.
+        let pass = if args.backfill.is_empty() {
+            let begun = ProcessStores::open(&loaded, &bucket, &prefix)
+                .and_then(|mut control| Pass::begin(&results, &mut loaded, &mut control, &held));
+            match begun {
+                Ok(pass) => Some(pass),
+                Err(code) => {
+                    return start_failed(console, json, None, display_idempotency_key, code, None);
+                }
+            }
+        } else {
+            None
+        };
         let run_stats = SharedStats::default();
+        // A refusal left by an earlier run of this process is not this run's.
+        let _ = take_refusal();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
             let objects = ProcessStores::objects(&loaded, &bucket);
@@ -737,6 +861,7 @@ pub fn execute<K: CancellationPort>(
                     .unwrap_or(std::path::Path::new("."))
                     .to_path_buf();
                 producer.backfill = (!backfill.is_empty()).then(|| backfill.clone());
+                producer.progress = args.progress;
                 Box::new(producer)
             };
             let invocation = |producer: Box<dyn OutputProducer>| Invocation {
@@ -784,6 +909,7 @@ pub fn execute<K: CancellationPort>(
                 )
             }
         })();
+        let refusal = take_refusal();
         let usage = totals.get();
         crate::telemetry::usage(&crate::telemetry::Usage {
             mode: "run",
@@ -891,6 +1017,15 @@ pub fn execute<K: CancellationPort>(
                     record_run(&valid, &loaded.pipeline_id, &results, &run_stats);
                 }
                 let totals = totals.get();
+                if manifest.status == TerminalStatus::Succeeded
+                    && !reused
+                    && let Some(pass) = &pass
+                    && let Err(detail) = pass.settle(&results, &loaded.pipeline_id, &held)
+                {
+                    console.err(&format!(
+                        "The record of the waiting rows was not cleared, so the next run reads them again: {detail}"
+                    ));
+                }
                 if runs_again(&manifest, runs, args.max_runs, cancellation.is_cancelled()) {
                     if !json {
                         print_result(
@@ -900,11 +1035,17 @@ pub fn execute<K: CancellationPort>(
                             reused,
                             display_idempotency_key,
                             &totals,
-                            &waiting,
+                            &note(None),
+                            None,
                         );
                     }
                     continue;
                 }
+                // What still waits, counted after the commit.
+                let rows = pass
+                    .as_ref()
+                    .filter(|_| !held.is_empty() && manifest.status == TerminalStatus::Succeeded)
+                    .and_then(|pass| count(&mut loaded, Some(&pass.record)));
                 if json && runs > 1 {
                     let mut value = result::run_result_value_with(
                         &manifest,
@@ -913,7 +1054,9 @@ pub fn execute<K: CancellationPort>(
                         object_manifest_uri,
                     );
                     value["runs"] = json!(runs);
-                    add_totals(&mut value, &totals, &waiting);
+                    add_totals(&mut value, &totals, &labels);
+                    add_rows_waiting(&mut value, rows);
+                    mark_refusal(&mut value, &manifest, reused, refusal.as_ref());
                     console.out(&value.to_string());
                 } else {
                     print_result(
@@ -923,7 +1066,8 @@ pub fn execute<K: CancellationPort>(
                         reused,
                         display_idempotency_key,
                         &totals,
-                        &waiting,
+                        &note(rows),
+                        refusal.as_ref(),
                     );
                 }
                 // A stored outcome returned for the same key keeps its own status.
@@ -942,7 +1086,11 @@ pub fn execute<K: CancellationPort>(
                     json,
                     Some(&run_id),
                     display_idempotency_key,
-                    failure.safe_code(),
+                    // The refusal of the stage says more than the closed word of the failure.
+                    refusal
+                        .as_ref()
+                        .filter(|_| failure.safe_code() == "execution_failed")
+                        .map_or(failure.safe_code(), |refusal| refusal.code.as_str()),
                     None,
                     failure.history_diagnostic(),
                 );
@@ -1063,6 +1211,9 @@ pub(crate) fn add_totals(value: &mut Value, totals: &Totals, waiting: &[String])
     value["provider_calls"] = json!(totals.provider_calls);
     value["cache_hits"] = json!(totals.cache_hits);
     value["cost_usd"] = json!(totals.cost_usd);
+    if totals.unpriced {
+        value["cost_unknown"] = json!(true);
+    }
     value["skipped"] = json!(totals.skips.total());
     value["skipped_reasons"] = totals.skips.to_json();
     value["items"] = json!(totals.items);
@@ -1070,6 +1221,13 @@ pub(crate) fn add_totals(value: &mut Value, totals: &Totals, waiting: &[String])
     value["output_tokens"] = json!(totals.output_tokens);
 }
 
+fn add_rows_waiting(value: &mut Value, rows: Option<u64>) {
+    if let Some(rows) = rows {
+        value["rows_waiting"] = json!(rows);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn print_result(
     console: &mut dyn Console,
     manifest: &RunManifest,
@@ -1077,7 +1235,8 @@ fn print_result(
     reused: bool,
     idempotency_key: Option<&str>,
     totals: &Totals,
-    waiting: &[String],
+    wait: &Wait<'_>,
+    refusal: Option<&Refusal>,
 ) {
     result::print_run_result_with(
         console,
@@ -1088,25 +1247,56 @@ fn print_result(
         false,
         object_manifest_uri,
         object_output_lines,
-        |value| add_totals(value, totals, waiting),
+        |value| {
+            add_totals(value, totals, wait.operations);
+            add_rows_waiting(value, wait.rows);
+            mark_refusal(value, manifest, reused, refusal);
+        },
     );
     if !json {
-        if !waiting.is_empty() {
-            console.out(&format!(
-                "Waiting for a taxonomy: {}. Their columns are null until one is approved.",
-                waiting.join(", ")
-            ));
+        // Rows that do not fit their table: say under the code what to change, and that a repeat
+        // does not pay again.
+        if manifest.safe_error_code.as_deref()
+            == Some(clyote_core::execution::CODE_OUTPUT_ROWS_INVALID)
+        {
+            for line in
+                clyote_core::diagnostic_hint_lines(clyote_core::execution::CODE_OUTPUT_ROWS_INVALID)
+            {
+                console.err(&line);
+            }
+        }
+        if !wait.operations.is_empty() {
+            for line in wait.lines(false) {
+                console.out(&line);
+            }
         }
         console.out(&format!(
-            "Enriched {} row(s), skipped {}: {} model call(s), {} cache hit(s), ${:.6}.",
+            "Enriched {} row(s), skipped {}: {} model call(s), {} cache hit(s), {}.",
             totals.items,
             totals.skips.total(),
             totals.provider_calls,
             totals.cache_hits,
-            totals.cost_usd
+            crate::cost::amount(totals.cost_usd, totals.unpriced)
         ));
     }
 }
 
-mod backfill;
+/// The result of a run that this process saw fail at a refusal of its stage names that refusal.
+fn mark_refusal(
+    value: &mut Value,
+    manifest: &RunManifest,
+    reused: bool,
+    refusal: Option<&Refusal>,
+) {
+    if let Some(refusal) = refusal
+        && !reused
+        && manifest.status == TerminalStatus::Failed
+    {
+        refusal.mark(value);
+    }
+}
+
+pub(crate) mod backfill;
 use backfill::BackfillControl;
+pub(crate) mod waiting;
+use waiting::{Pass, Wait};

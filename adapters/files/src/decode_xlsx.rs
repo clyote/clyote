@@ -4,9 +4,13 @@
 //! worksheets via `xl/workbook.xml` and `xl/_rels/workbook.xml.rels`, loads `xl/sharedStrings.xml`,
 //! detects date/timestamp cell styles from `xl/styles.xml`, and enforces bounded decompression
 //! limits against zip bombs.
+//!
+//! Each cell is read and charged one at a time, and a cell that shows a shared string points at the
+//! workbook's one copy of it: a small file cannot ask for a copy of a large string per cell.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read};
+use std::sync::Arc;
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
@@ -18,11 +22,16 @@ use zip::ZipArchive;
 
 use crate::columns::Declared;
 use crate::decode::{DecodeBudget, DecodeError};
-use crate::decode_tabular::{TableData, table_to_batches, table_to_declared_batches};
+use crate::decode_tabular::{
+    Cell, Columns, RowSink, TableReader, table_to_batches, table_to_declared_batches,
+};
 use crate::format::FormatOptions;
 
 /// Upper bound on total decompressed XML bytes read from one `.xlsx` workbook.
 const MAX_XML_UNPACK_MULTIPLIER: usize = 8;
+
+/// The columns a worksheet has, `A` to `XFD`.
+const MAX_COLUMNS: usize = 16_384;
 
 pub(crate) fn decode_xlsx(
     bytes: Vec<u8>,
@@ -30,9 +39,8 @@ pub(crate) fn decode_xlsx(
     options: &FormatOptions,
     budget: DecodeBudget,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), DecodeError> {
-    let held = bytes.len();
-    let table = parse_xlsx(&bytes, options.sheet.as_deref(), budget)?;
-    table_to_batches(table, stream, held, budget)
+    let table = open_xlsx(&bytes, options.sheet.as_deref(), budget)?;
+    table_to_batches(&table, stream, bytes.len(), budget)
 }
 
 pub(crate) fn decode_xlsx_declared(
@@ -41,16 +49,22 @@ pub(crate) fn decode_xlsx_declared(
     options: &FormatOptions,
     budget: DecodeBudget,
 ) -> Result<Vec<RecordBatch>, DecodeError> {
-    let held = bytes.len();
-    let table = parse_xlsx(&bytes, options.sheet.as_deref(), budget)?;
-    table_to_declared_batches(table, declared, held, budget)
+    let table = open_xlsx(&bytes, options.sheet.as_deref(), budget)?;
+    table_to_declared_batches(&table, declared, bytes.len(), budget)
 }
 
-fn parse_xlsx(
+/// One worksheet, unpacked, with what its cells refer to.
+struct Worksheet {
+    xml: String,
+    shared_strings: Vec<Arc<str>>,
+    date_styles: BTreeSet<usize>,
+}
+
+fn open_xlsx(
     bytes: &[u8],
     requested_sheet: Option<&str>,
     budget: DecodeBudget,
-) -> Result<TableData, DecodeError> {
+) -> Result<Worksheet, DecodeError> {
     if bytes.len() > budget.max_bytes {
         return Err(DecodeError::Budget);
     }
@@ -85,13 +99,12 @@ fn parse_xlsx(
         Some(xml) => parse_date_styles(&xml)?,
         None => BTreeSet::new(),
     };
-    let sheet_xml = read_entry(&mut archive, &sheet_path, xml_limit, &mut unpacked_total)?;
-    parse_worksheet(
-        &sheet_xml,
-        &shared_strings,
-        &date_styles,
-        budget.max_records,
-    )
+    let xml = read_entry(&mut archive, &sheet_path, xml_limit, &mut unpacked_total)?;
+    Ok(Worksheet {
+        xml,
+        shared_strings,
+        date_styles,
+    })
 }
 
 fn read_optional_entry(
@@ -246,7 +259,7 @@ fn parse_relationships(xml: &str) -> Result<BTreeMap<String, String>, DecodeErro
     Ok(rels)
 }
 
-fn parse_shared_strings(xml: &str) -> Result<Vec<String>, DecodeError> {
+fn parse_shared_strings(xml: &str) -> Result<Vec<Arc<str>>, DecodeError> {
     let mut reader = Reader::from_str(xml);
     let mut strings = Vec::new();
     let mut in_si = false;
@@ -264,7 +277,7 @@ fn parse_shared_strings(xml: &str) -> Result<Vec<String>, DecodeError> {
             },
             Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
                 b"si" => {
-                    strings.push(std::mem::take(&mut current));
+                    strings.push(Arc::from(current.as_str()));
                     in_si = false;
                     in_t = false;
                 }
@@ -424,7 +437,8 @@ fn parse_cell_col_index(cell_ref: &str) -> Option<usize> {
         if b.is_ascii_alphabetic() {
             saw_letter = true;
             let digit = usize::from(b.to_ascii_uppercase() - b'A') + 1;
-            col = col.checked_mul(26)?.checked_add(digit)?;
+            // A reference of many letters stays past the last column, where it is refused.
+            col = col.saturating_mul(26).saturating_add(digit);
         } else {
             break;
         }
@@ -432,155 +446,163 @@ fn parse_cell_col_index(cell_ref: &str) -> Option<usize> {
     saw_letter.then(|| col - 1)
 }
 
-fn parse_worksheet(
-    xml: &str,
-    shared_strings: &[String],
-    date_styles: &BTreeSet<usize>,
-    max_records: usize,
-) -> Result<TableData, DecodeError> {
-    let mut reader = Reader::from_str(xml);
-    let mut headers: Option<Vec<String>> = None;
-    let mut rows: Vec<Vec<Value>> = Vec::new();
-    let mut in_row = false;
-    let mut current_row: BTreeMap<usize, Value> = BTreeMap::new();
-    let mut next_col = 0_usize;
+impl TableReader for Worksheet {
+    fn read(&self, columns: &mut Columns<'_>, row: &mut RowSink<'_>) -> Result<(), DecodeError> {
+        let mut reader = Reader::from_str(&self.xml);
+        // The columns of the header row, once it is read.
+        let mut header: Option<usize> = None;
+        let mut data_rows = 0_usize;
+        let mut cells: Vec<(usize, Cell)> = Vec::new();
+        let mut in_row = false;
+        let mut current_row: BTreeMap<usize, Cell> = BTreeMap::new();
+        let mut next_col = 0_usize;
 
-    let mut in_cell = false;
-    let mut cell_col = 0_usize;
-    let mut cell_type = String::new();
-    let mut cell_style: Option<usize> = None;
-    let mut in_v = false;
-    let mut in_is = false;
-    let mut in_t = false;
-    let mut cell_text = String::new();
+        let mut in_cell = false;
+        let mut cell_col = 0_usize;
+        let mut cell_type = String::new();
+        let mut cell_style: Option<usize> = None;
+        let mut in_v = false;
+        let mut in_is = false;
+        let mut in_t = false;
+        let mut cell_text = String::new();
 
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(e)) => match local_name(e.name().as_ref()) {
-                b"row" => {
-                    in_row = true;
-                    current_row.clear();
-                    next_col = 0;
-                }
-                b"c" if in_row => {
-                    in_cell = true;
-                    cell_type.clear();
-                    cell_style = None;
-                    cell_text.clear();
-                    in_v = false;
-                    in_is = false;
-                    in_t = false;
-                    let mut parsed_col = None;
-                    for attr in e.attributes().flatten() {
-                        let key = local_name(attr.key.as_ref());
-                        let val = attr
-                            .normalized_value(XmlVersion::Explicit1_0)
-                            .map_err(|_| DecodeError::Unreadable)?
-                            .into_owned();
-                        match key {
-                            b"r" => parsed_col = parse_cell_col_index(&val),
-                            b"t" => cell_type = val,
-                            b"s" => cell_style = val.parse::<usize>().ok(),
-                            _ => {}
-                        }
+        loop {
+            match reader.read_event() {
+                Ok(Event::Start(e)) => match local_name(e.name().as_ref()) {
+                    b"row" => {
+                        in_row = true;
+                        current_row.clear();
+                        next_col = 0;
                     }
-                    cell_col = parsed_col.unwrap_or(next_col);
-                    next_col = cell_col + 1;
-                }
-                b"v" if in_cell => in_v = true,
-                b"is" if in_cell => in_is = true,
-                b"t" if in_cell && in_is => in_t = true,
-                _ => {}
-            },
-            Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
-                b"v" => in_v = false,
-                b"is" => in_is = false,
-                b"t" => in_t = false,
-                b"c" if in_cell => {
-                    let value = decode_cell(
-                        &cell_type,
-                        cell_style,
-                        &cell_text,
-                        shared_strings,
-                        date_styles,
-                    );
-                    if !value.is_null() {
-                        current_row.insert(cell_col, value);
+                    b"c" if in_row => {
+                        in_cell = true;
+                        cell_type.clear();
+                        cell_style = None;
+                        cell_text.clear();
+                        in_v = false;
+                        in_is = false;
+                        in_t = false;
+                        let mut parsed_col = None;
+                        for attr in e.attributes().flatten() {
+                            let key = local_name(attr.key.as_ref());
+                            let val = attr
+                                .normalized_value(XmlVersion::Explicit1_0)
+                                .map_err(|_| DecodeError::Unreadable)?
+                                .into_owned();
+                            match key {
+                                b"r" => parsed_col = parse_cell_col_index(&val),
+                                b"t" => cell_type = val,
+                                b"s" => cell_style = val.parse::<usize>().ok(),
+                                _ => {}
+                            }
+                        }
+                        cell_col = parsed_col.unwrap_or(next_col);
+                        if cell_col >= MAX_COLUMNS {
+                            return Err(DecodeError::Unreadable);
+                        }
+                        next_col = cell_col + 1;
                     }
-                    in_cell = false;
-                }
-                b"row" if in_row => {
-                    in_row = false;
-                    if current_row.is_empty() {
-                        continue;
+                    b"v" if in_cell => in_v = true,
+                    b"is" if in_cell => in_is = true,
+                    b"t" if in_cell && in_is => in_t = true,
+                    _ => {}
+                },
+                Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
+                    b"v" => in_v = false,
+                    b"is" => in_is = false,
+                    b"t" => in_t = false,
+                    b"c" if in_cell => {
+                        let value = decode_cell(
+                            &cell_type,
+                            cell_style,
+                            &cell_text,
+                            &self.shared_strings,
+                            &self.date_styles,
+                        );
+                        if let Some(value) = value {
+                            current_row.insert(cell_col, value);
+                        }
+                        in_cell = false;
                     }
-                    if headers.is_none() {
-                        let max_col = *current_row.keys().max().unwrap_or(&0);
-                        let mut hdrs = Vec::with_capacity(max_col + 1);
-                        for idx in 0..=max_col {
-                            let label = match current_row.get(&idx) {
-                                Some(Value::String(s)) if !s.trim().is_empty() => {
-                                    s.trim().to_owned()
-                                }
-                                Some(other) if !other.is_null() => other.to_string(),
-                                _ => format!("column_{}", idx + 1),
-                            };
-                            hdrs.push(label);
-                        }
-                        headers = Some(hdrs);
-                    } else {
-                        if rows.len() >= max_records {
-                            return Err(DecodeError::Budget);
-                        }
-                        let width = headers.as_ref().map_or(0, Vec::len);
-                        let mut row_vec = Vec::with_capacity(width);
-                        for idx in 0..width {
-                            row_vec.push(current_row.remove(&idx).unwrap_or(Value::Null));
-                        }
-                        // A value to the right of the last header cell has no column to
-                        // go to. The worksheet is refused so the value is not dropped.
-                        if let Some((idx, _)) =
-                            current_row.iter().find(|(_, value)| !is_blank_cell(value))
+                    b"row" if in_row => {
+                        in_row = false;
+                        let Some(&max_col) = current_row.keys().next_back() else {
+                            continue;
+                        };
+                        let Some(width) = header else {
+                            for idx in 0..=max_col {
+                                let label = match current_row.get(&idx) {
+                                    Some(Cell::Shared(s)) if !s.trim().is_empty() => {
+                                        s.trim().to_owned()
+                                    }
+                                    Some(Cell::Value(Value::String(s))) if !s.trim().is_empty() => {
+                                        s.trim().to_owned()
+                                    }
+                                    Some(Cell::Shared(s)) => {
+                                        Value::String(s.to_string()).to_string()
+                                    }
+                                    Some(Cell::Value(other)) => other.to_string(),
+                                    None => format!("column_{}", idx + 1),
+                                };
+                                columns.push(label)?;
+                            }
+                            header = Some(max_col + 1);
+                            current_row.clear();
+                            continue;
+                        };
+                        data_rows += 1;
+                        // A value to the right of the last header cell has no column to go to.
+                        // The worksheet is refused so the value is not dropped.
+                        if let Some((idx, _)) = current_row
+                            .range(width..)
+                            .find(|(_, value)| !is_blank_cell(value))
                         {
                             return Err(DecodeError::Mismatch(format!(
-                                "data row {} holds a value in column {}, beyond the {width} header columns",
-                                rows.len() + 1,
+                                "data row {data_rows} holds a value in column {}, beyond the {width} header columns",
                                 idx + 1,
                             )));
                         }
-                        rows.push(row_vec);
+                        cells.clear();
+                        cells.extend(
+                            std::mem::take(&mut current_row)
+                                .into_iter()
+                                .filter(|(idx, _)| columns.wants(*idx)),
+                        );
+                        row(&cells)?;
                     }
+                    _ => {}
+                },
+                Ok(Event::Text(text)) if in_cell && (in_v || (in_is && in_t)) => {
+                    let decoded = text.decode().map_err(|_| DecodeError::Unreadable)?;
+                    cell_text.push_str(&decoded);
                 }
+                Ok(Event::GeneralRef(entity)) if in_cell && (in_v || (in_is && in_t)) => {
+                    append_general_ref(&mut cell_text, &entity)?;
+                }
+                Ok(Event::CData(cdata)) if in_cell && (in_v || (in_is && in_t)) => {
+                    let decoded =
+                        std::str::from_utf8(cdata.as_ref()).map_err(|_| DecodeError::Unreadable)?;
+                    cell_text.push_str(decoded);
+                }
+                Ok(Event::Eof) => break,
+                Err(_) => return Err(DecodeError::Unreadable),
                 _ => {}
-            },
-            Ok(Event::Text(text)) if in_cell && (in_v || (in_is && in_t)) => {
-                let decoded = text.decode().map_err(|_| DecodeError::Unreadable)?;
-                cell_text.push_str(&decoded);
             }
-            Ok(Event::GeneralRef(entity)) if in_cell && (in_v || (in_is && in_t)) => {
-                append_general_ref(&mut cell_text, &entity)?;
-            }
-            Ok(Event::CData(cdata)) if in_cell && (in_v || (in_is && in_t)) => {
-                let decoded =
-                    std::str::from_utf8(cdata.as_ref()).map_err(|_| DecodeError::Unreadable)?;
-                cell_text.push_str(decoded);
-            }
-            Ok(Event::Eof) => break,
-            Err(_) => return Err(DecodeError::Unreadable),
-            _ => {}
         }
-    }
 
-    let headers = headers.ok_or(DecodeError::Unreadable)?;
-    Ok(TableData { headers, rows })
+        if header.is_none() {
+            return Err(DecodeError::Unreadable);
+        }
+        Ok(())
+    }
 }
 
 /// A cell that carries no value: empty, or a string of white space only.
-fn is_blank_cell(value: &Value) -> bool {
-    match value {
-        Value::Null => true,
-        Value::String(text) => text.trim().is_empty(),
-        _ => false,
+fn is_blank_cell(cell: &Cell) -> bool {
+    match cell {
+        Cell::Shared(text) => text.trim().is_empty(),
+        Cell::Value(Value::String(text)) => text.trim().is_empty(),
+        Cell::Value(value) => value.is_null(),
     }
 }
 
@@ -611,20 +633,23 @@ fn append_general_ref(
     Ok(())
 }
 
+/// What one cell holds; `None` when it holds nothing.
 fn decode_cell(
     cell_type: &str,
     cell_style: Option<usize>,
     raw: &str,
-    shared_strings: &[String],
+    shared_strings: &[Arc<str>],
     date_styles: &BTreeSet<usize>,
-) -> Value {
-    match cell_type {
-        "s" => raw
+) -> Option<Cell> {
+    if cell_type == "s" {
+        return raw
             .trim()
             .parse::<usize>()
             .ok()
             .and_then(|idx| shared_strings.get(idx))
-            .map_or(Value::Null, |s| Value::String(s.clone())),
+            .map(|text| Cell::Shared(Arc::clone(text)));
+    }
+    let value = match cell_type {
         "inlineStr" | "str" => Value::String(raw.to_owned()),
         "b" => match raw.trim() {
             "1" | "true" | "TRUE" => Value::Bool(true),
@@ -632,27 +657,30 @@ fn decode_cell(
             _ => Value::Null,
         },
         "e" => Value::Null,
-        _ => {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                return Value::Null;
-            }
-            if let Ok(num) = trimmed.parse::<f64>()
-                && num.is_finite()
-            {
-                if cell_style.is_some_and(|s| date_styles.contains(&s))
-                    && let Some(iso) = excel_serial_to_iso(num)
-                {
-                    return Value::String(iso);
-                }
-                if num.fract() == 0.0 && num >= i64::MIN as f64 && num <= i64::MAX as f64 {
-                    return Value::Number((num as i64).into());
-                }
-                if let Some(n) = serde_json::Number::from_f64(num) {
-                    return Value::Number(n);
-                }
-            }
-            Value::String(raw.to_owned())
+        _ => number_cell(cell_style, raw, date_styles),
+    };
+    (!value.is_null()).then_some(Cell::Value(value))
+}
+
+fn number_cell(cell_style: Option<usize>, raw: &str, date_styles: &BTreeSet<usize>) -> Value {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Value::Null;
+    }
+    if let Ok(num) = trimmed.parse::<f64>()
+        && num.is_finite()
+    {
+        if cell_style.is_some_and(|s| date_styles.contains(&s))
+            && let Some(iso) = excel_serial_to_iso(num)
+        {
+            return Value::String(iso);
+        }
+        if num.fract() == 0.0 && num >= i64::MIN as f64 && num <= i64::MAX as f64 {
+            return Value::Number((num as i64).into());
+        }
+        if let Some(n) = serde_json::Number::from_f64(num) {
+            return Value::Number(n);
         }
     }
+    Value::String(raw.to_owned())
 }

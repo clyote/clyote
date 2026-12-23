@@ -9,7 +9,7 @@
 | Sync modes | `incremental` only. |
 | Change capture | No. |
 | What a stream is | One stream of the committed view of another pipeline in the same deployment (Avro or Parquet objects). |
-| Required settings | `origin` with `pipeline_id` and `format`, plus the bucket and prefix of a Cloud Storage origin, or a local directory. Read by `clyote-transform run` only. |
+| Required settings | `origin` with `pipeline_id` and `format`, plus the bucket and prefix of a Cloud Storage origin, or a local directory. Read by `clyote run` only. |
 | Against a real server | Tested in the tests of this repository; no live cloud store is involved. |
 
 
@@ -43,7 +43,7 @@ streams:
   fail). It goes with `bucket` only; a local origin's `path` is its whole store. The origin's `layout`,
   `raw_path` and the streams' `raw_name` do not matter here: the view reads the committed objects the pointer
   names, by the origin's own stream names (the manifest's, not the `raw_name` folders). See
-  [pointing an origin at a deployed pipeline](../../operations/transform.md#pointing-clyote-transform-at-a-deployed-clyote-pipeline).
+  [pointing an origin at a deployed pipeline](../../operations/transform.md#pointing-a-transform-stage-at-a-deployed-clyote-pipeline).
 - `origin.path` is the other way to name the origin: the absolute directory of an origin that wrote to a `type: local`
   destination (see [Run locally](../../operations/run-locally.md)). Name exactly one of `bucket` and `path`; both, or
   neither, is `CLY-VIEW-ORIGIN-INVALID` at `/origin`. A path must be absolute, with no empty, `.` or `..` segment
@@ -128,8 +128,8 @@ fails with one of these codes, and the cursor does not advance.
   another schema version, so the run does not start from it and reads nothing. Reset the stream:
 
   ```sh
-  clyote state reset --pipeline <pipeline-file> \
-    --stream-key <stream-key> --confirm <stream-key>
+  clyote reset state <pipeline-file> \
+    --stream <stream-key> --yes
   ```
 
   The next run reads the whole origin view again, from its first object. Rows the destination
@@ -171,8 +171,8 @@ written, and the origin cursor advances after every output has committed. A stre
 empty relation, and a join sees only the unconsumed increment of each side, by design.
 
 To transform Parquet that no Clyote pipeline committed, use a [files source](files.md) instead; it
-has no origin commit to rely on, and [Clyote Transform](../../operations/transform.md#which-source-to-use) compares the two.
+has no origin commit to rely on, and [the transform page](../../operations/transform.md#which-source-to-use) compares the two.
 
-`clyote` does not run such a pipeline: it refuses the stage with `CLY-TRANSFORM-NOT-IN-CLYOTE`. The Clyote Transform tool
-runs it, with `clyote-transform run`, after `clyote run` has committed the origin pipeline this source reads. See
-[Clyote Transform](../../operations/transform.md) and [a transform stage](../../operations/transform.md#a-transform-stage).
+`clyote run` runs the stage over the source, after the origin pipeline this source reads has committed, and
+`clyote run` runs it alone. See
+[Transform](../../operations/transform.md) and [a transform stage](../../operations/transform.md#a-transform-stage).

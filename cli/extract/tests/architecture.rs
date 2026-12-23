@@ -57,20 +57,35 @@ const ADAPTERS: &[&str] = &[
     "clyote-files",
 ];
 
-/// The shared runtime library used by both `clyote` and `clyote-transform-cli` (`core/runtime`).
+/// The shared runtime library used by both `clyote-extract` and `clyote-transform-cli`
+/// (`core/runtime`).
 const RUNTIME: &str = "clyote-runtime";
 
-/// operator binary, the `clyote-transform` transform tool (`clyote-transform-cli`) and the `clyote-enrich` enrichment tool
-/// (`clyote-enrich-cli`). Nothing may depend on them.
-/// operator binary and the `clyote-transform` transform tool (`clyote-transform-cli`). Nothing may depend on them.
-/// `clyote-mcp` is the Model Context Protocol server: a binary nothing depends on, which composes
-/// no source or destination type itself and runs the `clyote` executable instead.
+/// The command surfaces, each a library with a thin executable, and the `clyote` binary that holds
+/// them: extract and load (`clyote-extract`), the operator commands (`clyote-ops`), the
+/// `clyote-transform` transform tool (`clyote-transform-cli`), the `clyote-enrich` enrichment tool
+/// (`clyote-enrich-cli`) and the Model Context Protocol server (`clyote-mcp`), which composes no
+/// source or destination type itself and runs `clyote` instead. Only [`PRODUCT_BINARY`] depends on
+/// one.
 const COMPOSITION_ROOTS: &[&str] = &[
-    "clyote",
+    PRODUCT_BINARY,
+    "clyote-extract",
     "clyote-ops",
     "clyote-transform-cli",
     "clyote-enrich-cli",
     MCP_SERVER,
+];
+
+/// The package of the `clyote` executable (`cli/clyote`): it chooses a command surface and holds no
+/// logic of its own. It links every surface, so it is not an extract-and-load root.
+const PRODUCT_BINARY: &str = "clyote";
+
+/// The surfaces [`PRODUCT_BINARY`] holds behind a feature each; `clyote-extract` it always holds.
+const OPTIONAL_SURFACES: &[(&str, &str)] = &[
+    ("transform", "clyote-transform-cli"),
+    ("enrich", "clyote-enrich-cli"),
+    ("ops", "clyote-ops"),
+    ("mcp", MCP_SERVER),
 ];
 
 /// The Model Context Protocol server's package (`cli/mcp`, binary `clyote-mcp`).
@@ -83,7 +98,7 @@ const MCP_SERVER_ALLOWED: &[&str] = &[CORE, RUNTIME];
 
 /// The composition roots that extract and load. They never reach the transform: not under any
 /// feature set, and not through a dependency.
-const EXTRACT_LOAD_ROOTS: &[&str] = &["clyote", "clyote-ops"];
+const EXTRACT_LOAD_ROOTS: &[&str] = &["clyote-extract", "clyote-ops"];
 
 /// The transform tool's package. Together with [`CLYOTE_TRANSFORM_ENGINES`] it is what the extract-and-load roots
 /// never depend on.
@@ -104,6 +119,7 @@ const CLYOTE_ENRICH_CRATES: &[&str] = &["clyote-enrich-cli", "clyote-enrich-engi
 /// the transform tool and library, and any SQL engine (`datafusion*`).
 const CLYOTE_ENRICH_CLI_FORBIDDEN: &[&str] = &[
     "clyote",
+    "clyote-extract",
     "clyote-ops",
     "clyote-transform",
     "clyote-transform-cli",
@@ -134,13 +150,18 @@ const CLYOTE_ENRICH_CLI_ALLOWED: &[&str] = &[
 
 /// The crates `clyote-transform-cli` and `clyote-runtime` never depend on, under any feature set: the
 /// extract-and-load package and the Clyote Enrich crates.
-const CLYOTE_TRANSFORM_CLI_FORBIDDEN: &[&str] =
-    &["clyote", "clyote-enrich-cli", "clyote-enrich-engine"];
+const CLYOTE_TRANSFORM_CLI_FORBIDDEN: &[&str] = &[
+    "clyote",
+    "clyote-extract",
+    "clyote-enrich-cli",
+    "clyote-enrich-engine",
+];
 
 /// The crates `clyote-runtime` additionally never depends on, under any feature set: the transform
 /// library, its CLI, or the extract-and-load tools.
 const RUNTIME_FORBIDDEN: &[&str] = &[
     "clyote",
+    "clyote-extract",
     "clyote-transform-cli",
     "clyote-transform",
     "clyote-ops",
@@ -249,6 +270,31 @@ const IO_SDK_PREFIXES: &[&str] = &[
 /// Known dependency edges that break the rules, with the unit that removes them (or
 /// `permanent:` and the reason).
 const ALLOWED_EDGES: &[(&str, &str, &str)] = &[
+    (
+        "clyote",
+        "clyote-extract",
+        "permanent: the `clyote` binary runs the extract-and-load commands",
+    ),
+    (
+        "clyote",
+        "clyote-transform-cli",
+        "permanent: the `clyote` binary runs `clyote transform`, behind the `transform` feature",
+    ),
+    (
+        "clyote",
+        "clyote-enrich-cli",
+        "permanent: the `clyote` binary runs `clyote enrich`, behind the `enrich` feature",
+    ),
+    (
+        "clyote",
+        "clyote-ops",
+        "permanent: the `clyote` binary runs `clyote ops`, behind the `ops` feature",
+    ),
+    (
+        "clyote",
+        "clyote-mcp",
+        "permanent: the `clyote` binary runs `clyote mcp`, behind the `mcp` feature",
+    ),
     (
         "clyote-sheets",
         "clyote-http",
@@ -709,6 +755,12 @@ const CORE_PROVIDER_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
         1,
         "follow-up: reword comment",
     ),
+    (
+        "core/core/src/load/pipeline_document.rs",
+        "gcs",
+        1,
+        "follow-up: the refusal of a stage's own destination names the types; a destination flag for stages replaces the list",
+    ),
     ("core/core/src/secrets.rs", "secret manager", 1, "18-2b"),
     (
         "core/core/src/transform/stage.rs",
@@ -824,6 +876,24 @@ const CLI_DESTINATION_TYPE_NAMES: &[&str] = &["gcs", "bigquery", "duckdb", "iceb
 /// Recorded CLI type literals: (file, literal, exact count, unit that removes them).
 const CLI_TYPE_LITERAL_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
     (
+        "cli/extract/src/commands/source.rs",
+        "bigquery",
+        1,
+        "the registry of the source types this binary ships: the id of one",
+    ),
+    (
+        "cli/extract/src/commands/source.rs",
+        "duckdb",
+        1,
+        "the registry of the source types this binary ships: the id of one",
+    ),
+    (
+        "cli/extract/src/commands/source.rs",
+        "mysql",
+        1,
+        "the registry of the source types this binary ships: the id of one",
+    ),
+    (
         "cli/extract/src/commands/open.rs",
         "bigquery",
         1,
@@ -897,18 +967,10 @@ const STREAMING_DIGEST_STEP: &str = "after step 9 (not in the plan)";
 const KNOWN_EXCEPTIONS: &[(&str, &str, &str, usize, &str, &str)] = &[
     (
         SINGLE_OWNER_RULE,
-        "adapters/clyote-view/src/lib.rs",
-        "const DECODE_MEMORY_BYTES",
-        1,
-        "same name, other value: 512 MiB here, 128 MiB in the CLI events decode; unifying changes behavior",
-        "owner decision",
-    ),
-    (
-        SINGLE_OWNER_RULE,
         "core/runtime/src/events.rs",
         "const DECODE_MEMORY_BYTES",
         1,
-        "same name, other value: 128 MiB here, 512 MiB in clyote-view; unifying changes behavior",
+        "other value than what decodes a stage's input (128 MiB here, 512 MiB in core commit/port.rs); unifying changes behavior",
         "owner decision",
     ),
     (
@@ -1606,9 +1668,38 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
         "snowflake",
         "clickhouse",
     ];
+    // The `clyote` executable ships every stable destination and the database sources; its
+    // libraries stay minimal.
+    let shipped_by_clyote = [
+        "azure",
+        "bigquery",
+        "mssql",
+        "mysql",
+        "postgres",
+        "postgres-destination",
+        "s3",
+    ];
     for (name, expected) in [
         (
             "clyote",
+            &[
+                "azure",
+                "bigquery",
+                "full",
+                "gcs",
+                "http",
+                "localfs",
+                "mssql",
+                "mysql",
+                "otel-otlp",
+                "postgres",
+                "postgres-destination",
+                "s3",
+                "secrets",
+            ][..],
+        ),
+        (
+            "clyote-extract",
             &["gcs", "http", "localfs", "otel-otlp", "secrets"][..],
         ),
         ("clyote-ops", &["gcs", "local", "otel-otlp"][..]),
@@ -1628,22 +1719,28 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
             "{name}: the default build must stay the minimal one; an opt-in adapter belongs behind its feature"
         );
         let closure = feature_closure(&table, &default);
-        for feature in opt_in {
+        let opt_in: Vec<&str> = opt_in
+            .into_iter()
+            .filter(|feature| name != "clyote" || !shipped_by_clyote.contains(feature))
+            .collect();
+        for feature in &opt_in {
             assert!(
-                !closure.contains(feature),
+                !closure.contains(*feature),
                 "{name}: the default build reaches `{feature}`, an opt-in adapter"
             );
         }
         for feature in &default {
             let entries = table.get(feature).cloned().unwrap_or_default();
-            for off in opt_in {
+            // An adapter the executable ships is a default feature of its own, never a part of
+            // another one.
+            for off in &opt_in {
                 assert!(
-                    !entries.contains(&off.to_owned()),
+                    !entries.contains(&(*off).to_owned()),
                     "{name}: default feature `{feature}` pulls `{off}`"
                 );
             }
         }
-        if !matches!(name, "clyote" | "clyote-ops") {
+        if !matches!(name, "clyote-extract" | "clyote-ops") {
             continue;
         }
         let specs = dependency_specs(&member.manifest, false);
@@ -1723,7 +1820,7 @@ fn rustls_is_declared_once_with_the_post_quantum_preference_and_inherited_everyw
         "clyote-gcp-auth",
         "clyote-postgres",
         "clyote-runtime",
-        "clyote",
+        "clyote-extract",
     ] {
         assert!(users.contains(required), "{required} must name rustls");
     }
@@ -1749,8 +1846,8 @@ fn sheets_does_not_link_the_gcs_destination() {
     let members = members();
     let member = members
         .iter()
-        .find(|member| member.name == "clyote")
-        .expect("clyote is a workspace member");
+        .find(|member| member.name == "clyote-extract")
+        .expect("clyote-extract is a workspace member");
     let table = feature_table(&member.manifest);
     let sheets = table.get("sheets").cloned().expect("sheets is a feature");
     let closure = feature_closure(&table, &sheets);
@@ -2646,9 +2743,10 @@ fn clyote_enrich_engine_is_a_library_with_no_workspace_dependency_and_clyote_enr
         })
         .map(|member| member.name.as_str())
         .collect();
-    assert!(
-        on_cli.is_empty(),
-        "nothing depends on clyote-enrich-cli: {on_cli:?}"
+    assert_eq!(
+        on_cli,
+        [PRODUCT_BINARY],
+        "only the product binary depends on clyote-enrich-cli"
     );
 }
 
@@ -2687,7 +2785,7 @@ fn clyote_enrich_cli_stays_off_the_other_products_and_depends_only_on_the_record
 }
 
 /// The MCP server links the core and the shared runtime and enables only telemetry.
-/// No workspace crate links the server.
+/// No workspace crate links the server but the `clyote` binary, which runs it as `clyote mcp`.
 #[test]
 fn the_mcp_server_depends_only_on_the_core_and_the_runtime_and_nothing_depends_on_it() {
     let members = members();
@@ -2723,6 +2821,7 @@ fn the_mcp_server_depends_only_on_the_core_and_the_runtime_and_nothing_depends_o
     );
     let dependents: Vec<&str> = members
         .iter()
+        .filter(|member| member.name != PRODUCT_BINARY)
         .filter(|member| {
             member.dependencies.contains(MCP_SERVER) || member.dev_dependencies.contains(MCP_SERVER)
         })
@@ -2730,8 +2829,47 @@ fn the_mcp_server_depends_only_on_the_core_and_the_runtime_and_nothing_depends_o
         .collect();
     assert!(
         dependents.is_empty(),
-        "no workspace crate depends on clyote-mcp: {dependents:?}"
+        "only the clyote binary depends on clyote-mcp: {dependents:?}"
     );
+}
+
+/// A slim build leaves a surface out, so each is an optional dependency that its own feature names
+/// and nothing else turns on, and `full` is all of them.
+#[test]
+fn the_clyote_binary_holds_each_surface_behind_its_own_feature() {
+    let members = members();
+    let binary = members
+        .iter()
+        .find(|member| member.name == PRODUCT_BINARY)
+        .expect("clyote is a workspace member");
+    let table = feature_table(&binary.manifest);
+    let specs = dependency_specs(&binary.manifest, false);
+    for &(feature, package) in OPTIONAL_SURFACES {
+        assert!(
+            specs.get(package).is_some_and(|spec| spec.optional),
+            "{package} must be an optional dependency of the clyote binary"
+        );
+        assert_eq!(table[feature], [format!("dep:{package}")], "{feature}");
+    }
+    assert!(
+        specs
+            .get("clyote-extract")
+            .is_some_and(|spec| !spec.optional),
+        "extract and load is always linked"
+    );
+    let mut full = table["full"].clone();
+    full.sort();
+    assert_eq!(full, ["enrich", "mcp", "ops", "transform"]);
+    let slim = ["gcs", "http", "localfs", "otel-otlp", "secrets"]
+        .map(str::to_owned)
+        .to_vec();
+    let closure = feature_closure(&table, &slim);
+    for &(feature, _) in OPTIONAL_SURFACES {
+        assert!(
+            !closure.contains(feature),
+            "the adapter features turn on `{feature}`"
+        );
+    }
 }
 
 fn fixture_member(name: &str, manifest: &str) -> Member {
@@ -2760,20 +2898,20 @@ fn extract_and_load_rule_bites_on_a_direct_a_transitive_and_a_gated_dependency()
         ),
     );
     let clean = fixture_member(
-        "clyote",
-        &manifest("clyote", "[dependencies]\nserde = \"1\"\n"),
+        "clyote-extract",
+        &manifest("clyote-extract", "[dependencies]\nserde = \"1\"\n"),
     );
     assert!(extract_load_violations(&[clean]).is_empty());
     let direct = fixture_member(
-        "clyote",
+        "clyote-extract",
         &manifest(
-            "clyote",
+            "clyote-extract",
             "[dependencies]\nclyote-transform = { path = \"../clyote-transform\", optional = true }\n\n[features]\ntransform = [\"dep:clyote-transform\"]\n",
         ),
     );
     assert_eq!(
         extract_load_violations(&[direct]),
-        vec!["clyote -> clyote-transform"]
+        vec!["clyote-extract -> clyote-transform"]
     );
     let transitive = fixture_member(
         "clyote-ops",
@@ -2788,15 +2926,18 @@ fn extract_and_load_rule_bites_on_a_direct_a_transitive_and_a_gated_dependency()
         "a dependency of a dependency is reached"
     );
     let engine = fixture_member(
-        "clyote",
+        "clyote-extract",
         &manifest(
-            "clyote",
+            "clyote-extract",
             "[dev-dependencies]\ndatafusion = \"52\"\nclyote-transform-cli = { path = \"../clyote-transform-cli\" }\n",
         ),
     );
     assert_eq!(
         extract_load_violations(&[engine]),
-        vec!["clyote -> clyote-transform-cli", "clyote -> datafusion"],
+        vec![
+            "clyote-extract -> clyote-transform-cli",
+            "clyote-extract -> datafusion"
+        ],
         "a dev-dependency counts, and so do the engine and the tool"
     );
 }
@@ -2848,15 +2989,15 @@ fn enrich_rules_bite_on_a_forbidden_a_transitive_and_an_engine_edge() {
     );
     // The extract-and-load roots never reach a Clyote Enrich crate.
     let reaches_enrich = fixture_member(
-        "clyote",
+        "clyote-extract",
         &manifest(
-            "clyote",
+            "clyote-extract",
             "[dependencies]\nclyote-enrich-engine = { path = \"../clyote-enrich\" }\n",
         ),
     );
     assert_eq!(
         extract_load_violations(&[reaches_enrich]),
-        vec!["clyote -> clyote-enrich-engine"]
+        vec!["clyote-extract -> clyote-enrich-engine"]
     );
     // An engine may not depend on a workspace crate, and core may not depend on an engine.
     let graph: BTreeMap<String, BTreeSet<String>> = [
@@ -3654,9 +3795,9 @@ fn destination_type_hits(line: &str) -> Vec<&'static str> {
 }
 
 /// The lines of production source (from [`non_test_source`]) that call `process::exit`
-/// outside a `fn main` body. Only code counts: text in comments and strings is neither a call
-/// nor a brace.
-fn process_exit_outside_main(lines: &[&str]) -> Vec<String> {
+/// outside the body of the function `entry` opens (`fn main(`). Only code counts: text in comments
+/// and strings is neither a call nor a brace.
+fn process_exit_outside_main(lines: &[&str], entry: &str) -> Vec<String> {
     let mut violations = Vec::new();
     let mut depth: i64 = 0;
     // Brace depth outside the `fn main` body being read, if one is open.
@@ -3665,7 +3806,7 @@ fn process_exit_outside_main(lines: &[&str]) -> Vec<String> {
     let mut main_open = false;
     for line in lines {
         let code = code_only(line);
-        if main_outer.is_none() && code.contains("fn main(") {
+        if main_outer.is_none() && code.contains(entry) {
             main_open = true;
         }
         if code.contains("process::exit") && main_outer.is_none() && !main_open {
@@ -3914,12 +4055,12 @@ const PRODUCT_TELEMETRY_SERVICES: &[&str] = &["-ops", "-transform", "-enrich", "
 const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     (
         "env",
-        29,
+        26,
         "an environment variable name (`clyote_core::product::env`); what is left is prose that names a variable, the JSON pointers of enrich, and the variable of the crate that cannot reach clyote-core",
     ),
     (
         "diagnostic",
-        45,
+        39,
         "a message that quotes a diagnostic code, or the prefix of the codes (`clyote_core::product::diagnostic`); a whole code is a literal that the registry names and `diagnostic_registry` checks, so it is not counted",
     ),
     (
@@ -3939,7 +4080,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "telemetry",
-        180,
+        177,
         "an instrument, span or service name (`clyote_core::product::telemetry`, `binary`); each is a literal that the telemetry guard reads",
     ),
     (
@@ -3954,7 +4095,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        279,
+        240,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -4322,7 +4463,7 @@ fn product_name_scanner_sorts_literals_into_categories() {
         (r#"std::env::var("CLYOTE_QUIET")"#, &["env"]),
         (r#"code: "CLY-LOG-LEVEL-INVALID","#, &[]),
         (
-            r#"eprintln!("CLY-COMMAND-MOVED: {name} moved");"#,
+            r#"eprintln!("CLY-LOG-LEVEL-INVALID: {name} refused");"#,
             &["diagnostic"],
         ),
         (r#"line.starts_with("CLY-MANIFEST-")"#, &["diagnostic"]),
@@ -4388,8 +4529,16 @@ fn process_exit_only_inside_main() {
         let test_only = test_only_files(&files);
         for file in files.iter().filter(|file| !test_only.contains(*file)) {
             let source = fs::read_to_string(file).unwrap();
-            for line in process_exit_outside_main(&non_test_source(&source)) {
-                violations.push(format!("{}: {line}", relative_path(&root, file)));
+            let relative = relative_path(&root, file);
+            // `clyote-mcp` has no `main` of its own to return to when it runs inside `clyote`: the
+            // whole of its process is `run`, where a termination signal ends it.
+            let entry = if relative == "cli/mcp/src/lib.rs" {
+                "fn run("
+            } else {
+                "fn main("
+            };
+            for line in process_exit_outside_main(&non_test_source(&source), entry) {
+                violations.push(format!("{relative}: {line}"));
             }
         }
     }
@@ -4408,7 +4557,7 @@ fn cli_logic_names_no_destination_type() {
     assert!(!files.is_empty(), "CLI sources not found");
     files.retain(|file| {
         let relative = relative_path(&root, file);
-        relative != "cli/extract/src/main.rs"
+        relative != "cli/extract/src/lib.rs"
             && relative != "cli/extract/src/runtimes.rs"
             && !relative.starts_with("cli/extract/src/runtimes/")
     });
@@ -4486,18 +4635,21 @@ fn raw_digest_scanner_counts_each_call() {
 #[test]
 fn process_exit_scanner_separates_main_from_other_code() {
     let helper = "fn helper() {\n    std::process::exit(3);\n}\n";
-    assert_eq!(process_exit_outside_main(&non_test_source(helper)).len(), 1);
+    assert_eq!(
+        process_exit_outside_main(&non_test_source(helper), "fn main(").len(),
+        1
+    );
     let in_main = "fn main() {\n    std::process::exit(2);\n}\n";
-    assert!(process_exit_outside_main(&non_test_source(in_main)).is_empty());
+    assert!(process_exit_outside_main(&non_test_source(in_main), "fn main(").is_empty());
     let in_closure = "fn main() {\n    let stop = || {\n        std::process::exit(4);\n    };\n    stop();\n}\n";
-    assert!(process_exit_outside_main(&non_test_source(in_closure)).is_empty());
+    assert!(process_exit_outside_main(&non_test_source(in_closure), "fn main(").is_empty());
     let after_main = "fn main() {\n}\nfn after() {\n    process::exit(5);\n}\n";
     assert_eq!(
-        process_exit_outside_main(&non_test_source(after_main)).len(),
+        process_exit_outside_main(&non_test_source(after_main), "fn main(").len(),
         1
     );
     let comment = "/// Commands return codes instead of `std::process::exit`.\nfn doc() {}\n";
-    assert!(process_exit_outside_main(&non_test_source(comment)).is_empty());
+    assert!(process_exit_outside_main(&non_test_source(comment), "fn main(").is_empty());
 }
 
 #[test]
@@ -4598,7 +4750,7 @@ clyote-http = { path = "../clyote-http", optional = true }
 // 2. `transform_chain_names_only_recorded_core_modules` records the `clyote_core::<item>` paths the
 //    crates that the Clyote Transform binary links name. A new one fails: Clyote Transform depends on less of the core.
 //
-// Run both with `cargo test -p clyote --test architecture split`. When a count drops, lower the
+// Run both with `cargo test -p clyote-extract --test architecture split`. When a count drops, lower the
 // number in CONTRACT_TO_INTERPRETER (or delete the row at 0); when a new row or a higher count
 // appears, move the reference to the contract side instead of recording it.
 
@@ -4613,7 +4765,9 @@ const SPLIT_CONTRACT: &[&str] = &[
     "serve_contract",
     "adapters",
     "attachments",
+    "candidate",
     "commit",
+    "cursor_notes",
     "date_partitioning",
     "dedup",
     "destinations",
@@ -4626,6 +4780,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "events",
     "execution::bounded_json",
     "execution::continuation",
+    "execution::database_cursor",
     "execution::destination_secret",
     "execution::error",
     "execution::execute_commit",
@@ -4655,14 +4810,17 @@ const SPLIT_CONTRACT: &[&str] = &[
     "interval",
     "legacy_store",
     "maintenance",
+    "load::destination_settings",
     "load::object_destination",
     "load::source_family",
     "load::pipeline_document",
     "load::values",
     "mapping",
+    "more_pages",
     "object_failure",
     "output_contract",
     "overlay",
+    "parallel",
     "partition_retry",
     "product",
     "pycompat",
@@ -4724,6 +4882,7 @@ const SPLIT_INTERPRETER: &[&str] = &[
     "execution::repair_defaults",
     "execution::repair_range",
     "execution::request",
+    "execution::request_concurrency",
     "execution::requester_transport",
     "execution::retry",
     "execution::runner",
@@ -4760,6 +4919,7 @@ const CONTRACT_TO_INTERPRETER: &[(&str, &str, usize)] = &[
     ("execution::continuation", "execution::pagination", 1),
     ("execution::continuation", "execution::plan", 3),
     ("execution::continuation", "execution::request", 1),
+    ("execution::database_cursor", "execution::runner", 1),
     ("execution::execute_commit", "execution::cursor", 3),
     ("execution::execute_commit", "execution::plan", 3),
     ("execution::execute_commit", "execution::runner", 2),
@@ -4805,10 +4965,12 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::Diagnostic",
     "clyote_core::LoadPorts",
     "clyote_core::LoadScope",
+    "clyote_core::StageInput",
     "clyote_core::ValidatedConfiguration",
     "clyote_core::ValidationFailure",
     "clyote_core::adapters",
     "clyote_core::attachments",
+    "clyote_core::candidate",
     "clyote_core::commit",
     "clyote_core::date_partitioning",
     "clyote_core::dedup",
@@ -4821,6 +4983,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::documents",
     "clyote_core::digest",
     "clyote_core::downstream_trigger",
+    "clyote_core::dynamic_message",
     "clyote_core::events",
     "clyote_core::execution",
     "clyote_core::file_download",
@@ -4835,12 +4998,15 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::parse_strict_json",
     "clyote_core::product",
     "clyote_core::raw_names",
+    "clyote_core::read_document_value",
+    "clyote_core::read_pipeline_limits",
     "clyote_core::read_pipeline_transport",
     "clyote_core::read_stage_limits",
     "clyote_core::secrets",
     "clyote_core::serve_auth",
     "clyote_core::serve_contract",
     "clyote_core::sources",
+    "clyote_core::stage_inputs",
     "clyote_core::telemetry",
     "clyote_core::time",
     "clyote_core::transform",
@@ -5717,6 +5883,9 @@ fn neutral_scan_errors_on_a_member_without_sources_and_tolerates_a_planned_crate
     );
 }
 
+/// A Pipeline over a manifest that exists is written offline. `pipeline/create/guided.rs` and
+/// `pipeline/probe.rs` are what reads an API: they run only when a manifest is written first, from
+/// `--from-openapi` or `--url`, and are left out of this list for that reason.
 #[test]
 fn pipeline_create_has_no_socket_client_or_secret_resolution_path() {
     let root = workspace_root();
@@ -6191,6 +6360,12 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
         "permanent: the batch job files are GCS objects Vertex reads",
     ),
     (
+        "cli/enrich/src/chat.rs",
+        "clyote_http",
+        1,
+        "permanent: the chat-completions client of clyote enrich",
+    ),
+    (
         "cli/enrich/src/documents.rs",
         "clyote_gcs",
         1,
@@ -6251,10 +6426,16 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
         "pending: route file reads through runtime",
     ),
     (
-        "cli/enrich/src/validate.rs",
+        "cli/enrich/src/types.rs",
         "clyote_files",
         2,
         "pending: route file reads through runtime",
+    ),
+    (
+        "cli/enrich/src/types.rs",
+        "clyote_formats",
+        1,
+        "pending: route format writes through runtime",
     ),
     (
         "cli/enrich/src/vertex.rs",
@@ -6295,7 +6476,7 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
     (
         "cli/transform/src/validate.rs",
         "clyote_formats",
-        1,
+        2,
         "pending: route format writes through runtime",
     ),
     (

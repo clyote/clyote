@@ -87,7 +87,7 @@ fn status(code: u16) -> HttpResponse {
 }
 
 fn compiled(tab: &str, columns: &[&str], batch: u64) -> Value {
-    let document = json!({"sheets": [{"name": tab, "columns": columns}]});
+    let document = json!({"kind": "sheets", "sheets": [{"name": tab, "columns": columns}]});
     let pipeline = json!({
         "config": {"spreadsheet": SHEET_ID, "batch_size": batch},
         "streams": [{"name": tab, "sync_mode": "full_refresh"}],
@@ -127,7 +127,11 @@ fn drive(plan: &Value, responses: Vec<HttpResponse>) -> Run {
 
 #[test]
 fn compiles_a_declared_tab_with_the_pipeline_selection() {
-    let document = json!({"sheets": [{"name": "Orders", "columns": ["id", "name"]}]});
+    let document = json!({
+        "api_version": "clyote/v1",
+        "kind": "sheets",
+        "sheets": [{"name": "Orders", "columns": ["id", "name"]}],
+    });
     let pipeline = json!({
         "config": {"spreadsheet": format!("https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit#gid=0")},
         "streams": [{"name": "Orders", "sync_mode": "full_refresh"}],
@@ -147,7 +151,8 @@ fn compiles_a_declared_tab_with_the_pipeline_selection() {
 
 #[test]
 fn refuses_incremental_unknown_fields_and_malformed_ids() {
-    let good_document = json!({"sheets": [{"name": "Orders", "columns": ["id"]}]});
+    let good_document =
+        json!({"kind": "sheets", "sheets": [{"name": "Orders", "columns": ["id"]}]});
     let good_pipeline = json!({
         "config": {"spreadsheet": SHEET_ID},
         "streams": [{"name": "Orders", "sync_mode": "full_refresh"}],
@@ -168,14 +173,22 @@ fn refuses_incremental_unknown_fields_and_malformed_ids() {
             }),
         ),
         (
-            json!({"sheets": [{"name": "Orders", "columns": ["id"], "range": "A:B"}]}),
+            json!({"kind": "sheets", "sheets": [{"name": "Orders", "columns": ["id"], "range": "A:B"}]}),
             good_pipeline.clone(),
         ),
         (
-            json!({"sheets": [
+            json!({"kind": "sheets", "sheets": [
                 {"name": "Orders", "columns": ["id"]},
                 {"name": "Orders", "columns": ["id"]},
             ]}),
+            good_pipeline.clone(),
+        ),
+        (
+            json!({"sheets": [{"name": "Orders", "columns": ["id"]}]}),
+            good_pipeline.clone(),
+        ),
+        (
+            json!({"api_version": "v0", "kind": "sheets", "sheets": [{"name": "Orders", "columns": ["id"]}]}),
             good_pipeline.clone(),
         ),
         (

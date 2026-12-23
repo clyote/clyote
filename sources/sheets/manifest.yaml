@@ -1,12 +1,16 @@
 # Google Sheets source type reference: the source document the sheets family compiles
 # (adapters/sheets/src/lib.rs, compile; the clyote binary registers the family with the `sheets`
-# feature). The document declares the tabs of a spreadsheet and their column names, and it takes no
-# other top-level key than config_schema, which describes the values of the pipeline's config
-# (the spreadsheet and batch_size). Every selected tab is read with sync_mode full_refresh.
+# feature). The document declares the tabs of a spreadsheet and their column names. Its top-level
+# keys are api_version, kind, sheets and config_schema, which describes the values of the
+# pipeline's config (the spreadsheet and batch_size). Every selected tab is read with sync_mode
+# full_refresh.
+api_version: clyote/v1
+kind: sheets
 config_schema:
   type: object
   additionalProperties: false
-  required: [spreadsheet]
+  required:
+    - spreadsheet
   properties:
     spreadsheet:
       type: string
@@ -21,4 +25,7 @@ config_schema:
       description: Rows read per request.
 sheets:
   - name: Orders
-    columns: [order_id, customer, total]
+    columns:
+      - order_id
+      - customer
+      - total

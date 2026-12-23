@@ -1,27 +1,66 @@
 //! `clyote help`: print command help text or emit the parser-derived command tree as JSON.
-use std::path::Path;
 use std::process::ExitCode;
 
 use clap::CommandFactory;
+use clyote_runtime::companion::forward::FORWARDED;
 use clyote_runtime::companion::{
-    ENRICH, LocationSource, TRANSFORM, Tool, companion_command, installed, verify,
+    ENRICH, Located, LocationSource, TRANSFORM, Tool, forward, installed, verify,
 };
 use clyote_runtime::help::{CompanionInfo, HelpTree, run_help_command_with_companions};
 
 #[derive(clap::Args)]
 pub(crate) struct HelpArgs {
-    /// Command path to describe, e.g. `destination check`.
+    /// Command path to describe, e.g. `list streams`.
     #[arg(value_name = "COMMAND")]
     pub(crate) path: Vec<String>,
 }
 
+/// The tree `<tool> help --json` prints; `None` when it prints none.
+fn help_tree_of(located: &Located) -> Option<HelpTree> {
+    let output = located.command().args(["help", "--json"]).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+/// The trees of the surfaces this executable holds, by word. A surface beside it is not one of
+/// them: its forwarding command stays in the tree as it is.
+fn held_surfaces() -> Vec<(&'static str, HelpTree)> {
+    FORWARDED
+        .iter()
+        .filter_map(|&(word, tool)| {
+            let located = installed(tool).ok()?;
+            if !matches!(located.source, LocationSource::Own(_)) {
+                return None;
+            }
+            let mut tree = help_tree_of(&located)?;
+            tree.commands.retain(|entry| listed(word, &entry.path));
+            Some((word, tree))
+        })
+        .collect()
+}
+
+/// The words under `enrich` that no other command of `clyote` does.
+const ENRICH_ONLY: [&str; 4] = ["eval", "taxonomy", "ledger", "cache"];
+
+/// Whether the command `path` of the surface `word` is one of `clyote`'s. `help` and `completions`
+/// are listed once, and what `enrich` shares with the pipeline's commands (`run`, `validate`,
+/// `status`) is not listed twice.
+fn listed(word: &str, path: &[String]) -> bool {
+    let Some(first) = path.first().map(String::as_str) else {
+        return true;
+    };
+    if matches!(first, "help" | "completions") {
+        return false;
+    }
+    word != "enrich" || ENRICH_ONLY.contains(&first)
+}
+
 /// Probe a verified companion's top-level commands via `<tool> help --json`, falling back to its
 /// declared command list if the probe does not return a `HelpTree`.
-fn companion_commands(tool: &Tool, program: &Path) -> Vec<String> {
-    if let Ok(output) = companion_command(program).args(["help", "--json"]).output()
-        && output.status.success()
-        && let Ok(tree) = serde_json::from_slice::<HelpTree>(&output.stdout)
-    {
+fn companion_commands(tool: &Tool, located: &Located) -> Vec<String> {
+    if let Some(tree) = help_tree_of(located) {
         let mut names = Vec::new();
         for cmd in &tree.commands {
             if let Some(first) = cmd.path.first()
@@ -43,26 +82,36 @@ fn companion_commands(tool: &Tool, program: &Path) -> Vec<String> {
 /// Build the `companions` JSON entries and the human-readable companions section for `clyote help`.
 fn inspect_companions() -> (Vec<CompanionInfo>, String) {
     let mut infos = Vec::new();
-    let mut lines = vec!["Companion tools (separate executables, same release):".to_owned()];
+    let mut lines = Vec::new();
 
     for tool in [&TRANSFORM, &ENRICH] {
         let verified = installed(tool).and_then(|located| {
-            let version = verify(tool, &located.path)?;
+            let version = verify(tool, &located)?;
             Ok((located, version))
         });
+        let word = forward::word_of(tool).unwrap_or(tool.command);
         match verified {
             Ok((located, version)) => {
                 let where_found = match located.source {
+                    LocationSource::Own(_) => String::new(),
                     LocationSource::Beside => "found beside clyote".to_owned(),
                     LocationSource::Env => format!("found via {}", tool.bin_env),
                 };
-                let commands = companion_commands(tool, &located.path).join(", ");
-                lines.push(format!(
-                    "  {:<8} {where_found} ({version})   commands: {commands}   run `{} help`",
-                    tool.name, tool.name
-                ));
+                // A surface built in is part of the command list itself.
+                if !matches!(located.source, LocationSource::Own(_)) {
+                    let commands = companion_commands(tool, &located).join(", ");
+                    // The transform stages have no command of their own, so none prints their help.
+                    let more = if tool.command == TRANSFORM.command {
+                        String::new()
+                    } else {
+                        format!("   run `{} help`", tool.command)
+                    };
+                    lines.push(format!(
+                        "  {word:<9} {where_found} ({version})   commands: {commands}{more}"
+                    ));
+                }
                 infos.push(CompanionInfo {
-                    binary: tool.name.to_owned(),
+                    binary: tool.command.to_owned(),
                     available: true,
                     path: Some(located.path.display().to_string()),
                     version: Some(version),
@@ -70,12 +119,16 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
                 });
             }
             Err(_) => {
-                lines.push(format!(
-                    "  {:<8} not found: install `{}` from the same release, or set {} to its absolute path",
-                    tool.name, tool.name, tool.bin_env
-                ));
+                lines.push(if tool.command == TRANSFORM.command {
+                    format!("  {word:<9} not found: use a clyote built with the feature `transform`")
+                } else {
+                    format!(
+                        "  {word:<9} not found: use a clyote that builds it in, or set {} to a `{}` of the same release",
+                        tool.bin_env, tool.command
+                    )
+                });
                 infos.push(CompanionInfo {
-                    binary: tool.name.to_owned(),
+                    binary: tool.command.to_owned(),
                     available: false,
                     path: None,
                     version: None,
@@ -85,13 +138,19 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
         }
     }
 
-    (infos, lines.join("\n"))
+    let section = if lines.is_empty() {
+        String::new()
+    } else {
+        lines.insert(0, "Companion tools (same release):".to_owned());
+        lines.join("\n")
+    };
+    (infos, section)
 }
 
 pub(crate) fn run(args: &HelpArgs, json: bool) -> ExitCode {
     let (companions, section) = if args.path.is_empty() {
         let (infos, text) = inspect_companions();
-        (infos, Some(text))
+        (infos, Some(text).filter(|text| !text.is_empty()))
     } else {
         (Vec::new(), None)
     };
@@ -102,6 +161,7 @@ pub(crate) fn run(args: &HelpArgs, json: bool) -> ExitCode {
         json,
         companions,
         section.as_deref(),
+        if json { held_surfaces() } else { Vec::new() },
     )
 }
 

@@ -46,9 +46,9 @@ services:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, see .env.example}
     command:
-      - pipeline
       - create
-      - --pipeline=pokeapi-postgres
+      - pipeline
+      - pokeapi-postgres
       - --source=pokeapi
       - --destination=postgres
       - --destination-value=host=localhost
@@ -74,7 +74,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, see .env.example}
     command:
       - run
-      - --pipeline=pipelines/pokeapi-postgres/pipeline.yaml
+      - pipelines/pokeapi-postgres/pipeline.yaml
     volumes:
       - bundle:/home/clyote
 

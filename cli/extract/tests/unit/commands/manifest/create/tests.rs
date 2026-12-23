@@ -1,4 +1,4 @@
-//! The manifest `manifest create` writes for each authentication choice, and each refusal.
+//! The manifest `create manifest` writes for each authentication choice, and each refusal.
 use super::*;
 use clap::Parser;
 
@@ -11,9 +11,8 @@ struct Wrapper {
 fn parse(extra: &[&str]) -> CreateArgs {
     let mut argv = vec![
         "create",
-        "--id",
         "orders-api",
-        "--base-url",
+        "--url",
         "https://api.example.test/v1",
     ];
     argv.extend_from_slice(extra);
@@ -163,7 +162,7 @@ fn streams_carry_their_records_path_and_primary_key() {
 #[test]
 fn the_yaml_round_trips_and_holds_no_credential_value() {
     let manifest = made(&["--stream", "orders=orders", "--auth", "bearer"]);
-    let yaml = crate::commands::manifest::serialize_yaml_clean(&manifest).unwrap();
+    let yaml = manifest_yaml(&manifest);
     assert_eq!(
         clyote_core::parse_config_yaml(yaml.as_bytes()).unwrap(),
         manifest
@@ -176,9 +175,8 @@ fn a_bad_id_is_refused_with_its_pointer() {
     for id in ["Orders", "1orders", "", "orders api", &"a".repeat(65)] {
         let args = Wrapper::try_parse_from([
             "create",
-            "--id",
             id,
-            "--base-url",
+            "--url",
             "https://api.example.test/",
             "--stream",
             "orders=orders",
@@ -210,9 +208,8 @@ fn a_base_url_that_is_not_plain_https_is_refused() {
     ] {
         let args = Wrapper::try_parse_from([
             "create",
-            "--id",
             "orders-api",
-            "--base-url",
+            "--url",
             url,
             "--stream",
             "orders=orders",
@@ -237,9 +234,8 @@ fn a_base_url_with_a_port_a_path_or_an_address_is_accepted() {
     ] {
         let args = Wrapper::try_parse_from([
             "create",
-            "--id",
             "orders-api",
-            "--base-url",
+            "--url",
             url,
             "--stream",
             "orders=orders",
@@ -271,7 +267,7 @@ fn an_empty_or_unsafe_path_is_refused() {
         "",
         "/",
         "https://other.example.test/x",
-        "orders?limit=1",
+        "orders#top",
         "../orders",
         "orders/{{ id }}",
     ] {
@@ -423,9 +419,8 @@ fn documentation_in_other_forms_is_refused() {
 fn every_refusal_is_reported_together() {
     let args = Wrapper::try_parse_from([
         "create",
-        "--id",
         "Bad",
-        "--base-url",
+        "--url",
         "http://api.example.test",
         "--stream",
         "orders=",
@@ -542,9 +537,8 @@ fn a_malformed_bracketed_authority_is_refused() {
     ] {
         let args = Wrapper::try_parse_from([
             "create",
-            "--id",
             "orders-api",
-            "--base-url",
+            "--url",
             url,
             "--stream",
             "orders=orders",
@@ -609,9 +603,8 @@ fn concurrent_creates_to_one_path_publish_exactly_one_manifest() {
                     let id = format!("api-{caller}");
                     let args = Wrapper::try_parse_from([
                         "create",
-                        "--id",
                         id.as_str(),
-                        "--base-url",
+                        "--url",
                         "https://api.example.test/",
                         "--stream",
                         "orders=orders",
@@ -621,7 +614,11 @@ fn concurrent_creates_to_one_path_publish_exactly_one_manifest() {
                     .unwrap()
                     .args;
                     barrier.wait();
-                    (caller, run(args))
+                    let api = Api {
+                        offline: true,
+                        ..Api::default()
+                    };
+                    (caller, run(args, std::path::Path::new("."), false, &api))
                 })
             })
             .collect();
@@ -656,4 +653,317 @@ fn concurrent_creates_to_one_path_publish_exactly_one_manifest() {
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_query_in_the_path_and_params_and_headers_are_written_as_literals() {
+    let manifest = made(&[
+        "--stream",
+        "orders=v1/orders?status=open&q=two+words",
+        "--stream",
+        "users=users",
+        "--param",
+        "limit=100",
+        "--header",
+        "Accept=application/vnd.example+json",
+    ]);
+    assert_native(&manifest);
+    assert_eq!(manifest["streams"][0]["path"], "v1/orders");
+    assert_eq!(
+        manifest["streams"][0]["params"],
+        serde_json::json!({"status": "open", "q": "two words", "limit": "100"})
+    );
+    assert_eq!(
+        manifest["streams"][1]["params"],
+        serde_json::json!({"limit": "100"})
+    );
+    assert_eq!(
+        manifest["headers"],
+        serde_json::json!({"Accept": "application/vnd.example+json"})
+    );
+}
+
+#[test]
+fn a_credential_a_template_or_a_repeated_name_is_refused_as_a_parameter_or_header() {
+    for (flags, code, path) in [
+        (
+            vec!["--param", "api_key=abc"],
+            "CLY-MANIFEST-CREATE-AUTH-INVALID",
+            "/streams/0/params/api_key",
+        ),
+        (
+            vec!["--header", "Authorization=Bearer abc"],
+            "CLY-MANIFEST-CREATE-AUTH-INVALID",
+            "/headers/Authorization",
+        ),
+        (
+            vec!["--param", "since={{ now }}"],
+            "CLY-MANIFEST-CREATE-REQUEST-INVALID",
+            "/streams/0/params/since",
+        ),
+        (
+            vec!["--param", "a=1", "--param", "a=2"],
+            "CLY-MANIFEST-CREATE-REQUEST-INVALID",
+            "/streams/0/params/a",
+        ),
+        (
+            vec!["--header", "Host=example.test"],
+            "CLY-MANIFEST-CREATE-REQUEST-INVALID",
+            "/headers/Host",
+        ),
+    ] {
+        let mut extra = vec!["--stream", "orders=orders"];
+        extra.extend(flags);
+        let problems = refused(&extra);
+        assert_eq!(
+            (problems[0].code, problems[0].path.as_str()),
+            (code, path),
+            "{extra:?}"
+        );
+        assert!(!problems[0].text().contains("abc"), "no value is repeated");
+    }
+    // A page token is a position, not a credential.
+    assert!(build(&parse(&["--stream", "a=a", "--param", "page_token=1"])).is_ok());
+}
+
+#[test]
+fn a_download_of_a_published_manifest_takes_no_flag_it_would_ignore() {
+    #[derive(Parser)]
+    struct Command {
+        #[command(flatten)]
+        args: crate::commands::create::ManifestArgs,
+    }
+    for flag in [
+        &["--url", "https://api.example.test/"][..],
+        &["--from-openapi", "api.json"],
+        &["--stream", "a=a"],
+        &["--records-path", "a=b"],
+        &["--param", "a=b"],
+        &["--header", "a=b"],
+        &["--primary-key", "a=b"],
+        &["--auth", "bearer"],
+        &["--auth-header", "X-Key"],
+        &["--auth-param", "key"],
+        &["--documentation", "docs.md"],
+        &["--out", "manifest.yaml"],
+        &["--report-json"],
+    ] {
+        let argv = ["create", "orders", "--from-registry"].iter().chain(flag);
+        let Err(error) = Command::try_parse_from(argv) else {
+            panic!("accepted: {flag:?}");
+        };
+        assert!(error.to_string().contains(flag[0]), "{flag:?}: {error}");
+    }
+}
+
+/// The keys stand in the order a person reads them, and a list is indented under its key. The
+/// names of the columns are data: they keep their order, and one may be called `properties`.
+#[test]
+fn a_manifest_is_written_in_the_order_it_is_read() {
+    let mut manifest = made(&[
+        "--stream",
+        "orders=orders?status=open",
+        "--records-path",
+        "orders=data",
+        "--primary-key",
+        "orders=id",
+        "--auth",
+        "bearer",
+    ]);
+    manifest["streams"][0]["pagination"] =
+        json!({"type": "page_number", "page_param": "page", "start_page": 1});
+    manifest["streams"][0]["schema"] = json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+            "id": {"type": "integer"},
+            "properties": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {"name": {"type": ["string", "null"]}},
+            },
+        },
+    });
+    assert_eq!(
+        manifest_yaml(&manifest),
+        r##"api_version: clyote/v1
+kind: manifest
+id: orders-api
+version: "0.1.0"
+base_url: https://api.example.test/v1/
+auth:
+  type: bearer
+  token: "{{ config.api_token }}"
+config_schema:
+  type: object
+  required:
+    - api_token
+  additionalProperties: false
+  properties:
+    api_token:
+      type: string
+      description: "The bearer token."
+      secret: true
+check:
+  stream_names:
+    - orders
+streams:
+  - name: orders
+    path: orders
+    method: GET
+    params:
+      status: open
+    records_path:
+      - data
+    primary_key:
+      - id
+    pagination:
+      type: page_number
+      page_param: page
+      start_page: 1
+    schema:
+      $schema: "http://json-schema.org/draft-07/schema#"
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type: integer
+        properties:
+          type: object
+          additionalProperties: true
+          properties:
+            name:
+              type:
+                - string
+                - "null"
+"##
+    );
+}
+
+/// Whatever a manifest holds, the YAML written reads back as that value.
+#[test]
+fn hard_values_read_back_as_they_were() {
+    let texts = [
+        "",
+        " ",
+        " led",
+        "trailed ",
+        "123",
+        "0123",
+        "-1",
+        "+1",
+        "1.5",
+        "1e5",
+        "0x1F",
+        "1_000",
+        ".inf",
+        "inf",
+        "nan",
+        "true",
+        "False",
+        "No",
+        "on",
+        "y",
+        "null",
+        "Null",
+        "~",
+        "2026-01-01",
+        "0.1.0",
+        "- a",
+        "a: b",
+        "a #b",
+        "#/definitions/a",
+        "*a",
+        "&a",
+        "{{ config.a }}",
+        "[a]",
+        "@a",
+        "`a",
+        "%a",
+        "!a",
+        "|",
+        ">",
+        "'a'",
+        "\"a\"",
+        "a\\b",
+        "a/b",
+        "\\/",
+        "trailing:",
+        "a:b",
+        "---",
+        "...",
+        "<<",
+        "$ref",
+        "$schema",
+        "$other",
+        "two\nlines\n",
+        "tab\there",
+        "cr\r\nlf",
+        "controls \u{0}\u{1}\u{8}\u{c}\u{1b}\u{7f}\u{80}\u{85}\u{9f}",
+        "breaks \u{2028}\u{2029}",
+        "marks \u{a0}\u{feff}\u{fffe}\u{ffff}",
+        "città, 日本語, 😀",
+    ];
+    let keyed: Map<String, Value> = texts
+        .iter()
+        .map(|text| ((*text).to_owned(), json!(text)))
+        .collect();
+    let manifest = json!({
+        "description": "A long line of a description.\n".repeat(100),
+        "texts": texts.as_slice(),
+        "keyed": keyed,
+        "integers": [0, 1, -1, i64::MIN, i64::MAX, u64::MAX],
+        "floats": [0.0, -0.0, 1.0, 1.5, -2.25, 1e-7, 1e300],
+        "others": [true, false, null, {}, [], [[]], [{}], [[1, 2], [{"a": 1, "b": [2]}]]],
+        "empty": {"map": {}, "list": [], "nothing": null},
+        "properties": {"type": {"type": "string"}, "$ref": {"$ref": "#/definitions/a"}},
+    });
+    let yaml = manifest_yaml(&manifest);
+    assert_eq!(
+        clyote_core::parse_config_yaml(yaml.as_bytes()).unwrap(),
+        manifest,
+        "{yaml}"
+    );
+    assert!(yaml.contains("\n    $ref: \"#/definitions/a\"\n"), "{yaml}");
+    assert!(yaml.contains("\n  $schema: $schema\n"), "{yaml}");
+}
+
+fn from_address(url: &str) -> (Option<String>, CreateArgs) {
+    let mut args = Wrapper::try_parse_from(["create", "shop", "--url", url])
+        .expect("the flags parse")
+        .args;
+    (stream_from_url(&mut args), args)
+}
+
+/// The line the README gives, with no `--stream`: the last part of the path is the stream.
+#[test]
+fn a_url_without_a_stream_names_one_after_its_path() {
+    let (named, args) = from_address("https://pokeapi.co/api/v2/berry");
+    assert_eq!(named.as_deref(), Some("berry"));
+    let manifest = build(&args).expect("the manifest is written");
+    assert_native(&manifest);
+    assert_eq!(manifest["base_url"], "https://pokeapi.co/api/v2/");
+    assert_eq!(manifest["streams"][0]["name"], "berry");
+    assert_eq!(manifest["streams"][0]["path"], "berry");
+    assert_eq!(manifest["check"], json!({"stream_names": ["berry"]}));
+}
+
+#[test]
+fn a_url_without_a_stream_and_without_a_path_is_refused_with_the_flag() {
+    for url in ["https://api.example.test", "https://api.example.test/"] {
+        let (named, args) = from_address(url);
+        assert_eq!(named, None, "{url}");
+        let problems = match build(&args) {
+            Ok(manifest) => panic!("accepted: {manifest}"),
+            Err(problems) => problems,
+        };
+        assert_eq!(problems.len(), 1, "{url}");
+        assert_eq!(problems[0].code, "CLY-MANIFEST-CREATE-STREAM-INVALID");
+        assert!(
+            problems[0].text().contains("--stream NAME=PATH"),
+            "{}",
+            problems[0].text()
+        );
+    }
 }

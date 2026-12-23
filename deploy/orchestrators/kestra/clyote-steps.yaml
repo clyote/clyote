@@ -1,0 +1,44 @@
+# Example Kestra flow: extract, then transform, then enrich, one task each, in a Docker task runner.
+# Needs: a Pipeline with a `transform` and an `enrich` stage, destinations that every task reaches, such as a
+# bucket, and a way to give each container the pipeline documents (see clyote-flow.yaml).
+# Status: example only. No job runs it, and every statement about Kestra is unverified.
+#
+# Keys: `kestra-<execution id>` in the three tasks, as in one whole `clyote run`. There is no retry: a failure
+# is final for its key, and a new execution has a new one. `--with-enrich` calls a model, which costs money.
+id: clyote_steps
+namespace: example.clyote
+# One execution at a time.
+concurrency:
+  limit: 1
+tasks:
+  - id: extract
+    type: io.kestra.plugin.scripts.shell.Commands
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
+    commands:
+      - >-
+        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml
+        --step extract --idempotency-key kestra-{{ execution.id }} --json
+  - id: transform
+    type: io.kestra.plugin.scripts.shell.Commands
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
+    commands:
+      - >-
+        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml
+        --step transform --idempotency-key kestra-{{ execution.id }} --json
+  - id: enrich
+    type: io.kestra.plugin.scripts.shell.Commands
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
+    commands:
+      - >-
+        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml
+        --step enrich --with-enrich --idempotency-key kestra-{{ execution.id }} --json
+triggers:
+  - id: hourly
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 * * * *"

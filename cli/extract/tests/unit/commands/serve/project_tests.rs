@@ -186,7 +186,7 @@ fn after_is_read_from_its_entry() {
     assert_eq!(listed[0].after.as_deref(), Some("raw"));
 }
 
-/// A Clyote Transform entry, which needs no loaded configuration, on its own timer or after `after`.
+/// A `clyote-transform` entry, which needs no loaded configuration, on its own timer or after `after`.
 fn transform_entry(id: &str, after: Option<&str>) -> ProjectEntry {
     ProjectEntry {
         pipeline: PathBuf::from(format!("{id}.yaml")),
@@ -290,7 +290,7 @@ fn a_transform_pipeline_is_read_without_the_loader() {
     let load: &Loader = &|_| unreachable!("a transform pipeline is not loaded");
     let (runner, trigger) = load_entry(0, &pipeline, None, stage(), load).unwrap();
     let EntryRunner::Transform(transform) = runner else {
-        panic!("a transform pipeline runs in Clyote Transform");
+        panic!("a transform pipeline runs in `clyote transform`");
     };
     assert_eq!(transform.pipeline_id, "example-stage");
     assert_eq!(
@@ -345,7 +345,7 @@ fn an_entry_that_names_a_stage_runs_that_stage_of_an_extraction() {
     )
     .unwrap();
     let EntryRunner::Transform(transform) = runner else {
-        panic!("a stage runs in Clyote Transform");
+        panic!("a stage runs in `clyote transform`");
     };
     assert_eq!(transform.pipeline_id, "pokemon-transform");
     assert_eq!(transform.stage, "pokemon-transform");

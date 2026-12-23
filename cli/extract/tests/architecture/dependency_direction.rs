@@ -39,12 +39,14 @@ enum Class {
     Cli,
     Ops,
     Mcp,
+    /// The `clyote` executable: the choice of a command surface.
+    Binary,
     Tooling,
     TestSupport,
 }
 
 use Class::{
-    Adapter, Cli, Contract, Core, Engine, EnrichCli, EnrichEngine, Extract, Load, Mcp, Ops,
+    Adapter, Binary, Cli, Contract, Core, Engine, EnrichCli, EnrichEngine, Extract, Load, Mcp, Ops,
     Orchestrate, Provider, Runtime, Shared, TestSupport, Tooling, TransformCli, TransformEngine,
 };
 
@@ -85,7 +87,8 @@ const CLASS_OF: &[(&str, Class)] = &[
     ("clyote-enrich-engine", EnrichEngine),
     ("clyote-transform-cli", TransformCli),
     ("clyote-enrich-cli", EnrichCli),
-    ("clyote", Cli),
+    ("clyote", Binary),
+    ("clyote-extract", Cli),
     ("clyote-ops", Ops),
     ("clyote-mcp", Mcp),
     ("clyote-ci", Tooling),
@@ -95,8 +98,9 @@ const CLASS_OF: &[(&str, Class)] = &[
     ("clyote-test-fixtures", TestSupport),
 ];
 
-/// The classes each class may depend on. No row names `Cli`, `Ops`, `Mcp`, `TransformCli` or
-/// `EnrichCli`: they are composition roots, and nothing depends on one.
+/// The classes each class may depend on. Only `Binary` names `Cli`, `Ops`, `Mcp`, `TransformCli` or
+/// `EnrichCli`: they are the command surfaces, and only the `clyote` executable depends on one. No
+/// row names `Binary`.
 const ALLOWED: &[(Class, &[Class])] = &[
     (Contract, &[]),
     (Extract, &[Contract]),
@@ -167,6 +171,19 @@ const ALLOWED: &[(Class, &[Class])] = &[
         ],
     ),
     (Mcp, &[Contract, Core, Runtime]),
+    (
+        Binary,
+        &[
+            Contract,
+            Core,
+            Runtime,
+            Cli,
+            Ops,
+            Mcp,
+            TransformCli,
+            EnrichCli,
+        ],
+    ),
     // Maintainer tools are not shipped: they may use any library.
     (
         Tooling,

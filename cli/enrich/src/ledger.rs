@@ -8,7 +8,7 @@
 //!
 //! One record per invocation, `enrich/shared/tokens/<period key>/<invocation id>.json` under the ledger's
 //! control area (`<ledger>/[<prefix>/]_clyote/control/`), holds `{reserved, used}`. Only the
-//! invocation that owns a record writes it, with compare-and-swap, except `clyote-enrich ledger release`.
+//! invocation that owns a record writes it, with compare-and-swap, except `clyote enrich ledger release`.
 //!
 //! **Reservation.** Before a call the invocation adds the call's estimate to `reserved` and writes
 //! it, then lists the period's records and sums `used + reserved` over all of them. When the sum
@@ -28,11 +28,11 @@
 //! the job (or sees it fail) settles the entry: `reserved` becomes zero and `used` the tokens the job
 //! reported. The entry is keyed by the job, so the invocation that submitted it may be long gone.
 //! A job that failed leaves no readable usage and settles at zero; a charge the provider made for it
-//! is not visible to Clyote Enrich. `clyote-enrich ledger release --entry job-<id>` takes back a hold
+//! is not visible to `clyote enrich`. `clyote enrich ledger release --entry job-<id>` takes back a hold
 //! that nobody settled.
 //!
 //! **A crash** leaves its reservation counted at its estimate: the ledger over-counts a crashed call
-//! rather than losing it. `clyote-enrich ledger release --entry ID` takes a dead invocation's
+//! rather than losing it. `clyote enrich ledger release --entry ID` takes a dead invocation's
 //! reservations back.
 //!
 //! **Unreachable.** When the limit is set and the ledger cannot be read or written, no call is made
@@ -46,6 +46,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use chrono::{DateTime, Datelike, Utc};
 use clyote_core::commit::CommitControlPort;
 use clyote_enrich::{GlobalError, GlobalTokens, Level, LimitReached, Period};
+use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
 use serde::{Deserialize, Serialize};
@@ -233,7 +234,7 @@ pub fn open(config: &GlobalConfig, invocation: &str, now: DateTime<Utc>) -> Arc<
 }
 
 /// Opens the installation's ledger when `CLYOTE_TOKEN_LIMIT` is set, and prints the entry's id, which
-/// `clyote-enrich ledger release` takes.
+/// `clyote enrich ledger release` takes.
 ///
 /// # Errors
 /// A variable that cannot be read, or a limit with no ledger.
@@ -309,7 +310,7 @@ impl<C: CommitControlPort + Send> Ledger<C> {
                     return Ok(());
                 }
                 None => {
-                    // Another writer got there first: `clyote-enrich ledger release`. Its record is the
+                    // Another writer got there first: `clyote enrich ledger release`. Its record is the
                     // base; this invocation's own figures are the ones it wrote last.
                     own.1 = self.store.read_versioned(&self.path)?.map(|(_, g)| g);
                 }
@@ -547,20 +548,26 @@ pub enum LedgerCommand {
     Release(ReleaseArgs),
 }
 
-/// The process entry of `clyote-enrich ledger`.
+/// The process entry of `clyote enrich ledger`.
 pub fn ledger(command: &LedgerCommand) -> ExitCode {
     match command {
         LedgerCommand::Release(args) => release(args),
     }
 }
 
-/// The flags of `clyote-enrich ledger release`.
+/// The flags of `clyote enrich ledger release`.
 #[derive(clap::Args, Clone)]
 pub struct ReleaseArgs {
     /// The ledger entry whose reservations are taken back: the name of its record, without `.json`,
-    /// as `clyote-enrich run` prints it on standard error when it starts.
+    /// as `clyote enrich run` prints it on standard error when it starts.
     #[arg(long, value_name = "ID")]
     pub entry: String,
+    /// Say how many tokens would be released, and write nothing.
+    #[arg(long, conflicts_with = "yes")]
+    pub plan: bool,
+    /// Release without asking. Needed without a terminal.
+    #[arg(long)]
+    pub yes: bool,
     /// Print the result as JSON.
     #[arg(long)]
     pub json: bool,
@@ -569,16 +576,14 @@ pub struct ReleaseArgs {
 /// Takes back the reservations of an invocation that died: its `reserved` becomes zero in every
 /// period it wrote, and its `used` stays. Nothing else is written. Effect: `changes_state`.
 pub fn release(args: &ReleaseArgs) -> ExitCode {
-    ExitCode::from(release_with(args, &mut Process, |name| {
-        std::env::var(name).ok()
-    }))
+    release_with(args, &mut Process, |name| std::env::var(name).ok())
 }
 
 fn release_with(
     args: &ReleaseArgs,
     console: &mut dyn Console,
     get: impl Fn(&str) -> Option<String>,
-) -> u8 {
+) -> ExitCode {
     let refuse = |console: &mut dyn Console, code: &str, message: &str| {
         if args.json {
             console.err(&json!({"code": code, "message": message}).to_string());
@@ -596,7 +601,7 @@ fn release_with(
                     "ENR-TOKEN-LEDGER-REQUIRED",
                     "Set CLYOTE_TOKEN_LEDGER to the ledger to release from.",
                 );
-                return EXIT_NOT_STARTED;
+                return ExitCode::from(EXIT_NOT_STARTED);
             };
             GlobalConfig {
                 limit: 1,
@@ -606,7 +611,7 @@ fn release_with(
         }
         Err(refusal) => {
             refuse(console, refusal.code, &refusal.message);
-            return EXIT_NOT_STARTED;
+            return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
     let store = match config.location.open() {
@@ -617,9 +622,38 @@ fn release_with(
                 "ENR-TOKEN-LEDGER-UNREACHABLE",
                 &format!("The ledger cannot be opened ({code})."),
             );
-            return EXIT_RUN_FAILED;
+            return ExitCode::from(EXIT_RUN_FAILED);
         }
     };
+    if args.plan {
+        return match reserved_in(&store, &args.entry) {
+            Ok(reserved) => {
+                if args.json {
+                    console.out(
+                        &json!({"entry": args.entry, "would_release_tokens": reserved}).to_string(),
+                    );
+                } else {
+                    console.out(&format!(
+                        "Plan: {reserved} reserved token(s) of ledger entry {} would be released. Nothing was written.",
+                        args.entry
+                    ));
+                }
+                ExitCode::from(EXIT_SUCCESS)
+            }
+            Err(message) => {
+                refuse(console, "ENR-TOKEN-LEDGER-UNREACHABLE", &message);
+                ExitCode::from(EXIT_RUN_FAILED)
+            }
+        };
+    }
+    let question = format!(
+        "This takes back the tokens ledger entry {} still reserves; do it only when its run has \
+         stopped. --plan says how many. Continue?",
+        args.entry
+    );
+    if let Err(exit) = consent::require(args.yes, &question, "enrich ledger release", args.json) {
+        return exit.0;
+    }
     match release_in(&store, &args.entry) {
         Ok(released) => {
             if args.json {
@@ -630,13 +664,41 @@ fn release_with(
                     args.entry
                 ));
             }
-            EXIT_SUCCESS
+            ExitCode::from(EXIT_SUCCESS)
         }
         Err(message) => {
             refuse(console, "ENR-TOKEN-LEDGER-UNREACHABLE", &message);
-            EXIT_RUN_FAILED
+            ExitCode::from(EXIT_RUN_FAILED)
         }
     }
+}
+
+/// The records of `invocation`, one for each period it wrote.
+fn records_of<C: CommitControlPort + Send>(
+    store: &ResultStore<C>,
+    invocation: &str,
+) -> Result<Vec<String>, String> {
+    let suffix = format!("/{invocation}.json");
+    let mut paths = store.list_objects("enrich/shared/tokens/")?;
+    paths.retain(|path| path.ends_with(&suffix));
+    Ok(paths)
+}
+
+/// The tokens the records of `invocation` still reserve, which [`release_in`] would take back.
+pub fn reserved_in<C: CommitControlPort + Send>(
+    store: &ResultStore<C>,
+    invocation: &str,
+) -> Result<u64, String> {
+    let mut reserved = 0u64;
+    for path in records_of(store, invocation)? {
+        let Some((text, _)) = store.read_versioned(&path)? else {
+            continue;
+        };
+        let record: Record =
+            serde_json::from_str(&text).map_err(|_| format!("{path} is not a ledger record"))?;
+        reserved = reserved.saturating_add(record.reserved);
+    }
+    Ok(reserved)
 }
 
 /// Sets `reserved` to zero in every record of `invocation`, and returns the tokens released.
@@ -644,12 +706,8 @@ pub fn release_in<C: CommitControlPort + Send>(
     store: &ResultStore<C>,
     invocation: &str,
 ) -> Result<u64, String> {
-    let suffix = format!("/{invocation}.json");
     let mut released = 0u64;
-    for path in store.list_objects("enrich/shared/tokens/")? {
-        if !path.ends_with(&suffix) {
-            continue;
-        }
+    for path in records_of(store, invocation)? {
         for _ in 0..SWAPS {
             let Some((text, generation)) = store.read_versioned(&path)? else {
                 break;

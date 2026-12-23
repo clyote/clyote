@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a defect in clyote, clyote-transform, clyote-enrich, clyote-ops or clyote-mcp
+description: Report a defect in clyote
 labels: [bug]
 body:
   - type: markdown
@@ -43,6 +43,8 @@ body:
       label: How you installed it
       options:
         - Release tarball
+        - install.sh
+        - Homebrew
         - Container image
         - Built from source
         - Other

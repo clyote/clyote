@@ -64,7 +64,7 @@ impl Drop for Workspace {
 }
 
 fn clyote(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .output()
         .expect("clyote executes")
@@ -93,10 +93,10 @@ fn assert_flag_refused(subcommand: &[&str], flag: &str, replacement: &str) {
 fn removed_limit_flags_exit_64_and_name_pipeline_key() {
     for subcommand in [
         &["run"][..],
-        &["discover"][..],
-        &["dry-run"][..],
+        &["list", "streams"][..],
+        &["sample"][..],
         &["check"][..],
-        &["read"][..],
+        &["sample", "--all"][..],
     ] {
         for (flag, key) in REMOVED_LIMIT_FLAGS {
             assert_flag_refused(subcommand, flag, key);
@@ -339,7 +339,7 @@ fn read_pipeline_uses_pipeline_limits() {
         &host_port,
         "limits:\n  max_requests: 1\n  max_retries: 0\n",
     );
-    let output = clyote(&["read", "--pipeline", conn.to_str().unwrap()]);
+    let output = clyote(&["sample", "--all", "--pipeline", conn.to_str().unwrap()]);
     let combined = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -347,7 +347,7 @@ fn read_pipeline_uses_pipeline_limits() {
     );
     assert!(
         !output.status.success(),
-        "expected read to fail on pipeline limits.max_requests: 1:\n{combined}"
+        "expected sample --all to fail on pipeline limits.max_requests: 1:\n{combined}"
     );
     assert!(combined.contains("CLY-RUN-BUDGET"), "{combined}");
 }

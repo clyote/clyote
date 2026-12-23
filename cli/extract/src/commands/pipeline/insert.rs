@@ -1,9 +1,11 @@
 //! The textual insertion of a stage into a Pipeline file.
 //!
-//! `pipeline add` never reformats the file: it inserts the stage's lines, at the end of the file
-//! when the tool's key is absent, or after the last line of the key's block when the key holds
-//! other stages. Comments, order and every other byte stay. A tool key written in flow style cannot
+//! `create stage` never reformats the file: it inserts the stage's lines, at the end of the file,
+//! after a blank line, when the tool's key is absent, or after the last line of the key's block
+//! when the key holds other stages. Comments, order and every other byte stay. A tool key written in flow style cannot
 //! be extended line by line, so it is refused.
+use super::yaml::{Note, stage_lines};
+use serde_json::Value;
 
 /// Why a stage could not be inserted.
 #[derive(Debug, PartialEq, Eq)]
@@ -14,18 +16,19 @@ pub(super) struct Refused {
 
 const FLOW_STYLE: Refused = Refused {
     code: "CLY-PIPELINE-ADD-FLOW-STYLE",
-    message: "The file writes this tool's stages in flow style, which `pipeline add` does not extend: add the stage by hand, or write the stages as a block.",
+    message: "The file writes this tool's stages in flow style, which `create stage` does not extend: add the stage by hand, or write the stages as a block.",
 };
 
 const STEP: &str = "  ";
 
-/// `text` with the stage `id`, whose keys and compact JSON values are `fields`, inserted under the
-/// key `tool`.
+/// `text` with the stage `id`, whose keys and values are `fields` and whose comments are `notes`,
+/// inserted under the key `tool`.
 pub(super) fn insert_stage(
     text: &str,
     tool: &str,
     id: &str,
-    fields: &[(String, String)],
+    fields: &[(String, Value)],
+    notes: &[Note],
 ) -> Result<String, Refused> {
     if text.trim_start().starts_with('{') {
         return Err(FLOW_STYLE);
@@ -36,11 +39,17 @@ pub(super) fn insert_stage(
     let at = lines.iter().position(|line| line.starts_with(&key));
     let Some(at) = at else {
         let mut out = text.to_owned();
-        if !out.is_empty() && !out.ends_with('\n') {
-            out.push_str(newline);
+        if !out.is_empty() {
+            if !out.ends_with('\n') {
+                out.push_str(newline);
+            }
+            // One blank line sets the new block apart.
+            if !out.ends_with(&newline.repeat(2)) {
+                out.push_str(newline);
+            }
         }
         out.push_str(&format!("{tool}:{newline}"));
-        for line in stage_lines(STEP, id, fields) {
+        for line in stage_lines(STEP, id, fields, notes) {
             out.push_str(&line);
             out.push_str(newline);
         }
@@ -79,24 +88,13 @@ pub(super) fn insert_stage(
             if !line.ends_with('\n') {
                 out.push_str(newline);
             }
-            for added in stage_lines(&indent, id, fields) {
+            for added in stage_lines(&indent, id, fields, notes) {
                 out.push_str(&added);
                 out.push_str(newline);
             }
         }
     }
     Ok(out)
-}
-
-/// The lines of the stage: its id at `indent`, and each field one `indent` deeper.
-fn stage_lines(indent: &str, id: &str, fields: &[(String, String)]) -> Vec<String> {
-    let mut lines = vec![format!("{indent}{id}:")];
-    lines.extend(
-        fields
-            .iter()
-            .map(|(key, value)| format!("{indent}{indent}{key}: {value}")),
-    );
-    lines
 }
 
 #[cfg(test)]

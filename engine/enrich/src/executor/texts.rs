@@ -1,4 +1,4 @@
-//! The text an operation reads for an item, as far as the result cache knows it. `clyote-enrich taxonomy
+//! The text an operation reads for an item, as far as the result cache knows it. `clyote enrich taxonomy
 //! propose` samples these texts: it pays for no call, so a text that is not cached is not there.
 //! Each cache key is built exactly as a run builds it, from the same rendered prompt, so a text the
 //! cache holds is the text a run used.
@@ -101,17 +101,30 @@ impl Executor {
 }
 
 impl Executor {
-    /// For each item, whether a run would ask a model for one of its analysis units: the items a
-    /// backfill of the options' fields has to visit. An item whose analysis reads text that the cache
-    /// does not hold has none to ask for yet.
-    pub fn analysis_needs_call(
+    /// For each item, whether a backfill of the options' names visits it. A visited row is written
+    /// again, and only a result that is not cached is asked of the model: a row can lack a result
+    /// that is cached, when a run stopped before it published. A backfill of a classification
+    /// visits every item. A backfill of analysis fields visits each item it has something to ask
+    /// for, and each whose analysis results are all cached; it leaves out one where writing the row
+    /// would empty a field it does not name, and one with nothing to analyse yet.
+    pub fn backfill_visits(
         &self,
         items: &[ExecItem],
         cache: &dyn ResultCache,
     ) -> Result<Vec<bool>, crate::cache::CacheError> {
+        let classified = self.options.backfill.as_ref().is_some_and(|names| {
+            self.plans.iter().any(|plan| {
+                matches!(plan.operation.kind, OperationKind::Classification(_))
+                    && names.contains(&plan.operation.name)
+            })
+        });
+        if classified {
+            return Ok(vec![true; items.len()]);
+        }
         let mut needed = Vec::with_capacity(items.len());
         for item in items {
-            let mut any = false;
+            // Something to ask for; something to analyse; a field the write would leave empty.
+            let (mut asks, mut analysed, mut emptied) = (false, false, false);
             for (index, plan) in self.plans.iter().enumerate() {
                 let Some(units) = self.units[index].as_deref() else {
                     continue;
@@ -127,7 +140,12 @@ impl Executor {
                             .get(column)
                             .and_then(serde_json::Value::as_str)
                             .map(str::to_owned),
-                        _ => self.cached_input_text(item, &plan.operation.name, cache)?,
+                        _ => {
+                            let cached =
+                                self.cached_input_text(item, &plan.operation.name, cache)?;
+                            emptied |= cached.is_none();
+                            cached
+                        }
                     };
                     text.and_then(|t| crate::analysis::input_key(None, Some(&t)))
                 };
@@ -147,9 +165,11 @@ impl Executor {
                     &missing,
                     self.options.backfill.as_deref(),
                 );
-                any |= !asked.is_empty();
+                asks |= !asked.is_empty();
+                analysed = true;
+                emptied |= missing.iter().any(|unit| !asked.contains(unit));
             }
-            needed.push(any);
+            needed.push(asks || (analysed && !emptied));
         }
         Ok(needed)
     }

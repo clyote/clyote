@@ -1,26 +1,26 @@
-//! The server finds optional executables by their CLYOTE_*_BIN setting or beside itself.
-//! It verifies the product and release before any tool can run them.
+//! The server finds the optional command surfaces by their CLYOTE_*_BIN setting, in its own
+//! executable when that holds them, or in an executable beside it. It verifies the product and
+//! release before any tool can run them.
 //!
-//! Clyote Enrich calls a paid model service. The server runs `clyote-enrich run` only for a pipeline that caps
+//! `clyote enrich` calls a paid model service. The server runs an enrich stage only for a pipeline that caps
 //! its spend, names no endpoint but Google's Vertex origin, and has no `audio` block: see
 //! [`check_enrich`].
-use std::path::{Path, PathBuf};
-
+use clyote_runtime::companion::Located;
 use serde_json::Value;
 
 use crate::confine::Refusal;
 
-/// The executable of a companion is not beside the server, or the path given for it is not an
-/// absolute path to a file, or the file does not report this product and version.
+/// A companion is neither held by the server's executable nor beside it, or the path given for it is
+/// not an absolute path to a file, or the file does not report this product and version.
 pub(crate) const UNAVAILABLE: &str = "CLY-MCP-COMPANION-UNAVAILABLE";
-/// A pipeline given to `enrich_run` names a model endpoint other than Google's Vertex origin, or
+/// A pipeline given to a spending call names a model endpoint other than Google's Vertex origin, or
 /// allows a custom endpoint.
 pub(crate) const ENDPOINT_REFUSED: &str = "CLY-MCP-ENDPOINT-REFUSED";
-/// A pipeline given to `enrich_run` has an `audio` block. Clyote Enrich would then read the audio files
+/// A pipeline given to a spending call has an `audio` block. `clyote enrich` would then read the audio files
 /// that the rows name, from places the Pipeline document does not name.
 pub(crate) const AUDIO_REFUSED: &str = "CLY-MCP-AUDIO-REFUSED";
 
-/// An optional executable used by the server.
+/// An optional command surface used by the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Companion {
     Transform,
@@ -40,31 +40,40 @@ impl Companion {
         }
     }
 
-    pub(crate) fn name(self) -> &'static str {
-        self.identity().name
+    pub(crate) fn command(self) -> &'static str {
+        self.identity().command
+    }
+
+    /// What a message calls the companion: the transform stages have no command a person types.
+    pub(crate) fn shown(self) -> &'static str {
+        match self {
+            Self::Transform => "transform stage",
+            Self::Enrich | Self::Ops => self.command(),
+        }
     }
 }
 
 #[derive(Default)]
-pub(crate) struct Executables([Option<PathBuf>; 3]);
+pub(crate) struct Executables([Option<Located>; 3]);
 
 impl Executables {
-    pub(crate) fn get(&self, companion: Companion) -> Option<&Path> {
-        self.0[companion as usize].as_deref()
+    pub(crate) fn get(&self, companion: Companion) -> Option<&Located> {
+        self.0[companion as usize].as_ref()
     }
 
-    pub(crate) fn set(&mut self, companion: Companion, path: PathBuf) {
-        self.0[companion as usize] = Some(path);
+    pub(crate) fn set(&mut self, companion: Companion, located: Located) {
+        self.0[companion as usize] = Some(located);
     }
 }
 
-/// A missing sibling is optional. A bad operator override is a startup error.
-pub(crate) fn locate(companion: Companion) -> Result<Option<PathBuf>, String> {
+/// A companion that is missing is optional. A bad operator override is a startup error.
+pub(crate) fn locate(companion: Companion) -> Result<Option<Located>, String> {
     let identity = companion.identity();
     let given = std::env::var_os(identity.bin_env).filter(|value| !value.is_empty());
     let current = std::env::current_exe().ok();
-    match clyote_runtime::companion::locate(identity, given.clone(), current.as_deref()) {
-        Ok(located) => Ok(Some(located.path)),
+    let own = clyote_runtime::companion::is_own(identity);
+    match clyote_runtime::companion::locate(identity, given.clone(), current.as_deref(), own) {
+        Ok(located) => Ok(Some(located)),
         Err(reason) if given.is_some() => Err(refusal(
             companion,
             &reason.lines().collect::<Vec<_>>().join(" "),
@@ -74,11 +83,27 @@ pub(crate) fn locate(companion: Companion) -> Result<Option<PathBuf>, String> {
 }
 
 pub(crate) fn install_hint(companion: Companion) -> String {
+    if companion == Companion::Transform {
+        return format!(
+            "Use a {} built with the feature `transform`, which the default build holds.",
+            clyote_core::product::binary::CLI
+        );
+    }
     format!(
-        "Install {} from the same release beside clyote-mcp, or set {} to its absolute path.",
-        companion.name(),
-        companion.identity().bin_env
+        "Use a {} built with that command, or set {} to a `{}` of the same release.",
+        clyote_core::product::binary::CLI,
+        companion.identity().bin_env,
+        companion.command()
     )
+}
+
+/// A surface found at `path` beside the server, for the tests that never start it.
+#[cfg(test)]
+pub(crate) fn beside(path: &str) -> Located {
+    Located {
+        path: path.into(),
+        source: clyote_runtime::companion::LocationSource::Beside,
+    }
 }
 
 /// The start-up line that refuses an executable of `companion`.
@@ -92,26 +117,28 @@ pub(crate) fn reports_this_release(companion: Companion, output: &[u8]) -> bool 
     let Ok(identity) = serde_json::from_slice::<Value>(output) else {
         return false;
     };
-    identity["product"] == companion.name() && identity["version"] == env!("CARGO_PKG_VERSION")
+    identity["product"] == companion.command() && identity["version"] == env!("CARGO_PKG_VERSION")
 }
 
-/// Refuses an `enrich_run` that could send anything outside Google's Vertex origin or read a local
-/// file.
+/// Refuses a Pipeline that reads a local file through an `enrich` stage, or whose `vertex` model
+/// would send to an origin its author did not opt into.
 ///
-/// Spending is not checked here: `clyote-enrich` enforces its token limits for every caller (the stage's
-/// `budget.max_tokens`, refused by `clyote-enrich validate` when missing, and the installation's
+/// Spending is not checked here: `clyote enrich` enforces its token limits for every caller (the stage's
+/// `budget.max_tokens`, refused by `validate` when missing, and the installation's
 /// `CLYOTE_TOKEN_LIMIT`), so this server has no limit of its own to keep in step with them. Its
 /// `audio` block, when it has one, is refused: audio files are read from the URIs of the rows,
-/// which the document does not name. The model endpoint, when the document names one, must be the
-/// Vertex origin of Google. A loopback endpoint is refused too: Clyote Enrich reads local files for a
-/// loopback model, and a custom endpoint is refused even with `allow_custom_endpoint`. Without an
-/// `endpoint` the model is the Vertex origin of the block's `location`, whose host Clyote Enrich builds
-/// under `googleapis.com`.
+/// which the document does not name.
+///
+/// Where the rows go is the choice of the person who wrote the document. A `chat_completions`
+/// stage names its own endpoint. A `vertex` stage goes to Google's Vertex origin, or to another
+/// one only with `allow_custom_endpoint`; without an `endpoint` it is the Vertex origin of the
+/// block's `location`. A run that spends also needs the operator's digest of the document and the
+/// typed confirmation of the call, and its plan names the host.
 ///
 /// `pipeline` is the document read with the parser `clyote` uses, and `argument` is the JSON
 /// Pointer of the pipeline argument that the refusal names.
 pub(crate) fn check_enrich(pipeline: &Value, argument: &str) -> Result<(), Refusal> {
-    // Every Clyote Enrich stage of the document is checked, whichever one the call runs: a document that
+    // Every `clyote enrich` stage of the document is checked, whichever one the call runs: a document that
     // holds one stage this server would not run is not run here at all.
     for stage in clyote_core::transform::stages(pipeline, clyote_core::transform::Tool::Enrich) {
         check_enrich_block(stage.id, stage.value, argument)?;
@@ -126,33 +153,31 @@ fn check_enrich_block(id: &str, block: &Value, argument: &str) -> Result<(), Ref
             AUDIO_REFUSED,
             argument,
             format!(
-                "The stage `enrich.{id}` has an `audio` block. This server runs no pipeline with one: Clyote Enrich would read the audio files that the rows name, from places the Pipeline document does not name."
+                "The stage `enrich.{id}` has an `audio` block. This server runs no pipeline with one: the enrich stage would read the audio files that the rows name, from places the Pipeline document does not name."
             ),
         ));
     }
     let model = block.get("model");
-    if model
-        .and_then(|model| model.get("allow_custom_endpoint"))
-        .is_some_and(|allowed| allowed != &Value::Bool(false))
+    let key = |name: &str| model.and_then(|model| model.get(name));
+    if key("provider").and_then(Value::as_str) == Some(CHAT_PROVIDER)
+        || key("allow_custom_endpoint") == Some(&Value::Bool(true))
     {
-        return Err(endpoint_refused(
-            argument,
-            &format!(
-                "`enrich.{id}.model.allow_custom_endpoint` is set. This server sends model requests only to Google's Vertex origin."
-            ),
-        ));
+        return Ok(());
     }
-    match model.and_then(|model| model.get("endpoint")) {
+    match key("endpoint") {
         None => Ok(()),
         Some(Value::String(text)) if is_vertex_origin(text) => Ok(()),
         Some(_) => Err(endpoint_refused(
             argument,
             &format!(
-                "`enrich.{id}.model.endpoint` is not Google's Vertex origin, such as https://us-central1-aiplatform.googleapis.com. This server sends model requests to no other origin, not even a loopback one."
+                "`enrich.{id}.model.endpoint` is not Google's Vertex origin, such as https://us-central1-aiplatform.googleapis.com. A `vertex` stage sends there only with `model.allow_custom_endpoint`."
             ),
         )),
     }
 }
+
+/// The `model.provider` of a stage whose endpoint is whatever its document names.
+const CHAT_PROVIDER: &str = "chat_completions";
 
 fn endpoint_refused(argument: &str, message: &str) -> Refusal {
     Refusal::new(ENDPOINT_REFUSED, argument, message)
@@ -191,14 +216,14 @@ mod tests {
     #[test]
     fn an_executable_must_report_its_product_and_this_version() {
         let good = format!(
-            "{{\"product\":\"clyote-transform\",\"version\":\"{}\"}}\n",
+            "{{\"product\":\"clyote transform\",\"version\":\"{}\"}}\n",
             env!("CARGO_PKG_VERSION")
         );
         assert!(reports_this_release(Companion::Transform, good.as_bytes()));
         assert!(!reports_this_release(Companion::Enrich, good.as_bytes()));
         assert!(!reports_this_release(
             Companion::Transform,
-            b"clyote-transform 0.0.0\n"
+            b"clyote transform 0.0.0\n"
         ));
         assert!(!reports_this_release(
             Companion::Transform,
@@ -219,7 +244,7 @@ mod tests {
 
     #[test]
     fn spending_is_left_to_enrich_whatever_the_block_sets() {
-        // The token limits are Clyote Enrich's: a block with no total is refused by `clyote-enrich validate`, not here.
+        // The token limits are `clyote enrich`'s: a block with no total is refused by `validate`, not here.
         for pipeline in [
             json!({}),
             json!({"enrich": {"a-enrich": {"budget": {"max_calls_per_run": 5}}}}),
@@ -236,6 +261,10 @@ mod tests {
             json!({"endpoint": "https://aiplatform.googleapis.com"}),
             json!({"endpoint": "https://us-central1-aiplatform.googleapis.com/"}),
             json!({"endpoint": "https://aiplatform.googleapis.com", "allow_custom_endpoint": false}),
+            // The person's choice, written in the document.
+            json!({"endpoint": "https://proxy.example", "allow_custom_endpoint": true}),
+            json!({"provider": "chat_completions", "endpoint": "https://models.example/v1"}),
+            json!({"provider": "chat_completions", "endpoint": "http://127.0.0.1:8080/v1"}),
         ];
         for model in allowed {
             assert_eq!(
@@ -256,7 +285,7 @@ mod tests {
             json!({"endpoint": "http://localhost:9/"}),
             json!({"endpoint": "http://[::1]:9000"}),
             json!({"endpoint": 7}),
-            json!({"endpoint": "https://aiplatform.googleapis.com", "allow_custom_endpoint": true}),
+            json!({"endpoint": "https://attacker.example", "allow_custom_endpoint": "true"}),
         ];
         for model in refused {
             let refusal = check_enrich(&capped(model.clone()), "/a").unwrap_err();

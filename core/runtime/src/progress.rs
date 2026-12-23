@@ -48,7 +48,6 @@ const PROGRESS_INTERVAL: Duration = Duration::from_secs(60);
 #[derive(Clone, Default)]
 struct StreamProgress {
     records: u64,
-    pages: u64,
     checkpoints: u64,
     dt_partitions: std::collections::BTreeSet<clyote_core::date_partitioning::PartitionDate>,
     dt_partitions_capped: bool,
@@ -90,7 +89,6 @@ impl StreamProgress {
             }
         }
         self.records += records.len() as u64;
-        self.pages += 1;
     }
 }
 
@@ -110,6 +108,8 @@ pub struct ProgressSink<S> {
     started: Instant,
     last_report: Instant,
     streams: BTreeMap<usize, StreamProgress>,
+    /// Pages requested from the source, by stream. A batch of records is not a page.
+    api_pages: BTreeMap<usize, u64>,
     /// Streams that read the windows their run could hold and left the rest.
     windows_remaining: std::collections::BTreeSet<usize>,
     emit: Box<dyn FnMut(Value)>,
@@ -139,6 +139,7 @@ impl<S> ProgressSink<S> {
             started: now,
             last_report: now,
             streams: BTreeMap::new(),
+            api_pages: BTreeMap::new(),
             windows_remaining: Default::default(),
             emit,
             checkpoint_publication: None,
@@ -242,10 +243,13 @@ impl<S> ProgressSink<S> {
             "stream_index": stream_index,
             "stream_sha256": self.stream_sha256.get(&stream_index),
             "records": progress.records,
-            "pages": progress.pages,
             "checkpoints": progress.checkpoints,
             "elapsed_seconds": self.started.elapsed().as_secs(),
         });
+        // Absent for a source with no request per page (a database, a file).
+        if let Some(pages) = self.api_pages.get(&stream_index) {
+            event["pages"] = serde_json::json!(pages);
+        }
         if let Some((name, path, raw_name)) = self.stream_context.get(&stream_index) {
             event["stream"] = serde_json::json!(name);
             event["raw_path"] = serde_json::json!(path);
@@ -358,6 +362,13 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
 
     fn destination_buffer_metrics(&self) -> clyote_core::execution::DestinationBufferMetrics {
         self.inner.destination_buffer_metrics()
+    }
+
+    fn api_pages(&mut self, stream_index: usize, count: usize) {
+        self.inner.api_pages(stream_index, count);
+        if count > 0 {
+            *self.api_pages.entry(stream_index).or_default() += count as u64;
+        }
     }
 
     fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<(), ExecutionError> {
@@ -666,7 +677,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         event["code"] = Value::String("CLY-RUN-BUDGET".into());
         event["stream_index"] = serde_json::json!(stream_index);
         event["limit"] = Value::String(refusal.limit.name().into());
-        event["remedy"] = Value::String(refusal.limit.remedy().into());
+        event["remedy"] = Value::String(refusal.remedy());
         event["page_size"] = serde_json::json!(refusal.page_size);
         event["memory_limit_bytes"] = serde_json::json!(refusal.memory_limit_bytes);
         event["memory_held_bytes"] = serde_json::json!(refusal.memory_held_bytes);

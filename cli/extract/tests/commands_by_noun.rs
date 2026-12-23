@@ -1,12 +1,12 @@
-//! The commands by noun that
-//! read (`source list|describe`, `destination list|describe`), and the removed commands that leave a
-//! `CLY-COMMAND-MOVED` stub naming the new path. Golden text and `--json` of each reading command.
+//! The commands that list and show manifests, destinations and pipelines (`list manifests`,
+//! `show manifest`, `list destinations`, `show destination`, `list pipelines`), and the old names
+//! that are refused with the new one. Golden text and `--json` of each reading command.
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn clyote(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .current_dir(dir)
         .env_remove("CLYOTE_CONFIG_DIR")
@@ -87,7 +87,7 @@ fn write(root: &Path, relative: &str, text: &str) {
 
 fn shipped_pokeapi() -> String {
     std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.1/manifest.yaml"),
     )
     .unwrap()
 }
@@ -106,7 +106,10 @@ fn bundle() -> Scratch {
 
 /// The `versions` of `pokeapi` that the index of this release lists.
 fn pokeapi_versions() -> Value {
-    json!([{"version": "0.1.0", "min_clyote": "0.2.0", "date": "2026-12-18", "supported": true}])
+    json!([
+        {"version": "0.1.0", "min_clyote": "0.2.0", "date": "2026-12-18", "supported": true},
+        {"version": "0.1.1", "min_clyote": "0.2.0", "date": "2026-12-22", "supported": true}
+    ])
 }
 
 fn json_of(output: &Output) -> Value {
@@ -114,49 +117,115 @@ fn json_of(output: &Output) -> Value {
         .unwrap_or_else(|error| panic!("{error}: {} / {}", stdout(output), stderr(output)))
 }
 
+/// The source types whose manifest this build ships, beside `pokeapi`: those it reads.
+fn built_types() -> Vec<&'static str> {
+    [
+        ("bigquery", cfg!(feature = "bigquery")),
+        ("duckdb", cfg!(feature = "duckdb")),
+        ("files", clyote_destinations::READS_FILES),
+        ("mssql", cfg!(feature = "mssql")),
+        ("mysql", cfg!(feature = "mysql")),
+        ("postgres", cfg!(feature = "postgres")),
+        ("sheets", cfg!(feature = "sheets")),
+    ]
+    .into_iter()
+    .filter(|(_, built)| *built)
+    .map(|(id, _)| id)
+    .collect()
+}
+
+/// Every id `list manifests` has in a bundle that holds the manifests `local`, in its order.
+fn listed(local: &[&'static str]) -> Vec<&'static str> {
+    let mut ids = built_types();
+    ids.push("pokeapi");
+    ids.extend(local);
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// The text of `list manifests`: the header, `rows` for the manifests it names, and a row of a
+/// shipped source type for every other id.
+fn listing(rows: &[(&str, &str)], local: &[&'static str]) -> String {
+    let mut text = "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\n".to_owned();
+    for id in listed(local) {
+        match rows.iter().find(|(known, _)| *known == id) {
+            Some((_, row)) => text.push_str(row),
+            None => text.push_str(&format!("{id}\t-\t{id}\tshipped\t-\t-\n")),
+        }
+    }
+    text
+}
+
+/// The same for `--json`.
+fn sources_json(rows: &[(&str, Value)], local: &[&'static str]) -> Value {
+    listed(local)
+        .into_iter()
+        .map(|id| {
+            rows.iter().find(|(known, _)| *known == id).map_or_else(
+                || {
+                    json!({"id": id, "version": null, "kind": id, "origin": "shipped",
+                           "path": null, "shadows_shipped": false, "versions": []})
+                },
+                |(_, row)| row.clone(),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn u7_t16_source_list_text_and_json() {
     let empty = Scratch::new("empty");
-    let output = clyote(&empty.0, &["source", "list"]);
+    let output = clyote(&empty.0, &["list", "manifests"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stdout(&output),
-        "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\npokeapi\t0.1.0\tmanifest\tshipped\t-\t0.1.0\n"
+        listing(
+            &[(
+                "pokeapi",
+                "pokeapi\t0.1.1\tmanifest\tshipped\t-\t0.1.0,0.1.1\n"
+            )],
+            &[]
+        )
     );
-    let output = clyote(&empty.0, &["--json", "source", "list"]);
+    let output = clyote(&empty.0, &["--json", "list", "manifests"]);
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
+        "origin": "shipped", "path": null, "shadows_shipped": false,
+        "versions": pokeapi_versions()});
     assert_eq!(
         json_of(&output),
-        json!({
-            "schema_version": 1,
-            "sources": [
-                {"id": "pokeapi", "version": "0.1.0", "kind": "manifest", "origin": "shipped",
-                 "path": null, "shadows_shipped": false, "versions": pokeapi_versions()}
-            ]
-        })
+        json!({"schema_version": 1, "sources": sources_json(&[("pokeapi", pokeapi)], &[])})
     );
 
     let bundle = bundle();
-    let output = clyote(&bundle.0, &["source", "list"]);
+    let output = clyote(&bundle.0, &["list", "manifests"]);
     assert_eq!(
         stdout(&output),
-        "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\n\
-         pokeapi\t0.1.0\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0\n\
-         tickets\t0.2.0\tmanifest\tlocal\tmanifests/tickets/manifest.yaml\t-\n"
+        listing(
+            &[
+                (
+                    "pokeapi",
+                    "pokeapi\t0.1.1\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0,0.1.1\n"
+                ),
+                (
+                    "tickets",
+                    "tickets\t0.2.0\tmanifest\tlocal\tmanifests/tickets/manifest.yaml\t-\n"
+                ),
+            ],
+            &["tickets"]
+        )
     );
-    let output = clyote(&bundle.0, &["--json", "source", "list"]);
+    let output = clyote(&bundle.0, &["--json", "list", "manifests"]);
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
+        "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": true,
+        "versions": pokeapi_versions()});
+    let tickets = json!({"id": "tickets", "version": "0.2.0", "kind": "manifest",
+        "origin": "local", "path": "manifests/tickets/manifest.yaml", "shadows_shipped": false,
+        "versions": []});
+    let rows = [("pokeapi", pokeapi), ("tickets", tickets)];
     assert_eq!(
         json_of(&output),
-        json!({
-            "schema_version": 1,
-            "sources": [
-                {"id": "pokeapi", "version": "0.1.0", "kind": "manifest", "origin": "local",
-                 "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": true,
-                 "versions": pokeapi_versions()},
-                {"id": "tickets", "version": "0.2.0", "kind": "manifest", "origin": "local",
-                 "path": "manifests/tickets/manifest.yaml", "shadows_shipped": false,
-                 "versions": []}
-            ]
-        })
+        json!({"schema_version": 1, "sources": sources_json(&rows, &["tickets"])})
     );
 }
 
@@ -168,12 +237,31 @@ fn u7_t16_a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
         "manifests/pokeapi/manifest.yaml",
         &shipped_pokeapi(),
     );
-    let output = clyote(&scratch.0, &["--json", "source", "list"]);
+    let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
+        "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
+        "versions": pokeapi_versions()});
     assert_eq!(
         json_of(&output)["sources"],
-        json!([{"id": "pokeapi", "version": "0.1.0", "kind": "manifest", "origin": "local",
-                "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
-                "versions": pokeapi_versions()}])
+        sources_json(&[("pokeapi", pokeapi)], &[])
+    );
+}
+
+#[test]
+fn a_local_copy_of_an_earlier_published_version_does_not_shadow() {
+    let scratch = Scratch::new("earlier");
+    let earlier = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml"),
+    )
+    .unwrap();
+    write(&scratch.0, "manifests/pokeapi/manifest.yaml", &earlier);
+    let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.0", "kind": "manifest",
+        "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
+        "versions": pokeapi_versions()});
+    assert_eq!(
+        json_of(&output)["sources"],
+        sources_json(&[("pokeapi", pokeapi)], &[])
     );
 }
 
@@ -185,8 +273,8 @@ fn u7_t16_source_list_reads_the_bundle_that_dir_names() {
         &elsewhere.0,
         &[
             "--json",
-            "source",
             "list",
+            "manifests",
             "--dir",
             bundle.0.to_str().unwrap(),
         ],
@@ -197,13 +285,13 @@ fn u7_t16_source_list_reads_the_bundle_that_dir_names() {
         .iter()
         .map(|source| source["id"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(ids, ["pokeapi", "tickets"]);
+    assert_eq!(ids, listed(&["tickets"]));
 }
 
 #[test]
 fn u7_t16_source_describe_json_names_the_values_the_schema_asks_for() {
     let bundle = bundle();
-    let output = clyote(&bundle.0, &["--json", "source", "describe", "tickets"]);
+    let output = clyote(&bundle.0, &["--json", "show", "manifest", "tickets"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         json_of(&output),
@@ -220,15 +308,15 @@ fn u7_t16_source_describe_json_names_the_values_the_schema_asks_for() {
                          "primary_key": ["id"], "cursor_field": "updated_at",
                          "schema_declared": true}],
             "values": [
-                {"name": "api_key", "path": "/source/secrets/api_key", "type": "string",
+                {"name": "api_key", "path": "/extract/source/secrets/api_key", "type": "string",
                  "required": true, "secret": true, "default": null, "rules": {},
                  "description": "API key sent in the X-Api-Key header.",
                  "flag": "--source-secret api_key=REFERENCE"},
-                {"name": "start_date", "path": "/source/config/start_date", "type": "string",
+                {"name": "start_date", "path": "/extract/source/config/start_date", "type": "string",
                  "required": true, "secret": false, "default": null, "rules": {"format": "date"},
                  "description": "First day to read.",
                  "flag": "--source-value start_date=VALUE"},
-                {"name": "page_size", "path": "/source/config/page_size", "type": "integer",
+                {"name": "page_size", "path": "/extract/source/config/page_size", "type": "integer",
                  "required": false, "secret": false, "default": 100,
                  "rules": {"minimum": 1, "maximum": 500}, "description": null,
                  "flag": "--source-value page_size=VALUE"}
@@ -240,7 +328,7 @@ fn u7_t16_source_describe_json_names_the_values_the_schema_asks_for() {
 #[test]
 fn u7_t16_source_describe_text() {
     let bundle = bundle();
-    let output = clyote(&bundle.0, &["source", "describe", "tickets"]);
+    let output = clyote(&bundle.0, &["show", "manifest", "tickets"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stdout(&output),
@@ -261,7 +349,7 @@ fn u7_t16_source_describe_text() {
 #[test]
 fn u7_t16_a_shipped_source_describes_offline() {
     let empty = Scratch::new("shipped");
-    let output = clyote(&empty.0, &["--json", "source", "describe", "pokeapi"]);
+    let output = clyote(&empty.0, &["--json", "show", "manifest", "pokeapi"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let described = json_of(&output);
     assert_eq!(described["origin"], "shipped");
@@ -281,7 +369,7 @@ fn u7_t16_a_shipped_source_describes_offline() {
 #[test]
 fn u7_t16_an_unknown_source_id_is_refused_with_the_code() {
     let empty = Scratch::new("unknown");
-    let output = clyote(&empty.0, &["source", "describe", "nothing"]);
+    let output = clyote(&empty.0, &["show", "manifest", "nothing"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(
         stderr(&output).contains("CLY-MANIFEST-NOT-FOUND"),
@@ -293,7 +381,7 @@ fn u7_t16_an_unknown_source_id_is_refused_with_the_code() {
 #[test]
 fn u7_t16_destination_list_and_describe() {
     let empty = Scratch::new("destinations");
-    let output = clyote(&empty.0, &["--json", "destination", "list"]);
+    let output = clyote(&empty.0, &["--json", "list", "destinations"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let listed = json_of(&output);
     assert_eq!(listed["schema_version"], 1);
@@ -324,7 +412,7 @@ fn u7_t16_destination_list_and_describe() {
             );
         }
     }
-    let text = clyote(&empty.0, &["destination", "list"]);
+    let text = clyote(&empty.0, &["list", "destinations"]);
     assert!(
         stdout(&text).starts_with("ID\tDESTINATION TYPE\tAVAILABLE\tSTABILITY\n"),
         "{}",
@@ -337,7 +425,7 @@ fn u7_t16_destination_list_and_describe() {
     );
     assert!(stdout(&text).contains("\tstable\n"), "{}", stdout(&text));
 
-    let output = clyote(&empty.0, &["--json", "destination", "describe", "local"]);
+    let output = clyote(&empty.0, &["--json", "show", "destination", "local"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let described = json_of(&output);
     assert_eq!(described["role"], "destination");
@@ -357,7 +445,7 @@ fn u7_t16_destination_list_and_describe() {
     assert!(described["available"].is_boolean());
     let values = described["values"].as_array().unwrap();
     let path = values.iter().find(|value| value["name"] == "path").unwrap();
-    assert_eq!(path["path"], "/destination/config/path");
+    assert_eq!(path["path"], "/extract/destination/config/path");
     assert_eq!(path["required"], true);
     assert_eq!(path["flag"], "--destination-value path=VALUE");
     assert_eq!(path["type"], "string");
@@ -381,7 +469,7 @@ fn u7_t16_destination_list_and_describe() {
 #[test]
 fn u7_t16_a_destination_secret_has_its_own_flag_and_pointer() {
     let empty = Scratch::new("postgres");
-    let output = clyote(&empty.0, &["--json", "destination", "describe", "postgres"]);
+    let output = clyote(&empty.0, &["--json", "show", "destination", "postgres"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let described = json_of(&output);
     let password = described["values"]
@@ -391,7 +479,10 @@ fn u7_t16_a_destination_secret_has_its_own_flag_and_pointer() {
         .find(|value| value["name"] == "password_secret")
         .unwrap();
     assert_eq!(password["secret"], true);
-    assert_eq!(password["path"], "/destination/secrets/password_secret");
+    assert_eq!(
+        password["path"],
+        "/extract/destination/secrets/password_secret"
+    );
     assert_eq!(
         password["flag"],
         "--destination-secret password_secret=REFERENCE"
@@ -401,7 +492,7 @@ fn u7_t16_a_destination_secret_has_its_own_flag_and_pointer() {
 #[test]
 fn u7_t16_an_unknown_destination_id_is_refused_with_the_code() {
     let empty = Scratch::new("no-destination");
-    let output = clyote(&empty.0, &["destination", "describe", "nothing"]);
+    let output = clyote(&empty.0, &["show", "destination", "nothing"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(
         stderr(&output).contains("CLY-MANIFEST-NOT-FOUND"),
@@ -410,44 +501,64 @@ fn u7_t16_an_unknown_destination_id_is_refused_with_the_code() {
     );
 }
 
-/// One refusal test per removed command: exit 2, the registered code, the new path.
+/// One refusal test per removed command: exit 64 and the new name, with nothing run.
 #[test]
 fn u7_t17_removed_commands_leave_a_stub_that_names_the_new_path() {
     let empty = Scratch::new("removed");
-    let cases: &[(&[&str], &str)] = &[
+    let cases: &[(&[&str], &str, &str, &str)] = &[
         (
             &["destination", "spec", "--type", "gcs"],
-            "CLY-COMMAND-MOVED: destination spec moved to clyote destination describe <id>\n",
+            "destination spec",
+            "show destination",
+            "show destination",
         ),
         (
             &["manifest", "config-schema", "--source", "manifest.yaml"],
-            "CLY-COMMAND-MOVED: manifest config-schema moved to clyote source describe <id>\n",
+            "manifest config-schema",
+            "show manifest",
+            "show manifest",
         ),
         (
             &["init", "--source", "pokeapi", "--destination", "local"],
-            "CLY-COMMAND-MOVED: init moved to clyote pipeline create (clyote source list for --list-sources, clyote manifest import for --manifest and --openapi)\n",
+            "init",
+            "create pipeline",
+            "create pipeline",
         ),
         (
             &["read", "--source", "manifest.yaml", "--stream", "items"],
-            "CLY-COMMAND-MOVED: read --source moved to clyote pipeline create, then clyote read --pipeline <file>\n",
+            "read",
+            "sample --all",
+            "sample",
         ),
         (
             &["read", "--source", "official:pokeapi"],
-            "CLY-COMMAND-MOVED: read --source moved to clyote pipeline create, then clyote read --pipeline <file>\n",
+            "read",
+            "sample --all",
+            "sample",
         ),
         (
             &["destination", "check", "--destination", "destination.yaml"],
-            "CLY-COMMAND-MOVED: destination check --destination moved to clyote destination check --pipeline <file>\n",
+            "destination check",
+            "check",
+            "check",
         ),
         (
             &["init", "--list-sources"],
-            "CLY-COMMAND-MOVED: init moved to clyote pipeline create (clyote source list for --list-sources, clyote manifest import for --manifest and --openapi)\n",
+            "init",
+            "create pipeline",
+            "create pipeline",
         ),
     ];
-    for (args, message) in cases {
+    for (args, old, new, help) in cases {
         let output = clyote(&empty.0, args);
-        assert_eq!(output.status.code(), Some(2), "{args:?}");
-        assert_eq!(stderr(&output), *message, "{args:?}");
+        assert_eq!(output.status.code(), Some(64), "{args:?}");
+        assert_eq!(
+            stderr(&output),
+            format!(
+                "error: `{old}` is now `{new}`\n\nRun 'clyote help {help}' for its arguments.\n"
+            ),
+            "{args:?}"
+        );
         assert_eq!(stdout(&output), "", "{args:?}");
     }
 }
@@ -472,12 +583,12 @@ fn pipelines_bundle() -> Scratch {
 #[test]
 fn u7_t16_pipeline_list_text_and_json() {
     let empty = Scratch::new("no-pipelines");
-    let output = clyote(&empty.0, &["pipeline", "list"]);
+    let output = clyote(&empty.0, &["list", "pipelines"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stdout(&output), "ID\tSOURCE\tDESTINATION\tSTREAMS\tPATH\n");
 
     let scratch = pipelines_bundle();
-    let output = clyote(&scratch.0, &["pipeline", "list"]);
+    let output = clyote(&scratch.0, &["list", "pipelines"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let text = stdout(&output);
     let lines: Vec<&str> = text.lines().collect();
@@ -496,7 +607,7 @@ fn u7_t16_pipeline_list_text_and_json() {
         "a folder with no pipeline.yaml is not listed: {text}"
     );
 
-    let output = clyote(&scratch.0, &["--json", "pipeline", "list"]);
+    let output = clyote(&scratch.0, &["--json", "list", "pipelines"]);
     let listed = json_of(&output);
     assert_eq!(listed["schema_version"], 1);
     let pipelines = listed["pipelines"].as_array().unwrap();
@@ -523,7 +634,35 @@ fn u7_t16_pipeline_list_reads_the_bundle_that_dir_names() {
     let scratch = pipelines_bundle();
     let elsewhere = Scratch::new("elsewhere");
     let dir = scratch.0.to_str().unwrap();
-    let output = clyote(&elsewhere.0, &["pipeline", "list", "--dir", dir]);
+    let output = clyote(&elsewhere.0, &["list", "pipelines", "--dir", dir]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(stdout(&output).contains("pokemon\tpokeapi\tlocal"));
+}
+
+/// A source type's manifest in the bundle is the operator's to edit: it shadows the shipped one
+/// only when it is of another kind.
+#[test]
+fn a_local_manifest_of_a_source_type_shadows_it_only_with_another_kind() {
+    let scratch = Scratch::new("types");
+    let shipped = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/files/manifest.yaml"),
+    )
+    .unwrap();
+    let shadows = |manifest: &str| {
+        write(&scratch.0, "manifests/files/manifest.yaml", manifest);
+        let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
+        json_of(&output)["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|source| source["id"] == "files")
+            .unwrap()["shadows_shipped"]
+            .clone()
+    };
+    assert_eq!(
+        shadows(&shipped.replace("orders", "invoices")),
+        json!(false)
+    );
+    // A build without the files source ships no `files` manifest to shadow.
+    assert_eq!(shadows(TICKETS), json!(clyote_destinations::READS_FILES));
 }

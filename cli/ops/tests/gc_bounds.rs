@@ -1,4 +1,4 @@
-//! `clyote-ops gc` refusals, pinned by exit code and exact output. The bounds, input and
+//! `clyote ops clean` refusals, pinned by exit code and exact output. The bounds, input and
 //! destination refusals keep the bytes that the `clyote` matrix pinned before `gc` moved here,
 //! except that a `--json` refusal now also writes the diagnostic with its code on stderr, as the
 //! other commands do. Each refusal stops before it touches storage, so a mistyped flag can neither
@@ -7,11 +7,11 @@ use std::process::{Command, Output};
 
 fn gc_json(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
-        .arg("gc")
+        .args(["clean", "--plan"])
         .args(args)
         .arg("--json")
         .output()
-        .expect("run clyote-ops gc")
+        .expect("run clyote ops clean")
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn gc_bounds_outside_their_ranges_are_refused() {
         ["--timeout-seconds", "86401"],
         ["--min-age-hours", "0"],
     ] {
-        let output = gc_json(&args);
+        let output = gc_json(&["--pipeline", "missing.yaml", args[0], args[1]]);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
@@ -40,39 +40,53 @@ fn gc_bounds_outside_their_ranges_are_refused() {
 
 /// The `gc` rows of the `clyote` exit code matrix, each in a fresh directory that holds none of
 /// the named inputs.
+/// The refusals of the `clyote` exit code matrix, each in a fresh directory that holds none of
+/// the named inputs.
 #[cfg(feature = "gcs")]
 #[test]
 fn gc_refusals_match_the_clyote_matrix_rows() {
-    let rows: [(&[&str], &str, &str); 5] = [
+    const SCOPE: &str = "{\"code\":\"gc_scope_invalid\",\"hint\":\"Specify a valid pipeline and control store scope.\"}\n";
+    const INVALID: &str = "{\"code\":\"CLY-CONFIGURATION-INVALID\",\"hint\":\"Run clyote validate against the same pipeline and fix the diagnostics.\"}\n";
+    const NEEDS: &str = "error: `clyote ops clean` needs a pipeline: name one, or give its file.\n";
+    let rows: [(&[&str], i32, &str, &str); 6] = [
         (
-            &["gc", "--min-age-hours", "0", "--json"],
-            "{\"code\":\"gc_scope_invalid\",\"hint\":\"Specify a valid pipeline and control store scope.\"}\n",
+            &[
+                "clean",
+                "--pipeline",
+                "missing.yaml",
+                "--plan",
+                "--min-age-hours",
+                "0",
+                "--json",
+            ],
+            2,
+            SCOPE,
             "Garbage collection failed: gc_scope_invalid\n",
         ),
         (
-            &["gc", "--pipeline", "missing.yaml", "--json"],
-            "{\"code\":\"CLY-CONFIGURATION-INVALID\",\"hint\":\"Run clyote validate against the same pipeline and fix the diagnostics.\"}\n",
+            &["clean", "--pipeline", "missing.yaml", "--plan", "--json"],
+            2,
+            INVALID,
             "Garbage collection failed: CLY-CONFIGURATION-INVALID\n",
         ),
         (
-            &["gc", "--pipeline", "missing.yaml"],
+            &["clean", "--pipeline", "missing.yaml", "--yes"],
+            2,
             "",
             "Garbage collection failed: CLY-CONFIGURATION-INVALID\n",
         ),
+        (&["clean", "--json"], 64, "", NEEDS),
+        (&["clean"], 64, "", NEEDS),
         (
-            &["gc", "--json"],
-            "{\"code\":\"CLY-CONFIGURATION-INVALID\",\"hint\":\"Run clyote validate against the same pipeline and fix the diagnostics.\"}\n",
-            "Garbage collection failed: CLY-CONFIGURATION-INVALID\n",
-        ),
-        (
-            &["gc"],
+            &["clean", "--pipeline", "missing.yaml"],
+            64,
             "",
-            "Garbage collection failed: CLY-CONFIGURATION-INVALID\n",
+            "error: `clyote ops clean` asks first, and there is no terminal to ask at: pass --yes, or --plan to see what it would do.\n",
         ),
     ];
-    for (index, (args, stdout, stderr)) in rows.iter().enumerate() {
+    for (index, (args, code, stdout, stderr)) in rows.iter().enumerate() {
         let dir = std::env::temp_dir().join(format!(
-            "clyote-ops-gc-matrix-{}-{index}",
+            "clyote-ops-clean-matrix-{}-{index}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -80,11 +94,12 @@ fn gc_refusals_match_the_clyote_matrix_rows() {
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
             .args(*args)
             .current_dir(&dir)
+            .env("CLYOTE_CONFIG_DIR", &dir)
             .stdin(std::process::Stdio::null())
             .output()
-            .expect("run clyote-ops");
+            .expect("run clyote ops");
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert_eq!(output.status.code(), Some(*code), "{args:?}");
         assert_eq!(String::from_utf8_lossy(&output.stdout), *stdout, "{args:?}");
         assert_eq!(String::from_utf8_lossy(&output.stderr), *stderr, "{args:?}");
     }
@@ -92,11 +107,10 @@ fn gc_refusals_match_the_clyote_matrix_rows() {
 
 #[cfg(feature = "gcs")]
 #[test]
-fn gc_without_a_complete_input_selection_is_refused_before_storage() {
-    let cases: [&[&str]; 3] = [
-        &[],
+fn gc_without_a_readable_pipeline_is_refused_before_storage() {
+    let cases: [&[&str]; 2] = [
         &["--pipeline", "missing-gc-pipeline.yaml"],
-        &["--files", "--delete"],
+        &["--files", "--pipeline", "missing-gc-pipeline.yaml"],
     ];
     for args in cases {
         let output = gc_json(args);
@@ -142,12 +156,12 @@ streams:
         let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-ops"));
         command
             .current_dir(&dir)
-            .args(["gc", "--pipeline", "pipelines/pipeline.yaml"])
+            .args(["clean", "--plan", "--pipeline", "pipelines/pipeline.yaml"])
             .stdin(std::process::Stdio::null());
         if json {
             command.arg("--json");
         }
-        outputs.push(command.output().expect("run clyote-ops gc"));
+        outputs.push(command.output().expect("run clyote ops clean"));
     }
     // Only the two folders of the bundle written above: no database file and no sidecar.
     let mut entries: Vec<String> = std::fs::read_dir(&dir)
@@ -159,7 +173,7 @@ streams:
     assert_eq!(
         entries,
         ["manifests", "pipelines"],
-        "a refused gc must not create a database or sidecar"
+        "a refused clean must not create a database or sidecar"
     );
     let json_output = &outputs[0];
     assert_eq!(json_output.status.code(), Some(2));
@@ -196,7 +210,7 @@ fn valid_gc_bounds_without_cloud_support_are_refused_before_reading_configuratio
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "{\"code\":\"CLY-COMMAND-NOT-COMPILED\",\"hint\":\"Use a clyote-ops build with the feature that provides the command enabled.\"}\n"
+        "{\"code\":\"CLY-COMMAND-NOT-COMPILED\",\"hint\":\"Use a clyote ops build with the feature that provides the command enabled.\"}\n"
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),

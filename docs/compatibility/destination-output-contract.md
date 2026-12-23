@@ -6,7 +6,7 @@ The row control-column contract is defined on one page: [Output contract](../ref
 
 Clyote sources are `kind: manifest` documents. Destinations are Clyote-owned adapters configured in YAML.
 
-Clyote's GCS destination writes Clyote-managed logical tables directly as Avro, Parquet, CSV, ORC, or JSON Lines objects without requiring a catalog; optional Iceberg catalog publication is available via `--features iceberg` (see [Iceberg destination](iceberg-destination.md)). BigQuery is a separate opt-in adapter (`--features bigquery`) implementing append, overwrite, and key-based deduplication with transactional DML.
+Clyote's GCS destination writes Clyote-managed logical tables directly as Avro, Parquet, CSV, ORC, or JSON Lines objects without requiring a catalog; optional Iceberg catalog publication is available via `--features iceberg` (see [Iceberg destination](iceberg-destination.md)). BigQuery is a separate adapter (the `bigquery` feature, in the `clyote` executable by default) implementing append, overwrite, and key-based deduplication with transactional DML.
 
 ## Sync-mode matrix
 
@@ -200,16 +200,16 @@ command before it touches storage, and it carries the diagnostic code named in t
 | Write, append and overwrite | yes | yes | yes | yes | yes |
 | Deduplicating write modes | yes | yes | yes | yes | yes |
 | `empty_part` with `layout: flat_parts` | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` | yes | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` |
-| `clyote-ops flat-parts --compact` | not refused by the format check; the merge reads Parquet only, and Avro was not verified | yes | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` |
+| `clyote ops flat-parts --compact` | not refused by the format check; the merge reads Parquet only, and Avro was not verified | yes | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` |
 | Repartition | yes | yes | refused, `repartition_target_unsupported` | refused, `repartition_target_unsupported` | refused, `repartition_target_unsupported` |
 | Iceberg tables | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | yes | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` |
 | File landing reference reader | yes | yes | yes | yes | yes |
-| `clyote-ops export` | yes | yes | yes | yes | yes |
-| `clyote-ops attachments` | yes | yes | yes | yes | yes |
-| Readers through `clyote-view` (the origins of Clyote, clyote-transform and clyote-enrich) | yes | yes | yes | yes | yes |
+| `clyote export` | yes | yes | yes | yes | yes |
+| `clyote ops attachments` | yes | yes | yes | yes | yes |
+| Readers through `clyote-view` (the origins of Clyote, transform and enrich stages) | yes | yes | yes | yes | yes |
 | Events | yes | yes | yes | yes | yes |
 
-`clyote read` reads a source, not a destination, so no format applies to it. The refusal tests are in
+`clyote sample --all` reads a source, not a destination, so no format applies to it. The refusal tests are in
 `adapters/iceberg/tests/unit/contract/iceberg_validation_tests.rs`, `providers/gcp/gcs/tests/unit/flat_parts/tests.rs`,
 `cli/ops/tests/flat_parts_inputs.rs`, `core/formats/tests/unit/repartition_tests.rs` and
 `core/core/tests/unit/destinations/objects/compression_tests.rs`.
@@ -361,6 +361,10 @@ by: it must be `INT64`, `DATE`, or `TIMESTAMP`, nullable or not.
 Validation and planning therefore cannot disagree. Append and overwrite modes do
 not rank rows and are unaffected.
 
+In a file destination a `date-time` cursor value needs an offset. A value without
+one cannot be ranked, so the run fails before it publishes, with
+`CLY-MAPPING-INCOMPATIBLE` naming the stream and the field.
+
 **Epoch cursors.** A `%s` cursor needs an `integer` column, and its values must
 be JSON integers. Epoch values sent as strings (`"1717232400"`) are not integers,
 so the destination mapper rejects them: `%s` epoch-string cursors cannot use a
@@ -448,7 +452,8 @@ stream_overrides:
   orders:
     write_mode: append_deduped
     date_partitioning:
-      source_path: [updated_at]
+      source_path:
+        - updated_at
       source_type: date-time
   order_comments:
     write_mode: overwrite
@@ -488,13 +493,16 @@ partition date can fall back.
 
 ## Values a column cannot hold
 
-A value whose JSON type an optional output column
-cannot hold (a string in a `number` column) is written as null, and the record's
+A value that an optional output column cannot hold (a
+string in a `number` column, or a text that is not a date in a `date`, `time` or
+`date-time` column) is written as null, and the record's
 metadata column lists it: `{"change_type": "nulled", "field_name": <name>,
 "reason_type": "type_mismatch"}` added to `field_changes`. On GCS this applies
-only to a whole top-level value of the wrong JSON type; a constraint (`enum`,
-`minimum`, `pattern`, `format`), a nested value or a required column
-still fails the record. On BigQuery a value its column
+only to a whole top-level value that is of the wrong JSON type or is not the date
+or time of its column; a constraint (`enum`, `minimum`, `pattern`, another
+`format`), a nested value, a required column, the primary key or the cursor
+still fails the record. A date-time may write its offset without the colon
+(`+0000`). On BigQuery a value its column
 type cannot represent is nulled the same way, and fields the destination schema
 does not declare are left out of the row (a field named like a metadata column
 is still refused). On both, the stream's primary-key and cursor columns, which

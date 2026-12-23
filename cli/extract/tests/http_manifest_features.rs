@@ -234,7 +234,7 @@ fn clyote(
         "--destination".to_owned(),
         destination.to_string_lossy().into_owned(),
     ]);
-    let mut run = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut run = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     run.args(document_args::expand_in(&args, &workspace.0))
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
@@ -301,7 +301,7 @@ fn a_request_lists_the_boards_and_each_board_is_a_stream() {
     // Discovery lists the generated streams beside the declared one.
     let output = clyote(
         &workspace,
-        &["discover"],
+        &["list", "streams"],
         &manifest,
         &pipeline(server.port, &["cards_design"], ""),
         &[],
@@ -526,17 +526,17 @@ fn an_old_config_is_normalized_once_and_inspect_shows_the_normalized_form() {
     assert!(request.target.contains("region=eu"), "{}", request.target);
     assert!(request.target.contains("limit=50"), "{}", request.target);
 
-    // `inspect` reads the Pipeline the run was given, offline.
+    // `show pipeline` reads the Pipeline the run was given, offline.
     let (_, document) = document_args::last_documents().expect("the run composed its documents");
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .args(["inspect", "--json", "--file"])
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["show", "pipeline", "--json"])
         .arg(document)
         .output()
-        .expect("run clyote inspect");
+        .expect("run clyote show pipeline");
     let text = rendered(&output);
     assert!(output.status.success(), "{text}");
     let summary: Value = serde_json::from_slice(&output.stdout)
-        .unwrap_or_else(|_| panic!("inspect prints one JSON document: {text}"));
+        .unwrap_or_else(|_| panic!("show pipeline prints one JSON document: {text}"));
     assert_eq!(
         summary["config"],
         json!({"organization": "acme", "region": "eu", "page_size": 50}),

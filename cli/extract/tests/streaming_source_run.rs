@@ -292,6 +292,7 @@ impl Bundle {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("pipelines")).unwrap();
         std::fs::create_dir_all(root.join("manifests/event-feed")).unwrap();
+        assert!(EXAMPLE.contains("https://events.example.com/v1/"));
         let mut manifest = EXAMPLE.replace(
             "https://events.example.com/v1/",
             &format!("http://127.0.0.1:{port}/v1/"),
@@ -395,7 +396,7 @@ streams:
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
             .current_dir(self.root.join("pipelines"))
             .args(args)
@@ -2120,7 +2121,7 @@ fn a_warning_on_a_micro_batch_is_recorded_and_the_batch_commits() {
 ///   keeps one row for each key;
 /// * the position never moves past data that is not in the view;
 /// * the part that was staged and never committed stays unreferenced until the destination's
-///   collector (`clyote-ops gc`) removes it, and removing it changes nothing a reader sees.
+///   collector (`clyote ops clean`) removes it, and removing it changes nothing a reader sees.
 #[cfg(all(unix, feature = "localfs"))]
 mod killed_between_staging_and_commit {
     use super::{Bundle, NEXT, Server, reading, rendered, result};
@@ -2411,7 +2412,7 @@ mod killed_between_staging_and_commit {
         rows
     }
 
-    /// What `clyote-ops gc` does to the staged parts of a local destination, a day from now with
+    /// What `clyote ops clean` does to the staged parts of a local destination, a day from now with
     /// the one hour minimum age, so that every part of an ended run is old enough.
     fn collect(bundle: &Bundle, delete: bool) -> LocalStagingGarbage {
         let mut store = LocalObjectStore::open_existing_writable(bundle.store.clone())
@@ -2732,6 +2733,14 @@ streams:
     /// The example manifest of the event stream, pointed at the test server and made quick. With
     /// `keyed`, the stream declares `sensor` as its primary key.
     fn sse_manifest(port: u16, keyed: bool) -> String {
+        for anchor in [
+            "https://events.example.com/v1/",
+            "window_seconds: 5",
+            "max_duration_seconds: 3600",
+            "initial_delay_ms: 1000",
+        ] {
+            assert!(EXAMPLE.contains(anchor), "the example has no `{anchor}`");
+        }
         let manifest = EXAMPLE
             .replace(
                 "https://events.example.com/v1/",
@@ -2913,7 +2922,7 @@ streams:
         let message = found[0]["message"].as_str().unwrap_or_default();
         assert!(message.contains("Nothing was written"), "{message}");
         let action = found[0]["action"].as_str().unwrap_or_default();
-        assert!(action.contains("clyote state reset"), "{action}");
+        assert!(action.contains("clyote reset state"), "{action}");
         assert_eq!(flow.token().as_deref(), Some("4"), "the position moved");
         assert_eq!(flow.rows(), before, "the refused run committed rows");
 
@@ -2981,8 +2990,9 @@ streams:
             script.end_after_id = Some(4);
         }
         // Two records to a batch, so that the four events make several commits.
-        let manifest =
-            sse_manifest(server.port, false).replace("max_records: 500", "max_records: 2");
+        let manifest = sse_manifest(server.port, false);
+        assert!(manifest.contains("max_records: 500"), "{manifest}");
+        let manifest = manifest.replace("max_records: 500", "max_records: 2");
         let flow = Flow::new(server.port, &manifest, "append", TYPED);
         let mut command = flow.bundle.command(&[
             "run",

@@ -1,59 +1,84 @@
-//! The shapes of the commands that validate, read and run a Pipeline, and of the state commands:
-//! `validate`, `explain`, `discover`, `dry_run`, `check`, `read`, `status`, `state_show`,
-//! `state_reset`, `run`, `inspect` and `iceberg_maintain`.
+//! The shapes of the commands that validate, sample and run a Pipeline, and of those that show
+//! and reset what it committed.
 //!
 //! Each shape is written from the serializer of its command: `clyote validate` prints
 //! `ValidationReport` (`core/core/src/load.rs`) and the notices of
-//! `cli/extract/src/commands/validate.rs`; `discover` prints `DiscoveredStream`
-//! (`core/core/src/execution/plan.rs`); `dry-run` and `check` print `ExecutionReport`
-//! (`core/core/src/execution/runner/report.rs`); `read` prints one JSON line for each record and
+//! `cli/extract/src/commands/validate.rs`; `list streams` prints `DiscoveredStream`
+//! (`core/core/src/execution/plan.rs`); `sample` and `check` print `ExecutionReport`
+//! (`core/core/src/execution/runner/report.rs`); `sample --all` prints one JSON line for each record and
 //! one for the state (`cli/extract/src/commands/read.rs`), which the server gathers; `status` prints
-//! the object of `status_value` or `runs_value` (`cli/extract/src/commands/status.rs`); `state show`
+//! the object of `status_value` or `runs_value` (`cli/extract/src/commands/status.rs`); `show state`
 //! prints `StateView` (`core/core/src/commit/inspection.rs`); `run` prints
 //! `run_result_value_with` (`core/runtime/src/result.rs`).
 use serde_json::{Value, json};
 
-use super::{Success, counter, document, keys, object};
+use super::{Success, any_of, counter, document, enrich, keys, object, transform};
 
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
 pub(super) const NAMES: &[&str] = &[
     "validate",
     "explain",
-    "discover",
-    "dry_run",
+    "list_streams",
+    "sample",
+    "query",
     "check",
-    "read",
+    "list_runs",
     "status",
-    "state_show",
-    "state_reset",
+    "show_state",
+    "reset_state",
     "run",
-    "inspect",
-    "iceberg_maintain",
+    "show_pipeline",
+    "show_run",
+    "ops_iceberg",
 ];
 
 pub(super) fn success(name: &str) -> Option<Success> {
     Some(match name {
         "validate" => document(validate()),
         "explain" => document(explain()).local(),
-        "discover" => document(discover()),
-        "dry_run" | "check" => document(execution_report()),
-        "read" => read(),
-        "status" => document(status()),
-        "state_show" => document(state_show()),
-        "state_reset" => keys(
+        "list_streams" => document(discover()),
+        "sample" => sample(),
+        "query" => keys(
+            vec![
+                (
+                    "columns",
+                    json!({"type": "array", "items": {"type": "string"}}),
+                ),
+                (
+                    "records",
+                    json!({
+                        "type": "array",
+                        "items": {"type": "object"},
+                        "description": "The rows of the result, one object each."
+                    }),
+                ),
+                ("rows_total", counter()),
+            ],
+            &["columns", "records", "rows_total"],
+        ),
+        "check" => document(execution_report()),
+        "list_runs" => document(status()),
+        "status" => document(any_of([status(), stage_status()])),
+        "show_state" => document(state_show()),
+        "reset_state" => keys(
             vec![(
                 "output",
                 json!({
                     "type": "string",
-                    "description": "The lines the command printed: the pointer generation of the reset and what it cleared for the stream."
+                    "description": "The lines the command printed: the pointer generation of the reset and what it cleared for the stream, or, with `plan`, what would be reset."
                 }),
             )],
             &["output"],
         ),
-        "run" => document(run()),
-        "inspect" => document(inspect()),
-        "iceberg_maintain" => keys(
+        "run" => document(any_of([run(), stage_run(), run_plan()])),
+        "show_pipeline" => document(any_of([
+            inspect(),
+            transform::describe(),
+            enrich::describe(),
+        ])),
+        "show_run" => document(any_of([status(), json!({"type": "object"})])),
+        "ops_iceberg" => keys(
             vec![(
                 "output",
                 json!({
@@ -65,6 +90,51 @@ pub(super) fn success(name: &str) -> Option<Success> {
         ),
         _ => return None,
     })
+}
+
+/// `clyote status --stage --json`: the last run of one stage, and what its tool holds beside it.
+fn stage_status() -> Value {
+    object(
+        json!({"stages": {"type": "array", "items": {"type": "object"}}}),
+        &["stages"],
+    )
+}
+
+/// `clyote run --stage --json`, and a Pipeline with a `view` or `files` source: stages ran and
+/// nothing was extracted.
+fn stage_run() -> Value {
+    object(
+        json!({
+            "status": {"type": "string"},
+            "idempotency_key": {"type": "string"},
+            "stages": {"type": "array", "items": {"type": "object"}}
+        }),
+        &["status", "stages"],
+    )
+}
+
+/// `clyote run --plan --json`.
+fn run_plan() -> Value {
+    object(
+        json!({
+            "plan": {"const": true},
+            "pipeline": {"type": "string"},
+            "extraction": {"type": ["object", "null"]},
+            "stages": {"type": "array", "items": {"type": "object"}}
+        }),
+        &["plan", "pipeline", "stages"],
+    )
+}
+
+/// `clyote sample --json`, or, with `all`, the records and the state the server gathers.
+fn sample() -> Success {
+    let mut success = read();
+    success.properties.push((
+        "output",
+        json!({"anyOf": [execution_report(), {"type": "object"}]}),
+    ));
+    success.required = vec!["output"];
+    success.or(&["records_read", "records", "state"])
 }
 
 fn string() -> Value {
@@ -149,20 +219,10 @@ fn validate() -> Value {
                     "notice": string()
                 }),
                 &["destination_type", "stability", "notice"],
-            )
+            ),
+            "warnings": {"type": "array", "items": string()}
         }),
-        &[
-            "source_type",
-            "source_sha256",
-            "source_semantic_sha256",
-            "pipeline_sha256",
-            "pipeline_semantic_sha256",
-            "destination_sha256",
-            "destination_semantic_sha256",
-            "cursor_definition_sha256",
-            "selected_streams",
-            "ignored_streams",
-        ],
+        &["source_type", "selected_streams", "ignored_streams"],
     );
     let serve_project = object(
         json!({
@@ -219,7 +279,7 @@ fn explain() -> Value {
     )
 }
 
-/// `clyote discover --json`: `{"streams": [DiscoveredStream]}`.
+/// `clyote list streams --json`: `{"streams": [DiscoveredStream]}`.
 fn discover() -> Value {
     let stream = object(
         json!({
@@ -251,7 +311,7 @@ fn discover() -> Value {
     )
 }
 
-/// `clyote dry-run --json` and `clyote check --json`: the `ExecutionReport` of the source
+/// `clyote sample --json` and `clyote check --json`: the `ExecutionReport` of the source
 /// exercise. The keys that are left out when empty (`credentials_rested`, `ignored_responses`,
 /// `nulled_values`, `coerced_values`, `files`, `partition_retries`, `not_modified`, `repair`) are
 /// not required.
@@ -313,6 +373,7 @@ fn execution_report() -> Value {
                 ("partition_state_warning", string()),
                 ("ignored_responses", counter()),
                 ("incomplete_sampling", json!({"type": "boolean"})),
+                ("streams_read", json!({"type": "array", "items": string()})),
                 ("windows_remaining", json!({"type": "boolean"})),
                 ("repair", json!({"type": "object"})),
                 ("checked_streams", counter()),
@@ -330,13 +391,16 @@ fn execution_report() -> Value {
                 ),
                 ("not_modified", json!({"type": "array", "items": string()})),
                 ("memory_estimate", memory),
+                (
+                    "shown_records",
+                    json!({"type": "array", "items": {"type": "object"}}),
+                ),
             ]),
             &[
                 "requests",
                 "pages",
                 "records",
                 "response_bytes",
-                "destination_buffer_peak_bytes",
                 "partitions",
                 "retries",
                 "partition_states_evicted",
@@ -349,14 +413,13 @@ fn execution_report() -> Value {
                 "async_jobs_deleted",
                 "async_job_delete_failures",
                 "state_delegations",
-                "memory_estimate",
             ],
         ),
         "What the source exercise counted: requests, pages, records and bytes, and how many records matched the declared schema. Nothing was written. Counters by stream are keyed by the index of the stream in the source.",
     )
 }
 
-/// `clyote read`: the records and the state, which the server gathers from the lines of the
+/// `clyote sample --all`: the records and the state, which the server gathers from the lines of the
 /// command. A record line is `{"record": {"stream", "namespace", "data"}}`; the last line is
 /// `{"state": {"streams": {...}}}`.
 fn read() -> Success {
@@ -411,7 +474,7 @@ fn active_run() -> Value {
     })
 }
 
-/// `clyote status --json`: the status of one run (`status_value`), or the newest runs
+/// `clyote show run --json` and `list runs --json`: the status of one run (`status_value`), or the newest runs
 /// (`runs_value`).
 fn status() -> Value {
     let one_run = object(
@@ -500,7 +563,7 @@ fn status() -> Value {
     })
 }
 
-/// `clyote state show --json --redact-cursors`: `StateView`. The tool always redacts, so no cursor
+/// `clyote show state --json --redact-cursors`: `StateView`. The tool always redacts, so no cursor
 /// carries a value.
 fn state_show() -> Value {
     let cursor = object(
@@ -605,7 +668,7 @@ fn run() -> Value {
             "bytes": counter(),
             "records": counter()
         }),
-        &["stream", "uri", "generation", "sha256", "bytes", "records"],
+        &["stream", "uri", "generation", "bytes", "records"],
     );
     described(
         object(
@@ -698,12 +761,12 @@ fn run() -> Value {
     )
 }
 
-/// `clyote inspect --json`: for a Pipeline a summary that never echoes the document, for any other
+/// `clyote show manifest <file> --json`: for a Pipeline a summary that never echoes the document, for any other
 /// document the document itself.
 fn inspect() -> Value {
     json!({
         "type": "object",
-        "description": "For a Pipeline (`kind` is `pipeline`), a summary: the streams selected, the normalized config, the names of its secrets and its quality checks. For a manifest or a run record, the document itself, which is a JSON object whose keys the command does not fix.",
+        "description": "For a Pipeline (`kind` is `pipeline`), a summary: the names of its source, streams, stages and destinations, the normalized config, the names of its secrets and its quality checks. For a manifest or a run record, the document itself, which is a JSON object whose keys the command does not fix.",
         "if": {
             "type": "object",
             "properties": {"kind": {"const": "pipeline"}},
@@ -712,6 +775,11 @@ fn inspect() -> Value {
         "then": object(
             json!({
                 "kind": {"const": "pipeline"},
+                "pipeline": string(),
+                "source": string(),
+                "destination": string(),
+                "streams": {"type": "array", "items": string()},
+                "stages": {"type": "array", "items": {"type": "object"}},
                 "selected_streams": counter(),
                 "config": {"type": "object"},
                 "secrets": {"type": "array", "items": string()},

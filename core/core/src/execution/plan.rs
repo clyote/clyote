@@ -7,6 +7,7 @@ use super::pagination::Pagination;
 use super::request::{BodyValue, QueryParameter};
 use super::retry::Rule;
 use super::{ExecutionError, ExecutionOutcome, HttpMethod, Result};
+use crate::transform::Replacement;
 use crate::{expression::Template, mapping::Mapper, secrets::SecretRef};
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
@@ -267,6 +268,12 @@ pub struct ExecutionPlan {
     pub(super) destination_write_modes: Vec<crate::commit::WriteMode>,
     /// Resolved `concurrency_level`; the executor enforces this pool.
     pub(super) concurrency_level: usize,
+    /// The most `concurrency_level` may be raised to (`set_request_concurrency`): the manifest's
+    /// declared maximum, else the Clyote cap.
+    pub(super) concurrency_maximum: usize,
+    /// Set by `set_request_concurrency`: `parallel` asked for this many requests at once, which
+    /// stands in place of each stream's `partitions.concurrency`. `None` without it.
+    pub(super) parallel_reads: Option<usize>,
     /// The secret keys an OAuth `token_rotation` rotates (AD-7): the run needs the
     /// secret write port and reads its streams in order.
     pub(super) rotating_keys: BTreeSet<String>,
@@ -283,6 +290,11 @@ pub struct ExecutionPlan {
     pub(super) source_document_plan: Option<crate::sources::SourceDocumentPlan>,
     /// The pipeline's opt-in to continue interrupted full refreshes (`resume_full_refresh`).
     pub(super) continuation: Option<super::ContinuationPolicy>,
+    /// Where this run reads its streams from in place of the committed cursors (`read_from`), by
+    /// source index.
+    pub(super) resume_from: Option<BTreeMap<usize, Value>>,
+    /// Set when this run is part of a stage that replaces its tables.
+    pub(super) replacement: Option<Replacement>,
     /// The `secrets` key that holds the client certificate and its private key. The run
     /// installs the resolved bundle on its transport before the first request.
     pub(super) client_certificate: Option<String>,
@@ -463,6 +475,8 @@ impl ExecutionPlan {
             stream_outputs: BTreeMap::new(),
             destination_write_modes,
             concurrency_level: 1,
+            concurrency_maximum: 1,
+            parallel_reads: None,
             rotating_keys: BTreeSet::new(),
             stream_group_indices: vec![None; source_document_plan.streams.len()],
             budget: None,
@@ -478,7 +492,19 @@ impl ExecutionPlan {
             partition_retry: BTreeMap::new(),
             quality: Default::default(),
             schema_validation: Default::default(),
+            resume_from: None,
+            replacement: None,
         })
+    }
+
+    /// Whether this run is part of a stage that replaces its tables.
+    pub fn replacement(&self) -> Option<Replacement> {
+        self.replacement
+    }
+
+    /// Say that this run is part of a stage that replaces its tables.
+    pub fn set_replacement(&mut self, replacement: Replacement) {
+        self.replacement = Some(replacement);
     }
 
     /// What a run of this plan may retain at once and how its batches are cut.
@@ -561,6 +587,15 @@ impl ExecutionPlan {
             .and_then(|stream| stream.auth.clone())
             .ok_or(super::ExecutionError::Configuration)?;
         super::auth::FileCredential::inherit(auth)
+    }
+
+    /// Whether the run's reservation for files leaves room for its head reserve.
+    pub(super) fn files_fit_memory(&self) -> bool {
+        self.resources.memory_bytes
+            >= self
+                .file_landing
+                .reserve_bytes()
+                .saturating_add(self.resources.head_reserve())
     }
 
     /// The most memory the run's files hold at once (zero when no stream lands files).
@@ -942,6 +977,13 @@ impl ExecutionPlan {
         }
     }
 
+    /// Makes the next runs read from `states`, the cursor states by source index, in place of the
+    /// committed cursors: a stream with no entry is read from its start. The commit moves the
+    /// cursors as for any run. `None` reads from the committed cursors.
+    pub fn read_from(&mut self, states: Option<BTreeMap<usize, Value>>) {
+        self.resume_from = states;
+    }
+
     /// Attach a validated, non-secret Cloud Run resource identity to future run records.
     pub fn set_runtime_execution_id(&mut self, identity: Option<String>) {
         self.manifest_inputs.runtime_execution_id = identity;
@@ -1046,8 +1088,10 @@ impl ExecutionPlan {
                         primary_key_paths: stream.primary_key.clone(),
                         // A sync token is an opaque position, not a typed value that a deduplicated
                         // write can rank rows by, so a stream that keeps one has no dedup cursor.
+                        // Nor has a table read oldest first, where the row read last wins.
                         cursor_field: stream.cursor_field.clone().filter(|_| {
                             stream.cursor_kind != Some(crate::sources::SourceCursorKind::SyncToken)
+                                && !crate::sources::reads_oldest_first(self.source_type())
                         }),
                     }
                 })

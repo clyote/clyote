@@ -595,6 +595,11 @@ fn local_directory_source_store_reads_file_uris_and_blocks_symlink_escape() {
 
 /// A workbook with one worksheet whose `sheetData` content is `rows`.
 fn xlsx_with_rows(rows: &str) -> Vec<u8> {
+    xlsx_with_shared_strings(rows, &[])
+}
+
+/// A workbook with one worksheet and the shared strings its cells point at.
+fn xlsx_with_shared_strings(rows: &str, shared: &[&str]) -> Vec<u8> {
     let mut buf = std::io::Cursor::new(Vec::new());
     {
         let mut zip = ZipWriter::new(&mut buf);
@@ -627,6 +632,15 @@ fn xlsx_with_rows(rows: &str) -> Vec<u8> {
             .as_bytes(),
         )
         .unwrap();
+        if !shared.is_empty() {
+            zip.start_file("xl/sharedStrings.xml", opts).unwrap();
+            let items: String = shared
+                .iter()
+                .map(|text| format!("<si><t>{text}</t></si>"))
+                .collect();
+            zip.write_all(format!("<sst>{items}</sst>").as_bytes())
+                .unwrap();
+        }
         zip.finish().unwrap();
     }
     buf.into_inner()
@@ -779,4 +793,428 @@ fn local_rewrite_with_the_same_length_and_modification_time_is_a_new_generation(
     );
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+fn text_budget() -> DecodeBudget {
+    DecodeBudget {
+        max_bytes: 1 << 20,
+        max_records: 100,
+        memory_bytes: 16 << 20,
+    }
+}
+
+/// One object of a text format, as the next object of `stream`: its schema and its records.
+fn read_object(
+    format: crate::format::Format,
+    text: &str,
+    stream: Option<&Arc<Schema>>,
+) -> Result<(Arc<Schema>, Vec<Value>), DecodeError> {
+    let (schema, batches) = crate::decode::decode_format(
+        format,
+        text.as_bytes().to_vec(),
+        stream,
+        &crate::format::FormatOptions::default(),
+        text_budget(),
+    )?;
+    let mut records = Vec::new();
+    for batch in &batches {
+        records.extend(crate::decode_tabular::batch_to_json_records(batch)?);
+    }
+    Ok((schema, records))
+}
+
+fn csv(text: &str, stream: Option<&Arc<Schema>>) -> Result<(Arc<Schema>, Vec<Value>), DecodeError> {
+    read_object(crate::format::Format::Csv, text, stream)
+}
+
+fn types(schema: &Schema) -> Vec<DataType> {
+    schema
+        .fields()
+        .iter()
+        .map(|field| field.data_type().clone())
+        .collect()
+}
+
+/// One cell of a text format read into a single declared column.
+fn declared_cell(
+    format: crate::format::Format,
+    text: &str,
+    column_type: crate::columns::ColumnType,
+) -> Result<Value, DecodeError> {
+    let declared = crate::columns::Declared::new(vec![crate::columns::Column {
+        name: "v".into(),
+        column_type,
+        nullable: true,
+    }]);
+    let batches = crate::decode::decode_declared_format(
+        format,
+        text.as_bytes().to_vec(),
+        &declared,
+        &crate::format::FormatOptions::default(),
+        text_budget(),
+    )?;
+    let records = crate::decode_tabular::batch_to_json_records(&batches[0])?;
+    Ok(records[0]["v"].clone())
+}
+
+#[test]
+fn a_csv_number_that_would_lose_part_of_its_text_is_text() {
+    for text in [
+        "00123",
+        "-0123",
+        "007.5",
+        "+5",
+        "+5511999990000",
+        "9223372036854775808",
+        "99999999999999999999",
+        "999999999999999.99",
+        "1.234567890123456789",
+        "1e-400",
+    ] {
+        let (schema, records) = csv(&format!("v\n{text}\n"), None).expect(text);
+        assert_eq!(types(&schema), [DataType::Utf8], "{text}");
+        assert_eq!(records, [json!({"v": text})], "{text}");
+    }
+}
+
+#[test]
+fn a_csv_number_that_keeps_its_value_stays_a_number() {
+    let (schema, records) = csv("a,b,c,d,e,f\n0,-5,0.5,-0.5,10.50,1e5\n", None).expect("numbers");
+    assert_eq!(
+        types(&schema),
+        [
+            DataType::Int64,
+            DataType::Int64,
+            DataType::Float64,
+            DataType::Float64,
+            DataType::Float64,
+            DataType::Float64,
+        ]
+    );
+    assert_eq!(
+        records,
+        [json!({"a": 0, "b": -5, "c": 0.5, "d": -0.5, "e": 10.5, "f": 100_000.0})]
+    );
+}
+
+#[test]
+fn a_csv_decimal_as_a_tool_writes_a_float_is_a_number() {
+    for text in [
+        "0.30000000000000004",
+        "46.633308999999997",
+        "0.10000000000000001",
+        "0.1234567890123456",
+    ] {
+        let (schema, _) = csv(&format!("v\n{text}\n"), None).expect(text);
+        assert_eq!(types(&schema), [DataType::Float64], "{text}");
+    }
+
+    let (stream, _) = csv("v\n0.3\n", None).expect("the first object");
+    let (_, records) = csv("v\n0.30000000000000004\n", Some(&stream)).expect("the stream reads on");
+    assert_eq!(records.len(), 1);
+}
+
+#[test]
+fn a_csv_text_column_holds_each_cell_as_the_file_writes_it() {
+    let (schema, records) =
+        csv("id,code\n1,A1\n2,10.50\n3, 7 \n4,TRUE\n5,  \n", None).expect("a mixed column");
+    assert_eq!(types(&schema), [DataType::Int64, DataType::Utf8]);
+    let codes: Vec<&Value> = records.iter().map(|record| &record["code"]).collect();
+    assert_eq!(
+        codes,
+        [
+            &json!("A1"),
+            &json!("10.50"),
+            &json!(" 7 "),
+            &json!("TRUE"),
+            &Value::Null
+        ]
+    );
+
+    // A float column would round the wide integer.
+    let (schema, records) = csv("v\n1.5\n12345678901234567\n", None).expect("a wide integer");
+    assert_eq!(types(&schema), [DataType::Utf8]);
+    assert_eq!(records[1], json!({"v": "12345678901234567"}));
+}
+
+#[test]
+fn a_later_csv_object_follows_the_column_type_of_the_stream() {
+    let (stream, _) = csv("zip,v\n10,1.5\n", None).expect("the first object");
+    assert_eq!(types(&stream), [DataType::Int64, DataType::Float64]);
+    for object in [
+        "zip,v\n00123,1.5\n",
+        "zip,v\n1,00123\n",
+        "zip,v\n1,12345678901234567\n",
+    ] {
+        assert!(
+            matches!(csv(object, Some(&stream)), Err(DecodeError::Mismatch(_))),
+            "{object}"
+        );
+    }
+
+    let (stream, _) = csv("zip\nA1\n", None).expect("the first object");
+    let (_, records) = csv("zip\n00123\n10.50\n", Some(&stream)).expect("a text column");
+    assert_eq!(records, [json!({"zip": "00123"}), json!({"zip": "10.50"})]);
+}
+
+#[test]
+fn a_declared_csv_column_reads_the_text_of_the_cell() {
+    use crate::columns::ColumnType;
+    use crate::format::Format;
+
+    let cell =
+        |text: &str, column_type| declared_cell(Format::Csv, &format!("v\n{text}\n"), column_type);
+    for text in ["00123", "10.50", "+5", "99999999999999999999"] {
+        assert_eq!(cell(text, ColumnType::String), Ok(json!(text)));
+    }
+    assert_eq!(cell("00123", ColumnType::Integer), Ok(json!(123)));
+    assert_eq!(cell("00123", ColumnType::Number), Ok(json!(123.0)));
+    assert_eq!(cell("+5", ColumnType::Integer), Ok(json!(5)));
+    for (text, column_type) in [
+        ("99999999999999999999", ColumnType::Integer),
+        ("9223372036854775808", ColumnType::Integer),
+        ("01", ColumnType::Boolean),
+        ("007", ColumnType::Binary),
+    ] {
+        assert!(
+            matches!(cell(text, column_type), Err(DecodeError::Mismatch(_))),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_json_integer_past_64_bits_is_never_rounded() {
+    use crate::columns::ColumnType;
+    use crate::format::Format;
+
+    let object = r#"{"v": 18446744073709551616}"#;
+    let (schema, records) = read_object(Format::Jsonl, object, None).expect("a wide integer");
+    assert_eq!(types(&schema), [DataType::Utf8]);
+    assert_eq!(records, [json!({"v": "18446744073709551616"})]);
+    assert!(matches!(
+        declared_cell(Format::Jsonl, object, ColumnType::Integer),
+        Err(DecodeError::Mismatch(_))
+    ));
+    assert_eq!(
+        declared_cell(Format::Jsonl, r#"{"v": 10.50}"#, ColumnType::String),
+        Ok(json!("10.50"))
+    );
+}
+
+#[test]
+fn an_xlsx_string_cell_keeps_its_leading_zeros() {
+    let store = MemStore::default();
+    let rows = format!(
+        r#"{XLSX_HEADER}<row r="2"><c r="A2" t="inlineStr"><is><t>00123</t></is></c><c r="B2" t="inlineStr"><is><t>Ann</t></is></c></row>"#
+    );
+    store.put("exports/wide/a.xlsx", xlsx_with_rows(&rows));
+    let (sink, _) = execute_mem(&xlsx_document(), &store, Mode::Extract).expect("text cells");
+    assert_eq!(sink.records[&0][0]["id"], json!("00123"));
+}
+
+/// The records of one object, read with the columns it declares or with those it holds.
+fn read_bytes(
+    format: crate::format::Format,
+    bytes: Vec<u8>,
+    declared: Option<&[(&str, crate::columns::ColumnType)]>,
+    memory_bytes: usize,
+) -> Result<Vec<Value>, DecodeError> {
+    let budget = DecodeBudget {
+        max_bytes: 4 << 20,
+        max_records: 100_000,
+        memory_bytes,
+    };
+    let options = crate::format::FormatOptions::default();
+    let batches = match declared {
+        Some(columns) => {
+            let declared = crate::columns::Declared::new(
+                columns
+                    .iter()
+                    .map(|(name, column_type)| crate::columns::Column {
+                        name: (*name).into(),
+                        column_type: *column_type,
+                        nullable: true,
+                    })
+                    .collect(),
+            );
+            crate::decode::decode_declared_format(format, bytes, &declared, &options, budget)?
+        }
+        None => crate::decode::decode_format(format, bytes, None, &options, budget)?.1,
+    };
+    let mut records = Vec::new();
+    for batch in &batches {
+        records.extend(crate::decode_tabular::batch_to_json_records(batch)?);
+    }
+    Ok(records)
+}
+
+fn inline_cell(reference: &str, text: &str) -> String {
+    format!(r#"<c r="{reference}" t="inlineStr"><is><t>{text}</t></is></c>"#)
+}
+
+#[test]
+fn a_worksheet_column_past_xfd_is_refused() {
+    let header = |last: &str| {
+        xlsx_with_rows(&format!(
+            r#"<row r="1">{}{}</row>"#,
+            inline_cell("A1", "id"),
+            inline_cell(last, "last")
+        ))
+    };
+    let read = |last: &str| read_bytes(crate::format::Format::Xlsx, header(last), None, 16 << 20);
+    assert_eq!(read("XFD1"), Ok(Vec::new()));
+    // The next column, and references so long that the whole row could not be allocated.
+    for last in ["XFE1", "ZZZZZ1", "ZZZZZZZZZZZZZ1", "ZZZZZZZZZZZZZZZZ1"] {
+        assert_eq!(read(last), Err(DecodeError::Unreadable), "{last}");
+    }
+}
+
+#[test]
+fn a_shared_string_in_many_cells_is_charged_before_it_is_copied() {
+    use crate::columns::ColumnType;
+    use crate::format::Format;
+
+    let long = "a".repeat(1_000_000);
+    let workbook = |cells: usize| {
+        let mut rows = format!(
+            r#"<row r="1">{}{}</row>"#,
+            inline_cell("A1", "text"),
+            inline_cell("B1", "count")
+        );
+        for row in 2..cells + 2 {
+            rows.push_str(&format!(
+                r#"<row r="{row}"><c r="A{row}" t="s"><v>0</v></c><c r="B{row}"><v>1</v></c></row>"#
+            ));
+        }
+        // A count that is no integer: it is only seen once the arrays are being filled.
+        rows.push_str(&format!(
+            r#"<row>{}</row>"#,
+            inline_cell(&format!("B{}", cells + 2), "x")
+        ));
+        xlsx_with_shared_strings(&rows, &[&long])
+    };
+    let columns = [("text", ColumnType::String), ("count", ColumnType::Integer)];
+    let read = |cells| read_bytes(Format::Xlsx, workbook(cells), Some(&columns), 16 << 20);
+
+    // 200 copies are 200 MB: refused for the memory, before any array is made.
+    assert_eq!(read(200), Err(DecodeError::Budget));
+    // 3 copies fit, so the object is read up to the value that does not convert.
+    assert!(matches!(read(3), Err(DecodeError::Mismatch(_))));
+
+    let inferred = read_bytes(Format::Xlsx, workbook(3), None, 16 << 20).expect("shared text");
+    assert_eq!(inferred.len(), 4);
+    assert_eq!(inferred[2]["text"], json!(long));
+}
+
+#[test]
+fn rows_times_columns_over_the_budget_are_refused_before_they_are_built() {
+    use crate::columns::ColumnType;
+    use crate::format::Format;
+
+    let columns = [("word", ColumnType::String), ("count", ColumnType::Integer)];
+    // The last count does not convert: a reader that fills arrays before it counts them would
+    // report that, and not the budget.
+    let csv = format!("word,count\n{}a,x\n", "a,1\n".repeat(10_000));
+    let jsonl = format!(
+        "{}{}",
+        "{\"word\":\"a\",\"count\":1}\n".repeat(10_000),
+        "{\"word\":\"a\",\"count\":\"x\"}\n"
+    );
+    for (format, text, memory) in [
+        (Format::Csv, csv, 128 << 10),
+        (Format::Jsonl, jsonl, 320 << 10),
+    ] {
+        assert_eq!(
+            read_bytes(format, text.clone().into_bytes(), Some(&columns), memory),
+            Err(DecodeError::Budget),
+            "{format:?}"
+        );
+        assert!(
+            matches!(
+                read_bytes(format, text.into_bytes(), Some(&columns), 16 << 20),
+                Err(DecodeError::Mismatch(_))
+            ),
+            "{format:?}"
+        );
+    }
+}
+
+#[test]
+fn rows_that_each_add_a_column_are_refused_by_the_memory_budget() {
+    // 4,000 rows and 4,000 columns are 16 million values, from a file of about 50 KB.
+    let text: String = (0..4_000)
+        .map(|row| format!("{{\"k{row}\":1}}\n"))
+        .collect();
+    assert_eq!(
+        read_bytes(
+            crate::format::Format::Jsonl,
+            text.into_bytes(),
+            None,
+            72 << 20
+        ),
+        Err(DecodeError::Budget)
+    );
+}
+
+#[test]
+fn an_ordinary_table_fits_a_budget_close_to_its_arrays() {
+    let header: Vec<String> = (0..20).map(|column| format!("c{column}")).collect();
+    let row: Vec<&str> = (0..20)
+        .map(|column| if column % 2 == 0 { "12345" } else { "abcde" })
+        .collect();
+    let lines = format!("{}\n", row.join(",")).repeat(5_000);
+    let csv = format!("{}\n{lines}", header.join(","));
+    // About 600 KB of file and 900 KB of arrays.
+    let records = read_bytes(crate::format::Format::Csv, csv.into_bytes(), None, 2 << 20)
+        .expect("an ordinary table");
+    assert_eq!(records.len(), 5_000);
+    assert_eq!(records[4_999]["c0"], json!(12345));
+    assert_eq!(records[4_999]["c19"], json!("abcde"));
+}
+
+#[test]
+fn declared_columns_are_the_only_ones_charged() {
+    use crate::columns::ColumnType;
+    use crate::format::Format;
+
+    let header: Vec<String> = (0..200).map(|column| format!("c{column}")).collect();
+    let row = vec!["1"; 200].join(",");
+    let lines = format!("{row}\n").repeat(2_000);
+    let csv = format!("{}\n{lines}", header.join(","));
+    // All 200 columns would take 3 MB of arrays beside the file's 800 KB.
+    assert_eq!(
+        read_bytes(Format::Csv, csv.clone().into_bytes(), None, 2 << 20),
+        Err(DecodeError::Budget)
+    );
+    let records = read_bytes(
+        Format::Csv,
+        csv.into_bytes(),
+        Some(&[("c7", ColumnType::Integer)]),
+        2 << 20,
+    )
+    .expect("one column of 200");
+    assert_eq!(records.len(), 2_000);
+    assert_eq!(records[0], json!({"c7": 1}));
+}
+
+#[test]
+fn a_json_array_is_read_one_element_at_a_time() {
+    use crate::format::Format;
+
+    let read = |text: &str| read_bytes(Format::Json, text.as_bytes().to_vec(), None, 1 << 20);
+    assert_eq!(
+        read(" [ {\"a\": 1, \"b\": \"],\"} ,\n {\"b\": \"x\"} ] ").expect("an array"),
+        [json!({"a": 1, "b": "],"}), json!({"a": null, "b": "x"})]
+    );
+    for text in [
+        "[]",
+        "[{\"a\":1}",
+        "[{\"a\":1},]",
+        "[{\"a\":1} {\"a\":2}]",
+        "[{\"a\":1}] {}",
+        "[1]",
+    ] {
+        assert_eq!(read(text), Err(DecodeError::Unreadable), "{text}");
+    }
 }

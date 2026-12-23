@@ -195,10 +195,7 @@ impl<S: SecretProbe, C: ControlProbe> ReadinessProbes for LiveProbes<S, C> {
 pub(super) fn configuration_check(
     args: std::sync::Arc<super::ServeArgs>,
 ) -> Box<dyn Fn() -> bool + Send + Sync> {
-    Box::new(move || {
-        super::load_selected_pipeline(args.pipeline.as_deref())
-            .is_ok_and(|loaded| super::super::check_transform(&loaded).is_ok())
-    })
+    Box::new(move || super::load_selected_pipeline(args.pipeline.as_deref()).is_ok())
 }
 
 /// The secret probe of the service: the build's secret composition.

@@ -1,4 +1,4 @@
-//! The `output` of a Clyote Enrich stage: it may carry the schema drift policy of the stage's tables,
+//! The `output` of a `clyote enrich` stage: it may carry the schema drift policy of the stage's tables,
 //! and a policy value that is not one is refused at the stage.
 
 use std::path::{Path, PathBuf};

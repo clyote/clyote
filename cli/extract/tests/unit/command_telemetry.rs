@@ -57,7 +57,7 @@ fn an_observed_command_is_named_by_its_path_with_a_closed_class() {
 fn only_the_commands_with_their_own_telemetry_or_none_are_left_out() {
     assert_eq!(
         leaves(|telemetry| *telemetry == CommandTelemetry::Own),
-        ["run", "serve", "source pull"]
+        ["run", "serve"]
     );
     assert_eq!(
         leaves(|telemetry| *telemetry == CommandTelemetry::Skipped),
@@ -65,14 +65,15 @@ fn only_the_commands_with_their_own_telemetry_or_none_are_left_out() {
             "completions",
             "enrich",
             "explain",
+            "export",
             "help",
             "mcp",
             "ops",
-            "transform"
+            "query"
         ]
     );
-    // Every other visible leaf is observed: all but the three own and the seven skipped (the
-    // four that hand the process to another executable, which does its own telemetry).
+    // Every other visible leaf is observed: all but the two own and the eight skipped (those
+    // that hand the process to another surface, which does its own telemetry, among them).
     let observed = leaves(|telemetry| matches!(telemetry, CommandTelemetry::Observed { .. }));
     assert_eq!(observed.len(), COMMAND_ANNOTATIONS.len() - 10);
 }
@@ -84,13 +85,9 @@ fn a_command_with_its_own_telemetry_is_not_started_a_second_time() {
     let repair = include_str!("../../src/commands/repair.rs");
     assert!(!repair.contains("ProcessTelemetry"));
     assert!(!repair.contains("telemetry::command"));
-    // `source pull` keeps its own, and the wrapper leaves it out.
+    // `create manifest --from-registry` keeps its own, and the wrapper leaves it out.
     let source = include_str!("../../src/commands/source.rs");
     assert!(source.contains("ProcessTelemetry::from_environment"));
-    assert_eq!(
-        telemetry_of(&["source".to_owned(), "pull".to_owned()]),
-        Some(&CommandTelemetry::Own)
-    );
     // No other command module starts the providers.
     for (name, text) in [
         ("inspect", include_str!("../../src/commands/inspect.rs")),
@@ -119,11 +116,10 @@ fn the_invoked_command_is_the_one_clap_selects() {
         ["validate"]
     );
     assert_eq!(
-        path(&["clyote", "state", "show", "--pipeline", "p.yaml"]),
-        ["state", "show"]
+        path(&["clyote", "show", "state", "--pipeline", "p.yaml"]),
+        ["show", "state"]
     );
-    assert_eq!(path(&["clyote", "repair", "list"]), ["repair", "list"]);
-    assert_eq!(path(&["clyote", "history", "--anything"]), ["history"]);
+    assert_eq!(path(&["clyote", "list", "repairs"]), ["list", "repairs"]);
     assert!(path(&["clyote", "no-such-command"]).is_empty());
 
     let named = |words: &[&str]| telemetry_of(&invoked_path(&args(words)));
@@ -135,16 +131,12 @@ fn the_invoked_command_is_the_one_clap_selects() {
         })
     );
     assert_eq!(
-        named(&["clyote", "state", "show", "--pipeline", "p.yaml"]),
+        named(&["clyote", "show", "state", "--pipeline", "p.yaml"]),
         Some(&CommandTelemetry::Observed {
-            operation: "clyote.state.show",
+            operation: "clyote.show.state",
             start_failure_class: "other",
         })
     );
-    // A command that moved has no entry and keeps only the log export.
+    // An old name is no command at all.
     assert_eq!(named(&["clyote", "history", "--anything"]), None);
-    assert_eq!(
-        named(&["clyote", "source", "pull", "pokeapi"]),
-        Some(&CommandTelemetry::Own)
-    );
 }

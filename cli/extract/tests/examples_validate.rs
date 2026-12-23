@@ -50,7 +50,7 @@ impl Drop for FixtureDir {
 }
 
 fn validate(flag: &str, path: &Path, json: bool) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.args(["validate", flag]).arg(path);
     if json {
         command.arg("--json");
@@ -132,7 +132,11 @@ pipelines:
   - pipeline: pipeline.yaml
 "#,
     );
-    let output = validate("--serve-project", &serve, true);
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["validate", "--json"])
+        .arg(&serve)
+        .output()
+        .expect("run the Clyote CLI");
     assert_valid(&output);
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     let entries: Vec<ServeEntry<'_>> = report["pipelines"]
@@ -216,6 +220,142 @@ fn the_bigquery_example_pipeline_validates_or_names_the_missing_feature() {
     assert_valid_or_not_compiled("--pipeline", &pipeline, cfg!(feature = "bigquery"));
 }
 
+/// One `sources/<type>/manifest.yaml` of the repository, and what a Pipeline over it writes.
+struct Shipped {
+    source: &'static str,
+    compiled: bool,
+    /// The keys of the `source` block after `manifest`.
+    block: &'static str,
+    stream: &'static str,
+    sync_mode: &'static str,
+    write_mode: &'static str,
+}
+
+/// What the `output` block declares for a source whose document names no columns.
+const OUTPUT_SCHEMA: &str =
+    "  schema:\n    type: object\n    properties:\n      id:\n        type: integer\n";
+
+/// Each shipped source document loads in a build that holds its source. A document the loader
+/// refuses is otherwise unseen: the tests of a source build their documents themselves.
+#[test]
+fn every_shipped_source_document_validates_or_names_the_missing_feature() {
+    const PASSWORD: &str = "  secrets:\n    password: env:SOURCE_PASSWORD\n";
+    fn database(compiled: bool, source: &'static str, block: &'static str) -> Shipped {
+        Shipped {
+            source,
+            compiled,
+            block,
+            stream: "orders",
+            sync_mode: "full_refresh",
+            write_mode: "append",
+        }
+    }
+    let cases = [
+        database(
+            cfg!(feature = "bigquery"),
+            "bigquery",
+            "  config:\n    project: example-project\n    dataset: sales\n",
+        ),
+        database(
+            cfg!(feature = "duckdb"),
+            "duckdb",
+            "  config:\n    path: warehouse.duckdb\n",
+        ),
+        database(cfg!(feature = "files"), "files", ""),
+        database(
+            cfg!(feature = "mssql"),
+            "mssql",
+            "  config:\n    host: db.example.internal\n    database: commerce\n    username: reader\n",
+        ),
+        database(
+            cfg!(feature = "mysql"),
+            "mysql",
+            "  config:\n    host: db.example.internal\n    database: commerce\n    username: reader\n",
+        ),
+        database(
+            cfg!(feature = "postgres"),
+            "postgres",
+            "  config:\n    host: db.example.internal\n    database: commerce\n    username: reader\n",
+        ),
+        Shipped {
+            source: "sheets",
+            compiled: cfg!(feature = "sheets"),
+            block: "  config:\n    spreadsheet: 1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789\n",
+            stream: "Orders",
+            sync_mode: "full_refresh",
+            write_mode: "append",
+        },
+        // A view repeats rows after its origin is rewritten, so it takes a deduplicating mode.
+        Shipped {
+            source: "view",
+            compiled: cfg!(feature = "view"),
+            block: "",
+            stream: "orders",
+            sync_mode: "incremental",
+            write_mode: "append_deduped",
+        },
+    ];
+
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources");
+    let mut shipped: Vec<String> = fs::read_dir(&sources)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.join("manifest.yaml").is_file())
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        // Not a manifest a Pipeline names: a transform or enrich stage builds that source itself.
+        .filter(|name| name != "derived")
+        .collect();
+    shipped.sort();
+    let listed: Vec<&str> = cases.iter().map(|case| case.source).collect();
+    let mut sorted = listed.clone();
+    sorted.sort_unstable();
+    assert_eq!(
+        shipped, sorted,
+        "a shipped source document has no case here"
+    );
+
+    for case in cases {
+        let source = case.source;
+        let dir = FixtureDir::new();
+        dir.manifest(
+            source,
+            &fs::read_to_string(sources.join(source).join("manifest.yaml")).unwrap(),
+        );
+        let secrets = if matches!(source, "mssql" | "mysql" | "postgres") {
+            PASSWORD
+        } else {
+            ""
+        };
+        let schema = if source == "sheets" {
+            ""
+        } else {
+            OUTPUT_SCHEMA
+        };
+        let pipeline = dir.write(
+            "pipeline.yaml",
+            &format!(
+                "api_version: clyote/v1\nkind: pipeline\nid: shipped-{source}\nsource:\n  manifest: {source}\n{}{secrets}destination:\n  manifest: gcs\n  config:\n    bucket: replace-with-your-bucket\n    format: parquet\nstreams:\n  - name: {}\n    sync_mode: {}\noutput:\n  write_mode: {}\n{schema}",
+                case.block, case.stream, case.sync_mode, case.write_mode
+            ),
+        );
+        let output = validate("--pipeline", &pipeline, true);
+        if case.compiled || output.status.success() {
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{source}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        } else {
+            let code = first_code(&output);
+            assert!(
+                code == "CLY-TYPE-NOT-COMPILED" || code == "CLY-SOURCE-TYPE-UNSUPPORTED",
+                "{source}: unexpected diagnostic {code}"
+            );
+        }
+    }
+}
+
 #[cfg(feature = "localfs")]
 #[test]
 fn the_local_openapi_example_bootstraps_and_validates() {
@@ -277,8 +417,8 @@ paths:
                     nullable: true
 "##,
     );
-    let import_output = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .args(["manifest", "import", "--from", "openapi"])
+    let import_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["create", "manifest", "--offline", "--from-openapi"])
         .arg(&spec_path)
         .arg("-o")
         .arg(out_dir.join("manifests/openapi/manifest.yaml"))
@@ -286,14 +426,13 @@ paths:
         .unwrap();
     assert!(
         import_output.status.success(),
-        "clyote manifest import --from openapi failed: {}",
+        "clyote create manifest --from-openapi failed: {}",
         String::from_utf8_lossy(&import_output.stderr)
     );
-    let init_output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let init_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args([
-            "pipeline",
             "create",
-            "--pipeline",
+            "pipeline",
             "openapi",
             "--source",
             "openapi",
@@ -311,11 +450,11 @@ paths:
         .unwrap();
     assert!(
         init_output.status.success(),
-        "clyote pipeline create failed: {}",
+        "clyote create pipeline failed: {}",
         String::from_utf8_lossy(&init_output.stderr)
     );
     let pipeline = out_dir.join("pipelines/openapi/pipeline.yaml");
-    let validate_output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let validate_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--pipeline", pipeline.to_str().unwrap()])
         .output()
         .unwrap();

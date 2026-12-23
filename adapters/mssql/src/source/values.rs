@@ -3,7 +3,7 @@
 use base64::Engine;
 use chrono::{Duration as ChronoDuration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime};
 use serde_json::{Map, Value, json};
-use tiberius::{ColumnData, Row};
+use tiberius::{ColumnData, ColumnType, Row};
 
 pub(crate) fn mssql_type_to_json_schema(data_type: &str) -> (&'static str, Option<&'static str>) {
     match data_type.to_ascii_lowercase().as_str() {
@@ -15,6 +15,21 @@ pub(crate) fn mssql_type_to_json_schema(data_type: &str) -> (&'static str, Optio
             ("string", Some("date-time"))
         }
         _ => ("string", None),
+    }
+}
+
+/// A column of a read as the server describes it: its name and, for a money column, the decimal
+/// type that holds the same digits.
+pub(crate) type ReadColumn = (String, Option<&'static str>);
+
+/// The driver decodes `money` and `smallmoney` into a floating-point number, which rounds a large
+/// amount, so a read asks the server for them as decimals. A `smallmoney` that may be NULL is
+/// described as `money`: the wider decimal holds the same digits.
+pub(crate) fn decimal_type_of_money(kind: ColumnType) -> Option<&'static str> {
+    match kind {
+        ColumnType::Money => Some("decimal(19,4)"),
+        ColumnType::Money4 => Some("decimal(10,4)"),
+        _ => None,
     }
 }
 
@@ -46,11 +61,15 @@ pub(super) fn column_data_to_json(cell: ColumnData<'_>) -> Value {
             Value::String(base64::engine::general_purpose::STANDARD.encode(b.as_ref()))
         }),
         ColumnData::Numeric(v) => v.map_or(Value::Null, |n| {
-            let s = n.to_string();
-            s.parse::<f64>()
-                .ok()
-                .and_then(serde_json::Number::from_f64)
-                .map_or_else(|| Value::String(s), Value::Number)
+            // The number keeps the digits of the text: a double holds about 16 of them.
+            let text = if n.scale() == 0 {
+                // The driver writes a value without a scale with a fraction of zero.
+                n.value().to_string()
+            } else {
+                n.to_string()
+            };
+            text.parse::<serde_json::Number>()
+                .map_or_else(|_| Value::String(text), Value::Number)
         }),
         ColumnData::Xml(v) => v.map_or(Value::Null, |x| Value::String(x.as_ref().to_string())),
         ColumnData::Date(v) => v.and_then(tds_date_to_naive).map_or(Value::Null, |d| {
@@ -113,7 +132,8 @@ pub(super) fn tds_time_to_naive(time: tiberius::time::Time) -> Option<NaiveTime>
 pub(super) fn tds_datetime_to_naive(dt: tiberius::time::DateTime) -> Option<NaiveDateTime> {
     let base = NaiveDate::from_ymd_opt(1900, 1, 1)?
         .checked_add_signed(ChronoDuration::days(i64::from(dt.days())))?;
-    let millis = (i64::from(dt.seconds_fragments()) * 1000) / 300;
+    // A tick is a three-hundredth of a second; the server shows it rounded: .000, .003, .007.
+    let millis = (i64::from(dt.seconds_fragments()) * 1000 + 150) / 300;
     base.and_hms_opt(0, 0, 0)?
         .checked_add_signed(ChronoDuration::milliseconds(millis))
 }
@@ -132,3 +152,7 @@ pub(super) fn tds_datetime2_to_naive(dt: tiberius::time::DateTime2) -> Option<Na
     let time = tds_time_to_naive(dt.time())?;
     Some(NaiveDateTime::new(date, time))
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/source/values/tests.rs"]
+mod tests;

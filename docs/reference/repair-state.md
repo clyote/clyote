@@ -111,7 +111,7 @@ The key is the SHA-256 of the canonical JSON (RFC 8785, as `canonical_sha256_hex
 }
 ```
 
-- The key holds the explicit range, never a default. `clyote repair run` takes `--from` and `--to` explicitly,
+- The key holds the explicit range, never a default. `clyote repair` takes `--from` and `--to` explicitly,
   so the same command names the same repair, whenever it runs.
 - The key holds the meaning of the stream's cursor (`cursor_definition_sha256`, not the manifest digest or
   version) and the output identity. A change of what the cursor means or of the output identity gives a new
@@ -291,8 +291,8 @@ No code path may break these rules. Each has a test in the design note's plan.
 
 - **R1. The live cursor is never written.** A repair commit leaves `cursor_states` byte for byte as it found it.
   The commit function compares the two and refuses the commit (`InvalidPreparedOutput`) otherwise.
-- **R2. The live cursor is read for one purpose.** `repair plan` reads `cursor_states[<stream>].value` to
-  propose `--to`, and `repair run` reads it to check `to ≤` that value before the claim. The claim itself
+- **R2. The live cursor is read for one purpose.** `repair --plan` reads `cursor_states[<stream>].value` to
+  propose `--to`, and `repair` reads it to check `to ≤` that value before the claim. The claim itself
   compares the pointer's stored value with the one that check read, byte for byte, and proceeds only when they
   are equal, so a repair never starts under a cursor nobody judged; the first claim records it in
   `live_cursor_at_creation`. Nothing else reads it: the windows are cut from `from`, `to`, `--step` and
@@ -345,7 +345,7 @@ many objects. It exists only between a window's record and its delete; an empty 
 | `objects` | array | Each object as the pointer stores an object reference: its path and generation. At most 20,000. |
 
 It is written with a compare-and-swap, and the objects of an earlier record stay in it, so nothing pending is
-forgotten. A run settles it at its start, and `repair abandon` settles it too: an object of the record that the
+forgotten. A run settles it at its start, and `repair --abandon` settles it too: an object of the record that the
 stream's view does not hold is deleted at the generation the record names, and an object already gone is dropped.
 A record that cannot be read or does not match the pipeline fails the settle without deleting anything.
 
@@ -353,17 +353,17 @@ A record that cannot be read or does not match the pipeline fails the settle wit
 
 | Command | Reads | Writes |
 | --- | --- | --- |
-| `clyote repair plan` | The pointer (`repairs`, `cursor_states`, the stream's view and its segments). With `--count data`, the cursor column of the view's objects. | Nothing. |
-| `clyote repair run` | The pointer, `repair-yield.json`, the superseded record, and for `replace` the objects of the view that hold rows of a window's period. | The claim (`active_run`, the entry, `runs`), one compare-and-swap per committed window, the terminal record; for `replace` also the superseded record, and the delete of the objects it names. |
-| `clyote repair list` | The pointer. | Nothing. |
-| `clyote repair abandon` | The pointer, and the superseded record. | One compare-and-swap that removes the entry, on a pointer no run holds. Before it: the delete of the objects the superseded record names that the view does not hold, and of the staged parts `repair-<id>-<n>` that no view holds (best effort). It takes no lease: while any run holds the pipeline it is refused (`CLY-REPAIR-RUNNING` for the repair's own run, `pipeline_active` for another). |
-| `clyote status --run-id repair-r7-2` | The run as for any run, with `repair_id`. | Nothing. |
-| `clyote state reset` | Unchanged. It clears the live cursor and may release the view identity; it leaves `repairs` as they are. The next repair run then refuses with `CLY-REPAIR-NO-LIVE-CURSOR` or `CLY-REPAIR-IDENTITY-MISMATCH`, and the operator abandons the repair. | Unchanged. |
+| `clyote repair --plan` | The pointer (`repairs`, `cursor_states`, the stream's view and its segments). With `--count data`, the cursor column of the view's objects. | Nothing. |
+| `clyote repair` | The pointer, `repair-yield.json`, the superseded record, and for `replace` the objects of the view that hold rows of a window's period. | The claim (`active_run`, the entry, `runs`), one compare-and-swap per committed window, the terminal record; for `replace` also the superseded record, and the delete of the objects it names. |
+| `clyote list repairs` | The pointer. | Nothing. |
+| `clyote repair --abandon` | The pointer, and the superseded record. | One compare-and-swap that removes the entry, on a pointer no run holds. Before it: the delete of the objects the superseded record names that the view does not hold, and of the staged parts `repair-<id>-<n>` that no view holds (best effort). It takes no lease: while any run holds the pipeline it is refused (`CLY-REPAIR-RUNNING` for the repair's own run, `pipeline_active` for another). |
+| `clyote show run repair-r7-2` | The run as for any run, with `repair_id`. | Nothing. |
+| `clyote reset state` | Unchanged. It clears the live cursor and may release the view identity; it leaves `repairs` as they are. The next repair run then refuses with `CLY-REPAIR-NO-LIVE-CURSOR` or `CLY-REPAIR-IDENTITY-MISMATCH`, and the operator abandons the repair. | Unchanged. |
 | `clyote run` | It sees `active_run.repair_id` when its claim finds a repair holding the lease. | `repair-yield.json` in that case only. Never `repairs`. |
-| `clyote-ops gc` | Unchanged. Repair objects are in the view and the history like any committed object. | Unchanged. |
+| `clyote ops clean` | Unchanged. Repair objects are in the view and the history like any committed object. | Unchanged. |
 
-There is no `clyote state export`: the one command of `clyote state` is `reset`, and a pointer that holds
-`repairs` keeps them, at version 11, through a reset. `clyote-ops export` reads the objects
+No command exports state: `clyote reset state` is the one command that changes it, and a pointer that holds
+`repairs` keeps them, at version 11, through a reset. `clyote export` reads the objects
 the view lists, so it exports the rows a repair added like any other; it never reads `repairs`.
 
 ## Limits

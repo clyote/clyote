@@ -75,3 +75,16 @@ fn an_operation_with_its_own_model_is_marked() {
             .ends_with("; the operation's own model, priced by the stage's list")
     );
 }
+
+#[test]
+fn a_cost_without_a_price_list_is_not_shown_as_zero() {
+    assert_eq!(amount(0.0, true), "cost unknown: no model.pricing");
+    assert_eq!(amount(0.25, false), "$0.250000");
+}
+
+#[test]
+fn the_pricing_warning_says_the_words_of_every_cost_line() {
+    let said = PRICING_MISSING.to_lowercase();
+
+    assert_eq!(said, format!("{}.", amount(0.0, true)));
+}

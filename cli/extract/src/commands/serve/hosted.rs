@@ -1,8 +1,9 @@
 //! `clyote serve --serve-project`: the process side of hosting several pipelines. It reads the
 //! serve project, runs each run of a Clyote pipeline in this process (so runs that name one
-//! `budget_group` draw from one window) and each run of a Clyote Transform pipeline as a `clyote-transform run` child
+//! `budget_group` draw from one window) and each run of a `clyote-transform` pipeline as a `clyote-transform run` child
 //! (`clyote-transform`), answers the routes with a pipeline selector, and stops within the project's
 //! shutdown deadline. The loops, the admission and the `after` chains are in `multi`.
+use clyote_runtime::companion::Located;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -201,18 +202,23 @@ impl RequestObserver for ServeObserver {
 struct Entry {
     pipeline: PathBuf,
     pin: Option<String>,
-    /// A Clyote Transform pipeline: its runs are `clyote-transform run` children.
+    /// A `clyote-transform` pipeline: its runs are `clyote-transform run` children.
     transform: bool,
-    /// The stage a Clyote Transform run executes, passed as `--stage`.
+    /// The stage a `clyote-transform` run executes, passed as `--stage`.
     stage: Option<String>,
+    /// The stages of a Clyote pipeline that the project lists as entries of their own.
+    listed_stages: Vec<String>,
 }
 
 /// Runs each run of a Clyote pipeline in this process, with the body `clyote run` itself uses,
-/// and each run of a Clyote Transform pipeline as a `clyote-transform run` child.
+/// and each run of a `clyote-transform` pipeline as a `clyote-transform run` child.
 struct InProcessRunner {
     entries: BTreeMap<String, Entry>,
-    /// Present when the project lists a Clyote Transform pipeline.
+    /// Present when the project lists a `clyote-transform` pipeline.
     transform: Option<TransformRunner>,
+    /// Where the children of the stages are registered, and what gives them their memory.
+    children: Arc<Children>,
+    environment: Vec<(String, String)>,
     resources: super::super::resources::ResourceArgs,
     runs_sharing: u32,
     telemetry: Arc<Telemetry>,
@@ -241,7 +247,8 @@ impl HostedRunner for InProcessRunner {
             entry.pipeline.clone(),
             idempotency_key.to_owned(),
             self.resources.clone(),
-        );
+        )
+        .without_stages(entry.listed_stages.clone());
         let host = RunHost {
             cancellation: &self.cancellation,
             telemetry: &self.telemetry,
@@ -252,6 +259,10 @@ impl HostedRunner for InProcessRunner {
                     .scoped(self.telemetry.request_observer_for(&pipeline.id)),
             ) as Arc<dyn RequestObserver>),
             process_context: false,
+            service: Some(run::ServedStages {
+                children: &self.children,
+                environment: &self.environment,
+            }),
         };
         let mut console = Collect::default();
         let code = run::execute(&args, &mut console, &host);
@@ -393,6 +404,31 @@ async fn run_now(
     .flatten()
 }
 
+/// What a `GET /status` asks: with a `run_id`, one run; without one, the newest runs (`limit` is
+/// optional).
+fn status_selection(
+    parameters: &BTreeMap<&str, &str>,
+) -> Result<(Option<String>, Option<u64>), Reply> {
+    let refused = |body: &'static [u8]| Err(Reply::json(400, body));
+    let run_id = match parameters.get("run_id") {
+        None => None,
+        Some(value) => match uuid::Uuid::parse_str(value) {
+            Ok(id) => Some(id.to_string()),
+            Err(_) => return refused(br#"{"code":"run_id_invalid"}"#),
+        },
+    };
+    let limit = match parameters.get("limit") {
+        None => None,
+        Some(value) => match value.parse::<u64>() {
+            Ok(limit) if run_id.is_none() && crate::commands::status::listable(limit) => {
+                Some(limit)
+            }
+            _ => return refused(br#"{"code":"limit_invalid"}"#),
+        },
+    };
+    Ok((run_id, limit))
+}
+
 /// Answer one request of a serve project, after the pools admitted it. Probes are answered in
 /// `routes`.
 pub(super) async fn dispatch(
@@ -412,24 +448,11 @@ pub(super) async fn dispatch(
                 Ok(pipeline) => pipeline,
                 Err(reply) => return reply,
             };
-            // With a `run_id`, one run; without one, the newest runs (`limit` is optional).
-            let run_id = match parameters.get("run_id") {
-                None => None,
-                Some(value) => match uuid::Uuid::parse_str(value) {
-                    Ok(id) => Some(id.to_string()),
-                    Err(_) => {
-                        return Reply::json(400, br#"{"code":"run_id_invalid"}"#.as_slice());
-                    }
-                },
+            let (run_id, limit) = match status_selection(&parameters) {
+                Ok(selection) => selection,
+                Err(reply) => return reply,
             };
-            let limit = match parameters.get("limit") {
-                None => None,
-                Some(value) => match value.parse::<u64>() {
-                    Ok(limit) if run_id.is_none() => Some(limit),
-                    _ => return Reply::json(400, br#"{"code":"limit_invalid"}"#.as_slice()),
-                },
-            };
-            // A Clyote Transform pipeline has no status route: `clyote-transform` reads its own runs.
+            // A `clyote-transform` pipeline has no status route: `clyote-transform` reads its own runs.
             let Some(args) = hosted.statuses.get(&pipeline.id).cloned() else {
                 return Reply::json(501, br#"{"code":"status_unavailable"}"#.as_slice());
             };
@@ -569,9 +592,25 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
             return refuse(&message);
         }
     }
+    // The stages an extraction entry runs itself: those the project does not list as entries.
+    for entry in &project.entries {
+        if let Some(loaded) = entry.loaded()
+            && let Err(message) = super::check_stages(
+                &entry.pipeline,
+                &loaded.pipeline_id,
+                &project.listed_stages(&entry.pipeline),
+            )
+        {
+            return refuse(&message);
+        }
+    }
     let mut maintenance_passes = Vec::new();
     for entry in &project.entries {
-        match entry.loaded().map(super::maintenance_pass).transpose() {
+        let pass = entry
+            .loaded()
+            .map(|loaded| super::maintenance_pass(loaded, Some(entry.pipeline.as_path())))
+            .transpose();
+        match pass {
             Ok(pass) => maintenance_passes.push(pass.flatten()),
             Err(message) => return refuse(message),
         }
@@ -628,7 +667,7 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
     let service = super::routes::Service::hosted(Arc::new(args), hosted, Arc::clone(&stopping))
         .with_auth(serve_auth)
         .with_telemetry(Arc::clone(&telemetry));
-    // The registry hands SIGTERM to every Clyote Transform child when the process stops.
+    // The registry hands SIGTERM to every `clyote-transform` child when the process stops.
     let drain_grace = super::shutdown_drain_grace(project.limits.shutdown, &telemetry);
     let served = super::server::run_server_with_stop_time(
         listener,
@@ -669,8 +708,8 @@ struct Parts<'a> {
     observer: &'a Arc<ServeObserver>,
     stopping: &'a Arc<AtomicBool>,
     children: &'a Arc<Children>,
-    /// The `clyote-transform` executable, when the project lists a Clyote Transform pipeline.
-    transform: Option<PathBuf>,
+    /// Where `clyote-transform` is, when the project lists a `clyote-transform` pipeline.
+    transform: Option<Located>,
 }
 
 /// The host and the routes of `project`.
@@ -696,11 +735,14 @@ fn build(args: &ServeArgs, project: &ServeProject, parts: Parts<'_>) -> (Arc<Hos
                         pin: entry.sha256.clone(),
                         transform: entry.is_transform(),
                         stage: entry.stage().map(str::to_owned),
+                        listed_stages: project.listed_stages(&entry.pipeline),
                     },
                 )
             })
             .collect(),
         transform,
+        children: Arc::clone(parts.children),
+        environment: transform::memory_environment(project.limits.memory_bytes, runs),
         resources,
         runs_sharing: runs,
         telemetry: Arc::clone(parts.telemetry),

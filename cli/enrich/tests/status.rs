@@ -1,4 +1,4 @@
-//! `clyote-enrich status` over the repository's example, and its refusals.
+//! `clyote enrich status` over the repository's example, and its refusals.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,14 +33,13 @@ fn local_example(name: &str) -> PathBuf {
     copy(&example(), &root);
     let file = root.join("pipelines/herbarium-memos-enriched.yaml");
     let text = std::fs::read_to_string(&file).expect("read the pipeline");
-    let object_store =
-        "  manifest: gcs\n  config:\n    bucket: example-derived-bucket\n    format: parquet\n";
+    let object_store = "    manifest: gcs\n    config:\n      bucket: example-derived-bucket\n      format: parquet\n";
     assert!(
         text.contains(object_store),
         "the example's destination changed"
     );
     let local = format!(
-        "  manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+        "    manifest: local\n    config:\n      path: {}\n      format: parquet\n",
         root.join("derived").display()
     );
     std::fs::write(&file, text.replace(object_store, &local)).expect("write the pipeline");
@@ -63,7 +62,7 @@ fn status_in(dir: &Path, pipeline: &str, args: &[&str]) -> (Option<i32>, String,
         .env_remove("CLYOTE_TOKEN_LEDGER")
         .current_dir(dir)
         .output()
-        .expect("run clyote-enrich status");
+        .expect("run clyote enrich status");
     (
         output.status.code(),
         String::from_utf8(output.stdout).expect("UTF-8"),
@@ -80,7 +79,7 @@ fn a_stage_that_has_run_nothing_has_no_jobs_and_no_ledger() {
     let _ = std::fs::remove_dir_all(&dir);
     let value: Value = serde_json::from_str(&stdout).expect("JSON");
     assert_eq!(value["schema_version"], 1);
-    assert_eq!(value["tool"], "clyote-enrich");
+    assert_eq!(value["tool"], "clyote enrich");
     assert_eq!(value["jobs"], serde_json::json!([]));
     // Without `CLYOTE_TOKEN_LIMIT` there is no installation ledger to list.
     assert!(value["reservations"].is_null(), "{value}");
@@ -107,7 +106,7 @@ fn a_limit_without_a_ledger_does_not_start() {
         .env_remove("CLYOTE_TOKEN_LEDGER")
         .current_dir(&dir)
         .output()
-        .expect("run clyote-enrich status");
+        .expect("run clyote enrich status");
     let _ = std::fs::remove_dir_all(&dir);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");

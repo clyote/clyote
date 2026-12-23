@@ -64,18 +64,18 @@ streams:
     for (args, expected) in [
         (
             ["validate", "--pipeline", "pipeline.yaml"],
-            "Pipeline is valid (1 selected stream(s)).",
+            "1 stream selected.",
         ),
         (
             [
-                "inspect",
-                "--file",
+                "show",
+                "manifest",
                 "../manifests/native-items/manifest.yaml",
             ],
             "kind: manifest\nstreams: 1\n  - items",
         ),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .current_dir(&workspace.0)
             .args(args)
             .output()

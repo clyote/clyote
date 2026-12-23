@@ -1,10 +1,145 @@
 # Upgrading
 
+## From 0.2.0 to 0.3.0
+
+Your data and state stay as they are, and your documents are still read: the output contract version is still 3 and `api_version` is still `clyote/v1`. What changes is what you type, what a schedule does, how a new Pipeline is laid out, and [a few runs that behave differently](#runs-that-behave-differently).
+
+### Check your schedules first
+
+1. **`run` and `serve` now run the `transform:` stages.** Remove a job that starts `transform run` after them, or pass `--step extract` to `run` to keep the two apart. While both exist, a stage started twice at once commits once; the other start exits 75 (`pipeline_active`).
+2. **Enrich stages still wait for you.** `run` starts them only with `--with-enrich`, and `serve` only when the stage says `serve: true`.
+3. **Add `--yes` to jobs that delete or rewrite committed data:** `repair` (also with `--abandon`), `reset state`, `ops clean`, `ops iceberg`, `ops migrate`, `ops repartition --from-plan`, `ops history index --collect`, `enrich ledger release`, and `ops flat-parts` with `--prune` or `--compact`. They ask first; without a terminal they stop with exit 64 and change nothing.
+4. **`ops clean` deletes.** `ops gc` only listed unless you gave `--delete`. Write `ops clean --plan` for the list, and `ops clean --yes` to delete in a job.
+5. **Start `clyote` and nothing else.** The archives and the image hold one executable. A job that started another file starts `clyote` with the word as its first argument, such as `clyote ops history`. The image has no `-ops` tag: pass `ops` as the first argument.
+
+### Move the extraction under `extract`
+
+A Pipeline now has one block for each step: `extract`, `transform` and `enrich`. The keys of the extraction move under `extract`, indented by two spaces:
+
+```yaml
+api_version: clyote/v1
+kind: pipeline
+id: orders
+schedule: "0 6 * * *"
+
+extract:
+  source:
+    manifest: orders
+  destination:
+    manifest: local
+    config:
+      format: parquet
+      path: data
+  streams:
+    - name: orders
+      sync_mode: full_refresh
+  output:
+    write_mode: overwrite
+```
+
+- **What moves:** `source`, `destination`, `streams`, `output`, `limits`, `resources`, `commit_granularity`, `async_download_origins` and `source_identity`.
+- **What stays at the top:** `api_version`, `kind`, `id`, `schedule`, `interval_seconds`, `maintenance`, `transform` and `enrich`.
+- **A stage that reads another stage** names it in its input: `stage: orders-clean` and `table: orders`, in place of `pipeline: orders-clean--orders` and `stream: orders`. The old form still runs.
+- **A file with those keys at the top still runs,** and `validate` reminds you to move them. A file with both is refused.
+- **State does not move.** The Pipeline keeps its `id`, so the next run goes on from the last commit. If you pin the file with `CLYOTE_PIPELINE_CONFIG_SHA256`, set the new digest.
+
+### Runs that behave differently
+
+A Pipeline that ran in 0.2.0 can do something else in 0.3.0 with the same file. Look for these before you upgrade:
+
+- **`retry.handlers` of a manifest:** the first rule that matches decides, and the wait follows the `backoff` of that handler alone. In 0.2.0 a later handler could take over, and the backoffs were added together. Put the most specific rule first.
+- **An incremental API stream reads the time of the last run again.** The saved cursor stops at the start of the run, so a record dated while a run was reading comes back in the next one. `append` writes it twice; `append_deduped` keeps one.
+- **`step` in a manifest without the end of the window** is refused. Add `incremental.end_param`, or remove `step`.
+- **Cursor values in a form the stream does not read** stop the run, when a page or the whole read holds none that can be read, with `CLY-EXECUTION-CURSOR-UNREADABLE`. Add the form the source sends to `incremental.read_formats`.
+- **Decimals and times of a database** can have another text: `19.50` where 0.2.0 wrote `19.5`, and all digits of a long one. SQL Server `datetime` and BigQuery `TIMESTAMP` have the digits the server shows. In the first run after the upgrade, `append` can write once more the rows that share the last cursor value.
+- **A cursor column with NULL in a database source** refuses the run with `CLY-SOURCE-CURSOR-NULL` and says how many rows have it. 0.2.0 left those rows out and said nothing.
+- **Change capture refuses what it cannot deliver whole:** a table whose columns changed in a way it cannot place (`CLY-SOURCE-CDC-COLUMNS-CHANGED`), a MySQL server whose settings do not allow capture (`CLY-MYSQL-CDC-SETTINGS`), a log it cannot read (`CLY-SOURCE-CDC-LOG-UNREADABLE`), a MySQL column in a character set it does not know (`CLY-MYSQL-CDC-CHARSET`), a PostgreSQL relation whose changes the log does not name (`CLY-POSTGRES-CDC-RELATION-UNSUPPORTED`), and a SQL Server table without Change Tracking.
+- **Change capture writes some values in another form,** the one a read of the table gives: `enum`, `set`, `timestamp`, `year`, `bit`, `binary` and geometry in MySQL, and arrays, timestamps and quoted column names in PostgreSQL. A `TRUNCATE` in MySQL is a marker row, and an update in BigQuery is one `u` row in place of a `d` and a `u`.
+- **A CSV column that would lose part of a value as a number is text:** cells such as `00123` or `+5`, and integers or decimals too long for a number. A table that already has the column as a number needs it declared in `columns`.
+- **A date or time that cannot be read** becomes null in a file destination, counted and warned about. It ended the run before. In a key, a cursor or a required column it still ends the run, and names the field.
+- **`add_fields` without `value_type`** keeps a text such as `123` or `true` as text when the column takes text.
+- **`serve` without a token** answers `403` to a request with an `Origin` header, which a browser adds. A page of yours that calls it needs [a token](deployment-contract.md).
+- **`run` outside a terminal** prints `Stream <name>: <n> records` for each stream. For a `local` destination it no longer prints `file://` addresses, which named no file. Read `run --json` in a script.
+
+### Going back to 0.2.0
+
+The state works in both directions: 0.2.0 goes on from what 0.3.0 committed. Keep your old Pipeline files, because 0.2.0 does not read the `extract` block, and keep the 0.2.0 archive or the digest of its image.
+
+### Old and new names
+
+An old command does not run. It prints the new one and exits 64. The one exception is `--pipeline PATH`: it still works, hidden from the help, until 0.4.0. Write the name instead: `clyote run orders`.
+
+<!-- command-check: off -->
+| 0.2.0 | 0.3.0 |
+|---|---|
+| `pipeline create --pipeline NAME` | `create pipeline NAME` |
+| `pipeline add` | `create stage NAME --pipeline P`; its `--transform-input` is `--stream` |
+| `manifest create` | `create manifest NAME`, which reads the API unless `--offline` |
+| `manifest import` | `create manifest NAME --from-openapi FILE` |
+| `source pull` | `create manifest NAME --from-registry` |
+| `manifest detect-pagination` | `detect pagination NAME` |
+| `manifest infer-schema` | `infer schema NAME` |
+| `pipeline list`, `source list`, `destination list` | `list pipelines`, `list manifests`, `list destinations` |
+| `discover` | `list streams` |
+| `inspect`, `source describe`, `destination describe` | `show pipeline`, `show manifest`, `show destination` |
+| `destination check` | `check` |
+| `dry-run` | `sample` |
+| `read` | `sample --all` |
+| `transform run`, `enrich run` | `run --stage ID`, and with `--with-enrich` for an enrich stage. Without `--stage`, `run` also extracts and loads |
+| `transform validate`, `enrich validate` | `validate` |
+| `transform describe`, `enrich describe` | `show pipeline --stage ID` |
+| `transform develop`, `transform sample` | `sample --stage ID` |
+| `transform serve` | `serve --rules` |
+| `enrich plan` | `run --plan` |
+| `enrich status` | `status --stage ID` |
+| `ops gc`, `ops gc --delete` | `ops clean --plan`, `ops clean` |
+| `enrich cache prune` | `ops clean --cache` |
+| `repair plan`, `repair run` | `repair --plan`, `repair` |
+| `repair list`, `repair abandon` | `list repairs`, `repair --abandon ID` |
+| `state show` | `show state` |
+| `state reset --stream-key S --confirm S` | `reset state --stream S`, with `--yes` in a job |
+| `ops export` | `export` |
+| `ops repartition plan`, `ops repartition apply` | `ops repartition --plan --out FILE`, `ops repartition --from-plan FILE` |
+| `ops migrate --dry-run` | `ops migrate --plan` |
+| `serve-token-digest` | `serve token-digest` |
+| `status --run-id ID` | `show run ID --pipeline NAME` |
+| `status --limit N` | `list runs NAME --limit N` |
+| `validate --serve-project FILE` | `validate FILE` |
+| `check --sample-pages N` | removed; `sample NAME` reads a page and shows its rows |
+| `enrich describe --with-usage` | removed; `status --stage ID` says what the stage has spent |
+<!-- command-check: on -->
+
+### Scripts that read output or write files
+
+- `create manifest`, `detect pagination` and `infer schema` write the manifest. Pass `--plan` to print it, as 0.2.0 did.
+- `create manifest` reads the API to complete the manifest, with `--url` and with `--from-openapi`. Pass `--offline` where a job must send nothing, as 0.2.0 did.
+- The span `clyote-ops.gc` is `clyote-ops.clean`.
+- A Pipeline gives its secrets only to the manifest file it reads. A second file with the same `id` needs its own values.
+
+### The repository address
+
+The repository moved from `clyote/clyote-cli` to `clyote/clyote`. GitHub redirects links, downloads and `git` to the new address, and the image keeps its name, `ghcr.io/clyote/clyote`. The image of 0.2.0 carries the old name in its signature: set `CLYOTE_SOURCE_REPOSITORY=clyote/clyote-cli` when you check it with `deploy/resolve-image.sh`.
+
+### Enrich stages that waited for labels
+
+Rows that 0.2 wrote with an empty classification are not picked up by themselves. After you approve the taxonomy, run this once:
+
+```sh
+clyote run <pipeline> --stage <stage> --with-enrich --backfill <operation>
+```
+
+It writes the rows of the stage again and pays only for results that are not cached. From 0.3.0 on, the first run after the approval classifies the rows that waited.
+
+### AI clients
+
+Restart the client so that it reads the new tool list, and change the approvals you saved: `ops_gc` and `enrich_cache_prune` are `ops_clean`, every repair that writes needs `confirm`, and the prompt `create_connector` is `create_manifest`.
+
+<!-- command-check: off -->
 ## Coming from Runnel 0.1.x
 
 > **This section is new in Clyote 0.2.0.** Everything below the rule that closes this section is the upgrade history of the releases 0.1.0 to 0.1.11, kept as it was written, under the product's former name (Runnel). Read it only if you run one of those releases.
 
-Clyote is the new name of Runnel, and the change is a **hard cut**. There are no aliases, no fallback reads of an old name and no migration of data: a name that changed is changed everywhere, and Clyote does not accept the old spelling. The first release under the new name is 0.2.0, from the repository `clyote/clyote-cli`. The 0.1.x releases stay available where they were published, as history.
+Clyote is the new name of Runnel, and the change is a **hard cut**. There are no aliases, no fallback reads of an old name and no migration of data: a name that changed is changed everywhere, and Clyote does not accept the old spelling. The first release under the new name is 0.2.0, from the repository `clyote/clyote-cli`, which is `clyote/clyote` since 0.3.0. The 0.1.x releases stay available where they were published, as history.
 
 What this means for you: install Clyote beside the old binaries, rename what the table lists in your own files, and give Clyote a destination of its own.
 
@@ -26,7 +161,7 @@ What this means for you: install Clyote beside the old binaries, rename what the
 
 Any other name that carried the old word changed the same way, one for one.
 
-One command line is new rather than renamed: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` start the executable of the same release beside `clyote` ([commands that start another executable](../reference/cli.md#commands-that-start-another-executable)). `runnel` 0.1.x refused `transform` and `enrich`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` work too.
+One command line is new rather than renamed: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the command of that name ([commands of the other surfaces](../reference/cli.md#commands-of-the-other-surfaces)). `runnel` 0.1.x refused `transform` and `enrich`. In 0.2.0 the names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` work too; [0.3.0](#from-020-to-030) has `clyote` alone, and no `transform` word.
 
 ### Convert your own files
 
@@ -39,11 +174,11 @@ Documents, scripts and deployments you wrote are yours to change; Clyote does no
 
 ### A destination written by Runnel
 
-Clyote does not read, write or migrate a destination that Runnel wrote: not its hidden `_runnel/` area, not its `_runnel_*` columns, not its state. When a destination holds the control state that Runnel kept for a pipeline, and none that Clyote wrote, a run, a repair, a `clyote-transform` or `clyote-enrich` run, a view read and `clyote-ops migrate` refuse it with `CLY-CONTRACT-FORMER-NAME-STORE` and write nothing there. Its hint, which `clyote explain CLY-CONTRACT-FORMER-NAME-STORE` prints offline, reads:
+Clyote does not read, write or migrate a destination that Runnel wrote: not its hidden `_runnel/` area, not its `_runnel_*` columns, not its state. When a destination holds the control state that Runnel kept for a pipeline, and none that Clyote wrote, a run, a repair, a `clyote transform` or `clyote enrich` run, a view read and `clyote ops migrate` refuse it with `CLY-CONTRACT-FORMER-NAME-STORE` and write nothing there. Its hint, which `clyote explain CLY-CONTRACT-FORMER-NAME-STORE` prints offline, reads:
 
 > Written by a 0.1.x release under the former name. Clyote does not read or migrate it: use a 0.1.x binary to read it, or write to a new location.
 
-The first half says why the destination is refused: its data is as Runnel left it, and no Clyote command converts it, `clyote-ops migrate` included. The second half is the choice you have, spelled out below. What the check looks for in each destination type is in the [output contract](../reference/output-contract.md#existing-data).
+The first half says why the destination is refused: its data is as Runnel left it, and no Clyote command converts it, `clyote ops migrate` included. The second half is the choice you have, spelled out below. What the check looks for in each destination type is in the [output contract](../reference/output-contract.md#existing-data).
 
 **A local directory destination is not checked.** It keeps its records under the same names in both releases, so nothing tells the two apart and Clyote does not refuse it. Point the Clyote Pipeline at a new directory; do not let it write into one that Runnel wrote.
 
@@ -63,6 +198,7 @@ This page is the operator's path from one release to the next, from 0.1.0 to 0.1
 
 Every statement here is taken from the changelog, from the [output contract](../reference/output-contract.md#existing-data) or from the code at the commit that wrote this page. Where a statement is advice that follows from those facts and not a fact itself, it says so. The maintainers' own checklist for releases, dependency moves and fork dry runs is the [release and upgrades runbook](release-and-upgrades-runbook.md), not this page.
 
+<!-- command-check: on -->
 ## Rules for every upgrade
 
 - **Move all the binaries together.** `runnel`, `runnel-ops`, `runnel-transform`, `runnel-enrich` and `runnel-mcp` are released together and the images hold all five at one version ([release image](release-image.md)). `runnel` probes a companion it starts and refuses one whose version is not exactly its own (`RNL-COMPANION-INCOMPATIBLE`, exit code 2; [CLI reference](../reference/cli.md)). Upgrading by image digest does this for you; with tarballs, replace every binary you use.

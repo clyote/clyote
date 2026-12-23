@@ -114,7 +114,7 @@ const DOCUMENTED_ELSEWHERE: &[(&str, &str, &str)] = &[
     (
         "clyote_serve_transform_exited",
         "docs/operations/transform.md",
-        "described with the Clyote Transform child of a serve project",
+        "described with the `clyote transform` child of a serve project",
     ),
 ];
 
@@ -124,7 +124,11 @@ const DOCUMENTED_ONLY: &[(&str, &str)] = &[];
 
 /// Event names whose literal the patterns of [`events_of`] do not see (name, file that holds the
 /// literal). Add one when an event reaches the emitter through a helper no pattern knows.
-const HELPER_EVENTS: &[(&str, &str)] = &[];
+const HELPER_EVENTS: &[(&str, &str)] = &[
+    ("clyote_more_pages", "core/core/src/product.rs"),
+    ("clyote_cursor_warning", "core/core/src/product.rs"),
+    ("clyote_parallel_adjusted", "core/core/src/product.rs"),
+];
 
 /// `clyote_` strings that are not events: a table, a column, a header, a slot, a key (name, what).
 const NOT_EVENTS: &[(&str, &str)] = &[
@@ -430,8 +434,8 @@ fn collect_rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// `text` with every item under `#[cfg(test)]` (or `cfg(all(test, ..))`) blanked, line for line, so
-/// the line numbers of what is left do not move. An item ends at the `}` or `};` that is indented
-/// like its attribute, or at its own `;` for `mod tests;` and `use`.
+/// the line numbers of what is left do not move. An item ends at the `}`, `};`, `];` or `);` that
+/// is indented like its attribute, or at its own `;` for `mod tests;` and `use`.
 fn without_test_code(text: &str) -> String {
     let attribute = Regex::new(r"^\s*#\[cfg\((?:test|all\(test,.*)\)\]\s*$").expect("cfg pattern");
     let lines: Vec<&str> = text.lines().collect();
@@ -456,7 +460,7 @@ fn without_test_code(text: &str) -> String {
             item
         } else {
             let pad = " ".repeat(indent);
-            let closing = [format!("{pad}}}"), format!("{pad}}};")];
+            let closing = ["}", "};", "];", ");"].map(|end| format!("{pad}{end}"));
             (item..lines.len())
                 .find(|&n| closing.iter().any(|close| lines[n] == close.as_str()))
                 .unwrap_or(lines.len() - 1)
@@ -525,10 +529,13 @@ fn site(source: &Source, offset: usize) -> String {
 /// of its own, so the service is read at each call of `start_telemetry`.
 const SHARED_START: &str = "core/runtime/src/cli.rs";
 
-/// The executable a constant of `clyote_core::product::binary` names, written as a path.
+/// The command surface a constant of `clyote_core::product::binary` names, written as a path.
 fn product_binary(path: &str) -> Option<String> {
     use clyote_core::product::binary;
-    let constant = path.strip_prefix("clyote_core::product::binary::")?;
+    let constant = path
+        .strip_prefix("clyote_core::")
+        .unwrap_or(path)
+        .strip_prefix("product::binary::")?;
     [
         ("CLI", binary::CLI),
         ("OPS", binary::OPS),
@@ -539,22 +546,6 @@ fn product_binary(path: &str) -> Option<String> {
     .iter()
     .find(|(name, _)| *name == constant)
     .map(|(_, value)| (*value).to_owned())
-}
-
-/// The binary a crate directory builds: the name of its first `[[bin]]`.
-fn binary_of(path: &str) -> Option<String> {
-    let directory = path.split("/src/").next()?;
-    let manifest = fs::read_to_string(root().join(directory).join("Cargo.toml")).ok()?;
-    let mut in_binary = false;
-    for line in manifest.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_binary = line == "[[bin]]";
-        } else if in_binary && let Some(rest) = line.strip_prefix("name") {
-            let value = rest.trim_start().strip_prefix('=')?;
-            return Some(value.trim().trim_matches('"').to_owned());
-        }
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -669,7 +660,7 @@ fn metrics_of(sources: &[Source], found: &mut Emitted) {
     let computed = Regex::new(&format!(r##"{INSTRUMENT}\s*(?P<arg>[^"\s)][^)]*)\)"##))
         .expect("computed instrument pattern");
     let service = Regex::new(
-        r##"(?:ProcessTelemetry::from_environment|\bstart_telemetry)\(\s*(?P<arg>"[^"]*"|env!\("CARGO_BIN_NAME"\)|[^,)\s]+)"##,
+        r##"(?:ProcessTelemetry::from_environment|\bstart_telemetry)\(\s*(?P<arg>"[^"]*"|[^,)\s]+)"##,
     )
     .expect("service pattern");
     let mut services: BTreeMap<String, String> = BTreeMap::new();
@@ -713,8 +704,6 @@ fn metrics_of(sources: &[Source], found: &mut Emitted) {
             let arg = arg.as_str();
             let name = if let Some(text) = arg.strip_prefix('"').and_then(|a| a.strip_suffix('"')) {
                 Some(text.to_owned())
-            } else if arg.starts_with("env!") {
-                binary_of(&source.path)
             } else {
                 product_binary(arg)
             };
@@ -725,7 +714,7 @@ fn metrics_of(sources: &[Source], found: &mut Emitted) {
                         .or_insert_with(|| site(source, whole.start()));
                 }
                 None => found.unclassified.push(format!(
-                    "{}: `{arg}` names a service the test cannot read. Pass a literal, `env!(\"CARGO_BIN_NAME\")` or a constant of `clyote_core::product::binary`",
+                    "{}: `{arg}` names a service the test cannot read. Pass a literal or a constant of `clyote_core::product::binary`",
                     site(source, whole.start())
                 )),
             }
@@ -803,6 +792,25 @@ fn spans_of(sources: &[Source], found: &mut Emitted) {
     .iter()
     .map(|pattern| Regex::new(pattern).expect("span table pattern"))
     .collect();
+    // The same table names an operation that another crate also uses by its constant in
+    // `product::telemetry`.
+    let by_constant =
+        Regex::new(r"\bobserved\(\s*clyote_core::product::telemetry::(?P<constant>[A-Z_0-9]+)\b")
+            .expect("span constant pattern");
+    let declared =
+        Regex::new(r##"pub const (?P<constant>[A-Z_0-9]+): &str = "(?P<name>clyote\.[a-z_.]+)";"##)
+            .expect("span constant declaration pattern");
+    let constants: BTreeMap<&str, &str> = sources
+        .iter()
+        .filter(|source| source.path == "core/core/src/product.rs")
+        .flat_map(|source| declared.captures_iter(&source.text))
+        .filter_map(|captures| {
+            Some((
+                captures.name("constant")?.as_str(),
+                captures.name("name")?.as_str(),
+            ))
+        })
+        .collect();
     let unsupported = Regex::new(r"\bstart_span\(").expect("start_span pattern");
     let instants = Regex::new(
         r##"\(\s*"(?P<name>clyote\.[a-z_.]+)"\s*,\s*summary\.\w+\s*,\s*summary\.\w+\s*\)"##,
@@ -849,6 +857,23 @@ fn spans_of(sources: &[Source], found: &mut Emitted) {
                         .entry(name.as_str().to_owned())
                         .or_insert_with(|| site(source, name.start()));
                 }
+            }
+        }
+        for captures in by_constant.captures_iter(&source.text) {
+            let Some(constant) = captures.name("constant") else {
+                continue;
+            };
+            if let Some(name) = constants.get(constant.as_str()) {
+                found
+                    .spans
+                    .entry((*name).to_owned())
+                    .or_insert_with(|| site(source, constant.start()));
+            } else {
+                found.unclassified.push(format!(
+                    "{}: the operation `{}` is no name of `product::telemetry` the test can read",
+                    site(source, constant.start()),
+                    constant.as_str()
+                ));
             }
         }
         for unsupported_call in unsupported.find_iter(&source.text) {
@@ -1301,12 +1326,22 @@ mod tests {
 #[path = "../tests/unit/x.rs"]
 mod x_tests;
 
+#[cfg(test)]
+const FAKE_LIST: &[&str] = &[
+    "clyote_fake_list",
+];
+
+#[cfg(test)]
+static FAKE_CALL: Name = Name::of(
+    "clyote_fake_call",
+);
+
 fn after() { emit("clyote_after"); }
 "#,
     );
     assert!(kept.contains("clyote_real") && kept.contains("clyote_after"));
     assert!(!kept.contains("clyote_fake"));
-    assert_eq!(kept.lines().count(), 14, "the line numbers must not move");
+    assert_eq!(kept.lines().count(), 24, "the line numbers must not move");
 }
 
 #[test]
@@ -1425,7 +1460,14 @@ fn the_lists_of_this_test_match_the_code() {
         }
     }
     for &(service, directory) in COMMAND_FAMILY {
-        let binary = binary_of(&format!("{directory}/src/main.rs"));
+        // The service is the surface's name, whatever the executable file is called.
+        let constant = match service.strip_prefix("clyote-") {
+            Some(surface) => format!("product::binary::{}", surface.to_uppercase()),
+            None => "product::binary::CLI".to_owned(),
+        };
+        let names = sources
+            .iter()
+            .any(|source| source.path.starts_with(directory) && source.text.contains(&constant));
         let starts = sources.iter().any(|source| {
             source.path.starts_with(directory)
                 && (source.text.contains("ProcessTelemetry::from_environment(")
@@ -1436,9 +1478,9 @@ fn the_lists_of_this_test_match_the_code() {
                 "COMMAND_FAMILY: `{directory}` does not start ProcessTelemetry"
             ));
         }
-        if binary.as_deref() != Some(service) {
+        if !names {
             stale.push(format!(
-                "COMMAND_FAMILY: the binary of `{directory}` is {binary:?}, not `{service}`"
+                "COMMAND_FAMILY: `{directory}` does not name its service `{constant}`"
             ));
         }
     }

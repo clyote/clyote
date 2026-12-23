@@ -330,7 +330,7 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
     let unit_digest = crate::run::tables(&valid)["memo_analysis"].operations[0]
         .digest
         .clone();
-    // Build a valid cached hit so analysis_needs_call returns false for all rows and execute() is skipped.
+    // Every result is a cached hit: each row is visited and written again, and no model is called.
     let units =
         clyote_enrich::analysis_units(&valid.block.model, &valid.block.outputs[0].operations[0])
             .unwrap();
@@ -388,11 +388,37 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
             &mut progress,
         )
         .unwrap();
-    assert!(batches.is_empty());
+    assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 4);
     let seen = cache.seen_during_get.lock().unwrap();
     assert!(
         seen.last().copied().unwrap_or(0) >= 3,
         "lease checkpoints must fire during backfill cache lookup, saw {seen:?}"
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_unfit_column_is_named_with_the_type_found_and_never_the_value() {
+    let target = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Utf8, false),
+        Field::new("total", DataType::Int64, true),
+    ]));
+    for (rows, column, found) in [
+        (
+            json!([{"id": "a", "total": 1}, {"id": "b", "total": "canary"}]),
+            "total",
+            "string",
+        ),
+        (json!([{"id": "a", "total": [1]}]), "total", "array"),
+        (json!([{"total": 1}]), "id", "null"),
+    ] {
+        let rows = rows.as_array().unwrap();
+        let (field, type_found) = unfit_column(&target, rows).unwrap();
+        assert_eq!((field.name().as_str(), type_found), (column, found));
+        assert_eq!(
+            to_batches("surveys-test", &target, "memo_analysis", rows),
+            Err(ExecutionError::OutputRowsInvalid)
+        );
+    }
+    assert_eq!(declared_type(target.field(1).data_type()), "integer");
 }

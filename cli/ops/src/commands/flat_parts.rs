@@ -1,22 +1,25 @@
-//! `clyote-ops flat-parts`: finish the flat parts publication of a pipeline whose destination has
+//! `clyote ops flat-parts`: finish the flat parts publication of a pipeline whose destination has
 //! `layout: flat_parts`, as its next run would, without running it. With `--prune`, it also deletes
 //! published names outside each stream's current list, which only a publisher that crashed or lost
 //! to another one between two lists can leave. With `--compact`, it merges each closed day of each
 //! stream into one Parquet file (see `clyote_gcs::flat_parts::compaction`).
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
+use clyote_runtime::pipeline_arg::PipelineName;
 use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
 
 #[derive(clap::Args)]
 pub(crate) struct FlatPartsArgs {
+    #[command(flatten)]
+    name: PipelineName,
     /// The Pipeline document, as `run` takes it.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pipeline: Option<PathBuf>,
     /// Also delete published names outside each stream's current list.
     #[arg(long)]
     prune: bool,
-    /// Also compact each closed day of each stream into one Parquet file.
+    /// Also compact each closed day of each stream into one file.
     #[arg(long)]
     compact: bool,
     /// With --compact: days strictly before this one (YYYY-MM-DD) are closed. Default: today, UTC.
@@ -25,6 +28,10 @@ pub(crate) struct FlatPartsArgs {
     /// With --compact: the most bytes one day's files may hold together (1 MiB to 4 GiB).
     #[arg(long, default_value_t = DEFAULT_MAX_DAY_BYTES)]
     max_day_bytes: u64,
+    /// With --prune or --compact: delete without asking. Needed without a terminal.
+    #[arg(long)]
+    yes: bool,
+    /// Print the result as JSON.
     #[arg(long)]
     json: bool,
 }
@@ -98,7 +105,13 @@ fn concat_code(error: clyote_formats::ConcatError) -> &'static str {
     }
 }
 
-pub(crate) fn flat_parts(args: FlatPartsArgs) -> ExitCode {
+pub(crate) fn flat_parts(mut args: FlatPartsArgs) -> ExitCode {
+    if let Err(code) = args
+        .name
+        .apply(&mut args.pipeline, "ops flat-parts", args.json)
+    {
+        return code;
+    }
     backend(args).unwrap_or_else(|exit| exit.0)
 }
 
@@ -206,6 +219,14 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
             })
         })
         .collect::<Result<Vec<_>, Exit>>()?;
+    if args.prune || args.compact {
+        let question = format!(
+            "Publish the flat parts of {} and delete files? --prune deletes published names \
+             outside each stream's list; --compact replaces the files of a closed day with one.",
+            loaded.pipeline_id
+        );
+        clyote_runtime::consent::require(args.yes, &question, "ops flat-parts", args.json)?;
+    }
     let raw_path = loaded.raw_path();
     let target = FlatPartsTarget {
         pipeline_id: &loaded.pipeline_id,

@@ -1,14 +1,14 @@
 [package]
 name = "clyote-object-store"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 description = "The object storage client port and the object store over it, shared by every object destination. Holds no provider SDK."
 
 [dependencies]
-clyote-core = { path = "../core" }
+clyote-core = { path = "../core", version = "=0.3.0" }
 chrono.workspace = true
 sha2.workspace = true
 hex.workspace = true

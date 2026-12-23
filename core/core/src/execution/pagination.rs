@@ -61,6 +61,8 @@ enum Strategy {
         stop: Option<Template>,
         parameters: Value,
         token: TokenOption,
+        /// The token the first request carries (`start_cursor`); None sends none.
+        start: Option<Value>,
     },
 }
 
@@ -91,6 +93,8 @@ pub(super) struct PageState {
     reductions: u32,
     /// Times the same page was asked for again at the minimum size.
     floor_retries: u32,
+    /// The `stop_condition` of a cursor pagination ended it.
+    ended_by_stop: bool,
     /// The last [`TRAIL_DIGESTS`] token digests in arrival order: what a saved position keeps of
     /// `seen`, so a resumed run still refuses a short token loop.
     trail: Vec<[u8; 32]>,
@@ -100,6 +104,11 @@ pub use super::continuation::PageSnapshot;
 use super::continuation::{MAX_TOKEN_BYTES, TRAIL_DIGESTS};
 
 impl PageState {
+    /// The items of the pages read so far.
+    pub(super) fn items_read(&self) -> usize {
+        self.offset
+    }
+
     /// The position after the page just read, or `None` when no token follows it.
     pub(super) fn snapshot(&self) -> Option<PageSnapshot> {
         Some(PageSnapshot {
@@ -147,6 +156,7 @@ impl PageState {
             size: None,
             reductions: 0,
             floor_retries: 0,
+            ended_by_stop: false,
             trail: Vec::new(),
         }
     }
@@ -420,12 +430,28 @@ fn cursor_strategy(
         Some(_) => return Err(ExecutionError::Configuration),
         None => Value::Object(Map::new()),
     };
+    // A literal, never a template: it is sent as written.
+    let start = match s.get("start_cursor") {
+        None => None,
+        Some(Value::String(text))
+            if !text.is_empty() && text.len() <= MAX_TOKEN_BYTES && !text.contains("{{") =>
+        {
+            Some(Value::String(text.clone()))
+        }
+        Some(Value::Number(number)) => Some(Value::Number(number.clone())),
+        Some(_) => return Err(ExecutionError::Configuration),
+    };
     let Some(o) = paginator.get("paging_token") else {
+        // Without a place to send it, a start cursor would be silently dropped.
+        if start.is_some() {
+            return Err(ExecutionError::Configuration);
+        }
         return Ok(Strategy::Cursor {
             value,
             stop,
             parameters,
             token: TokenOption::Unsent,
+            start,
         });
     };
     let token = match (o["type"].as_str(), o["inject_into"].as_str()) {
@@ -458,11 +484,16 @@ fn cursor_strategy(
         }
         _ => TokenOption::Field(option(o)?),
     };
+    // A `RequestPath` token is the whole URL of the next request.
+    if start.is_some() && matches!(token, TokenOption::Path) {
+        return Err(ExecutionError::Configuration);
+    }
     Ok(Strategy::Cursor {
         value,
         stop,
         parameters,
         token,
+        start,
     })
 }
 
@@ -547,6 +578,41 @@ impl Pagination {
         self.reduction.is_some()
     }
 
+    /// The token the request being built sends: the one the last page gave, or the start
+    /// cursor on the first page.
+    fn sent_token<'a>(&'a self, state: &'a PageState) -> Option<&'a Value> {
+        state.token.as_ref().or(match &self.strategy {
+            Strategy::Cursor { start, .. } if state.page == 0 => start.as_ref(),
+            _ => None,
+        })
+    }
+
+    /// Whether the pages are followed by a token each response gives.
+    pub(super) fn reads_tokens(&self) -> bool {
+        matches!(self.strategy, Strategy::Cursor { .. })
+    }
+
+    /// Whether the read of `state` ended because its response gave no next token: a cursor
+    /// pagination that its `stop_condition` did not end.
+    pub(super) fn ended_without_token(&self, state: &PageState) -> bool {
+        self.reads_tokens() && !state.ended_by_stop
+    }
+
+    /// Whether the paginator counts pages of a size, so that a shorter page ends the read.
+    pub(super) fn counts_by_size(&self) -> bool {
+        matches!(self.strategy, Strategy::Increment { .. }) && self.size.is_some()
+    }
+
+    /// Whether a response of `items` items to the request of `state` ends a counted read by
+    /// being shorter than its size. A read that does not start at the first page is left out: what
+    /// it reads is not all the response counts.
+    pub(super) fn ends_short(&self, state: &PageState, items: usize) -> bool {
+        matches!(&self.strategy, Strategy::Increment { start, .. } if *start <= 1)
+            && self
+                .effective_size(state)
+                .is_some_and(|size| items > 0 && items < size)
+    }
+
     /// The page size the next request asks for.
     fn effective_size(&self, state: &PageState) -> Option<usize> {
         state.size.or(self.size)
@@ -612,7 +678,7 @@ impl Pagination {
                 token: TokenOption::Field(field),
                 ..
             } => {
-                if let Some(token) = &state.token {
+                if let Some(token) = self.sent_token(state) {
                     options.push((field, scalar(token)?));
                 }
             }
@@ -625,7 +691,7 @@ impl Pagination {
     }
 
     /// The token the request being built carries, which a request template reads as
-    /// `next_page_token.next_page_token`: null on the first page.
+    /// `next_page_token.next_page_token`: null on the first page without a start cursor.
     pub(super) fn current_token(&self, state: &PageState) -> Value {
         match &self.strategy {
             Strategy::Increment { start, offset, .. } if state.page > 0 => {
@@ -636,7 +702,7 @@ impl Pagination {
                 };
                 number.map_or(Value::Null, Value::from)
             }
-            Strategy::Cursor { .. } => state.token.clone().unwrap_or(Value::Null),
+            Strategy::Cursor { .. } => self.sent_token(state).cloned().unwrap_or(Value::Null),
             Strategy::Increment { .. } => Value::Null,
         }
     }
@@ -647,7 +713,7 @@ impl Pagination {
         &'a self,
         state: &'a PageState,
     ) -> Option<(&'a [String], &'a Value)> {
-        match (&self.strategy, &state.token) {
+        match (&self.strategy, self.sent_token(state)) {
             (
                 Strategy::Cursor {
                     token: TokenOption::Body(field, _),
@@ -725,6 +791,8 @@ impl Pagination {
         page: PageResponse<'_>,
         follow_next: bool,
     ) -> Result<bool> {
+        // The token that requested this page, before it is replaced below.
+        let sent = self.sent_token(state).cloned();
         state.page += 1;
         state.offset += page.items;
         // A page got through: the reductions that were needed to get it through are spent.
@@ -743,6 +811,7 @@ impl Pagination {
             stop,
             parameters,
             token: option,
+            start,
         } = &self.strategy
         else {
             if page.items == 0 {
@@ -763,7 +832,7 @@ impl Pagination {
                     last_record: page.last_record,
                     record: page.last_record,
                     last_page_size: page.records,
-                    last_page_token_value: state.token.as_ref(),
+                    last_page_token_value: sent.as_ref(),
                     page_size: size,
                     parameters: &parameters,
                 };
@@ -788,14 +857,14 @@ impl Pagination {
             last_record: page.last_record,
             record: page.last_record,
             last_page_size: page.records,
-            // The token that requested this page, before it is replaced below.
-            last_page_token_value: state.token.as_ref(),
+            last_page_token_value: sent.as_ref(),
             page_size: size,
             parameters,
         };
         if let Some(stop) = stop
             && stop_holds(&stop.page_value(context, &page)?)
         {
+            state.ended_by_stop = true;
             return Ok(false);
         }
         let token = value.page_value(context, &page)?;
@@ -822,7 +891,14 @@ impl Pagination {
         } else {
             (token, text)
         };
-        let digest: [u8; 32] = sha2::Sha256::digest(key.as_bytes()).into();
+        let digest_of = |text: &str| -> [u8; 32] { sha2::Sha256::digest(text.as_bytes()).into() };
+        // The start cursor was asked for too: an API that hands it back would loop.
+        if state.page == 1
+            && let Some(start) = start
+        {
+            state.seen.insert(digest_of(&scalar(start)?));
+        }
+        let digest = digest_of(&key);
         if !state.seen.insert(digest) {
             return Err(ExecutionError::PageTokenRepeated);
         }

@@ -67,7 +67,32 @@ pub(crate) fn reject_unknown_fields(
     }
 }
 
+/// Parse the bytes of a document. A Pipeline's `extract` block is lifted to its top level (see
+/// [`crate::documents::lift_extract`]), so nothing that reads a Pipeline knows the block.
 pub(crate) fn parse_document(
+    bytes: &[u8],
+    document: &'static str,
+    path: &Path,
+) -> Result<Value, Diagnostic> {
+    if document == "pipeline" {
+        parse_pipeline(bytes, path).map(|(value, _)| value)
+    } else {
+        parse_as_written(bytes, document, path)
+    }
+}
+
+/// [`parse_document`] of a Pipeline, with whether it wrote an `extract` block: a diagnostic about
+/// a key of that block names the path under it.
+pub(crate) fn parse_pipeline(bytes: &[u8], path: &Path) -> Result<(Value, bool), Diagnostic> {
+    let mut value = parse_as_written(bytes, "pipeline", path)?;
+    let under_extract = crate::documents::lift_extract(&mut value)?;
+    if !under_extract {
+        crate::documents::refuse_parallel_at_top(&value)?;
+    }
+    Ok((value, under_extract))
+}
+
+fn parse_as_written(
     bytes: &[u8],
     document: &'static str,
     path: &Path,
@@ -104,30 +129,42 @@ pub(crate) fn parse_document(
     if let Ok(value) = parse_strict_json(bytes) {
         return Ok(value);
     }
-    let malformed = || {
-        diagnostic(
-            "CLY-DOCUMENT-MALFORMED",
-            document,
-            "",
-            "Document is not valid supported YAML.",
-        )
-    };
     match parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::Error) {
         Ok(value) => Ok(value),
         // A repeated key is no parse error for a YAML reader. It is accepted only when keeping the
         // first and keeping the last give the same document, so no parser can read it two ways.
-        Err(_) => {
+        Err(strict) => {
+            let malformed = |what| {
+                diagnostic(
+                    "CLY-DOCUMENT-MALFORMED",
+                    document,
+                    "",
+                    located(&strict, what),
+                )
+            };
             let first = parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::FirstWins)
-                .map_err(|_| malformed())?;
+                .map_err(|_| malformed(NOT_YAML))?;
             let last = parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::LastWins)
-                .map_err(|_| malformed())?;
+                .map_err(|_| malformed(NOT_YAML))?;
             if first == last {
                 Ok(first)
             } else {
-                Err(malformed())
+                Err(malformed("A key is written twice, with different values"))
             }
         }
     }
+}
+
+const NOT_YAML: &str = "Document is not valid supported YAML";
+
+/// `what` with the line and column the reader stopped at. The reader's own text is not used: it
+/// can quote the document, and a line of a document can hold a value.
+fn located(error: &serde_saphyr::Error, what: &'static str) -> &'static str {
+    let text = match error.location() {
+        Some(at) => format!("{what}: line {}, column {}.", at.line(), at.column()),
+        None => format!("{what}."),
+    };
+    crate::diagnostics::dynamic_message(text, NOT_YAML)
 }
 
 /// Parse an externally loaded YAML configuration with duplicate and merge keys disabled.
@@ -140,12 +177,12 @@ pub fn parse_config_yaml(bytes: &[u8]) -> Result<Value, Diagnostic> {
             "Document exceeds the 16 MiB validation limit.",
         ));
     }
-    parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::Error).map_err(|_| {
+    parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::Error).map_err(|error| {
         diagnostic(
             "CLY-DOCUMENT-MALFORMED",
             "configuration",
             "",
-            "Document is not valid supported YAML.",
+            located(&error, NOT_YAML),
         )
     })
 }
@@ -195,22 +232,28 @@ pub(crate) fn read_config_file(
     document: &'static str,
 ) -> Result<Vec<u8>, ValidationFailure> {
     let failure = |code, message| ValidationFailure(vec![diagnostic(code, document, "", message)]);
-    let mut file = std::fs::File::open(path)
-        .map_err(|_| failure("CLY-FILE-READ", "Document file could not be read."))?;
-    if file
-        .metadata()
-        .is_ok_and(|metadata| metadata.len() > MAX_CONFIG_BYTES as u64)
-    {
-        return Err(failure(
-            "CLY-DOCUMENT-TOO-LARGE",
-            "Document exceeds the 16 MiB validation limit.",
-        ));
-    }
-    let mut bytes = Vec::new();
-    file.by_ref()
-        .take((MAX_CONFIG_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|_| failure("CLY-FILE-READ", "Document file could not be read."))?;
+    let bytes = match crate::candidate::held(path) {
+        Some(held) => held,
+        None => {
+            let mut file = std::fs::File::open(path)
+                .map_err(|_| failure("CLY-FILE-READ", "Document file could not be read."))?;
+            if file
+                .metadata()
+                .is_ok_and(|metadata| metadata.len() > MAX_CONFIG_BYTES as u64)
+            {
+                return Err(failure(
+                    "CLY-DOCUMENT-TOO-LARGE",
+                    "Document exceeds the 16 MiB validation limit.",
+                ));
+            }
+            let mut bytes = Vec::new();
+            file.by_ref()
+                .take((MAX_CONFIG_BYTES + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| failure("CLY-FILE-READ", "Document file could not be read."))?;
+            bytes
+        }
+    };
     if bytes.len() > MAX_CONFIG_BYTES {
         return Err(failure(
             "CLY-DOCUMENT-TOO-LARGE",

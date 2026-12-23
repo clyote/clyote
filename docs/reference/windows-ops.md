@@ -1,7 +1,7 @@
 # Windows operator commands
 
-These examples use PowerShell and native Windows x86_64 executables for
-`clyote`, `clyote-transform`, `clyote-enrich`, and `clyote-ops`. Set the paths to your binaries
+These examples use PowerShell and a native Windows x86_64 `clyote.exe`, which holds
+the transform stages, `clyote enrich` and `clyote ops`. Set the paths to your binary
 and pipeline documents. The call operator `&` runs an executable stored in a
 variable, including when its path contains spaces. Native Windows builds and
 these commands have not yet been verified by the platform CI; use the supported
@@ -10,9 +10,6 @@ WSL/Linux path for production until they have been validated.
 ```powershell
 $bin = 'C:\Clyote Tools\bin'
 $clyote = Join-Path $bin 'clyote.exe'
-$clyoteTransform = Join-Path $bin 'clyote-transform.exe'
-$clyoteEnrich = Join-Path $bin 'clyote-enrich.exe'
-$ops = Join-Path $bin 'clyote-ops.exe'
 
 $repo = 'C:\Clyote Projects'
 $raw = Join-Path $repo 'pipelines\pokemon\pipeline.yaml'
@@ -42,20 +39,20 @@ enrichment, configure the credentials and access required by the pipeline.
 ## Validate and run
 
 ```powershell
-& $clyote validate --pipeline $raw
-& $clyote run --pipeline $raw --idempotency-key 'pokemon-2026-11-28' --json
+& $clyote validate $raw
+& $clyote run $raw --idempotency-key 'pokemon-2026-11-28' --json
 $runExit = $LASTEXITCODE
 
-& $clyoteTransform validate --pipeline $project
-& $clyoteTransform run --pipeline $project --idempotency-key 'pokemon-transform-2026-11-28' --json
+& $clyote validate $project
+& $clyote run $project --idempotency-key 'pokemon-transform-2026-11-28' --json
 
-& $clyoteEnrich validate --pipeline $enrich
-& $clyoteEnrich plan --pipeline $enrich --json
-& $clyoteEnrich run --pipeline $enrich --idempotency-key 'calls-2026-11-28' --json
+& $clyote validate $enrich
+& $clyote run $enrich --plan --json
+& $clyote run $enrich --with-enrich --idempotency-key 'calls-2026-11-28' --json
 ```
 
-Run validation successfully before starting the corresponding run. `clyote-enrich plan`
-estimates calls and cost. `clyote-enrich run` can incur provider charges. Use a new
+Run validation successfully before starting the corresponding run. `clyote run --plan`
+estimates calls and cost. `clyote run --with-enrich` can incur provider charges. Use a new
 idempotency key for a new logical run and reuse the original key when retrying it.
 Capture `$LASTEXITCODE` immediately after each native command when scripting.
 During a foreground run, press Ctrl+C in its console to request cooperative
@@ -63,19 +60,9 @@ cancellation. A run that completes cancellation reports exit code `4`.
 `Stop-Process` forcibly terminates a process, so use Ctrl+C when you need the
 run to record its cancellation.
 
-The companions are their own executables: run `clyote-transform` and
-`clyote-enrich` directly, or through `clyote transform` and `clyote enrich`,
-which start the executable beside `clyote` and wait for it (on Windows the
-process is not replaced, and this path is not exercised by the test suite).
-`clyote serve` and the MCP server find the companions in the directory of the
-running executable; set the override variables if the executables live elsewhere.
-
-```powershell
-$env:CLYOTE_TRANSFORM_BIN = $clyoteTransform
-$env:CLYOTE_ENRICH_BIN = $clyoteEnrich
-& $clyoteTransform validate --pipeline $project
-& $clyoteEnrich validate --pipeline $enrich
-```
+No Windows build is published, and nothing on Windows is exercised by the test
+suite. `clyote serve` and the MCP server run the same file for the transform and
+enrich commands.
 
 ## Inspect runs and preview cleanup
 
@@ -87,22 +74,22 @@ inspection commands if the destination sets a prefix.
 $pipeline = 'PIPELINE_FILE'
 $runId = '00000000-0000-0000-0000-000000000001'
 
-& $clyote status --pipeline $pipeline --run-id $runId --json
-& $ops history audit --pipeline $pipeline --json
-& $ops gc --pipeline $raw --json
+& $clyote show run $runId --pipeline $pipeline --json
+& $clyote ops history audit $pipeline --json
+& $clyote ops clean $raw --plan --json
 ```
 
-Garbage collection lists candidates by default; it deletes nothing without
-`--delete`.
+With `--plan`, `ops clean` lists the candidates and deletes nothing; without it, it asks first, and
+needs `--yes` without a terminal.
 
 If you use a DuckDB destination, use executables built with the `duckdb`
 feature. For dynamically linked executables, copy the matching Windows x86_64
 `duckdb.dll` into the executable directory before running them. Pass the DuckDB
-Pipeline document to `--pipeline`:
+Pipeline document to the command (`show run` takes it with `--pipeline`):
 
 ```powershell
-& $clyote status --pipeline $pipeline --run-id $runId --json
-& $ops history audit --pipeline $pipeline --json
+& $clyote show run $runId --pipeline $pipeline --json
+& $clyote ops history audit $pipeline --json
 ```
 
 See the [CLI reference](cli.md#exit-codes) for process exit codes.

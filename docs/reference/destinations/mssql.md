@@ -4,9 +4,9 @@
 
 | Fact | mssql |
 |---|---|
-| Evidence | Tested against the SQL Server 2019 engine (Azure SQL Edge). |
+| Evidence | Tested against SQL Server 2022, on every pull request. |
 | Stability | Stable |
-| Cargo feature | `mssql` |
+| Cargo feature | `mssql` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. By the primary key, in the database, with a `MERGE` under `HOLDLOCK` and `TABLOCKX`. A larger typed cursor wins when one is declared. |
@@ -15,41 +15,43 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `mssql` job of the Gate, against a SQL Server 2022 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `host`, `database` |
-| Against a live service | Run against Azure SQL Edge. Not run against another SQL Server edition or against Azure SQL. |
+| Against a live service | Run against SQL Server 2022 in a container, and earlier against Azure SQL Edge (the 2019 engine). Not run against Azure SQL. |
 
 
 Enable the CLI feature `mssql` to use the destination type `mssql`. Use a SQL
 Server database with compatibility level 130 or later for `OPENJSON`.
 
-**Status.** The destination is tested in this repository against Azure SQL Edge, a
-disposable server with the SQL Server 2019 engine, over a plain loopback connection with SQL
-authentication. [What was run](#what-was-run) lists the tests and
-[What was not run](#what-was-not-run) lists what stays unproved, among them SQL Server 2022,
-Azure SQL and TLS to a real server.
+**Status.** The destination is tested in this repository against a disposable SQL Server 2022
+container, in the `mssql` job of the Gate, over a plain loopback connection with SQL
+authentication. It was written against Azure SQL Edge, which has the 2019 engine.
+[What was run](#what-was-run) lists the tests and [What was not run](#what-was-not-run) lists what
+stays unproved, among them Azure SQL and TLS to a real server.
 
 ```yaml
 api_version: clyote/v1
 kind: pipeline
 id: entries-sql
-source:
-  manifest: entries-api
-destination:
-  manifest: mssql
-  config:
-    host: sql.example.invalid
-    port: 1433
-    database: entries
-    target_schema: dbo
-    username: writer
-  secrets:
-    password_secret: env:MSSQL_PASSWORD
-output:
-  write_mode: append
-streams:
-  - name: entries
-    sync_mode: full_refresh
+
+extract:
+  source:
+    manifest: entries-api
+  destination:
+    manifest: mssql
+    config:
+      host: sql.example.invalid
+      port: 1433
+      database: entries
+      target_schema: dbo
+      username: writer
+    secrets:
+      password_secret: env:MSSQL_PASSWORD
+  streams:
+    - name: entries
+      sync_mode: full_refresh
+  output:
+    write_mode: append
 ```
 
 TLS is required by default and the driver verifies the server certificate.
@@ -142,7 +144,7 @@ uncommitted rows; no test covers that case.
 one SQL Server transaction that replaces or adds the window's rows and records the repair's progress in the
 `clyote_control_objects` row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations)
 for what each `--dedup` does and what a failure leaves behind. The account needs `DELETE` on the stream's table besides
-the privileges above. Repair ran end to end against a disposable SQL Server 2022 container (a window, repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair abandon`, a lost connection and a killed process while a window waits on a lock, a bound a `DATE` column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`), the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `mssql` job; [evidence](../repair.md#evidence-per-destination)).
+the privileges above. Repair ran end to end against a disposable SQL Server 2022 container (a window, repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair --abandon`, a lost connection and a killed process while a window waits on a lock, a bound a `DATE` column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`), the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `mssql` job; [evidence](../repair.md#evidence-per-destination)).
 
 ## Schema drift
 
@@ -163,16 +165,14 @@ For `CLY-MSSQL-DESTINATION-DATABASE-FAILED` the failure also carries a closed `r
 
 - Table and column names are checked and quoted. A name longer than 128 characters is refused.
 - The destination never drops a table and never changes the type of a column.
-- `clyote status` does not read SQL Server's control tables; the run record in the database is
-  the source of truth.
+- The run record in the database is the source of truth, and `clyote status` reads it.
 - A parallel plan of a move statement can deadlock with itself, so every move statement runs
   with `OPTION (MAXDOP 1)`.
 
 ## What was run
 
-Against Azure SQL Edge, one container at a time, with the tests in
-`adapters/mssql/tests/destination.rs` and `cli/extract/tests/mssql_destination.rs`, each run
-alone and then as a suite:
+On every pull request against SQL Server 2022, and before that against Azure SQL Edge, with the tests in
+`adapters/mssql/tests/destination.rs` and `cli/extract/tests/mssql_destination.rs`:
 
 - 24 destination tests: thirty concurrent runs produce a single commit; two racing runs have one
   committer in each of thirty rounds; two connections of one database do not block each other;
@@ -188,8 +188,7 @@ alone and then as a suite:
 
 ## What was not run
 
-- SQL Server 2022 and Azure SQL Database. The engine under test is the 2019 one. The code avoids
-  2022-only forms (the two-argument `ISJSON`), but only that engine ran.
+- Azure SQL Database. The code avoids forms that only the 2022 engine has (the two-argument `ISJSON`).
 - TLS and Microsoft Entra ID tokens against a real server.
 - A lease that expires during a long publication, and large volumes.
 - A reader at `READ UNCOMMITTED`.

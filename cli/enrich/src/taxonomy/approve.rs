@@ -1,4 +1,4 @@
-//! `clyote-enrich taxonomy approve`: from an edited draft to the approved taxonomy file.
+//! `clyote enrich taxonomy approve`: from an edited draft to the approved taxonomy file.
 //!
 //! In order: the draft is read and checked (an invalid edit is refused, and so is a taxonomy that is
 //! already approved); the pipeline is checked offline and its smart classification selected; the
@@ -153,15 +153,31 @@ fn write_new(path: &Path, text: &str) -> Result<bool, String> {
     }
 }
 
-/// The destination block of the Pipeline document, as the person wrote it, which a stub beside
-/// the document repeats.
-fn destination_block(documents: &Documents) -> Option<serde_json::Value> {
+/// The destination block the stage `stage` writes to, as the person wrote it, which a stub
+/// beside the document repeats.
+fn destination_block(documents: &Documents, stage: &str) -> Option<serde_json::Value> {
     let text = std::fs::read_to_string(documents.pipeline.as_ref()?).ok()?;
     let document: serde_json::Value = serde_saphyr::from_str(&text).ok()?;
+    written_destination(&document, stage).cloned()
+}
+
+/// The stage's own `destination`, else the extraction's: under `extract`, or at the top in the
+/// older form.
+fn written_destination<'a>(
+    document: &'a serde_json::Value,
+    stage: &str,
+) -> Option<&'a serde_json::Value> {
     document
-        .get("destination")
+        .get("enrich")
+        .and_then(|stages| stages.get(stage))
+        .and_then(|stage| stage.get("destination"))
+        .or_else(|| {
+            document
+                .get("extract")
+                .unwrap_or(document)
+                .get("destination")
+        })
         .filter(|block| block.is_object())
-        .cloned()
 }
 
 /// The `manifests` directory of the bundle that holds the Pipeline in `directory`: the one
@@ -210,7 +226,8 @@ pub fn execute(args: &ApproveArgs, console: &mut dyn Console) -> u8 {
     let mut files = Vec::new();
     let mut backfill_id = None;
     if target.classification.on_version_change != VersionChange::NewItemsOnly {
-        let destination = destination_block(&args.documents);
+        // A stage is loaded under its own id.
+        let destination = destination_block(&args.documents, &valid.loaded.pipeline_id);
         let stub = match backfill::stub(&valid, &target, &approved, destination.as_ref()) {
             Ok(stub) => stub,
             Err(diagnostic) => return failed(console, json, diagnostic),
@@ -289,3 +306,7 @@ pub fn execute(args: &ApproveArgs, console: &mut dyn Console) -> u8 {
     }
     EXIT_SUCCESS
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/taxonomy/approve.rs"]
+mod tests;

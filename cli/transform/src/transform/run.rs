@@ -14,7 +14,7 @@
 //! grow with the number of rows.
 //!
 //! The commit protocol (output pipelines `<pipeline>--<table>`, keys, lease, replay) is the
-//! shared derived-output runner's, `clyote_runtime::derived`. This module keeps what is Clyote Transform's:
+//! shared derived-output runner's, `clyote_runtime::derived`. This module keeps what is `clyote-transform`'s:
 //! the `transform` block read as a [`TransformPlan`], and the stage as a closure over DataFusion,
 //! [`SqlProducer`].
 
@@ -77,15 +77,11 @@ pub struct Stage<C> {
 }
 
 impl<C> Stage<C> {
-    /// The shared runner's stage, with Clyote Transform's SQL as the producer of each output's rows.
+    /// The shared runner's stage, with `clyote-transform`'s SQL as the producer of each output's rows.
     fn into_derived(self) -> derived::Stage<C> {
         derived::Stage {
             block: Block::TRANSFORM,
-            producer: Box::new(SqlProducer {
-                kind: self.plan.kind,
-                memory_bytes: self.memory_bytes,
-                targets: BTreeMap::new(),
-            }),
+            producer: Box::new(SqlProducer::new(self.plan.kind, self.memory_bytes)),
             specs: self.plan.outputs,
             outputs: self.outputs,
             runner: self.runner,
@@ -98,23 +94,35 @@ impl<C> Stage<C> {
 
 /// The stage as a closure over DataFusion: each output's SQL runs over the captured relations and
 /// its result is checked against the destination table schema.
-struct SqlProducer {
+pub(crate) struct SqlProducer {
     kind: TargetKind,
     memory_bytes: u64,
     targets: BTreeMap<String, SchemaRef>,
+}
+
+impl SqlProducer {
+    pub(crate) fn new(kind: TargetKind, memory_bytes: u64) -> Self {
+        Self {
+            kind,
+            memory_bytes,
+            targets: BTreeMap::new(),
+        }
+    }
 }
 
 impl OutputProducer for SqlProducer {
     fn prepare(&mut self, outputs: &[OutputSpec]) -> Result<(), ExecutionError> {
         self.targets.clear();
         for output in outputs {
-            let target = self.kind.declared_schema(&output.schema)
-            .map_err(|error| {
-                eprintln!(
-                    "transform output {}: its declared schema does not give table columns: {error:?}",
-                    output.table
-                );
-                error
+            let target = self.kind.declared_schema(&output.schema).inspect_err(|_| {
+                // Named as `validate` names them.
+                for finding in crate::validate::column_type_findings(output) {
+                    eprintln!(
+                        "{}: {}",
+                        finding.diagnostic.code,
+                        finding.detail.unwrap_or_default()
+                    );
+                }
             })?;
             self.targets.insert(output.table.clone(), target);
         }
@@ -208,7 +216,7 @@ impl OutputProducer for SqlProducer {
     }
 
     /// The output's SQL over the spooled input, read batch by batch, with each result batch
-    /// checked and handed to `emit` as the query makes it. The input's size has Clyote Transform's own
+    /// checked and handed to `emit` as the query makes it. The input's size has `clyote-transform`'s own
     /// limits, in rows and bytes of tables; the memory budget bounds the query's working memory.
     fn produce_streaming(
         &mut self,
@@ -295,12 +303,6 @@ impl clyote_transform::Relation for SpooledRelation {
     }
 }
 
-/// Whether the loaded pipeline has an `enrich` block, which Clyote Enrich runs and Clyote Transform refuses.
-pub fn has_enrich(loaded: &ValidatedConfiguration) -> bool {
-    clyote_core::transform::pipeline_document(&loaded.pipeline_bytes)
-        .is_some_and(|pipeline| pipeline.get("enrich").is_some())
-}
-
 /// Whether the loaded pipeline has a `transform` block.
 pub fn has_block(loaded: &ValidatedConfiguration) -> bool {
     clyote_core::transform::pipeline_document(&loaded.pipeline_bytes)
@@ -364,8 +366,16 @@ pub fn plan_of(
 }
 
 /// Reads one SQL file: a regular text file of at most 1 MiB, whose real path (links resolved) is
-/// inside the pipeline directory. A link that leaves the directory is not read.
-fn read_sql(dir: &Path, path: &Path) -> Option<String> {
+/// inside the pipeline directory. A link that leaves the directory is not read. A file held before
+/// it is written (see [`clyote_core::candidate`]) is read under the same limits.
+pub(super) fn read_sql(dir: &Path, path: &Path) -> Option<String> {
+    if let Some(bytes) = clyote_core::candidate::held(path) {
+        let inside = clyote_core::candidate::resolved(path)
+            .starts_with(clyote_core::candidate::resolved(dir));
+        return (inside && bytes.len() as u64 <= MAX_SQL_BYTES)
+            .then(|| String::from_utf8(bytes).ok())
+            .flatten();
+    }
     let real = std::fs::canonicalize(path).ok()?;
     if !real.starts_with(std::fs::canonicalize(dir).ok()?) {
         return None;

@@ -1,13 +1,14 @@
-//! `clyote-ops migrate`: move the data of a pipeline's destination to the current output contract
+//! `clyote ops migrate`: move the data of a pipeline's destination to the current output contract
 //! version, in place, one version at a time.
 //!
 //! Object destinations (local, GCS, S3, Azure Blob) have each committed part rewritten under a new
 //! commit with the renamed column; table destinations rename the column with their own
 //! `ALTER TABLE`. The version is recorded last, so a run that stopped halfway is finished by
-//! running the command again. With `--dry-run` nothing is written, renamed or deleted.
+//! running the command again. With `--plan` nothing is written, renamed or deleted; otherwise the
+//! person is asked, or `--yes` given.
 //!
-//! The Pipeline file may also declare stages (`transform` for Clyote Transform, `enrich` for
-//! Clyote Enrich). A stage keeps its state in a pipeline of its own, `<stage>`, and writes each
+//! The Pipeline file may also declare stages (`transform` for `clyote-transform`, `enrich` for
+//! `clyote enrich`). A stage keeps its state in a pipeline of its own, `<stage>`, and writes each
 //! output table through the pipeline `<stage>--<table>`, so the command migrates those too (see
 //! [`super::migrate_stages`]): each is moved exactly as the Pipeline's own destination is, and a
 //! stage that never ran, or an output it never wrote, is reported as holding nothing.
@@ -23,7 +24,8 @@ use clyote_core::destinations::{
 use clyote_core::diagnostic_registry::with_hint;
 use clyote_core::output_contract::CONTRACT_VERSION;
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::{log, telemetry};
+use clyote_runtime::pipeline_arg::{self, PipelineName};
+use clyote_runtime::{consent, log, telemetry};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -31,15 +33,21 @@ use std::time::Duration;
 
 #[derive(clap::Args)]
 pub(crate) struct MigrateArgs {
+    #[command(flatten)]
+    name: PipelineName,
     /// The Pipeline whose destination is migrated.
-    #[arg(long)]
-    pipeline: PathBuf,
+    #[arg(long, hide = true)]
+    pipeline: Option<PathBuf>,
     /// Report what would be rewritten or renamed, and write, rename and delete nothing.
+    #[arg(long, conflicts_with = "yes")]
+    plan: bool,
+    /// Migrate without asking. Needed without a terminal.
     #[arg(long)]
-    dry_run: bool,
+    yes: bool,
     /// Total deadline of the command (1 to 604800 seconds).
     #[arg(long, default_value_t = 3600)]
     timeout_seconds: u64,
+    /// Print the result as JSON.
     #[arg(long)]
     json: bool,
 }
@@ -76,7 +84,7 @@ struct Report {
     /// The version the data had; `None` for a destination with no data.
     from: Option<u32>,
     steps: Vec<StepReport>,
-    /// Steps a dry run did not report because they start from data it did not change.
+    /// Steps a plan did not report because they start from data it did not change.
     steps_remaining: usize,
 }
 
@@ -197,12 +205,22 @@ fn unavailable(stage: &'static str) -> Failure {
 }
 
 pub(crate) fn migrate(args: MigrateArgs) -> ExitCode {
-    let loaded = match super::load_pipeline(Some(&args.pipeline)) {
+    const COMMAND: &str = "ops migrate";
+    let mut pipeline = args.pipeline.clone();
+    let pipeline = match args
+        .name
+        .apply(&mut pipeline, COMMAND, args.json)
+        .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
+    {
+        Ok(path) => path,
+        Err(code) => return code,
+    };
+    let loaded = match super::load_pipeline(Some(&pipeline)) {
         Ok(loaded) => loaded,
         Err(failure) => {
             return finish(
                 args.json,
-                args.dry_run,
+                args.plan,
                 Err(Failure::refused(
                     clyote_runtime::load::operator_configuration_refusal(&failure),
                 )),
@@ -210,18 +228,28 @@ pub(crate) fn migrate(args: MigrateArgs) -> ExitCode {
         }
     };
     // Every pipeline of every stage is found, and every document loads, before the first write.
-    let found = match migrate_stages::find(&args.pipeline, &loaded) {
+    let found = match migrate_stages::find(&pipeline, &loaded) {
         Ok(found) => found,
         Err(failure) => {
             return finish(
                 args.json,
-                args.dry_run,
+                args.plan,
                 Err(Failure::refused(
                     clyote_runtime::load::operator_configuration_refusal(&failure),
                 )),
             );
         }
     };
+    if !args.plan {
+        let question = format!(
+            "This rewrites committed data of pipeline {} and of its stages to output contract \
+             version {CONTRACT_VERSION}; --plan says what would change. Continue?",
+            loaded.pipeline_id
+        );
+        if let Err(exit) = consent::require(args.yes, &question, COMMAND, args.json) {
+            return exit.0;
+        }
+    }
     // The child span of the `clyote-ops.migrate` span that `main` opens and counts: one for the whole
     // command, whatever the number of pipelines it moves (the Pipeline's own, each stage, each
     // output). It carries the outcome and the mode of the Pipeline's own destination, and is not
@@ -235,7 +263,7 @@ pub(crate) fn migrate(args: MigrateArgs) -> ExitCode {
     };
     let mode = result.as_ref().map_or("none", |done| done.pipeline.mode);
     operation.finish_span(outcome, &[("mode", mode)]);
-    finish(args.json, args.dry_run, result)
+    finish(args.json, args.plan, result)
 }
 
 /// The Pipeline's own destination, then each pipeline of each stage in the order the file declares
@@ -300,7 +328,7 @@ fn run(
         }
         ContractMigration::Objects => objects(args, loaded, timeout),
         ContractMigration::Tables => {
-            let control = match open_control(loaded, args.dry_run) {
+            let control = match open_control(loaded, args.plan) {
                 Ok(control) => control,
                 // A destination with no control store (ClickHouse) records no version: the
                 // renames are idempotent by the column names the tables hold.
@@ -332,10 +360,10 @@ fn run(
                             control_database: database.as_deref(),
                             tables: &tables,
                             renames: step.renames,
-                            dry_run: args.dry_run,
+                            dry_run: args.plan,
                         })
                         .map_err(rename_failure)?;
-                    let mut report = table_step(step, &renamed, args.dry_run);
+                    let mut report = table_step(step, &renamed, args.plan);
                     adopt_identities(control, loaded, step, args, timeout, &mut report)?;
                     Ok(report)
                 },
@@ -343,7 +371,7 @@ fn run(
         }
         ContractMigration::VersionOnly => {
             // A destination with no control store keeps no version to record.
-            let control = match open_control(loaded, args.dry_run) {
+            let control = match open_control(loaded, args.plan) {
                 Ok(control) => control,
                 Err(ControlOpenError::Unsupported) => None,
                 Err(error) => return Err(control_failure(loaded, error)),
@@ -477,28 +505,29 @@ fn versionless_tables(
                 control_database: None,
                 tables: &[],
                 renames: step.renames,
-                dry_run: args.dry_run,
+                dry_run: args.plan,
             })
             .map_err(rename_failure)?;
         if renamed.iter().any(|table| !table.renamed.is_empty()) {
             report.from = Some(report.from.map_or(step.from, |from| from.min(step.from)));
-            report.steps.push(table_step(step, &renamed, args.dry_run));
+            report.steps.push(table_step(step, &renamed, args.plan));
         }
     }
     Ok(report)
 }
 
 fn table_line(table: &clyote_core::destinations::TableRename, dry_run: bool) -> String {
+    let stream = clyote_runtime::table::clean(&table.stream);
     if table.missing {
         return format!(
             "Stream {}: table {} does not exist yet.",
-            table.stream, table.table
+            stream, table.table
         );
     }
     if table.renamed.is_empty() {
         return format!(
             "Stream {}: table {} already has the current column names.",
-            table.stream, table.table
+            stream, table.table
         );
     }
     let names = table
@@ -507,10 +536,11 @@ fn table_line(table: &clyote_core::destinations::TableRename, dry_run: bool) -> 
         .map(|(from, to)| format!("{from} to {to}"))
         .collect::<Vec<_>>()
         .join(", ");
+    let names = clyote_runtime::table::clean(&names);
     let verb = if dry_run { "would rename" } else { "renamed" };
     format!(
         "Stream {}: {verb} {names} in table {}.",
-        table.stream, table.table
+        stream, table.table
     )
 }
 
@@ -613,7 +643,7 @@ fn adopt_identities(
         &loaded.pipeline_id,
         &loaded.output_identity,
         step.renames,
-        args.dry_run,
+        args.plan,
         timeout,
     )
     .map_err(|error| failed(stage::EXTERNAL, &error))?;
@@ -665,7 +695,7 @@ fn walk<C: CommitControlPort>(
     // pipeline that a run holds is recovered: recovery of one that no run holds would still write
     // the manifest of its newest outcome when that was never written (a repartition leaves none),
     // and a migration that finds nothing to move writes nothing.
-    if !args.dry_run {
+    if !args.plan {
         match commit::require_no_active_run(control, &loaded.pipeline_id, timeout) {
             Ok(()) => {}
             Err(CommitError::LeaseAlreadyHeld) => {
@@ -697,12 +727,12 @@ fn walk<C: CommitControlPort>(
                 "version": version,
             })));
         };
-        if args.dry_run && !report.steps.is_empty() {
+        if args.plan && !report.steps.is_empty() {
             report.steps_remaining = commit::STEPS.iter().filter(|s| s.from >= version).count();
             break;
         }
         report.steps.push(apply(control, step)?);
-        if !args.dry_run {
+        if !args.plan {
             commit::record_version(control, &loaded.pipeline_id, step.to, timeout)
                 .map_err(|error| failed(stage::RECORD, &error))?;
         }
@@ -827,7 +857,7 @@ fn objects(
     if open_store(loaded, &prefix, &bucket, StoreAccess::ExistingOnly)?.is_none() {
         return Err(nothing_stored(loaded));
     }
-    let access = if args.dry_run {
+    let access = if args.plan {
         StoreAccess::ExistingOnly
     } else {
         StoreAccess::Create
@@ -864,7 +894,7 @@ fn objects(
                 &loaded.pipeline_id,
                 step,
                 &mut rewrite,
-                args.dry_run,
+                args.plan,
                 timeout,
             )
             .map_err(|error| failed(stage::OBJECTS, &error))?;
@@ -892,7 +922,7 @@ fn objects(
                     "parts_deleted": stream.parts_deleted,
                     "parts_kept": stream.parts_kept,
                 }));
-                report.lines.push(object_line(stream, args.dry_run));
+                report.lines.push(object_line(stream, args.plan));
             }
             if migrated.parts_settled > 0 {
                 report.lines.push(format!(
@@ -906,21 +936,22 @@ fn objects(
 }
 
 fn object_line(stream: &commit::StreamMigration, dry_run: bool) -> String {
+    let name = clyote_runtime::table::clean(&stream.stream);
     if stream.already_current {
         return format!(
             "Stream {}: already at the current version ({} parts, {} records).",
-            stream.stream, stream.parts, stream.records
+            name, stream.parts, stream.records
         );
     }
     if dry_run {
         return format!(
             "Stream {}: would rewrite {} parts ({} records, {} bytes).",
-            stream.stream, stream.parts, stream.records, stream.bytes
+            name, stream.parts, stream.records, stream.bytes
         );
     }
     let mut line = format!(
         "Stream {}: rewrote {} parts ({} records), deleted {} superseded parts.",
-        stream.stream, stream.parts_rewritten, stream.records, stream.parts_deleted
+        name, stream.parts_rewritten, stream.records, stream.parts_deleted
     );
     if stream.parts_kept > 0 {
         line.push_str(&format!(
@@ -1046,7 +1077,7 @@ fn print_report(report: &Report) {
             }
             if report.steps_remaining > 0 {
                 println!(
-                    "{} more step(s) follow; a dry run reports the first only.",
+                    "{} more step(s) follow; --plan reports the first only.",
                     report.steps_remaining
                 );
             }

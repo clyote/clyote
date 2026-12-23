@@ -46,7 +46,7 @@ fn walk(dir: &Path, extension: &str, found: &mut Vec<PathBuf>) {
     for entry in entries {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            // A `transform/` or `transform-*/` folder is a Clyote Transform project; `clyote-transform-cli` tests validate it.
+            // A `transform/` or `transform-*/` folder is a `clyote-transform` project; `clyote-transform-cli` tests validate it.
             if path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -334,7 +334,12 @@ fn schema_fields_match_the_loader_constants() {
     let pipeline = schema_file("pipeline");
     assert_eq!(
         names(&pipeline["properties"]),
-        PIPELINE_DOCUMENT_FIELDS.iter().copied().collect(),
+        PIPELINE_DOCUMENT_FIELDS
+            .iter()
+            .copied()
+            // A file writes it under `extract` only, so it is no top-level property.
+            .filter(|field| *field != "parallel")
+            .collect(),
         "Pipeline top-level fields"
     );
     assert_eq!(
@@ -677,7 +682,7 @@ fn invalid_files_blocks_are_rejected_by_the_schema() {
     }
 }
 
-/// A serve project the loader accepts, by the rules of `clyote validate --serve-project`.
+/// A serve project the loader accepts, by the rules of `clyote validate <serve project>`.
 fn serve_document() -> Value {
     json!({
         "api_version": "clyote/v1",

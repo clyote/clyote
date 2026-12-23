@@ -50,9 +50,9 @@ use dynamic::*;
 use http_dynamic::preflight_http_dynamic_documents;
 use mapping_value::*;
 pub use pipeline_document::{
-    LoadPorts, LoadScope, ResolvedPipelineBlocks, load_pipeline, load_pipeline_for_source,
-    load_pipeline_stream, load_pipeline_with_family, load_stage, read_pipeline_source,
-    resolve_pipeline_blocks,
+    LoadPorts, LoadScope, ResolvedPipelineBlocks, StageInput, load_pipeline,
+    load_pipeline_for_source, load_pipeline_stream, load_pipeline_with_family, load_stage,
+    read_pipeline_source, resolve_pipeline_blocks, stage_inputs,
 };
 pub(crate) use schema_files::hydrate_json_file_schemas;
 use source_documents::{
@@ -498,7 +498,7 @@ fn compile_source_execution_documents(
         ValidationFailure(vec![diagnostic(
             compile_failure_code(&error),
             "source",
-            compile_failure_path(failed_stream),
+            compile_failure_path(&source, &pipeline, failed_stream, native),
             compile_failure_message(&error),
         )])
     })?;
@@ -601,9 +601,26 @@ pub struct ValidatedConfiguration {
     /// Pipeline's `secrets`, and a config value the schema marks secret is refused at load.
     /// `Null` for a load that normalizes nothing.
     pub normalized_config: Value,
+    /// The digest of the Pipeline file a stage was loaded from. A stage is rebuilt in memory, so
+    /// `report.pipeline_sha256` names the rebuilt document, which identifies the stage's state.
+    /// `None` for every other load, whose report already names the file.
+    pub(crate) file_sha256: Option<String>,
+    /// How many files the run may write to the destination at once, for the sink it opens there.
+    /// Every load sets 1, which writes them in turn, as a run without `parallel` does;
+    /// `clyote run` raises it to the Pipeline's `parallel.extract` or to `--parallel` before the
+    /// destination runtime starts. It is a permission, not a layout: object names, digests, part
+    /// order, counters and the single commit do not depend on it.
+    pub write_parallelism: usize,
 }
 
 impl ValidatedConfiguration {
+    /// The digest of the Pipeline file as it was loaded: what an operator's pin is compared with.
+    pub fn pipeline_file_sha256(&self) -> &str {
+        self.file_sha256
+            .as_deref()
+            .unwrap_or(&self.report.pipeline_sha256)
+    }
+
     /// Limits left for ordinary stream reads after dynamic discovery used the
     /// same invocation's request, page, record, byte, retry and time budgets.
     pub fn remaining_execution_limits(&self, limits: &execution::Limits) -> execution::Limits {
@@ -757,12 +774,15 @@ fn load_resolved_documents(
     };
     // A stream the pipeline gives no schema is written with the manifest's schema of it. The
     // loaded destination carries those schemas, so every reader of it sees what is written.
-    let destination_bytes = if manifest_schemas::apply_manifest_schemas(
-        &source,
-        &pipeline,
-        &mut destination,
-        resolved,
-    )? {
+    let own_schemas: std::collections::BTreeSet<String> = destination
+        .get("stream_schemas")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|schemas| schemas.keys().cloned())
+        .collect();
+    let derived =
+        manifest_schemas::apply_manifest_schemas(&source, &pipeline, &mut destination, resolved)?;
+    let destination_bytes = if derived {
         serde_json::to_vec(&destination).expect("a JSON value serializes")
     } else {
         destination_bytes
@@ -839,7 +859,15 @@ fn load_resolved_documents(
         mut destination_config,
         external_destination,
         object_destination,
-    ) = object_destination::load_destination(&destination_type, &destination)?;
+    ) = object_destination::load_destination(&destination_type, &destination).map_err(
+        |failure| {
+            if derived {
+                manifest_schemas::as_authored(failure, &original_source, &pipeline, &own_schemas)
+            } else {
+                failure
+            }
+        },
+    )?;
     if let Some(config) = destination_config.as_mut() {
         object_destination::bind_stream_overrides(&source, &destination, config, resolved)?;
     }
@@ -879,7 +907,7 @@ fn load_resolved_documents(
         ValidationFailure(vec![diagnostic(
             compile_failure_code(&error),
             "source",
-            compile_failure_path(failed_stream),
+            compile_failure_path(&source, &pipeline, failed_stream, native),
             compile_failure_message(&error),
         )])
     })?;
@@ -894,12 +922,19 @@ fn load_resolved_documents(
         object_destination::validate_partition_plan(&plan)?;
         let file_selections = file_landing::file_selections(&source, &pipeline)?;
         let file_streams = file_landing::file_output_forms(&file_selections, &pipeline)?;
-        object_destination::attach_stream_schemas(
-            &mut plan,
-            &destination,
-            resolved,
-            &file_streams,
-        )?;
+        object_destination::attach_stream_schemas(&mut plan, &destination, resolved, &file_streams)
+            .map_err(|failure| {
+                if derived {
+                    manifest_schemas::as_authored(
+                        failure,
+                        &original_source,
+                        &pipeline,
+                        &own_schemas,
+                    )
+                } else {
+                    failure
+                }
+            })?;
         file_landing::attach_file_landing(
             &mut plan,
             &crate::raw_names::raw_path_of(&destination, &pipeline_id),

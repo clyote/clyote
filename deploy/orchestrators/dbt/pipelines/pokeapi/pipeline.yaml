@@ -1,0 +1,22 @@
+# The list of Pokémon as Parquet files in a local directory, for the dbt project two folders up. No account
+# and no key. `clyote export` then writes the committed rows as plain files, which dbt reads (README.md).
+# A relative `path` of this destination is read from the folder of this file.
+api_version: clyote/v1
+kind: pipeline
+id: pokeapi
+
+extract:
+  source:
+    manifest: pokeapi
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: pokemon
+      sync_mode: full_refresh
+  output:
+    # What is committed, and so what `export` writes, is the last load. With `append` it would be every
+    # load, each row once for each, and the `unique` test of models/sources.yml would fail.
+    write_mode: overwrite

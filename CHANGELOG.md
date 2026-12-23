@@ -7,6 +7,181 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+One command, one name for each action, and one Pipeline file for extraction, transform and enrich.
+
+### Changed (breaking)
+
+- **One executable.** `clyote` holds extract and load, transform, enrich, the operator commands and the MCP server. The files `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are gone from the archives and the image: `clyote enrich`, `clyote ops` and `clyote mcp` are words of `clyote`.
+- **Verb first.** A command is `clyote <verb> [thing] [name]`: `create pipeline orders`, `show manifest orders`, `run orders`. Each action has one verb. An old name does not run: it answers with the new one and exits 64. [Upgrading](docs/operations/upgrading.md#from-020-to-030) lists old and new.
+- **A Pipeline is named by position:** `clyote run orders`. `--pipeline` still works, hidden from the help, until 0.4.0.
+- **`dry-run` and `read` are `sample`.** `sample --all` reads the whole source.
+- **`run` runs the stages.** After the extraction it runs the `transform:` stages of the Pipeline, and with `--with-enrich` the `enrich:` stages. `--stage` runs one. A stage that fails keeps the extraction and exits 3 (`CLY-RUN-STAGE-FAILED`). `transform run` and `enrich run` are gone.
+- **`serve` runs the stages.** It runs the `transform` stages, and the `enrich` stages that say `serve: true`. It checks each at its start and refuses to start when one is not valid; `clyote_serve_stage_not_run` names the enrich stages it leaves out. Remove a separate schedule of `transform run`. `serve --rules` replaces `transform serve`.
+- **Commands that delete or rewrite committed data ask first.** Without a terminal they need `--yes`, so scheduled jobs must add it: `repair`, `reset state` (in place of `--confirm`), `remove`, `ops clean`, `ops iceberg`, `ops migrate`, `ops repartition --from-plan`, `ops history index --collect` (in place of `--apply`), `enrich ledger release`, and `ops flat-parts` with `--prune` or `--compact`.
+- **`--plan` is the only way to ask what a command would do.** It replaces `--dry-run` and the `plan` subcommands, and writes nothing.
+- **`ops clean`** replaces `ops gc` and `enrich cache prune`. It deletes: `ops gc` listed unless it got `--delete`, and `--plan` is the list now. With `--cache` it refuses when a Pipeline of the project that it was not given shares the destination. The span `clyote-ops.gc` is `clyote-ops.clean`.
+- **`create manifest`, `detect pagination` and `infer schema` write the manifest;** they printed it before. They add what is missing, keep comments and layout, and never replace what the file declares without `--force`.
+- **`create manifest` reads the API and writes the whole manifest in one command:** where the records are, how the API pages and what a record holds, for up to three streams. `detect pagination` and `infer schema` serve a manifest you already have, or an API that changed. With a secret, give its reference with `--source-secret`; a read that cannot be made leaves a draft and names what finishes it. `--offline` contacts nothing, and the MCP tool `create_manifest` passes it.
+- **A manifest is written in the order a person reads it,** from `api_version` to each stream's `schema`, with list items indented under their key, as a Pipeline file is. A key that is added goes before the stream's `schema`.
+- **A new Pipeline replaces its rows.** When every stream is a full refresh, `create pipeline` writes `write_mode: overwrite`; it wrote `append`, which added every row again on each run. A run that returns no rows then fails with `empty_overwrite_rejected` and keeps the previous data, unless the destination sets `reject_empty_overwrite: false`. Pipelines you already have do not change.
+- **`create stage --stream` names the streams a stage reads,** for both kinds of stage. `--transform-input` is gone.
+- **`run --stage` on an enrich stage needs `--with-enrich`.** Without it the command is refused with `CLY-RUN-ENRICH-NOT-ALLOWED`: naming a stage is not consent to pay for it.
+- **A Pipeline's values and secrets are used only for the manifest file that it reads.** Another file with the same `id` no longer gets them.
+- **MCP tools carry the words of the commands,** one tool for each verb. `ops_gc` and `enrich_cache_prune` are `ops_clean`, the two repartition tools are `ops_repartition`, and `ops_migrate` takes `plan` in place of `dry_run`. A repair that writes, or that is abandoned, needs `confirm`. The prompt `create_connector` is `create_manifest`.
+- **One image and one archive for each platform.** The image tags that end in `-ops` are gone: pass `ops` as the first argument.
+- **Kafka and Pub/Sub messages name the stream as a person writes it.** `clyote_stream` holds `orders`, or `shop/orders` for a stream with a namespace; it held `[null,"orders"]`.
+- **Build features and packages.** The package `clyote` is the product, with the features `transform`, `enrich`, `ops`, `mcp`, `full` (all four, a default) and `ops-http`. A list given with `--no-default-features` keeps only what it names. `CLYOTE_OPS_FEATURES` and `_OPS_FEATURES` are removed. The extract-and-load package is `clyote-extract`.
+- **In `retry.handlers`, the first rule that matches decides,** and the wait follows the `backoff` of that handler alone. A later handler no longer takes over from `fail`, `rate_limited` or `refresh_token_then_retry`, and the backoffs of the handlers are no longer added together. A response no rule matches follows the first handler without `rules`, or else the first one.
+
+### Added
+
+- **`install.sh`,** for Linux (x86_64 and arm64) and macOS on Apple silicon. It checks the sha256 and runs the new executable before it replaces the old one. [Install](docs/operations/install.md) also covers Homebrew.
+- **`create pipeline` asks what it needs,** and starts from a manifest you have, an OpenAPI document (`--from-openapi FILE|URL`) or an address (`--url`). It writes nothing when it fails, and ends with the `sample` and `run` lines to type next.
+- **`detect pagination` and `infer schema` need only a manifest,** not a Pipeline. They find the list of records in the response and write `records_path`. `detect pagination` finds the signs of paging at any depth of the response and may send 3 requests.
+- **`remove pipeline`, `remove manifest` and `remove stage`** remove what `create` wrote. They refuse a manifest that is in use and never touch data or state.
+- **`run --plan`** lists what would run, the host that an enrich stage sends rows to, the most it may cost, and the least time its calls take at the stage's rate.
+- **What an enrich stage sends is listed before it runs,** in `show pipeline --stage`, `run --plan` and the plan that MCP shows: the columns, the audio file, or every column when a prompt template takes the whole row (`sends` with `--json`). [What a stage sends](docs/operations/enrich.md#what-a-stage-sends).
+- **`validate`, `sample`, `show pipeline` and `status` cover the stages.** `validate` plans the SQL of a transform stage against the columns of its input.
+- **`output.write_mode: overwrite` on a transform stage** replaces its tables in each run, so rows that the source removed go away. `create stage` writes it when every input is itself rewritten whole. `validate` and `run --plan` name the stages that keep such rows.
+- **`clyote query NAME "SELECT ..."`** (experimental) asks the committed tables a question in SQL: the streams and the tables of the stages, on a `local` or `gcs` destination. It reads whole tables, writes nothing, and refuses rather than answer from part of the rows. MCP has it as the tool `query`, and the prompt `explore_data` helps a person find questions, transforms and enrichments for the data they have.
+- **Examples of a DAG with one task for each step,** for Airflow, Dagster, Prefect, Argo, Kestra and Google Workflows ([Orchestrators](docs/operations/orchestrators.md)), and [dbt](docs/operations/dbt.md) after Clyote, on a laptop or in a warehouse. The Airflow examples are written for Airflow 3 and import from `airflow.sdk`.
+- **`clyote mcp install` and `clyote mcp remove`** (experimental) register the MCP server in an AI client, with a skill, a subagent and a plugin marketplace for clients that take them. The other entries and comments of the client's file stay, the previous entry is put back when the client's command fails, and a file the client could not read is refused.
+- **Enrich provider `chat_completions`** (experimental): any endpoint that answers the common chat-completions request, a local model included. Its address is part of the cache identity. An answer without `usage` is charged as the estimated input plus the maximum output.
+- **`pagination.start_cursor`,** and `--param` and `--header` on `create manifest`. With `--from-openapi` its options say what differs from the document: the address, the login, headers, one stream, where the records are and the primary key.
+- **A warning when the source has pages the run did not read,** from `run`, `sample` and `check`, which names `detect pagination`. With `--json` it is in `warnings`.
+- **`export --stage`** reads the tables a transform or enrich stage wrote. `export` says on standard error when it leaves rows out, how many, and which streams it did not reach.
+- **A mistyped command names the one it meant.**
+- **Output for people at a terminal.** `run` ends with the rows of each stream and stage, `sample` and `export NAME` show rows as a table without the control columns, and `status`, `show pipeline` and every `list` are aligned. `--verbose` adds the record paths and counters. An enrich stage says every few seconds how many rows are done and which rate holds it. Without a terminal, and with `--json`, the output is for programs.
+- **A stage can write somewhere else.** `transform` and `enrich` stages take a `destination` of their own (`gcs` or `local`), so raw, transformed and enriched tables can live in three places. Without it a stage writes where `extract` does, as before.
+- **Parallel calls and writes.** `parallel: 4` under `extract`, or `run --parallel 4` (1 to 32), sends up to four requests to the source at once and uploads up to four files at once to a bucket. Rate limits still hold, one commit publishes everything, and the manifest's own maximum is never passed. What must go one at a time does, such as a stream that reads another first, a deduplicated write or a SQL destination, and `validate`, `run --plan` and `run` say so.
+- **Databases in `create pipeline`.** `create pipeline --source mysql` (and `mssql`, `postgres`, `bigquery`) writes the Pipeline: the executable ships the manifests of its source types. The guided form asks which tables, and whole tables or only what changed. A type that the build lacks is refused with `CLY-TYPE-NOT-COMPILED`.
+- **Read only new or updated rows of a database.** `create pipeline --cursor NAME=COLUMN` (repeatable), and the guided question with three answers, write an incremental stream. A date or time column works, with `cursor_kind: datetime`, on PostgreSQL, MySQL, SQL Server and BigQuery: rows written later with the last date read are not lost, and the rows already delivered are not written again. With `--write-mode append_deduped` the key of each table is written too, and the row read last wins. See [database cursor columns](docs/reference/sources/README.md#cursor-columns-of-database-sources).
+- **The PostgreSQL source is in the default build,** for `run`, the stages and `query`. IAM database authentication (`postgres-iam`) stays opt-in.
+- **One job or three.** `run --step extract`, `--step transform` and `--step enrich` run the steps of one Pipeline file as separate jobs, for example three Cloud Run Jobs; without `--step` one `run` does them in turn. `deploy/gcp/cloud-run-job-stages.yaml` and a Google Workflows file that starts them in order are ready to adapt.
+
+### Changed
+
+- **The repository is `clyote/clyote`**, before `clyote/clyote-cli`. GitHub redirects the old address. The image of 0.2.0 was signed under the old one: [Upgrading](docs/operations/upgrading.md#the-repository-address) says how to check it.
+- Requests to a source send `User-Agent: clyote/<version>` unless the manifest sets one.
+- Progress counts the pages requested from the source.
+- **A Pipeline has one block for each step: `extract`, `transform` and `enrich`.** `source`, `destination`, `streams`, `output` and the limits of the extraction go under `extract`. A file with them at the top is still read, with the same state, and `validate` says to move them. Messages and `values[].path` point to the keys under `/extract`. [Upgrading](docs/operations/upgrading.md) shows how.
+- A stage reads another stage's table by name, with `stage` and `table` in its input. `create stage` of both kinds writes it for `--stream STAGE:TABLE`, and a transform stage can read tables of stages alone. The internal id `<stage>--<table>` is still read.
+- The files `clyote create` writes are block YAML: each key and each item of a list on its own line, a stage with comments. Version 0.1.1 of the `pokeapi` manifest is written the same way, and a project with 0.1.0 keeps working.
+- `create pipeline` shows the choices of a setting and takes what the destination suggests (`local`: `parquet`, in `data`). In a project that has files of its own it writes no `README.md` and no `.gitattributes`, and only adds lines to `.gitignore`.
+- `create stage --kind enrich` names every missing option at once. `create stage`, `validate` and `run` say when labels must be approved, with the command; `enrich taxonomy propose` always writes the draft as a file.
+- `run` and `status` count the rows each stage wrote; `run --json` has them as the `outputs` of the stage.
+- Without `model.pricing` the cost of an enrich stage is said to be unknown, not zero; JSON adds `cost_unknown`.
+- `--backfill` takes classifications beside analysis fields. It writes the rows again and pays only for results that are not cached; a name it cannot fill is refused (`ENR-BACKFILL-NAME`).
+- `create manifest --from-registry` takes the published manifest as it is, and refuses the options that it would ignore.
+- Published manifests have a repository of their own, [clyote/clyote-sources](https://github.com/clyote/clyote-sources), and `create manifest --from-registry` reads it. `CLYOTE_SOURCES_URL` still names a mirror. 0.2.0 keeps reading this repository.
+- Every shipped manifest is block YAML with the same content: `api` and `gtfs-realtime` have a 0.1.1, like `pokeapi`.
+- `serve NAME` says at a terminal that it starts no run on a timer, when the Pipeline has a `schedule` or an interval. `serve --serve-project FILE` starts them.
+- A refusal names the field, with the closest name when one is misspelled.
+- MCP results start with the status, the rows, the cause and the next step, and the tool list is much shorter. `run` with enrich returns the plan, with the host and the cost, until it is confirmed, and so does `enrich_taxonomy_propose`. A stage that another run holds is `busy`, not failed. The status tools read a local destination inside the working directory, and `export` returns a bounded list of rows with the total.
+- Enrich column types are checked before any model call, and the `schema` of an enrich output is optional. A row that does not fit ends the run with `ENR-OUTPUT-INVALID`, which is not retryable and names the column and both types. Results already paid for stay in the cache.
+- An address that holds a credential is refused before any request.
+- `sample` reads its pages of each stream, not of the run, and `streams_read` of `--json` names the streams it read. Of a database it asks for no more rows than it shows, so a large table no longer ends a sample with a budget error.
+- A manifest with a `step` and no way to send the end of the window (`end_param`, or a template that reads it) is refused. Every window read the same records again.
+- `run` and `validate` warn when the cursor's `format` or `granularity` is coarser than the records, which writes records twice or misses some ([windows and formats](docs/reference/clyote-manifest.md#2-fixed-window-incremental-date-cursor)). The event is `clyote_cursor_warning`.
+- An update in BigQuery change capture is one `u` row. It was a `d` and a `u`.
+- `create stage --kind transform` names its table `<stream>_clean`, so that `query` finds both the stream and the table, and `create stage` reads the streams that the Pipeline selects, not every stream of the source.
+- `create manifest --url` needs no `--stream`: the last part of the path is the stream, as `create pipeline --url` reads it.
+- A run stopped at a limit names the limit, its value and what to raise. `sample` and `check` warn when the first page states more pages than a run may read.
+- A secret with no value is named by its key in the Pipeline and by its `env:` reference.
+- YAML that does not parse is refused with the line and the column, and a key written twice says so.
+- `show pipeline --json` has the names of the source, streams, stages and destinations.
+- Outside a terminal `run` prints the rows of each stream, and no longer prints `file://` paths that name no file.
+- A null in a required column of a transform output is refused with the number of rows and the SQL that finds them. It printed the primary key of a row.
+- The DuckDB source refuses `cursor_kind: datetime`, which it never read.
+- The default build reads and writes S3, Azure Blob Storage, BigQuery, MySQL, SQL Server and PostgreSQL.
+- The release build uses thin LTO and 16 codegen units. It is 8 to 10% larger, and the memory limits of the release hold.
+
+### Removed
+
+- `enrich describe --table` and `--with-usage`, and `transform develop --output` and `--sql`. Nothing replaces them in this release.
+
+### Fixed
+
+- **Records written while a run was reading could be lost.** A datetime cursor could move past the start of the run, and the next run then left out a record that had appeared on a page already read. The cursor stops at the start of the run now, so a record dated during a run is read twice, and `append` writes it twice.
+- **`append_deduped` kept two rows for one key** when the key was a date and time with an offset or `.000Z`, or a decimal such as `1.50`: the form of the source was compared with the form of the file. The values are compared now.
+- **A transform or enrich stage could skip rows.** When the rows of a run were equal to the rows of an earlier one, the stage took them as done, so a price that went from 10 to 20 and back stayed at 20.
+- **`ops clean --files` deleted every landed file after the data folder was moved or renamed.** It compares the path below the stream's folder now, and deletes nothing when no committed row names a file that is there (`gc_files_not_under_path`).
+- MySQL, PostgreSQL, SQL Server, BigQuery and DuckDB sources keep every digit of a decimal, and SQL Server `money` is exact. They passed through a number of about 16 digits. SQL Server `datetime` is rounded as the server shows it, and BigQuery timestamps keep microseconds.
+- PostgreSQL change capture read nothing, and said nothing, for a partitioned table, a parent of other tables, a view or an unlogged table. It refuses them (`CLY-POSTGRES-CDC-RELATION-UNSUPPORTED`). `check` and `run` say when a large value does not come with an update.
+- PostgreSQL change capture misread an update whose text holds the words `new-tuple:`.
+- MySQL change capture read text in `latin1` as UTF-8, and a JSON document with a decimal or a date ended the run. Text is read in the character set of its column, and a set it does not know is refused (`CLY-MYSQL-CDC-CHARSET`). A table that does not exist is refused (`CLY-MYSQL-CDC-TABLE-MISSING`).
+- A MySQL date that no calendar has, such as `0000-00-00`, was null and nothing said so. It is counted by column and warned about.
+- A run on several workers (`--parallel`) lost some of their counts and warnings, and `schema_drift.undeclared: refuse` did not refuse.
+- A record whose cursor cannot be read was delivered without a word. The run says how many there were, and it stops when a page, or the whole read, holds dates in another form and none it can read (`CLY-EXECUTION-CURSOR-UNREADABLE`).
+- A read by page token that ended while the response showed more pages warns, as a read without pagination does.
+- A small CSV, JSON, Avro or Excel file made to ask for gigabytes of memory could end the process. The readers count the memory before they use it.
+- `clyote mcp --allow-destination-location` compared only the name of a bucket, so a destination with an `endpoint` of its own passed under a listed name. Such an address needs an entry of its own now ([Allow-lists](docs/operations/mcp.md#the-guard)).
+- A recording (`--record`) could keep a token that the source gave at login. Every token the run obtains is removed, as its secrets are.
+- `serve --rules`: one slow or very large request blocked every other one, and could end the service.
+- `clyote serve` and `serve --rules` without a token refuse a request that carries an `Origin` header. A web page open in a browser on the same machine could start a run.
+- Without `HOME`, the AWS credential files were looked for under the working folder. They are read only where `HOME` or `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE` say.
+- `check --record` and `sample --record` said that nothing was written. They say what the folder holds.
+- `ops clean --cache` says in its question and its help that only the answers of `analysis` fields go.
+- Hints of errors could name a flag, a command or a document that is gone. The registry of codes names only what this version has.
+- The schema of a Pipeline for editors asked for a `schema` in each output of an enrich stage, which is optional.
+- An error of `query` was printed twice.
+- Two `append_deduped` streams of one Pipeline to BigQuery failed.
+- A released executable aborted or waited for ever when a variable meant for tests was set.
+- A CSV column with cells such as `00123`, `007.5`, `+5`, an integer beyond 64 bits or a decimal with more digits than a number can hold lost part of each value, and a text column was written from the parsed number (`10.50` as `10.5`). Such a column is text now, with each cell as the file writes it. It was a number before, so a table that already has it as a number needs the column declared in `columns`, and an incremental stream then needs a reset. A JSON integer beyond 64 bits is text too, no longer rounded.
+- A database source with a password or a token failed every `run` with `CLY-EXECUTION-LEASE` in 0.2.0 and loaded nothing, while `check` passed: `mysql`, `mssql`, `bigquery` with `access_token`, and a `files` source with a secret.
+- A transform or enrich stage over a database extraction could find no rows and say nothing: the tables are committed under their schema. It reads a table by its name now, and refuses with `CLY-VIEW-STREAM-AMBIGUOUS` when the Pipeline reads that name from two schemas.
+- Change capture of MySQL, SQL Server and PostgreSQL: a full refresh and a `sample` take and save no position of the log, and PostgreSQL creates no replication slot for them.
+- MySQL: `enum`, `set`, `timestamp`, `year`, `bit`, `binary` and geometry values of a change read as those of the table, the snapshot of change capture keeps numbers as numbers, and a `TIMESTAMP` is read in UTC.
+- PostgreSQL change capture: a column whose name the server quotes keeps its name, an array column no longer drops the columns after it, timestamps have the form of a table read, and a large value that an update did not change is no longer written as `unchanged-toast-datum`.
+- SQL Server change capture refuses a table without Change Tracking before its first row.
+- A cursor column of a database that holds NULL refuses the run (`CLY-SOURCE-CURSOR-NULL`, with the number of rows) instead of leaving those rows out, and a column of the wrong type is refused by `check` as well as by `run`.
+- MySQL change capture: `check` and `run` say which server setting does not allow capture (`CLY-MYSQL-CDC-SETTINGS`), and `check` which privilege the user lacks (`CLY-MYSQL-CDC-PRIVILEGE`).
+- MySQL change capture wrote values under the wrong columns after an `ALTER TABLE` that dropped, added or moved one, and said nothing. A row that cannot be placed with certainty now refuses the run (`CLY-SOURCE-CDC-COLUMNS-CHANGED`); with `binlog_row_metadata=FULL` on the server, added and dropped columns pass. See [When the table changes](docs/reference/sources/mysql.md#when-the-table-changes).
+- MySQL change capture could move its position past a change it never delivered, and said nothing. An event it cannot read, a compressed transaction it cannot unpack, a change logged as a statement, a `DROP` or a `RENAME` of the table now refuses the run (`CLY-SOURCE-CDC-LOG-UNREADABLE`). A `TRUNCATE` is a marker row, as with PostgreSQL. The saved position is the end of the last complete transaction. A purged log is named as such. See [A change the run cannot take](docs/reference/sources/mysql.md#a-change-the-run-cannot-take).
+- The Pipeline schema for editors refused `cursor_field` and `primary_key` on a stream.
+- `ops clean --files` and the maintenance of `serve` could delete a landed file that a table of a stage still names. For a Pipeline with a stage, `ops clean --files` now lists such files and removes none, and `serve` leaves them.
+- A stage over a bucket extraction with `output.prefix` reads the rows under that prefix. It looked at the root of the bucket and found none.
+- `create stage --kind enrich` failed in 0.2.0.
+- A stage run with the Pipeline's digest pinned (`CLYOTE_PIPELINE_CONFIG_SHA256`, or `sha256` in a `serve` project) was always refused. This stopped every enrich run through MCP.
+- An enrich stage could not name the key of its model endpoint: `api_key_secret` was refused as an inline secret. It takes a reference such as `env:MODEL_KEY`, and a key that cannot be read stops the run before the first call.
+- Rows that waited for a taxonomy were never classified. The first run after the approval now classifies them, a stage in which nothing can run yet reads and writes nothing, and a stage that reads it waits too. [Upgrading](docs/operations/upgrading.md#enrich-stages-that-waited-for-labels) says what to do with rows 0.2 wrote.
+- A manifest without pagination loaded only the first page and said nothing when the API kept its paging fields inside another object.
+- A read that ended on a page shorter than `page_size` stopped in silence while the response said there was more. It now warns, in the output and in `warnings` of `run --json`.
+- `create pipeline --url` failed on a column that was null in every row of the sample. It is written as string or null and named in the output. A refusal of a column's type names the column.
+- `reset state` accepted a stream that the Pipeline does not have. It refuses it (`CLY-STATE-RESET-STREAM-UNKNOWN`), and `--plan` checks the same.
+- `detect pagination` and `infer schema` take the name of a Pipeline in `--pipeline`, not only its file.
+- A stage that a check refused said `execution_failed` and `retryable: true`. `run --json` says the `code` of the refusal, the `limit` it passed and whether a repeat can succeed.
+- A host that the egress rules refuse has its own code, `CLY-EXECUTION-EGRESS-REFUSED`, and the message names the host and `network.allow_hosts`. It was `CLY-EXECUTION-UNSAFE-REQUEST`.
+- A stage that reads an enrich stage that never ran is `waiting`. It failed.
+- MCP: the argument `pipeline` takes the name of a Pipeline, not only its file.
+- MCP: the Pipelines of a `serve` project with an enrich stage are checked as those with a transform stage.
+- The Google Sheets source (feature `sheets`) could not be loaded from a Pipeline. Its document now has `api_version` and `kind: sheets`.
+- `sample --show` showed no rows.
+- An enrich output without a `schema` passed `validate` and failed at run time.
+- `create stage` over a stream with arrays or objects wrote a stage that could not run. `validate` now refuses such a column (`CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED`).
+- A relative `servers` address in an OpenAPI document, and a relative local `path` for a new Pipeline, were refused.
+- Control characters in names and values from a source reached the terminal.
+- `check` refused a local destination with a relative `path`, and so did a stage of a Pipeline that declares its own schema.
+- `infer schema` failed when its sample reached a limit.
+- A required transform column was refused although none of its values was null.
+- `help --json` listed no options for `serve`.
+- `show pipeline` left out the names of the destination's secrets, in text and in the `secrets` of `--json`.
+- A transform or enrich stage wrote a run record each time its Pipeline ran and found nothing new. It is `idle` now and writes none.
+- A value that is not a date or time of its column (`date`, `time`, `date-time`) ended the whole run in a file destination and named nothing. It is written as null, counted by field and warned about, as a value of the wrong type is. In a key, a cursor or a required column the run is refused with the stream and the field. An offset written `+0000` is read.
+- A cursor timestamp without an offset ended a deduplicating run in a file destination and named nothing. The stream and the field are named.
+- A database or file source that loaded into files wrote a value of the wrong type as null and neither counted it nor warned. It is counted by field and warned about now.
+- An `add_fields` value with a `value_type` and a null result ended the run. It is null.
+- An `add_fields` value without `value_type` turned a text such as `123` or `true` into a number or a boolean, which a text column then lost. The text is kept when the column takes text and not the other type.
+- A manifest with an unknown key was refused without naming it. The key is named, and `show manifest` refuses the manifests that `validate` refuses.
+
+### Documentation
+
+- [Change capture](docs/reference/change-capture.md) has a Pipeline for MySQL and the rows it gives, and the source pages say which real servers the CI tests run against.
+- **The README has the Clyote logo and new images** in place of the banner and the drawings of the former name, states what the default build holds in one table, and is shorter. Four pages named source files by paths that had moved, and the source index said the default build leaves `files` out.
+- The authoring guide is now [Create a manifest](docs/operations/create-a-manifest.md) (`create-a-manifest.md`), also as an MCP resource under `clyote://docs/operations/create-a-manifest.md`.
+
 ## [0.2.0] - 2026-12-21
 
 Runnel is now Clyote. This is the first release under the new name, from the repository `clyote/clyote-cli`. The change is a hard cut: there are no aliases, no fallback reads of an old name and no migration of data. [Upgrading](docs/operations/upgrading.md#coming-from-runnel-01x) has the old and new names side by side. It was written without a build or a test run on the machine that wrote it; the hosted gate compiles and runs everything below for the first time.

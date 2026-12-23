@@ -38,6 +38,23 @@ pub(crate) fn classify(
     sql: &str,
     relations: &BTreeSet<&str>,
 ) -> Result<(), PlanError> {
+    for reference in references(output, sql)? {
+        match &reference {
+            TableReference::Bare { table } if relations.contains(table.as_ref()) => {}
+            other => {
+                return Err(PlanError::MissingRelation {
+                    output: output.to_string(),
+                    relation: other.to_string(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The table references of one `SELECT`, without its common table expressions. A statement that
+/// does not parse or is not one `SELECT` is [`PlanError::Syntax`].
+pub(crate) fn references(output: &str, sql: &str) -> Result<Vec<TableReference>, PlanError> {
     let sql_error = |message: String| PlanError::Syntax {
         output: output.to_string(),
         message: crate::engine::printable(&message, crate::engine::MAX_MESSAGE_BYTES),
@@ -62,16 +79,5 @@ pub(crate) fn classify(
 
     let (references, _common_table_expressions) =
         resolve_table_references(&statement, true).map_err(|e| sql_error(e.to_string()))?;
-    for reference in references {
-        match &reference {
-            TableReference::Bare { table } if relations.contains(table.as_ref()) => {}
-            other => {
-                return Err(PlanError::MissingRelation {
-                    output: output.to_string(),
-                    relation: other.to_string(),
-                });
-            }
-        }
-    }
-    Ok(())
+    Ok(references)
 }

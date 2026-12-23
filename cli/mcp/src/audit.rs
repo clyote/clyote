@@ -40,7 +40,7 @@ pub(crate) fn failure() -> Refusal {
     Refusal::new(
         AUDIT_LOG_FAILED,
         "",
-        "The audit log cannot be written, so no tool with an effect runs. A person can restart clyote-mcp once the log is writable.",
+        "The audit log cannot be written, so no tool with an effect runs. A person can restart clyote mcp once the log is writable.",
     )
 }
 
@@ -163,7 +163,7 @@ impl Audit {
 /// the start of a secret that straddles the cut, which no mask recognizes.
 fn arguments_of(mask: &Mask, call: &Call<'_>) -> Value {
     let mut arguments = call.arguments.clone();
-    if call.name == "pipeline_create" {
+    if call.name == "create_pipeline" {
         for name in ["source_secret", "destination_secret"] {
             if let Some(value) = arguments.get_mut(name) {
                 *value = Value::from("[REDACTED]");
@@ -284,7 +284,7 @@ fn outcome(called: &Called) -> Value {
     Value::Object(outcome)
 }
 
-/// The tokens a run of Clyote Enrich used, as its result states them.
+/// The tokens a run of `clyote enrich` used, as its result states them.
 fn tokens(called: &Called) -> Option<Value> {
     let Called::Reply(reply) = called else {
         return None;

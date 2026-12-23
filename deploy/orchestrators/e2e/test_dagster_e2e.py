@@ -5,9 +5,8 @@ Run only by `.github/workflows/orchestrators.yml`, which builds the binary, star
 on purpose, so a job that forgot them is red, not green. The asset is `clyote_pipeline_extract` of
 `deploy/orchestrators/dagster/clyote_asset.py`, unchanged.
 
-Statements about Dagster are unverified (written from memory, not checked against the pinned
-version): the metadata value types read below and the `STEP_UP_FOR_RETRY` event name, which the
-fixture-replay tests of this folder's neighbour already rely on.
+The job `dagster-e2e` passed with the pinned Dagster version, so the metadata value types read below
+are as written here.
 """
 
 from __future__ import annotations

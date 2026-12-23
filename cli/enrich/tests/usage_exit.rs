@@ -26,6 +26,6 @@ fn machine_version_reports_product_and_release() {
     assert!(output.status.success());
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
-        serde_json::json!({"product": "clyote-enrich", "version": env!("CARGO_PKG_VERSION")})
+        serde_json::json!({"product": "clyote enrich", "version": env!("CARGO_PKG_VERSION")})
     );
 }

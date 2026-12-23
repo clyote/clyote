@@ -1,30 +1,25 @@
-//! `clyote manifest import`: derive a draft Clyote manifest from an OpenAPI 3 document.
-use std::path::PathBuf;
+//! `clyote create manifest NAME --from-openapi`: derive a draft Clyote manifest from an OpenAPI 3 document.
+use clyote_core::product::command::CLI;
+use std::path::{Path, PathBuf};
 
-#[derive(Clone, clap::ValueEnum)]
-enum ImportFormat {
-    // An OpenAPI 3 document: a draft manifest of its GET operations, derived offline.
-    Openapi,
-}
+use super::create::CreateArgs;
+use super::look::{self, Api};
+use super::openapi::Refusal;
+use crate::commands::pipeline::quote;
 
-#[derive(clap::Args)]
+/// What `create manifest --from-openapi` asks of the import.
 pub(crate) struct ImportArgs {
-    /// Format of the input.
-    #[arg(long, value_enum)]
-    from: ImportFormat,
+    /// Where the document was read from, when `input` is a copy of an address.
+    pub(crate) address: Option<String>,
     /// Path to the file to convert.
-    input: PathBuf,
-    /// The `id` of the manifest written: a lowercase letter, then lowercase letters, digits,
-    /// hyphens or underscores, at most 64 characters. Defaults to the name of the input file, or
-    /// to the name of its directory when the file is named `manifest`.
-    #[arg(long, value_parser = manifest_id)]
-    id: Option<String>,
-    /// Write the manifest YAML to this path instead of stdout.
-    #[arg(short = 'o', long, visible_alias = "output")]
-    out: Option<PathBuf>,
-    /// Emit a JSON report to stderr, keeping stdout available for YAML.
-    #[arg(long)]
-    report_json: bool,
+    pub(crate) input: PathBuf,
+    /// The bundle whose `manifests` folder takes the manifest.
+    pub(crate) dir: PathBuf,
+    pub(crate) plan: bool,
+    /// Whether and how the API of the draft is read.
+    pub(crate) api: Api,
+    /// The flags of the command. Without a NAME the id of the manifest comes from the file name.
+    pub(crate) flags: CreateArgs,
 }
 
 /// Accepts a manifest `id` as the manifest schema defines it.
@@ -41,35 +36,106 @@ fn manifest_id(value: &str) -> Result<String, String> {
     }
 }
 
-pub(super) fn run(args: ImportArgs) -> Result<(), String> {
-    let report = |message: String| report_error(&args, message);
-    match args.from {
-        ImportFormat::Openapi => import_openapi(&args).map_err(report),
+pub(crate) fn run(args: ImportArgs) -> Result<(), String> {
+    if let Some(id) = &args.flags.id {
+        manifest_id(id).map_err(|message| report_error(&args, message))?;
     }
+    import_openapi(&args).map_err(|refusal| match refusal {
+        Refusal::Document(message) => report_error(&args, message),
+        Refusal::Flags(problems) => super::create::render(&problems, args.flags.report_json),
+    })
 }
 
 fn report_error(args: &ImportArgs, message: String) -> String {
-    if args.report_json {
+    if args.flags.report_json {
         serde_json::json!({"status": "error", "message": message}).to_string()
     } else {
         message
     }
 }
 
-/// Derive a draft manifest from an OpenAPI 3 document, offline. What the draft could not carry over
-/// goes to stderr, one `openapi gap:` line each, so stdout stays the manifest.
-fn import_openapi(args: &ImportArgs) -> Result<(), String> {
-    let (id, bytes, gaps) = super::openapi::bootstrap_manifest(&args.input, args.id.as_deref())?;
+/// Derive a draft manifest from an OpenAPI 3 document. What the draft could not carry over goes to
+/// stderr, one `openapi gap:` line each, so stdout stays clear for `--plan`. The API is then read
+/// for what the document leaves out, unless `--offline`.
+fn import_openapi(args: &ImportArgs) -> Result<(), Refusal> {
+    let flags = &args.flags;
+    let (id, bytes, gaps) = super::openapi::bootstrap_manifest(
+        &args.input,
+        flags.id.as_deref(),
+        args.address.as_deref(),
+        flags,
+    )?;
     for gap in &gaps {
         eprintln!("openapi gap: {gap}");
     }
     let yaml = String::from_utf8(bytes).map_err(|_| "the draft manifest is not text".to_owned())?;
-    super::write_or_print_manifest(&args.input, args.out.as_deref(), false, &yaml)?;
-    if args.report_json {
-        eprintln!(
-            "{}",
-            serde_json::json!({"status": "ok", "id": id, "gaps": gaps.len()})
-        );
+    let target = super::create::target(&args.dir, flags.out.as_deref(), &id);
+    let looked = look::before_writing(
+        &args.api,
+        &id,
+        &yaml,
+        &target,
+        flags.force,
+        args.plan,
+        flags.report_json,
+    )
+    .map_err(Refusal::Flags)?;
+    let yaml = looked.as_ref().map_or(&yaml, |found| &found.yaml);
+    super::create::deliver(&target, yaml, flags.force, args.plan).map_err(|undelivered| {
+        match undelivered.problem(&target) {
+            Ok(problem) => problem.text(),
+            Err(message) => message,
+        }
+    })?;
+    if flags.report_json {
+        let mut report = serde_json::json!({"status": "ok", "id": id, "gaps": gaps.len()});
+        if let Some(found) = &looked {
+            report["looked_at"] = found.report();
+        }
+        eprintln!("{report}");
+    } else if let Some(found) = &looked {
+        eprintln!("{}", found.last_line(&target, &id, flags.force, args.plan));
+    } else if args.plan {
+        eprintln!("{}", super::create::planned(&target, flags.force));
+    } else {
+        eprintln!("{}", next_step(&target, &id));
     }
     Ok(())
 }
+
+/// Where `target` is the manifest `id` of a bundle: the `--dir` words its commands take, none for
+/// the current directory. `None` for a file that is elsewhere.
+pub(crate) fn bundle_words(target: &Path, id: &str) -> Option<String> {
+    let home = Path::new("manifests").join(id).join("manifest.yaml");
+    target.ends_with(&home).then(|| {
+        target
+            .ancestors()
+            .nth(3)
+            .filter(|dir| !dir.as_os_str().is_empty() && *dir != Path::new("."))
+            .map_or_else(String::new, |dir| {
+                format!(" --dir {}", quote(&dir.display().to_string()))
+            })
+    })
+}
+
+/// The last line of `create manifest --offline`: where the manifest is and the command that makes a
+/// Pipeline of it. A run reads one page of it, so the line also says how to find the rest.
+pub(crate) fn next_step(target: &Path, id: &str) -> String {
+    let (copy, dir) = bundle_words(target, id).map_or_else(
+        || {
+            (
+                format!("copy it to manifests/{id}/manifest.yaml of a bundle, then "),
+                String::new(),
+            )
+        },
+        |dir| (String::new(), dir),
+    );
+    format!(
+        "Wrote {}. Next: {copy}run `{CLI} create pipeline {id} --source {id}{dir}`. If the API answers in pages, then `{CLI} detect pagination {id}{dir}`.",
+        target.display()
+    )
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/manifest/import/tests.rs"]
+mod tests;

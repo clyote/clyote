@@ -47,6 +47,12 @@ pub use conditional_get::take_not_modified;
 mod continuation;
 mod cursor;
 mod cursor_boundary;
+mod database_cursor;
+pub use database_cursor::{
+    CURSOR_NEEDS_DATETIME_CODE, CURSOR_NEEDS_INCREMENTING_CODE, CURSOR_NULL_CODE, CURSOR_TYPE_CODE,
+    CursorColumn, DateCursor, SourceRefusal, check_cursor_column, check_cursor_nulls,
+    entry_cursor_is_datetime, parse_cursor_time,
+};
 pub(crate) mod cursor_meaning;
 mod decode;
 pub(crate) mod destination_secret;
@@ -118,8 +124,10 @@ pub(crate) use download_origin::{
     ASYNC_DOWNLOAD_ORIGINS_FIELD, MAX_ASYNC_DOWNLOAD_ORIGINS, parse_origin,
 };
 pub(crate) use secret_refs::SecretRefs;
+mod request_concurrency;
 mod source_adapter;
 mod source_job;
+pub use request_concurrency::{ConcurrencyHold, RequestConcurrency};
 mod stream_outputs;
 mod streaming_read;
 mod streaming_webhook;
@@ -134,6 +142,7 @@ mod tests;
 pub use crate::dedup::DeduplicationInput;
 pub use crate::file_download::check_download_request;
 pub use crate::secret_paths::valid_secret_reference;
+pub use crate::transform::Replacement;
 pub use auth::validate_pin;
 pub use auth::{SigV4Credentials, SigV4Error, SigV4Scope, sigv4_headers};
 pub use bounded_json::{BoundedJsonSizeError, bounded_json_size};
@@ -144,9 +153,9 @@ pub use continuation::{
 };
 pub use destination_secret::{DestinationSecretPin, resolve_destination_secret};
 pub use error::{
-    ExecutionError, ExecutionFailure, FailureKind, FailureStep, FileLandingFault, SourceHttpAction,
-    SourceHttpDiagnostic, SourceHttpFailureCategory, SourceHttpStopReason, is_retryable,
-    retry_class,
+    CODE_OUTPUT_ROWS_INVALID, ExecutionError, ExecutionFailure, FailureKind, FailureStep,
+    FileLandingFault, SourceHttpAction, SourceHttpDiagnostic, SourceHttpFailureCategory,
+    SourceHttpStopReason, is_retryable, retry_class,
 };
 pub use execute_commit::{CommittedExecution, CommittedExecutionError};
 pub use execute_publish::DestinationRunContext;
@@ -191,8 +200,9 @@ pub use schema_observation::{
 };
 
 pub use runner::{
-    CursorBeyondCeiling, ExecutionOutcome, ExecutionReport, PARTITION_STATE_EVICTION_WARNING,
-    PartitionEvictions, RepairRunReport, RepairStop, SourceSampleOutcome,
+    CursorBeyondCeiling, CursorValues, ExecutionOutcome, ExecutionReport,
+    PARTITION_STATE_EVICTION_WARNING, PartitionEvictions, RepairRunReport, RepairStop,
+    SourceSampleOutcome,
 };
 pub use source_job::{
     AsyncPollResult, JobStatusMap, SourceJobIdentity, SourceJobRecord, SourceJobStatus,

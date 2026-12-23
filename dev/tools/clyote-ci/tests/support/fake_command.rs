@@ -90,7 +90,7 @@ fn main() {
                 println!("{package} v0.1.0");
                 match (package, features) {
                     ("clyote-gcs", _) => println!("clyote-gcs-client v0.1.0"),
-                    ("clyote", None) if !args.iter().any(|arg| arg == "--all-features") => {
+                    ("clyote-extract", None) if !args.iter().any(|arg| arg == "--all-features") => {
                         println!(
                             "clyote-gcs v0.1.0\nclyote-gcs-client v0.1.0\nclyote-secret-manager v0.1.0"
                         );
@@ -98,16 +98,16 @@ fn main() {
                             println!("clyote-bigquery v0.1.0");
                         }
                     }
-                    ("clyote", Some("http,events")) => {
+                    ("clyote-extract", Some("http,events")) => {
                         println!("clyote-gcs v0.1.0\nclyote-pubsub v0.1.0")
                     }
-                    ("clyote", Some("http,gcs,bigquery")) => {
+                    ("clyote-extract", Some("http,gcs,bigquery")) => {
                         println!("clyote-gcs v0.1.0\nclyote-bigquery v0.1.0")
                     }
-                    ("clyote", Some("http,gcs,sheets")) => {
+                    ("clyote-extract", Some("http,gcs,sheets")) => {
                         println!("clyote-gcs v0.1.0\nclyote-sheets v0.1.0")
                     }
-                    ("clyote", Some("s3,iceberg-rest")) => {
+                    ("clyote-extract", Some("s3,iceberg-rest")) => {
                         println!("clyote-s3 v0.1.0\nclyote-iceberg v0.1.0")
                     }
                     ("clyote-runtime", Some("iceberg-rest")) => println!("clyote-iceberg v0.1.0"),
@@ -247,10 +247,12 @@ fn main() {
             if !flag("FAKE_SCENARIOS") {
                 process::exit(1);
             }
+            // `validate FILE` and `run FILE`: the Pipeline document is the positional argument.
             if args[0] == "validate" {
+                assert!(Path::new(&args[1]).is_file(), "no pipeline at {}", args[1]);
                 return;
             }
-            if args[0] == "status" {
+            if args[0] == "show" && args[1] == "run" {
                 if flag("FAKE_OBSOLETE_STATUS_ENVELOPE") {
                     println!("{{\"status\":\"succeeded\"}}");
                 } else {
@@ -258,6 +260,8 @@ fn main() {
                 }
                 return;
             }
+            assert_eq!(args[0], "run");
+            assert!(Path::new(&args[1]).is_file(), "no pipeline at {}", args[1]);
             eprintln!("{{\"event\":\"invocation_started\",\"idempotency_key\":\"fixture\"}}");
             let key = args[args.iter().position(|a| a == "--idempotency-key").unwrap() + 1]
                 .split('-')
@@ -265,8 +269,8 @@ fn main() {
                 .unwrap();
             match key {
                 "g2a" => {
-                    let source = &args[args.iter().position(|a| a == "--source").unwrap() + 1];
-                    let work = Path::new(source).parent().unwrap();
+                    // <work>/pipelines/<suffix>/pipeline.yaml
+                    let work = Path::new(&args[1]).ancestors().nth(3).unwrap();
                     let mut log = OpenOptions::new()
                         .append(true)
                         .open(work.join("requests.log"))

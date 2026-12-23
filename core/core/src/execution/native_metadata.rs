@@ -1,6 +1,9 @@
 //! Output projection for native source adapters that deliver source rows directly.
 //! The declarative interpreter already maps its rows; this bridge leaves those alone.
-use super::{DestinationBufferMetrics, ExecutionError, ExecutionPlan, RecordSink, Result};
+use super::{
+    DestinationBufferMetrics, ExecutionError, ExecutionPlan, ExecutionReport, NulledValues,
+    RecordSink, Result, SchemaValidation,
+};
 use crate::mapping::RecordContext;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -10,6 +13,8 @@ pub(super) struct NativeMetadataSink<'a> {
     sink: &'a mut dyn RecordSink,
     contexts: BTreeMap<String, RecordContext>,
     ordinals: BTreeMap<usize, usize>,
+    /// The values written as null in the rows mapped here, by source index.
+    nulled: BTreeMap<usize, NulledValues>,
     admitted_memory: Option<std::sync::Arc<super::MemoryBudget>>,
 }
 
@@ -19,11 +24,15 @@ impl<'a> NativeMetadataSink<'a> {
         sink: &'a mut dyn RecordSink,
         contexts: BTreeMap<String, RecordContext>,
     ) -> Self {
+        // A declarative run forgets the previous run's numbers itself; a source that delivers
+        // rows directly has no runner to do it.
+        plan.schema_validation().begin();
         Self {
             plan,
             sink,
             contexts,
             ordinals: BTreeMap::new(),
+            nulled: BTreeMap::new(),
             admitted_memory: None,
         }
     }
@@ -34,6 +43,35 @@ impl<'a> NativeMetadataSink<'a> {
     ) -> Self {
         self.admitted_memory = Some(memory);
         self
+    }
+
+    /// Add to the run's report what was written as null here, as a declarative run's report
+    /// holds it.
+    pub(super) fn report_nulled(&self, report: &mut ExecutionReport) {
+        report.merge_nulled_values(&self.nulled);
+        // A source that writes a value as null itself, such as a date no calendar has, counts it
+        // in its report: the run's validation says those too.
+        if !report.nulled_values.is_empty() {
+            self.plan
+                .schema_validation()
+                .publish(report.schema_validations());
+        }
+    }
+
+    /// Count the values of one page written as null, and publish the run's validation as a
+    /// declarative run does: its result, warning, event and metrics read it. Nothing examined the
+    /// rows against a schema of the source, so `examined`, `matching` and `mismatching` stay 0.
+    fn note_nulled(&mut self, stream_index: usize, page: &NulledValues) {
+        if page.is_empty() {
+            return;
+        }
+        self.nulled.entry(stream_index).or_default().merge(page);
+        let validations = self
+            .nulled
+            .iter()
+            .map(|(&index, nulled)| (index, SchemaValidation::of(None, Some(nulled))))
+            .collect();
+        self.plan.schema_validation().publish(validations);
     }
 
     fn page_mapper(&self, stream_index: usize) -> Option<&crate::mapping::Mapper> {
@@ -74,6 +112,10 @@ impl RecordSink for NativeMetadataSink<'_> {
 
     fn wants_record_contexts(&self) -> bool {
         self.sink.wants_record_contexts()
+    }
+
+    fn api_pages(&mut self, stream_index: usize, count: usize) {
+        self.sink.api_pages(stream_index, count);
     }
 
     fn set_record_contexts(&mut self, contexts: BTreeMap<String, RecordContext>) {
@@ -156,6 +198,7 @@ impl RecordSink for NativeMetadataSink<'_> {
             .chain(&descriptor.cursor_field)
             .map(String::as_str)
             .collect::<Vec<_>>();
+        let mut nulled = NulledValues::default();
         let mapped = records
             .iter()
             .enumerate()
@@ -167,17 +210,20 @@ impl RecordSink for NativeMetadataSink<'_> {
                     .transpose()
                     .map_err(ExecutionError::Mapping)?;
                 let record = prepared.as_ref().unwrap_or(record);
-                mapper
-                    .map_record_with_context(
+                let (mapped, nulled_fields) = mapper
+                    .map_record_with_context_counted(
                         stream_index,
                         first + offset,
                         record,
                         context,
                         &key_fields,
                     )
-                    .map_err(ExecutionError::Mapping)
+                    .map_err(ExecutionError::Mapping)?;
+                nulled.note_row(&nulled_fields);
+                Ok::<_, ExecutionError>(mapped)
             })
             .collect::<Result<Vec<_>>>()?;
+        self.note_nulled(stream_index, &nulled);
         self.sink.owned_page(stream_index, mapped)?;
         self.ordinals.insert(stream_index, next);
         Ok(())

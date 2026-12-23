@@ -1,15 +1,15 @@
 [package]
 name = "clyote-snowflake"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 description = "The Snowflake destination: SQL API v2 client, planner, control records and publication."
 
 [dependencies]
-clyote-core = { path = "../../core/core" }
-clyote-http = { path = "../../core/http" }
+clyote-core = { path = "../../core/core", version = "=0.3.0" }
+clyote-http = { path = "../../core/http", version = "=0.3.0" }
 reqwest.workspace = true
 uuid.workspace = true
 serde.workspace = true

@@ -9,8 +9,9 @@ use clyote_core::execution::{
 };
 use clyote_core::{ValidatedConfiguration, ValidationFailure};
 use serde_json::Value;
+use std::io::IsTerminal;
 
-use crate::{log, resources};
+use crate::{log, resources, view};
 
 /// Where command output and error messages are written. The process writes to stdout and stderr;
 /// tests capture both in [`Collect`].
@@ -582,6 +583,66 @@ pub fn print_run_result_with(
     output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
     mark_json: impl FnOnce(&mut Value),
 ) {
+    print_run_result_to(
+        view::reader(),
+        console,
+        manifest,
+        json,
+        reused,
+        idempotency_key,
+        insecure,
+        manifest_uri_fallback,
+        output_lines,
+        mark_json,
+    );
+}
+
+/// Where a run's files are, which a person asks for with `--verbose`.
+fn names_a_file(line: &str) -> bool {
+    line.starts_with("Run record: ") || line.starts_with("Committed output: ")
+}
+
+/// A `file://` URI that names no file: the local store's objects are not files by these names.
+fn names_no_file(line: &str) -> bool {
+    names_a_file(line)
+        && line
+            .split_once(": file://")
+            .is_some_and(|(_, path)| !std::path::Path::new(path).exists())
+}
+
+/// The rows a succeeded run committed for each stream.
+fn records_by_stream(manifest: &RunManifest) -> std::collections::BTreeMap<String, u64> {
+    let objects = manifest
+        .outputs
+        .iter()
+        .map(|output| (&output.stream, output.records));
+    let tables = manifest
+        .external_outputs
+        .iter()
+        .map(|output| (&output.stream, output.records));
+    let mut rows = std::collections::BTreeMap::new();
+    for (stream, records) in objects.chain(tables) {
+        *rows
+            .entry(clyote_core::commit::stream_label(stream))
+            .or_default() += records;
+    }
+    rows
+}
+
+/// [`print_run_result_with`] for the reader named.
+#[allow(clippy::too_many_arguments)]
+fn print_run_result_to(
+    reader: view::Reader,
+    console: &mut dyn Console,
+    manifest: &RunManifest,
+    json: bool,
+    reused: bool,
+    idempotency_key: Option<&str>,
+    insecure: bool,
+    manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
+    output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
+    mark_json: impl FnOnce(&mut Value),
+) {
     let status = format!("{:?}", manifest.status).to_lowercase();
     if json {
         let mut value =
@@ -589,8 +650,21 @@ pub fn print_run_result_with(
         mark_json(&mut value);
         console.out(&value.to_string());
     } else {
-        console.out(&format!("Run {}: {}", manifest.run_id, status));
-        if let Some(key) = idempotency_key {
+        let tone = match manifest.status {
+            TerminalStatus::Succeeded => view::Tone::Success,
+            TerminalStatus::Cancelled => view::Tone::Warning,
+            TerminalStatus::Failed => view::Tone::Error,
+        };
+        let status = view::painted(&status, tone, std::io::stdout().is_terminal());
+        // A run that did not succeed is looked up by its whole ID and retried with its key.
+        let succeeded = manifest.status == TerminalStatus::Succeeded;
+        let run_id = if reader.details || !succeeded {
+            manifest.run_id.as_str()
+        } else {
+            view::short_id(&manifest.run_id)
+        };
+        console.out(&format!("Run {run_id}: {status}"));
+        if let Some(key) = idempotency_key.filter(|_| reader.details || !succeeded) {
             console.out(&format!("Idempotency key: {key}"));
         }
         if manifest.idle.is_some() {
@@ -606,8 +680,29 @@ pub fn print_run_result_with(
                 ));
             }
         } else if manifest.status == TerminalStatus::Succeeded {
+            // A terminal shows these counts in its own summary; a pipe gets them here.
+            if !reader.people {
+                for (stream, records) in records_by_stream(manifest) {
+                    console.out(&format!(
+                        "Stream {stream}: {}",
+                        view::counted(records, "record")
+                    ));
+                }
+            }
+            let mut unnamed = false;
             for line in output_lines(manifest) {
-                console.out(&line);
+                if names_no_file(&line) {
+                    unnamed = true;
+                } else if reader.details || !names_a_file(&line) {
+                    console.out(&line);
+                }
+            }
+            if unnamed && reader.details {
+                console.out(&format!(
+                    "Stored in: {} (`{} export` writes the rows out as files)",
+                    manifest.configuration.destination_bucket,
+                    clyote_core::product::binary::CLI
+                ));
             }
         } else if let Some(code) = &manifest.safe_error_code {
             console.err(&format!("Outcome code: {code}"));
@@ -625,16 +720,24 @@ pub fn print_run_result_with(
         if manifest.windows_remaining {
             console.out("Windows remain: the next run continues this backfill from its cursor.");
         }
-        if let Some(bytes) = manifest.destination_buffer_peak_bytes {
+        if let Some(bytes) = manifest
+            .destination_buffer_peak_bytes
+            .filter(|_| reader.details)
+        {
             console.out(&format!("Peak destination buffer estimate: {bytes} bytes"));
         }
-        if let Some(memory) = &manifest.memory_estimate {
+        // A run that estimated nothing, such as a transform stage, has no line about it.
+        if let Some(memory) = manifest
+            .memory_estimate
+            .as_ref()
+            .filter(|memory| reader.details && memory.limit_bytes > 0)
+        {
             console.out(&format!(
                 "Peak memory estimate: {} bytes of {} (an estimate; process peak RSS is measured separately)",
                 memory.peak_bytes, memory.limit_bytes
             ));
         }
-        for (stream, summary) in &manifest.continuation {
+        for (stream, summary) in manifest.continuation.iter().filter(|_| reader.details) {
             console.out(&format!(
                 "Continuation {}: resumed {}, carried pages {}, carried records {}, confirmed pages {}, attempts {}",
                 clyote_core::commit::stream_label(stream),
@@ -646,13 +749,23 @@ pub fn print_run_result_with(
             ));
         }
         if !manifest.source_schema_observations.is_empty() {
-            console.out(&format!(
-                "Source schema observations: {}",
-                serde_json::to_string(&clyote_core::commit::labelled_by_stream(
-                    &manifest.source_schema_observations
-                ))
-                .expect("safe counters serialize")
-            ));
+            let observations =
+                clyote_core::commit::labelled_by_stream(&manifest.source_schema_observations);
+            if reader.details {
+                console.out(&format!(
+                    "Source schema observations: {}",
+                    serde_json::to_string(&observations).expect("safe counters serialize")
+                ));
+            }
+            if reader.people {
+                for sentence in view::mismatch_sentences(
+                    observations
+                        .iter()
+                        .map(|(stream, seen)| (stream.as_str(), seen.examined, seen.mismatching)),
+                ) {
+                    console.out(&sentence);
+                }
+            }
         }
         if manifest.partition_states_evicted > 0 {
             console.err(&format!(
@@ -795,7 +908,19 @@ pub fn print_run_error_in_chain(
 ) {
     // The text form is written from this copy: the JSON object takes the failure itself. It keeps
     // the diagnostic lines and adds the registry action of each code and the `explain` command.
-    let details_text = details.as_ref().map(ValidationFailure::stderr_text);
+    // A person reads the cause first, then what to do, then the code.
+    let people = view::for_people();
+    // A failure whose diagnostics carry its own code says it in them, so it is not said twice.
+    let said = details
+        .as_ref()
+        .is_some_and(|failure| failure.0.iter().any(|diagnostic| diagnostic.code == code));
+    let details_text = details.as_ref().map(|failure| {
+        if people {
+            view::diagnostics_text(&failure.0)
+        } else {
+            failure.stderr_text()
+        }
+    });
     if json {
         let mut value = run_error_value(run_id, idempotency_key, code, details, history_error);
         if run_ids.len() > 1 {
@@ -803,9 +928,22 @@ pub fn print_run_error_in_chain(
         }
         console.out(&value.to_string());
     }
+    if people {
+        console.err_raw(&details_text.unwrap_or_else(|| view::code_text(code)));
+        if let Some((_, message)) = commit_failure_outcome(code) {
+            console.err(message);
+        }
+        if let Some(id) = run_id {
+            console.err(&format!("Run: {id}"));
+        }
+        if let Some(key) = idempotency_key {
+            console.err(&format!("Idempotency key: {key}"));
+        }
+        return;
+    }
     if let Some(id) = run_id {
         console.err(&format!("Run {id}: {code}"));
-    } else {
+    } else if !said {
         console.err(code);
     }
     // The registry action of the code and the command that explains it, under the code. A commit
@@ -815,7 +953,7 @@ pub fn print_run_error_in_chain(
         if let Some(line) = clyote_core::diagnostic_explain_line(&[code]) {
             console.err(&line);
         }
-    } else {
+    } else if !said {
         for line in clyote_core::diagnostic_hint_lines(code) {
             console.err(&line);
         }
@@ -853,16 +991,18 @@ pub const START_FAILURE_CLASSES: [&str; 8] = [
 /// The class of a start failure by its stable `code`. A failure that carries diagnostics of the
 /// document (`has_details`) is `validation`. Any code not listed is `other`.
 pub fn start_failure_class(code: &str, has_details: bool) -> &'static str {
-    if has_details {
+    // A secret that cannot be read is named in a diagnostic, and is still its own class.
+    if has_details && code != "CLY-SECRET-BACKEND-UNAVAILABLE" {
         return "validation";
     }
     match code {
         "configuration_invalid"
         | "manifest_config_mismatch"
         | "CLY-RUN-PIPELINE-CONFIG-MISMATCH" => "configuration",
-        "CLY-RUN-IDEMPOTENCY-KEY-INVALID" | "deadline_invalid" | "CLY-RUN-MAX-RUNS-INVALID" => {
-            "arguments"
-        }
+        "CLY-RUN-IDEMPOTENCY-KEY-INVALID"
+        | "deadline_invalid"
+        | "CLY-RUN-ENRICH-NOT-ALLOWED"
+        | "CLY-RUN-MAX-RUNS-INVALID" => "arguments",
         "CLY-SECRET-BACKEND-UNAVAILABLE" | "CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE" => "secrets",
         "CLY-RUN-WEBHOOK-NOT-CONFIGURED" | "CLY-RUN-WEBHOOK-LISTENER-FAILED" => "webhook",
         "resources_invalid" => "resources",

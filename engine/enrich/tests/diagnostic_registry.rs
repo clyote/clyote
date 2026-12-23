@@ -30,19 +30,44 @@ fn codes_in_source() -> BTreeSet<String> {
     let mut files = Vec::new();
     source_files(&root().join("engine/enrich/src"), &mut files);
     source_files(&root().join("cli/enrich/src"), &mut files);
+    let shared = shared_codes();
     let mut codes = BTreeSet::new();
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
         // Everything before an inline test module.
         let production = text.split("#[cfg(test)]").next().unwrap();
         for piece in production.split("\"ENR-").skip(1) {
-            let end = piece
-                .find(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-'))
-                .unwrap_or(piece.len());
-            codes.insert(format!("ENR-{}", &piece[..end]));
+            codes.insert(code_at(piece));
+        }
+        // A code the core names by a constant is emitted where the constant is used.
+        for (name, code) in &shared {
+            if production.contains(name.as_str()) {
+                codes.insert(code.clone());
+            }
         }
     }
     codes
+}
+
+/// The `ENR-` code that starts `piece`, the text after `"ENR-`.
+fn code_at(piece: &str) -> String {
+    let end = piece
+        .find(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-'))
+        .unwrap_or(piece.len());
+    format!("ENR-{}", &piece[..end])
+}
+
+/// The `ENR-` codes the core declares as constants, by the constant's name.
+fn shared_codes() -> Vec<(String, String)> {
+    let path = root().join("core/core/src/execution/error.rs");
+    let text = std::fs::read_to_string(&path).unwrap();
+    text.lines()
+        .filter_map(|line| line.strip_prefix("pub const "))
+        .filter_map(|line| {
+            let (name, value) = line.split_once(": &str = \"ENR-")?;
+            Some((name.to_owned(), code_at(value)))
+        })
+        .collect()
 }
 
 #[test]

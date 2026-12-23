@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 
 /// How a command is covered by telemetry.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandTelemetry {
     /// The dispatch of the binary starts the process telemetry once and observes the command with
     /// [`super::observed_command`]: the span `operation`, one `{service}.commands` count, the finish
@@ -35,7 +35,7 @@ pub const fn observed(operation: &'static str) -> CommandTelemetry {
 pub type CommandTable = [(&'static [&'static str], CommandTelemetry)];
 
 /// The span name of the command at `path` of the binary whose spans start with `prefix`: the
-/// prefix and the path with dots, and `_` for `-` (`clyote-ops` + `flat-parts` is
+/// prefix and the path with dots, and `_` for `-` (`clyote ops` + `flat-parts` is
 /// `clyote-ops.flat_parts`).
 pub fn operation_name(prefix: &str, path: &[&str]) -> String {
     format!("{prefix}.{}", path.join(".").replace('-', "_"))

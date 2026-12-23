@@ -76,10 +76,16 @@ fn keys(block: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The block that says what the Pipeline reads and where it writes: `extract`, or the file itself
+/// in the older form.
+fn extraction(pipeline: &Value) -> &Value {
+    pipeline.get("extract").unwrap_or(pipeline)
+}
+
 /// A manifest of the HTTP kind that fits the Pipeline: the config and secret keys it gives, the
 /// streams it selects, and a base URL on the first host the `network` block allows.
 fn stand_in_manifest(pipeline: &Value) -> Value {
-    let source = &pipeline["source"];
+    let source = &extraction(pipeline)["source"];
     let mut properties = serde_json::Map::new();
     for key in keys(source.get("config")) {
         properties.insert(
@@ -97,7 +103,7 @@ fn stand_in_manifest(pipeline: &Value) -> Value {
     let insecure = network["insecure_http_hosts"]
         .as_array()
         .is_some_and(|hosts| hosts.iter().any(|candidate| candidate == host));
-    let streams: Vec<Value> = pipeline["streams"]
+    let streams: Vec<Value> = extraction(pipeline)["streams"]
         .as_array()
         .into_iter()
         .flatten()
@@ -148,7 +154,7 @@ struct Outcome {
 
 fn check(page: &str, line: usize, pipeline: &Value, outcome: &mut Outcome) {
     let label = format!("{page}:{line} ({})", pipeline["id"]);
-    let source_manifest = pipeline["source"]["manifest"].as_str().unwrap();
+    let source_manifest = extraction(pipeline)["source"]["manifest"].as_str().unwrap();
     if pipeline.get("transform").is_some() || pipeline.get("enrich").is_some() {
         return;
     }
@@ -174,7 +180,7 @@ fn check(page: &str, line: usize, pipeline: &Value, outcome: &mut Outcome) {
         serde_json::to_vec(&stand_in_manifest(pipeline)).unwrap(),
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .current_dir(&bundle)
         .args(["validate", "--pipeline"])
         .arg(format!("pipelines/{id}/pipeline.yaml"))

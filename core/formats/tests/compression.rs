@@ -830,7 +830,7 @@ fn previous_snappy_default_parquet_files_still_decode() {
     // The file is a contract version 2 file: it names the payload column `_clyote_data_json`, and
     // that is how the library decoder returns it, since the decoder names columns as the file does.
     // Clyote never continues a destination that holds such files (CLY-CONTRACT-MIGRATION-REQUIRED);
-    // `clyote-ops migrate` renames the column, and nothing else, with this same rewrite.
+    // `clyote ops migrate` renames the column, and nothing else, with this same rewrite.
     assert_eq!(
         decode_parquet_records(&snappy_bytes, snappy_bytes.len(), 10).unwrap(),
         vec![

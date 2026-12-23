@@ -11,6 +11,9 @@ pub mod failure;
 pub mod failure_class;
 mod objects;
 pub use objects::SourceObjectStore;
+mod sample;
+pub use sample::TableSample;
+pub mod warnings;
 
 /// An opaque source-type selector written in `source.type` and recorded with every run.
 ///
@@ -214,7 +217,7 @@ impl SourceDocumentPlan {
                 "CLY-MANIFEST-STREAMS-INVALID",
                 "source",
                 "/streams",
-                "Source document must define between 1 and 10000 streams.",
+                "Manifest must define between 1 and 10000 streams.",
             ));
         }
         let mut keys = BTreeSet::new();
@@ -242,7 +245,7 @@ impl SourceDocumentPlan {
                     "CLY-MANIFEST-STREAM-DUPLICATE",
                     "source",
                     &path,
-                    "Source document contains a duplicate stream identity.",
+                    "Manifest contains a duplicate stream identity.",
                 ));
             }
             if let Some(schema) = &stream.json_schema {
@@ -332,7 +335,7 @@ impl SourceDocumentPlan {
                     "CLY-MANIFEST-SELECTION-INVALID",
                     "pipeline",
                     "/streams",
-                    "Pipeline selects a source stream that is not in the source document.",
+                    "Pipeline selects a source stream that is not in the manifest.",
                 ));
             };
             if !selected.insert(item.source_index)
@@ -397,6 +400,13 @@ pub trait SourceAdapter: Send + Sync {
     /// usual, with no requirement.
     fn committed_record_key(&self) -> Option<&'static str> {
         None
+    }
+
+    /// Whether a run gives the rows of one key oldest first, as a table read by its cursor does.
+    /// The row read last is then the current one: a deduplicating write ranks by the order of the
+    /// read, and the cursor need not be a typed column of the destination. `false` by default.
+    fn reads_oldest_first(&self) -> bool {
+        false
     }
 
     /// Execute the selected source streams. Implementations must honor the
@@ -524,6 +534,11 @@ pub(crate) fn supports(source_type: &str) -> bool {
 /// The committed-record key of a registered family, if it has one.
 pub(crate) fn committed_record_key_of(source_type: &str) -> Option<&'static str> {
     registered(source_type)?.committed_record_key()
+}
+
+/// Whether a registered family reads the rows of one key oldest first.
+pub(crate) fn reads_oldest_first(source_type: &str) -> bool {
+    registered(source_type).is_some_and(|adapter| adapter.reads_oldest_first())
 }
 
 pub(crate) fn specification(source_type: &str) -> Result<Value, Diagnostic> {

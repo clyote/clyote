@@ -1,4 +1,5 @@
-# Dagster for the example asset checks. Pins written from memory; unverified until the job runs.
-dagster==1.9.13
-google-auth==2.38.0
-requests==2.32.3
+# Dagster for the example asset checks. The job installs these pins. Versions checked against
+# PyPI on 2026-12-22.
+dagster==1.13.35
+google-auth==2.63.7
+requests==2.34.2

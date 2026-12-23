@@ -31,7 +31,7 @@ impl TestRequest {
 
 fn clyote(args: &[&str]) -> Command {
     let args: Vec<String> = args.iter().map(|argument| (*argument).to_owned()).collect();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.args(document_args::expand(&args));
     command
 }
@@ -135,6 +135,32 @@ impl Drop for MockServer {
     }
 }
 
+/// `value` as YAML. `serde_json` keeps numbers as they were written here
+/// (`arbitrary_precision`), and another serializer given one writes a map instead of a number.
+fn to_yaml(value: &serde_json::Value) -> String {
+    serde_saphyr::to_string(&PlainNumbers(value)).unwrap()
+}
+
+struct PlainNumbers<'a>(&'a serde_json::Value);
+
+impl serde::Serialize for PlainNumbers<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde_json::Value;
+        match self.0 {
+            Value::Number(number) => match (number.as_u64(), number.as_i64()) {
+                (Some(whole), _) => serializer.serialize_u64(whole),
+                (None, Some(negative)) => serializer.serialize_i64(negative),
+                (None, None) => serializer.serialize_f64(number.as_f64().expect("a number")),
+            },
+            Value::Array(items) => serializer.collect_seq(items.iter().map(PlainNumbers)),
+            Value::Object(map) => {
+                serializer.collect_map(map.iter().map(|(key, value)| (key, PlainNumbers(value))))
+            }
+            other => serde::Serialize::serialize(other, serializer),
+        }
+    }
+}
+
 /// A native manifest of one `items` stream that `method` requests at `stream_path` under
 /// `base_url`, with `paging_rule` when there is one, and a Pipeline that selects the stream and
 /// lets plain HTTP reach the loopback test server. The third path is a local destination.
@@ -174,7 +200,7 @@ fn write_source_and_pipeline(
         "check": {"stream_names": ["items"]},
         "streams": [stream]
     });
-    let source_yaml = serde_saphyr::to_string(&source_doc).unwrap();
+    let source_yaml = to_yaml(&source_doc);
 
     let conn_doc = serde_json::json!({
         "id": "demo-conn",
@@ -184,7 +210,7 @@ fn write_source_and_pipeline(
             "sync_mode": "full_refresh"
         }]
     });
-    let conn_yaml = serde_saphyr::to_string(&conn_doc).unwrap();
+    let conn_yaml = to_yaml(&conn_doc);
 
     let dest_doc = serde_json::json!({
         "type": "local",
@@ -197,7 +223,7 @@ fn write_source_and_pipeline(
             "additionalProperties": true
         }
     });
-    let dest_yaml = serde_saphyr::to_string(&dest_doc).unwrap();
+    let dest_yaml = to_yaml(&dest_doc);
 
     std::fs::write(&source_path, source_yaml).unwrap();
     std::fs::write(&conn_path, conn_yaml).unwrap();
@@ -265,15 +291,15 @@ fn infer_schema_merges_types_nullability_dates_nested_and_omits_values() {
     let out_manifest = dir.join("inferred.yaml");
 
     let out = clyote(&[
-        "manifest",
-        "infer-schema",
+        "infer",
+        "schema",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -347,7 +373,7 @@ fn write_two_namespaces(dir: &Path, base_url: &str, selected: &[&str]) -> (PathB
             stream("north"), stream("south")
         ]
     });
-    std::fs::write(&source, serde_saphyr::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(&source, to_yaml(&manifest)).unwrap();
     let select = |namespace: &str| {
         serde_json::json!({
             "name": "items", "namespace": namespace, "raw_name": format!("items_{namespace}"),
@@ -360,7 +386,7 @@ fn write_two_namespaces(dir: &Path, base_url: &str, selected: &[&str]) -> (PathB
         "network": {"insecure_http_hosts": ["127.0.0.1"]},
         "streams": selected.iter().map(|namespace| select(namespace)).collect::<Vec<_>>()
     });
-    std::fs::write(&conn, serde_saphyr::to_string(&pipeline).unwrap()).unwrap();
+    std::fs::write(&conn, to_yaml(&pipeline)).unwrap();
     (source, conn)
 }
 
@@ -379,13 +405,15 @@ fn infer_schema_keeps_two_streams_of_one_name_in_different_namespaces_apart() {
     let (source, conn) = write_two_namespaces(&dir, &server.addr, &["north"]);
     let output = dir.join("inferred.yaml");
     let out = clyote(&[
-        "manifest",
-        "infer-schema",
+        "infer",
+        "schema",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
-        "--output",
+        // Both streams declare a schema; it is replaced only when told.
+        "--force",
+        "--out",
         output.to_str().unwrap(),
     ])
     .output()
@@ -428,15 +456,15 @@ fn detect_pagination_needs_the_namespace_when_two_streams_share_a_name() {
     let (source, conn) = write_two_namespaces(&dir, &server.addr, &["north", "south"]);
     let detect = |stream: &str, output: &Path| {
         clyote(&[
-            "manifest",
-            "detect-pagination",
+            "detect",
+            "pagination",
             "--source",
             source.to_str().unwrap(),
             "--pipeline",
             conn.to_str().unwrap(),
             "--stream",
             stream,
-            "--output",
+            "--out",
             output.to_str().unwrap(),
         ])
         .output()
@@ -492,8 +520,8 @@ fn infer_schema_respects_max_records_and_rejects_excessive_caps() {
         write_source_and_pipeline(&dir, &server.addr, "GET", "items", Some(paginator));
 
     let bounded = clyote(&[
-        "manifest",
-        "infer-schema",
+        "infer",
+        "schema",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
@@ -502,6 +530,7 @@ fn infer_schema_respects_max_records_and_rejects_excessive_caps() {
         "1",
         "--max-records",
         "2",
+        "--plan",
     ])
     .output()
     .unwrap();
@@ -513,16 +542,23 @@ fn infer_schema_respects_max_records_and_rejects_excessive_caps() {
     assert_eq!(server.hit_count(), 1);
     let stdout = String::from_utf8_lossy(&bounded.stdout);
     assert!(!stdout.contains("page2_only"));
+    // Reaching a bound is not a failure: the schema is of what was read, and it says so.
+    let stderr = String::from_utf8_lossy(&bounded.stderr);
+    assert!(
+        stderr.contains("the sample stopped at its limit"),
+        "{stderr}"
+    );
 
     let bad_pages = clyote(&[
-        "manifest",
-        "infer-schema",
+        "infer",
+        "schema",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--max-pages",
         "11",
+        "--plan",
     ])
     .output()
     .unwrap();
@@ -537,14 +573,15 @@ fn detect_pagination_refuses_post_stream_before_any_request() {
     let (source, conn, _) = write_source_and_pipeline(&dir, &server.addr, "POST", "items", None);
 
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
+        "--plan",
     ])
     .output()
     .unwrap();
@@ -575,15 +612,15 @@ fn detect_pagination_link_header_next() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -617,15 +654,15 @@ fn detect_pagination_body_next_url() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -640,6 +677,47 @@ fn detect_pagination_body_next_url() {
     let paginator = &doc["streams"][0]["pagination"];
     assert_eq!(paginator["type"], "next_url");
     assert_validate_passes(&out_manifest, &conn, &dest);
+}
+
+/// With `--force` the probe reads through the pagination the stream declares, which asks for a
+/// second page the probe does not give it: what it looks at is the first response.
+#[test]
+fn detect_pagination_again_over_a_declared_one_reads_the_first_response() {
+    let server = MockServer::start(|req| {
+        let body = if req.url().contains("page=2") {
+            serde_json::json!({ "data": [{ "id": 2 }], "links": { "next": null } })
+        } else {
+            serde_json::json!({ "data": [{ "id": 1 }], "links": { "next": "/items?page=2" } })
+        };
+        (200, vec![], body.to_string())
+    });
+    let dir = temp_dir("detect-again");
+    let declared = serde_json::json!({"type": "next_url", "next_url_path": ["links", "next"]});
+    let (source, conn, _) =
+        write_source_and_pipeline(&dir, &server.addr, "GET", "items", Some(declared));
+    let out_manifest = dir.join("out.yaml");
+    let out = clyote(&[
+        "detect",
+        "pagination",
+        "--source",
+        source.to_str().unwrap(),
+        "--pipeline",
+        conn.to_str().unwrap(),
+        "--stream",
+        "items",
+        "--force",
+        "--out",
+        out_manifest.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr: {said}");
+    assert!(said.contains("detected pagination"), "{said}");
+    assert!(!said.contains("CLY-RUN-BUDGET"), "{said}");
+    let doc: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&out_manifest).unwrap()).unwrap();
+    assert_eq!(doc["streams"][0]["pagination"]["type"], "next_url");
 }
 
 #[test]
@@ -663,15 +741,15 @@ fn detect_pagination_cursor_token() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -692,13 +770,15 @@ fn detect_pagination_cursor_token() {
 
 #[test]
 fn detect_pagination_offset_limit() {
-    let server = MockServer::start(|_| {
+    let server = MockServer::start(|req| {
+        // The second page holds other records, which is what proves the parameters.
+        let first = if req.url().contains("offset=2") { 3 } else { 1 };
         (
             200,
             vec![],
             serde_json::json!({
-                "data": [{ "id": 1 }, { "id": 2 }],
-                "offset": 0,
+                "data": [{ "id": first }, { "id": first + 1 }],
+                "offset": first - 1,
                 "limit": 2,
                 "total": 10
             })
@@ -709,15 +789,15 @@ fn detect_pagination_offset_limit() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -739,13 +819,17 @@ fn detect_pagination_offset_limit() {
 
 #[test]
 fn detect_pagination_page_increment() {
-    let server = MockServer::start(|_| {
+    let server = MockServer::start(|req| {
+        let page = if req.url().contains("page=2") { 2 } else { 1 };
+        let records: Vec<_> = (0..25)
+            .map(|row| serde_json::json!({ "id": (page - 1) * 25 + row }))
+            .collect();
         (
             200,
             vec![],
             serde_json::json!({
-                "data": [{ "id": 1 }],
-                "page": 1,
+                "data": records,
+                "page": page,
                 "total_pages": 5,
                 "per_page": 25
             })
@@ -756,15 +840,15 @@ fn detect_pagination_page_increment() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -784,6 +868,225 @@ fn detect_pagination_page_increment() {
     assert_validate_passes(&out_manifest, &conn, &dest);
 }
 
+/// Three rows, then a short page of two, then three more: eight in all, which `total` says.
+fn uneven_pages(url: &str) -> serde_json::Value {
+    let rows: &[u32] = if url.contains("page=4") {
+        &[]
+    } else if url.contains("page=3") {
+        &[6, 7, 8]
+    } else if url.contains("page=2") {
+        &[4, 5]
+    } else {
+        &[1, 2, 3]
+    };
+    let data: Vec<_> = rows
+        .iter()
+        .map(|id| serde_json::json!({ "id": id }))
+        .collect();
+    serde_json::json!({ "data": data, "total": 8 })
+}
+
+/// The records `sample --all` prints, and what it says besides.
+fn sample_all(source: &Path, pipeline: &Path) -> (usize, String) {
+    let mut command = clyote(&[
+        "sample",
+        "--all",
+        "--source",
+        source.to_str().unwrap(),
+        "--pipeline",
+        pipeline.to_str().unwrap(),
+    ]);
+    // `sample` writes nothing. A build with neither destination the stand-in can name reads the
+    // Pipeline without one.
+    if !cfg!(any(feature = "localfs", feature = "gcs")) {
+        let (_, composed) = document_args::last_documents().expect("the composed Pipeline");
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&composed).unwrap()).unwrap();
+        let blocks = document.as_object_mut().expect("a Pipeline is a mapping");
+        assert!(blocks.remove("destination").is_some());
+        blocks.remove("output");
+        std::fs::write(&composed, serde_json::to_vec_pretty(&document).unwrap()).unwrap();
+    }
+    let out = command.output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{said}");
+    let rows = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|line| line.starts_with("{\"record\""))
+        .count();
+    (rows, said)
+}
+
+#[test]
+fn a_detected_pagination_reads_past_a_short_page_in_the_middle() {
+    let server = MockServer::start(|req| (200, vec![], uneven_pages(req.url()).to_string()));
+    let dir = temp_dir("detect-uneven");
+    let (source, conn, _) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
+    let out_manifest = dir.join("out.yaml");
+    let out = clyote(&[
+        "detect",
+        "pagination",
+        "--source",
+        source.to_str().unwrap(),
+        "--pipeline",
+        conn.to_str().unwrap(),
+        "--stream",
+        "items",
+        "--out",
+        out_manifest.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&out_manifest).unwrap()).unwrap();
+    // The three rows of the first page are not a page size: none is sent and none is repeated.
+    assert_eq!(
+        doc["streams"][0]["pagination"],
+        serde_json::json!({"type": "page_number", "page_param": "page", "start_page": 1,
+                           "inject_into": "request_parameter"})
+    );
+    let (rows, said) = sample_all(&out_manifest, &conn);
+    assert_eq!(rows, 8, "{said}");
+    assert!(!said.contains("records can be missing"), "{said}");
+}
+
+#[test]
+fn a_short_page_that_ends_a_read_with_more_stated_is_warned_about() {
+    let server = MockServer::start(|req| (200, vec![], uneven_pages(req.url()).to_string()));
+    let dir = temp_dir("short-page");
+    let paginator = serde_json::json!({
+        "type": "page_number", "page_param": "page", "start_page": 1, "page_size": 3
+    });
+    let (source, conn, dest) =
+        write_source_and_pipeline(&dir, &server.addr, "GET", "items", Some(paginator));
+    let (rows, said) = sample_all(&source, &conn);
+    assert_eq!(rows, 5, "{said}");
+    assert!(said.contains("records can be missing"), "{said}");
+    assert!(said.contains("`total` is 8 and 5 were read"), "{said}");
+
+    if !cfg!(feature = "localfs") {
+        return;
+    }
+    // A destination that takes the columns of the stream's schema, which has to name one.
+    let text = std::fs::read_to_string(&source).unwrap();
+    let mut manifest: serde_json::Value = serde_saphyr::from_str(&text).unwrap();
+    manifest["streams"][0]["schema"] =
+        serde_json::json!({"type": "object", "properties": {"id": {"type": "integer"}}});
+    std::fs::write(&source, to_yaml(&manifest)).unwrap();
+    let local = serde_json::json!({
+        "type": "local", "path": dir.join("out").to_string_lossy(), "format": "jsonl",
+        "write_mode": "overwrite"
+    });
+    std::fs::write(&dest, to_yaml(&local)).unwrap();
+    let out = clyote(&[
+        "run",
+        "--json",
+        "--source",
+        source.to_str().unwrap(),
+        "--pipeline",
+        conn.to_str().unwrap(),
+        "--destination",
+        dest.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let result: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let warning = result["warnings"][0].as_str().unwrap_or_default();
+    assert!(warning.contains("records can be missing"), "{result}");
+}
+
+/// A column that is null in every sampled row, as an API gives for what has not happened yet:
+/// `infer schema` writes a type a destination takes and says it is a guess, and a manifest that
+/// says `null` is refused at the column, where it is written.
+// The destination of the composed Pipeline is a local directory.
+#[cfg(feature = "localfs")]
+#[test]
+fn an_always_null_column_is_guessed_and_a_null_type_is_refused_at_its_column() {
+    let server = MockServer::start(|_| {
+        let body = serde_json::json!({"data": [{ "id": 1, "closed_at": null }]});
+        (200, vec![], body.to_string())
+    });
+    let dir = temp_dir("null-column");
+    let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
+    // The destination takes the columns of the manifest: it declares none of its own.
+    let local = serde_json::json!({
+        "type": "local", "path": dir.join("out").to_string_lossy(), "format": "parquet",
+        "write_mode": "overwrite"
+    });
+    std::fs::write(&dest, to_yaml(&local)).unwrap();
+    let run = |command: &[&str], manifest: &Path| {
+        let mut args: Vec<String> = command.iter().map(|part| (*part).to_owned()).collect();
+        for (flag, file) in [("--source", manifest), ("--pipeline", conn.as_path())] {
+            args.extend([flag.to_owned(), file.display().to_string()]);
+        }
+        if command[0] == "validate" {
+            args.extend(["--destination".to_owned(), dest.display().to_string()]);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        clyote(&args).output().unwrap()
+    };
+
+    let written = dir.join("inferred.yaml");
+    let inferred = run(
+        &[
+            "infer",
+            "schema",
+            "--force",
+            "--out",
+            written.to_str().unwrap(),
+        ],
+        &source,
+    );
+    let said = String::from_utf8_lossy(&inferred.stderr);
+    assert!(inferred.status.success(), "{said}");
+    assert!(
+        said.contains("every sampled value of closed_at was null"),
+        "{said}"
+    );
+    let text = std::fs::read_to_string(&written).unwrap();
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with('#') && line.contains("closed_at")),
+        "{text}"
+    );
+    let validated = run(&["validate"], &written);
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+
+    let mut manifest: serde_json::Value = serde_saphyr::from_str(&text).unwrap();
+    manifest["streams"][0]["schema"]["properties"]["closed_at"] =
+        serde_json::json!({"type": "null"});
+    std::fs::write(&written, to_yaml(&manifest)).unwrap();
+    let refused = run(&["validate"], &written);
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&refused.stdout),
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(!refused.status.success(), "{said}");
+    assert!(
+        said.contains("CLY-DESTINATION-MAPPING-UNSUPPORTED"),
+        "{said}"
+    );
+    assert!(
+        said.contains("/streams/0/schema/properties/closed_at"),
+        "{said}"
+    );
+}
+
 #[test]
 fn detect_pagination_unknown_envelope_writes_gap_without_guessing() {
     let server = MockServer::start(|_| {
@@ -797,15 +1100,15 @@ fn detect_pagination_unknown_envelope_writes_gap_without_guessing() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -820,4 +1123,182 @@ fn detect_pagination_unknown_envelope_writes_gap_without_guessing() {
     let doc: serde_json::Value = serde_saphyr::from_str(&text).unwrap();
     assert!(doc["streams"][0].get("pagination").is_none());
     assert_validate_passes(&out_manifest, &conn, &dest);
+}
+
+/// Two rows of three, with the paging under `info`: the shape that loaded one page and said
+/// nothing. `check` warns about it, `detect pagination` finds it, and every row is then read.
+// The stand-in destination of the composed Pipeline is a local directory or Cloud Storage.
+#[cfg(any(feature = "localfs", feature = "gcs"))]
+#[test]
+fn paging_under_an_envelope_object_is_warned_about_then_detected() {
+    let server = MockServer::start(|req| {
+        let body = if req.url().contains("page=2") {
+            serde_json::json!({
+                "info": {"count": 3, "pages": 2, "next": null},
+                "data": [{ "id": 3 }]
+            })
+        } else {
+            let next = format!("http://{}/items?page=2", req.host_header());
+            serde_json::json!({
+                "info": {"count": 3, "pages": 2, "next": next},
+                "data": [{ "id": 1 }, { "id": 2 }]
+            })
+        };
+        (200, vec![], body.to_string())
+    });
+    let dir = temp_dir("detect-info");
+    let (source, conn, _) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
+    let args = |command: &[&str], manifest: &Path| {
+        let mut args: Vec<String> = command.iter().map(|part| (*part).to_owned()).collect();
+        for (flag, file) in [("--source", manifest), ("--pipeline", conn.as_path())] {
+            args.extend([flag.to_owned(), file.display().to_string()]);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = clyote(&args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{command:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    };
+
+    let checked = args(&["check", "--only", "source", "--json"], &source);
+    let report: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+    let warning = report["warnings"][0].as_str().unwrap();
+    assert!(
+        warning.contains("`info.count` is 3 and 2 were read"),
+        "{warning}"
+    );
+
+    let out_manifest = dir.join("out.yaml");
+    args(
+        &[
+            "detect",
+            "pagination",
+            "--stream",
+            "items",
+            "--out",
+            out_manifest.to_str().unwrap(),
+        ],
+        &source,
+    );
+    let doc: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&out_manifest).unwrap()).unwrap();
+    assert_eq!(
+        doc["streams"][0]["pagination"],
+        serde_json::json!({"type": "next_url", "next_url_path": ["info", "next"]})
+    );
+
+    let read = args(&["sample", "--all"], &out_manifest);
+    let rows = String::from_utf8_lossy(&read.stdout)
+        .lines()
+        .filter(|line| line.starts_with("{\"record\""))
+        .count();
+    assert_eq!(rows, 3);
+    assert!(!String::from_utf8_lossy(&read.stderr).contains("shows more pages"));
+}
+
+#[test]
+fn a_stream_without_records_path_gets_it_from_infer_and_detect() {
+    let server = MockServer::start(|_| {
+        let body = serde_json::json!({
+            "products": [{ "id": 1, "title": "a" }, { "id": 2, "title": "b" }],
+            "total": 2
+        });
+        (200, vec![], body.to_string())
+    });
+    let dir = temp_dir("records-path");
+    let (source, conn, _) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
+    let mut manifest: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&source).unwrap()).unwrap();
+    let stream = manifest["streams"][0].as_object_mut().unwrap();
+    stream.remove("records_path");
+    std::fs::write(&source, to_yaml(&manifest)).unwrap();
+
+    for command in [["infer", "schema"], ["detect", "pagination"]] {
+        let written = dir.join(format!("{}.yaml", command[0]));
+        let out = clyote(&[
+            command[0],
+            command[1],
+            "--source",
+            source.to_str().unwrap(),
+            "--pipeline",
+            conn.to_str().unwrap(),
+            "--stream",
+            "items",
+            "--out",
+            written.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{command:?}: {said}");
+        assert!(said.contains("are under `products`"), "{command:?}: {said}");
+        let doc: serde_json::Value =
+            serde_saphyr::from_str(&std::fs::read_to_string(&written).unwrap()).unwrap();
+        assert_eq!(
+            doc["streams"][0]["records_path"],
+            serde_json::json!(["products"]),
+            "{command:?}"
+        );
+        if command[0] == "infer" {
+            let properties = &doc["streams"][0]["schema"]["properties"];
+            assert!(properties.get("title").is_some(), "{properties}");
+            assert!(properties.get("products").is_none(), "{properties}");
+        }
+    }
+}
+
+#[test]
+fn detect_pagination_takes_the_name_of_a_pipeline() {
+    let server = MockServer::start(|req| (200, vec![], uneven_pages(req.url()).to_string()));
+    let dir = temp_dir("detect-by-name");
+    let (source, _, _) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
+    let manifest = dir.join("manifests/items-source/manifest.yaml");
+    std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    std::fs::rename(&source, &manifest).unwrap();
+    let pipeline = dir.join("pipelines/items/pipeline.yaml");
+    std::fs::create_dir_all(pipeline.parent().unwrap()).unwrap();
+    std::fs::write(
+        &pipeline,
+        format!(
+            "api_version: clyote/v1\nkind: pipeline\nid: items\nsource:\n  manifest: items-source\n  network:\n    insecure_http_hosts: [\"127.0.0.1\"]\ndestination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\nstreams:\n  - name: items\n    sync_mode: full_refresh\n",
+            dir.join("data").display()
+        ),
+    )
+    .unwrap();
+    let detect = |from: &Path, tail: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["detect", "pagination"])
+            .args(tail)
+            .current_dir(from)
+            .env("CLYOTE_CONFIG_DIR", dir.join("config"))
+            .output()
+            .unwrap()
+    };
+    let elsewhere = temp_dir("detect-by-name-elsewhere");
+    let bundle = dir.to_str().unwrap();
+    for (from, tail) in [
+        (dir.as_path(), vec!["--pipeline", "items"]),
+        (
+            elsewhere.as_path(),
+            vec!["--pipeline", "items", "--dir", bundle],
+        ),
+    ] {
+        let out = detect(from, &[tail.as_slice(), &["--out", "found.yaml"]].concat());
+        assert!(
+            out.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(from.join("found.yaml").is_file());
+    }
+    let unknown = detect(&dir, &["--pipeline", "nothing"]);
+    assert_eq!(unknown.status.code(), Some(64));
+    assert!(
+        String::from_utf8_lossy(&unknown.stderr).contains("no pipeline named `nothing`"),
+        "{}",
+        String::from_utf8_lossy(&unknown.stderr)
+    );
 }

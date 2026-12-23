@@ -1,7 +1,7 @@
-//! The chain, offline: an origin pipeline lands survey_memos in a local directory, `clyote-enrich run`
+//! The chain, offline: an origin pipeline lands survey_memos in a local directory, `clyote enrich run`
 //! enriches them with a fake Vertex into `<pipeline>--memo_enrichment`, and `clyote-transform run` reads that
-//! view and writes its own table. Clyote Enrich and Clyote Transform meet only in committed data: the test runs `clyote-transform`
-//! as a child process, as `clyote transform` does, and `clyote-enrich-cli` links no transform code.
+//! view and writes its own table. `clyote enrich` and `clyote-transform` meet only in committed data: the test runs `clyote-transform`
+//! as a child process, as `clyote-transform` does, and `clyote-enrich-cli` links no transform code.
 
 #[path = "support/fake_vertex.rs"]
 mod fake_vertex;
@@ -118,7 +118,7 @@ fn enrich_enriches_what_is_landed_and_transform_reads_the_enriched_view() {
         assert!(row["_clyote_enrich_cost_usd"].as_f64().unwrap() > 0.0);
     }
 
-    // Clyote Transform reads that view with the `clyote-view` source and writes its own table.
+    // `clyote-transform` reads that view with the `clyote-view` source and writes its own table.
     let transform = sibling_binary("clyote-transform-cli", "clyote-transform");
     let facts = write_transform_project(&world, "surveys-chain");
     let output = std::process::Command::new(transform)
@@ -134,7 +134,7 @@ fn enrich_enriches_what_is_landed_and_transform_reads_the_enriched_view() {
         .env_remove("CLYOTE_ENRICH_LOG_LEVEL")
         .current_dir(&world.dir)
         .output()
-        .expect("run clyote-transform");
+        .expect("run clyote transform");
     let (code, result, stderr) = fixture::parsed(output);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "succeeded", "{result}");

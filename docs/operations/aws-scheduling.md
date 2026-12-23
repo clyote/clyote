@@ -8,8 +8,8 @@ The `s3` destination is **Emulator-tested** and has never run against Amazon S3 
 
 Two things the examples below depend on are not in the release image, and this page does not hide them.
 
-- **A build with the `s3` feature.** The release image is the default build (`http`, `gcs`, `localfs`, `secrets`, `otel-otlp`: see [build features](build-features.md)). It has no `s3` destination, so a pipeline with `type: s3` is refused with `CLY-TYPE-NOT-COMPILED`. Build your own image with `CLYOTE_FEATURES` naming the features of `clyote` you need (it replaces the defaults, so list `localfs` and `otel-otlp` too if you want them; for example `http,s3,localfs`, and `aws-secrets` for `awssm:`), as in [the deployment contract](deployment-contract.md#image). `clyote-ops` takes its own list, `CLYOTE_OPS_FEATURES`. The same feature opens an `s3://` stream of a `files` source.
-- **A pipeline document it can read.** `--pipeline` takes a file path, a bare name that resolves under `CLYOTE_CONFIG_DIR`, or a `gs://` object of the bundle that a Cloud Storage control path reads ([external configuration](clyote-config-outside-image.md)). It does **not** take an `s3://` URI: since 0.1.9 an `s3://` or `az://` prefix is a place a `files` *source* reads its input from, which is a different thing from where the pipeline document is read, and nothing in `clyote` fetches a pipeline document from Amazon S3. Put the bundle where the container finds it as a file: bake it into your own image layer on top of the build above (the example below), or mount it from a volume you populate (unverified on ECS: how a volume is mounted and populated).
+- **A build with the `s3` feature.** The release image is the default build (`http`, `gcs`, `localfs`, `secrets`, `otel-otlp`: see [build features](build-features.md)). It has no `s3` destination, so a pipeline with `type: s3` is refused with `CLY-TYPE-NOT-COMPILED`. Build your own image with `CLYOTE_FEATURES` naming the features of `clyote` you need (it replaces the defaults, so list `full`, `localfs` and `otel-otlp` too if you want them; for example `full,http,s3,localfs`, and `aws-secrets` for `awssm:`), as in [the deployment contract](deployment-contract.md#image). The same feature opens an `s3://` stream of a `files` source.
+- **A pipeline document it can read.** The pipeline argument takes a file path, a bare name that resolves under `CLYOTE_CONFIG_DIR`, or a `gs://` object of the bundle that a Cloud Storage control path reads ([external configuration](clyote-config-outside-image.md)). It does **not** take an `s3://` URI: since 0.1.9 an `s3://` or `az://` prefix is a place a `files` *source* reads its input from, which is a different thing from where the pipeline document is read, and nothing in `clyote` fetches a pipeline document from Amazon S3. Put the bundle where the container finds it as a file: bake it into your own image layer on top of the build above (the example below), or mount it from a volume you populate (unverified on ECS: how a volume is mounted and populated).
 
 ## The shape: EventBridge Scheduler to an ECS Fargate task
 
@@ -19,7 +19,7 @@ One scheduled call starts one Fargate task that runs `clyote run` once and exits
 - **Key.** Use the scheduler's context attribute for the schedule time, so the key is stable for one occurrence and for a scheduler retry of it: `eventbridge:<aws.scheduler.scheduled-time>` (unverified: the attribute name and its format; a key is 1 to 128 characters of `[A-Za-z0-9._:-]`, so check that the rendered time contains no other character, for example a `+`).
 - **Retry.** A failure is final for its key. Do not give the schedule a retry policy that starts the task again with the same key unless you want the stored failure back. Leave the scheduler's retry at its default only if a re-delivery of one occurrence is acceptable; it is, for an incremental stream with a cursor (the same key returns the stored outcome), and it is a stored failure for a failed run.
 - **Cancel.** A stopped task receives SIGTERM, then SIGKILL after the container's `stopTimeout` (unverified: 30 seconds by default, longer values allowed). Give Clyote 30 seconds so it can record `cancelled`.
-- **Result.** The task returns an exit status and no JSON. Read the outcome with `clyote status --pipeline <file> --run-id <id>` (see [Orchestrators](orchestrators.md#run-id-and-keys) for how to compute the id).
+- **Result.** The task returns an exit status and no JSON. Read the outcome with `clyote show run <id> --pipeline <file>` (see [Orchestrators](orchestrators.md#run-id-and-keys) for how to compute the id).
 
 ### Task definition fragment
 
@@ -62,7 +62,7 @@ One scheduled call starts one Fargate task that runs `clyote run` once and exits
 
 The pipeline reads the secret as `env:SOURCE_API_TOKEN`. The task definition injects it; a default build does not call Secrets Manager.
 
-The bundle is in the image, not in a bucket. A derived image adds it as a layer; the folder layout is the one `clyote pipeline create` writes (`pipelines/<id>/pipeline.yaml` beside `manifests/<id>/manifest.yaml`), under `config/` of the configuration root:
+The bundle is in the image, not in a bucket. A derived image adds it as a layer; the folder layout is the one `clyote create pipeline` writes (`pipelines/<id>/pipeline.yaml` beside `manifests/<id>/manifest.yaml`), under `config/` of the configuration root:
 
 ```dockerfile
 # Example only, not built. <your-clyote-image> is the image you built with the s3 feature.
@@ -90,7 +90,7 @@ The `Input` of an EventBridge Scheduler target for `ecs:RunTask` (unverified sha
         "Name": "clyote",
         "Command": [
           "run",
-          "--pipeline", "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml",
+          "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml",
           "--idempotency-key", "eventbridge:<aws.scheduler.scheduled-time>",
           "--json"
         ]
@@ -138,7 +138,7 @@ A state machine with the `ecs:runTask.sync` integration waits for the task and c
           "ContainerOverrides": [
             {
               "Name": "clyote",
-              "Command.$": "States.Array('run', '--pipeline', '/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml', '--idempotency-key', States.Format('sfn-{}', $$.Execution.Name), '--json')"
+              "Command.$": "States.Array('run', '/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml', '--idempotency-key', States.Format('sfn-{}', $$.Execution.Name), '--json')"
             }
           ]
         }

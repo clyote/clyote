@@ -98,7 +98,7 @@ impl Service {
                 "type: local\npath: {control_path}\nformat: avro\nwrite_mode: append\nschema: {{type: object, additionalProperties: true}}\n"
             ),
         );
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
             .args(document_args::expand(&[
                 "serve".to_owned(),
@@ -382,11 +382,11 @@ fn a_renamed_token_header_replaces_the_default() {
     assert_eq!(status, 404);
 }
 
-/// The digest `clyote serve-token-digest` prints for `token`, read on standard input.
+/// The digest `clyote serve token-digest` prints for `token`, read on standard input.
 fn digest_of(token: &str) -> String {
     use std::io::Write as _;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .arg("serve-token-digest")
+    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["serve", "token-digest"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

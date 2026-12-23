@@ -37,7 +37,7 @@ const RUN_SCOPED_EVENTS: [&str; 27] = [
 
 /// Process-scoped events, with the reason they carry no `run_id`. Retry summaries carry a run ID
 /// and belong to RUN_SCOPED_EVENTS; they need no process-scope exemption here.
-const PROCESS_SCOPED_EVENTS: [(&str, &str); 37] = [
+const PROCESS_SCOPED_EVENTS: [(&str, &str); 39] = [
     (
         "clyote_source_pull_failed",
         "describes a `source pull` command that wrote no manifest, not a run; it names the manifest id, the version asked for and the diagnostic code only",
@@ -109,7 +109,7 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 37] = [
     ),
     (
         "clyote_serve_transform_exited",
-        "describes the exit of a Clyote Transform child of a serve project, not a Clyote run",
+        "describes the exit of a `clyote transform` child of a serve project, not a Clyote run",
     ),
     (
         "clyote_serve_unauthorized",
@@ -161,15 +161,15 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 37] = [
     ),
     (
         "clyote_enrich_stopped",
-        "describes a clyote-enrich command that stopped or refused, which may be a command with no run (plan, cache prune); it names a run when it has one",
+        "describes a clyote enrich command that stopped or refused, which may be a command with no run (plan, cache prune); it names a run when it has one",
     ),
     (
         "clyote_enrich_warning",
-        "describes work of a clyote-enrich command that went on, which may be a command with no run; it names a run when it has one",
+        "describes work of a clyote enrich command that went on, which may be a command with no run; it names a run when it has one",
     ),
     (
         "clyote_enrich_ledger_entry",
-        "describes the token ledger entry a clyote-enrich process opened, before the run it belongs to has an identifier",
+        "describes the token ledger entry a clyote enrich process opened, before the run it belongs to has an identifier",
     ),
     (
         "clyote_transform_serve_unauthorized",
@@ -183,11 +183,22 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 37] = [
         "clyote_transform_serve_receive_failed",
         "describes the transform service stopping because its listener failed to receive, not a run; it names a closed reason, the component and the step only",
     ),
+    (
+        "clyote_serve_stage_not_run",
+        "describes a stage the service will not run, said once at its start, before any run; it names the pipeline id and the stage id only",
+    ),
+    (
+        "clyote_parallel_adjusted",
+        "describes what a command reads or writes one at a time under `parallel`, said once before its first run has an identifier; it names the pipeline id, a closed reason and the notice only",
+    ),
 ];
 
 /// Calls of the emitter in non-test CLI and runtime source. A new call site must be reviewed:
 /// its event is run-scoped or listed in `PROCESS_SCOPED_EVENTS`, and this count changes with it.
-const EMIT_SITES: usize = 56;
+/// Three of them name their event with a constant of `product::event`, which the scan of literals
+/// below does not see: `MORE_PAGES` and `CURSOR_WARNING` are run-scoped, as
+/// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED` is process-scoped.
+const EMIT_SITES: usize = 60;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {
@@ -312,8 +323,21 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
         // An event named through a match table (`clyote_serve_busy`) has no `"message": "…"` literal,
         // so it is found as a quoted literal anywhere in the scanned sources.
         let quoted = format!("\"{name}\"");
+        // An event whose name `product` defines is found by the constant that names it.
+        let constant = [
+            (
+                clyote_core::product::telemetry::SERVE_STAGE_NOT_RUN_EVENT,
+                "telemetry::SERVE_STAGE_NOT_RUN_EVENT",
+            ),
+            (
+                clyote_core::product::event::PARALLEL_ADJUSTED,
+                "event::PARALLEL_ADJUSTED",
+            ),
+        ]
+        .iter()
+        .any(|(event, path)| name == *event && texts.iter().any(|text| text.contains(path)));
         assert!(
-            names.contains(name) || texts.iter().any(|text| text.contains(&quoted)),
+            constant || names.contains(name) || texts.iter().any(|text| text.contains(&quoted)),
             "{name} is not in the source; the scan or the list is stale"
         );
     }

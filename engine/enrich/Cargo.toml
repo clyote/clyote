@@ -3,9 +3,9 @@ name = "clyote-enrich-engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 autotests = false
-publish = false
 description = "The Clyote Enrich enrichment contract: parses the Pipeline document's enrich stage and the taxonomy document, names the output columns, checks the declared table schemas and computes the digests. The library reads no file and opens no connection."
 
 [lib]

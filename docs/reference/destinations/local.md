@@ -17,9 +17,13 @@ Writes the same objects and commit pointer as `gcs` to a directory on the machin
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through the commit pointer. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `repair-emulators` job of the Gate, against a directory. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | Yes. Results are stored with the commit. |
-| Operations | `status`: yes. `state reset`: yes. `gc` (`clyote-ops gc`): yes. `repartition` (`clyote-ops repartition`): no. |
+| Operations | `status`: yes. `reset state`: yes. `ops clean`: yes. `repartition` (`clyote ops repartition`): no. |
 | Required settings | `path`, `format` |
 | Against a live service | Runs on the local file system only. No cloud account is involved. |
+
+## Size of a deduplicated table
+
+A run with `append_deduped` reads the rows the table already holds, and they count in `limits.max_records`. A table with more rows than that limit (100,000 by default, at most 1,000,000) takes no further run: it ends with `CLY-RUN-BUDGET` and changes nothing. Raise the limit before the table reaches it, or write a larger table to PostgreSQL, MySQL, SQL Server or BigQuery.
 
 ## Empty overwrite
 

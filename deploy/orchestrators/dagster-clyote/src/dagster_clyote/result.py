@@ -23,6 +23,10 @@ and the text of stderr, and returns one `Outcome`:
 same one, take a `new` one (`next_idempotency_key`), or `none`. "new" is safe for an incremental
 stream with a cursor and not for `full_refresh` with `append`, which delivers everything again.
 
+A step that runs stages alone (`--step transform`, `--step enrich`, `--stage`) prints `status` and
+`stages` and no `run_id`: each stage has its own. It is classified from the stages (`idle` or
+`reused_success` when every stage is), with the records of the tables they wrote.
+
 (1) A failed run says by itself whether running it again can end differently: its JSON carries
 `retryable` and `retry_class` (`transient`, `config`, `input` or `unknown`). When `retryable` is
 false (a refused credential, a request the API rejects, an invalid manifest) the outcome is
@@ -76,7 +80,7 @@ def next_idempotency_key(base: str, attempt: int) -> str:
 
 
 def run_id(pipeline_id: str, key: str, run: int = 1) -> str:
-    """The run id of `key` for `pipeline_id`, so a caller can ask `clyote status --run-id`.
+    """The run id of `key` for `pipeline_id`, so a caller can ask `clyote show run <run-id>`.
 
     A UUIDv5 in the URL namespace over `clyote:pipeline:{pipeline_id}:invocation:{key}`. The
     `run`th run (from 1) of a `--max-runs` chain uses the key `<key>:<run>`; the first uses `key`.
@@ -128,6 +132,13 @@ def _records(result: dict[str, Any]) -> int:
     return sum(int(item.get("records", 0)) for item in outputs if isinstance(item, dict))
 
 
+def _stages_alone(result: dict[str, Any]) -> list[dict[str, Any]]:
+    """The stage entries of a successful run of stages alone, which has no run id of its own."""
+    if "run_id" in result or result.get("status") != "succeeded":
+        return []
+    return [stage for stage in result.get("stages") or [] if isinstance(stage, dict)]
+
+
 def classify(exit_code: int, stdout: str, stderr: str) -> Outcome:
     result = result_object(stdout)
     error = error_object(stderr)
@@ -141,13 +152,20 @@ def classify(exit_code: int, stdout: str, stderr: str) -> Outcome:
     }
 
     if exit_code == 0:
-        if result is None or "run_id" not in result:
+        stages = _stages_alone(result) if result is not None else []
+        if result is None or ("run_id" not in result and not stages):
             return Outcome("unknown_outcome", True, "keep", **{**common, "run_id": None})
         common.update(
             idle=bool(result.get("idle", False)),
             records=_records(result),
             windows_remaining=bool(result.get("windows_remaining", False)),
         )
+        if stages:
+            common.update(
+                idle=all(stage.get("idle") is True for stage in stages),
+                reused=all(stage.get("reused") is True for stage in stages),
+                records=sum(_records(stage) for stage in stages),
+            )
         if common["idle"]:
             return Outcome("idle", False, "none", **common)
         if common["reused"]:

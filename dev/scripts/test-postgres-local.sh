@@ -145,7 +145,13 @@ for test in "${destination_tests[@]}"; do
   check destination "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-postgres --features destination --test destination_db "$test" -- --ignored --exact --nocapture
 done
 for test in the_binary_writes_a_loopback_source_into_postgres_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
-  check end-to-end "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features http,postgres-destination --test postgres_destination "$test" -- --ignored --exact --nocapture
+  check end-to-end "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-extract --no-default-features --features http,postgres-destination --test postgres_destination "$test" -- --ignored --exact --nocapture
+done
+# cli/clyote/tests/database_sources.rs: the binary reads this server as a source. `export` reads the
+# result back, and over whole tables a transform stage and `query` read it too.
+source_features=transform,ops,gcs,localfs,secrets,postgres
+for test in postgres_reads_whole_tables postgres_reads_by_cursor postgres_reads_by_date; do
+  check source "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$source_features" --test integration "database_sources::postgresql::$test" -- --ignored --exact --nocapture
 done
 # A Clyote Transform stage and a Clyote Enrich stage write a table of their own on PostgreSQL. Both
 # tests read the password of the hosted fixture through CLYOTE_TEST_PG_PASSWORD.
@@ -156,12 +162,17 @@ for stage in \
   read -r package test <<<"$stage"
   check stage "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p "$package" --features postgres-destination --test integration "$test" -- --ignored --exact --nocapture
 done
-# The logical-replication source test needs a second server, started with `wal_level=logical`, that
-# the caller names; it runs only then. The full sweep starts one and requires this test in its log.
+# The logical-replication source tests need a second server, started with `wal_level=logical`, that
+# the caller names; they run only then. The gate and the full sweep start one and require these tests
+# in their logs.
 if [[ -n ${CLYOTE_TEST_PG_CDC_PORT:-} ]]; then
   [[ -n ${CLYOTE_TEST_PG_CDC_PASSWORD:-} ]] || { echo 'CLYOTE_TEST_PG_CDC_PORT also needs CLYOTE_TEST_PG_CDC_PASSWORD' >&2; exit 64; }
   test=cdc::tests::live_postgres_dynamic_discover_and_logical_replication_cdc
   check replication "$test" cargo test --locked -p clyote-postgres --lib "$test" -- --ignored --exact --nocapture
+  for name in postgres_captures_changes postgres_captures_values; do
+    test=database_sources::postgresql::$name
+    check replication "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 cargo test --locked -p clyote --no-default-features --features "$source_features" --test integration "$test" -- --ignored --exact --nocapture
+  done
 fi
 # Each loop above passed only after the harness check saw exactly one passing test, so this counts
 # tests that ran. It fails when none did, as an empty list or a mode that selects nothing would.

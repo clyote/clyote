@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Clyote Enrich stages",
-  "description": "The `enrich` key of a Clyote Pipeline document: a map from stage id to stage, each naming the stream it reads in input. `clyote-enrich validate` is authoritative: this schema checks shape only. `clyote run` runs the Pipeline's extraction and ignores stages; `clyote-enrich run --stage` runs one.",
+  "title": "`enrich` stages",
+  "description": "The `enrich` key of a Clyote Pipeline document: a map from stage id to stage, each naming the stream it reads in input. `clyote validate` is authoritative: this schema checks shape only. `clyote run` runs an enrich stage only with `--with-enrich`, and `--stage ID` runs one alone.",
   "$ref": "#/$defs/stages",
   "$defs": {
     "list": {
@@ -65,18 +65,18 @@
           ]
         },
         "batch": {
-          "description": "The cadence of batch mode, valid only with `mode: batch`. Submitting and collecting are independent steps of one run, each due on its own interval. Clyote Enrich submits a job only when at least min_items items wait, or when max_wait_seconds has passed since the oldest waiting item. The state that keeps the cadence lives in the store, so a restart keeps it.",
+          "description": "The cadence of batch mode, valid only with `mode: batch`. Submitting and collecting are independent steps of one run, each due on its own interval. `clyote enrich` submits a job only when at least min_items items wait, or when max_wait_seconds has passed since the oldest waiting item. The state that keeps the cadence lives in the store, so a restart keeps it.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "submit_interval_seconds": {
-              "description": "Default 300. How often Clyote Enrich gathers the items that are not cached and submits a job. At least 60.",
+              "description": "Default 300. How often `clyote enrich` gathers the items that are not cached and submits a job. At least 60.",
               "type": "integer",
               "minimum": 60,
               "maximum": 604800
             },
             "poll_interval_seconds": {
-              "description": "Default 60. How often Clyote Enrich asks for the state of the open jobs and collects finished results. At least 10.",
+              "description": "Default 60. How often `clyote enrich` asks for the state of the open jobs and collects finished results. At least 10.",
               "type": "integer",
               "minimum": 10,
               "maximum": 86400
@@ -253,6 +253,9 @@
               "endpoint"
             ],
             "properties": {
+              "provider": {
+                "const": "vertex"
+              },
               "endpoint": {
                 "pattern": "^https://"
               }
@@ -281,13 +284,62 @@
           },
           "required": [
             "provider",
-            "project",
-            "location",
             "name"
+          ],
+          "anyOf": [
+            {
+              "title": "vertex",
+              "required": [
+                "project",
+                "location"
+              ],
+              "properties": {
+                "provider": {
+                  "const": "vertex"
+                },
+                "name": {
+                  "pattern": "^[A-Za-z0-9._-]+$"
+                },
+                "endpoint": {
+                  "pattern": "^https?://[^/?#@\\s\\\\]+/?$"
+                },
+                "api_key_secret": false
+              }
+            },
+            {
+              "title": "chat_completions (experimental)",
+              "required": [
+                "endpoint"
+              ],
+              "properties": {
+                "provider": {
+                  "const": "chat_completions"
+                },
+                "name": {
+                  "pattern": "^[!-~]+$"
+                },
+                "endpoint": {
+                  "description": "The base URL of the endpoint; `/chat/completions` is added to it. HTTPS, or HTTP on a loopback host with an explicit port.",
+                  "pattern": "^https?://[^?#@\\s\\\\]+$"
+                },
+                "project": false,
+                "location": false,
+                "thinking_budget": false,
+                "allow_custom_endpoint": false
+              }
+            }
           ],
           "properties": {
             "provider": {
-              "const": "vertex"
+              "description": "`vertex`, or the experimental `chat_completions`.",
+              "anyOf": [
+                {
+                  "const": "vertex"
+                },
+                {
+                  "const": "chat_completions"
+                }
+              ]
             },
             "project": {
               "type": "string",
@@ -305,8 +357,7 @@
             "name": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9._-]+$"
+              "maxLength": 128
             },
             "thinking_budget": {
               "type": "integer",
@@ -314,11 +365,17 @@
               "maximum": 32768
             },
             "endpoint": {
-              "description": "Overrides the Vertex origin. HTTPS defaults to aiplatform.googleapis.com or a regional Vertex host on port 443. HTTP requires a loopback host and an explicit port and uses a placeholder token.",
+              "description": "With `vertex`, overrides the Vertex origin: HTTPS defaults to aiplatform.googleapis.com or a regional Vertex host on port 443, and HTTP requires a loopback host and an explicit port and uses a placeholder token.",
               "type": "string",
               "minLength": 1,
-              "maxLength": 256,
-              "pattern": "^https?://[^/?#@\\s\\\\]+/?$"
+              "maxLength": 256
+            },
+            "api_key_secret": {
+              "description": "The secret sent as a bearer token, by reference such as env:NAME. Omit it for an endpoint that takes none.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "[:/]"
             },
             "allow_custom_endpoint": {
               "description": "Allow sending the Google bearer token to a custom HTTPS origin. Enable only for a trusted proxy.",
@@ -326,7 +383,7 @@
               "default": false
             },
             "pricing": {
-              "description": "USD per million tokens for all models in the block. For reports only: no limit is in USD. Without prices, Clyote Enrich warns and reports zero USD.",
+              "description": "USD per million tokens for all models in the block. For reports only: no limit is in USD. Without prices, `clyote enrich` warns and reports zero USD.",
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -352,7 +409,7 @@
           }
         },
         "rate": {
-          "description": "Online request limits and retries. Rate buckets are local to each output-table execution in the Clyote Enrich process. Separate runs of the process have their own buckets.",
+          "description": "Online request limits and retries. Rate buckets are local to each output-table execution in the `clyote enrich` process. Separate runs of the process have their own buckets.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -383,7 +440,7 @@
           }
         },
         "budget": {
-          "description": "The token limits of the stage. `clyote-enrich validate` requires max_tokens. Tokens are input plus output. A run that would pass max_tokens, or the installation's CLYOTE_TOKEN_LIMIT, makes no further call, publishes nothing of its window and ends with exit code 0 and a `limit` object; the paid results stay in the result cache, so the next run pays only for what is missing. An item over max_input_tokens_per_item is skipped with _clyote_enrich_status skipped_too_large.",
+          "description": "The token limits of the stage. `clyote validate` requires max_tokens. Tokens are input plus output. A run that would pass max_tokens, or the installation's CLYOTE_TOKEN_LIMIT, makes no further call, publishes nothing of its window and ends with exit code 0 and a `limit` object; the paid results stay in the result cache, so the next run pays only for what is missing. An item over max_input_tokens_per_item is skipped with _clyote_enrich_status skipped_too_large.",
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
@@ -399,7 +456,7 @@
               "minimum": 1
             },
             "max_tokens": {
-              "description": "Most input and output tokens the stage may use across all its runs and every caller, in one period, or in all when there is no period. Required by `clyote-enrich validate`.",
+              "description": "Most input and output tokens the stage may use across all its runs and every caller, in one period, or in all when there is no period. Required by `clyote validate`.",
               "type": "integer",
               "minimum": 1,
               "maximum": 1125899906842624
@@ -451,8 +508,7 @@
             "additionalProperties": false,
             "required": [
               "primary_key",
-              "operations",
-              "schema"
+              "operations"
             ],
             "properties": {
               "primary_key": {
@@ -658,7 +714,7 @@
                           "pattern": "^[A-Za-z0-9._-]+$"
                         },
                         "taxonomy": {
-                          "description": "Manual mode: {name, version} with `labels`. Smart mode: {file}, a versioned taxonomy document in the configuration repository.",
+                          "description": "Manual mode: `name` and `version`, with `labels`. Smart mode: `file`, a versioned taxonomy document in the configuration repository.",
                           "type": "object",
                           "additionalProperties": false,
                           "properties": {
@@ -806,7 +862,7 @@
                           }
                         },
                         "on_version_change": {
-                          "description": "`new_items_only` (the default) classifies only rows enriched after the switch. `reclassify` and {reclassify: all} run a backfill over every row; {reclassify: since, since: YYYY-MM-DD} over the rows from that date.",
+                          "description": "`new_items_only` (the default) classifies only rows enriched after the switch. `reclassify`, or a mapping with `reclassify: all`, runs a backfill over every row; with `reclassify: since` and `since: YYYY-MM-DD`, over the rows from that date.",
                           "oneOf": [
                             {
                               "enum": [
@@ -934,7 +990,7 @@
                           }
                         },
                         "version_field": {
-                          "description": "Optional. The name of a column `<op>_<version_field>` that Clyote Enrich fills with the operation's version, derived from its digest. It is not a property of the response schema.",
+                          "description": "Optional. The name of a column `<op>_<version_field>` that `clyote enrich` fills with the operation's version, derived from its digest. It is not a property of the response schema.",
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9_]{0,39}$"
                         }
@@ -990,7 +1046,7 @@
                 }
               },
               "schema": {
-                "description": "The JSON schema of the output table, which `clyote-enrich describe --table` prints.",
+                "description": "The JSON schema of the output table, which `clyote show pipeline NAME --stage ID` prints.",
                 "type": "object"
               }
             }
@@ -1037,12 +1093,9 @@
           }
         },
         "input": {
-          "description": "The stream the stage reads: a stream of this Pipeline, or, with pipeline, a stream of another Pipeline of the bundle (or an output <stage>--<table>) written to the same destination store and prefix.",
+          "description": "The stream the stage reads, written as stream, for a stream extract reads; as stage and table, for a table a stage of this file writes; or as pipeline and stream, for another Pipeline of the bundle whose rows are at the same destination store and prefix.",
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "stream"
-          ],
           "properties": {
             "stream": {
               "type": "string",
@@ -1050,11 +1103,42 @@
               "maxLength": 64
             },
             "pipeline": {
-              "description": "The id of the Pipeline, or of the output <stage>--<table>, that committed the stream.",
+              "description": "The id of another Pipeline of the bundle that committed the stream.",
               "type": "string",
               "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            },
+            "stage": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+              "description": "A stage of this file, whose output the input reads."
+            },
+            "table": {
+              "description": "The table of that stage's outputs the input reads.",
+              "type": "string",
+              "pattern": "^[a-z_][a-z0-9_]{0,63}$"
             }
-          }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "stream"
+              ],
+              "properties": {
+                "stage": false,
+                "table": false
+              }
+            },
+            {
+              "required": [
+                "stage",
+                "table"
+              ],
+              "properties": {
+                "stream": false,
+                "pipeline": false
+              }
+            }
+          ]
         },
         "output": {
           "description": "The stage's pipeline-owned destination fields for its outputs. Its outputs are always written append_deduped, so write_mode is not accepted. schema_drift is the policy of the stage's tables. The Pipeline's own output block applies to the raw streams only.",
@@ -1073,6 +1157,35 @@
             "date_partitioning": {},
             "events": {},
             "schema_drift": {}
+          }
+        },
+        "destination": {
+          "description": "Optional: where this stage writes its outputs and keeps its state, in the shape of extract.destination. Without it the stage writes to the destination of extract. A stage reads each input from the store that input was written to, and all of its inputs from one store.",
+          "type": "object",
+          "required": [
+            "manifest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "manifest": {
+              "description": "The id of the destination: a stage writes to gcs or local.",
+              "enum": [
+                "gcs",
+                "local"
+              ]
+            },
+            "config": {
+              "description": "The values of the destination that are not secrets, as under extract.destination.config.",
+              "type": "object"
+            },
+            "secrets": {
+              "description": "Map from a value the destination marks secret to the reference of its secret, as under extract.destination.secrets.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         }
       },
@@ -1095,7 +1208,7 @@
       }
     },
     "stages": {
-      "description": "The Clyote Enrich stages of the Pipeline, keyed by stage id (the id has the rules of a pipeline id; the default is <pipeline>-enrich). Each stage names the stream it reads in input, and writes each output to its own table.",
+      "description": "The `clyote enrich` stages of the Pipeline, keyed by stage id (the id has the rules of a pipeline id; the default is <pipeline>-enrich). Each stage names the stream it reads in input, and writes each output to its own table.",
       "type": "object",
       "minProperties": 1,
       "propertyNames": {

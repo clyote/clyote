@@ -1,4 +1,4 @@
-//! Integration tests for `clyote-mcp help`, `help <path>`, `help --json`, golden snapshot,
+//! Integration tests for `clyote mcp help`, `help <path>`, `help --json`, golden snapshot,
 //! and usage refusals naming the help path.
 use std::process::{Command, Output};
 
@@ -8,7 +8,7 @@ fn mcp(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clyote-mcp"))
         .args(args)
         .output()
-        .expect("clyote-mcp binary runs")
+        .expect("clyote mcp binary runs")
 }
 
 fn stdout(output: &Output) -> String {
@@ -21,7 +21,7 @@ fn stderr(output: &Output) -> String {
 
 #[test]
 fn u14_t24_clyote_mcp_help_text_subtree_and_refusals() {
-    for path in [&[][..], &["help"][..]] {
+    for path in [&[][..], &["remove"][..]] {
         let mut help_args = vec!["help"];
         help_args.extend_from_slice(path);
         let via_help = mcp(&help_args);
@@ -34,20 +34,20 @@ fn u14_t24_clyote_mcp_help_text_subtree_and_refusals() {
         assert_eq!(stdout(&via_help), stdout(&via_flag), "{path:?}");
     }
 
-    let sub = mcp(&["help", "help", "--json"]);
+    let sub = mcp(&["help", "remove", "--json"]);
     assert_eq!(sub.status.code(), Some(0), "{}", stderr(&sub));
     let tree: Value = serde_json::from_str(&stdout(&sub)).expect("valid JSON");
     assert_eq!(tree["commands"].as_array().unwrap().len(), 1);
-    assert_eq!(tree["commands"][0]["path"], serde_json::json!(["help"]));
+    assert_eq!(tree["commands"][0]["path"], serde_json::json!(["remove"]));
 
-    let missing_workdir = mcp(&[]);
-    assert_eq!(missing_workdir.status.code(), Some(64));
+    let unknown = mcp(&["--no-such-option"]);
+    assert_eq!(unknown.status.code(), Some(64));
     assert!(
-        stderr(&missing_workdir)
+        stderr(&unknown)
             .trim_end()
-            .ends_with("Run 'clyote-mcp help' for its arguments."),
+            .ends_with("Run 'clyote mcp help' for its arguments."),
         "{}",
-        stderr(&missing_workdir)
+        stderr(&unknown)
     );
 
     let json_err = mcp(&["--json", "--bogus"]);
@@ -62,7 +62,7 @@ fn u14_t25_clyote_mcp_golden_help_json() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let actual: Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");
     assert_eq!(actual["schema_version"], 1);
-    assert_eq!(actual["binary"], "clyote-mcp");
+    assert_eq!(actual["binary"], "clyote mcp");
     assert_eq!(actual["version"], env!("CARGO_PKG_VERSION"));
 
     let expected: Value =

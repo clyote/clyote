@@ -49,7 +49,7 @@ git commit -s -m "Refuse a pipeline whose stream names repeat"
 
 **Rust versions.** `rust-version` in `Cargo.toml` is the minimum supported version. `rust-toolchain.toml`, the `deploy/Dockerfile` and `dev/scripts/memory-cgroup-gate.sh` use the pinned toolchain.
 The minimum may be older than the pinned toolchain, never newer. Today the two are equal, so the gate already builds with the minimum and no separate workflow does.
-`cargo test -p clyote --test integration toolchain_agreement::` checks these rules, and fails when the two differ and no job builds with the minimum.
+`cargo test -p clyote-extract --test integration toolchain_agreement::` checks these rules, and fails when the two differ and no job builds with the minimum.
 
 ## DuckDB needs a native library
 
@@ -78,11 +78,11 @@ It runs these steps in order. Name one or more to run only those, for example `d
 | `test` | `cargo test --workspace` | libduckdb |
 | `deny` | `cargo deny check licenses bans sources advisories` | `cargo-deny` 0.20.2 |
 
-To check one feature profile only, pass its name first: `dev/scripts/gate.sh --profile small` runs `fmt`, `clippy` and `test` of the `clyote` package with the features of that profile. The profiles (`small`, `default`, `sql`, `everything`) and their commands are in [build features](docs/operations/build-features.md#tested-profiles). Only `fmt`, `clippy` and `test` take a profile, and CI does not use the flag.
+To check one feature profile only, pass its name first: `dev/scripts/gate.sh --profile small` runs `fmt`, `clippy` and `test` of the `clyote-extract` package (and `clippy` of `clyote`) with the features of that profile. The profiles (`small`, `default`, `sql`, `everything`) and their commands are in [build features](docs/operations/build-features.md#tested-profiles). Only `fmt`, `clippy` and `test` take a profile, and CI does not use the flag.
 
-While you work, run only what you touch: `cargo test --locked -p clyote-core` runs one package, and `cargo test --locked -p clyote --test architecture` runs one test file (most files are merged into the `integration` target: `cargo test --locked -p clyote --test integration toolchain_agreement::` runs one of them). The whole `gate.sh test` step takes a long time on a small machine, and the hosted Gate runs it for your pull request in any case.
+While you work, run only what you touch: `cargo test --locked -p clyote-core` runs one package, and `cargo test --locked -p clyote-extract --test architecture` runs one test file (most files are merged into the `integration` target: `cargo test --locked -p clyote-extract --test integration toolchain_agreement::` runs one of them). The whole `gate.sh test` step takes a long time on a small machine, and the hosted Gate runs it for your pull request in any case.
 
-The `clippy` and `test` steps use the features `clyote/duckdb,clyote/bigquery,clyote/postgres,clyote/iceberg`. The script holds that list in one place.
+The `clippy` and `test` steps use the features `clyote-extract/duckdb,clyote-extract/bigquery,clyote-extract/postgres,clyote-extract/iceberg`. The script holds that list in one place.
 
 The `test` step includes `repository_hygiene`, which fails on a tracked file that names
 a real account, a project number, a home directory or a private address. See [Placeholders](#placeholders).
@@ -141,7 +141,7 @@ When building on a laptop or constrained host:
 
 - **Never put `CARGO_TARGET_DIR` on a RAM-backed filesystem** (such as a `tmpfs` `/tmp`), because intermediate artifacts compete directly with the compiler and linker for memory.
 - **Limit compiler parallelism** with `CARGO_BUILD_JOBS=2` (or `1` on very tight RAM), and scope commands with `-p <crate>` instead of building the entire workspace at once.
-- **Use the `release-dev` profile** for local optimized builds (`cargo build --locked --profile release-dev -p clyote`). It inherits `release` and sets `lto = "thin"` and `codegen-units = 16`. Release images and published artifacts keep `--release`; `deploy/build-binaries.sh` builds `clyote-transform` with the `release-dev` values for LTO and codegen units.
+- **Use the `release-dev` profile** for local optimized builds (`cargo build --locked --profile release-dev -p clyote`). It inherits `release` and sets `lto = "thin"` and `codegen-units = 16`. Release images and published artifacts keep `--release`; `deploy/build-binaries.sh` builds a `clyote` that holds Clyote Transform with the `release-dev` values for LTO and codegen units.
 
 ## Worktrees and live-driver tests
 
@@ -155,9 +155,10 @@ When building on a laptop or constrained host:
   Adapters register with the core through the destination contract.
   `cli/extract/tests/architecture.rs` enforces these rules, and `cargo test --workspace` runs it.
 - Transform crates, such as `engine/transform`, depend on third-party crates only. Core and adapters never
-  depend on one. The `clyote-transform` binary (`cli/transform`) is the one composition root that depends on
-  `clyote-transform`, and it never depends on `clyote-http` or the `clyote` package. The `clyote`
-  package and `clyote-ops` never depend on `clyote-transform`, `clyote-transform-cli` or DataFusion, under any feature set.
+  depend on one. The `clyote-transform-cli` package (`cli/transform`) is the one command surface that depends on
+  `clyote-transform`, and it never depends on `clyote-http` or `clyote-extract`. `clyote-extract` and
+  `clyote-ops` never depend on `clyote-transform`, `clyote-transform-cli` or DataFusion, under any feature set; the
+  `clyote` package (`cli/clyote`) reaches them only through `clyote-transform-cli`, behind its `transform` feature.
   Dev-dependencies count too: `architecture.rs` reads them for these rules, and
   `dev/scripts/check-transform-tree.sh` proves them on the resolved dependency trees.
 - A name that carries the product's name (an executable, an environment variable, the diagnostic prefix,
@@ -215,6 +216,8 @@ The pull request template carries the compatibility checklist. These contracts a
 - **The manifest contract.** A manifest that loaded keeps loading, in every published version of every official source. A change to a schema or to the loader that refuses a document that was accepted is a breaking change.
 - **The output contract.** The columns, control names, stored state and commit layout that a release writes stay readable by the next one. A change ships a supported migration, or stays compatible: nothing already extracted may be lost.
 - **The diagnostics registry.** Every failure path has a diagnostic code with a hint of at most 160 characters. A new code is a row in a TSV of `core/core/registry/` (or `engine/enrich/registry/`) and in [docs/reference/diagnostics.md](docs/reference/diagnostics.md), which a test generates and counts.
+- **Generated and golden files.** `dev/scripts/regenerate.sh` rewrites them in one go: the pages made from code, the golden files and the help trees. The script names the two that stay by hand. It compiles the workspace. Read its diff before you commit it: a golden file is what the product promises.
+- **Files compiled into a crate.** A published crate holds only its own directory, so the destination manifests, the schemas, the shipped source manifests, three documentation pages and the Enrich diagnostics registry are copied to the `packaged/` directory of the crate that compiles them in. Edit the original, then run `dev/scripts/sync-packaged-files.py`; a test fails on a copy that differs.
 - **The documentation.** A change to a command, a flag, a document field, a code or a name updates the page that states it, in the same pull request.
 
 ## Placeholders

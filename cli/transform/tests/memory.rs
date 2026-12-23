@@ -526,7 +526,7 @@ fn a_run_with_default_settings_does_not_grow_with_its_input() {
     let (small_peak, large_peak) = (highest(&small), highest(&large));
     let ratio = large_peak as f64 / small_peak as f64;
     eprintln!(
-        "clyote-transform run: small group {}; large group {}; highest {:.2} MiB and {:.2} MiB; ratio {ratio:.2}",
+        "clyote transform run: small group {}; large group {}; highest {:.2} MiB and {:.2} MiB; ratio {ratio:.2}",
         points(&small),
         points(&large),
         mib(small_peak),
@@ -560,7 +560,7 @@ fn print_the_peak_at_several_sizes() {
     for rows in sizes.split(',') {
         let rows: usize = rows.trim().parse().expect("a number of rows");
         eprintln!(
-            "clyote-transform run: {rows} rows peak {:.2} MiB",
+            "clyote transform run: {rows} rows peak {:.2} MiB",
             mib(measure(rows))
         );
     }
@@ -585,7 +585,7 @@ fn write_the_workload_for_measuring_the_binary() {
     world.publish_origin(rows);
     let pipeline = world.write_derived();
     eprintln!(
-        "wrote {rows} origin rows; run: clyote-transform run --pipeline {}",
+        "wrote {rows} origin rows; run: clyote transform run --pipeline {}",
         pipeline.display()
     );
 }

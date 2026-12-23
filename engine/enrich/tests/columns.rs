@@ -1,4 +1,4 @@
-//! Column naming and the schema `clyote-enrich describe` prints.
+//! Column naming and the schema `clyote enrich describe` prints.
 
 mod common;
 

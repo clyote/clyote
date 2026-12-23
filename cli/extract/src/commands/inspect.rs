@@ -1,28 +1,21 @@
-//! `clyote inspect`: inspect a manifest or run record YAML/JSON file.
-use std::path::PathBuf;
+//! `clyote show` of a document: a pipeline, a manifest or a run record.
+use std::collections::BTreeSet;
+use std::path::Path;
 use std::process::ExitCode;
 
-use clap::Args;
+use clyote_core::ValidatedConfiguration;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::table;
+use serde_json::Value;
 
-#[derive(Args)]
-pub(crate) struct InspectArgs {
-    /// Path to a manifest, pipeline, or run record YAML/JSON file.
-    #[arg(long, value_name = "PATH")]
-    file: PathBuf,
-}
-
-pub(crate) fn inspect(args: InspectArgs, global_json: bool) -> ExitCode {
-    let json = global_json;
-    let Ok(bytes) = std::fs::read(&args.file) else {
-        eprintln!(
-            "CLY-INSPECT-READ-FAILED: cannot read {}",
-            args.file.display()
-        );
+/// `clyote show` of a file: a pipeline, a manifest or a run record.
+pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
+    let Ok(bytes) = std::fs::read(path) else {
+        eprintln!("CLY-INSPECT-READ-FAILED: cannot read {}", path.display());
         return ExitCode::from(EXIT_NOT_STARTED);
     };
     let text = String::from_utf8_lossy(&bytes);
-    let value: serde_json::Value = match serde_saphyr::from_str(&text) {
+    let value: Value = match serde_saphyr::from_str(&text) {
         Ok(v) => v,
         // The parser error can quote the document, which can hold a credential.
         Err(_) => {
@@ -31,7 +24,13 @@ pub(crate) fn inspect(args: InspectArgs, global_json: bool) -> ExitCode {
         }
     };
     if value.get("kind").and_then(|v| v.as_str()) == Some("pipeline") {
-        return inspect_pipeline(&args.file, json);
+        return inspect_pipeline(path, json);
+    }
+    // A manifest that `validate` refuses is not shown as if it were one.
+    if value.get("kind").and_then(|v| v.as_str()) == Some("manifest")
+        && let Err(failure) = super::validate::checked_manifest(path)
+    {
+        return super::validate::refuse(&failure, json);
     }
     if json {
         println!(
@@ -60,7 +59,7 @@ pub(crate) fn inspect(args: InspectArgs, global_json: bool) -> ExitCode {
 /// What a run record says its run moved, in text. A record without `run_progress` was written
 /// before the field existed, or by a destination that does not keep it: it prints nothing,
 /// because its progress is unknown and `progress: false` would claim more.
-fn print_run_progress(value: &serde_json::Value) {
+fn print_run_progress(value: &Value) {
     let Some(progress) = value.get("run_progress").and_then(|progress| {
         serde_json::from_value::<clyote_core::run_progress::RunProgress>(progress.clone()).ok()
     }) else {
@@ -77,49 +76,33 @@ fn print_run_progress(value: &serde_json::Value) {
 
 /// A Pipeline goes through the loader, which refuses a literal credential, and only a redacted
 /// summary is printed: the document itself is never echoed.
-fn inspect_pipeline(file: &std::path::Path, json: bool) -> ExitCode {
-    match super::load_pipeline(Some(file)) {
-        Ok(loaded) => {
-            let selected = loaded.report.selected_streams;
-            // The config the load checked and a run reads: the manifest's `config_normalization`
-            // applied, every value its schema marks secret redacted. A secret itself is a
-            // reference; only the names of the references are shown.
-            let config = &loaded.normalized_config;
-            let secrets = secret_names(&loaded.pipeline_bytes);
+fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
+    // The secret names and the manifests come from the Pipeline as written: what the load keeps
+    // of it is the merged form its checks read, with the source's secrets alone.
+    let read = super::load_pipeline(Some(file)).and_then(|loaded| {
+        let document = clyote_core::read_document_value(file, "pipeline")?;
+        Ok((loaded, document))
+    });
+    match read {
+        Ok((loaded, document)) => {
+            let secrets = secret_names(&document);
             if json {
-                let mut summary =
-                    serde_json::json!({"kind": "pipeline", "selected_streams": selected});
-                if !config.is_null() {
-                    summary["config"] = config.clone();
+                println!("{}", summary(&loaded, &document, &secrets));
+            } else if table::at_terminal() {
+                match terminal_lines(&document, &loaded, &secrets) {
+                    Ok(lines) => {
+                        for line in lines {
+                            println!("{line}");
+                        }
+                    }
+                    Err(message) => {
+                        eprint!("{message}");
+                        return ExitCode::from(EXIT_NOT_STARTED);
+                    }
                 }
-                if !secrets.is_empty() {
-                    summary["secrets"] = serde_json::json!(secrets);
-                }
-                if !loaded.plan.quality().is_empty() {
-                    summary["quality"] = super::quality::configured(&loaded);
-                }
-                println!("{summary}");
             } else {
-                println!("kind: pipeline");
-                println!("streams: {selected}");
-                if !config.is_null() {
-                    println!(
-                        "config (normalized): {}",
-                        serde_json::to_string(config).unwrap_or_default()
-                    );
-                }
-                if !secrets.is_empty() {
-                    println!("secrets: {}", secrets.join(", "));
-                }
-                for (stream, checks) in loaded
-                    .plan
-                    .quality()
-                    .describe()
-                    .as_object()
-                    .into_iter()
-                    .flatten()
-                {
-                    println!("quality {stream}: {checks}");
+                for line in program_lines(&loaded, &secrets) {
+                    println!("{line}");
                 }
             }
             ExitCode::from(EXIT_SUCCESS)
@@ -138,16 +121,255 @@ fn inspect_pipeline(file: &std::path::Path, json: bool) -> ExitCode {
     }
 }
 
-/// The names the Pipeline gives its secret references, never the references themselves.
-fn secret_names(pipeline_bytes: &[u8]) -> Vec<String> {
-    let text = String::from_utf8_lossy(pipeline_bytes);
-    serde_saphyr::from_str::<serde_json::Value>(&text)
-        .ok()
-        .and_then(|pipeline| {
-            pipeline
-                .get("secrets")
-                .and_then(serde_json::Value::as_object)
-                .map(|secrets| secrets.keys().cloned().collect())
-        })
+/// What `--json` prints of a loaded Pipeline: the names of what it connects, so that a program
+/// needs no second look at the file, and no value of it but the checked source config.
+///
+/// The config is the one the load checked and a run reads: the manifest's `config_normalization`
+/// applied, every value its schema marks secret redacted. A secret itself is a reference; only
+/// the names of the references are shown.
+fn summary(loaded: &ValidatedConfiguration, document: &Value, secrets: &[String]) -> Value {
+    let streams: Vec<String> = loaded
+        .plan
+        .selected_stream_descriptors()
+        .iter()
+        .map(|stream| clyote_core::commit::stream_label(&stream.stream_key))
+        .collect();
+    let mut summary = serde_json::json!({
+        "kind": "pipeline",
+        "pipeline": loaded.pipeline_id,
+        "selected_streams": loaded.report.selected_streams,
+        "streams": streams,
+    });
+    for side in ["source", "destination"] {
+        if let Some(name) = document[side]["manifest"].as_str() {
+            summary[side] = serde_json::json!(name);
+        }
+    }
+    // The load already ordered the stages of the file, so this finds no problem.
+    let stages: Vec<Value> = clyote_core::transform::run_order(document)
         .unwrap_or_default()
+        .iter()
+        .map(|step| {
+            let mut stage = serde_json::json!({"id": step.id, "kind": step.tool.key()});
+            if let Some(own) =
+                document[step.tool.key()][step.id.as_str()]["destination"]["manifest"].as_str()
+            {
+                stage["destination"] = serde_json::json!(own);
+            }
+            stage
+        })
+        .collect();
+    if !stages.is_empty() {
+        summary["stages"] = Value::Array(stages);
+    }
+    if !loaded.normalized_config.is_null() {
+        summary["config"] = loaded.normalized_config.clone();
+    }
+    if !secrets.is_empty() {
+        summary["secrets"] = serde_json::json!(secrets);
+    }
+    if !loaded.plan.quality().is_empty() {
+        summary["quality"] = super::quality::configured(loaded);
+    }
+    summary
 }
+
+/// The lines a pipe or a file gets without `--json`.
+fn program_lines(loaded: &ValidatedConfiguration, secrets: &[String]) -> Vec<String> {
+    let mut lines = vec![
+        "kind: pipeline".to_owned(),
+        format!("streams: {}", loaded.report.selected_streams),
+    ];
+    let config = &loaded.normalized_config;
+    if !config.is_null() {
+        lines.push(format!(
+            "config (normalized): {}",
+            serde_json::to_string(config).unwrap_or_default()
+        ));
+    }
+    if !secrets.is_empty() {
+        lines.push(format!("secrets: {}", secrets.join(", ")));
+    }
+    let quality = loaded.plan.quality().describe();
+    for (stream, checks) in quality.as_object().into_iter().flatten() {
+        lines.push(format!("quality {stream}: {checks}"));
+    }
+    lines
+}
+
+/// What a person at a terminal reads of a Pipeline: the overview, the source's settings, the
+/// names of the secrets and the quality checks, with no line of raw JSON.
+fn terminal_lines(
+    document: &Value,
+    loaded: &ValidatedConfiguration,
+    secrets: &[String],
+) -> Result<Vec<String>, String> {
+    let mut lines = overview_lines(document, loaded)?;
+    // A setting named like a secret is left out, whatever it holds.
+    let secret = |name: &str| {
+        secrets.iter().any(|secret| secret == name) || clyote_core::authoring::credential_name(name)
+    };
+    lines.extend(block("source settings", &loaded.normalized_config, &secret));
+    if !secrets.is_empty() {
+        lines.push(table::clean(&format!("secrets: {}", secrets.join(", "))));
+    }
+    let quality = loaded.plan.quality().describe();
+    for (stream, checks) in quality.as_object().into_iter().flatten() {
+        let title = format!("quality {}", clyote_core::commit::stream_label(stream));
+        lines.extend(block(&title, checks, &|_| false));
+    }
+    Ok(lines)
+}
+
+/// Rows of cells, aligned under a title.
+fn indented(rows: &[Vec<String>]) -> impl Iterator<Item = String> {
+    table::aligned(rows)
+        .into_iter()
+        .map(|row| format!("  {row}"))
+}
+
+/// `values` under `title` as aligned `name: value` lines; nothing when there is none to show.
+fn block(title: &str, values: &Value, hidden: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let mut rows = Vec::new();
+    named_values("", values, hidden, &mut rows);
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    std::iter::once(format!("{}:", table::clean(title)))
+        .chain(indented(&rows))
+        .collect()
+}
+
+/// A row for each value under `value`, the names of nested ones joined with dots. A list of
+/// plain values is one row.
+fn named_values(
+    name: &str,
+    value: &Value,
+    hidden: &dyn Fn(&str) -> bool,
+    rows: &mut Vec<Vec<String>>,
+) {
+    let under = |key: &str| {
+        if name.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{name}.{key}")
+        }
+    };
+    let text = match value {
+        Value::Object(object) => {
+            for (key, child) in object {
+                if !hidden(key) {
+                    named_values(&under(key), child, hidden, rows);
+                }
+            }
+            return;
+        }
+        Value::Array(items) if items.iter().any(|item| item.is_object() || item.is_array()) => {
+            for (at, item) in items.iter().enumerate() {
+                named_values(&under(&at.to_string()), item, hidden, rows);
+            }
+            return;
+        }
+        Value::Array(items) if !items.is_empty() => {
+            items.iter().map(table::cell).collect::<Vec<_>>().join(", ")
+        }
+        Value::Array(_) | Value::Null => return,
+        // What the load redacted says nothing to a person.
+        Value::String(text) if text == "[redacted]" => return,
+        Value::String(text) if text.is_empty() => "\"\"".to_owned(),
+        other => table::cell(other),
+    };
+    rows.push(vec![format!("{name}:"), text]);
+}
+
+/// What a pipeline is, as a person reads it: where it reads from and writes to, how, which
+/// streams and which stages. No value of its configuration is printed here.
+///
+/// The names come from `document`, the Pipeline as written, because the merged form names no
+/// manifest. The write modes come from the loaded plan, so that a default and a stream's own mode
+/// are told as a run applies them.
+fn overview_lines(
+    document: &Value,
+    loaded: &ValidatedConfiguration,
+) -> Result<Vec<String>, String> {
+    let named = |side: &str| document[side]["manifest"].as_str();
+    let mut lines = vec![format!("pipeline: {}", loaded.pipeline_id)];
+    if let Some(source) = named("source") {
+        lines.push(format!("source: {source}"));
+    }
+    let destination = named("destination");
+    if let Some(destination) = destination {
+        lines.push(format!("destination: {destination}"));
+    }
+
+    let word = |value: serde_json::Result<Value>| {
+        value
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    let planned = loaded.plan.selected_destination_write_modes();
+    let mut streams = Vec::new();
+    let mut modes = Vec::new();
+    for (at, stream) in loaded.plan.selected_stream_descriptors().iter().enumerate() {
+        streams.push(vec![
+            clyote_core::commit::stream_label(&stream.stream_key),
+            word(serde_json::to_value(stream.source_mode)),
+        ]);
+        let mode = loaded.plan.destination().map_or_else(
+            || planned.get(at).copied(),
+            |to| Some(to.write_mode_of(stream.source_index)),
+        );
+        if let (Some(_), Some(mode)) = (destination, mode) {
+            modes.push(word(serde_json::to_value(mode)));
+        }
+    }
+    // One mode for the Pipeline is a line of its own; modes that differ go beside their streams.
+    if let Some(first) = modes.first() {
+        if modes.iter().all(|mode| mode == first) {
+            lines.push(format!("write mode: {first}"));
+        } else {
+            for (row, mode) in streams.iter_mut().zip(&modes) {
+                row.push(mode.clone());
+            }
+        }
+    }
+
+    lines.push("streams:".to_owned());
+    lines.extend(indented(&streams));
+    let stages: Vec<Vec<String>> = clyote_core::transform::run_order(document)
+        .map_err(|problems| format!("{}\n", problems.join("\n")))?
+        .iter()
+        .map(|step| {
+            // A stage that names a destination of its own says which.
+            let own = document[step.tool.key()][step.id.as_str()]["destination"]["manifest"]
+                .as_str()
+                .map(|destination| format!("{} to {destination}", step.tool.key()));
+            vec![
+                step.id.clone(),
+                own.unwrap_or_else(|| step.tool.key().to_owned()),
+            ]
+        })
+        .collect();
+    if !stages.is_empty() {
+        lines.push("stages:".to_owned());
+        lines.extend(indented(&stages));
+    }
+    Ok(lines)
+}
+
+/// The names the Pipeline gives its secrets, of the source and of the destination, never the
+/// references themselves.
+fn secret_names(document: &Value) -> Vec<String> {
+    ["source", "destination"]
+        .into_iter()
+        .filter_map(|side| document[side]["secrets"].as_object())
+        .flat_map(|secrets| secrets.keys().cloned())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+#[cfg(all(test, feature = "http", feature = "localfs"))]
+#[path = "../../tests/unit/commands/inspect/tests.rs"]
+mod tests;

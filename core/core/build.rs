@@ -1,9 +1,11 @@
 //! Compiles the destination catalog into the crate: every `destinations/<id>/manifest.yaml` of the
-//! repository, so a destination manifest moves with the code of the adapter it describes.
+//! repository, so a destination manifest moves with the code of the adapter it describes. It reads
+//! the copies under `packaged/` (`dev/scripts/sync-packaged-files.py`), which the published crate
+//! carries.
 use std::{env, fs, path::Path};
 
 fn main() {
-    let directory = Path::new("../../destinations");
+    let directory = Path::new("packaged/destinations");
     println!("cargo:rerun-if-changed={}", directory.display());
     let mut entries: Vec<_> = fs::read_dir(directory)
         .expect("the destinations directory")

@@ -437,11 +437,42 @@ pub enum MaintenanceOutcome {
     /// The catalog has no such table: it was never published. There is nothing to expire, so
     /// nothing was committed.
     NotPublished,
+    /// `count` snapshot references are old enough to expire. Only [`expirable_snapshots`] says
+    /// this: nothing was committed.
+    Expirable { count: usize },
     /// The catalog removed `removed` snapshot references.
     Expired {
         removed: usize,
         metadata_location: String,
     },
+}
+
+/// What [`expire_snapshots`] would do to a table now: it reads the table and commits nothing.
+///
+/// # Errors
+/// As [`expire_snapshots`], but for a commit.
+pub fn expirable_snapshots<C: IcebergCatalog + ?Sized>(
+    catalog: &mut C,
+    namespace: &str,
+    table: &str,
+    retain: usize,
+    timeout: Duration,
+) -> Result<MaintenanceOutcome, PublishError> {
+    if retain == 0 {
+        return Err(PublishError::Invalid);
+    }
+    let loaded = match catalog.load_table(namespace, table, timeout) {
+        Ok(Some(loaded)) => loaded,
+        Ok(None) | Err(CatalogError::NotFound) => return Ok(MaintenanceOutcome::NotPublished),
+        Err(error) => return Err(PublishError::Catalog(error)),
+    };
+    if current_main(&loaded.metadata)?.is_none() {
+        return Ok(MaintenanceOutcome::Unchanged);
+    }
+    Ok(match expired_snapshots(&loaded.metadata, retain)?.len() {
+        0 => MaintenanceOutcome::Unchanged,
+        count => MaintenanceOutcome::Expirable { count },
+    })
 }
 
 /// Expire the snapshots of a table except the newest `retain` snapshots by sequence number and every

@@ -1,4 +1,4 @@
-//! `clyote-enrich taxonomy drift`: the next taxonomy version, when the labels stop covering the items.
+//! `clyote enrich taxonomy drift`: the next taxonomy version, when the labels stop covering the items.
 //!
 //! Every committed run leaves the stats of its classifications in the store ([`crate::stats`]). The
 //! check sums the stats of the active taxonomy version over the configured window, and acts only
@@ -12,7 +12,7 @@
 //! The command exits with `0` when the check ran (a draft was written, one was already there, or
 //! there was nothing to do), `2` when it refuses before reading the store (invalid documents, no
 //! approved taxonomy yet), and `3` when the store fails or the event could not be sent after the
-//! draft was written. `clyote-enrich run` makes the same check after a commit for each classification that
+//! draft was written. `clyote enrich run` makes the same check after a commit for each classification that
 //! sets `drift`, and only warns when it fails.
 
 use std::sync::Arc;
@@ -59,7 +59,7 @@ pub struct DriftArgs {
     #[arg(long)]
     pub operation: Option<String>,
     /// The taxonomy's name. Default: the name in the approved file.
-    #[arg(long)]
+    #[arg(id = "taxonomy_name", long = "name", value_name = "NAME")]
     pub name: Option<String>,
     /// Act when the share of `other` is greater than this (0 to 1). Default: `drift.other_threshold`
     /// of the stage, else 0.15.
@@ -371,7 +371,7 @@ pub(crate) fn after_run<C: CommitControlPort + Send>(
 }
 
 /// Reports what a drift check found. The share, the version and the object of the draft are in the
-/// result of `clyote-enrich taxonomy drift`; the log line says only that a draft exists.
+/// result of `clyote enrich taxonomy drift`; the log line says only that a draft exists.
 fn report(checked: &Checked) {
     if checked.status == Status::Proposed {
         notice::warning(Warning::TaxonomyDrifted, Some("drift_check"));

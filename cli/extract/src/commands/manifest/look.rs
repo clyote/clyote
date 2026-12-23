@@ -1,0 +1,356 @@
+//! What `create manifest` reads of the API before it writes the draft: where the records are, how
+//! the API pages and what a record holds, as the guided `create pipeline` does (see `probe`). The
+//! draft is published once, with what was found, and a read that fails never loses it.
+use crate::commands::log;
+use crate::commands::pipeline::{
+    Problem,
+    probe::{self, MAX_PROBED_STREAMS, Scratch, Told},
+    quote, source_flags,
+};
+use crate::commands::values::ValueDescription;
+use clyote_core::product::command::CLI;
+use serde_json::{Value, json};
+use std::path::Path;
+
+use super::records::{records_field, records_of};
+
+/// How `create manifest` treats the API of its draft.
+#[derive(Default)]
+pub(crate) struct Api {
+    /// Contact nothing.
+    pub(crate) offline: bool,
+    /// The values the API is read with, as `detect pagination` takes them.
+    pub(crate) source_value: Vec<String>,
+    pub(crate) source_secret: Vec<String>,
+}
+
+/// What was found for one stream.
+#[derive(Default)]
+struct Found {
+    name: String,
+    /// What the draft now says of the stream; `null` for what it does not say.
+    records_path: Value,
+    pagination: Value,
+    /// The number of properties of the schema.
+    schema: Value,
+    /// The fields that could each hold the records.
+    lists: Vec<String>,
+    /// The response shows more pages than a pagination was found for.
+    more_pages: bool,
+    /// What could not be read, and why.
+    problems: Vec<String>,
+}
+
+/// The draft after the API was read, and what is still to do.
+pub(crate) struct Looked {
+    pub(crate) yaml: String,
+    streams: Vec<Found>,
+    /// The streams past the most that are read.
+    others: Vec<String>,
+    /// The values the manifest asks for and no flag gave: nothing was read.
+    lacking: Vec<ValueDescription>,
+    /// The document names no server: nothing was read.
+    no_server: bool,
+    /// The `--source-value` and `--source-secret` given, as words of a command.
+    given: String,
+}
+
+/// Read the API of the draft `yaml` of manifest `id` and complete it, unless `--offline`. A target
+/// that could not be written is refused first, so that no request is sent for nothing. With
+/// `report` the lines of the reading are left to the report.
+pub(crate) fn before_writing(
+    api: &Api,
+    id: &str,
+    yaml: &str,
+    target: &Path,
+    force: bool,
+    plan: bool,
+    report: bool,
+) -> Result<Option<Looked>, Vec<Problem>> {
+    if api.offline {
+        return Ok(None);
+    }
+    if !plan {
+        super::create::check_target(target, force)?;
+    }
+    look(api, id, yaml, report).map(Some)
+}
+
+/// A step of the reading that failed for a reason of this machine.
+fn unstaged(message: String) -> Vec<Problem> {
+    vec![Problem::new(
+        "CLY-MANIFEST-WRITE-FAILED",
+        "manifest",
+        "",
+        message,
+    )]
+}
+
+fn look(api: &Api, id: &str, yaml: &str, report: bool) -> Result<Looked, Vec<Problem>> {
+    let document = clyote_core::parse_config_yaml(yaml.as_bytes())
+        .map_err(|_| unstaged("the draft is not YAML".to_owned()))?;
+    let names: Vec<String> = document["streams"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|stream| stream["name"].as_str().map(str::to_owned))
+        .collect();
+    let mut given = String::new();
+    for (flag, texts) in [
+        ("--source-value", &api.source_value),
+        ("--source-secret", &api.source_secret),
+    ] {
+        for text in texts {
+            given.push_str(&format!(" {flag} {}", quote(text)));
+        }
+    }
+    let mut looked = Looked {
+        yaml: yaml.to_owned(),
+        streams: Vec::new(),
+        others: names.iter().skip(MAX_PROBED_STREAMS).cloned().collect(),
+        lacking: Vec::new(),
+        no_server: document["base_url"] == super::openapi::NO_SERVER,
+        given,
+    };
+    if looked.no_server {
+        return Ok(looked);
+    }
+    crate::register_for_validation().map_err(|failure| unstaged(failure.to_string()))?;
+    let ((config, secrets), lacking) =
+        source_flags(id, &document, &api.source_value, &api.source_secret)?;
+    if !lacking.is_empty() {
+        looked.lacking = lacking;
+        return Ok(looked);
+    }
+    let scratch = Scratch::new(id, yaml.as_bytes()).map_err(unstaged)?;
+    scratch
+        .write_pipeline(&config, &secrets, &names)
+        .map_err(unstaged)?;
+    for name in names.iter().take(MAX_PROBED_STREAMS) {
+        looked
+            .streams
+            .push(read(&scratch, name, report).map_err(unstaged)?);
+    }
+    if !report && !looked.others.is_empty() {
+        eprintln!(
+            "Looked at the first {MAX_PROBED_STREAMS} streams; not read: {}",
+            looked.others.join(", ")
+        );
+    }
+    looked.yaml = scratch
+        .text()
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .ok_or_else(|| unstaged("the draft could not be read".to_owned()))?;
+    Ok(looked)
+}
+
+/// Read one stream of the draft and write into it what was found. `Err` is a failure of the
+/// scratch folder; what the API did not give is in the answer.
+fn read(scratch: &Scratch, name: &str, report: bool) -> Result<Found, String> {
+    // `--quiet` leaves out the steps, never what failed.
+    let steps = !report && log::enabled("INFO");
+    let step = |line: &str| {
+        if steps {
+            eprintln!("{line}");
+        }
+    };
+    let failed = |problems: &mut Vec<String>, line: String| {
+        if !report {
+            eprintln!("{line}");
+        }
+        problems.push(line);
+    };
+    let mut found = Found {
+        name: name.to_owned(),
+        ..Found::default()
+    };
+    step(&format!("Reading one page of stream {name}"));
+    let page = match probe::read_page(&scratch.pipeline, name) {
+        Ok(page) => Some(page),
+        Err(why) => {
+            let why = match clyote_core::diagnostic_registry::lookup(&why) {
+                Some(entry) => format!("{why}: {}", entry.summary),
+                None => why,
+            };
+            failed(
+                &mut found.problems,
+                format!("Stream {name} was not read: {why}"),
+            );
+            None
+        }
+    };
+    if let Some(page) = &page {
+        let draft = scratch.document()?;
+        if probe::declared_stream(&draft, name)
+            .is_some_and(|declared| declared.get("records_path").is_none())
+        {
+            match records_field(&page.body) {
+                Ok(Some(field)) => {
+                    step(&format!("The records are under `{field}`"));
+                    probe::set_records_path(scratch, name, &field)?;
+                }
+                Ok(None) => {}
+                Err(fields) => {
+                    // A schema of the whole response would be a wrong one.
+                    let message = format!(
+                        "The response of stream {name} holds several lists ({}), so its records path, pagination and schema were not written.",
+                        fields.join(", ")
+                    );
+                    let line = Problem::new("CLY-VALUE-REQUIRED", "manifest", "", message).text();
+                    failed(&mut found.problems, line);
+                    found.lists = fields;
+                }
+            }
+        }
+        if found.lists.is_empty() {
+            probe::complete_stream(scratch, name, !steps, &mut |told| match told {
+                Told::Step(line) => step(&line),
+                Told::NoPagination(why) => failed(
+                    &mut found.problems,
+                    format!("The pagination of stream {name} was not found: {why}"),
+                ),
+                Told::NoSchema(why) => failed(
+                    &mut found.problems,
+                    format!("The schema of stream {name} was not inferred: {why}"),
+                ),
+            })?;
+        }
+    }
+    let manifest = scratch.document()?;
+    if let Some(declared) = probe::declared_stream(&manifest, name) {
+        found.records_path = declared["records_path"].clone();
+        found.pagination = declared["pagination"]["type"].clone();
+        found.schema = declared["schema"]["properties"]
+            .as_object()
+            .map_or(Value::Null, |properties| json!(properties.len()));
+        if let Some(page) = &page
+            && found.problems.is_empty()
+            && found.pagination.is_null()
+        {
+            let (records, items) = records_of(declared, &page.body);
+            found.more_pages = clyote_core::more_pages::signs(&page.body, &records)
+                .evidence(items)
+                .is_some();
+        }
+    }
+    Ok(found)
+}
+
+impl Looked {
+    /// For each stream looked at, what was found, as `--report-json` says it.
+    pub(crate) fn report(&self) -> Value {
+        self.streams
+            .iter()
+            .map(|found| {
+                json!({
+                    "stream": found.name,
+                    "records_path": found.records_path,
+                    "pagination": found.pagination,
+                    "schema": found.schema,
+                    "problems": found.problems,
+                })
+            })
+            .collect()
+    }
+
+    /// What is still to do, one sentence each; none for a manifest that was read whole.
+    fn to_do(&self, name: &str, dir: &str) -> Vec<String> {
+        // `detect pagination` and `infer schema` with what finishes the manifest.
+        let commands = |given: &str| {
+            format!(
+                "`{CLI} detect pagination {name}{dir}{given}` and `{CLI} infer schema {name}{dir}{given}`"
+            )
+        };
+        let mut left = Vec::new();
+        if self.no_server {
+            left.push("The document gives no https server, so the API was not read: run this again with `--url URL --force`.".to_owned());
+        }
+        if !self.lacking.is_empty() {
+            let mut given = self.given.clone();
+            for value in &self.lacking {
+                let (flag, text) = if value.secret {
+                    ("--source-secret", "env:VARIABLE")
+                } else {
+                    ("--source-value", "VALUE")
+                };
+                given.push_str(&format!(" {flag} {}={text}", value.name));
+            }
+            let names: Vec<&str> = self.lacking.iter().map(|value| &*value.name).collect();
+            left.push(format!(
+                "The API was not read, for want of {}: finish it with {}.",
+                names.join(", "),
+                commands(&given)
+            ));
+        }
+        let lists: Vec<String> = self
+            .streams
+            .iter()
+            .filter(|found| !found.lists.is_empty())
+            .map(|found| format!("--records-path {}=FIELD", found.name))
+            .collect();
+        if !lists.is_empty() {
+            left.push(format!(
+                "Say which list holds the records: run this again with `{} --force`.",
+                lists.join(" ")
+            ));
+        }
+        for found in self.streams.iter().filter(|found| found.more_pages) {
+            left.push(format!(
+                "The response of stream {} shows more pages: add its pagination by hand.",
+                found.name
+            ));
+        }
+        let unfinished = self
+            .streams
+            .iter()
+            .any(|found| found.lists.is_empty() && !found.problems.is_empty());
+        if unfinished || self.lacking.is_empty() && !self.no_server && !self.others.is_empty() {
+            left.push(format!("Finish it with {}.", commands(&self.given)));
+        }
+        left
+    }
+
+    /// The last line of `create manifest`. It calls the manifest a draft while something is left.
+    pub(crate) fn last_line(&self, target: &Path, id: &str, force: bool, plan: bool) -> String {
+        let bundle = super::import::bundle_words(target, id);
+        let file = quote(&target.display().to_string());
+        let (name, dir) = bundle
+            .as_ref()
+            .map_or((file.as_str(), ""), |dir| (id, dir.as_str()));
+        let left = self.to_do(name, dir);
+        if plan {
+            let planned = super::create::planned(target, force);
+            if left.is_empty() {
+                return planned;
+            }
+            return format!("{planned} It would be a draft. {}", left.join(" "));
+        }
+        let shown = target.display();
+        if !left.is_empty() {
+            return format!("Wrote {shown} as a draft. {}", left.join(" "));
+        }
+        let copy = if bundle.is_some() {
+            String::new()
+        } else {
+            format!("copy it to manifests/{id}/manifest.yaml of a bundle, then ")
+        };
+        let mut line = format!(
+            "Wrote {shown}. Next: {copy}run `{CLI} create pipeline {id} --source {id}{dir}{}`.",
+            self.given
+        );
+        let unpaged: Vec<&str> = self
+            .streams
+            .iter()
+            .filter(|found| found.pagination.is_null())
+            .map(|found| &*found.name)
+            .collect();
+        if !unpaged.is_empty() {
+            line.push_str(&format!(
+                " No pagination was found for: {}.",
+                unpaged.join(", ")
+            ));
+        }
+        line
+    }
+}

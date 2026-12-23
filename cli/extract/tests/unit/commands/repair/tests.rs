@@ -68,6 +68,19 @@ fn entry(
     }
 }
 
+#[test]
+fn at_a_terminal_the_repairs_are_aligned_columns() {
+    let open = entry(RepairStatus::Open, 1, day(11), 20);
+    let lines = super::list::table_lines("orders", &[&open], None, &|_| Some(3));
+    assert_eq!(lines[0], "Repairs of orders: 1");
+    assert_eq!(lines[1].find("STREAM"), lines[2].find("items"), "{lines:?}");
+    assert_eq!(
+        lines[1].find("WINDOWS"),
+        lines[2].find("1 of 3"),
+        "{lines:?}"
+    );
+}
+
 fn outcome<'a>(
     arguments: &'a RunArguments,
     before: Option<&'a RepairEntry>,
@@ -125,7 +138,7 @@ fn the_command_repeats_the_arguments_exactly() {
     let mut arguments = arguments();
     assert_eq!(
         arguments.command(),
-        "clyote repair run --pipeline 'pipelines/example items/pipeline.yaml' --stream items \\\n    --from 2026-01-01T00:00:00Z --to 2026-01-31T00:00:00Z --dedup replace --step P10D"
+        "clyote repair 'pipelines/example items/pipeline.yaml' --stream items \\\n    --from 2026-01-01T00:00:00Z --to 2026-01-31T00:00:00Z --dedup replace --step P10D"
     );
     arguments.allow_before_start_date = true;
     assert!(
@@ -470,7 +483,7 @@ fn the_plan_says_which_repair_its_arguments_continue() {
             "Windows: 3 windows of P10D (the manifest's step), on cursor field updated_at"
         )
     );
-    assert!(text.contains("Run this repair with:\n  clyote repair run --pipeline"));
+    assert!(text.contains("Run this repair with:\n  clyote repair "));
 }
 
 #[test]

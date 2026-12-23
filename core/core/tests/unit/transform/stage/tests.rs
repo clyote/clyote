@@ -18,7 +18,7 @@ fn pokemon_schema() -> Value {
     })
 }
 
-/// The Pipeline `pokemon` with one Clyote Transform stage: what `init --with transform` wrote as a second
+/// The Pipeline `pokemon` with one `transform` stage: what `init --with transform` wrote as a second
 /// Pipeline, `pokemon-transform`, written as a stage of the first.
 fn pokemon_with_stage() -> Value {
     json!({
@@ -39,6 +39,17 @@ fn pokemon_with_stage() -> Value {
 
 fn raw_destination() -> Value {
     json!({"type": "gcs", "bucket": "example-bucket", "format": "parquet", "write_mode": "append"})
+}
+
+/// The stage `id` rebuilt where it names no destination: it reads and writes the Pipeline's.
+fn rebuilt_in(
+    pipeline: &Value,
+    destination: &Value,
+    tool: Tool,
+    id: &str,
+) -> Result<Companion, Vec<Diagnostic>> {
+    let prefix = pipeline.pointer("/output/prefix");
+    companion(pipeline, destination, prefix, destination, tool, id)
 }
 
 fn codes(pipeline: &Value, source_type: Option<&str>) -> Vec<&'static str> {
@@ -64,7 +75,7 @@ fn every_key_of_a_tool_key_is_a_stage_id() {
 
 #[test]
 fn a_stage_rebuilds_the_companion_documents_init_wrote() {
-    let companion = companion(
+    let companion = rebuilt_in(
         &pokemon_with_stage(),
         &raw_destination(),
         Tool::Transform,
@@ -122,7 +133,7 @@ fn the_rebuilt_origin_carries_the_prefix_and_format_of_the_raw_destination() {
     pipeline["output"] = json!({"prefix": "raw/"});
     let mut destination = raw_destination();
     destination["format"] = json!("avro");
-    let companion = companion(
+    let companion = rebuilt_in(
         &pipeline,
         &destination,
         Tool::Transform,
@@ -139,10 +150,22 @@ fn the_rebuilt_origin_carries_the_prefix_and_format_of_the_raw_destination() {
         companion.origin["origin"],
         json!({"pipeline_id": "pokemon", "path": "/data/lake", "format": "parquet"})
     );
+    // A directory is its whole store, whatever prefix the extraction writes under, and an empty
+    // prefix is none.
+    assert_eq!(
+        companion_of(&pipeline, &local).origin["origin"]["prefix"],
+        Value::Null
+    );
+    pipeline["output"] = json!({"prefix": ""});
+    assert!(
+        companion_of(&pipeline, &raw_destination()).origin["origin"]
+            .get("prefix")
+            .is_none()
+    );
 }
 
 fn companion_of(pipeline: &Value, destination: &Value) -> Companion {
-    companion(pipeline, destination, Tool::Transform, "pokemon-transform").expect("rebuilds")
+    rebuilt_in(pipeline, destination, Tool::Transform, "pokemon-transform").expect("rebuilds")
 }
 
 #[test]
@@ -179,7 +202,7 @@ fn an_enrich_stage_names_its_stream_in_input() {
             "outputs": {"tickets_enriched": {"primary_key": ["id"], "schema": {"type": "object"}}},
         }},
     });
-    let companion = companion(
+    let companion = rebuilt_in(
         &pipeline,
         &raw_destination(),
         Tool::Enrich,
@@ -216,7 +239,7 @@ fn a_stage_id_is_a_pipeline_id_and_does_not_collide() {
     // A Pipeline over files or a view keeps the id it had as a companion.
     assert!(codes(&pipeline, Some("files")).is_empty());
 
-    // A Clyote Transform stage and a Clyote Enrich stage may not share an id.
+    // A `transform` stage and a `clyote enrich` stage may not share an id.
     let mut pipeline = pokemon_with_stage();
     pipeline["enrich"] = json!({"pokemon-transform": {
         "input": {"stream": "pokemon"},
@@ -409,6 +432,44 @@ fn the_output_block_of_a_stage_holds_placement_only() {
 }
 
 #[test]
+fn a_stage_replaces_its_tables_only_over_overwrite_streams_of_its_pipeline() {
+    let mut pipeline = pokemon_with_stage();
+    pipeline["transform"]["pokemon-transform"]["output"] = json!({"write_mode": "overwrite"});
+    assert!(codes(&pipeline, Some("api")).is_empty());
+    let refused = |source_type: &str, destination: Value| {
+        let mut errors = Vec::new();
+        check_replacements(&pipeline, source_type, &destination, &mut errors);
+        errors
+            .into_iter()
+            .map(|error| (error.code, error.path))
+            .collect::<Vec<_>>()
+    };
+    let whole = json!({"write_mode": "overwrite"});
+    assert!(refused("api", whole.clone()).is_empty());
+    let of_the_stream = json!({
+        "write_mode": "append",
+        "stream_overrides": {"pokemon": {"write_mode": "overwrite_deduped"}},
+    });
+    assert!(refused("api", of_the_stream).is_empty());
+    let expected = [(
+        "CLY-STAGE-OUTPUT-INVALID",
+        "/transform/pokemon-transform/output/write_mode".to_owned(),
+    )];
+    let appended = json!({
+        "write_mode": "overwrite",
+        "stream_overrides": {"pokemon": {"write_mode": "append"}},
+    });
+    for destination in [
+        json!({"write_mode": "append_deduped"}),
+        appended,
+        Value::Null,
+    ] {
+        assert_eq!(refused("api", destination), expected);
+    }
+    assert_eq!(refused("view", whole), expected);
+}
+
+#[test]
 fn every_output_names_its_schema() {
     let mut pipeline = pokemon_with_stage();
     pipeline["transform"]["pokemon-transform"]["outputs"]["pokemon"]
@@ -436,7 +497,7 @@ fn a_transform_diagnostic_names_the_stage_pointer() {
 #[test]
 fn a_destination_that_companions_cannot_write_is_refused() {
     let postgres = json!({"type": "postgres", "host": "h"});
-    let Err(error) = companion(
+    let Err(error) = rebuilt_in(
         &pokemon_with_stage(),
         &postgres,
         Tool::Transform,
@@ -607,4 +668,246 @@ fn a_failure_of_the_rebuilt_companion_is_remapped_the_same_way() {
             "/enrich/a-enrich/stream"
         ]
     );
+}
+
+/// A transform stage, an enrich stage over its output and a transform stage over the enrich one.
+fn three_in_a_row() -> Value {
+    let mut pipeline = pokemon_with_stage();
+    pipeline["transform"]["a-report"] = json!({
+        "inputs": [{"stream": "species", "pipeline": "z-kinds--species"}],
+        "outputs": {"report": {"sql": "sql/r.sql", "primary_key": ["name"], "schema": pokemon_schema()}},
+    });
+    pipeline["enrich"] = json!({"z-kinds": {
+        "input": {"stream": "pokemon", "pipeline": "pokemon-transform--pokemon"},
+        "outputs": {"species": {"primary_key": ["name"]}},
+    }});
+    pipeline
+}
+
+#[test]
+fn a_stage_runs_after_every_stage_whose_output_it_reads() {
+    let order = run_order(&three_in_a_row()).expect("no circle");
+    assert_eq!(
+        order
+            .iter()
+            .map(|step| (step.tool, step.id.as_str(), step.after.clone()))
+            .collect::<Vec<_>>(),
+        [
+            (Tool::Transform, "pokemon-transform", vec![]),
+            (
+                Tool::Enrich,
+                "z-kinds",
+                vec!["pokemon-transform".to_owned()]
+            ),
+            (Tool::Transform, "a-report", vec!["z-kinds".to_owned()]),
+        ]
+    );
+}
+
+#[test]
+fn stages_that_read_each_other_in_a_circle_are_refused() {
+    let mut pipeline = three_in_a_row();
+    pipeline["transform"]["pokemon-transform"]["inputs"] =
+        json!([{"stream": "report", "pipeline": "a-report--report"}]);
+    assert_eq!(
+        run_order(&pipeline).expect_err("a circle"),
+        ["a-report", "z-kinds", "pokemon-transform"]
+    );
+    assert!(codes(&pipeline, Some("manifest")).contains(&"CLY-STAGE-CYCLE"));
+    let mut own = pokemon_with_stage();
+    own["transform"]["pokemon-transform"]["inputs"] =
+        json!([{"stream": "pokemon", "pipeline": "pokemon-transform--pokemon"}]);
+    assert_eq!(codes(&own, Some("manifest")), ["CLY-STAGE-CYCLE"]);
+}
+
+#[test]
+fn an_enrich_stage_may_leave_its_schema_out_and_says_whether_serve_runs_it() {
+    let mut pipeline = three_in_a_row();
+    assert_eq!(codes(&pipeline, Some("manifest")), Vec::<&str>::new());
+    pipeline["enrich"]["z-kinds"]["serve"] = json!(true);
+    assert_eq!(codes(&pipeline, Some("manifest")), Vec::<&str>::new());
+    pipeline["enrich"]["z-kinds"]["serve"] = json!("yes");
+    assert_eq!(codes(&pipeline, Some("manifest")), ["CLY-STAGE-INVALID"]);
+}
+
+/// `three_in_a_row` with every read of a stage's output written as `stage` and `table`.
+fn three_in_a_row_by_stage() -> Value {
+    let mut pipeline = three_in_a_row();
+    pipeline["transform"]["a-report"]["inputs"] = json!([{"stage": "z-kinds", "table": "species"}]);
+    pipeline["enrich"]["z-kinds"]["input"] =
+        json!({"stage": "pokemon-transform", "table": "pokemon"});
+    pipeline
+}
+
+#[test]
+fn stage_and_table_say_what_the_output_id_says() {
+    let (older, by_stage) = (three_in_a_row(), three_in_a_row_by_stage());
+    assert_eq!(codes(&by_stage, Some("manifest")), Vec::<&str>::new());
+    assert_eq!(run_order(&older), run_order(&by_stage));
+    for (tool, id) in [
+        (Tool::Transform, "pokemon-transform"),
+        (Tool::Enrich, "z-kinds"),
+        (Tool::Transform, "a-report"),
+    ] {
+        let rebuilt = |pipeline: &Value| {
+            rebuilt_in(pipeline, &raw_destination(), tool, id).expect("the stage rebuilds")
+        };
+        assert_eq!(rebuilt(&older), rebuilt(&by_stage), "{id}");
+    }
+    // `as` names the relation, which is the table's name without it.
+    let mut renamed = by_stage;
+    renamed["transform"]["a-report"]["inputs"][0]["as"] = json!("kinds");
+    let inputs = inputs_of(&renamed, Tool::Transform, "a-report");
+    assert_eq!(
+        (inputs[0].relation.as_str(), inputs[0].stream.as_str()),
+        ("kinds", "species")
+    );
+    assert_eq!(inputs[0].pipeline.as_deref(), Some("z-kinds--species"));
+}
+
+/// The code and path of every error of the stages of `pipeline`.
+fn refusals(pipeline: &Value, source_type: &str) -> Vec<(&'static str, String)> {
+    let mut errors = Vec::new();
+    check(pipeline, Some(source_type), &mut errors);
+    errors
+        .into_iter()
+        .map(|error| (error.code, error.path))
+        .collect()
+}
+
+#[test]
+fn an_input_is_written_one_of_three_ways() {
+    let at = "/enrich/z-kinds/input";
+    for (input, field) in [
+        (json!({"stage": "pokemon-transform"}), "/table"),
+        (json!({"table": "pokemon"}), "/stage"),
+        (
+            json!({"stage": "pokemon-transform", "table": "pokemon", "stream": "pokemon"}),
+            "",
+        ),
+        (
+            json!({"stage": "pokemon-transform", "table": "pokemon", "pipeline": "battles"}),
+            "",
+        ),
+        (json!({"pipeline": "battles"}), "/stream"),
+        // A stage of this file, and a table it writes.
+        (json!({"stage": "battles", "table": "pokemon"}), "/stage"),
+        (
+            json!({"stage": "pokemon-transform", "table": "moves"}),
+            "/table",
+        ),
+    ] {
+        let mut pipeline = three_in_a_row_by_stage();
+        pipeline["enrich"]["z-kinds"]["input"] = input.clone();
+        let found = refusals(&pipeline, "manifest");
+        assert!(
+            found.contains(&("CLY-STAGE-INPUT-INVALID", format!("{at}{field}"))),
+            "{input}: {found:?}"
+        );
+    }
+    let mut pipeline = three_in_a_row_by_stage();
+    pipeline["enrich"]["z-kinds"]["input"] =
+        json!({"stage": "pokemon-transform", "table": "moves"});
+    let mut errors = Vec::new();
+    check(&pipeline, Some("manifest"), &mut errors);
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.message.contains("writes: pokemon.")),
+        "{errors:?}"
+    );
+    // A diagnostic about where a stage's table is points at `stage`, which the author wrote.
+    let found = refusals(&three_in_a_row_by_stage(), "view");
+    assert!(
+        found.contains(&("CLY-STAGE-INPUT-ELSEWHERE", format!("{at}/stage"))),
+        "{found:?}"
+    );
+}
+
+/// `three_in_a_row_by_stage` written to a bucket, whose first stage writes to a directory of its
+/// own.
+fn apart() -> Value {
+    let mut pipeline = three_in_a_row_by_stage();
+    pipeline["destination"] =
+        json!({"manifest": "gcs", "config": {"bucket": "example-bucket", "format": "parquet"}});
+    pipeline["transform"]["pokemon-transform"]["destination"] =
+        json!({"manifest": "local", "config": {"path": "derived", "format": "parquet"}});
+    pipeline
+}
+
+#[test]
+fn each_input_is_read_from_the_store_it_was_written_to() {
+    let pipeline = apart();
+    assert_eq!(codes(&pipeline, Some("manifest")), Vec::<&str>::new());
+    assert!(bundle_codes(&pipeline, None, &[]).is_empty());
+    let written_by = |tool, id| {
+        origin_of_stage(&pipeline, tool, id)
+            .destination
+            .map(|(at, _)| at)
+    };
+    // The second stage reads the table where the first wrote it.
+    assert_eq!(
+        written_by(Tool::Enrich, "z-kinds").as_deref(),
+        Some("/transform/pokemon-transform")
+    );
+    // The first reads the extraction, and the last a stage that writes where the extraction does.
+    assert_eq!(written_by(Tool::Transform, "pokemon-transform"), None);
+    assert_eq!(written_by(Tool::Transform, "a-report"), None);
+}
+
+#[test]
+fn a_stage_whose_inputs_are_written_to_two_stores_is_refused() {
+    let mut pipeline = apart();
+    pipeline["transform"]["a-report"]["inputs"] = json!([
+        {"stage": "pokemon-transform", "table": "pokemon"},
+        {"stream": "pokemon", "as": "raw"},
+    ]);
+    let mut errors = Vec::new();
+    check_bundle(&pipeline, None, &[], &mut errors);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].code, "CLY-STAGE-INPUT-ELSEWHERE");
+    assert_eq!(errors[0].path, "/transform/a-report/inputs/1/stream");
+    for name in ["pokemon of stage pokemon-transform", "pokemon of extract"] {
+        assert!(errors[0].message.contains(name), "{}", errors[0].message);
+    }
+    // Written alike in both places, the two are one store.
+    let shared = pipeline["destination"].clone();
+    pipeline["transform"]["pokemon-transform"]["destination"] = shared;
+    assert!(bundle_codes(&pipeline, None, &[]).is_empty());
+}
+
+#[test]
+fn a_stage_rebuilds_with_its_origin_and_its_destination_apart() {
+    let own = json!({"type": "local", "path": "/data/derived", "format": "avro"});
+    let rebuild = |origin: &Value| {
+        companion(
+            &pokemon_with_stage(),
+            origin,
+            None,
+            &own,
+            Tool::Transform,
+            "pokemon-transform",
+        )
+    };
+    let companion = rebuild(&raw_destination()).expect("the stage rebuilds");
+    assert_eq!(
+        companion.origin["origin"],
+        json!({"pipeline_id": "pokemon", "bucket": "example-bucket", "format": "parquet"})
+    );
+    assert_eq!(companion.destination["path"], "/data/derived");
+    assert!(companion.destination.get("bucket").is_none());
+    // The rows are read where they are, which must be a destination a stage reads.
+    let error = rebuild(&json!({"type": "postgres"})).expect_err("refused");
+    assert_eq!(error[0].code, "CLY-STAGE-DESTINATION-UNSUPPORTED");
+}
+
+#[test]
+fn a_stage_read_in_place_writes_to_the_destination_it_names() {
+    let mut pipeline = pokemon_with_stage();
+    pipeline["destination"] =
+        json!({"manifest": "gcs", "config": {"bucket": "example-bucket", "format": "parquet"}});
+    let own = json!({"manifest": "local", "config": {"path": "derived", "format": "parquet"}});
+    pipeline["transform"]["pokemon-transform"]["destination"] = own.clone();
+    let rebuilt = in_place(&pipeline, Tool::Transform, "pokemon-transform").expect("rebuilds");
+    assert_eq!(rebuilt["destination"], own);
 }

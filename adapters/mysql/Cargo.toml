@@ -3,13 +3,14 @@ name = "clyote-mysql"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
-publish = false
+description = "The MySQL destination of Clyote."
 
 [dependencies]
 base64.workspace = true
 futures-util = { version = "0.3", default-features = false }
-clyote-core = { path = "../../core/core" }
+clyote-core = { path = "../../core/core", version = "=0.3.0" }
 chrono.workspace = true
 jsonschema.workspace = true
 mysql_async = { version = "0.37.1", default-features = false, features = ["minimal-rust", "rustls-tls", "tls12", "aws-lc-rs", "binlog"] }

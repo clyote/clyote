@@ -3,7 +3,8 @@ kind: duckdb
 config_schema:
   type: object
   additionalProperties: false
-  required: [path]
+  required:
+    - path
   properties:
     path:
       type: string

@@ -78,7 +78,7 @@ pub type ConfiguredStoreOpener = Arc<
 >;
 
 /// The settings of a run, and the version of the secret they hold when there is one, keyed by the
-/// secret's reference, as the run records its secrets. Resolves the secret only when the pipeline
+/// field that named it, as the run records its secrets. Resolves the secret only when the pipeline
 /// named one.
 pub(crate) fn resolve(
     context: &mut SourceRunContext<'_>,
@@ -89,7 +89,7 @@ pub(crate) fn resolve(
         let value = context.secrets.access(reference, SECRET_TIMEOUT)?;
         let reference = reference.to_string();
         if !value.version.is_empty() {
-            pins.insert(reference.clone(), value.version);
+            pins.insert(SECRET_FIELD.to_owned(), value.version);
         }
         secret = Some((reference, value.value));
     }

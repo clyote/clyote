@@ -1,4 +1,4 @@
-//! `clyote-enrich taxonomy propose` and `clyote-enrich taxonomy approve` through the binary, offline. A first run
+//! `clyote enrich taxonomy propose` and `clyote enrich taxonomy approve` through the binary, offline. A first run
 //! with the standard fake Vertex fills the result cache (transcripts and summaries); the smart
 //! pipeline that reads those summaries has no taxonomy yet;
 //! a second fake answers the proposal calls, counts tokens by the characters of the text it is
@@ -144,7 +144,7 @@ impl Cached {
             self.world
                 .enrich(&all, pipeline)
                 .output()
-                .expect("run clyote-enrich"),
+                .expect("run clyote enrich"),
         )
     }
 
@@ -231,6 +231,42 @@ fn propose_samples_chunks_merges_and_writes_a_valid_create_only_draft() {
         std::fs::read_to_string(out.join("v1.draft.yaml")).unwrap(),
         before
     );
+}
+
+#[test]
+fn a_plan_says_what_a_proposal_would_send_and_calls_nobody() {
+    let world = cached("tax-plan", "new_items_only");
+    let (fake, _) = proposal_fake();
+    let out = world.dir("drafts");
+    let out_arg = out.display().to_string();
+
+    let (code, plan, stderr) = proposed(&world, &fake, &["--plan", "--out-dir", &out_arg]);
+    assert_eq!(code, Some(0), "{plan} {stderr}");
+    assert_eq!(plan["status"], "plan", "{plan}");
+    assert_eq!(plan["items"], MEMOS, "{plan}");
+    assert_eq!(plan["sample"]["texts_found"], MEMOS, "{plan}");
+    assert!(!plan["model"].as_str().unwrap().is_empty(), "{plan}");
+    assert!(!plan["host"].as_str().unwrap().is_empty(), "{plan}");
+    let chunks = plan["chunks"].as_u64().unwrap();
+    assert!(chunks >= 2, "{plan}");
+    assert_eq!(plan["calls"].as_u64().unwrap(), chunks + 1, "{plan}");
+    // A cost when the stage has a price list, else that it is unknown; never a zero.
+    assert_ne!(
+        plan["estimated_usd"].as_f64().is_some_and(|usd| usd > 0.0),
+        plan["cost_unknown"] == true,
+        "{plan}"
+    );
+    // The estimate is marked as one; the stage's token limit is the ceiling, said apart.
+    assert_eq!(plan["approximate"], true, "{plan}");
+    assert!(plan["ceiling"]["max_tokens"].as_u64().is_some(), "{plan}");
+    assert!(plan["ceiling"]["approximate"].is_boolean(), "{plan}");
+    assert_eq!(generate_calls(&fake), 0, "nothing was called");
+    assert!(!out.exists(), "nothing was written");
+
+    // The proposal itself has written nothing before, so it is still to be made.
+    let (code, result, stderr) = proposed(&world, &fake, &["--out-dir", &out_arg]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(result["status"], "proposed", "{result}");
 }
 
 #[test]
@@ -364,7 +400,7 @@ fn approve_stamps_and_writes_the_file_once_and_validate_then_accepts_it() {
     assert_eq!(approved["labels"], read_yaml(&draft)["labels"]);
     assert!(taxonomy_schema().is_valid(&approved));
 
-    // The pipeline validates with the approved file, and Clyote Enrich takes the labels from it.
+    // The pipeline validates with the approved file, and `clyote enrich` takes the labels from it.
     let (code, report, stderr) = parsed(
         world
             .world
@@ -432,7 +468,7 @@ fn approve_writes_the_backfill_stub_when_the_classification_reclassifies() {
         .join("manifest.yaml");
     assert!(world.world.dir.join(format!("{id}.yaml")).exists());
     assert!(manifest.exists());
-    // The stub is a pipeline clyote-enrich accepts, over the main table's view, with its own table.
+    // The stub is a pipeline clyote enrich accepts, over the main table's view, with its own table.
     let stub = world.world.dir.join(format!("{id}.yaml"));
     let (code, report, stderr) = parsed(
         world
@@ -445,6 +481,12 @@ fn approve_writes_the_backfill_stub_when_the_classification_reclassifies() {
     let stub_text = std::fs::read_to_string(&stub).unwrap();
     assert!(stub_text.contains("growth_topic_v1"), "{stub_text}");
     assert!(stub_text.contains("input.summary"), "{stub_text}");
+    assert!(
+        stub_text.contains("\n\nextract:\n  source:\n    manifest: ")
+            && stub_text.contains("\n  destination:\n")
+            && stub_text.contains("\n\nenrich:\n"),
+        "{stub_text}"
+    );
     let view = read_yaml(&manifest);
     assert_eq!(
         view["origin"]["pipeline_id"],
@@ -561,7 +603,7 @@ fn a_proposal_counts_against_the_installation_total_in_the_ledger() {
         command
             .env("CLYOTE_TOKEN_LIMIT", limit)
             .env("CLYOTE_TOKEN_LEDGER", &ledger_text);
-        parsed(command.output().expect("run clyote-enrich"))
+        parsed(command.output().expect("run clyote enrich"))
     };
 
     let (fake, calls) = proposal_fake();

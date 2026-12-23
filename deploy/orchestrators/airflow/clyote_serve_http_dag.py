@@ -1,17 +1,18 @@
 # Example Apache Airflow / Cloud Composer DAG calling `clyote serve` (`POST /run`) on a private
 # Cloud Run Service over HTTP.
-# This is an example only and has not been run in CI or against Airflow / Cloud Composer.
+# This is an example only. The hosted job `airflow` imports this DAG and does nothing more with it. No
+# job runs its task, and it has not run against `clyote serve` or Cloud Composer.
 #
 # Auth & secret handling:
 # - Behind Cloud Run IAM, the Google OIDC identity token travels in `Authorization: Bearer <id_token>`
 #   and Cloud Run strips its signature before reaching the container. Therefore, send the Clyote serve
-#   token in `X-Clyote-Token` (or `CLYOTE_SERVE_AUTH_HEADER`; `clyote-transform serve` uses `X-Clyote-Transform-Token`).
+#   token in `X-Clyote-Token` (or `CLYOTE_SERVE_AUTH_HEADER`; `clyote serve --rules` uses `X-Clyote-Transform-Token`).
 # - Read the serve token (>= 32 bytes of printable ASCII, no space or newline, generated with `openssl rand -base64 32 | tr -d '\n'`)
 #   from an Airflow Connection password or Variable/Secrets backend, never hardcoded in DAG code.
 #   Write it without a trailing newline (for
 #   example `airflow variables set clyote_serve_auth_token "$(openssl rand -base64 32 | tr -d '\n')"`
 #   or `printf '%s' "$TOKEN"` when seeding a secrets backend).
-# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote-transform serve`
+# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote serve --rules`
 #   `POST /commit`) cannot be reached by push subscriptions while the token is enabled.
 #
 # Answers of `POST /run` and what this task does (docs/operations/orchestrators.md, "Keys and
@@ -35,11 +36,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import requests
-from airflow import DAG
-from airflow.decorators import task
-from airflow.exceptions import AirflowFailException
-from airflow.hooks.base import BaseHook
-from airflow.models import Variable
+from airflow.sdk import DAG, BaseHook, Variable, task
+from airflow.sdk.exceptions import AirflowFailException
 from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.oauth2 import id_token
 
@@ -58,7 +56,7 @@ def _load_serve_token() -> str:
             return conn.password
     except Exception:
         pass
-    token = Variable.get("clyote_serve_auth_token", default_var="")
+    token = Variable.get("clyote_serve_auth_token", default="")
     if not token:
         raise ValueError(
             "Missing serve token: store >= 32 random bytes in Airflow Connection "
@@ -69,7 +67,7 @@ def _load_serve_token() -> str:
 
 with DAG(
     dag_id="clyote_serve_http_extract",
-    description="Example DAG invoking `clyote serve` over HTTP (not run in CI).",
+    description="Example DAG invoking `clyote serve` over HTTP (no job runs its task).",
     start_date=datetime(2026, 1, 1),
     schedule="*/15 * * * *",
     catchup=False,

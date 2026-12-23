@@ -2,23 +2,22 @@
 use super::*;
 
 #[test]
-fn state_reset_handler_rejects_missing_or_mismatched_confirmation_before_operation() {
-    for confirmation in [None, Some("wrong")] {
-        let args = ResetStateArgs {
-            pipeline: "approved.yaml".into(),
-            stream_key: "items".into(),
-            confirm: confirmation.map(str::to_owned),
-        };
-        let called = std::cell::Cell::new(false);
-        assert_eq!(
-            reset_state_with(&args, || {
-                called.set(true);
-                Err("unexpected_reset".into())
-            }),
-            Err("CLY-STATE-RESET-CONFIRMATION-REQUIRED".into())
-        );
-        assert!(!called.get());
-    }
+fn state_reset_handler_rejects_a_reset_nobody_confirmed_before_operation() {
+    let args = ResetStateArgs {
+        pipeline: Some("approved.yaml".into()),
+        stream: "items".into(),
+        plan: false,
+        yes: false,
+    };
+    let called = std::cell::Cell::new(false);
+    assert_eq!(
+        reset_state_with(&args, false, || {
+            called.set(true);
+            Err("unexpected_reset".into())
+        }),
+        Err("CLY-STATE-RESET-CONFIRMATION-REQUIRED".into())
+    );
+    assert!(!called.get());
 }
 
 #[test]
@@ -97,4 +96,34 @@ fn reset_report_says_when_no_identity_or_nothing_was_cleared() {
     let replayed = reset_report(&receipt_with(None));
     assert_eq!(replayed.len(), 2);
     assert!(replayed[1].starts_with("Reset was already applied"));
+}
+
+#[test]
+fn a_stream_neither_selected_nor_in_the_pointer_is_refused_with_the_known_ones() {
+    let mut pointer = CommitPointer::default();
+    pointer.continuations.insert(
+        clyote_core::commit::stream_key_of_label("dropped"),
+        clyote_core::commit::ContinuationRef {
+            key: "a".repeat(64),
+            generation_id: "generation-1".into(),
+            attempts: Vec::new(),
+        },
+    );
+    let selected = [clyote_core::commit::stream_key_of_label("items")];
+    for known in ["items", "dropped"] {
+        assert_eq!(
+            unknown_stream(known, selected.clone(), &pointer),
+            None,
+            "{known}"
+        );
+    }
+    let refusal = unknown_stream("itms", selected, &pointer).expect("an unknown stream is refused");
+    assert!(
+        refusal.starts_with("CLY-STATE-RESET-STREAM-UNKNOWN: "),
+        "{refusal}"
+    );
+    assert!(
+        refusal.ends_with("Known streams: dropped, items."),
+        "{refusal}"
+    );
 }

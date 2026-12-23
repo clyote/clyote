@@ -80,7 +80,7 @@ pub fn output_path(table: &str) -> String {
     super::Block::TRANSFORM.output_path(table)
 }
 
-// File references and the Clyote Enrich row columns belong to the record. The writer adds only its
+// File references and the `clyote enrich` row columns belong to the record. The writer adds only its
 // own control columns.
 pub fn reserved_name(name: &str) -> bool {
     is_reserved_column(name) && !FILE_COLUMNS.contains(&name)

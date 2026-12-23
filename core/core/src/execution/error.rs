@@ -454,6 +454,11 @@ pub enum ExecutionError {
     TemplateUnsupported,
     Configuration,
     UnsafeRequest,
+    /// The egress rules refused the host of a request: a private, loopback, link-local or local
+    /// name host that `network.allow_hosts` does not list, or a cloud metadata address. Nothing
+    /// was sent to it, and waiting cannot change that, so no retry path takes it. Holds the host
+    /// alone, never a credential, a path or a query.
+    EgressRefused(String),
     Collision,
     Budget,
     Deadline,
@@ -501,6 +506,10 @@ pub enum ExecutionError {
     /// A data-quality check with `on_fail: fail` did not pass (see [`crate::quality`]), so the
     /// commit unit it judged is not published.
     QualityCheckFailed,
+    /// A row a stage produced does not fit the schema its Pipeline declares for the table, so
+    /// nothing of the window is published. The same run cannot succeed until the Pipeline or its
+    /// input changes (see [`CODE_OUTPUT_ROWS_INVALID`]).
+    OutputRowsInvalid,
     SingleStreamCommitRequired,
     FullRefreshRequired,
     Lease,
@@ -649,12 +658,21 @@ pub enum ExecutionError {
     /// and the run's clock) and the stream says `incremental.beyond: fail`: the run fails rather
     /// than move the cursor past the ceiling or deliver the record.
     CursorBeyondCeiling,
+    /// A response page held records and not one cursor value that could be read, at least one of
+    /// them in another form: the run fails rather than keep a cursor that no longer moves.
+    CursorUnreadable {
+        stream: String,
+        field: String,
+    },
     /// A committed source cursor cannot be read: it is corrupt, or it names another schema version.
     /// The run refuses to start from it; resetting the stream's state reads the origin again.
     SourceCursorInvalid,
     /// The origin a view source reads does not write the column profile and record layout its source
     /// document declares, or writes columns the view cannot read. The run refuses before it emits a row.
     SourceOriginMismatch,
+    /// A database source does not read a table as it is configured: its cursor column, the rows
+    /// of it or a server setting. Nothing was emitted.
+    SourceRefused(super::database_cursor::SourceRefusal),
     /// A raw-file landing refusal: the destination's object at a record's key does not fit the
     /// stream's rules, or the destination could not read, record or write it. Carries its own
     /// registered code and the key, never a URL.
@@ -683,6 +701,14 @@ impl std::fmt::Display for FileLandingFault {
     }
 }
 impl ExecutionError {
+    /// The refusal of a request to `url` by the egress rules, with its host alone.
+    pub fn egress_refused(url: &url::Url) -> Self {
+        match url.host_str() {
+            Some(host) => Self::EgressRefused(host.chars().take(253).collect()),
+            None => Self::UnsafeRequest,
+        }
+    }
+
     /// The error a run reports when its sink refuses a page: `Sink`, except the dedup spill's own
     /// errors, which name what the operator must change.
     pub(crate) fn from_sink_page(error: Self) -> Self {
@@ -709,7 +735,9 @@ impl ExecutionError {
             Self::CheckpointCommit
             | Self::CheckpointOutcomeUnknown
             | Self::CheckpointWriteNotApplied => FailureKind::Checkpoint,
-            Self::Configuration | Self::BudgetGroupMismatch => FailureKind::Configuration,
+            Self::Configuration | Self::BudgetGroupMismatch | Self::SourceRefused(_) => {
+                FailureKind::Configuration
+            }
             Self::Deadline => FailureKind::Deadline,
             Self::DedupSpillCapExceeded => FailureKind::DedupSpillCapExceeded,
             Self::DedupSpillUnusable => FailureKind::DedupSpillUnusable,
@@ -729,7 +757,9 @@ impl ExecutionError {
             | Self::TokenPoolExhausted
             | Self::RefreshTokenUpdater => FailureKind::Auth,
             Self::Sink | Self::FileLanding(_) => FailureKind::Sink,
-            Self::SourceCursorInvalid | Self::CursorBeyondCeiling => FailureKind::SourceCursor,
+            Self::SourceCursorInvalid
+            | Self::CursorBeyondCeiling
+            | Self::CursorUnreadable { .. } => FailureKind::SourceCursor,
             Self::SourceHttp(_) => FailureKind::Http,
             Self::SourceObjectIntegrity => FailureKind::SourceIntegrity,
             Self::SourceOriginMismatch => FailureKind::SourceOriginMismatch,
@@ -742,6 +772,7 @@ impl ExecutionError {
         match self.primary_error() {
             Self::Mapping(mapping) => mapping.code(),
             Self::FileLanding(fault) => fault.code,
+            Self::SourceRefused(refusal) => refusal.code,
             Self::RefreshTokenUpdater => "CLY-AUTH-OAUTH-REFRESH-TOKEN-UPDATER",
             Self::SourceHttp(_) => "CLY-SOURCE-HTTP",
             Self::RequestWindowSplitNoProgress(_) => {
@@ -760,6 +791,7 @@ impl ExecutionError {
             Self::TemplateUnsupported => "CLY-EXECUTION-TEMPLATE-UNSUPPORTED",
             Self::Configuration => "CLY-EXECUTION-CONFIGURATION",
             Self::UnsafeRequest => "CLY-EXECUTION-UNSAFE-REQUEST",
+            Self::EgressRefused(_) => "CLY-EXECUTION-EGRESS-REFUSED",
             Self::Collision => "CLY-EXECUTION-COLLISION",
             Self::Budget => "CLY-RUN-BUDGET",
             Self::Deadline => "CLY-EXECUTION-DEADLINE",
@@ -773,6 +805,7 @@ impl ExecutionError {
             Self::DedupBufferExceeded => "CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED",
             Self::EmptyOverwriteRejected => "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED",
             Self::QualityCheckFailed => "CLY-QUALITY-CHECK-FAILED",
+            Self::OutputRowsInvalid => CODE_OUTPUT_ROWS_INVALID,
             Self::SingleStreamCommitRequired => "CLY-EXECUTION-SINGLE-STREAM-COMMIT-REQUIRED",
             Self::FullRefreshRequired => "CLY-EXECUTION-FULL-REFRESH-REQUIRED",
             Self::Lease => "CLY-EXECUTION-LEASE",
@@ -819,6 +852,7 @@ impl ExecutionError {
             Self::BudgetGroupMismatch => "CLY-EXECUTION-BUDGET-GROUP-MISMATCH",
             Self::SourceObjectIntegrity => "CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY",
             Self::CursorBeyondCeiling => "CLY-EXECUTION-CURSOR-BEYOND-CEILING",
+            Self::CursorUnreadable { .. } => "CLY-EXECUTION-CURSOR-UNREADABLE",
             Self::SourceCursorInvalid => "CLY-EXECUTION-SOURCE-CURSOR-INVALID",
             Self::SourceOriginMismatch => "CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH",
             // `primary_error` never returns a wrapper.
@@ -885,6 +919,12 @@ impl std::fmt::Display for ExecutionError {
             Self::Mapping(error) => error.fmt(f),
             Self::SourceHttp(diagnostic) => write!(f, "{}: {diagnostic}", self.code()),
             Self::FileLanding(fault) => fault.fmt(f),
+            Self::SourceRefused(refusal) => refusal.fmt(f),
+            Self::EgressRefused(host) => write!(
+                f,
+                "{}: the egress rules refuse the host {host}. A private, loopback, link-local or local-name host is reached only when network.allow_hosts of the source lists it, and a cloud metadata address never.",
+                self.code()
+            ),
             Self::WithHttpContext { cause, diagnostic } => write!(f, "{cause}: {diagnostic}"),
             Self::WithOriginReadCause { primary, cause } => write!(f, "{primary}: {cause}"),
             Self::WithOriginDecodeCause { primary, cause } => write!(f, "{primary}: {cause}"),
@@ -916,6 +956,11 @@ impl std::fmt::Display for ExecutionError {
                 "{}: the committed rows of a folder could not be read, so the window was not deduplicated and nothing of it was committed. Run the repair again.",
                 self.code()
             ),
+            Self::CursorUnreadable { stream, field } => write!(
+                f,
+                "{}: the records of stream `{stream}` hold values in `{field}`, and not one is in a form the run reads. Add the form the source sends to incremental.read_formats.",
+                self.code()
+            ),
             Self::RepairCursorMissing => write!(
                 f,
                 "{}: a record has no cursor value inside the repair's date format, so the repair cannot place it in a window. Nothing of that window was committed; the windows before it were. Run the repair again after the source's data is fixed, or abandon it.",
@@ -937,6 +982,9 @@ impl std::error::Error for ExecutionError {
     }
 }
 pub(super) type Result<T> = std::result::Result<T, ExecutionError>;
+
+/// The code of [`ExecutionError::OutputRowsInvalid`], the outcome code of the run it fails.
+pub const CODE_OUTPUT_ROWS_INVALID: &str = "ENR-OUTPUT-INVALID";
 
 /// Whether a failed run can end differently when it runs again, as a closed class for schedulers
 /// and monitors: `transient` (the network, a server error, a rate limit, a budget or a deadline),
@@ -961,9 +1009,65 @@ pub fn retry_class(
             | "CLY-COMMIT-STORE-FAILURE"
             | "CLY-COMMIT-OUTCOME-UNKNOWN",
         ) => "transient",
-        Some("configuration_invalid") => "input",
+        Some("configuration_invalid" | CODE_OUTPUT_ROWS_INVALID) => "input",
+        // The column, its rows or a server setting stays until somebody changes it.
+        Some(
+            super::CURSOR_NEEDS_DATETIME_CODE
+            | super::CURSOR_NEEDS_INCREMENTING_CODE
+            | super::CURSOR_NULL_CODE
+            | super::CURSOR_TYPE_CODE
+            // A position of change capture stays unusable until the stream is reset.
+            | "CLY-SOURCE-CDC-COLUMNS-CHANGED"
+            | "CLY-SOURCE-CDC-LOG-UNREADABLE",
+        ) => "input",
+        Some("CLY-MYSQL-CDC-SETTINGS" | "CLY-MYSQL-CDC-PRIVILEGE") => "config",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
-        Some("CLY-EXECUTION-SECRET") => "config",
+        // The SQL names what it names until somebody writes it another way.
+        Some(
+            "CLY-QUERY-SQL-INVALID" | "CLY-QUERY-TABLE-AMBIGUOUS" | "CLY-QUERY-TABLE-UNKNOWN",
+        ) => "input",
+        Some("CLY-EXECUTION-SECRET" | "CLY-EXECUTION-EGRESS-REFUSED") => "config",
+        // The stage's refusals: a deadline or a cancellation may pass the next time; a limit or a
+        // destination setting stays until it is changed; the SQL and the rows stay until fixed.
+        // A replacement a stage refused reads the same committed rows again. An extraction's own
+        // empty overwrite is stored as `empty_overwrite_rejected` and is not listed: its source
+        // may answer with rows the next time.
+        Some(
+            "CLY-TRANSFORM-DEADLINE-EXCEEDED"
+            | "CLY-TRANSFORM-STAGE-TIMEOUT"
+            | "CLY-TRANSFORM-CANCELLED",
+        ) => "transient",
+        Some(
+            "CLY-TRANSFORM-LIMIT-EXCEEDED"
+            | "CLY-TRANSFORM-TARGET-MISSING"
+            | "CLY-TRANSFORM-FIELD-ID-INVALID"
+            | "CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE"
+            | "CLY-TRANSFORM-OUTPUT-PIPELINE-INVALID"
+            | "CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED",
+        ) => "config",
+        Some(
+            "CLY-TRANSFORM-INPUT-INVALID"
+            | "CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED"
+            | "CLY-TRANSFORM-SCHEMA-MISMATCH"
+            | "CLY-TRANSFORM-NON-FINITE-NUMBER"
+            | "CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED"
+            | "CLY-TRANSFORM-RESERVED-COLUMN"
+            | "CLY-TRANSFORM-REPLACE-INCOMPLETE"
+            | "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED"
+            // What an output's SQL, primary key or order column is refused for.
+            | "CLY-TRANSFORM-SQL-INVALID"
+            | "CLY-TRANSFORM-SQL-PATH-INVALID"
+            | "CLY-TRANSFORM-SQL-PLAN"
+            | "CLY-TRANSFORM-SQL-SYNTAX"
+            | "CLY-TRANSFORM-SQL-UNREADABLE"
+            | "CLY-TRANSFORM-PRIMARY-KEY-INVALID"
+            | "CLY-TRANSFORM-PRIMARY-KEY-NOT-IN-OUTPUT"
+            | "CLY-TRANSFORM-PRIMARY-KEY-NULL"
+            | "CLY-TRANSFORM-PRIMARY-KEY-REQUIRED"
+            | "CLY-TRANSFORM-ORDER-INVALID"
+            | "CLY-TRANSFORM-ORDER-NOT-IN-OUTPUT"
+            | "CLY-TRANSFORM-ORDER-TYPE-INVALID",
+        ) => "input",
         _ => "unknown",
     }
 }

@@ -55,14 +55,14 @@ For every intent exactly one command applies. One sentence states each boundary.
 
 | Command | What it does near a repair | Boundary |
 | --- | --- | --- |
-| `runnel run` | Extracts from the live cursor onward and moves it. | `run` extracts what follows the live cursor and moves it; `repair run` extracts a named range behind it and never moves it. |
-| `runnel run --max-runs` | Chains runs of a catch-up while windows remain (`runnel/cli/src/commands/run.rs:61`). | `--max-runs` continues a catch-up of the live cursor; `repair run --max-runs` continues one repair, and neither command continues the other. |
-| `runnel dry-run` | Reads a bounded sample of the configured window and discards it (`runnel/cli/src/main.rs:59`). | `dry-run` checks that a pipeline works; `repair plan` reports what a named range holds and never samples records. |
-| `runnel read` | Prints records from a given state and writes nothing (`runnel/cli/src/commands/read.rs:1`). | `read` shows records; `repair plan --count source` shows counts per day and never prints a record. |
-| `runnel state reset` | Clears the live cursor so the stream is extracted again from its start (`runnel/cli/src/commands/state.rs:22`). | `state reset` restarts the live cursor; a repair fills a range without touching it. |
-| `runnel status` | Describes one run by its run ID (`runnel/cli/src/commands/status.rs:9`). | `status` describes one run, a repair run included; `repair list` describes repairs across their runs. |
-| `runnel-ops flat-parts` | Finishes publication, prunes and compacts the raw folder from the pointer (`runnel/ops/src/commands/flat_parts.rs:1`). | `flat-parts` lays out rows already committed, and `--adopt` commits files that already exist; `repair run` commits rows it extracts from the source. |
-| `runnel-ops gc` | Deletes staged objects no commit references (`runnel/core/src/commit/gc.rs:1`). | `gc` deletes unreferenced staging; `repair abandon` deletes nothing. |
+| `runnel run` | Extracts from the live cursor onward and moves it. | `run` extracts what follows the live cursor and moves it; `repair` extracts a named range behind it and never moves it. |
+| `runnel run --max-runs` | Chains runs of a catch-up while windows remain (`runnel/cli/src/commands/run.rs:61`). | `--max-runs` continues a catch-up of the live cursor; `repair --max-runs` continues one repair, and neither command continues the other. |
+| `runnel dry-run` | Reads a bounded sample of the configured window and discards it (`runnel/cli/src/main.rs:59`). | `sample` checks that a pipeline works; `repair --plan` reports what a named range holds and never samples records. |
+| `runnel read` | Prints records from a given state and writes nothing (`runnel/cli/src/commands/read.rs:1`). | `read` shows records; `repair --plan --count source` shows counts per day and never prints a record. |
+| `runnel state reset` | Clears the live cursor so the stream is extracted again from its start (`runnel/cli/src/commands/state.rs:22`). | `reset state` restarts the live cursor; a repair fills a range without touching it. |
+| `runnel status` | Describes one run by its run ID (`runnel/cli/src/commands/status.rs:9`). | `status` describes one run, a repair run included; `list repairs` describes repairs across their runs. |
+| `runnel-ops flat-parts` | Finishes publication, prunes and compacts the raw folder from the pointer (`runnel/ops/src/commands/flat_parts.rs:1`). | `flat-parts` lays out rows already committed, and `--adopt` commits files that already exist; `repair` commits rows it extracts from the source. |
+| `runnel-ops gc` | Deletes staged objects no commit references (`runnel/core/src/commit/gc.rs:1`). | `gc` deletes unreferenced staging; `repair --abandon` deletes nothing. |
 | `runnel-ops repartition` | Rewrites committed history under another date partitioning (`docs/operations/repartition.md`). | `repartition` rewrites rows already committed; a repair adds rows from the source. |
 | `runnel-enrich run --backfill` | Fills analysis fields that Runnel Enrich rows lack (`docs/operations/enrich.md:14`). | Runnel Enrich's `--backfill` computes missing derived fields; a repair extracts missing source rows. |
 
@@ -95,7 +95,7 @@ The contract is [the repair state contract](../reference/repair-state.md). Its r
   makes a new one. The ID itself (`r<sequence>`) comes from a counter that never goes back, so run IDs are never
   reused, even after an entry leaves the pointer. A run ID reused would make the claim return the old run's
   terminal outcome (`runnel/core/src/commit/run.rs:299`).
-- **Complete entries stay.** A complete entry keeps answering `complete` to the same command, so `repair run`
+- **Complete entries stay.** A complete entry keeps answering `complete` to the same command, so `repair`
   is idempotent. Without it, a second run of a finished `--dedup none` repair would write the range twice.
   Abandon is the explicit way to release a range.
 - **Live cursor, read once and recorded.** Rule R2 lets a repair read `cursor_states[<stream>]` to bound `to` and
@@ -117,7 +117,7 @@ recovery ends an expired repair attempt as it ends any other.
 
 - **When.** The claim happens after every offline check (eligibility, range, overlap, identity), so a refused
   repair never takes the lease.
-- **How long.** From the claim to the terminal record, at most the run's `--deadline-seconds`, as for any run
+- **How long.** From the claim to the terminal record, at most the run's `limits.deadline_seconds`, as for any run
   (`lease.rs:91`, the deadline bounds the lease). Before each window the run checks that the window can be read
   and committed in the time left, using the same work budget the checkpoint path uses (`lease.rs:83`).
 - **What the loser sees.** A live run that loses to a repair gets `pipeline_active`, its existing outcome. A
@@ -208,7 +208,7 @@ source returns for W after filtering. The multiplicity is how many times each ro
 after the next run of the same repair completes W, given that the row was not in the folder before (with
 `skip_existing`, a row already there stays at one copy in every case).
 
-| Stopped | Left in storage | Pointer | Next `repair run` | Each row of W |
+| Stopped | Left in storage | Pointer | Next `repair` | Each row of W |
 | --- | --- | --- | --- | --- |
 | Before staging (during the read) | Possibly partial staged objects under the attempt. | Unchanged; `done_through` is W's start. | Waits for the lease to expire (`pipeline_active` until then), recovery ends the attempt, then reads W again. | 1 |
 | Between staging and the commit | Staged objects of W, unreferenced. | Unchanged. | As above. The old staged objects become collectable once the attempt is no longer active and they pass `min_age` (`gc.rs:86` to `gc.rs:95`). | 1 |
@@ -384,7 +384,7 @@ counted through.
 ### Output
 
 Text for people and one JSON document for programs, specified field by field on the user page. `run_arguments` is
-the exact argument set of `repair run`, and `gaps` lists each run of empty or low days as a range that can be planned
+the exact argument set of `repair`, and `gaps` lists each run of empty or low days as a range that can be planned
 on its own.
 
 ## H. Maintenance afterwards
@@ -562,7 +562,7 @@ The requirements list, made precise:
    that reuses a number. Emulator variant with two processes.
 3. **Prune, compaction and collection after the repair.** Local and emulator. Day D holds parts 0 to 2, compacted
    into one file. A repair adds 2 rows to D. Run `--prune`: nothing deleted. Run `--compact`: the compacted file and
-   the new part merge; rows equal 3 parts' rows plus 2. Run `gc --delete`: only the staged objects of a failed attempt
+   the new part merge; rows equal 3 parts' rows plus 2. Run `clyote ops clean`: only the staged objects of a failed attempt
    are deleted. Assert the rows of D read through the pointer and through the raw folder are equal.
    A second case, which the main line's correction of unit 0 made pass (H, finding): a prune that reads the record while
    a repair's publication copies its parts; assert the parts survive and the record's `verified` matches the folder.
@@ -657,7 +657,7 @@ pub trait RepairDestination {
   the same statement.
 - **BigQuery** commits a checkpointed run's windows only with the run, so its repair would commit per run, not per
   window.
-- A destination that does not implement the port is refused by `repair plan` and `repair run` before anything is read,
+- A destination that does not implement the port is refused by `repair --plan` and `repair` before anything is read,
   with `RNL-REPAIR-DESTINATION-UNSUPPORTED`.
 
 ## Alternatives rejected
@@ -683,7 +683,7 @@ pub trait RepairDestination {
 - **The live run waiting for the repair to yield inside its claim.** It would hold a `serve` slot idle, and the claim
   path has no wait today. The next tick is enough.
 - **Preemption through the pointer.** A non-holder's pointer write fails the holder's next swap.
-- **Defaults on `repair run`.** Two ways to name one range, and a range that depends on when the command runs. Only
+- **Defaults on `repair`.** Two ways to name one range, and a range that depends on when the command runs. Only
   `plan` resolves defaults.
 - **Several streams per command.** Each stream has its own start date and live cursor, so one `--from` and `--to`
   cannot serve several streams without defaults per stream.
@@ -745,10 +745,10 @@ production code, M up to about 400, L above.
 | 2 | Done: offline resolution: range parsing and alignment, step rules, eligibility (D, E), start date, live cursor bound, the key, the entry's disposition. | new `runnel/core/src/execution/repair_range.rs`, `execution/request.rs` (the start-bound and config-key reads) | L-7, L-16 | M |
 | 3 | Done: the repair commit: claim with an entry, window commit without `cursor_states`, progress-only commit, terminal guard, abandon. | new `runnel/core/src/commit/repair_commit.rs`, `commit/lease.rs`, `commit/checkpoint.rs` (the swap a checkpoint and a window share), `commit/publish.rs` (shared view append, terminal guard) | L-1 at the commit level, L-6, L-13 | L |
 | 4 | Done: runner: the range's windows instead of `cursor_intervals`, filter to the window, window commit hook, flat parts publication per window (the yield check is unit 6). | new `execution/runner/repair.rs` and `execution/execute_repair.rs`; `runner/read_window.rs` (the filter), `runner/stream.rs`, `runner/checkpoints.rs`, `execution/lease.rs`, `execution/ports.rs`, `execution/execute_commit.rs` | L-1 end to end, L-5, L-8, L-17 | L |
-| 5 | CLI: `repair run`, `list`, `abandon`, with `--dedup none` only, text and JSON, exit codes. | new `runnel/cli/src/commands/repair.rs`, `runnel/cli/src/main.rs`, `common/runtime/src/result.rs` | L-12, L-13, CLI golden JSON | M |
+| 5 | CLI: `repair`, `list`, `abandon`, with `--dedup none` only, text and JSON, exit codes. | new `runnel/cli/src/commands/repair.rs`, `runnel/cli/src/main.rs`, `common/runtime/src/result.rs` | L-12, L-13, CLI golden JSON | M |
 | 6 | Done: yield request: written by a live claim that meets a repair, read by the repair, chain wait. | `runnel/core/src/commit/run.rs`, `commit/repair.rs`, `runnel/cli/src/commands/repair.rs` | L-2, L-19 | M |
 | 7 | Deduplication read: key sets by projection from the view, memory charge, filter stage, `skip_existing` and `when_changed`. | new `common/formats/src/repair_keys.rs`, `common/formats/src/dedup.rs` (shared key extraction), sink filter in `runnel/core/src/execution/runner/` | L-9, L-10, L-11 | L |
-| 8 | Done for `--count metadata`: `repair plan`: metadata, data and source counts, start date report, gaps, JSON. | `runnel/cli/src/commands/repair.rs`, `runnel/core/src/commit/view_segments.rs` (read use) | L-15 | M |
+| 8 | Done for `--count metadata`: `repair --plan`: metadata, data and source counts, start date report, gaps, JSON. | `runnel/cli/src/commands/repair.rs`, `runnel/core/src/commit/view_segments.rs` (read use) | L-15 | M |
 | 9 | Events: `repair` in `run.committed`; documentation of events. | `runnel/core/src/downstream_trigger.rs`, `runnel/core/src/events/publish.rs`, `docs/destination-events.md` | L-18 | S |
 | 10 | Adoption: inbox listing, checks, `--apply` commit, `--check-keys`. | `runnel/ops/src/commands/flat_parts.rs`, new `providers/gcp/gcs/src/flat_parts/adopt.rs` | L-20 | L |
 | 11 | MCP tools. | `runnel/mcp/…`, `docs/operations/mcp.md` | L-21 | S |
@@ -886,7 +886,7 @@ Unit 5 added `runnel repair plan|run|list|abandon`. What differs from the plan t
 - **Defaults live in the engine.** `ExecutionPlan::repair_defaults` returns the start date, the live cursor, the manifest's
   step and the primary key; the command resolves `--from`, `--to`, `--dedup` and `--step` from it and keeps the basis of each
   for the plan's output. Only `plan` resolves a default.
-- **Stops.** `RepairRunReport.stopped` carries `window_limit` (the run read `--max-partitions` windows), `deadline` (no work
+- **Stops.** `RepairRunReport.stopped` carries `window_limit` (the run read `limits.max_partitions` windows), `deadline` (no work
   time left for another window) and `yield`. All three end the run cleanly between two windows. After a deadline
   stop the quiet windows still carried in memory are not committed, and the report is rolled back to what was committed. A
   limit reached inside a window fails the run; the window is read again. The value `limit` of `stopped_by` in the
@@ -921,7 +921,7 @@ Unit 5 added `runnel repair plan|run|list|abandon`. What differs from the plan t
   created after it. A record that cannot be read leaves the request unsatisfied. This differs from the state contract in
   one detail: the contract also names `history`, whose entries carry no time, so only `active_run` and the terminal outcomes
   are read.
-- **The chain.** After a run that yielded, `repair run --max-runs` waits (`wait_for_yield_satisfied`, polling every 2
+- **The chain.** After a run that yielded, `repair --max-runs` waits (`wait_for_yield_satisfied`, polling every 2
   seconds) until the request is satisfied, one deadline of the repair has passed or the command is cancelled, then claims
   again. A wait that ends by the deadline does not fail the chain: the next claim reports `pipeline_active` if the live run
   still holds the pipeline.

@@ -1,4 +1,5 @@
-//! Stage the complete tree, reject collisions, and roll back failed installation.
+//! Reject collisions, install the complete tree, and roll back a failed installation.
+//! [`Stage`] is the scratch folder a manifest is drafted in.
 use super::Files;
 use std::{
     fs,
@@ -19,15 +20,6 @@ impl Stage {
         let path = parent.join(format!(".clyote-init-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&path).map_err(|_| "could not create validation directory")?;
         Ok(Self(path))
-    }
-    pub(super) fn write(&self, files: &Files) -> Result<(), String> {
-        for (relative, bytes) in files {
-            let path = self.0.join(relative);
-            fs::create_dir_all(path.parent().unwrap())
-                .map_err(|_| "could not stage output directory")?;
-            fs::write(path, bytes).map_err(|_| "could not stage output file")?;
-        }
-        Ok(())
     }
 }
 impl Drop for Stage {
@@ -60,7 +52,41 @@ pub(super) fn check_path(root: &Path, relative: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `ids` are the pipeline folders this run creates (the pipeline and, with `--with transform`, its Clyote Transform one).
+/// Whether the folder holds anything but `.git`. Such a folder is somebody's project: it gets no
+/// README.md and no .gitattributes of ours.
+pub(super) fn has_files_of_its_own(root: &Path) -> bool {
+    fs::read_dir(root).is_ok_and(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name() != ".git")
+    })
+}
+
+/// `existing` with the lines of `wanted` it lacks added at its end: no byte of it is changed.
+pub(super) fn with_lines(existing: &[u8], wanted: &[String]) -> Vec<u8> {
+    let newline: &[u8] = if existing.windows(2).any(|pair| pair == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    };
+    let mut out = existing.to_vec();
+    for line in wanted {
+        let held = existing
+            .split(|byte| *byte == b'\n')
+            .any(|held| held.trim_ascii() == line.as_bytes());
+        if held {
+            continue;
+        }
+        if !out.is_empty() && !out.ends_with(b"\n") {
+            out.extend_from_slice(newline);
+        }
+        out.extend_from_slice(line.as_bytes());
+        out.extend_from_slice(newline);
+    }
+    out
+}
+
+/// `ids` are the pipeline folders this run creates (the pipeline and, with `--kind transform`, its `clyote-transform` one).
 pub(super) fn preflight(
     root: &Path,
     files: &Files,
@@ -84,7 +110,9 @@ pub(super) fn preflight(
                 return Err("output file is occupied by a directory".into());
             }
             let previous = fs::read(path).map_err(|_| "existing output could not be read")?;
-            if previous != *bytes && relative != Path::new("product.lock") && !force {
+            // `product.lock` and `.gitignore` are completed, never replaced.
+            let completed = [Path::new("product.lock"), Path::new(".gitignore")];
+            if previous != *bytes && !completed.contains(&relative.as_path()) && !force {
                 return Err(format!(
                     "{} already exists with different content; use --force to replace it",
                     relative.display()
@@ -149,3 +177,7 @@ pub(super) fn publish(root: &Path, files: &Files) -> Result<(), String> {
     }
     result
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/pipeline/install/tests.rs"]
+mod tests;

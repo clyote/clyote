@@ -31,8 +31,9 @@ use std::time::Duration;
 
 use clyote_core::Diagnostic;
 use clyote_core::commit::{
-    CommitControlPort, CommitError, CursorStateKind, MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS,
-    ObjectRef, ViewCursor, read_schema_document, read_view_increment, valid_segment,
+    CommitControlPort, CommitError, CursorStateKind, MAX_OBJECT_BYTES,
+    MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, ObjectRef, ViewCursor,
+    parse_pointer_object, pointer_path, read_schema_document, read_view_increment, valid_segment,
 };
 use clyote_core::execution::{
     Clock, DestinationFormat, ExecutionError, ExecutionOutcome, LeaseSupervisor, Limits, SyncMode,
@@ -54,9 +55,6 @@ const API_VERSION: &str = clyote_core::product::document::API_VERSION;
 /// stream's primary key.
 pub use clyote_core::mapping::CLYOTE_RAW_ID_COLUMN as RAW_ID_COLUMN;
 const MAX_STREAMS: usize = 256;
-/// Ceiling on the retained-memory estimate for decoding one origin object. The run's memory share
-/// lowers it.
-const DECODE_MEMORY_BYTES: usize = 512 * 1024 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// Rows in one Arrow batch handed to a sink that takes typed pages. A batch of this size keeps
 /// each column's buffer small: with 8,192 rows the buffers of one batch were megabytes, allocated
@@ -84,8 +82,8 @@ impl DecodeBudget {
             max_bytes: limits.total_bytes.min(MAX_OBJECT_BYTES),
             max_records: limits.records.min(MAX_OBJECT_RECORDS),
             memory_bytes: memory_limit
-                .unwrap_or(DECODE_MEMORY_BYTES)
-                .min(DECODE_MEMORY_BYTES),
+                .unwrap_or(MAX_OBJECT_DECODE_MEMORY_BYTES)
+                .min(MAX_OBJECT_DECODE_MEMORY_BYTES),
         }
     }
 }
@@ -185,13 +183,9 @@ impl OriginPlan {
 }
 
 fn compile_document(document: &Value) -> Result<SourceDocumentPlan, Diagnostic> {
-    let object = document.as_object().ok_or_else(|| {
-        diag(
-            "CLY-VIEW-SOURCE-INVALID",
-            "",
-            "Source document must be an object.",
-        )
-    })?;
+    let object = document
+        .as_object()
+        .ok_or_else(|| diag("CLY-VIEW-SOURCE-INVALID", "", "Manifest must be an object."))?;
     reject_unknown(object, &["api_version", "kind", "origin", "streams"], "")?;
     if object.get("api_version").and_then(Value::as_str) != Some(API_VERSION) {
         return Err(diag(
@@ -513,7 +507,7 @@ fn execute(
 }
 
 /// Refuses an origin written under an older output contract version, which names its columns
-/// differently, as a run is refused: `clyote-ops migrate` moves it first. The code is noted as the
+/// differently, as a run is refused: `clyote ops migrate` moves it first. The code is noted as the
 /// failure of the step, where the run reports it.
 fn require_current_origins<'a, S: CommitControlPort + ?Sized>(
     store: &mut S,
@@ -773,7 +767,7 @@ where
     E: FnMut(&[Value]) -> Result<(), ExecutionError>,
     I: FnMut(&mut S, &OutputIdentity) -> Result<(), ExecutionError>,
 {
-    let key = origin_stream_key(stream);
+    let key = origin_stream_key(store, pipeline_id, stream)?;
     let step = read_view_increment(
         store,
         pipeline_id,
@@ -809,10 +803,45 @@ where
     Ok(step.map(|step| step.cursor))
 }
 
-/// The origin's key for a stream its commit wrote: the JSON tuple of namespace and name, as the
-/// commit pointer names it. The family's streams have no namespace, so the key is `[null,"name"]`.
-fn origin_stream_key(name: &str) -> String {
-    clyote_core::commit::stream_key(None, name)
+/// The origin's key for the stream a view calls `name`: the JSON tuple of namespace and name, as
+/// the commit pointer names it. A stream without a namespace is `[null,"name"]`. A database's
+/// streams are committed under their schema or database, so a name the pointer holds under one
+/// namespace only is that stream; a name it holds under two is refused.
+fn origin_stream_key<S: CommitControlPort + ?Sized>(
+    store: &mut S,
+    pipeline_id: &str,
+    name: &str,
+) -> Result<String, ExecutionError> {
+    let plain = clyote_core::commit::stream_key(None, name);
+    // A pipeline id the store cannot hold is refused by the read of the view.
+    if !valid_segment(pipeline_id) {
+        return Ok(plain);
+    }
+    let Some(object) = store
+        .read(&pointer_path(pipeline_id), READ_TIMEOUT)
+        .map_err(origin_read_failure)?
+    else {
+        return Ok(plain);
+    };
+    let pointer = parse_pointer_object(&object).map_err(origin_read_failure)?;
+    if pointer.streams.contains_key(&plain) {
+        return Ok(plain);
+    }
+    let mut named = pointer.streams.keys().filter(|key| {
+        serde_json::from_str::<(Option<String>, String)>(key).is_ok_and(|(_, held)| held == name)
+    });
+    match (named.next(), named.next()) {
+        (Some(key), None) => Ok(key.clone()),
+        (None, _) => Ok(plain),
+        (Some(_), Some(_)) => {
+            clyote_core::sources::failure::note_code(
+                SOURCE_TYPE,
+                step::ORIGIN_VIEW,
+                "CLY-VIEW-STREAM-AMBIGUOUS",
+            );
+            Err(ExecutionError::Configuration)
+        }
+    }
 }
 
 /// The committed state that carries a view cursor: a `sync_token` whose token is the cursor's
@@ -1055,7 +1084,7 @@ fn reject_unknown(
         Some(key) => Err(diag(
             "CLY-VIEW-FIELD-UNKNOWN",
             format!("{path}/{key}"),
-            "Source document has a field that clyote-view does not accept.",
+            "Manifest has a field that clyote-view does not accept.",
         )),
         None => Ok(()),
     }

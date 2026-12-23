@@ -1,4 +1,4 @@
-//! `clyote serve-token-digest`: the SHA-256 digest form of a serve token, for
+//! `clyote serve token-digest`: the SHA-256 digest form of a serve token, for
 //! `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and its three siblings. The token comes on standard input only:
 //! an argument would show in the process list and the shell history, and a terminal would echo it.
 //! The command prints the digest and never the token.
@@ -56,14 +56,14 @@ fn digest_of(reader: impl Read) -> Result<String, String> {
 pub(crate) fn run(args: &ServeTokenDigestArgs) -> ExitCode {
     if !args.refused.is_empty() {
         eprintln!(
-            "clyote serve-token-digest takes no argument; it reads the token on standard input"
+            "clyote serve token-digest takes no argument; it reads the token on standard input"
         );
         return ExitCode::from(EXIT_USAGE);
     }
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
         eprintln!(
-            "clyote serve-token-digest reads the token on standard input and does not take it as \
+            "clyote serve token-digest reads the token on standard input and does not take it as \
              an argument; pipe it in from your secret store"
         );
         return ExitCode::from(EXIT_USAGE);

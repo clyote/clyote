@@ -19,11 +19,15 @@ const BASE_SCHEMA: &str = "{type: object, required: [id], properties: {id: {type
 /// The base schema and an optional `region`.
 const REGION_SCHEMA: &str = "{type: object, required: [id], properties: {id: {type: integer}, name: {type: string}, updated_at: {type: string, format: date-time}, region: {type: string}}}";
 
+/// The base schema and the date-time `at`, which a scenario makes part of the key.
+const INSTANT_SCHEMA: &str = "{type: object, required: [id, at], properties: {id: {type: integer}, name: {type: string}, updated_at: {type: string, format: date-time}, at: {type: string, format: date-time}}}";
+
 /// The text of a schema in a destination document.
 fn schema_text(schema: Schema) -> &'static str {
     match schema {
         Schema::Base => BASE_SCHEMA,
         Schema::WithRegion => REGION_SCHEMA,
+        Schema::WithInstant => INSTANT_SCHEMA,
     }
 }
 
@@ -55,7 +59,10 @@ impl Workspace {
             pair,
             envs: Vec::new(),
         };
-        workspace.write("source.yaml", &source_document(workspace.port));
+        workspace.write(
+            "source.yaml",
+            &source_document(workspace.port, source.primary_key()),
+        );
         workspace.write("pipeline.yaml", &pipeline_document(workspace.port, pair));
         workspace
     }
@@ -107,7 +114,7 @@ impl Workspace {
             ],
             &self.dir,
         );
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
             .args(args)
             .env_remove("CLYOTE_CONTROL_BUCKET")
@@ -149,9 +156,9 @@ fn report(output: &Output) -> RunReport {
     }
 }
 
-/// The manifest of the source: one stream of items, keyed by `id`, read from the `since` bound of
-/// its cursor `updated_at`.
-fn source_document(port: u16) -> String {
+/// The manifest of the source: one stream of items, keyed by `primary_key`, read from the `since`
+/// bound of its cursor `updated_at`.
+fn source_document(port: u16, primary_key: &str) -> String {
     format!(
         "api_version: clyote/v1
 kind: manifest
@@ -162,14 +169,14 @@ check: {{stream_names: [{STREAM}]}}
 streams:
   - name: {STREAM}
     path: items
-    primary_key: [id]
+    primary_key: {primary_key}
     records_path: []
     incremental:
       cursor_field: updated_at
       format: \"%Y-%m-%dT%H:%M:%SZ\"
       start: \"2026-01-01T00:00:00Z\"
       start_param: since
-    schema: {{type: object, properties: {{id: {{type: integer}}, name: {{type: string}}, updated_at: {{type: string}}, region: {{type: string}}}}}}
+    schema: {{type: object, properties: {{id: {{type: integer}}, name: {{type: string}}, updated_at: {{type: string}}, region: {{type: string}}, at: {{type: string}}}}}}
 "
     )
 }

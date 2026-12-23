@@ -127,13 +127,24 @@ fn compile(document: &Value, pipeline: &Value) -> Result<SourceDocumentPlan, Dia
 
     let object = document
         .as_object()
-        .ok_or_else(|| invalid("", "Source document must be an object."))?;
-    reject_unknown(object, &["sheets"], "")?;
+        .ok_or_else(|| invalid("", "Manifest must be an object."))?;
+    reject_unknown(object, &["api_version", "kind", "sheets"], "")?;
+    if let Some(api_version) = object.get("api_version")
+        && api_version.as_str() != Some(clyote_core::product::document::API_VERSION)
+    {
+        return Err(invalid(
+            "/api_version",
+            clyote_core::product::document::SOURCE_API_VERSION_REQUIRED,
+        ));
+    }
+    if object.get("kind").and_then(Value::as_str) != Some(SOURCE_TYPE) {
+        return Err(invalid("/kind", "Source kind must be sheets."));
+    }
     let sheets = object
         .get("sheets")
         .and_then(Value::as_array)
         .filter(|sheets| (1..=MAX_SHEETS).contains(&sheets.len()))
-        .ok_or_else(|| invalid("/sheets", "Source document must declare 1 to 256 sheets."))?;
+        .ok_or_else(|| invalid("/sheets", "Manifest must declare 1 to 256 sheets."))?;
     let mut names = BTreeSet::new();
     let mut streams = Vec::with_capacity(sheets.len());
     let mut declared = Vec::with_capacity(sheets.len());
@@ -201,12 +212,7 @@ fn compile(document: &Value, pipeline: &Value) -> Result<SourceDocumentPlan, Dia
         let source_index = streams
             .iter()
             .position(|stream| stream.name == name)
-            .ok_or_else(|| {
-                invalid(
-                    &path,
-                    "Selected sheet is not declared by the source document.",
-                )
-            })?;
+            .ok_or_else(|| invalid(&path, "Selected sheet is not declared by the manifest."))?;
         if !selected.insert(source_index) {
             return Err(invalid(&path, "A sheet can be selected once."));
         }

@@ -134,9 +134,8 @@ pub use view_counts::{
 mod view_cursor;
 mod view_segments;
 
-pub(crate) use cursor_state::MAX_SYNC_TOKEN_BYTES;
 pub(crate) use cursor_state::http_validators_are_valid;
-pub use cursor_state::{carry_previous_cursor, sync_token_state_is_valid};
+pub use cursor_state::{MAX_SYNC_TOKEN_BYTES, carry_previous_cursor, sync_token_state_is_valid};
 
 #[cfg(test)]
 #[path = "../tests/unit/commit/historical_inventory.rs"]
@@ -221,7 +220,7 @@ pub use pointer::{
 };
 pub use port::{
     CasResult, CommitControlPort, CommitError, ListedObject, ListingFailure, MAX_OBJECT_BYTES,
-    MAX_OBJECT_RECORDS, UntilDeadline, VersionedObject,
+    MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, UntilDeadline, VersionedObject,
 };
 pub use publish::{
     CommitReceipt, commit_full_refresh, commit_incremental, commit_selected_streams,
@@ -262,7 +261,7 @@ pub use run_index::{
     RUN_INDEX_PAGE_ENTRIES_TARGET, RUN_INDEX_SCHEMA_VERSION, RunIndexDirectory,
     RunIndexDirectoryRef, RunIndexEntry, RunIndexPage, RunIndexPageRef, RunIndexRef,
     RunIndexReport, RunIndexRoot, RunIndexStatus, collect_run_index, collect_run_index_counted,
-    emit_process_event_line, index_run_history, remove_run_index, run_index_digest,
+    emit_process_event_line, index_run_history, plan_run_index, remove_run_index, run_index_digest,
     run_index_directory_path, run_index_min_collect_age, run_index_page_path, run_index_root_path,
     set_run_index_warning_sink,
 };

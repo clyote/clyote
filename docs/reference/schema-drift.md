@@ -1,6 +1,6 @@
 # Schema drift
 
-**Experimental.** The classes, the policy keys and the diagnostic codes below can change before 1.0. Every class is proven through the `clyote` binary against the object-store emulators and the local destination, and against real PostgreSQL and MySQL servers and a DuckDB file. For Snowflake, Redshift, ClickHouse and BigQuery the proof runs against statement-recording fakes, and for Databricks against its planner only. SQL Server is not proven (see [Proof and what is not proven](#proof-and-what-is-not-proven)). No test ran against a real cloud service.
+**Experimental.** The classes, the policy keys and the diagnostic codes below can change before 1.0. Every class is proven through the `clyote` binary against the object-store emulators and the local destination, and against real PostgreSQL and MySQL servers and a DuckDB file. For Snowflake, Redshift, ClickHouse and BigQuery the proof runs against statement-recording fakes, and for Databricks against its planner only. SQL Server is proven for an added column and a changed type only (see [Proof and what is not proven](#proof-and-what-is-not-proven)). No test ran against a real cloud service.
 
 A stream's schema can change between runs: the source adds a field, drops one or changes a type. Clyote compares the schema of the current run with the schema recorded by the last committed run, classifies each difference, and decides by policy before it writes anything.
 
@@ -52,7 +52,7 @@ What a stream's stored cursor value means is the only thing that changes how a s
 
 Nothing else is in it. Authentication, headers, query and body, pagination, retries and rate limits, the schema, `start`, `end`, `step`, `lookback`, `granularity`, `start_param`, `end_param`, `inject_into`, `read_formats`, the values of a partition list and the manifest version can all be edited between runs: the stream resumes from its stored cursor. Streams are independent, so adding, removing, renaming or reordering a stream never touches another stream's state.
 
-The digest of the stream's whole resolved definition (`manifest_sha256`) and `manifest_version` are recorded with the checkpoint and shown by `clyote state show`, and a run that goes on from a stream whose definition differs writes an INFO [`clyote_stream_definition_changed`](../operations/observability.md) event (the two versions, the first twelve digits of the two digests, and `cursor`). They never refuse a run.
+The digest of the stream's whole resolved definition (`manifest_sha256`) and `manifest_version` are recorded with the checkpoint and shown by `clyote show state`, and a run that goes on from a stream whose definition differs writes an INFO [`clyote_stream_definition_changed`](../operations/observability.md) event (the two versions, the first twelve digits of the two digests, and `cursor`). They never refuse a run.
 
 A change that does alter the meaning (the cursor `field`, `kind`, value `format`, `start_offset`, the partition scheme or the `scope`) never refuses the run. Clyote warns with `CLY-STATE-IDENTITY-MISMATCH` and does one of two things, per stream:
 
@@ -63,11 +63,11 @@ A change that does alter the meaning (the cursor `field`, `kind`, value `format`
 
 A partitioned stream decides each stored partition value on its own: a value that reads continues, a value that does not (or a partition that no longer exists) does not hold back the others, and a new partition starts from the start.
 
-The warning names the part that changed with the old and new settings (field, kind and format names and `start_offset`, never a cursor value), says whether the stream continued or restarted, and says what to do. The event names the changed parts in `changed_parts`. A stream that continued after a change of its cursor field can miss the records that lay on the other side of the stored position under the old field and on this side under the new one (a record that began before the stored value and ended after it was read under neither). To cover that window, run a bounded backfill: `clyote repair plan --pipeline <pipeline.yaml> --stream <stream> --from <instant> --to <instant>` for the range just before the stored cursor, then the repair it plans, or set a `lookback` that covers it. `clyote state reset --pipeline <pipeline.yaml> --stream-key <stream> --confirm <stream>` is the explicit way to read the whole stream again; restoring the earlier setting goes back to the earlier cursor.
+The warning names the part that changed with the old and new settings (field, kind and format names and `start_offset`, never a cursor value), says whether the stream continued or restarted, and says what to do. The event names the changed parts in `changed_parts`. A stream that continued after a change of its cursor field can miss the records that lay on the other side of the stored position under the old field and on this side under the new one (a record that began before the stored value and ended after it was read under neither). To cover that window, run a bounded backfill: `clyote repair <pipeline.yaml> --plan --stream <stream> --from <instant> --to <instant>` for the range just before the stored cursor, then the repair it plans, or set a `lookback` that covers it. `clyote reset state <pipeline.yaml> --stream <stream> --yes` is the explicit way to read the whole stream again; restoring the earlier setting goes back to the earlier cursor.
 
-**Nothing already written is lost.** A continue or a restart only adds rows: no table, file, object, view, commit pointer entry, raw file or repair record is deleted, truncated, replaced, hidden or superseded, because an incremental stream only appends and a changed cursor does not change the output identity that the view is read under. The commit replaces the stream's stored checkpoint, as every commit does. A restarted stream writes rows it wrote before; read them with the key and the load time (`_clyote_loaded_at`) of the output contract, or deduplicate with a primary key. **The checkpoint a change replaced stays recoverable.** The commit that follows a continue or a restart keeps the checkpoint it replaced (its kind, identity and value) in a single `previous` slot of the stream's stored checkpoint, in the commit pointer or the destination's control row, whichever the destination keeps. The next change of the cursor replaces the slot; an ordinary run leaves it as it is. `clyote state show` prints it as the previous cursor with its kind, manifest version and definition (`--json` shows the value, `--redact-cursors` hides it), so the earlier position can be read and, when needed, set again by hand. The warning still names the setting and never the value. A value too large to share the stored checkpoint's size limit is left out of the slot (the state shows that it was not kept) while its identity remains. No command writes a cursor value, so nothing restores the slot automatically, and `clyote state reset` discards it along with the cursor. A restart on ClickHouse also keeps every earlier cursor marker in its control table.
+**Nothing already written is lost.** A continue or a restart only adds rows: no table, file, object, view, commit pointer entry, raw file or repair record is deleted, truncated, replaced, hidden or superseded, because an incremental stream only appends and a changed cursor does not change the output identity that the view is read under. The commit replaces the stream's stored checkpoint, as every commit does. A restarted stream writes rows it wrote before; read them with the key and the load time (`_clyote_loaded_at`) of the output contract, or deduplicate with a primary key. **The checkpoint a change replaced stays recoverable.** The commit that follows a continue or a restart keeps the checkpoint it replaced (its kind, identity and value) in a single `previous` slot of the stream's stored checkpoint, in the commit pointer or the destination's control row, whichever the destination keeps. The next change of the cursor replaces the slot; an ordinary run leaves it as it is. `clyote show state` prints it as the previous cursor with its kind, manifest version and definition (`--json` shows the value, `--redact-cursors` hides it), so the earlier position can be read and, when needed, set again by hand. The warning still names the setting and never the value. A value too large to share the stored checkpoint's size limit is left out of the slot (the state shows that it was not kept) while its identity remains. No command writes a cursor value, so nothing restores the slot automatically, and `clyote reset state` discards it along with the cursor. A restart on ClickHouse also keeps every earlier cursor marker in its control table.
 
-The one change that still refuses a run is `source_identity`: a stored cursor that belongs to another source is not read, and the run ends with `CLY-STATE-IDENTITY-MISMATCH` before any request. Restore the earlier `source_identity` or run `clyote state reset`.
+The one change that still refuses a run is `source_identity`: a stored cursor that belongs to another source is not read, and the run ends with `CLY-STATE-IDENTITY-MISMATCH` before any request. Restore the earlier `source_identity` or run `clyote reset state`.
 
 The schema and format of the append output are a different identity. They are governed by the `schema_drift` policy of the stream (the rest of this page), and a refusal there is `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, which says so.
 
@@ -84,17 +84,18 @@ Clyote records each stream's definition (key, cursor field and cursor type) besi
 Set `schema_drift` in the pipeline's `output`, and override it for one stream under the stream's own `schema_drift`. A stream's key wins over the pipeline's. This is the only place the policy is written.
 
 ```yaml
-output:
-  schema_drift:
-    additive: apply     # apply (default) | refuse
-    removal: keep       # keep (default) | refuse
-    widening: refuse    # refuse (default) | apply
-    undeclared: ignore  # ignore (default) | warn | refuse
-streams:
-  - name: orders
+extract:
+  streams:
+    - name: orders
+      schema_drift:
+        widening: apply
+        undeclared: refuse
+  output:
     schema_drift:
-      widening: apply
-      undeclared: refuse
+      additive: apply     # apply (default) | refuse
+      removal: keep       # keep (default) | refuse
+      widening: refuse    # refuse (default) | apply
+      undeclared: ignore  # ignore (default) | warn | refuse
 ```
 
 | Class | Values | Default | Meaning |
@@ -117,13 +118,13 @@ The comparison above sees only the schema you declared. A source can start to se
 
 A commit unit ends at each checkpoint and at the end of the run. A report lists at most 64 names, each cut to 128 bytes; further occurrences are counted, not listed. Only top-level fields count, in line with "Only top-level fields are columns". The check reads the records after the source's transformations (`remove_fields`, `add_fields`, renames) and before the mapping to the destination, and it applies to the streams a source reads: a transform or enrich stage writes its own tables and has no such check. The key `additionalProperties` of the JSON Schema stays informative (it only changes the `mismatching` count of the source schema observation); it is not read as `refuse`.
 
-To learn the new field, run `clyote manifest infer-schema --pipeline <file> --write` and let `additive: apply` add the column on the next run.
+To learn the new field, run `clyote infer schema --pipeline <file>` and let `additive: apply` add the column on the next run.
 
 ## What a refusal does
 
 A refused run writes nothing and does not move the cursor. The diagnostic names the stream, the field, the old type and the new type, and tells the operator what to do. For a breaking change the choices are:
 
-- Reset the stream's state with a refresh: `clyote state reset --pipeline <file> --stream-key <key> --confirm <key>`. The stream starts a new generation under the new schema.
+- Reset the stream's state with a refresh: `clyote reset state <file> --stream <key> --yes`. The stream starts a new generation under the new schema.
 - Or give the stream a new name, which writes a new table or folder and leaves the old one as it was.
 
 Neither choice reads the past again under the new type. A reset starts from the stream's initial cursor and reads what the API still returns, so for an API that keeps only a short history (a window of a few weeks) the older records stay in the old generation, as they were written. A breaking change has no `apply`, by design: the column keeps the type it was created with, and no policy key rewrites it. Clyote does not offer an automatic evolution of a breaking change.
@@ -233,16 +234,17 @@ What each destination's tests show, and what they cannot.
 | --- | --- | --- |
 | `gcs`, `s3`, `azure_blob` | Every class through the `clyote` binary against the floci emulators. A refused run leaves the commit pointer's stream views and cursor states unchanged and sends the source no request. An applied run is read back: the new part holds the new column as null, a dropped field reads null, a widened id is stored as a number while the old parts keep their integers. | `drift::gcs`, `drift::s3`, `drift::azure` in `cli/extract/tests/object_store_emulators.rs`, run by `dev/scripts/test-*-emulator.sh` |
 | `local` | Every class through the `clyote` binary against a directory, with a scripted fake API: an additive change applied and refused, a stream policy over the pipeline policy, a removal, a widening, a breaking change, a primary key change and a cursor change. A refused run leaves the commit pointer unchanged and sends the source no request. The policies of the classes are also unit-tested in the core. | `cli/extract/tests/schema_drift_local.rs`, `core/core/tests/unit/schema_drift/tests.rs` |
-| `postgres`, `mysql` | Every class the destination lists, against a throwaway server. The `ALTER` statements run for real and the columns are read back from `information_schema`. The MySQL widening tests are in the suite that the hosted Gate's `mysql` job and the full sweep run against a `mysql:8.4` service container. This page records no result of a run, so treat the widening of MySQL as unverified until a run of that job shows it. | `adapters/postgres/tests/destination_db.rs`, `adapters/mysql/tests/destination.rs` (ignored by default; they need a disposable server) |
-| `duckdb` | Every class the destination lists, against a database file. A removed column is kept with nulls. The widening tests are in the DuckDB suite that the hosted Gate builds against the pinned DuckDB library. This page records no result of a run, so treat the widening of DuckDB as unverified until a run of the Gate shows it. | `adapters/duckdb/tests/run.rs` |
+| `postgres`, `mysql` | Every class the destination lists, against a throwaway server. The `ALTER` statements run for real and the columns are read back from `information_schema`. The Gate runs them on every pull request, the MySQL widening tests against a `mysql:8.4` service container. | `adapters/postgres/tests/destination_db.rs`, `adapters/mysql/tests/destination.rs` (ignored by default; they need a disposable server) |
+| `duckdb` | Every class the destination lists, against a database file. A removed column is kept with nulls. The widening tests are in the DuckDB suite that the Gate runs against the pinned DuckDB library. | `adapters/duckdb/tests/run.rs` |
 | `snowflake`, `redshift`, `clickhouse`, `bigquery` | Run-level tests against statement-recording fakes. A fake records the text it receives and runs none of it. | The adapter's `tests` folder |
+| `mssql` | An added column (applied, and the old rows hold null) and a changed type (refused, and the table stays as it was), against a SQL Server 2022 container in the Gate's `mssql` job. | `adapters/mssql/tests/destination.rs` (ignored by default) |
 | `databricks` | The planner only. No run-level fake exists. | `adapters/databricks/tests/unit/planner.rs` |
 | the external (table) path of the core check | Unit tests of the check with an in-memory store, in `overwrite` mode, including the key. | `core/core/tests/unit/execution/execute_commit/drift_tests.rs` |
 
 Not proven:
 
-- SQL Server: no drift test exists in `adapters/mssql/tests`, and no test ran. No hosted job starts a SQL Server service, so the destination, which the manifest labels `stable`, has no proof of this feature; the feature itself is labelled experimental above. The test image (`azure-sql-edge`) does not start on the aarch64 host used here, and no x86 host was available. The manifest and the planner tests are all there is.
-- Snowflake, Redshift, ClickHouse, BigQuery: whether the real service accepts the statements the adapter sends. Databricks: the run path (refusal before any write, the `ALTER TABLE ... ADD COLUMNS` of the publication, the policy plumbing) is not exercised at all.
+- SQL Server: a removed column, a changed primary key and a changed cursor have no test on a server. The manifest and the planner tests are all there is for them.
+- Snowflake, Redshift, BigQuery: whether the real service accepts the statements the adapter sends. Databricks: the run path (refusal before any write, the `ALTER TABLE ... ADD COLUMNS` of the publication, the policy plumbing) is not exercised at all.
 - BigQuery in `overwrite` mode: only a breaking change is tested. A primary-key or cursor change at run level is tested on `local` and in the core unit tests only.
 - A streaming feed: only the change of the position field runs through it (gRPC, local destination). A discovered database source: no drift scenario runs through it.
 - No test ran against a real cloud service, and the emulators are third-party implementations.

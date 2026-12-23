@@ -15,11 +15,15 @@ Writes tables into one DuckDB database file. It needs the pinned DuckDB library;
 | Formats | none |
 | How a commit becomes visible | Transaction. One DuckDB transaction writes the rows, the state and the run record; the run record is added to the commit pointer in a separate step afterwards. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
-| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `gate` job, against a DuckDB file. See [repair](../repair.md#evidence-per-destination). |
+| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `gate-test` job, against a DuckDB file. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `path` |
 | Against a live service | Runs against a DuckDB file with the pinned library. No service is involved. |
+
+## Size of a deduplicated table
+
+A run with `append_deduped` reads the rows the table already holds, and they count in `limits.max_records`. A table with more rows than that limit (100,000 by default, at most 1,000,000) takes no further run: it ends with `CLY-RUN-BUDGET` and changes nothing. Raise the limit before the table reaches it, or write a larger table to PostgreSQL, MySQL, SQL Server or BigQuery.
 
 ## Schema widening
 
@@ -45,9 +49,9 @@ A failure to publish after the extraction is durable releases the run for the ne
 transaction that replaces or adds the window's rows and records the repair's progress in the `clyote_control_objects`
 row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations) for what each `--dedup`
 does and what a failure leaves behind. Repair ran end to end against a DuckDB file in this repository's tests (a window,
-repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair abandon`, a lost commit
+repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair --abandon`, a lost commit
 acknowledgement, a rolled-back commit, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text). The
-`gate` job runs these cases on every pull request ([evidence](../repair.md#evidence-per-destination)).
+`gate-test` job runs these cases on every pull request ([evidence](../repair.md#evidence-per-destination)).
 
 ## See also
 

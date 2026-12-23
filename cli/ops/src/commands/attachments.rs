@@ -4,6 +4,7 @@
 //! payload/inventory, retained-summary, and output-serialization workspaces; it
 //! is an allocation estimate, not a process RSS limit.
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
+use clyote_runtime::pipeline_arg::{self, PipelineName};
 use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
@@ -46,10 +47,12 @@ struct SyncArgs {
 
 #[derive(clap::Args, Clone)]
 struct InventoryArgs {
+    #[command(flatten)]
+    name: PipelineName,
     /// The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read
     /// from it, and any other type is refused before a client is built.
-    #[arg(long)]
-    pipeline: PathBuf,
+    #[arg(long, hide = true)]
+    pipeline: Option<PathBuf>,
     /// Filled from the pipeline's destination bucket.
     #[arg(skip)]
     bucket: String,
@@ -90,17 +93,33 @@ struct InventoryArgs {
     timeout_seconds: u64,
 }
 
+impl InventoryArgs {
+    /// Settles the pipeline, by position or the only one there is.
+    fn locate(&mut self, command: &str, json: bool) -> Result<(), ExitCode> {
+        self.name.apply(&mut self.pipeline, command, json)?;
+        self.pipeline = Some(pipeline_arg::require(self.pipeline.take(), command)?);
+        Ok(())
+    }
+}
+
 pub(crate) fn attachments(args: AttachmentsArgs, json: bool) -> ExitCode {
     let result = match args.command {
-        AttachmentsCommand::Inventory(args) => inventory(args),
+        AttachmentsCommand::Inventory(mut args) => {
+            match args.locate("ops attachments inventory", json) {
+                Ok(()) => inventory(args),
+                Err(code) => Ok(code),
+            }
+        }
         #[cfg(all(feature = "gcs", feature = "http", unix))]
-        AttachmentsCommand::Sync(args) => {
-            let _ = json;
-            sync(args)
+        AttachmentsCommand::Sync(mut args) => {
+            match args.inventory.locate("ops attachments sync", json) {
+                Ok(()) => sync(args),
+                Err(code) => Ok(code),
+            }
         }
         #[cfg(not(all(feature = "gcs", feature = "http", unix)))]
         AttachmentsCommand::Sync(_) => Ok(clyote_runtime::exit::command_not_compiled(
-            clyote_core::product::binary::OPS,
+            clyote_core::product::command::OPS,
             "attachments sync",
             if cfg!(feature = "gcs") { "http" } else { "gcs" },
             json,
@@ -123,7 +142,7 @@ fn inventory(_args: InventoryArgs) -> Result<ExitCode, Exit> {
 /// Storage clients, so a destination of any other type is refused first, before any client exists.
 #[cfg(feature = "gcs")]
 fn resolve_pipeline(args: &mut InventoryArgs) -> Result<(), Exit> {
-    let loaded = super::load_pipeline(Some(args.pipeline.as_path()))
+    let loaded = super::load_pipeline(args.pipeline.as_deref())
         .map_err(|failure| fail(clyote_runtime::load::operator_configuration_code(&failure)))?;
     if loaded.destination_type != clyote_gcs::GCS_DESTINATION_TYPE {
         eprintln!(

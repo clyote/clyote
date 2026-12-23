@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::block::{
     Analysis, Builtin, EnrichBlock, Group, Instructions, ModelConfig, Operation, OperationKind,
-    Unit,
+    Provider, Unit,
 };
 use crate::cache::{CacheKey, CachedResult};
 use crate::digest::{GENERATION_SEED, GENERATION_TEMPERATURE, canonical_json};
@@ -206,6 +206,14 @@ fn plan(
             })
         })
         .collect();
+    let mut identity = json!({"name": model_name, "thinking_budget": model.thinking_budget});
+    // Named only when it is not the first provider, so a digest of before the second is unchanged.
+    if model.provider != Provider::Vertex {
+        identity["provider"] = json!(model.provider.name());
+    }
+    if let Some(address) = crate::digest::model_address(model) {
+        identity["endpoint"] = json!(address);
+    }
     for (index, unit) in analysis.units.iter().enumerate() {
         let planned_unit = &planned[index];
         let digest = hashed(&json!({
@@ -216,7 +224,7 @@ fn plan(
             "instructions": planned_unit.text,
             "builtin": unit.builtin.map(Builtin::name),
             "group": group_digests[index],
-            "model": {"name": model_name, "thinking_budget": model.thinking_budget},
+            "model": identity,
             "generation": {"temperature": GENERATION_TEMPERATURE, "seed": GENERATION_SEED},
         }));
         planned[index].digest = digest;
@@ -612,7 +620,7 @@ fn read_instructions(reader: &mut Reader, value: Option<&Value>, at: &str) -> Op
         _ => {
             reader.invalid(
                 &at,
-                "inline text of at most 4096 bytes, or {file: relative path to a .md or .txt file}",
+                "inline text of at most 4096 bytes, or `file` with the relative path of a .md or .txt file",
             );
             None
         }
@@ -654,7 +662,7 @@ pub(crate) fn read(reader: &mut Reader, map: &Map<String, Value>, at: &str) -> O
                         reader.push_detail(
                             "ENR-ANALYSIS-AUTOMATIC-UNKNOWN",
                             &item_at,
-                            "The automatic field is not one Clyote Enrich has: use summary or sentiment, or write a manual field.",
+                            "The automatic field is not one `clyote enrich` has: use summary or sentiment, or write a manual field.",
                             format!("field `{name}`"),
                         );
                         continue;

@@ -114,6 +114,19 @@ impl OperationCost {
     }
 }
 
+/// What the `ENR-PRICING-MISSING` warning says: the words of [`amount`].
+pub(crate) const PRICING_MISSING: &str = "Cost unknown: no model.pricing.";
+
+/// A cost as a person reads it. Without a price list the number is zero whatever was paid, so it
+/// is not shown.
+pub(crate) fn amount(usd: f64, unpriced: bool) -> String {
+    if unpriced {
+        "cost unknown: no model.pricing".to_owned()
+    } else {
+        format!("${usd:.6}")
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/cost/tests.rs"]
 mod tests;

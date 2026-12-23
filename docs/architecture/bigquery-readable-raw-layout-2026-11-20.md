@@ -64,7 +64,7 @@ gs://<bucket>/[<prefix>/]
   `[<prefix>/]_runnel/<path>` (`runnel_core::commit::hidden_area`). The destination prefix is part of
   where a pipeline lives, so every tool takes it from the pipeline documents (`run`, `serve`,
   `runnel-ops gc`, `repartition`, `flat-parts`) or from an explicit `--prefix`
-  (`status`, `state reset`, `runnel-ops history`, `attachments`), and a derived origin names it as
+  (`status`, `reset state`, `runnel-ops history`, `attachments`), and a derived origin names it as
   `origin.prefix`. A tool that reads an existing pipeline refuses with `pipeline_not_found`,
   naming the location it looked at, when no commit pointer is under that prefix; it never treats the
   pipeline as new. Only `run` may start a pipeline, and it takes the

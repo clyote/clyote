@@ -57,8 +57,12 @@ mod multi_resource_run;
 mod native_config_normalization;
 #[path = "native_dynamic_streams.rs"]
 mod native_dynamic_streams;
+#[path = "native_refusal_path.rs"]
+mod native_refusal_path;
 #[path = "native_request_signing.rs"]
 mod native_request_signing;
+#[path = "native_start_cursor.rs"]
+mod native_start_cursor;
 #[path = "native_token_pool.rs"]
 mod native_token_pool;
 #[path = "object_stream_overrides.rs"]
@@ -82,6 +86,8 @@ mod protobuf_decoder_load;
 mod raw_files_config;
 #[path = "raw_files_run.rs"]
 mod raw_files_run;
+#[path = "recording_tokens.rs"]
+mod recording_tokens;
 #[path = "response_wait_contexts.rs"]
 mod response_wait_contexts;
 #[path = "resume_full_refresh_config.rs"]

@@ -1,8 +1,8 @@
-//! The YAML Clyote Enrich writes: taxonomy drafts, approved taxonomies and the backfill pipeline stub.
+//! The YAML `clyote enrich` writes: taxonomy drafts, approved taxonomies and the backfill pipeline stub.
 //!
-//! A person edits these files, so the writer keeps the order of the keys it is given and leaves
-//! plain words unquoted. Every other string is written as a JSON string, which is a valid YAML
-//! double-quoted scalar, so no text can break out of its value.
+//! A person edits these files, so the writer keeps the order of the keys it is given, writes one
+//! key or item to a line and leaves plain words unquoted. Every other string is written as a JSON
+//! string, which is a valid YAML double-quoted scalar, so no text can break out of its value.
 
 use serde_json::Value;
 
@@ -69,12 +69,13 @@ impl Node {
         }
     }
 
-    /// Whether the node fits after its key on one line.
+    /// Whether the node fits after its key on one line: a scalar, or a mapping or list with
+    /// nothing in it. One with entries is written one to a line.
     fn is_inline(&self) -> bool {
         match self {
             Self::Scalar(_) => true,
             Self::Map(entries) => entries.is_empty(),
-            Self::List(items) => items.iter().all(|item| matches!(item, Self::Scalar(_))),
+            Self::List(items) => items.is_empty(),
         }
     }
 
@@ -82,14 +83,7 @@ impl Node {
         match self {
             Self::Scalar(value) => scalar(value),
             Self::Map(_) => "{}".to_owned(),
-            Self::List(items) => format!(
-                "[{}]",
-                items
-                    .iter()
-                    .map(Self::inline)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+            Self::List(_) => "[]".to_owned(),
         }
     }
 

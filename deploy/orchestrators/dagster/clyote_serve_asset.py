@@ -1,6 +1,7 @@
 # Example Dagster asset + `ConfigurableResource` calling `clyote serve` (`POST /run`) on a
 # private Cloud Run Service (or GKE Service) over HTTP.
-# This is an example only and has not been run in CI or against a Dagster deployment.
+# This is an example only. The hosted job `dagster` loads it and materializes nothing. It has not run
+# against `clyote serve` or in a Dagster deployment.
 #
 # Auth & secret handling:
 # - Uses a Dagster `ConfigurableResource` backed by `EnvVar("CLYOTE_SERVE_AUTH_TOKEN")` (or a
@@ -12,8 +13,8 @@
 #   instead of `echo` when writing to a secret store).
 # - When `private_cloud_run=True`, sends the Google OIDC identity token in
 #   `Authorization: Bearer <id_token>` and the serve token in `X-Clyote-Token` (or the custom
-#   `CLYOTE_SERVE_AUTH_HEADER`; `clyote-transform serve` uses `X-Clyote-Transform-Token`).
-# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote-transform serve`
+#   `CLYOTE_SERVE_AUTH_HEADER`; `clyote serve --rules` uses `X-Clyote-Transform-Token`).
+# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote serve --rules`
 #   `POST /commit`) cannot be invoked by push subscriptions while the token is enabled.
 #
 # Answers of `POST /run` and what this asset does with them (docs/operations/orchestrators.md,
@@ -29,7 +30,7 @@
 
 # No `from __future__ import annotations` here on purpose: Dagster reads the `config` or resource
 # annotation of the step function when it decorates it, and a postponed annotation is a string that
-# Dagster 1.9 cannot resolve (DagsterInvalidConfigDefinitionError).
+# Dagster cannot resolve (checked with 1.9 and 1.13).
 
 import time
 from typing import Any, Optional
@@ -93,7 +94,7 @@ BUSY_ATTEMPTS = 5
 
 
 @asset(
-    description="Example Dagster asset triggering `clyote serve` over HTTP (not run in CI).",
+    description="Example Dagster asset triggering `clyote serve` over HTTP (only loaded by a job).",
     retry_policy=RetryPolicy(max_retries=2, delay=60),
 )
 def clyote_serve_extract(
@@ -101,7 +102,7 @@ def clyote_serve_extract(
     clyote_serve: ClyoteServeResource,
 ) -> MaterializeResult:
     # A first try uses the stable key; a step retry follows a failure, which is final for its key.
-    idempotency_key = f"dagster-{context.run_id}"
+    idempotency_key = f"dagster-{context.run.run_id}"
     if context.retry_number > 0:
         idempotency_key = f"{idempotency_key}-r{context.retry_number}"
 

@@ -4,7 +4,7 @@
 
 | Fact | clickhouse |
 |---|---|
-| Evidence | Stand-ins only. Never run against a ClickHouse server. |
+| Evidence | The write modes ran against a ClickHouse 25.8 server; the rest against stand-ins. |
 | Stability | Experimental |
 | Cargo feature | `clickhouse` |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
@@ -15,19 +15,17 @@
 | Schema drift | typed columns: yes; additive: refused; removal: refused; widening: refused. See [schema drift](../schema-drift.md). |
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: reads the control table. `state reset`: not verified for this destination. `gc`: no. `repartition`: no. |
+| Operations | `status`: reads the control table. `reset state`: not verified for this destination. `ops clean`: no. `repartition`: no. |
 | Required settings | `url`, `database`, `user_secret`, `password_secret` |
-| Against a live service | Tested against statement-recording fakes and not run against a ClickHouse server in this release candidate. |
+| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The lease, the cursor and a whole `clyote run` did not, and ClickHouse Cloud did not. See [What was run](#what-was-run). |
 
 
 > [!WARNING]
-> **Experimental.** The ClickHouse destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The ClickHouse destination is experimental: its write modes are proven against one ClickHouse server, and the rest against stand-ins only; behaviour and settings may change in a later release.
 >
-> Nothing on this page has run against a ClickHouse server. The adapter's tests check the exact
-> statements it sends and their order against a transport fake; the test that reads tables back
-> from a server exists and is ignored until a disposable server is provided. The statements are
-> written against the published description of the HTTP interface. Build with the Cargo feature
-> `clickhouse`.
+> The adapter's tests check the exact statements it sends and their order against a transport fake.
+> One more test writes to a disposable ClickHouse server and reads the tables back. It runs in the
+> full sweep before a release, not on every pull request. Build with the Cargo feature `clickhouse`.
 
 `type: clickhouse` writes extracted streams into ClickHouse over the HTTP interface using `clyote-http` (rustls).
 
@@ -81,7 +79,7 @@ Every stream is validated before the first data statement of any stream is sent.
 
 ## Schema drift
 
-ClickHouse manages a column change in its own adapter, with no core policy. The manifest declares `additive: apply` only; `removal` and `widening` have no values, and `clyote validate` refuses a `schema_drift` key for them. A breaking change is still refused before any write. See [Schema drift](../schema-drift.md). This has not been run against a ClickHouse server.
+ClickHouse takes no `schema_drift` value: `clyote validate` refuses the key. An `append` into a table whose columns differ from the declared ones, a new column included, is refused with `append_layout_mismatch` before any row is written; the refusal has run against a server. An overwrite replaces the table, so it takes the new columns. See [Schema drift](../schema-drift.md).
 
 
 ## Control column values
@@ -114,15 +112,30 @@ The adapter has no retry loop of its own: a failed statement fails the run, and 
 The rows of a run are held in memory until they are staged, and each stream is sent to its staging
 table in one insert request.
 
+## What was run
+
+Against ClickHouse 25.8 in a container, with a table of one `Int64` and one `String` column
+(`integration_write_modes_and_recovery_against_clickhouse` in
+`adapters/clickhouse/tests/clickhouse_tests.rs`):
+
+- `overwrite` replaces the table with `EXCHANGE TABLES`, and an empty answer leaves the previous rows.
+- An `overwrite` that stopped after the exchange and before its `published` marker: the retry ends
+  with exactly the rows of the retry and leaves no staging table behind.
+- `overwrite_deduped` drops a key that is no longer in the origin, read with `FINAL`.
+- `append` adds the rows of a new run, adds nothing when a published run is repeated, and refuses a
+  table with another layout with `append_layout_mismatch`, before any row is written.
+
 ## What was not verified
 
-No ClickHouse server was started for this adapter. The following rests on the vendor's
-description and has not been observed:
+The following rests on the vendor's description and on stand-ins, and has not been observed on a
+server:
 
-- **`EXCHANGE TABLES`** swaps two tables in one step and needs an `Atomic` database.
-- **The type names of `system.columns`** are compared as text with the names this adapter writes
-  (`Int64`, `Nullable(String)`, `DateTime64(6, 'UTC')`, `Decimal(18, 4)`). A server that prints a
-  type differently would refuse an append into a table this adapter created.
+- **`EXCHANGE TABLES`** needs an `Atomic` database. The server of the test uses that engine; no
+  other was tried.
+- **The type names of `system.columns`** are compared as text with the names this adapter writes.
+  `Int64` and `String` were read back from a server; `Nullable(String)`, `DateTime64(6, 'UTC')` and
+  `Decimal(18, 4)` were not. A server that prints a type differently would refuse an append into a
+  table this adapter created.
 - **The count that reconciles an append** reads the run from the metadata column with
   `JSONExtractString(toString(_clyote_metadata_json), 'run_id')`, for both the `String` and the
   `JSON` column type.
@@ -136,7 +149,7 @@ description and has not been observed:
 - **The cursor markers.** The committed cursor is read with `JSONHas(payload, 'cursor')` and
   `JSONExtractInt(payload, 'cursor', 'generation')` on the payload of the `published` markers. The
   statement is written against the published description of the JSON functions and has not run on a
-  server. The tests drive it against a stand-in that answers it from the markers.
+  server, because the test above commits no cursor. The tests drive it against a stand-in that answers it from the markers.
 - **`query_id` of the append.** A statement sent with a `query_id` is listed under that id in
   `system.processes` while it runs, and the server refuses a second statement of the same id from the
   same user meanwhile. A retry relies on both. A user setting that replaces a running query of the same

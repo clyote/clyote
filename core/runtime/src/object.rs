@@ -289,6 +289,7 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
                     }
                 });
             let sink = sink.with_dedup_spill(spill.as_ref())?;
+            let sink = sink.with_write_parallelism(loaded.write_parallelism);
             let raw_names = loaded.raw_names();
             let raw_path = loaded.raw_path();
             let discovered = loaded.plan.discover_streams();

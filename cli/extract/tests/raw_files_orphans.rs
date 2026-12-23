@@ -294,7 +294,7 @@ fn clyote_command(workspace: &Workspace, key: &str) -> Command {
         ],
         &workspace.0,
     );
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command
         .args(args)
         .env_remove("CLYOTE_CONTROL_BUCKET")
@@ -388,7 +388,7 @@ fn file_of(workspace: &Workspace, id: &str) -> PathBuf {
         .join(format!("example/conv-{id}/{id}.opus"))
 }
 
-/// Run the collector over the workspace's store as `clyote-ops gc --files` does: the real column
+/// Run the collector over the workspace's store as `clyote ops clean --files` does: the real column
 /// reader, the real committed parts, and `now` chosen by the test.
 fn collect(workspace: &Workspace, now_days: i64, delete: bool) -> LocalFilesGarbage {
     let mut store = LocalObjectStore::open_existing(workspace.store()).unwrap();

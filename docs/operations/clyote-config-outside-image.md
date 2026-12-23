@@ -1,12 +1,12 @@
 # Supplying Clyote configuration outside the image
 
 The release image contains the binaries and the official manifests. A Pipeline names its
-manifest by id, and `clyote pipeline create --source pokeapi` copies the shipped manifest into
+manifest by id, and `clyote create pipeline --source pokeapi` copies the shipped manifest into
 `manifests/pokeapi/` of the bundle and pins it in `product.lock`. Publish a Pipeline
 outside the image and deploy a service with this command (all names are placeholders):
 
 ```sh
-clyote serve --pipeline gs://<bucket>/_clyote/config/pipelines/<name>.yaml --port 8080
+clyote serve gs://<bucket>/_clyote/config/pipelines/<name>.yaml --port 8080
 ```
 
 The runtime service account needs permission to read the configuration objects. Each service
@@ -22,7 +22,7 @@ cannot select another bucket or escape the expected prefix. Each fetched object 
 
 A source manifest, shipped or new, is an object of the bundle: upload it under
 `_clyote/config/manifests/<id>/manifest.yaml` (or `<root>/config/manifests/<id>/manifest.yaml` locally).
-`clyote pipeline create --source <id>` copies a shipped manifest into the bundle for you.
+`clyote create pipeline --source <id>` copies a shipped manifest into the bundle for you.
 
 The same bundle can live outside a bucket. `CLYOTE_CONFIG_DIR` names the local root, the analog of
 `_clyote/`; without it the CLI uses `$XDG_CONFIG_HOME/clyote`, then `~/.config/clyote`. The root
@@ -31,17 +31,17 @@ mirrors the bucket's hidden area: `config/` holds the bundle (`pipelines/` and
 selector resolves there:
 
 ```sh
-clyote run --pipeline pokeapi        # ~/.config/clyote/config/pipelines/pokeapi.yaml
+clyote run pokeapi        # ~/.config/clyote/config/pipelines/pokeapi.yaml
 ```
 
-A `clyote pipeline create` repository is the `config/` bundle: place it at `<root>/config/` locally, or
+A `clyote create pipeline` repository is the `config/` bundle: place it at `<root>/config/` locally, or
 upload its contents to `_clyote/config/` in a bucket.
 
 A Pipeline document holds its source and destination blocks, the stream selection,
 limits, and output settings:
 
 ```sh
-clyote run --pipeline <pipeline-document>
+clyote run <pipeline-document>
 ```
 
 A selector with a path (an absolute or relative path, or a `gs://` URI) is used as written.
@@ -89,7 +89,7 @@ The configured destination prefix, when present, precedes `_clyote/`:
 | `control/` | Mutable run state: `pipelines/` (commit pointers, cursors), `runs/`, `commits/`, `outcomes/`, `maintenance/`, `owners/` (raw-folder ownership) and `enrich/` |
 | `staging/` | Staged output, `staging/<pipeline>/<run>/<attempt>/...` |
 
-One layout applies to every process that shares a control root: Clyote, Clyote Transform, Clyote Enrich and
-Clyote Ops. Grant those processes object access on `_clyote/control/`, read access on
+One layout applies to every process that shares a control root: Clyote, the transform stages, `clyote enrich` and
+`clyote ops`. Grant those processes object access on `_clyote/control/`, read access on
 `_clyote/config/` where they read configuration from the bucket, and the staging grants the run
 needs. Staged and published data keep their paths; only control records moved under `control/`.

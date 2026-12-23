@@ -10,13 +10,16 @@
 //!   just before the child starts, so a link that is swapped in between is noticed.
 //!
 //! The lists and the bound are options of the server, never arguments of a tool. A tool that
-//! spends has no check of its own here: Clyote Enrich enforces its token limits for every caller.
+//! spends has no check of its own here: `clyote enrich` enforces its token limits for every caller.
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use clyote_runtime::pipeline_arg::{Places, config_root};
 use serde_json::Value;
 
-use crate::confine::{ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, Use, Workdir};
+use crate::confine::{
+    ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, stage_destinations,
+};
 use crate::tools::{Arguments, Kind, Server, Tool, pointer};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
@@ -32,7 +35,7 @@ pub(crate) enum Class {
     Read,
     /// Writes, and keeps what was committed. The effect is named in the audit record.
     Writes(&'static str),
-    /// Calls a paid model. Clyote Enrich's token limits bound it.
+    /// Calls a paid model. `clyote enrich`'s token limits bound it.
     Spends,
     /// Deletes, or resets state that cannot be recovered. `effect` is the word of `confirm`;
     /// `scope`, when there is one, names the argument that narrows it (the stream).
@@ -152,6 +155,8 @@ fn digest_of(path: &Path) -> Option<String> {
 pub(crate) struct Admitted {
     pipelines: Vec<(PathBuf, Use)>,
     paths: Vec<(&'static str, PathBuf)>,
+    /// The other Pipelines a call named, resolved.
+    kept: Vec<PathBuf>,
     pins: Vec<Pinned>,
 }
 
@@ -161,6 +166,22 @@ impl Admitted {
         Self {
             pipelines: Vec::new(),
             paths: Vec::new(),
+            kept: Vec::new(),
+            pins: Vec::new(),
+        }
+    }
+
+    /// A call whose paths a test gives, without the checks of [`admit`].
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        pipelines: Vec<(PathBuf, Use)>,
+        paths: Vec<(&'static str, PathBuf)>,
+        kept: Vec<PathBuf>,
+    ) -> Self {
+        Self {
+            pipelines,
+            paths,
+            kept,
             pins: Vec::new(),
         }
     }
@@ -180,6 +201,11 @@ impl Admitted {
             .find(|(argument, _)| *argument == name)
             .map(|(_, path)| path.as_path())
             .unwrap_or_else(|| Path::new(""))
+    }
+
+    /// The other Pipelines of the call, after its own.
+    pub(crate) fn kept(&self) -> impl Iterator<Item = &Path> {
+        self.kept.iter().map(PathBuf::as_path)
     }
 
     /// Resolve the same paths again and compare them with what the guard admitted: the files, their
@@ -220,26 +246,109 @@ impl Admitted {
     }
 }
 
-/// The places a Destination document names: a bucket, a directory, or a database host and schema.
-/// A list entry allows a place when it equals one of these, or names a directory above it.
-fn locations(workdir: &Workdir, pipeline: &Path, document: &Value) -> Option<Vec<String>> {
-    let directory = pipeline.parent().unwrap_or(workdir.root());
-    let destination = document
-        .get("destination")
-        .filter(|block| block.is_object())?;
-    let fields = destination.get("config").unwrap_or(destination);
-    location_values(workdir, directory, fields)
+/// The settings by which a destination sends to an address of its own, in place of its provider's.
+const ADDRESS_SETTINGS: [&str; 6] = [
+    "endpoint",
+    "api_root",
+    "url",
+    "control.endpoint",
+    "iceberg.catalog.uri",
+    "iceberg.catalog.auth.token_uri",
+];
+
+/// The BigLake catalog is its provider's own, and validation lets such a catalog name no other.
+const BIGLAKE: (&str, &str) = ("iceberg.catalog.uri", "https://biglake.googleapis.com");
+
+/// `scheme://host[:port]` of an http or https address, as the client that sends to it reads it.
+fn origin(address: &str) -> Option<String> {
+    let url = url::Url::parse(address).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
 }
 
-fn location_values(workdir: &Workdir, directory: &Path, fields: &Value) -> Option<Vec<String>> {
+/// A list entry that is an address, its origin written as [`origin`] writes one.
+fn address_entry(entry: &str) -> Option<String> {
+    let url = url::Url::parse(entry).ok()?;
+    let path = url.path().trim_end_matches('/');
+    Some(format!("{}{path}", origin(entry)?))
+}
+
+/// The first address setting of a destination block whose origin no entry names. A setting filled
+/// from `secrets` cannot be compared, so no entry names it.
+fn unlisted_address(entries: &[String], block: &Value) -> Option<&'static str> {
+    let fields = block.get("config").unwrap_or(block);
+    let value_of = |holder: &Value, setting: &str| {
+        setting
+            .split('.')
+            .try_fold(holder, |node, part| node.get(part))
+            .cloned()
+    };
+    ADDRESS_SETTINGS.into_iter().find(|setting| {
+        if block
+            .get("secrets")
+            .is_some_and(|secrets| secrets.get(setting).is_some())
+        {
+            return true;
+        }
+        let Some(value) = value_of(fields, setting) else {
+            return false;
+        };
+        let Some(origin) = value.as_str().and_then(origin) else {
+            return true;
+        };
+        (*setting, origin.as_str()) != BIGLAKE
+            && !entries
+                .iter()
+                .filter_map(|entry| address_entry(entry))
+                .any(|entry| within(&entry, &origin))
+    })
+}
+
+/// Whether the list `entries` allow the destination block `block`, of the type `kind`. The refusal
+/// names the address setting that no entry names, when that is why.
+fn destination_allowed(
+    workdir: &Workdir,
+    entries: &[String],
+    directory: &Path,
+    kind: &str,
+    block: &Value,
+) -> Result<(), Option<&'static str>> {
+    if let Some(setting) = unlisted_address(entries, block) {
+        return Err(Some(setting));
+    }
+    let fields = block.get("config").unwrap_or(block);
+    location_values(workdir, directory, kind, fields)
+        .filter(|places| locations_allowed(workdir, entries, places))
+        .map(|_| ())
+        .ok_or(None)
+}
+
+/// The places a Destination document names: a bucket, a directory, or a database host and schema.
+/// A list entry allows a place when it equals one of these, or names a directory above it. A
+/// bucket behind an endpoint of its own is a place of that origin only, not of its provider.
+fn location_values(
+    workdir: &Workdir,
+    directory: &Path,
+    kind: &str,
+    fields: &Value,
+) -> Option<Vec<String>> {
     let text = |name: &str| fields.get(name).and_then(Value::as_str);
     let mut places = Vec::new();
     if let Some(bucket) = text("bucket") {
-        places.push(bucket.to_owned());
-        places.push(format!("gs://{bucket}"));
+        let bucket = match fields.get("endpoint") {
+            Some(endpoint) => format!("{}/{bucket}", origin(endpoint.as_str()?)?),
+            None => {
+                match kind {
+                    "gcs" => places.push(format!("gs://{bucket}")),
+                    "s3" => places.push(format!("s3://{bucket}")),
+                    _ => {}
+                }
+                bucket.to_owned()
+            }
+        };
         if let Some(prefix) = text("path") {
             places.push(format!("{bucket}/{}", prefix.trim_matches('/')));
         }
+        places.push(bucket);
     } else if let Some(path) = text("path") {
         let from_document = workdir.inside(directory, path, "").ok()?;
         let from_root = workdir.inside(workdir.root(), path, "").ok()?;
@@ -260,6 +369,24 @@ fn location_values(workdir: &Workdir, directory: &Path, fields: &Value) -> Optio
     (!places.is_empty()).then_some(places)
 }
 
+/// The type of the destination of `holder`, a document with a `destination` block.
+fn destination_kind(pipeline: &Path, holder: &Value) -> String {
+    clyote_core::resolve_pipeline_blocks(pipeline, holder)
+        .and_then(|blocks| blocks.destination_type)
+        .unwrap_or_default()
+}
+
+/// The refusal of a destination that the list does not allow.
+fn unlisted_destination(argument: &str, setting: Option<&str>, what: &str) -> Refusal {
+    let message = match setting {
+        Some(setting) => format!(
+            "The destination sets `{setting}`, an address that no --allow-destination-location entry names. An operator can add one as https://host[:port], with /bucket after it for a bucket behind its own endpoint."
+        ),
+        None => what.to_owned(),
+    };
+    Refusal::new(NOT_ALLOWED, argument, message)
+}
+
 fn within(place: &str, entry: &str) -> bool {
     let entry = entry.trim_end_matches('/');
     place == entry
@@ -277,6 +404,7 @@ fn locations_allowed(workdir: &Workdir, entries: &[String], places: &[String]) -
                     .is_ok_and(|normalized| within(place, normalized.to_str().unwrap_or_default()))
             } else {
                 within(place, entry)
+                    || address_entry(entry).is_some_and(|entry| within(place, &entry))
             }
         })
     };
@@ -305,32 +433,106 @@ fn allowed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> 
     if !policy.locations.is_empty() {
         let document = clyote_core::read_document_value(path, "pipeline")
             .map_err(|_| refuse("The destination of this Pipeline"))?;
-        let places = locations(&server.workdir, path, &document)
-            .ok_or_else(|| refuse("The destination of this Pipeline"))?;
-        let on_list = locations_allowed(&server.workdir, &policy.locations, &places);
-        if !on_list {
-            return Err(refuse("The destination of this Pipeline"));
+        // The Pipeline's destination, and each one a stage names: every one is written.
+        let named = stage_destinations(&document)
+            .into_iter()
+            .map(|block| serde_json::json!({ "destination": block }));
+        for holder in std::iter::once(document.clone()).chain(named) {
+            let unlisted = |setting| {
+                unlisted_destination(
+                    argument,
+                    setting,
+                    "The destination of this Pipeline is not on a list this server was started with.",
+                )
+            };
+            let block = holder
+                .get("destination")
+                .filter(|block| block.is_object())
+                .ok_or_else(|| unlisted(None))?;
+            destination_allowed(
+                &server.workdir,
+                &policy.locations,
+                path.parent().unwrap_or(server.workdir.root()),
+                &destination_kind(path, &holder),
+                block,
+            )
+            .map_err(unlisted)?;
         }
     }
     Ok(())
 }
 
-/// The `confirm` a call must carry: the Pipeline's id, the effect, and the stream when the tool
-/// has one, joined by `:`. Anything else, a boolean among it, is refused.
-fn confirmed(
-    pipeline: &Path,
-    arguments: &Arguments<'_>,
-    effect: &str,
-    scope: Option<&str>,
+/// The manifest a call names without a Pipeline: an id under `manifests/`, or a file. The command
+/// is given the file, and no project directory, so it can take the values and secrets of no
+/// Pipeline: only those of the call. A server started with `--allow-pipeline` refuses it, since
+/// only its listed Pipelines say what may be read.
+fn manifest_alone(
+    server: &Server,
+    text: &str,
+    argument: &str,
+    admitted: &mut Admitted,
 ) -> Result<(), Refusal> {
-    let id = clyote_core::read_document_value(pipeline, "pipeline")
+    if !server.policy.pipelines.is_empty() {
+        return Err(Refusal::new(
+            NOT_ALLOWED,
+            argument,
+            "This server allows the Pipelines it was started with: give `pipeline`, not `manifest`.",
+        ));
+    }
+    let file = if is_file_spelling(&server.workdir, text) {
+        text.to_owned()
+    } else if clyote_core::valid_document_id(text) {
+        format!("manifests/{text}/manifest.yaml")
+    } else {
+        return Err(Refusal::new(
+            ARGUMENT_INVALID,
+            argument,
+            "Give the id of a manifest under manifests/, or its file.",
+        ));
+    };
+    not_the_audit_log(server, &file, argument)?;
+    let path = server.workdir.file(&file, argument)?;
+    let kind = clyote_core::read_document_value(&path, "source")
+        .ok()
+        .and_then(|document| {
+            document
+                .get("kind")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
+    if kind.is_some_and(|kind| kind != "manifest") {
+        return Err(Refusal::new(
+            SOURCE_TYPE_REFUSED,
+            argument,
+            "This server reads only from a source of type `api`.",
+        ));
+    }
+    admitted.pins.push(Pinned::take(path.clone()));
+    admitted.paths.push(("manifest", path));
+    Ok(())
+}
+
+/// The id of the Pipeline at `pipeline`, the first word of every `confirm`.
+pub(crate) fn pipeline_id(pipeline: &Path) -> Option<String> {
+    clyote_core::read_document_value(pipeline, "pipeline")
         .ok()
         .and_then(|document| {
             document
                 .get("id")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
-        });
+        })
+}
+
+/// The `confirm` a call must carry: the Pipeline's id, the effect, and the stream when the tool
+/// has one, joined by `:`. Anything else, a boolean among it, is refused.
+pub(crate) fn confirmed(
+    pipeline: &Path,
+    arguments: &Arguments<'_>,
+    effect: &str,
+    scope: Option<&str>,
+) -> Result<(), Refusal> {
+    let id = pipeline_id(pipeline);
     let mut expected = format!("{}:{effect}", id.as_deref().unwrap_or_default());
     if let Some(scope) = scope {
         expected.push(':');
@@ -344,7 +546,7 @@ fn confirmed(
         CONFIRM_REQUIRED,
         &pointer("confirm"),
         format!(
-            "This tool deletes or resets. Set `confirm` to the text `{}`: the id of the Pipeline, the effect{}. A boolean is never accepted.",
+            "This call needs a typed confirmation. Set `confirm` to the text `{}`: the id of the Pipeline, the effect{}. A boolean is never accepted.",
             if id.is_some() {
                 expected.as_str()
             } else {
@@ -434,7 +636,7 @@ fn bundle(
             "The bundle directory must exist.",
         ));
     }
-    let listing_pipelines = tool.name == "pipeline_list";
+    let listing_pipelines = tool.name == "list_pipelines";
     let (folder, leaf) = if listing_pipelines {
         ("pipelines", "pipeline.yaml")
     } else {
@@ -468,26 +670,28 @@ fn bundle(
             }
         }
     }
-    if tool.name == "pipeline_create" {
+    if tool.name == "create_pipeline" {
         create_paths(server, arguments, admitted, &dir)?;
     }
-    if tool.name == "source_pull" {
+    if tool.name == "create_manifest"
+        && arguments.value("from_registry") == Some(&Value::Bool(true))
+    {
         pull_paths(server, arguments, admitted, &dir)?;
     }
     admitted.paths.push(("dir", dir));
     Ok(())
 }
 
-/// The one file `source_pull` writes, `manifests/<id>/manifest.yaml` of the bundle: its folder and
-/// the file are pinned like the files of `pipeline_create`, and a link in the way is refused.
+/// The one file `create_manifest` writes with `from_registry`, `manifests/<name>/manifest.yaml` of
+/// the bundle: its folder and the file are pinned like the files of `create_pipeline`, and a link in the way is refused.
 fn pull_paths(
     server: &Server,
     arguments: &Arguments<'_>,
     admitted: &mut Admitted,
     dir: &Path,
 ) -> Result<(), Refusal> {
-    let at = &pointer("id");
-    let text = arguments.text("id").unwrap_or_default();
+    let at = &pointer("name");
+    let text = arguments.text("name").unwrap_or_default();
     let id = text.split_once('@').map_or(text, |(id, _)| id);
     if !clyote_core::valid_document_id(id) {
         return Err(Refusal::new(
@@ -505,6 +709,29 @@ fn pull_paths(
     Ok(())
 }
 
+/// Put a `NAME=VALUE` destination value where `create pipeline` puts it: a dotted name makes
+/// nested objects, and a JSON object is read as one. False when the name is taken.
+fn insert_value(map: &mut serde_json::Map<String, Value>, name: &str, text: &str) -> bool {
+    match name.split_once('.') {
+        None if map.contains_key(name) => false,
+        None => {
+            let value = serde_json::from_str::<Value>(text)
+                .ok()
+                .filter(Value::is_object)
+                .unwrap_or_else(|| Value::from(text));
+            map.insert(name.to_owned(), value);
+            true
+        }
+        Some((head, rest)) => match map
+            .entry(head.to_owned())
+            .or_insert_with(|| Value::Object(serde_json::Map::new()))
+        {
+            Value::Object(inner) => insert_value(inner, rest, text),
+            _ => false,
+        },
+    }
+}
+
 fn create_paths(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -512,10 +739,10 @@ fn create_paths(
     dir: &Path,
 ) -> Result<(), Refusal> {
     let workdir = &server.workdir;
-    let at = &pointer("pipeline");
-    let pipeline = arguments.text("pipeline").unwrap_or_default();
+    let at = &pointer("name");
+    let pipeline = arguments.text("name").unwrap_or_default();
     let source = arguments.text("source").unwrap_or_default();
-    for (name, value) in [("pipeline", pipeline), ("source", source)] {
+    for (name, value) in [("name", pipeline), ("source", source)] {
         if !clyote_core::valid_document_id(value) {
             return Err(Refusal::new(
                 ARGUMENT_INVALID,
@@ -581,7 +808,20 @@ fn create_paths(
             "Set force to update an existing product.lock.",
         ));
     }
-    let mut destination = serde_json::Map::new();
+    // The destination as the new Pipeline will hold it: a dotted name is a nested value.
+    let mut config = serde_json::Map::new();
+    let mut secrets = serde_json::Map::new();
+    for text in arguments
+        .value("destination_secret")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if let Some((key, reference)) = text.split_once('=') {
+            secrets.insert(key.to_owned(), Value::from(reference));
+        }
+    }
     for name in ["source_value", "destination_value"] {
         let at = &pointer(name);
         let entries = arguments
@@ -602,11 +842,7 @@ fn create_paths(
                 workdir.inside(target.parent().unwrap_or(dir), value, at)?;
                 workdir.inside(workdir.root(), value, at)?;
             }
-            if name == "destination_value"
-                && destination
-                    .insert(key.to_owned(), Value::from(value))
-                    .is_some()
-            {
+            if name == "destination_value" && !insert_value(&mut config, key, value) {
                 return Err(Refusal::new(
                     ARGUMENT_INVALID,
                     at,
@@ -616,19 +852,24 @@ fn create_paths(
         }
     }
     if !server.policy.locations.is_empty() {
-        let on_list = location_values(
+        let id = arguments.text("destination").unwrap_or_default();
+        let holder = serde_json::json!({
+            "destination": {"manifest": id, "config": config, "secrets": secrets}
+        });
+        destination_allowed(
             workdir,
+            &server.policy.locations,
             target.parent().unwrap_or(dir),
-            &Value::Object(destination),
+            &destination_kind(&target, &holder),
+            &holder["destination"],
         )
-        .is_some_and(|places| locations_allowed(workdir, &server.policy.locations, &places));
-        if !on_list {
-            return Err(Refusal::new(
-                NOT_ALLOWED,
+        .map_err(|setting| {
+            unlisted_destination(
                 at,
+                setting,
                 "The new destination must name an explicit location on the allow-list.",
-            ));
-        }
+            )
+        })?;
     }
     Ok(())
 }
@@ -667,13 +908,15 @@ fn serve_project(
         }
         let written = parent.join(text);
         // Clyote loads each entry using the path as written, so relative links use that parent.
-        let usage = if clyote_core::read_document_value(&resolved, "pipeline")
-            .is_ok_and(|document| document.get("transform").is_some())
-        {
-            Use::Companion
-        } else {
-            Use::Validate
-        };
+        // A Pipeline with a stage is served by a companion: a transform or an enrich stage.
+        let usage =
+            if clyote_core::read_document_value(&resolved, "pipeline").is_ok_and(|document| {
+                document.get("transform").is_some() || document.get("enrich").is_some()
+            }) {
+                Use::Companion
+            } else {
+                Use::Validate
+            };
         workdir.pipeline(&written, at, usage)?;
         allowed(server, &resolved, at)?;
         admitted.pins.push(Pinned::take(written.clone()));
@@ -686,6 +929,167 @@ fn serve_project(
         admitted.pipelines.push((written, usage));
     }
     Ok(())
+}
+
+/// The Pipelines of the list argument `name`, each its id under `pipelines/` or its file, checked
+/// like the Pipeline of the call. It comes after that one, which stays the first.
+fn other_pipelines(
+    server: &Server,
+    tool: &Tool,
+    arguments: &Arguments<'_>,
+    name: &str,
+    admitted: &mut Admitted,
+) -> Result<(), Refusal> {
+    let entries = arguments.value(name).and_then(Value::as_array);
+    for (index, text) in entries
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .enumerate()
+    {
+        let argument = format!("{}/{index}", pointer(name));
+        let file = if is_file_spelling(&server.workdir, text) {
+            text.to_owned()
+        } else if clyote_core::valid_document_id(text) {
+            format!("pipelines/{text}/pipeline.yaml")
+        } else {
+            return Err(Refusal::new(
+                ARGUMENT_INVALID,
+                &argument,
+                "Give the id of a Pipeline under pipelines/, or its file.",
+            ));
+        };
+        not_the_audit_log(server, &file, &argument)?;
+        let path = server.workdir.file(&file, &argument)?;
+        for usage in uses(tool, arguments, Use::Destination) {
+            server.workdir.pipeline(&path, &argument, usage)?;
+            admitted.pipelines.push((path.clone(), usage));
+        }
+        allowed(server, &path, &argument)?;
+        admitted.pins.push(Pinned::take(path.clone()));
+        for linked in server.workdir.bundle_documents(&path) {
+            admitted.pins.push(Pinned::take(linked));
+        }
+        admitted.kept.push(path);
+    }
+    Ok(())
+}
+
+/// Whether a command reads `text`, its positional value, as a file and not as a name. It takes in
+/// every spelling `clyote show` reads as a file, a path separator or a document extension, so no
+/// value the guard passes on as a name is opened as a file.
+fn is_file_spelling(workdir: &Workdir, text: &str) -> bool {
+    text.contains('/')
+        || text.contains(std::path::MAIN_SEPARATOR)
+        || [".yaml", ".yml", ".json"]
+            .iter()
+            .any(|extension| text.ends_with(extension))
+        || workdir.root().join(text).is_file()
+}
+
+/// The file the `pipeline` argument names: the file it spells, or, as the CLI takes it, the name of
+/// a Pipeline of the bundle. A name only picks a path: that path is then judged as any path the
+/// caller gives, with its links followed.
+fn pipeline_file(server: &Server, text: &str, argument: &str) -> Result<String, Refusal> {
+    if is_file_spelling(&server.workdir, text) {
+        return Ok(text.to_owned());
+    }
+    let places = Places {
+        project: server.workdir.root().to_path_buf(),
+        config: config_root(),
+    };
+    places
+        .pipelines()
+        .remove(text)
+        .and_then(|path| path.into_os_string().into_string().ok())
+        .ok_or_else(|| {
+            Refusal::new(
+                ARGUMENT_INVALID,
+                argument,
+                "No Pipeline has this name, and no file with it is in the working directory.",
+            )
+        })
+}
+
+/// The ways a call uses its Pipeline. A call about one stage reads and writes as its stage tool
+/// does; a run that may spend is judged as both.
+fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {
+    if arguments.text("stage").is_some() {
+        vec![Use::Companion]
+    } else if (tool.name == "run" && crate::tools::run_spends(|name| arguments.value(name)))
+        // The cache of model answers is read and written by `clyote enrich`.
+        || (tool.name == "ops_clean" && arguments.value("cache") == Some(&Value::Bool(true)))
+    {
+        vec![usage, Use::Companion]
+    } else {
+        vec![usage]
+    }
+}
+
+/// Whether the call can send a request to the model endpoint a Pipeline names without being a
+/// spending run, which is checked as it starts: an estimate, a sample or a status of a stage.
+fn asks_a_model(tool: &Tool, arguments: &Arguments<'_>) -> bool {
+    let stage = arguments.text("stage").is_some();
+    match tool.name {
+        "run" => {
+            stage
+                || arguments.value("plan") == Some(&Value::Bool(true))
+                || crate::tools::run_spends(|name| arguments.value(name))
+        }
+        "sample" | "status" => stage,
+        // With and without `confirm`: the plan refuses the endpoint the call would.
+        "enrich_taxonomy_propose" => true,
+        _ => false,
+    }
+}
+
+/// A `stage` that a Pipeline with stages does not have is refused, naming the ones it has.
+fn known_stage(pipeline: &Path, arguments: &Arguments<'_>) -> Result<(), Refusal> {
+    let Some(wanted) = arguments.text("stage") else {
+        return Ok(());
+    };
+    let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
+        return Ok(());
+    };
+    let ids: Vec<&str> = clyote_core::transform::Tool::ALL
+        .into_iter()
+        .flat_map(|tool| clyote_core::transform::stages(&document, tool))
+        .map(|entry| entry.id)
+        .collect();
+    if ids.is_empty() || ids.contains(&wanted) {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        ARGUMENT_INVALID,
+        &pointer("stage"),
+        format!(
+            "The Pipeline has no such stage. Its stages: `{}`.",
+            ids.join("`, `")
+        ),
+    )
+    .with_hint("Give one of the stage ids the message names."))
+}
+
+/// A call about a `stage` of a Pipeline that holds none is told that, not what the source of the
+/// Pipeline is: the types a stage reads are judged only where there is a stage.
+fn no_stage(pipeline: &Path, arguments: &Arguments<'_>, refusal: Refusal) -> Refusal {
+    if refusal.code != SOURCE_TYPE_REFUSED || arguments.text("stage").is_none() {
+        return refusal;
+    }
+    let holds_one = clyote_core::read_document_value(pipeline, "pipeline").is_ok_and(|document| {
+        clyote_core::transform::Tool::ALL
+            .into_iter()
+            .any(|tool| !clyote_core::transform::stages(&document, tool).is_empty())
+    });
+    if holds_one {
+        return refusal;
+    }
+    Refusal::new(
+        ARGUMENT_INVALID,
+        &pointer("stage"),
+        "The Pipeline has no such stage: it holds no stage.",
+    )
+    .with_hint("Call without `stage`, or add one with `create_stage`.")
 }
 
 /// Let a call through, or refuse it before anything starts.
@@ -701,10 +1105,28 @@ pub(crate) fn admit(
             bundle(server, tool, arguments, &mut admitted)?;
             continue;
         }
+        if matches!(property.kind, Kind::Pipelines { .. }) {
+            other_pipelines(server, tool, arguments, property.name, &mut admitted)?;
+            continue;
+        }
         let Some(text) = arguments.text(property.name) else {
             continue;
         };
         let argument = pointer(property.name);
+        if property.name == "from_openapi"
+            && ["http://", "https://"]
+                .iter()
+                .any(|scheme| text.starts_with(scheme))
+        {
+            return Err(Refusal::new(
+                ARGUMENT_INVALID,
+                &argument,
+                "`from_openapi` takes a file inside the working directory, not an address.",
+            )
+            .with_hint(
+                "Download the document into the working directory, then give its path in `from_openapi`.",
+            ));
+        }
         if matches!(
             property.kind,
             Kind::Path | Kind::OutputPath | Kind::ServeProject | Kind::Pipeline(_)
@@ -712,6 +1134,24 @@ pub(crate) fn admit(
             not_the_audit_log(server, text, &argument)?;
         }
         match property.kind {
+            Kind::NameOrFile if property.name == "manifest" => {
+                manifest_alone(server, text, &argument, &mut admitted)?;
+            }
+            Kind::NameOrFile => {
+                if is_file_spelling(&server.workdir, text) {
+                    not_the_audit_log(server, text, &argument)?;
+                    let path = server.workdir.file(text, &argument)?;
+                    admitted.pins.push(Pinned::take(path.clone()));
+                    admitted.paths.push((property.name, path));
+                } else if tool.name == "show_run" && arguments.text("pipeline").is_none() {
+                    // Without it the command would pick a Pipeline this guard has not seen.
+                    return Err(Refusal::new(
+                        ARGUMENT_INVALID,
+                        &pointer("pipeline"),
+                        "Give the pipeline of the run, or the file of a run record.",
+                    ));
+                }
+            }
             Kind::Path => {
                 let path = server.workdir.file(text, &argument)?;
                 admitted.pins.push(Pinned::take(path.clone()));
@@ -721,7 +1161,7 @@ pub(crate) fn admit(
                 let path = server
                     .workdir
                     .inside(server.workdir.root(), text, &argument)?;
-                if path.exists() && (!path.is_file() || tool.name == "transform_develop") {
+                if path.exists() && !path.is_file() {
                     return Err(Refusal::new(
                         ARGUMENT_INVALID,
                         &argument,
@@ -756,32 +1196,52 @@ pub(crate) fn admit(
                 admitted.paths.push((property.name, path));
             }
             Kind::Pipeline(usage) => {
-                let path = server.workdir.file(text, &argument)?;
-                server.workdir.pipeline(&path, &argument, usage)?;
+                let file = pipeline_file(server, text, &argument)?;
+                // Again on the file a name stands for.
+                not_the_audit_log(server, &file, &argument)?;
+                let path = server.workdir.file(&file, &argument)?;
+                let mut uses = uses(tool, arguments, usage);
+                // `query` loads each stage whose table its SQL names, as `export` with `stage`
+                // loads one, so a Pipeline with stages is judged as that call is.
+                if tool.name == "query" && server.workdir.has_stages(&path) {
+                    uses.push(Use::Companion);
+                }
+                for usage in &uses {
+                    server
+                        .workdir
+                        .pipeline(&path, &argument, *usage)
+                        .map_err(|refusal| no_stage(&path, arguments, refusal))?;
+                }
                 allowed(server, &path, &argument)?;
-                if matches!(tool.name, "enrich_plan" | "enrich_status") {
+                if asks_a_model(tool, arguments) {
                     let document =
                         clyote_core::read_document_value(&path, "pipeline").map_err(|_| {
                             Refusal::new(
                                 ARGUMENT_INVALID,
                                 &argument,
-                                "The Clyote Enrich Pipeline could not be read.",
+                                "The Pipeline could not be read.",
                             )
                         })?;
                     crate::companion::check_enrich(&document, &argument)?;
+                }
+                if tool.name != "create_stage" {
+                    known_stage(&path, arguments)?;
                 }
                 admitted.pins.push(Pinned::take(path.clone()));
                 for linked in server.workdir.bundle_documents(&path) {
                     admitted.pins.push(Pinned::take(linked));
                 }
                 admitted.paths.push((property.name, path.clone()));
-                admitted.pipelines.push((path, usage));
+                for usage in uses {
+                    admitted.pipelines.push((path.clone(), usage));
+                }
             }
             Kind::Bundle
             | Kind::Boolean
             | Kind::TextList { .. }
             | Kind::Text
             | Kind::Texts { .. }
+            | Kind::Pipelines { .. }
             | Kind::Integer { .. }
             | Kind::Choice(_)
             | Kind::Confirm => {}
@@ -825,6 +1285,125 @@ mod tests {
         assert!(!within("team", "team-bucket"));
         assert!(within("db.internal/sales", "db.internal/sales"));
         assert!(!within("db.internal/sales", "db.internal/sale"));
+    }
+
+    #[test]
+    fn a_bucket_behind_its_own_endpoint_is_allowed_only_by_an_entry_naming_that_origin() {
+        let (_, workdir) = sandbox("endpoint");
+        let check = |entries: &[&str], kind: &str, config: Value| {
+            let entries: Vec<String> = entries.iter().map(|entry| (*entry).to_owned()).collect();
+            let block = serde_json::json!({"manifest": kind, "config": config});
+            destination_allowed(&workdir, &entries, workdir.root(), kind, &block)
+        };
+        let own = serde_json::json!({"bucket": "acme-lake"});
+        let elsewhere = serde_json::json!({
+            "bucket": "acme-lake", "endpoint": "https://Store.Example:443/"
+        });
+        // The provider's own endpoint: the old entries, and the store's own scheme.
+        assert_eq!(check(&["acme-lake"], "s3", own.clone()), Ok(()));
+        assert_eq!(check(&["s3://acme-lake"], "s3", own.clone()), Ok(()));
+        assert_eq!(check(&["gs://acme-lake"], "gcs", own.clone()), Ok(()));
+        // A Cloud Storage entry allows no S3 bucket of the same name.
+        assert_eq!(check(&["gs://acme-lake"], "s3", own), Err(None));
+        for entries in [&["acme-lake"][..], &["gs://acme-lake"], &["store.example"]] {
+            assert_eq!(
+                check(entries, "s3", elsewhere.clone()),
+                Err(Some("endpoint")),
+                "{entries:?}"
+            );
+        }
+        let origin = "https://store.example/acme-lake";
+        assert_eq!(check(&[origin], "s3", elsewhere.clone()), Ok(()));
+        assert_eq!(
+            check(&["https://store.example"], "s3", elsewhere.clone()),
+            Ok(())
+        );
+        // The origin is named, with another bucket.
+        assert_eq!(
+            check(&["https://store.example/other"], "s3", elsewhere.clone()),
+            Err(None)
+        );
+        assert_eq!(
+            check(&["http://store.example/acme-lake"], "s3", elsewhere),
+            Err(Some("endpoint"))
+        );
+    }
+
+    #[test]
+    fn every_address_setting_of_a_destination_needs_an_entry_naming_its_origin() {
+        let (_, workdir) = sandbox("addresses");
+        let listed: Vec<String> = vec!["acme-lake".to_owned()];
+        let check = |entries: &[String], block: Value| {
+            destination_allowed(&workdir, entries, workdir.root(), "gcs", &block)
+        };
+        let catalog = |catalog: Value| serde_json::json!({"config": {"bucket": "acme-lake", "iceberg": {"catalog": catalog}}});
+        let biglake = catalog(serde_json::json!({
+            "type": "biglake", "uri": "https://biglake.googleapis.com/iceberg/v1/restcatalog"
+        }));
+        assert_eq!(check(&listed, biglake), Ok(()));
+        let rest = catalog(serde_json::json!({"uri": "https://catalog.example/api"}));
+        assert_eq!(
+            check(&listed, rest.clone()),
+            Err(Some("iceberg.catalog.uri"))
+        );
+        let both = [listed.clone(), vec!["https://catalog.example".to_owned()]].concat();
+        assert_eq!(check(&both, rest), Ok(()));
+        let token = catalog(serde_json::json!({
+            "uri": "https://catalog.example/api",
+            "auth": {"token_uri": "https://login.example/token"}
+        }));
+        assert_eq!(
+            check(&both, token),
+            Err(Some("iceberg.catalog.auth.token_uri"))
+        );
+        for (setting, config) in [
+            (
+                "url",
+                serde_json::json!({"bucket": "acme-lake", "url": "https://db.example"}),
+            ),
+            (
+                "api_root",
+                serde_json::json!({"bucket": "acme-lake", "api_root": "https://api.example"}),
+            ),
+            (
+                "control.endpoint",
+                serde_json::json!({"control": {"endpoint": "https://store.example"}}),
+            ),
+            (
+                "endpoint",
+                serde_json::json!({"bucket": "acme-lake", "endpoint": 1}),
+            ),
+        ] {
+            let block = serde_json::json!({"config": config});
+            assert_eq!(check(&listed, block), Err(Some(setting)), "{setting}");
+        }
+        let secret = serde_json::json!({
+            "config": {"bucket": "acme-lake"}, "secrets": {"endpoint": "reference"}
+        });
+        assert_eq!(check(&listed, secret), Err(Some("endpoint")));
+    }
+
+    #[test]
+    fn a_dotted_destination_value_is_read_as_the_nested_setting_it_becomes() {
+        let mut config = serde_json::Map::new();
+        assert!(insert_value(
+            &mut config,
+            "iceberg.catalog.uri",
+            "https://c.example"
+        ));
+        assert!(insert_value(&mut config, "decimal", r#"{"precision": 38}"#));
+        assert!(!insert_value(
+            &mut config,
+            "iceberg.catalog.uri",
+            "https://d.example"
+        ));
+        assert_eq!(
+            Value::Object(config),
+            serde_json::json!({
+                "iceberg": {"catalog": {"uri": "https://c.example"}},
+                "decimal": {"precision": 38}
+            })
+        );
     }
 
     #[test]
@@ -902,6 +1481,22 @@ mod tests {
             admitted.verify(&workdir).unwrap_err().code,
             DOCUMENT_CHANGED
         );
+    }
+
+    #[test]
+    fn a_value_the_command_would_open_as_a_file_is_checked_as_a_file() {
+        let (_, workdir) = sandbox("spelling");
+        for file in ["sources/a", "a.yaml", "a.yml", "record.json"] {
+            assert!(is_file_spelling(&workdir, file), "{file}");
+        }
+        for name in [
+            "github",
+            "local",
+            "yaml",
+            "0190b7c4-2f3a-7c11-9d52-5f1e8a1b2c3d",
+        ] {
+            assert!(!is_file_spelling(&workdir, name), "{name}");
+        }
     }
 
     #[cfg(unix)]

@@ -16,7 +16,7 @@ pub struct EnrichBlock {
     pub model: ModelConfig,
     pub rate: RateConfig,
     /// The token limits of the stage (`budget`). Every stage declares `max_tokens`, which
-    /// `clyote-enrich validate` enforces; the parser itself accepts a block without it.
+    /// `clyote enrich validate` enforces; the parser itself accepts a block without it.
     pub budget: Option<BudgetConfig>,
     /// What sizes one run (`limits`): not a spend limit.
     pub limits: Option<LimitsConfig>,
@@ -75,9 +75,9 @@ impl Mode {
 /// its own interval; the state that keeps the cadence across restarts lives in the store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BatchConfig {
-    /// How often Clyote Enrich gathers the items that are not cached and submits a job. At least 60.
+    /// How often `clyote enrich` gathers the items that are not cached and submits a job. At least 60.
     pub submit_interval_seconds: u32,
-    /// How often Clyote Enrich asks for the state of the open jobs and collects finished results. At least 10.
+    /// How often `clyote enrich` asks for the state of the open jobs and collects finished results. At least 10.
     pub poll_interval_seconds: u32,
     /// A job is submitted only when at least this many items wait, or when `max_wait_seconds` has
     /// passed since the oldest waiting item.
@@ -152,13 +152,60 @@ impl AudioConfig {
     }
 }
 
-/// The model provider. Vertex AI is the only one in v1.
+/// The model provider of a stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
     Vertex,
+    /// Any HTTP endpoint with the common chat-completions request and a JSON schema for the answer,
+    /// a local model included. Experimental.
+    ChatCompletions,
 }
 
-/// USD per million tokens. The operator maintains the prices: Clyote Enrich hard-codes none.
+/// What a stage may ask of its provider beyond text in and a JSON answer out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capability {
+    Audio,
+    Batch,
+    ThinkingBudget,
+}
+
+impl Capability {
+    /// The capability as a diagnostic says it, after "cannot".
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Audio => "read audio",
+            Self::Batch => "run batch jobs",
+            Self::ThinkingBudget => "take a thinking budget",
+        }
+    }
+}
+
+impl Provider {
+    pub const ALL: [Self; 2] = [Self::Vertex, Self::ChatCompletions];
+
+    /// The provider as the document spells it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Vertex => "vertex",
+            Self::ChatCompletions => "chat_completions",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|provider| provider.name() == name)
+    }
+
+    pub fn supports(self, capability: Capability) -> bool {
+        match (self, capability) {
+            (Self::Vertex, _) => true,
+            (Self::ChatCompletions, _) => false,
+        }
+    }
+}
+
+/// USD per million tokens. The operator maintains the prices: `clyote enrich` hard-codes none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pricing {
     pub input_text: f64,
@@ -169,13 +216,19 @@ pub struct Pricing {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelConfig {
     pub provider: Provider,
+    /// The project and location of a `vertex` model; empty for another provider.
     pub project: String,
     pub location: String,
+    /// The secret reference of the key of a `chat_completions` endpoint, when it takes one.
+    pub api_key_secret: Option<String>,
     pub name: String,
     pub thinking_budget: Option<u32>,
     pub pricing: Option<Pricing>,
-    /// Replaces the provider's own origin, for a fake server or a proxy. Plain `http` is accepted only
-    /// for a loopback host. It does not change what a model returns, so it is not in any digest.
+    /// For `vertex`, replaces the provider's own origin, for a fake server or a proxy; for
+    /// `chat_completions`, the base URL the request path is added to. Plain `http` is accepted only for
+    /// a loopback host. A `vertex` address is in no digest: a proxy or a fake server answers with the
+    /// same model. A chat-completions address is (see [`crate::digest`]): two servers may serve
+    /// different models under one name.
     pub endpoint: Option<String>,
     /// Allow the Vertex token to be sent to a non-Vertex HTTPS origin.
     pub allow_custom_endpoint: bool,
@@ -303,7 +356,7 @@ pub enum OperationKind {
         instructions: Vec<String>,
         /// The JSON schema of the answer: an object whose properties become columns.
         response_schema: serde_json::Value,
-        /// A column `<op>_<version_field>` that Clyote Enrich fills with the operation's version, which is
+        /// A column `<op>_<version_field>` that `clyote enrich` fills with the operation's version, which is
         /// derived from its digest, so that a change of prompt or schema is visible in the data.
         version_field: Option<String>,
     },

@@ -346,7 +346,7 @@ fn each_class_has_its_own_code_and_a_diagnostic_that_names_the_field_and_both_ty
     ] {
         assert!(diagnostic.message.contains(part), "{}", diagnostic.message);
     }
-    assert!(diagnostic.action.contains("clyote state reset"));
+    assert!(diagnostic.action.contains("clyote reset state"));
     assert!(diagnostic.action.contains("new stream name"));
 }
 
@@ -438,7 +438,7 @@ fn a_key_change_is_breaking_and_names_both_keys_where_the_key_matters() {
         diagnostic.message
     );
     assert!(diagnostic.message.contains("Nothing was written"));
-    assert!(diagnostic.action.contains("clyote state reset"));
+    assert!(diagnostic.action.contains("clyote reset state"));
     // Where the key decides nothing that is stored, it is not a change.
     assert!(compare_definitions(&old, &new, false).is_empty());
 }

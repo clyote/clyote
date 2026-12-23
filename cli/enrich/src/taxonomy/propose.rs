@@ -1,4 +1,4 @@
-//! `clyote-enrich taxonomy propose`: a draft taxonomy from a sample of the texts a classification reads.
+//! `clyote enrich taxonomy propose`: a draft taxonomy from a sample of the texts a classification reads.
 //!
 //! In order: the pipeline is checked offline; the classification is selected; the name and the
 //! version of the draft are settled (the next one after the approved file, or 1); the draft's object
@@ -6,15 +6,16 @@
 //! texts are read from the input and the result cache; a deterministic sample is taken; the engine
 //! maps it in chunks and merges the candidates with one reduce call; and the draft is written
 //! create-only to `enrich/<pipeline>/taxonomies/<name>/v<N>.draft.yaml` in the destination's
-//! store, and optionally as a file in `--out-dir`.
+//! store, and as a file to edit: beside the taxonomy file, or in `--out-dir`.
 
 use clyote_runtime::exit::EXIT_SUCCESS;
+use clyote_runtime::invocation::{configured_pipeline_digest, pipeline_digest_matches};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clyote_enrich::{
-    CreateOutcome, DEFAULT_CHUNK_TOKENS, Diagnostic, MIN_CHUNK_TOKENS, ProposeRequest, Reason,
-    TaxonomyLockStore,
+    CreateOutcome, DEFAULT_CHUNK_TOKENS, Diagnostic, EnrichBlock, MIN_CHUNK_TOKENS, Period,
+    ProposeRequest, Provider, Reason, TaxonomyLockStore,
 };
 use clyote_runtime::limits;
 use clyote_runtime::result::{Console, start_failed};
@@ -22,6 +23,7 @@ use serde_json::{Value, json};
 
 use super::{Documents, Target, failed, file_stem, refuse, select};
 use crate::models;
+use crate::run::waiting;
 use crate::store::{ProcessStores, ResultStore};
 use crate::validate::{self, Failure};
 
@@ -40,7 +42,7 @@ pub struct ProposeArgs {
     #[arg(long)]
     pub operation: Option<String>,
     /// The taxonomy's name. Default: the name in the approved file, else the file's name.
-    #[arg(long)]
+    #[arg(id = "taxonomy_name", long = "name", value_name = "NAME")]
     pub name: Option<String>,
     /// The version of the draft. Default: the approved file's version plus one, or 1.
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
@@ -61,9 +63,15 @@ pub struct ProposeArgs {
         value_parser = clap::value_parser!(u64).range(MIN_CHUNK_TOKENS..)
     )]
     pub chunk_tokens: u64,
-    /// Also write `v<N>.draft.yaml` into this directory (created if needed), unless it is there.
+    /// Write the draft file to edit as `v<N>.draft.yaml` in this directory (created if needed).
+    /// Default: beside the taxonomy file, as `<file name>.v<N>.draft.yaml`. A file that is there is
+    /// kept.
     #[arg(long, value_name = "DIR")]
     pub out_dir: Option<PathBuf>,
+    /// Say what would be sent to the model and what it may cost: no model call, and nothing is
+    /// written.
+    #[arg(long)]
+    pub plan: bool,
     /// Print the result as JSON.
     #[arg(long)]
     pub json: bool,
@@ -73,23 +81,34 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// Writes `text` as `<dir>/v<version>.draft.yaml` unless the file is there. The path, and whether
-/// this call wrote it.
-fn write_copy(dir: &Path, version: u32, text: &str) -> Result<(PathBuf, bool), String> {
+/// Where the file to edit goes: `--out-dir`, or beside the taxonomy file, named after it.
+fn draft_file(out_dir: Option<&Path>, taxonomy: &Path, version: u32) -> PathBuf {
+    match out_dir {
+        Some(dir) => dir.join(format!("v{version}.draft.yaml")),
+        None => {
+            let stem = file_stem(taxonomy.to_str().unwrap_or("taxonomy"));
+            taxonomy.with_file_name(format!("{stem}.v{version}.draft.yaml"))
+        }
+    }
+}
+
+/// Writes `text` as `path` unless the file is there, and says whether this call wrote it.
+fn write_copy(path: &Path, text: &str) -> Result<bool, String> {
     use std::io::Write;
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e.kind()))?;
-    let path = dir.join(format!("v{version}.draft.yaml"));
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e.kind()))?;
+    }
     match std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&path)
+        .open(path)
     {
         Ok(mut file) => {
             file.write_all(text.as_bytes())
                 .map_err(|e| format!("{}: {}", path.display(), e.kind()))?;
-            Ok((path, true))
+            Ok(true)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok((path, false)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(format!("{}: {}", path.display(), e.kind())),
     }
 }
@@ -173,6 +192,13 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
     };
     crate::validate::warn_if_unpriced(&valid, console);
     let loaded = &valid.loaded;
+    if !pipeline_digest_matches(
+        loaded.pipeline_file_sha256(),
+        configured_pipeline_digest().as_deref(),
+    ) {
+        let code = "CLY-RUN-PIPELINE-CONFIG-MISMATCH";
+        return start_failed(console, json, None, None, code, None);
+    }
     crate::notice::begin(&loaded.pipeline_id, None);
     let target = match select(
         &valid.block,
@@ -205,6 +231,11 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Err(code) => return start_failed(console, json, None, None, code, None),
     };
     let path = clyote_enrich::draft_path(&loaded.pipeline_id, &name, version);
+    let taxonomy_file = loaded
+        .pipeline_dir
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(target.file);
     let mut result = json!({
         "pipeline": loaded.pipeline_id,
         "operation": target.operation.name,
@@ -221,7 +252,10 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Ok(Some(text)) => {
             result["status"] = json!("exists");
             result["calls"] = json!(0);
-            return finish(console, args, result, Some(&text));
+            if args.plan {
+                return print_plan(console, json, &result);
+            }
+            return finish(console, args, &taxonomy_file, result, &text);
         }
         Ok(None) => {}
     }
@@ -250,6 +284,48 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
     let sample = clyote_enrich::sample(candidates, seed, sample_size as usize);
 
     let block = &valid.block;
+    if args.plan {
+        let estimate = match clyote_enrich::estimate_proposal(&sample, args.chunk_tokens) {
+            Ok(estimate) => estimate,
+            Err(diagnostic) => return refuse(console, json, &Failure(vec![diagnostic])),
+        };
+        result["status"] = json!("plan");
+        result["host"] = json!(crate::vertex::host(
+            block.model.endpoint.as_deref(),
+            &block.model.location
+        ));
+        result["model"] = json!(target.operation.model_name(&block.model));
+        result["items"] = json!(sample.items.len());
+        result["sample"] = json!({
+            "seed": seed,
+            "size": sample.items.len(),
+            "texts_found": texts_found,
+            "digest": sample.digest,
+        });
+        result["chunks"] = json!(estimate.chunks);
+        result["calls"] = json!(estimate.calls);
+        result["input_tokens"] = json!(estimate.input_tokens);
+        result["max_output_tokens"] = json!(estimate.max_output_tokens);
+        match block.model.pricing {
+            Some(pricing) => {
+                result["estimated_usd"] = json!(
+                    (estimate.input_tokens as f64 * pricing.input_text
+                        + estimate.max_output_tokens as f64 * pricing.output)
+                        / 1_000_000.0
+                );
+            }
+            None => result["cost_unknown"] = json!(true),
+        }
+        // The calls and the cost are counted from estimated tokens: neither is a limit.
+        result["approximate"] = json!(true);
+        if let Some(ceiling) = ceiling(block) {
+            result["ceiling"] = ceiling;
+        }
+        return print_plan(console, json, &result);
+    }
+    if let Some(found) = models::unreadable_key(block) {
+        return refuse(console, json, &Failure(vec![validate::in_stage(found)]));
+    }
     let factory = match models::factory(block) {
         Ok(factory) => factory,
         Err(_) => {
@@ -365,7 +441,90 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
     result["calls"] = json!(draft.calls);
     result["count_token_calls"] = json!(draft.count_calls);
     result["cost_usd"] = json!(draft.cost_usd);
-    finish(console, args, result, Some(&text))
+    if valid.block.model.pricing.is_none() {
+        result["cost_unknown"] = json!(true);
+    }
+    finish(console, args, &taxonomy_file, result, &text)
+}
+
+/// The most the stage's token limit allows, in the shape of the `ceiling` of `run --plan`: the
+/// limit counts the proposal with the runs of the stage.
+fn ceiling(block: &EnrichBlock) -> Option<Value> {
+    let budget = block.budget.as_ref()?;
+    let max_tokens = budget.max_tokens?;
+    let max_usd = block.model.pricing.map(|price| {
+        let highest = price.input_text.max(price.input_audio).max(price.output);
+        max_tokens as f64 * highest / 1_000_000.0
+    });
+    Some(json!({
+        "max_tokens": max_tokens,
+        "period": budget.period.map(Period::name),
+        "max_usd": max_usd,
+        "approximate": block.model.provider == Provider::ChatCompletions,
+    }))
+}
+
+/// The ceiling as a person reads it.
+fn ceiling_line(ceiling: &Value) -> String {
+    let each = ceiling["period"]
+        .as_str()
+        .map_or(String::new(), |period| format!(" each {period}"));
+    let approximate = ceiling["approximate"] == true;
+    let (most, no_more) = if approximate {
+        ("About", "about")
+    } else {
+        ("At most", "no more than")
+    };
+    let usd = ceiling["max_usd"].as_f64().map_or_else(
+        || ". Set model.pricing to see it in USD.".to_owned(),
+        |usd| format!(": {no_more} ${usd:.2} at the model's prices."),
+    );
+    let mut line = format!(
+        "{most} {} tokens{each} for the stage, this proposal and its runs together (budget.max_tokens){usd}",
+        ceiling["max_tokens"]
+    );
+    if approximate {
+        line.push_str(
+            " This provider's tokens are estimated before a call, so the total may pass the limit a little before a call is refused.",
+        );
+    }
+    line
+}
+
+/// Prints what `--plan` found. Nothing was called and nothing was written.
+fn print_plan(console: &mut dyn Console, json: bool, result: &Value) -> u8 {
+    if json {
+        console.out(&result.to_string());
+        return EXIT_SUCCESS;
+    }
+    let id = format!(
+        "{}@{}",
+        result["name"].as_str().unwrap_or_default(),
+        result["version"]
+    );
+    if result["status"] == "exists" {
+        console.out(&format!(
+            "The draft of {id} is already in the store: a proposal would call no model."
+        ));
+    } else {
+        let cost = match result["estimated_usd"].as_f64() {
+            Some(usd) => format!("about {}", crate::cost::amount(usd, false)),
+            None => crate::cost::amount(0.0, true),
+        };
+        console.out(&format!(
+            "Plan for the draft of {id}: {} of {} text(s) would go to {} at {}, in about {} call(s), {cost}.",
+            result["items"],
+            result["sample"]["texts_found"],
+            result["model"].as_str().unwrap_or_default(),
+            result["host"].as_str().unwrap_or_default(),
+            result["calls"],
+        ));
+        if let Some(ceiling) = result.get("ceiling") {
+            console.out(&ceiling_line(ceiling));
+        }
+    }
+    console.out("Nothing was called and nothing was written.");
+    EXIT_SUCCESS
 }
 
 /// The refusal of a proposal that a token limit stopped: nothing is written, and what was paid is
@@ -404,23 +563,31 @@ fn stop_diagnostic(stop: &clyote_enrich::MeterStop) -> Diagnostic {
     }
 }
 
-/// Writes the copy in `--out-dir`, prints the result and returns the exit code.
+/// Writes the file to edit, prints the result with the command that approves it and returns the
+/// exit code.
 fn finish(
     console: &mut dyn Console,
     args: &ProposeArgs,
+    taxonomy_file: &Path,
     mut result: Value,
-    text: Option<&str>,
+    text: &str,
 ) -> u8 {
-    if let (Some(dir), Some(text)) = (&args.out_dir, text) {
-        let version = result["version"].as_u64().unwrap_or(0) as u32;
-        match write_copy(dir, version, text) {
-            Ok((file, written)) => {
-                result["draft_file"] = json!(file.display().to_string());
-                result["draft_file_written"] = json!(written);
-            }
-            Err(detail) => return failed(console, args.json, write_failed(detail)),
+    let version = result["version"].as_u64().unwrap_or(0) as u32;
+    let file = draft_file(args.out_dir.as_deref(), taxonomy_file, version);
+    match write_copy(&file, text) {
+        Ok(written) => {
+            result["draft_file"] = json!(file.display().to_string());
+            result["draft_file_written"] = json!(written);
         }
+        Err(detail) => return failed(console, args.json, write_failed(detail)),
     }
+    let approve = waiting::approve_command(
+        args.documents.pipeline.as_deref(),
+        args.documents.stage.as_deref(),
+        result["operation"].as_str().unwrap_or_default(),
+        &file,
+    );
+    result["approve_command"] = json!(approve);
     if args.json {
         console.out(&result.to_string());
         return EXIT_SUCCESS;
@@ -436,21 +603,29 @@ fn finish(
         ));
     } else {
         console.out(&format!(
-            "Proposed the draft of {id}: {} label(s) from {} text(s) in {} chunk(s), {} call(s), ${:.6}.",
+            "Proposed the draft of {id}: {} label(s) from {} text(s) in {} chunk(s), {} call(s), {}.",
             result["labels"].as_array().map_or(0, Vec::len),
             result["sample"]["size"],
             result["chunks"],
             result["calls"],
-            result["cost_usd"].as_f64().unwrap_or(0.0),
+            crate::cost::amount(
+                result["cost_usd"].as_f64().unwrap_or(0.0),
+                result["cost_unknown"] == true,
+            ),
         ));
     }
     console.out(&format!(
         "Store object: {}",
         result["store_object"].as_str().unwrap_or("")
     ));
-    match result["draft_file"].as_str() {
-        Some(file) => console.out(&format!("Draft file: {file}")),
-        None => console.out("Pass --out-dir to also write the draft as a file to edit."),
-    }
+    console.out(&format!("Draft file: {}", file.display()));
+    // The line for a person names the Pipeline as they do; the result keeps the file.
+    let approve = waiting::approve_command(
+        waiting::shown(args.documents.pipeline.as_deref()).as_deref(),
+        args.documents.stage.as_deref(),
+        result["operation"].as_str().unwrap_or_default(),
+        &file,
+    );
+    console.out(&format!("Edit it, then approve it: {approve}"));
     EXIT_SUCCESS
 }

@@ -1,4 +1,4 @@
-//! JSON function contracts used by Clyote Transform transforms.
+//! JSON function contracts used by `clyote-transform` transforms.
 
 mod common;
 

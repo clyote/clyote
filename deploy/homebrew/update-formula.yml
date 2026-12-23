@@ -1,0 +1,44 @@
+# The workflow of the tap repository (clyote/homebrew-tap, as .github/workflows/update-formula.yml).
+# It copies the formula of the latest release of clyote/clyote into the tap, with the tap's own
+# token: no token of the source repository or of a person is stored anywhere. It runs daily; run it
+# by hand right after a release with `gh workflow run update-formula.yml --repo clyote/homebrew-tap`.
+# GitHub stops a schedule after 60 days without a commit; running it by hand turns it on again.
+name: Update the formula
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-formula
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Copy the formula of the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o clyote.rb \
+            https://github.com/clyote/clyote/releases/latest/download/clyote.rb
+          ruby -c clyote.rb >/dev/null
+          if cmp -s clyote.rb Formula/clyote.rb; then
+            echo "the formula is current"
+            exit 0
+          fi
+          version=$(sed -n 's/^ *version "\(.*\)"$/\1/p' clyote.rb)
+          # The contents API commits as the workflow's own bot account.
+          arguments=(-f "message=clyote $version" -f "content=$(base64 --wrap=0 clyote.rb)")
+          if [[ -f Formula/clyote.rb ]]; then
+            arguments+=(-f "sha=$(git rev-parse HEAD:Formula/clyote.rb)")
+          fi
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/Formula/clyote.rb" "${arguments[@]}" >/dev/null
+          echo "Formula/clyote.rb is now clyote $version"

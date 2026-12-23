@@ -693,6 +693,103 @@ fn the_counted_mapping_names_the_fields_it_wrote_as_null_and_never_a_value() {
 }
 
 #[test]
+fn a_text_that_is_not_the_date_or_time_of_its_column_is_nulled_and_counted() {
+    let schema = json!({
+        "type": "object",
+        "required": ["id", "since"],
+        "properties": {
+            "id": {"type": "integer"},
+            "day": {"type": "string", "format": "date"},
+            "clock": {"type": "string", "format": "time"},
+            "at": {"type": ["string", "null"], "format": "date-time"},
+            "since": {"type": "string", "format": "date-time"},
+            "updated": {"type": "string", "format": "date-time"},
+            "label": {"type": "string"}
+        }
+    });
+    let mapper = Mapper::compile_with_metadata(&schema, "parquet").unwrap();
+    let at = chrono::Utc::now();
+    let record = json!({
+        "id": 1, "since": "2026-01-01T00:00:00Z",
+        "day": "2026-02-30", "clock": "25:00:00", "at": "2026-01-01", "label": "2026-01-01x"
+    });
+    let (mapped, nulled) = mapper
+        .map_record_with_metadata_counted(0, 0, &record, at, &["id", "updated"])
+        .unwrap();
+    assert_eq!(nulled, ["at", "clock", "day"].map(str::to_owned));
+    for name in ["at", "clock", "day"] {
+        assert!(mapped.get(name).is_none(), "{name}");
+    }
+    assert_eq!(mapped["label"], "2026-01-01x");
+    let meta: Value =
+        serde_json::from_str(mapped["_clyote_metadata_json"].as_str().unwrap()).unwrap();
+    assert_eq!(meta["field_changes"][0]["field_name"], "at");
+    assert_eq!(meta["field_changes"][0]["reason_type"], "type_mismatch");
+    // The payload keeps what the source sent.
+    assert!(
+        mapped["_clyote_record_json"]
+            .as_str()
+            .unwrap()
+            .contains(r#""day":"2026-02-30""#)
+    );
+    // Every text the encoders read is kept as it is.
+    for value in [
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T00:00:00.000+0000",
+        "2026-01-01T02:00:00+02:00",
+        "2026-01-01 00:00:00",
+    ] {
+        let (mapped, nulled) = mapper
+            .map_record_with_metadata_counted(
+                0,
+                1,
+                &json!({"id": 2, "since": value, "at": value}),
+                at,
+                &["id"],
+            )
+            .unwrap();
+        assert!(nulled.is_empty(), "{value}");
+        assert_eq!(mapped["at"], value);
+    }
+    // The empty text is no date either.
+    let (_, nulled) = mapper
+        .map_record_with_metadata_counted(
+            0,
+            2,
+            &json!({"id": 3, "since": "2026-01-01T00:00:00Z", "at": ""}),
+            at,
+            &["id"],
+        )
+        .unwrap();
+    assert_eq!(nulled, ["at".to_owned()]);
+    // A required column and a key column (the cursor) refuse the record and name the field.
+    for (record, path) in [
+        (json!({"id": 4, "since": "yesterday"}), "/since"),
+        (
+            json!({"id": 4, "since": "2026-01-01T00:00:00Z", "updated": "soon"}),
+            "/updated",
+        ),
+    ] {
+        let error = mapper
+            .map_record_with_metadata(0, 3, &record, at, &["id", "updated"])
+            .unwrap_err();
+        assert_eq!(error.code(), "CLY-MAPPING-INCOMPATIBLE");
+        assert_eq!(error.path(), path);
+    }
+    // Without a meta column the change could not be recorded: the record fails.
+    let error = Mapper::compile(&schema, "parquet")
+        .unwrap()
+        .map_record(
+            0,
+            4,
+            &json!({"id": 5, "since": "2026-01-01T00:00:00Z", "day": "soon"}),
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "CLY-MAPPING-INCOMPATIBLE");
+    assert_eq!(error.path(), "/day");
+}
+
+#[test]
 fn a_content_identity_mapper_gives_a_row_one_raw_id_in_every_run_and_position() {
     let mut mapper = Mapper::compile_with_metadata(
         &json!({"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"}}}),
@@ -783,4 +880,45 @@ fn undeclared_fields_are_the_top_level_names_no_column_holds() {
     assert_eq!(undeclared, ["nested", "region"]);
     assert_eq!(mapper.undeclared_fields(&json!({"id": 1})).count(), 0);
     assert_eq!(mapper.undeclared_fields(&json!([1, 2])).count(), 0);
+}
+
+#[test]
+fn a_column_declares_text_through_nullable_unions_references_and_nested_properties() {
+    let schema = json!({
+        "type": "object",
+        "definitions": {
+            "text": {"type": "string"},
+            "inner": {"type": "object", "properties": {"code": {"$ref": "#/definitions/text"}}}
+        },
+        "properties": {
+            "plain": {"type": "string"},
+            "optional": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+            "referenced": {"$ref": "#/definitions/text"},
+            "nested": {"$ref": "#/definitions/inner"},
+            "integer": {"type": ["string", "integer"]},
+            "free": {},
+            "count": {"type": "integer"}
+        }
+    });
+    let at = |path: &[&str], value: Value| {
+        let path: Vec<String> = path.iter().map(|part| (*part).to_owned()).collect();
+        declares_text_not(&schema, &path, &value)
+    };
+    for path in [
+        &["plain"][..],
+        &["optional"],
+        &["referenced"],
+        &["nested", "code"],
+    ] {
+        for value in [json!(1), json!(1.5), json!(true), json!(null)] {
+            assert!(at(path, value.clone()), "{path:?} {value}");
+        }
+        assert!(!at(path, json!("quoted")), "{path:?}");
+    }
+    assert!(!at(&["integer"], json!(1)));
+    assert!(at(&["integer"], json!(1.5)));
+    assert!(at(&["integer"], json!(true)));
+    for path in [&["free"][..], &["count"], &["absent"], &["plain", "below"]] {
+        assert!(!at(path, json!(1)), "{path:?}");
+    }
 }

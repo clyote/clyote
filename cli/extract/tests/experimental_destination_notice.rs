@@ -37,7 +37,7 @@ fn project(name: &str, destination_and_output: &str) -> (PathBuf, PathBuf) {
 }
 
 fn validate(pipeline: &Path, json: bool) -> std::process::Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     if json {
         command.arg("--json");
     }

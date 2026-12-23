@@ -1,18 +1,18 @@
 [package]
 name = "clyote-databricks"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 description = "Unity Catalog Delta destination through the Databricks SQL Statement Execution API."
 
 [dependencies]
-clyote-core = { path = "../../core/core" }
-clyote-formats = { path = "../../core/formats" }
-clyote-http = { path = "../../core/http" }
-clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false }
-clyote-gcs-client = { path = "../../providers/gcp/gcs-client" }
+clyote-core = { path = "../../core/core", version = "=0.3.0" }
+clyote-formats = { path = "../../core/formats", version = "=0.3.0" }
+clyote-http = { path = "../../core/http", version = "=0.3.0" }
+clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.3.0", default-features = false }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.3.0" }
 chrono.workspace = true
 reqwest = { workspace = true, features = ["json"] }
 serde.workspace = true

@@ -1,0 +1,306 @@
+//! A model behind the common chat-completions request: `POST {endpoint}/chat/completions`, with
+//! the JSON schema the answer must match. Experimental. Text in, JSON out: no audio, no batch job
+//! and no thinking budget, which the block check refuses before a run.
+//!
+//! The key is a secret reference, read at the first call and sent only to the block's endpoint.
+//! Redirects are not followed, a request is never sent twice and no provider text is kept.
+//!
+//! An answer without `usage` is charged as the estimated input and the whole output the request
+//! allows, so no call passes a budget unseen.
+
+use std::io::Read;
+use std::time::{Duration, Instant, SystemTime};
+
+use clyote_core::execution::SecretPort;
+use clyote_enrich::{
+    Charge, Model, ModelError, ModelErrorKind, ModelPart, ModelRequest, ModelResponse, Pricing,
+    TokenCount, Usage,
+};
+use clyote_http::{HardenedOptions, hardened_blocking_client};
+use clyote_runtime::composition::LazySecrets;
+use reqwest::header::{AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
+use serde_json::{Value, json};
+
+use crate::vertex::{http_error, json_schema, response_validator};
+
+const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
+/// The bytes of one token in the local estimate. The request has no call that counts tokens.
+const ESTIMATE_BYTES_PER_TOKEN: u64 = 3;
+
+#[derive(Clone, Debug)]
+pub struct ChatConfig {
+    /// The base URL; `/chat/completions` is added to it.
+    pub endpoint: String,
+    /// The secret reference of the key. None sends no `Authorization`, as a local model needs.
+    pub api_key_secret: Option<String>,
+    pub pricing: Pricing,
+    pub request_timeout: Duration,
+}
+
+/// Reads the value of a secret reference, or nothing when it cannot be read.
+pub type KeyReader = fn(&str, Duration) -> Option<String>;
+
+/// The key from this build's secret backends.
+pub(crate) fn read_key(reference: &str, timeout: Duration) -> Option<String> {
+    clyote_runtime::composition::register_secret_syntaxes();
+    LazySecrets::default()
+        .access(reference, timeout)
+        .ok()
+        .map(|secret| secret.value)
+}
+
+pub struct ChatModel {
+    config: ChatConfig,
+    keys: KeyReader,
+    client: Option<reqwest::blocking::Client>,
+    authorization: Option<HeaderValue>,
+}
+
+impl std::fmt::Debug for ChatModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChatModel").finish_non_exhaustive()
+    }
+}
+
+impl ChatModel {
+    pub fn new(config: ChatConfig) -> Result<Self, ModelError> {
+        if !clyote_enrich::is_chat_base(&config.endpoint) || config.request_timeout.is_zero() {
+            return Err(ModelError::new(ModelErrorKind::InvalidRequest));
+        }
+        Ok(Self {
+            config,
+            keys: read_key,
+            client: None,
+            authorization: None,
+        })
+    }
+
+    fn authorization(&mut self) -> Result<Option<HeaderValue>, ModelError> {
+        let Some(reference) = &self.config.api_key_secret else {
+            return Ok(None);
+        };
+        if self.authorization.is_none() {
+            let auth = || ModelError::new(ModelErrorKind::Auth);
+            let key = (self.keys)(reference, self.config.request_timeout).ok_or_else(auth)?;
+            let mut value =
+                HeaderValue::from_str(&format!("Bearer {}", key.trim())).map_err(|_| auth())?;
+            value.set_sensitive(true);
+            self.authorization = Some(value);
+        }
+        Ok(self.authorization.clone())
+    }
+
+    fn post(&mut self, body: &Value) -> Result<Value, ModelError> {
+        let started = Instant::now();
+        let authorization = self.authorization()?;
+        let transport = || ModelError::new(ModelErrorKind::Transport);
+        let invalid = || ModelError::new(ModelErrorKind::InvalidOutput);
+        if self.client.is_none() {
+            self.client = Some(
+                hardened_blocking_client(&HardenedOptions {
+                    https_only: self.config.endpoint.starts_with("https://"),
+                    never_retry: true,
+                    ..HardenedOptions::https()
+                })
+                .map_err(|_| transport())?,
+            );
+        }
+        let timeout = self
+            .config
+            .request_timeout
+            .checked_sub(started.elapsed())
+            .filter(|remaining| !remaining.is_zero())
+            .ok_or_else(transport)?;
+        let url = format!(
+            "{}/chat/completions",
+            self.config.endpoint.trim_end_matches('/')
+        );
+        let mut request = self
+            .client
+            .as_ref()
+            .ok_or_else(transport)?
+            .post(url)
+            .timeout(timeout)
+            .header(CONTENT_TYPE, "application/json")
+            .body(
+                serde_json::to_vec(body)
+                    .map_err(|_| ModelError::new(ModelErrorKind::InvalidRequest))?,
+            );
+        if let Some(authorization) = authorization {
+            request = request.header(AUTHORIZATION, authorization);
+        }
+        let mut response = request.send().map_err(|_| transport())?;
+        let retry_after = response
+            .headers()
+            .get(RETRY_AFTER)
+            .and_then(|value| value.to_str().ok());
+        if let Some(error) = http_error(response.status().as_u16(), retry_after, SystemTime::now())
+        {
+            return Err(error);
+        }
+        if response
+            .headers()
+            .get_all(CONTENT_ENCODING)
+            .iter()
+            .any(|value| value != "identity")
+        {
+            return Err(invalid());
+        }
+        let mut bytes = Vec::new();
+        response
+            .by_ref()
+            .take(MAX_RESPONSE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| transport())?;
+        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
+            return Err(invalid());
+        }
+        serde_json::from_slice(&bytes).map_err(|_| invalid())
+    }
+}
+
+/// The text of the user message. An audio part cannot be sent.
+fn user_text(request: &ModelRequest) -> Result<String, ModelError> {
+    let invalid = || ModelError::new(ModelErrorKind::InvalidRequest);
+    if request.parts.is_empty() || request.model.is_empty() {
+        return Err(invalid());
+    }
+    let texts = request
+        .parts
+        .iter()
+        .map(|part| match part {
+            ModelPart::Text(text) => Ok(text.as_str()),
+            ModelPart::Audio { .. } => Err(invalid()),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(texts.join("\n"))
+}
+
+pub(crate) fn request_body(request: &ModelRequest) -> Result<Value, ModelError> {
+    if request.max_output_tokens == 0 {
+        return Err(ModelError::new(ModelErrorKind::InvalidRequest));
+    }
+    Ok(json!({
+        "model": request.model,
+        "messages": [
+            {"role": "system", "content": request.system_instruction},
+            {"role": "user", "content": user_text(request)?},
+        ],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "answer", "schema": json_schema(&request.response_schema)},
+        },
+        "temperature": 0,
+        "seed": request.seed,
+        "max_tokens": request.max_output_tokens,
+    }))
+}
+
+fn charge(response: &Value, pricing: Pricing) -> Option<Charge> {
+    let usage = Usage {
+        input_tokens: response["usage"]["prompt_tokens"].as_u64()?,
+        input_audio_tokens: 0,
+        output_tokens: response["usage"]["completion_tokens"].as_u64()?,
+        thoughts_tokens: 0,
+    };
+    Some(Charge {
+        usage,
+        cost_usd: usage.cost_usd(&pricing)?,
+    })
+}
+
+fn answer(response: &Value, validator: &jsonschema::Validator) -> Result<Value, ModelError> {
+    let invalid = || ModelError::new(ModelErrorKind::InvalidOutput);
+    let choice = &response["choices"][0];
+    if !choice["message"]["refusal"].is_null() {
+        return Err(ModelError::new(ModelErrorKind::Blocked));
+    }
+    match choice["finish_reason"].as_str() {
+        Some("stop") => {}
+        Some("length") => return Err(ModelError::new(ModelErrorKind::OutputTruncated)),
+        Some("content_filter") => return Err(ModelError::new(ModelErrorKind::Blocked)),
+        _ => return Err(invalid()),
+    }
+    let text = choice["message"]["content"].as_str().ok_or_else(invalid)?;
+    let output: Value = serde_json::from_str(text).map_err(|_| invalid())?;
+    if !validator.is_valid(&output) {
+        return Err(invalid());
+    }
+    Ok(output)
+}
+
+/// The input tokens of `request`, estimated from its bytes.
+fn estimated_input(request: &ModelRequest) -> Result<u64, ModelError> {
+    let bytes = user_text(request)?.len()
+        + request.system_instruction.len()
+        + request.response_schema.to_string().len();
+    Ok((bytes as u64).div_ceil(ESTIMATE_BYTES_PER_TOKEN))
+}
+
+/// What an answer without `usage` is charged: the estimated input and the whole output the request
+/// allows.
+fn assumed_charge(request: &ModelRequest, pricing: Pricing) -> Result<Charge, ModelError> {
+    let usage = Usage {
+        input_tokens: estimated_input(request)?,
+        input_audio_tokens: 0,
+        output_tokens: u64::from(request.max_output_tokens),
+        thoughts_tokens: 0,
+    };
+    let cost_usd = usage
+        .cost_usd(&pricing)
+        .ok_or_else(|| ModelError::new(ModelErrorKind::InvalidRequest))?;
+    Ok(Charge { usage, cost_usd })
+}
+
+/// The answer and its cost. A billed answer that cannot be used keeps its charge.
+pub(crate) fn parse_response(
+    response: &Value,
+    validator: &jsonschema::Validator,
+    pricing: Pricing,
+    model: &str,
+    assumed: Charge,
+) -> Result<ModelResponse, ModelError> {
+    let charge = charge(response, pricing).unwrap_or(assumed);
+    let output = answer(response, validator).map_err(|mut error| {
+        error.charge = Some(charge);
+        error
+    })?;
+    Ok(ModelResponse {
+        output,
+        model_version: response["model"]
+            .as_str()
+            .filter(|version| !version.is_empty())
+            .unwrap_or(model)
+            .to_owned(),
+        usage: charge.usage,
+        cost_usd: charge.cost_usd,
+    })
+}
+
+impl Model for ChatModel {
+    fn generate(&mut self, request: &ModelRequest) -> Result<ModelResponse, ModelError> {
+        let validator = response_validator(&request.response_schema)?;
+        let body = request_body(request)?;
+        let pricing = self.config.pricing;
+        let assumed = assumed_charge(request, pricing)?;
+        let response = self.post(&body).map_err(|mut error| {
+            // A successful status with a body that cannot be read was still generated.
+            if error.kind == ModelErrorKind::InvalidOutput {
+                error.charge = Some(assumed);
+            }
+            error
+        })?;
+        parse_response(&response, &validator, pricing, &request.model, assumed)
+    }
+
+    fn count_tokens(&mut self, request: &ModelRequest) -> Result<TokenCount, ModelError> {
+        Ok(TokenCount {
+            total_tokens: estimated_input(request)?,
+            audio_tokens: 0,
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/chat/tests.rs"]
+mod tests;

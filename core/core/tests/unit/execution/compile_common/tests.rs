@@ -18,7 +18,13 @@ const REPLACED_LITERALS: &[(&str, &[&str])] = &[
     ),
     (
         "CursorPaging",
-        &["cursor_value", "stop_condition", "page_size", "$params"] as &[&str],
+        &[
+            "cursor_value",
+            "start_cursor",
+            "stop_condition",
+            "page_size",
+            "$params",
+        ] as &[&str],
     ),
     (
         "ErrorRules",

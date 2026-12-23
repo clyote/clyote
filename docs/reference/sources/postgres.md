@@ -5,16 +5,16 @@
 | Fact | postgres |
 |---|---|
 | Status | Tested. Change capture is Experimental. |
-| Cargo feature | `postgres` |
+| Cargo feature | `postgres` (in the `clyote` executable by default). `postgres-iam`, IAM database authentication, is opt-in. |
 | Sync modes | `full_refresh`; `incremental` when the stream declares a `cursor_field` (an integer cursor by default, or `cursor_kind: datetime`), or with change capture. |
-| Change capture | Yes. `replication_method: cdc`, by logical replication. Experimental: one test runs against a real server. |
+| Change capture | Yes. `replication_method: cdc`, by logical replication. Experimental. |
 | What a stream is | One table. |
 | Required settings | `host`, `database`, `username`. |
-| Against a real server | Run against disposable PostgreSQL 17 servers in this repository's tests. Change capture has one live test. Not run against a managed service. |
+| Against a real server | The CI tests run against disposable PostgreSQL 17 servers, and run the `clyote` executable for whole tables, a `cursor_field` stream and change capture. Not run against a managed service. |
 
 
 > [!NOTE]
-> **Experimental (`replication_method: cdc`).** Change capture on the PostgreSQL source is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service beyond a single live capture test; behaviour and settings may change before 0.1.0.
+> **Experimental (`replication_method: cdc`).** Change capture on the PostgreSQL source is experimental: tested against stand-ins and a disposable PostgreSQL server, not against a managed service; behaviour and settings may change.
 
 The `postgres` source type reads relational tables. It is a built-in source type beside `api`
 (HTTP APIs described by a manifest), with its own document (`kind: postgres`); it does not
@@ -28,14 +28,18 @@ streams:
   - name: orders
     schema: public
     table: orders
-    primary_key: [id]
+    primary_key:
+      - id
     cursor_field: updated_id
     json_schema:
       type: object
       properties:
-        id: { type: integer }
-        updated_id: { type: integer }
-        total: { type: number }
+        id:
+          type: integer
+        updated_id:
+          type: integer
+        total:
+          type: number
 ```
 
 A manifest of this type is saved as `manifests/<id>/manifest.yaml` of the bundle, with `api_version: clyote/v1`
@@ -47,26 +51,28 @@ its secret reference and its host policy, and the `destination` block names wher
 api_version: clyote/v1
 kind: pipeline
 id: orders-prod
-source:
-  manifest: orders-db
-  config:
-    host: db.example.internal
-    port: 5432
-    database: commerce
-    username: clyote_reader
-    ssl_mode: verify-full
-  secrets:
-    password: projects/example/secrets/postgres-reader/versions/latest
-destination:
-  manifest: local
-  config:
-    path: data
-    format: parquet
-output:
-  write_mode: append
-streams:
-  - name: orders
-    sync_mode: incremental
+
+extract:
+  source:
+    manifest: orders-db
+    config:
+      host: db.example.internal
+      port: 5432
+      database: commerce
+      username: clyote_reader
+      ssl_mode: verify-full
+    secrets:
+      password: projects/example/secrets/postgres-reader/versions/latest
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    write_mode: append
 ```
 
 `verify-full` is the default. TLS is required and the system TLS verifier checks
@@ -82,25 +88,33 @@ neither is compatible with `ssl_mode: disable`. The database user should have re
 The adapter supports full refresh and two cursor kinds. An integer
 incrementing cursor (`cursor_kind: incrementing`, the default) reads an
 `int2`, `int4` or `int8` column. A datetime cursor (`cursor_kind: datetime`)
-reads a `timestamp` or `timestamptz` column; the committed state is an RFC
-3339 UTC string, and the page predicate uses the column's own type. A
-datetime stream declares it next to the cursor:
+reads a `date`, `timestamp` or `timestamptz` column; the committed state is an
+RFC 3339 UTC string, and the bound is sent with the column's own type. How ties,
+time zones and NULL are treated is in
+[database cursor columns](README.md#cursor-columns-of-database-sources). A
+stream of the manifest declares it next to the cursor (without `streams` in the
+manifest, the same two lines go in the stream of the Pipeline):
 
 ```yaml
 streams:
   - name: orders
     schema: public
     table: orders
-    primary_key: [id]
+    primary_key:
+      - id
     cursor_field: updated_at
     cursor_kind: datetime
     json_schema:
       type: object
       properties:
-        id: { type: integer }
-        updated_at: { type: string, format: date-time }
+        id:
+          type: integer
+        updated_at:
+          type: string
+          format: date-time
 ```
- Each query streams rows into batches of at most 512 records and
+
+Each query streams rows into batches of at most 512 records and
 enforces the run's response-byte limit per serialized record together with the
 shared total-byte, record, page, and deadline limits. PostgreSQL computes the
 serialized row size, and oversized row contents are rejected before transfer to
@@ -193,17 +207,16 @@ unsupported type changes reject. Concurrent DDL is not a supported migration
 protocol. Timestamp payloads retain server formatting and timezone behavior;
 JSON timestamp strings receive no implicit timezone conversion.
 
-## Integer cursor boundaries and resource limits
+## Cursor boundaries and resource limits
 
-An incremental cursor must be an int2/int4/int8 column with non-null values. Its
-values must increase across new source changes. Resumed reads use `cursor >
-committed_cursor`; comparisons support the entire signed 64-bit state range,
-also for smaller integer columns. Imported decimal-string states retain the
-same int64 bounds. Existing ties above a boundary are read together, but a
-record arriving later at or below the committed boundary is excluded. Updates
-must advance the cursor, deletes are not detected, and neither a timestamp
-tie policy nor CDC is implied. A full-refresh snapshot does not advance an
-incremental cursor.
+A cursor column must not hold NULL. Resumed reads use `cursor > committed_cursor`
+for an integer column and `cursor >= committed_cursor` for a date or time column,
+where the rows already delivered at that instant are left out
+([database cursor columns](README.md#cursor-columns-of-database-sources)). Integer
+comparisons support the entire signed 64-bit state range, also for smaller integer
+columns, and imported decimal-string states retain the same int64 bounds. Updates
+must move the cursor forward, deletes are not detected, and a cursor is not change
+capture. A full-refresh snapshot does not advance an incremental cursor.
 
 The response-byte limit caps each server-encoded record and the sum of encoded
 record bytes in a batch. The total-byte budget spans all selected streams.
@@ -214,13 +227,9 @@ bounded current record alongside a bounded batch and driver buffers. Decoded
 JSON allocation overhead is not equal to serialized bytes. Row-count scaling
 and batch measurements are recorded separately from destination writer memory.
 
-Disposable PostgreSQL 17 tests cover JSON precision/null/scalar roots, rejected
-values and schema changes, signed cursor boundaries, persisted shared cursor
-reads, real Avro/Parquet payload round trips and source/sink failure followed by
-retry. The A4 report
-records exact commands, image digest, counts, measured memory and review status.
-No named consumer was identified during this extension; the use case is mixed
-relational/document tables rather than a claim of demonstrated customer demand.
+The tests run against a disposable PostgreSQL 17 server. They cover JSON precision, nulls and scalar
+roots, rejected values and schema changes, signed cursor boundaries, cursor reads that go on in a
+second process, Avro and Parquet round trips, and a source or a sink that fails and is retried.
 
 ## Change capture
 
@@ -242,6 +251,22 @@ its commit record lies after the committed position and the snapshot did not con
 rows), so every row of one transaction carries the same value. The slot is advanced only to
 positions a destination already committed, and only when every selected stream has one.
 
+A stream of change capture names an ordinary table that the server writes to its log.
+`CLY-POSTGRES-CDC-RELATION-UNSUPPORTED` refuses the others, in `check` and in `run`, and says what
+to name instead:
+
+- a partitioned table, because the log names the partition of each change: make one stream for each
+  partition;
+- a table that other tables inherit from, because its rows can live in the child;
+- a view, a materialized view and a foreign table, which have no changes in the log, and an unlogged
+  table;
+- a table the server does not have.
+
+The server leaves out of an update a large value that the update did not change, and the column is
+null in that row. `check` names the columns stored that way, and `run` warns with the number of
+changes that arrived without a value. `ALTER TABLE orders REPLICA IDENTITY FULL` makes the server
+send it from then on.
+
 A run is refused with `CLY-EXECUTION-SOURCE-CURSOR-INVALID` when the slot is missing, when it
 was advanced past a committed position, or when the committed token belongs to another slot or
 was written before positions were commit positions. The changes in between cannot be read
@@ -260,29 +285,9 @@ written before it stay in the table. See the
 [output contract](../output-contract.md#change-capture-fields). Schema changes are not
 emitted as records.
 
-## Verification environments
+## What was tested
 
-A later integration pass corrected the test fixture's durable secret-version
-pin and ran all five exact PostgreSQL checks successfully. That
-recorded PostgreSQL 17 result
-belongs to the previous server/test snapshot; it is separate from resumed
-verification. The original A4 report retains its earlier failed attempts.
-
-The database tests execute fixture SQL, so they require both
-`CLYOTE_TEST_POSTGRES_DISPOSABLE=1` and an explicit nonzero u16
-`CLYOTE_TEST_POSTGRES_PORT`. Pipelines stay on `127.0.0.1`; missing or malformed
-selection refuses before opening the connection. The marker acknowledges that
-the selected database is an owned disposable fixture. It does not discover or
-authorize an ambient database. The shared hosted gate uses the same five exact
-test names and checks that every selected test actually executed.
-
-No PostgreSQL server on the host was available during resumed verification, and
-local Docker/Linux VMs remained off. Database checks therefore require the
-hosted disposable PostgreSQL 17 environment. The ordinary host-only
-`decoded_json_values_roundtrip_payload_and_declared_columns_in_real_formats`
-test exercises the production decoder, shared mapper and real Avro/Parquet
-writers/readers for both payload and declared mixed JSON columns. It verifies
-numeric precision, scalar roots, Unicode and reserved-key objects without
-claiming SQL, transport, managed-service or new memory evidence. Exact resumed
-results and remaining hosted checks are in the
-A4 resumed report.
+The `postgres` job of the Gate runs these tests against PostgreSQL 17 on every pull request. No managed
+service was tested. To run them yourself, use a disposable server: they execute SQL of their own, so
+they need `CLYOTE_TEST_POSTGRES_DISPOSABLE=1` and the port in `CLYOTE_TEST_POSTGRES_PORT`, and connect
+only to `127.0.0.1`. `dev/scripts/test-postgres-local.sh` starts one.

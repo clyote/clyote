@@ -90,10 +90,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
 
     /// One page of `stream` was read: it counts in the run's report and, with an observer, in the
     /// per-stream page counter. Only the stream name crosses the observer port.
-    fn note_page(&mut self, stream: &Stream) {
+    fn note_page(&mut self, window: &Window<'_>) {
         self.report.pages += 1;
+        // A parent's pages are read to find the partitions, not to fill its child's rows.
+        if !window.parent {
+            self.sink.api_pages(window.index, 1);
+        }
         if let Some(observer) = &self.plan.request_observer {
-            observer.pages_read(&stream.metric_stream, 1);
+            observer.pages_read(&window.stream.metric_stream, 1);
         }
     }
 
@@ -121,6 +125,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         self.report.partitions += 1;
         // A stream the server keeps open is read one micro-batch per call, not page by page.
         if let Some(streaming) = stream.streaming.as_deref() {
+            if !auxiliary && matches!(self.mode, Mode::Sample { .. }) {
+                self.report.sampled_streams.insert(index);
+            }
             return self.read_streaming_window(window, interval, collected, &streaming.settings);
         }
         // A full-refresh stream that continues starts after the last page an earlier attempt
@@ -141,12 +148,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             let chunks_count = stream
                 .property_chunks()
                 .map_or(1, |(chunks, _)| chunks.len());
-            if !auxiliary
-                && let Mode::Sample { pages } = self.mode
-                && !self.usage.reserve_sample_pages(chunks_count, pages)
-            {
-                self.report.incomplete_sampling = true;
-                return Ok(WindowRead::Stop);
+            // A parent is read to find the partitions: it takes none of a sample's pages.
+            if !auxiliary && let Mode::Sample { pages } = self.mode {
+                if !self.usage.reserve_sample_pages(index, chunks_count, pages) {
+                    self.report.incomplete_sampling = true;
+                    return Ok(WindowRead::Stop);
+                }
+                self.report.sampled_streams.insert(index);
             }
             if chunks_count > 1 {
                 self.usage.reserve_pages(chunks_count, self.limits.pages)?;
@@ -208,7 +216,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             }
                             ignored |= window.parent && body.status == 202;
                             if self.note_partition_accepted(window.index, body.status) {
-                                self.note_page(stream);
+                                self.note_page(window);
                                 break None;
                             }
                             self.note_validators(
@@ -260,7 +268,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 records_since_reset = records_since_reset
                     .checked_add(page.page_records)
                     .ok_or(ExecutionError::Budget)?;
-                self.note_page(stream);
+                self.note_page(window);
                 match self.after_page(
                     window,
                     interval,
@@ -360,7 +368,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         stream.request(&context, &page_state, Some(chunk_index))?
                     };
                     let response = self.send_stream_request(stream, request)?;
-                    self.note_page(stream);
+                    self.note_page(window);
                     let mut expanded_bytes = 0;
                     let json = stream.decoder.decode(
                         &response.body,
@@ -464,7 +472,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         Ok(Sent::Buffered(response)) => {
                             ignored |= window.parent && response.status == 202;
                             if self.note_partition_accepted(window.index, response.status) {
-                                self.note_page(stream);
+                                self.note_page(window);
                                 break 'pages;
                             }
                             self.note_validators(
@@ -629,7 +637,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             page_records,
             record_count,
             cursor_candidate,
+            cursor_values,
         } = self.deliver_records(window, interval, split, &view, extracted_records, collected)?;
+        self.settle_page_cursor(window, cursor_values)?;
         if let Some(candidate) = cursor_candidate {
             self.cursor_candidates.insert(window.index, candidate);
         }
@@ -641,7 +651,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 .property_chunks()
                 .is_some_and(|(chunks, _)| chunks.len() > 1)
         {
-            self.note_page(stream);
+            self.note_page(window);
         }
         let _ = record_count;
         let flow = self.after_page(
@@ -911,12 +921,29 @@ pub(super) struct Delivered {
     pub(super) record_count: usize,
     /// The stream's cursor after this batch, to adopt once the page is complete.
     pub(super) cursor_candidate: Option<Value>,
+    /// What the cursor values of the batch were, judged over the whole page.
+    pub(super) cursor_values: super::cursor_values::PageCursor,
+}
+
+/// The destination's schema for the records `window` delivers, or the stream's own where no
+/// destination maps them: a parent read, or a destination that converts records itself.
+pub(super) fn column_schema<'a>(
+    plan: &'a execution::ExecutionPlan,
+    window: &Window<'a>,
+) -> Option<&'a Value> {
+    plan.mapper_of(window.index)
+        .filter(|_| !window.parent)
+        .and_then(crate::mapping::Mapper::declared_schema)
+        .or(window.stream.schema_document.as_deref())
 }
 
 /// Judges a page's records one at a time: the client-side window, the record filter and the
 /// transformations, and the split-reset bookkeeping.
 pub(super) struct Judge<'a> {
     pub(super) stream: &'a Stream,
+    /// The schema that declares the columns the kept records are written in; see
+    /// [`column_schema`].
+    pub(super) columns: Option<&'a Value>,
     pub(super) client_window:
         Option<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)>,
     pub(super) repair: Option<super::repair::RepairFilter<'a>>,
@@ -979,6 +1006,7 @@ impl Judge<'_> {
         let original = splits_by_cursor.then(|| source_record.clone());
         let mut record = source_record;
         let outside_range = std::cell::Cell::new(0usize);
+        let client_filtered = std::cell::Cell::new(0usize);
         let keep_record = |record: &Value| -> Result<bool> {
             // A repair keeps the records of its window: one outside the range is counted, one
             // elsewhere in the range belongs to another window, and one without a date the
@@ -1006,6 +1034,7 @@ impl Judge<'_> {
                 && let Ok(at) = parse_cursor_datetime(cursor, value)
                 && !(from <= at && at <= to)
             {
+                client_filtered.set(client_filtered.get() + 1);
                 return Ok(false);
             }
             let Some(filter) = &stream.record_filter else {
@@ -1032,6 +1061,7 @@ impl Judge<'_> {
             for transformation in &stream.transformations {
                 transformation.apply(
                     record,
+                    self.columns,
                     filter_context,
                     json,
                     headers,
@@ -1046,12 +1076,14 @@ impl Judge<'_> {
             apply_transformations(&mut record)?;
             if !keep_record(&record)? {
                 batch.outside_range += outside_range.get();
+                batch.client_filtered += client_filtered.get();
                 return Ok(());
             }
             original
         } else {
             if !keep_record(&record)? {
                 batch.outside_range += outside_range.get();
+                batch.client_filtered += client_filtered.get();
                 return Ok(());
             }
             let original = snapshot(&record)?;
@@ -1144,6 +1176,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             originals: OriginalSidecar::default(),
             dropped_after_reset: 0,
             outside_range: 0,
+            client_filtered: 0,
         };
         {
             let context = Context {
@@ -1155,6 +1188,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             };
             let judge = Judge {
                 stream: window.stream,
+                columns: column_schema(self.plan, window),
                 client_window: window.client_window,
                 repair: window.repair,
                 context: &context,

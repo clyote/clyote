@@ -5,13 +5,13 @@
 //! - full refresh (`append`, `overwrite`, `overwrite_deduped`) and incremental (`append`,
 //!   `append_deduped`) runs against a local loopback HTTP source;
 //! - `clyote status` on a committed run;
-//! - `clyote state reset` (refused on mismatching confirmation, committed on exact confirmation,
+//! - `clyote reset state` (refused on mismatching confirmation, committed on exact confirmation,
 //!   followed by a fresh incremental replay from the start cursor);
 //! - two concurrent `clyote run` processes on one pipeline (one commits, the other is refused);
 //! - a run killed between staging and the commit pointer write, followed by recovery on the next
 //!   run (committed view intact) and staging garbage collection of the killed attempt's leftover;
-//! - the output contract migration of `clyote-ops migrate` on a destination made version 2
-//!   (`object_store_emulators/migration.rs`), through the `clyote` and `clyote-ops` binaries.
+//! - the output contract migration of `clyote ops migrate` on a destination made version 2
+//!   (`object_store_emulators/migration.rs`), through the `clyote` and `clyote ops` binaries.
 //!
 //! Every test is `#[ignore]`d by default and returns early unless its emulator environment variable
 //! is set.
@@ -317,7 +317,7 @@ output:
 }
 
 fn clyote_cmd(workspace: &Workspace, args: &[&str], envs: &[(&str, &str)]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     cmd.current_dir(workspace.path())
         .args(args)
         .stdin(Stdio::null())
@@ -693,6 +693,9 @@ fn run_full_proof<S, F>(
             "fr-app-2",
             "--pipeline",
             conn_fr_append.to_str().unwrap(),
+            // This run writes its part on a thread of its own, with the store's own client.
+            "--parallel",
+            "8",
         ],
         envs,
     );
@@ -827,7 +830,7 @@ fn run_full_proof<S, F>(
     assert_eq!(row_pairs(&rows), vec![(20, "v2".into())]);
 
     // -------------------------------------------------------------------------
-    // 4. Incremental + append, status, and state reset with confirmation
+    // 4. Incremental + append, show run, and reset state with confirmation
     // -------------------------------------------------------------------------
     let inc_conn_id = format!("{label}-inc-append");
     let conn_inc_append = write_pipeline(
@@ -861,15 +864,15 @@ fn run_full_proof<S, F>(
         .expect("run_id in JSON output")
         .to_owned();
 
-    // clyote status on the committed run
+    // clyote show run on the committed run
     let (status_out, status_json) = run_sync(
         &workspace,
         &[
-            "status",
+            "show",
+            "run",
+            &run1_id,
             "--pipeline",
             conn_inc_append.to_str().unwrap(),
-            "--run-id",
-            &run1_id,
             "--json",
         ],
         envs,
@@ -909,42 +912,39 @@ fn run_full_proof<S, F>(
         vec![(1, "r1".into()), (2, "r2".into()), (3, "r3".into())]
     );
 
-    // state reset with wrong confirmation is refused (exit 2)
+    // reset state without --yes, and with no terminal to type the stream back, is refused (exit 2)
     let (bad_reset, _) = run_sync(
         &workspace,
         &[
-            "state",
             "reset",
+            "state",
             "--pipeline",
             conn_inc_append.to_str().unwrap(),
-            "--stream-key",
+            "--stream",
             "items",
-            "--confirm",
-            "wrong-stream",
         ],
         envs,
     );
     assert_eq!(bad_reset.status.code(), Some(2));
 
-    // state reset with matching confirmation succeeds
+    // reset state with --yes succeeds
     let (good_reset, _) = run_sync(
         &workspace,
         &[
-            "state",
             "reset",
+            "state",
             "--pipeline",
             conn_inc_append.to_str().unwrap(),
-            "--stream-key",
+            "--stream",
             "items",
-            "--confirm",
-            "items",
+            "--yes",
         ],
         envs,
     );
     assert_eq!(
         good_reset.status.code(),
         Some(0),
-        "state reset stderr={}",
+        "reset state stderr={}",
         String::from_utf8_lossy(&good_reset.stderr)
     );
     let reset_stdout = String::from_utf8_lossy(&good_reset.stdout);

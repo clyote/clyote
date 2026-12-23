@@ -10,6 +10,7 @@ fn cursor(value: &str, stop: Option<&str>) -> Pagination {
             stop: stop.map(|stop| Template::parse_page(stop).unwrap()),
             parameters: json!({}),
             token: TokenOption::Unsent,
+            start: None,
         },
         reduction: None,
     }

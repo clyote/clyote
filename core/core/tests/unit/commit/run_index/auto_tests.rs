@@ -137,7 +137,7 @@ fn a_deletion_that_fails_is_logged_and_never_fails_the_write() {
             event["operator_action"]
                 .as_str()
                 .unwrap()
-                .contains("history index --collect --apply")
+                .contains("history index NAME --collect")
         );
     }
     // The index still answers.

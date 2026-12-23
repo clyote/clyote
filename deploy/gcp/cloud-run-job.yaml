@@ -15,7 +15,7 @@ spec:
           containers:
             - name: clyote
               image: "<artifact-registry-image>@sha256:<image-digest>"
-              args: ["run", "--pipeline", "gs://<config-bucket>/_clyote/config/pipelines/<pipeline>.yaml"]
+              args: ["run", "gs://<config-bucket>/_clyote/config/pipelines/<pipeline>.yaml"]
               env:
                 - name: CLYOTE_PIPELINE_CONFIG_SHA256
                   value: "<pipeline-sha256>"

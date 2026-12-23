@@ -225,11 +225,13 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
             }],
         )
     };
-    let ids = |table: &str| {
+    // Only a table of a deduplicating mode takes `FINAL`: the server refuses it on another one.
+    let read = |table: &str, modifier: &str| {
         format!(
-            "SELECT groupArray(id) FROM (SELECT id FROM default.`{table}` FINAL ORDER BY id) FORMAT TabSeparated"
+            "SELECT groupArray(id) FROM (SELECT id FROM default.`{table}`{modifier} ORDER BY id) FORMAT TabSeparated"
         )
     };
+    let ids = |table: &str| read(table, "");
 
     // Overwrite replaces the table, and an empty answer leaves the previous rows in place.
     let over = format!("{prefix}_over");
@@ -325,7 +327,7 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
         &rows("r6", &[2]),
     )
     .unwrap();
-    assert_eq!(sql(&mut http, &ids(&dedup)).trim(), "[2]");
+    assert_eq!(sql(&mut http, &read(&dedup, " FINAL")).trim(), "[2]");
 
     // Append adds rows, a repeated run adds nothing, and another layout is refused.
     let app = format!("{prefix}_app");

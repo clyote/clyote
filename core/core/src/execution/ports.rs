@@ -128,6 +128,13 @@ pub trait HttpPort {
         timeout: Duration,
     ) -> Result<HttpResponse>;
 
+    /// A credential the run obtained through this transport: a token an authenticator got, or one a
+    /// token endpoint's answer holds. A recorder takes it out of what it writes and every other
+    /// transport ignores it. A transport that wraps another passes it on.
+    fn credential_obtained(&mut self, value: &str) {
+        let _ = value;
+    }
+
     /// Send `request` and hand back the body as a reader instead of buffering it. `timeout`
     /// bounds the whole exchange, body included. The default buffers through
     /// [`send`](Self::send), so a port that does not stream keeps working; the runner reads
@@ -328,6 +335,11 @@ pub trait RecordSink {
     fn wants_idle_origin_schema(&self) -> bool {
         false
     }
+
+    /// `count` pages of `stream_index` were requested from the source. A call of
+    /// [`RecordSink::page`] is a batch of records, which is not the same: only a sink that reports
+    /// progress listens. A source with no request per page (a database, a file) announces none.
+    fn api_pages(&mut self, _stream_index: usize, _count: usize) {}
 
     fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<()>;
 
@@ -736,6 +748,38 @@ pub struct BudgetRefusal {
     pub records: usize,
     pub pages: usize,
     pub requests: usize,
+    /// The value of the limit that ended the run, when the limit is a count of `limits`.
+    pub ceiling: Option<usize>,
+    /// Of `max_pages` and `max_requests`, the other one allows no more than `ceiling`: raising
+    /// the first alone would stop the run at the same place.
+    pub paired: bool,
+}
+
+impl BudgetRefusal {
+    /// The limit that ended the run, its value and what raises it.
+    pub fn remedy(&self) -> String {
+        let key = match self.limit {
+            BudgetLimit::Records => "limits.max_records",
+            BudgetLimit::Pages => "limits.max_pages",
+            BudgetLimit::Requests => "limits.max_requests",
+            BudgetLimit::Partitions => "limits.max_partitions",
+            _ => return self.limit.remedy().to_owned(),
+        };
+        let Some(ceiling) = self.ceiling else {
+            return self.limit.remedy().to_owned();
+        };
+        if !self.paired {
+            return format!("The run reached {key} ({ceiling}). {}", self.limit.remedy());
+        }
+        let other = if self.limit == BudgetLimit::Pages {
+            "limits.max_requests"
+        } else {
+            "limits.max_pages"
+        };
+        format!(
+            "The run reached {key} ({ceiling}), and {other} allows no more. Raise both (at most 10000 each) or raise the provider's page size"
+        )
+    }
 }
 
 /// A destination collector that turns completed source pages into its own
@@ -887,6 +931,14 @@ pub trait ObjectPort {
 
     /// Where this destination lands raw files beside its data, when it can hold them.
     fn file_sinks(&self) -> Option<std::sync::Arc<dyn super::FileSinkProvider>> {
+        None
+    }
+
+    /// Another handle of this store, which a thread of its own may write immutable objects with
+    /// while the run's thread goes on. `None`, the default, keeps every write on the run's
+    /// thread: the answer of a store that supervises the run's lease or bounds a shared budget on
+    /// each call. A handle writes what this store writes, under the same rules.
+    fn fork_for_writer(&self) -> Option<Box<dyn ObjectPort + Send>> {
         None
     }
 }

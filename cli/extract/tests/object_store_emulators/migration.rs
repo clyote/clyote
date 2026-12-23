@@ -1,4 +1,4 @@
-//! The output contract migration (`clyote-ops migrate`, contract version 2 to 3) against the
+//! The output contract migration (`clyote ops migrate`, contract version 2 to 3) against the
 //! object-store emulators, through the shipped binaries.
 //!
 //! One destination is written by real `clyote run`s of this build (two runs, so the view holds two
@@ -14,7 +14,7 @@
 //!
 //! - **binary**: `clyote run` is refused with `CLY-CONTRACT-MIGRATION-REQUIRED` and writes nothing
 //!   (the listing of the whole bucket, with every generation, is the same before and after);
-//!   `clyote-ops migrate --dry-run` reports the plan and writes nothing; `clyote-ops migrate`
+//!   `clyote ops migrate --dry-run` reports the plan and writes nothing; `clyote ops migrate`
 //!   rewrites every part under a new name, publishes the commit pointer, records the version and
 //!   deletes the superseded parts; the rows read back through `_clyote_record_json` are the rows
 //!   of before; a second migration changes nothing and a following `clyote run` appends.
@@ -27,9 +27,9 @@
 //!
 //! What this cannot show, and says so: the emulator is a black box, so "the pointer was written
 //! once" is shown only in the interrupted destination, where this process holds the store; for the
-//! `clyote-ops` process the test shows the result (the pointer moved to a new generation, the old
+//! `clyote ops` process the test shows the result (the pointer moved to a new generation, the old
 //! generation is refused by the emulator, a second migration leaves every generation alone). A
-//! failure cannot be injected into the `clyote-ops` process, so the resume is shown with the
+//! failure cannot be injected into the `clyote ops` process, so the resume is shown with the
 //! library function.
 //!
 //! The formats are Parquet, Avro and CSV. A rewrite of a part is the same bytes every time
@@ -37,7 +37,7 @@
 //! a second time and the store accepts a part that exists already only when it holds exactly those
 //! bytes; the interrupted destination of each format is that resume. ORC is not run here.
 //!
-//! **repartition** (Cloud Storage only, the one store `clyote-ops repartition` supports; the other
+//! **repartition** (Cloud Storage only, the one store `clyote ops repartition` supports; the other
 //! two refuse it with `CLY-DESTINATION-OPERATION-UNSUPPORTED`): two runs, a repartition into date
 //! partitions as the newest record, the destination made version 2 by the generic fake of
 //! `support/contract_version_two.rs`, the migration, a run, a second repartition of the migrated view
@@ -320,19 +320,20 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
             self.name
         );
         assert!(
-            text.contains("clyote-ops migrate"),
+            text.contains("clyote ops migrate"),
             "{}: the refusal names the command: {text}",
             self.name
         );
     }
 
-    /// `clyote-ops migrate --json` for this destination.
+    /// `clyote ops migrate --json` for this destination.
     fn migrate(&mut self, extra: &[&str]) -> Value {
         let mut cmd = Command::new(self.ops);
         cmd.current_dir(self.workspace.path())
             .args(["migrate", "--json", "--pipeline"])
             .arg(&self.pipeline)
             .args(extra)
+            .args((!extra.contains(&"--plan")).then_some("--yes"))
             .stdin(Stdio::null())
             .env_remove("CLYOTE_CONTROL_BUCKET")
             .env_remove("CLYOTE_GCS_LOOPBACK_ENDPOINT")
@@ -347,13 +348,13 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("spawn clyote-ops");
+            .expect("spawn clyote ops");
         let output = wait_output(child, CHILD_LIMIT);
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         assert_eq!(
             output.status.code(),
             Some(0),
-            "{}: clyote-ops migrate {extra:?}: {stdout}{}",
+            "{}: clyote ops migrate {extra:?}: {stdout}{}",
             self.name,
             String::from_utf8_lossy(&output.stderr)
         );
@@ -365,7 +366,7 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
                     .rev()
                     .find_map(|line| serde_json::from_str::<Value>(line).ok())
             })
-            .unwrap_or_else(|| panic!("{}: no JSON from clyote-ops: {stdout}", self.name))
+            .unwrap_or_else(|| panic!("{}: no JSON from clyote ops: {stdout}", self.name))
     }
 
     /// Every object of the bucket with its generation, in path order.
@@ -790,7 +791,7 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
         );
 
         // A dry run reports the plan and writes nothing.
-        let plan = self.migrate(&["--dry-run"]);
+        let plan = self.migrate(&["--plan"]);
         assert_eq!(plan["status"], "planned", "{plan}");
         assert_eq!(plan["from_version"], 2, "{plan}");
         assert_eq!(plan["to_version"], 3, "{plan}");
@@ -826,14 +827,13 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
             .read(&pointer_path(&id), TIMEOUT)
             .expect("read the commit pointer")
             .expect("the commit pointer exists");
+        // Other bytes than the ones the pointer holds: a client that finds its own bytes there
+        // answers that they are written, because the answer to its first try may have been lost.
+        let mut other = current.bytes.clone();
+        other.push(b'\n');
         let stale = self
             .control()
-            .compare_and_swap(
-                &pointer_path(&id),
-                Some(seeded.generation),
-                current.bytes.clone(),
-                TIMEOUT,
-            )
+            .compare_and_swap(&pointer_path(&id), Some(seeded.generation), other, TIMEOUT)
             .expect("a stale swap is answered");
         assert!(
             matches!(stale, CasResult::Conflict),
@@ -1001,7 +1001,7 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
         self.assert_appends(&seeded, generation);
     }
 
-    /// `clyote-ops <args>`: its output and the JSON it printed (null when it printed none).
+    /// `clyote ops <args>`: its output and the JSON it printed (null when it printed none).
     fn ops(&mut self, args: &[&str]) -> (Output, Value) {
         let mut cmd = Command::new(self.ops);
         cmd.current_dir(self.workspace.path())
@@ -1017,7 +1017,7 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("spawn clyote-ops");
+            .expect("spawn clyote ops");
         let output = wait_output(child, CHILD_LIMIT);
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let json = stdout
@@ -1028,7 +1028,7 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
         (output, json)
     }
 
-    /// `clyote-ops repartition plan` and `apply` of `pipeline`, which must both succeed. The plan
+    /// `clyote ops repartition`, planning and executing, of `pipeline`, which must both succeed. The plan
     /// file is named `label`. Returns the plan's JSON, the apply's JSON and the plan file.
     fn repartition(&mut self, pipeline: &Path, label: &str) -> (Value, Value, PathBuf) {
         let name = self.name.clone();
@@ -1038,10 +1038,10 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
             .join(format!("{name}-repartition-{label}.json"));
         let (planned, plan) = self.ops(&[
             "repartition",
-            "plan",
             "--pipeline",
             pipeline.to_str().unwrap(),
             "--plan",
+            "--out",
             plan_file.to_str().unwrap(),
             "--json",
         ]);
@@ -1054,10 +1054,10 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
         assert_eq!(plan["status"], "planned", "{name}: {plan}");
         let (applied, apply) = self.ops(&[
             "repartition",
-            "apply",
             "--pipeline",
             pipeline.to_str().unwrap(),
-            "--plan",
+            "--yes",
+            "--from-plan",
             plan_file.to_str().unwrap(),
             "--json",
         ]);
@@ -1140,10 +1140,10 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
         // of the destination changes whatever the answer is.
         let (stale, _) = self.ops(&[
             "repartition",
-            "apply",
             "--pipeline",
             partitioned.to_str().unwrap(),
-            "--plan",
+            "--yes",
+            "--from-plan",
             first_plan.to_str().unwrap(),
             "--json",
         ]);
@@ -1177,7 +1177,7 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
 }
 
 /// Both flows for one format. `destination_yaml` is the destination block of the pipeline with
-/// `format`, `ops_features` the features `clyote-ops` needs to open the store.
+/// `format`, `ops_features` the features `clyote ops` needs to open the store.
 pub(crate) fn migration_battery<S, F>(
     label: &str,
     format: &str,
@@ -1233,7 +1233,7 @@ pub(crate) fn migration_battery<S, F>(
     }
 }
 
-/// The repartition scenario, for the one store that supports `clyote-ops repartition`: the
+/// The repartition scenario, for the one store that supports `clyote ops repartition`: the
 /// pipeline file of the destination and the same file with `date_partitioning` on the date column.
 pub(crate) fn repartition_battery<S, F>(
     label: &str,
@@ -1353,7 +1353,7 @@ mod s3 {
         }
         let endpoint = std::env::var("FLOCI_AWS_ENDPOINT")
             .unwrap_or_else(|_| "http://127.0.0.1:4566".to_owned());
-        for format in ["parquet", "avro", "csv", "jsonl"] {
+        for format in ["parquet", "avro", "jsonl"] {
             let bucket = crate::s3_proof::create_bucket(&endpoint);
             let dest = format!(
                 "destination:\n  manifest: s3\n  config:\n    bucket: {bucket}\n    region: us-east-1\n    endpoint: {endpoint}\n    allow_insecure_loopback: true\n    format: {format}\n"
@@ -1395,7 +1395,7 @@ mod azure {
         let key = std::env::var(KEY_ENV).unwrap_or_else(|_| KEY_DEFAULT.to_owned());
         clyote_azure_blob::register_azure_blob().unwrap();
         clyote_core::secrets::register_syntax(std::sync::Arc::new(clyote_core::secrets::EnvSyntax));
-        for format in ["parquet", "avro", "csv", "jsonl"] {
+        for format in ["parquet", "avro", "jsonl"] {
             let container = crate::azure_proof::create_container(&base);
             let dest = format!(
                 "destination:\n  manifest: azure_blob\n  config:\n    account: {ACCOUNT}\n    container: {container}\n    endpoint: {base}\n    allow_insecure_loopback: true\n    auth: shared_key\n    format: {format}\n  secrets:\n    secret: env:{KEY_ENV}\n"

@@ -68,12 +68,38 @@ impl Reader {
 
     /// Reports each key of `map` that is not in `allowed`.
     pub(crate) fn only(&mut self, map: &Map<String, Value>, allowed: &[&str], at: &str) {
+        self.only_near(map, allowed, &[], at);
+    }
+
+    /// [`Self::only`], naming the key that was probably meant when one is close: a key of
+    /// `allowed`, or one of `elsewhere`, a key of another block and how that block writes it.
+    pub(crate) fn only_near(
+        &mut self,
+        map: &Map<String, Value>,
+        allowed: &[&str],
+        elsewhere: &[(&str, &str)],
+        at: &str,
+    ) {
         for key in map.keys().filter(|key| !allowed.contains(&key.as_str())) {
-            self.push(
-                "ENR-UNKNOWN-KEY",
-                &format!("{at}/{}", segment(key)),
-                UNKNOWN,
-            );
+            let path = format!("{at}/{}", segment(key));
+            let here = allowed.iter().map(|name| (*name, None));
+            let there = elsewhere.iter().map(|(name, full)| (*name, Some(*full)));
+            let near = here
+                .chain(there)
+                .filter_map(|(name, full)| closeness(key, name).map(|score| (score, name, full)))
+                .min_by_key(|(score, ..)| *score);
+            match near {
+                Some((_, _, Some(full))) => {
+                    self.push_detail("ENR-UNKNOWN-KEY", &path, UNKNOWN, format!("set {full}"));
+                }
+                Some((_, name, None)) => self.push_detail(
+                    "ENR-UNKNOWN-KEY",
+                    &path,
+                    UNKNOWN,
+                    format!("did you mean `{name}`?"),
+                ),
+                None => self.push("ENR-UNKNOWN-KEY", &path, UNKNOWN),
+            }
         }
     }
 
@@ -180,6 +206,35 @@ impl Reader {
             }
         }
     }
+}
+
+/// How close a key that was written is to a known one, lower for closer: up to two edits, or
+/// the start of the known key's name (`max_output_tokens` of `max_output_tokens_per_item`).
+/// `None` when it is not close.
+fn closeness(written: &str, known: &str) -> Option<usize> {
+    let written = written.to_ascii_lowercase().replace('-', "_");
+    if written.len() > 64 || written.len() < 3 {
+        return None;
+    }
+    let mut row: Vec<usize> = (0..=known.len()).collect();
+    for (i, a) in written.bytes().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, b) in known.bytes().enumerate() {
+            let substituted = diagonal + usize::from(a != b);
+            diagonal = row[j + 1];
+            row[j + 1] = substituted.min(row[j] + 1).min(row[j + 1] + 1);
+        }
+    }
+    let edits = row[known.len()];
+    // Two edits of a very short name are another name.
+    if edits <= 2 && edits * 2 < known.len() {
+        return Some(edits);
+    }
+    let prefix = known
+        .strip_prefix(written.as_str())
+        .is_some_and(|rest| rest.starts_with('_'));
+    prefix.then_some(3)
 }
 
 /// A lower-case identifier of letters, digits and underscores that starts with a letter, at most

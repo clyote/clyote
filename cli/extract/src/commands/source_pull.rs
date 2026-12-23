@@ -1,8 +1,8 @@
-//! `clyote source pull <id>[@<version>]`: download one published version of an official source
+//! `clyote create manifest <id>[@<version>] --from-registry`: download one published version of an official source
 //! manifest into a bundle.
 //!
-//! The index and the files of a version come from the public repository (or from
-//! `CLYOTE_SOURCES_URL`). Every file is checked against the SHA-256 of the index before any is
+//! The index and the files of a version come from the public repository `clyote/clyote-sources` (or
+//! from `CLYOTE_SOURCES_URL`). Every file is checked against the SHA-256 of the index before any is
 //! written, and the manifest must then lower in this binary (the step the loader takes first), so
 //! a version this Clyote cannot read never replaces one it can. Then each file goes to a temporary
 //! file beside its target and is renamed into place, the manifest last, to
@@ -17,8 +17,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The environment variable that points the command at a mirror of the `sources` folder: a base URL
-/// under which `index.json` and `<id>/<version>/manifest.yaml` are served.
+/// The environment variable that points the command at a mirror of the manifests repository: a base
+/// URL under which `index.json` and `<id>/<version>/manifest.yaml` are served.
 pub(crate) const SOURCES_URL: &str = clyote_core::product::env::SOURCES_URL;
 
 /// The most bytes read of the index and of a manifest.
@@ -124,6 +124,21 @@ impl Pulled {
         })
     }
 
+    /// What `--plan` says: the same files and versions, with nothing written.
+    pub(crate) fn plan_text(&self) -> String {
+        if self.unchanged {
+            return self.text();
+        }
+        let verb = if self.replaced { "replace" } else { "write" };
+        format!(
+            "Would {verb} {} {} in {}{}; nothing was written",
+            self.id,
+            self.version,
+            self.manifest_path(),
+            self.sidecars()
+        )
+    }
+
     pub(crate) fn text(&self) -> String {
         let path = self.manifest_path();
         let sidecars = self.sidecars();
@@ -164,6 +179,8 @@ pub(crate) enum FetchFault {
 pub(crate) struct Request {
     pub(crate) id: String,
     pub(crate) version: Option<Version>,
+    /// Everything is read and checked, and nothing reaches the bundle.
+    pub(crate) plan: bool,
 }
 
 impl Request {
@@ -171,7 +188,7 @@ impl Request {
         let invalid = || {
             Refusal::new(
                 "CLY-SOURCE-PULL-ARGUMENT-INVALID",
-                "The argument is not <id> or <id>@<version>: write a manifest id from `clyote source list`, optionally followed by @ and a version as x.y.z.",
+                "The argument is not <id> or <id>@<version>: write a manifest id from `clyote list manifests`, optionally followed by @ and a version as x.y.z.",
             )
         };
         let (id, version) = match text.split_once('@') {
@@ -184,18 +201,19 @@ impl Request {
         Ok(Self {
             id: id.to_owned(),
             version,
+            plan: false,
         })
     }
 }
 
-/// The base URL of the `sources` folder: `CLYOTE_SOURCES_URL`, else the folder on the `main` branch
-/// of the public repository. A version of a manifest moves independently of the Clyote releases,
-/// so the index is read from `main`; a published entry never changes and every file is checked
+/// The base URL of the published manifests: `CLYOTE_SOURCES_URL`, else the `main` branch of the
+/// public repository `clyote/clyote-sources`, which holds `index.json` at its root. A version of a
+/// manifest moves independently of the Clyote releases, so the index is read from `main`; a published entry never changes and every file is checked
 /// against its SHA-256, so reading the branch is safe.
 pub(crate) fn base_url(environment: Option<&str>) -> String {
     match environment {
         Some(url) if !url.trim().is_empty() => url.trim().trim_end_matches('/').to_owned(),
-        _ => "https://raw.githubusercontent.com/clyote/clyote-cli/main/sources".to_owned(),
+        _ => "https://raw.githubusercontent.com/clyote/clyote-sources/main".to_owned(),
     }
 }
 
@@ -217,7 +235,7 @@ fn offline(what: &str, fault: &FetchFault) -> Refusal {
     Refusal::new(
         code,
         format!(
-            "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, or set {SOURCES_URL} to a mirror of the sources folder."
+            "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, or set {SOURCES_URL} to a mirror of the manifests repository."
         ),
     )
 }
@@ -226,7 +244,7 @@ fn index_invalid(fault: &IndexFault) -> Refusal {
     Refusal::new(
         "CLY-SOURCE-PULL-INDEX-INVALID",
         format!(
-            "The downloaded index is not usable: {}. Nothing was written. Use a mirror that serves the index of a Clyote release, or leave {SOURCES_URL} unset.",
+            "The downloaded index is not usable: {}. Nothing was written. Use a mirror of the manifests repository, or leave {SOURCES_URL} unset.",
             fault.0
         ),
     )
@@ -292,7 +310,7 @@ pub(crate) fn choose<'a>(
         return Err(Refusal::new(
             "CLY-SOURCE-PULL-ID-UNKNOWN",
             format!(
-                "The index has no manifest with the id {}. Run `clyote source list` to see the ids this release publishes.",
+                "The index has no manifest with the id {}. Run `clyote list manifests` to see the ids this release publishes.",
                 request.id
             ),
         ));
@@ -411,7 +429,7 @@ pub(crate) fn pull(
     }
 
     // The manifest must lower in this binary before anything of the version reaches the bundle:
-    // with or without --replace, and when the bundle already holds the same bytes.
+    // with or without --force, and when the bundle already holds the same bytes.
     if let Some((_, bytes, _)) = files.iter().find(|(name, _, _)| *name == MANIFEST_FILE) {
         check_lowers(&request.id, &entry.version, bytes)?;
     }
@@ -460,7 +478,7 @@ pub(crate) fn pull(
             return Err(Refusal::new(
                 "CLY-SOURCE-PULL-REPLACE-REQUIRED",
                 format!(
-                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --replace to replace it: stored cursors are kept.",
+                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --force to replace it: stored cursors are kept.",
                     pulled.manifest_path(),
                     pulled
                         .previous_version
@@ -474,6 +492,9 @@ pub(crate) fn pull(
             ));
         }
         pulled.replaced = true;
+    }
+    if request.plan {
+        return Ok(pulled);
     }
     let ordered: Vec<(&str, &[u8])> = files
         .iter()
@@ -544,6 +565,7 @@ pub(crate) fn download(
         clyote_http::hardened_blocking_client(&options).map_err(|_| FetchFault::Unreachable)?;
     let response = client
         .get(url)
+        .header("User-Agent", clyote_core::product::USER_AGENT)
         .timeout(Duration::from_secs(30))
         .send()
         .map_err(|_| FetchFault::Unreachable)?;

@@ -33,7 +33,7 @@
 //! match the prefix already delivered before any more records can reach the sink.
 use super::super as execution;
 use super::Runner;
-use super::read_window::{Batch, Judge, PageView, Window};
+use super::read_window::{Batch, Judge, PageView, Window, column_schema};
 use super::reset::SplitCursor;
 use super::stream::StreamedResponse;
 use crate::digest::BodyDigest;
@@ -290,11 +290,29 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         };
         // The response keys the paginator reads, captured as the body is read. A paginator that
         // reads none captures nothing, and the page document stays `Null` as it always was.
-        let probe_set = stream
-            .pagination
-            .as_ref()
-            .and_then(|pagination| pagination.response_probe_paths())
-            .filter(|set| !set.is_empty());
+        // A stream with no paginator, or one that counts pages of a size and reads no key, keeps
+        // the envelope beside the records, where the signs of more pages are.
+        let envelope = || {
+            stream
+                .extraction
+                .selection()
+                .filter(|selection| stream.decoder.selects() && !selection.is_empty())
+                .map(|_| {
+                    execution::response_probe::ProbeSet::envelope(crate::more_pages::SIGN_DEPTH)
+                })
+        };
+        let probe_set = match stream.pagination.as_ref() {
+            Some(pagination) => match pagination.response_probe_paths() {
+                Some(paths) if paths.is_empty() && pagination.counts_by_size() => envelope(),
+                // A read by tokens also looks for the signs of more pages when it ends.
+                Some(paths) if pagination.reads_tokens() && envelope().is_some() => {
+                    Some(paths.with_envelope(crate::more_pages::SIGN_DEPTH))
+                }
+                paths => paths,
+            },
+            None => envelope(),
+        }
+        .filter(|set| !set.is_empty());
         let sink = probe_set
             .as_ref()
             .map(execution::response_probe::ProbeSink::new);
@@ -460,6 +478,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if stream.decoder.selects() {
             self.usage.memory().note_selected_page();
         }
+        // A batch left with only filtered records was not handed on.
+        let cursor_values = state
+            .cursor_values
+            .with_removed(state.batch.client_filtered);
+        self.settle_page_cursor(window, cursor_values)?;
         // The batches are all taken: the page's cursor stands.
         if let Some(candidate) = state.cursor.take() {
             self.cursor_candidates.insert(window.index, candidate);
@@ -498,6 +521,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             };
             let judge = Judge {
                 stream: window.stream,
+                columns: column_schema(self.plan, window),
                 client_window: window.client_window,
                 repair: window.repair,
                 context: &context,
@@ -570,6 +594,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let delivered = self.deliver_batch(window, batch, state.cursor.as_ref(), collected)?;
         state.flushed = state.emitted;
         state.page_records += delivered.page_records;
+        state.cursor_values.add(delivered.cursor_values);
         if delivered.cursor_candidate.is_some() {
             state.cursor = delivered.cursor_candidate;
         }
@@ -600,4 +625,6 @@ struct PageState {
     last_record: Value,
     /// The stream's cursor after the batches taken so far.
     cursor: Option<Value>,
+    /// What the cursor values of the batches taken so far were.
+    cursor_values: super::cursor_values::PageCursor,
 }

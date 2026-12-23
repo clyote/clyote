@@ -1,24 +1,55 @@
-# Example Cloud Run Jobs for `clyote-transform run` and `clyote-enrich run`, in the style of
-# cloud-run-job.yaml. Example only, not run: not deployed, and the two binaries were not started from
-# these definitions.
+# Three Cloud Run Jobs from one Pipeline file: extract, transform and enrich, each on its own.
+# Example only, not run: not deployed, and the binary was not started from these definitions.
 #
-# The release image holds all five release binaries. Its entrypoint is `tini -- clyote`, and `command`
-# replaces the entrypoint, so each container names tini and the binary; `args` carries the subcommand.
-# Cloud Run reads Artifact Registry and not ghcr.io: copy the release image there first. The script
-# `deploy/resolve-image.sh --mirror <registry/path> <version>` verifies the signature and prints the
+# One job does the same in turn, with `clyote run <pipeline> --with-enrich` (see cloud-run-job.yaml). Split
+# it in three to give each step its own memory, time limit, service account and retries by hand.
+#
+# Order: a step reads what the step before it committed, so start them one after the other.
+# deploy/orchestrators/google-workflows/clyote-steps.yaml does that, with one key for the three.
+# The jobs share no disk: every destination of the Pipeline must be a store that all three reach, such as a
+# GCS bucket, and never a local folder.
+#
+# The release image holds every command in one executable, and its entrypoint is `tini -- clyote`: `args`
+# carries the command. Cloud Run reads Artifact Registry and not ghcr.io, so copy the release image there
+# first: `deploy/resolve-image.sh --mirror <registry/path> <version>` verifies the signature and prints the
 # pinned reference to put in `image`.
 #
-# No `--idempotency-key` here, as in cloud-run-job.yaml. Without a key the run generates one and prints it,
-# so a run started again is a new run. `maxRetries: 0` keeps Cloud Run from retrying a failed task. To name a
-# run, pass the key in `args` when you start the execution (the override is not shown here and not run).
+# No `--idempotency-key` here: a job started by hand makes one and prints it. `maxRetries: 0` keeps Cloud Run
+# from retrying a failed task, which would only return the stored failure of the same key.
 #
-# `clyote-transform` and `clyote-enrich` take `--pipeline` as a file path, not a `gs://` address (the
-# `gs://` form of cloud-run-job.yaml belongs to `clyote run`; checked in the argument types, not run).
-# The Pipeline documents here are therefore files inside the image: build a derived image that copies the
-# bundle to /etc/clyote/config (see "What the released image does not give an AWS deployment" in
-# docs/operations/aws-scheduling.md for the same step), and replace the paths below with its paths.
-# Enrich calls Vertex AI with Application Default Credentials: the service account below needs the
-# Vertex AI access of the model call.
+# The Pipeline is a file inside the image (the `gs://` form of cloud-run-job.yaml has not been tried with
+# stages): build a derived image that copies the bundle to /etc/clyote/config, and replace the path below.
+# `env` is needed only by some Pipelines: a secret written as `env:NAME`, CLYOTE_CONTROL_BUCKET for a BigQuery
+# destination, CLYOTE_TOKEN_LEDGER with CLYOTE_TOKEN_LIMIT (docs/operations/enrich.md).
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: clyote-extract
+spec:
+  template:
+    spec:
+      taskCount: 1
+      parallelism: 1
+      template:
+        spec:
+          # Reads the source and writes the raw tables.
+          serviceAccountName: "clyote-extract@<project-id>.iam.gserviceaccount.com"
+          maxRetries: 0
+          timeoutSeconds: "3600"
+          containers:
+            - name: clyote-extract
+              image: "<artifact-registry-image>@sha256:<image-digest>"
+              args:
+                - run
+                - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml
+                - --step
+                - extract
+                - --json
+              resources:
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+---
 apiVersion: run.googleapis.com/v1
 kind: Job
 metadata:
@@ -30,16 +61,19 @@ spec:
       parallelism: 1
       template:
         spec:
-          serviceAccountName: "clyote-runtime@<project-id>.iam.gserviceaccount.com"
+          # Reads the raw tables and writes the transformed ones. No access to the source.
+          serviceAccountName: "clyote-transform@<project-id>.iam.gserviceaccount.com"
           maxRetries: 0
           timeoutSeconds: "3600"
           containers:
             - name: clyote-transform
               image: "<artifact-registry-image>@sha256:<image-digest>"
-              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote-transform"]
-              args: ["run", "--pipeline", "/etc/clyote/config/pipelines/example-derived/pipeline.yaml", "--json"]
-              # `env` is empty here. CLYOTE_CONTROL_BUCKET is required only by a BigQuery destination
-              # (see cloud-run-job.yaml).
+              args:
+                - run
+                - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml
+                - --step
+                - transform
+                - --json
               resources:
                 limits:
                   cpu: "1"
@@ -56,17 +90,20 @@ spec:
       parallelism: 1
       template:
         spec:
-          serviceAccountName: "clyote-runtime@<project-id>.iam.gserviceaccount.com"
+          # Calls Vertex AI with Application Default Credentials: this account needs access to the model.
+          serviceAccountName: "clyote-enrich@<project-id>.iam.gserviceaccount.com"
           maxRetries: 0
           timeoutSeconds: "3600"
           containers:
             - name: clyote-enrich
               image: "<artifact-registry-image>@sha256:<image-digest>"
-              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote-enrich"]
-              args: ["run", "--pipeline", "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml", "--json"]
-              # `env` is empty here. CLYOTE_CONTROL_BUCKET is required only by a BigQuery destination
-              # (see cloud-run-job.yaml).
-              # Set CLYOTE_TOKEN_LEDGER in `env` when CLYOTE_TOKEN_LIMIT is set (docs/operations/enrich.md).
+              args:
+                - run
+                - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml
+                - --step
+                - enrich
+                - --with-enrich
+                - --json
               resources:
                 limits:
                   cpu: "1"

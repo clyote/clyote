@@ -90,7 +90,7 @@ pub(crate) fn expand_str(args: &[&str]) -> Vec<String> {
 /// A `std::process::Command` for the CLI with `--project` resolved, for a test that builds the
 /// argument list itself.
 pub(crate) fn command(args: &[&str]) -> std::process::Command {
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.args(document_args::expand(&expand_str(args)));
     command
 }

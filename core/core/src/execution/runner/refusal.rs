@@ -45,8 +45,22 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             } else {
                 execution::BudgetLimit::Unknown
             };
+            let ceiling = match limit {
+                execution::BudgetLimit::Records => Some(self.limits.records),
+                execution::BudgetLimit::Pages => Some(self.limits.pages),
+                execution::BudgetLimit::Requests => Some(self.limits.requests),
+                execution::BudgetLimit::Partitions => Some(self.limits.partitions),
+                _ => None,
+            };
+            let paired = match limit {
+                execution::BudgetLimit::Pages => self.limits.requests <= self.limits.pages,
+                execution::BudgetLimit::Requests => self.limits.pages <= self.limits.requests,
+                _ => false,
+            };
             let refusal = execution::BudgetRefusal {
                 limit,
+                ceiling,
+                paired,
                 memory_limit_bytes: metrics.limit_bytes,
                 memory_held_bytes: memory.used(),
                 memory_peak_bytes: metrics.peak_bytes,
@@ -83,6 +97,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             let metrics = memory.metrics();
             let refusal = execution::BudgetRefusal {
                 limit: execution::BudgetLimit::Partitions,
+                ceiling: Some(self.limits.partitions),
+                paired: false,
                 memory_limit_bytes: metrics.limit_bytes,
                 memory_held_bytes: memory.used(),
                 memory_peak_bytes: metrics.peak_bytes,

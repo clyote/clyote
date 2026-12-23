@@ -1,6 +1,6 @@
 //! Proposing a taxonomy from a sample of texts.
 //!
-//! `clyote-enrich taxonomy propose` reads the texts a classification would read, takes a deterministic
+//! `clyote enrich taxonomy propose` reads the texts a classification would read, takes a deterministic
 //! sample, and asks the model for the labels that would cover it. The sample is split into chunks
 //! that each fit the model's input limit (measured with `countTokens`), every chunk is mapped to
 //! candidate labels by one call, and one reduce call merges the candidates of all chunks into the
@@ -317,6 +317,93 @@ fn clean(raw: Vec<Raw>, max: usize) -> Vec<Label> {
     labels
 }
 
+/// The texts in chunks that each fit `chunk_tokens` by the estimate.
+fn pack(texts: Vec<String>, chunk_tokens: u64) -> Vec<Vec<String>> {
+    let target = chunk_tokens * PACK_SHARE_PERCENT / 100;
+    let mut packed: Vec<Vec<String>> = Vec::new();
+    let mut used = 0;
+    for text in texts {
+        let cost = estimated_tokens(&text);
+        match packed.last_mut() {
+            Some(chunk) if used + cost <= target => {
+                chunk.push(text);
+                used += cost;
+            }
+            _ => {
+                packed.push(vec![text]);
+                used = cost;
+            }
+        }
+    }
+    packed
+}
+
+/// The texts of `sample` as the model gets them.
+fn sent_texts(sample: &Sample) -> Vec<String> {
+    sample
+        .items
+        .iter()
+        .map(|c| clip(c.text.trim(), MAX_TEXT_CHARS))
+        .collect()
+}
+
+fn nothing_to_sample() -> Diagnostic {
+    Diagnostic::new(
+        "ENR-TAXONOMY-SAMPLE-EMPTY",
+        "taxonomy",
+        "",
+        "There is no text to sample: run the pipeline first so the results are cached, or read an input column.",
+    )
+}
+
+/// What [`propose`] would send for a sample, estimated from the texts with no call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProposeEstimate {
+    pub chunks: u64,
+    /// One call for each chunk, and one more to merge them when there are several.
+    pub calls: u64,
+    pub input_tokens: u64,
+    /// The most output tokens the calls can return.
+    pub max_output_tokens: u64,
+}
+
+/// Estimates what [`propose`] would call for `sample`. No model is asked anything, so a chunk the
+/// model's own count finds too long may be split into one call more.
+///
+/// # Errors
+/// The refusal of [`propose`] for a sample that holds no text.
+pub fn estimate_proposal(
+    sample: &Sample,
+    chunk_tokens: u64,
+) -> Result<ProposeEstimate, Diagnostic> {
+    if sample.items.is_empty() {
+        return Err(nothing_to_sample());
+    }
+    let packed = pack(sent_texts(sample), chunk_tokens);
+    let chunks = packed.len() as u64;
+    let instruction = estimated_tokens(MAP_INSTRUCTION);
+    let mut input_tokens = packed.iter().fold(0_u64, |total, chunk| {
+        chunk
+            .iter()
+            .fold(total.saturating_add(instruction), |total, text| {
+                total.saturating_add(estimated_tokens(text))
+            })
+    });
+    let merges = u64::from(chunks > 1);
+    if merges == 1 {
+        // The merge reads the labels of every chunk, and is refused over the chunk limit.
+        let labels = chunks.saturating_mul(u64::from(MAX_OUTPUT_TOKENS));
+        input_tokens = input_tokens.saturating_add(labels.min(chunk_tokens));
+    }
+    let calls = chunks + merges;
+    Ok(ProposeEstimate {
+        chunks,
+        calls,
+        input_tokens,
+        max_output_tokens: calls.saturating_mul(u64::from(MAX_OUTPUT_TOKENS)),
+    })
+}
+
 struct Proposer<'a> {
     model: &'a mut dyn Model,
     request: &'a ProposeRequest<'a>,
@@ -380,22 +467,7 @@ impl Proposer<'_> {
     /// chunk is then measured with `countTokens`: a chunk over the limit is split in two, and a
     /// single text over it is cut.
     fn chunks(&mut self, texts: Vec<String>) -> Result<Vec<Vec<String>>, Diagnostic> {
-        let target = self.request.chunk_tokens * PACK_SHARE_PERCENT / 100;
-        let mut packed: Vec<Vec<String>> = Vec::new();
-        let mut used = 0;
-        for text in texts {
-            let cost = estimated_tokens(&text);
-            match packed.last_mut() {
-                Some(chunk) if used + cost <= target => {
-                    chunk.push(text);
-                    used += cost;
-                }
-                _ => {
-                    packed.push(vec![text]);
-                    used = cost;
-                }
-            }
-        }
+        let packed = pack(texts, self.request.chunk_tokens);
         let mut fitted = Vec::with_capacity(packed.len());
         for chunk in packed {
             self.fit(chunk, &mut fitted)?;
@@ -464,12 +536,7 @@ pub fn propose(
     request: &ProposeRequest<'_>,
 ) -> Result<Draft, Diagnostic> {
     if sample.items.is_empty() {
-        return Err(Diagnostic::new(
-            "ENR-TAXONOMY-SAMPLE-EMPTY",
-            "taxonomy",
-            "",
-            "There is no text to sample: run the pipeline first so the results are cached, or read an input column.",
-        ));
+        return Err(nothing_to_sample());
     }
     let max = request.max_labels.max(1) as usize;
     let mut proposer = Proposer {
@@ -480,12 +547,7 @@ pub fn propose(
         cost_usd: 0.0,
         model_version: String::new(),
     };
-    let texts: Vec<String> = sample
-        .items
-        .iter()
-        .map(|c| clip(c.text.trim(), MAX_TEXT_CHARS))
-        .collect();
-    let chunks = proposer.chunks(texts)?;
+    let chunks = proposer.chunks(sent_texts(sample))?;
     let mut candidates: Vec<Vec<Label>> = Vec::with_capacity(chunks.len());
     for (index, chunk) in chunks.iter().enumerate() {
         let raw = proposer.generate(

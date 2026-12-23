@@ -1,10 +1,16 @@
-//! `clyote manifest`: derive a draft manifest from an OpenAPI document and bootstrap helpers.
-mod create;
+//! What writes and completes a source manifest: `create manifest`, `detect pagination` and
+//! `infer schema`.
+pub(crate) mod create;
 pub(crate) mod detect_pagination;
-mod import;
+mod edit;
+pub(crate) mod import;
 pub(crate) mod infer_schema;
-mod openapi;
+pub(crate) mod look;
+pub(crate) mod openapi;
+pub(crate) mod records;
+pub(crate) mod subject;
 
+use crate::commands::pipeline::Problem;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::path::Path;
 use std::process::ExitCode;
@@ -13,41 +19,8 @@ use std::time::Duration;
 use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits};
 use serde_json::Value;
 
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct ManifestArgs {
-    #[command(subcommand)]
-    pub(crate) command: ManifestCommand,
-}
-
-#[derive(clap::Subcommand)]
-pub(crate) enum ManifestCommand {
-    /// Write a minimal manifest from flags, offline: base URL, streams and authentication.
-    Create(create::CreateArgs),
-    /// Derive a draft Clyote manifest from an OpenAPI 3 document, offline.
-    Import(import::ImportArgs),
-    /// Removed: `clyote source describe <id>` prints the values a manifest asks for.
-    #[command(hide = true, disable_help_flag = true)]
-    ConfigSchema {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
-    /// Infer each stream's JSON Schema from a bounded sample read and write it to the manifest.
-    InferSchema(infer_schema::InferSchemaArgs),
-    /// Detect a stream's pagination from bounded GET-only probes and write it to the manifest.
-    DetectPagination(detect_pagination::DetectPaginationArgs),
-}
-
-pub(crate) fn run(args: ManifestArgs) -> ExitCode {
-    let result = match args.command {
-        ManifestCommand::Create(inner) => create::run(inner),
-        ManifestCommand::Import(inner) => import::run(inner),
-        ManifestCommand::ConfigSchema { .. } => {
-            return super::moved("manifest config-schema", "clyote source describe <id>");
-        }
-        ManifestCommand::InferSchema(inner) => infer_schema::run(inner),
-        ManifestCommand::DetectPagination(inner) => detect_pagination::run(inner),
-    };
+/// The exit of a manifest command: what it refused is printed, and nothing was written.
+pub(super) fn finish(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(message) => {
@@ -67,41 +40,32 @@ pub(super) fn pipeline_manifest(pipeline: &Path) -> Result<(std::path::PathBuf, 
 }
 
 /// Validate a serialized source manifest offline against the merged pipeline before writing or
-/// printing.
-pub(super) fn validate_manifest_offline(yaml_text: &str, pipeline: &Value) -> Result<(), String> {
-    let temp_dir =
-        std::env::temp_dir().join(format!("clyote-manifest-val-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&temp_dir).map_err(|_| {
-        "CLY-MANIFEST-VALIDATE-IO: unable to prepare offline validation directory.".to_owned()
-    })?;
-    let temp_manifest = temp_dir.join("manifest.yaml");
-    let write_res = std::fs::write(&temp_manifest, yaml_text.as_bytes());
-    let validation_res = if write_res.is_ok() {
-        let mut http = OfflineHttpPort;
-        let mut secrets = OfflineSecretPort;
-        let mut clock = clyote_core::execution::SystemClock::default();
-        let limits = Limits::default();
-        clyote_core::load_source_read_with_ports(
-            &temp_manifest,
-            pipeline.clone(),
-            &mut http,
-            &mut secrets,
-            &mut clock,
-            &limits,
-        )
-        .map(|_| ())
-        .map_err(|failure| format!("CLY-MANIFEST-INVALID: {failure}"))
-    } else {
-        Err(
-            "CLY-MANIFEST-VALIDATE-IO: unable to write temporary manifest for validation."
-                .to_owned(),
-        )
-    };
-    let _ = std::fs::remove_dir_all(&temp_dir);
-    validation_res
+/// printing. The text is held at the path of the manifest it came from, so that the files it names
+/// are found beside it, and nothing is written.
+pub(super) fn validate_manifest_offline(
+    source_path: &Path,
+    yaml_text: &str,
+    pipeline: &Value,
+) -> Result<(), String> {
+    let _held =
+        clyote_core::candidate::hold([(source_path.to_path_buf(), yaml_text.as_bytes().to_vec())]);
+    let mut http = OfflineHttpPort;
+    let mut secrets = OfflineSecretPort;
+    let mut clock = clyote_core::execution::SystemClock::default();
+    let limits = Limits::default();
+    clyote_core::load_source_read_with_ports(
+        source_path,
+        pipeline.clone(),
+        &mut http,
+        &mut secrets,
+        &mut clock,
+        &limits,
+    )
+    .map(|_| ())
+    .map_err(|failure| format!("CLY-MANIFEST-INVALID: {failure}"))
 }
 
-/// Write the updated manifest atomically to the Pipeline's manifest (`--write`), `--output`, or stdout.
+/// Write the updated manifest atomically in place (`write_in_place`), to `output`, or to stdout.
 pub(super) fn write_or_print_manifest(
     source_path: &Path,
     output: Option<&Path>,
@@ -123,6 +87,97 @@ pub(super) fn write_or_print_manifest(
         return Err("CLY-MANIFEST-WRITE-FAILED: unable to replace target manifest.".to_owned());
     }
     Ok(())
+}
+
+/// What `detect` or `infer` made of a manifest.
+pub(super) struct Completed<'a> {
+    /// What the file said.
+    pub(super) before: &'a Value,
+    /// What it says now.
+    pub(super) after: &'a Value,
+    /// Comment lines for a copy of the manifest; the file itself is not annotated.
+    pub(super) header: &'a str,
+    /// Sentences kept as comments at the top of the manifest, the file itself included.
+    pub(super) notes: &'a [String],
+}
+
+/// Where `detect` and `infer` put the completed manifest: into the file it was read from, in the
+/// file `out` names, or with `plan` on standard output. The file read is not touched when nothing
+/// changed. The manifest is checked against `selected` first. `Ok` names the file written.
+pub(super) fn write_completed(
+    source_path: &Path,
+    out: Option<std::path::PathBuf>,
+    plan: bool,
+    completed: Completed<'_>,
+    selected: &Value,
+) -> Result<Option<std::path::PathBuf>, String> {
+    let Completed {
+        before,
+        after,
+        header,
+        notes,
+    } = completed;
+    let in_place = !plan && out.is_none();
+    if in_place && before == after {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(source_path)
+        .map_err(|_| format!("{} could not be read again.", source_path.display()))?;
+    let written = edit::rewrite(source_path, &text, before, after, in_place)?;
+    if before != after {
+        validate_manifest_offline(source_path, &written, selected)?;
+    }
+    let json = serde_json::from_str::<Value>(&written).is_ok();
+    let written = if json {
+        written
+    } else if in_place {
+        annotate(&written, notes)
+    } else {
+        format!("{header}{}", annotate(&written, notes))
+    };
+    write_or_print_manifest(source_path, out.as_deref(), in_place, &written)?;
+    Ok((!plan).then(|| out.unwrap_or_else(|| source_path.to_path_buf())))
+}
+
+/// `text`, a YAML manifest, with each of `notes` as a comment line after the comments it starts
+/// with, unless the file says it already.
+fn annotate(text: &str, notes: &[String]) -> String {
+    let at: usize = text
+        .split_inclusive('\n')
+        .take_while(|line| line.starts_with('#'))
+        .map(str::len)
+        .sum();
+    let (head, rest) = text.split_at(at);
+    let mut out = head.to_owned();
+    for note in notes {
+        let line = format!("# {note}\n");
+        if !text.contains(&line) {
+            out.push_str(&line);
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The refusal of `--stream` on a stream that declares `what` already.
+pub(super) fn already_declared(stream: &str, what: &str) -> String {
+    Problem::new(
+        "CLY-MANIFEST-STREAM-DECLARED",
+        "source",
+        "/streams",
+        format!(
+            "Stream `{stream}` already declares {what}; nothing was written. Give --force to replace it."
+        ),
+    )
+    .text()
+}
+
+/// The last line of `detect` and `infer`: the file written, or that nothing was.
+pub(super) fn say_written(written: Option<std::path::PathBuf>) {
+    match written {
+        Some(path) => eprintln!("Wrote {}", path.display()),
+        None => eprintln!("Nothing was written."),
+    }
 }
 
 /// Why a manifest was not published to a path that must not be replaced.
@@ -191,55 +246,25 @@ fn stage_manifest(target_path: &Path, yaml_text: &str) -> Result<std::path::Path
     Ok(temp_path)
 }
 
-/// Serialize a `serde_json::Value` to YAML without `serde_json`'s `arbitrary_precision`
-/// `$serde_json::private::Number` wrapper.
-pub(super) fn serialize_yaml_clean(value: &Value) -> Result<String, String> {
-    serde_saphyr::to_string(&CleanYamlValue(value))
-        .map_err(|_| "CLY-MANIFEST-SERIALIZE-FAILED: unable to serialize manifest.".to_owned())
-}
-
-struct CleanYamlValue<'a>(&'a Value);
-
-impl serde::Serialize for CleanYamlValue<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::{SerializeMap, SerializeSeq};
-        match self.0 {
-            Value::Null => serializer.serialize_unit(),
-            Value::Bool(b) => serializer.serialize_bool(*b),
-            Value::Number(n) => {
-                if let Some(u) = n.as_u64() {
-                    serializer.serialize_u64(u)
-                } else if let Some(i) = n.as_i64() {
-                    serializer.serialize_i64(i)
-                } else if let Some(f) = n.as_f64() {
-                    serializer.serialize_f64(f)
-                } else {
-                    serializer.serialize_str(&n.to_string())
-                }
-            }
-            Value::String(s) => serializer.serialize_str(s),
-            Value::Array(arr) => {
-                let mut seq = serializer.serialize_seq(Some(arr.len()))?;
-                for item in arr {
-                    seq.serialize_element(&CleanYamlValue(item))?;
-                }
-                seq.end()
-            }
-            Value::Object(map) => {
-                let mut m = serializer.serialize_map(Some(map.len()))?;
-                for (k, v) in map {
-                    m.serialize_entry(k, &CleanYamlValue(v))?;
-                }
-                m.end()
-            }
-        }
-    }
-}
-
 /// A declared stream: its namespace, its name and its position in `streams`.
 pub(super) type DeclaredStream = (Option<String>, String, usize);
 
-/// The declared streams `target` names: `NAME`, or `NAMESPACE/NAME` as `clyote read --stream`
+/// Every declared stream that has a name.
+pub(super) fn every_declared_stream(manifest: &Value) -> Vec<DeclaredStream> {
+    manifest["streams"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(position, stream)| {
+            let stream = resolve_local_ref(manifest, stream);
+            let namespace = stream["namespace"].as_str().map(str::to_owned);
+            Some((namespace, stream["name"].as_str()?.to_owned(), position))
+        })
+        .collect()
+}
+
+/// The declared streams `target` names: `NAME`, or `NAMESPACE/NAME` as `clyote sample --all --stream`
 /// writes it. Each is its namespace, its name and its position in `streams`. A name that streams
 /// of several namespaces share names all of them.
 pub(super) fn locate_streams(
@@ -306,6 +331,11 @@ pub(super) fn resolve_local_ref<'a>(root: &'a Value, node: &'a Value) -> &'a Val
     current
 }
 
+/// The declared stream at `position`, its `$ref` followed.
+pub(super) fn stream_at(manifest: &Value, position: usize) -> &Value {
+    resolve_local_ref(manifest, &manifest["streams"][position])
+}
+
 struct OfflineHttpPort;
 
 impl HttpPort for OfflineHttpPort {
@@ -330,3 +360,7 @@ impl clyote_core::execution::SecretPort for OfflineSecretPort {
         Err(ExecutionError::Configuration)
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/manifest/tests.rs"]
+mod tests;

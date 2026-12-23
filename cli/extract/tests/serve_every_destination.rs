@@ -92,7 +92,7 @@ impl RunningServe {
                 "api_version: clyote/v1\nkind: pipeline\nid: serve-every\nsource:\n  manifest: pokeapi\n{destination_yaml}streams:\n  - name: pokemon\n    sync_mode: full_refresh\n{output_yaml}"
             ),
         );
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         cmd.args([
             "serve",
             "--bind",

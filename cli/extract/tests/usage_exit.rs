@@ -65,7 +65,7 @@ impl Drop for PipelinesRepository {
 #[test]
 fn help_succeeds_and_invalid_arguments_are_usage_errors() {
     for (args, expected) in [(&["--help"][..], 0), (&["--definitely-invalid"][..], 64)] {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(args)
             .output()
             .unwrap();
@@ -82,8 +82,8 @@ fn help_succeeds_and_invalid_arguments_are_usage_errors() {
 #[test]
 fn inspect_command_outputs_json_for_pipeline_file() {
     let repository = PipelinesRepository::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .args(["--json", "inspect", "--file"])
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["--json", "show", "pipeline"])
         .arg(repository.0.join(PIPELINE_PATH))
         .output()
         .unwrap();
@@ -91,7 +91,15 @@ fn inspect_command_outputs_json_for_pipeline_file() {
     let summary: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         summary,
-        serde_json::json!({"config": {"page_size": 200}, "kind": "pipeline", "selected_streams": 1})
+        serde_json::json!({
+            "config": {"page_size": 200},
+            "destination": "local",
+            "kind": "pipeline",
+            "pipeline": "pokeapi",
+            "selected_streams": 1,
+            "source": "pokeapi",
+            "streams": ["pokemon"],
+        })
     );
 }
 
@@ -100,7 +108,7 @@ fn inspect_command_outputs_json_for_pipeline_file() {
 #[test]
 fn validate_accepts_pipelines_repository_template() {
     let repository = PipelinesRepository::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["--json", "validate", "--pipeline"])
         .arg(repository.0.join(PIPELINE_PATH))
         .current_dir(&repository.0)
@@ -209,9 +217,9 @@ streams:
         ),
     );
     for flags in [&["--json"][..], &[][..]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(flags)
-            .args(["inspect", "--file"])
+            .args(["show", "pipeline"])
             .arg(repository.0.join(path))
             .output()
             .unwrap();
@@ -232,9 +240,9 @@ fn inspection_parse_errors_use_a_generic_message() {
         "kind: pipeline\nsource: {token: sensitive-malformed-fixture-73912",
     );
     for flags in [&["--json"][..], &[][..]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(flags)
-            .args(["inspect", "--file"])
+            .args(["show", "pipeline"])
             .arg(repository.0.join(path))
             .output()
             .unwrap();
@@ -243,6 +251,43 @@ fn inspection_parse_errors_use_a_generic_message() {
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
             "CLY-INSPECT-PARSE-FAILED: Document could not be parsed.\n"
+        );
+    }
+}
+
+/// A secret whose variable holds no value is named by the Pipeline's key and the reference, by each
+/// command that reads it. No request is sent.
+#[cfg(all(feature = "http", feature = "localfs"))]
+#[test]
+fn a_missing_secret_names_its_key_and_its_variable() {
+    let repository = PipelinesRepository::new();
+    repository.write(
+        "pipelines/bearer/pipeline.yaml",
+        &include_str!("fixtures/audit-battery/bearer/pipelines/pipeline.yaml")
+            .replace("env:FASE1_SECRET", "env:CLYOTE_TEST_UNSET_TOKEN")
+            .replacen(
+                "streams:\n",
+                "destination:\n  manifest: local\n  config:\n    path: data\n    format: parquet\nstreams:\n",
+                1,
+            ),
+    );
+    repository.write(
+        "manifests/fase1-bearer/manifest.yaml",
+        include_str!("fixtures/audit-battery/bearer/manifests/fase1-bearer/manifest.yaml"),
+    );
+    for arguments in [&["check"][..], &["sample"], &["run"], &["--json", "run"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(arguments)
+            .arg(repository.0.join("pipelines/bearer/pipeline.yaml"))
+            .env_remove("CLYOTE_TEST_UNSET_TOKEN")
+            .env_remove("CLYOTE_LOCAL_SECRETS_FILE")
+            .output()
+            .unwrap();
+        assert_ne!(output.status.code(), Some(0), "{arguments:?}");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            said.contains("secrets.api_token") && said.contains("env:CLYOTE_TEST_UNSET_TOKEN"),
+            "{arguments:?}: {said}"
         );
     }
 }

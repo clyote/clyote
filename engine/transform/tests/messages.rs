@@ -1,6 +1,6 @@
 //! What the text of a SQL error may hold. A planning error names columns, functions and fragments of
 //! the SQL, so its message is kept (printable, at most 512 bytes). An error raised while the query runs
-//! over the input can quote a cell, so only its class leaves Clyote Transform. Synthetic data only.
+//! over the input can quote a cell, so only its class leaves `clyote-transform`. Synthetic data only.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

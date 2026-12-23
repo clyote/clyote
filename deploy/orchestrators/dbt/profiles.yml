@@ -1,0 +1,9 @@
+# No secret here: DuckDB is a file, and dbt keeps the models it builds in it. README.md says what changes
+# for BigQuery and PostgreSQL.
+clyote_example:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: warehouse.duckdb
+      threads: 1

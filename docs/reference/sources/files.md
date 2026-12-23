@@ -9,17 +9,17 @@
 | Sync modes | `full_refresh`, `incremental` (the cursor is the family's own token over the objects it has read). |
 | Change capture | No. |
 | What a stream is | The objects under one prefix of a bucket, a container or a local directory: `parquet`, `csv`, `json`, `jsonl`, `avro`, `orc` or `xlsx`. |
-| Required settings | `format` and a list of `streams`, each with a `name` and a `path` (a `gs://`, `s3://` or `az://` prefix, or a `file:///` directory). An `az://` path also needs `account` in the pipeline's source `config`. Read by `clyote run` in a build with the `files` feature, and by `clyote-transform run`. |
+| Required settings | `format` and a list of `streams`, each with a `name` and a `path` (a `gs://`, `s3://` or `az://` prefix, or a `file:///` directory). An `az://` path also needs `account` in the pipeline's source `config`. Read by `clyote run` in a build with the `files` feature, and by the transform stage in any build that holds it. |
 | Against a real server | Tested in the tests of this repository; no live cloud store is involved. The `s3://` and `az://` stores are written against the floci and floci-az emulators (`dev/scripts/test-s3-emulator.sh`, `dev/scripts/test-azure-emulator.sh`) and have never run against Amazon S3 or Azure Blob Storage. The sections below describe Parquet objects; the rules for the other formats are in `adapters/files/src/format.rs`. |
 
 
 The `files` source family reads Parquet objects that any writer put under an object-storage prefix: a
 Spark or DuckDB export, a vendor drop, another tool's output. No Clyote commit has to exist, and the
-rows need no Clyote control column. Both executables read it. `clyote run`, `read`, `discover` and
+rows need no Clyote control column. `clyote run`, `sample`, `check`, `list streams` and
 `validate` read it in a build with the `files` feature (`gs://` also needs `gcs`, `s3://` needs `s3` and
 `az://` needs `azure`; see [Object stores](#object-stores)), and write the rows to the Pipeline's destination
-as they do for any source. `clyote-transform run` reads it for a pipeline with a `transform` stage; see
-[Clyote Transform](../../operations/transform.md). The crate is `adapters/files`.
+as they do for any source. `clyote run` reads it for a pipeline with a `transform` stage; see
+[transform](../../operations/transform.md). The crate is `adapters/files`.
 
 ## The files document
 
@@ -32,15 +32,22 @@ format: parquet
 streams:
   - name: orders
     path: gs://raw-bucket/exports/orders/
-    primary_key: [order_id]
+    primary_key:
+      - order_id
     columns:
-      - {name: order_id, type: integer, nullable: false}
-      - {name: customer, type: string}
-      - {name: amount, type: number}
-      - {name: updated_at, type: timestamp}
+      - name: order_id
+        type: integer
+        nullable: false
+      - name: customer
+        type: string
+      - name: amount
+        type: number
+      - name: updated_at
+        type: timestamp
   - name: customers
     path: gs://raw-bucket/exports/customers/
-    primary_key: [customer_id]
+    primary_key:
+      - customer_id
 ```
 
 - `kind` is `files`.
@@ -109,21 +116,23 @@ the destination document of that store. There is no other mechanism: a `source` 
 
 ```yaml
 # The source block of a Pipeline that reads s3://raw-bucket/exports/orders/
-source:
-  manifest: raw-orders
-  config:
-    region: eu-west-1
+extract:
+  source:
+    manifest: raw-orders
+    config:
+      region: eu-west-1
 ```
 
 ```yaml
 # The source block of a Pipeline that reads az://raw-container/exports/orders/
-source:
-  manifest: raw-orders
-  config:
-    account: rawaccount
-    auth: shared_key
-  secrets:
-    secret: env:AZURE_STORAGE_KEY
+extract:
+  source:
+    manifest: raw-orders
+    config:
+      account: rawaccount
+      auth: shared_key
+    secrets:
+      secret: env:AZURE_STORAGE_KEY
 ```
 
 The settings are checked by the destination's own rules when the store is opened, so the same value is
@@ -169,8 +178,11 @@ streams:
   - name: orders
     path: gs://raw-bucket/exports/orders/
     columns:
-      - {name: order_id, type: integer, nullable: false}
-      - {name: customer, type: string}
+      - name: order_id
+        type: integer
+        nullable: false
+      - name: customer
+        type: string
 ```
 
 Each entry has a `name` (1 to 256 bytes, no control character, exact letter case), a `type` and an optional
@@ -205,15 +217,28 @@ Declaring `columns` is checked offline: a name that is empty or unusable is refu
 `nullable` that is not a boolean) with `CLY-FILES-COLUMNS-INVALID`.
 
 The stream's stored column schema (the digest in the cursor's token, below) is the declared projection, and an
-idle run types its empty relation with the declared columns even when it never read an object. `clyote-transform validate`
+idle run types its empty relation with the declared columns even when it never read an object. `clyote validate`
 plans the SQL over empty tables with these columns, so an unknown column, a type error and the key and order
-columns are found before a run; see [Clyote Transform](../../operations/transform.md#what-the-sql-is-planned-against).
+columns are found before a run; see [the transform page](../../operations/transform.md#what-the-sql-is-planned-against).
 
 **Adding or changing `columns` on a stream that has a cursor.** The cursor is bound to the files document, as
 it is for every source: any change to the document, `columns` included, makes the next run refuse to start
-from that cursor, before it reads an object. Reset the stream with `clyote state reset`; the next run reads
+from that cursor, before it reads an object. Reset the stream with `clyote reset state`; the next run reads
 every object under the prefix again under the new declaration, and the deduplicated outputs converge. Putting
 the document back as it was lets the cursor work again. Declare `columns` before the first run to avoid it.
+
+### CSV columns
+
+A CSV file holds text, so a column takes its type from the cells of the first object a run reads:
+`integer`, `number` or `boolean` when every cell that is not blank reads as one without losing anything,
+else `string`, which holds each cell as the file writes it. A number with a `+` sign or a leading zero
+(`+5`, `00123`, `007.5`), an integer beyond 64 bits and a decimal with more digits than a number can hold
+are text, and so is a decimal column that also holds an integer beyond 2^53. `10.50`, `1e5` and
+`0.30000000000000004` are numbers. A
+blank cell is null. A later object whose cells do not fit the type stops the run with
+`CLY-FILES-SCHEMA-MISMATCH`. Each run takes the types again, so declare a column that holds codes, such as
+a ZIP code or an account number, in [`columns`](#declared-columns): `type: string` keeps the text, and
+`type: integer` or `type: number` reads `00123` as 123.
 
 ### Worksheet columns
 
@@ -231,7 +256,9 @@ a time besides the rows the transform buffers:
 - its rows are at most `limits.max_records`, and at most 1 000 000;
 - its decoded batches are at most the run's memory share, and at most 512 MiB.
 
-An object over one of them stops the run with `CLY-FILES-OBJECT-TOO-LARGE`, naming the object. An
+An object over one of them stops the run with `CLY-FILES-OBJECT-TOO-LARGE`, naming the object. For
+CSV, JSON, Avro and Excel the memory is counted before the rows are built. When it is what stops the
+run, declare in `columns` only the columns you need, or raise `--memory-limit-bytes`. An
 object that is not Parquet stops it with `CLY-FILES-OBJECT-UNREADABLE`. The transform then holds the
 batches of every stream against its own memory budget (`CLY-TRANSFORM-LIMIT-EXCEEDED`).
 
@@ -297,7 +324,7 @@ object.
 
 ## Identity of output rows
 
-Input rows carry no Clyote control column, and none is required. Output tables written by Clyote Transform carry
+Input rows carry no Clyote control column, and none is required. Output tables written by a transform stage carry
 Clyote's control columns as every output does. For a `files` source, an output row's `_clyote_raw_id`
 is a UUID derived from the output pipeline, the table and the row's content, not from the run and the
 row's position, so the same row has the same raw ID in every run that writes it, whatever window it
@@ -313,4 +340,4 @@ event's ID is stable across reruns and changes when the row changes.
 - `CLY-FILES-SCHEME-UNSUPPORTED`, `CLY-FILES-PATH-INVALID`, `CLY-FILES-PATH-CREDENTIALS`,
   `CLY-FILES-STORE-CONFIG-INVALID`: found when the document is loaded; no store is opened.
 - `CLY-EXECUTION-SOURCE-CURSOR-INVALID`: the committed token or a record it names is missing or altered.
-  Reset the stream with `clyote state reset`; the next run reads every object under the prefix again.
+  Reset the stream with `clyote reset state`; the next run reads every object under the prefix again.

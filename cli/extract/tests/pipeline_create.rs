@@ -1,4 +1,4 @@
-//! `clyote pipeline create` writes one
+//! `clyote create pipeline` writes one
 //! Pipeline from flags and from what each manifest's `config_schema` says must be filled, offline.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
 use serde_json::Value;
@@ -23,10 +23,10 @@ impl Workspace {
         self.0.join("repo")
     }
 
-    /// `pipeline create` in this workspace's `repo` bundle; a closed port is the only proxy.
+    /// `create pipeline` in this workspace's `repo` bundle; a closed port is the only proxy.
     fn create(&self, extra: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
-            .args(["pipeline", "create", "--dir"])
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["create", "pipeline", "--dir"])
             .arg(self.repo())
             .args(extra)
             .env("HTTP_PROXY", "http://127.0.0.1:1")
@@ -43,7 +43,6 @@ impl Workspace {
         vec![
             "--source".into(),
             "pokeapi".into(),
-            "--pipeline".into(),
             "pokemon".into(),
             "--destination".into(),
             "local".into(),
@@ -121,7 +120,7 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 fn validate(pipeline: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--pipeline"])
         .arg(pipeline)
         .output()
@@ -171,7 +170,6 @@ streams:
 fn tickets(workspace: &Workspace, extra: &[&str]) -> Output {
     let path = format!("path={}", workspace.0.join("data").display());
     let mut flags = vec![
-        "--pipeline",
         "support",
         "--source",
         "tickets",
@@ -201,7 +199,7 @@ fn creates_offline_and_a_second_run_is_refused_until_forced() {
     let before = files(&repo);
     assert_eq!(
         before[Path::new("manifests/pokeapi/manifest.yaml")],
-        include_bytes!("../../../sources/pokeapi/0.1.0/manifest.yaml")
+        include_bytes!("../../../sources/pokeapi/0.1.1/manifest.yaml")
     );
     let again = workspace.run_local(&[]);
     assert!(refused(&again).contains("CLY-PIPELINE-WRITE-REFUSED"));
@@ -236,7 +234,7 @@ fn a_default_is_written_only_when_the_command_line_gave_it() {
     success(&tickets(&other, &flags));
     let text =
         std::fs::read_to_string(other.repo().join("pipelines/support/pipeline.yaml")).unwrap();
-    assert!(text.contains(r#""page_size":250"#), "{text}");
+    assert!(text.contains("\n      page_size: 250\n"), "{text}");
 }
 
 #[test]
@@ -304,7 +302,7 @@ fn a_value_the_schema_does_not_declare_is_refused() {
     flags.extend(["--source-value", "colour=blue", "--yes"]);
     let text = refused(&tickets(&workspace, &flags));
     assert!(text.contains("CLY-VALUE-UNKNOWN"), "{text}");
-    assert!(text.contains("/source/config/colour"), "{text}");
+    assert!(text.contains("/extract/source/config/colour"), "{text}");
 }
 
 #[test]
@@ -366,33 +364,31 @@ fn every_missing_required_value_is_named_with_its_flag() {
     let workspace = Workspace::new();
     workspace.manifest("tickets", TICKETS);
     let output = workspace.create(&[
-        "--pipeline",
         "support",
         "--source",
         "tickets",
         "--destination",
-        "local",
+        "gcs",
         "--yes",
     ]);
     let text = refused(&output);
     for expected in [
         "--source-secret api_key=REFERENCE",
         "--source-value start_date=VALUE",
-        "--destination-value path=VALUE",
-        "--destination-value format=VALUE",
+        "--destination-value bucket=VALUE",
+        "--destination-value format=VALUE, one of avro, parquet, csv, orc or jsonl",
     ] {
         assert!(text.contains(expected), "{expected} missing from: {text}");
     }
     assert_eq!(text.matches("CLY-VALUE-REQUIRED").count(), 4, "{text}");
     assert!(!workspace.repo().join("pipelines").exists());
-    // With --json the list has the shape of `source describe --json` values.
+    // With --json the list has the shape of `show manifest --json` values.
     let output = workspace.create(&[
-        "--pipeline",
         "support",
         "--source",
         "tickets",
         "--destination",
-        "local",
+        "gcs",
         "--json",
         "--yes",
     ]);
@@ -410,7 +406,6 @@ fn every_missing_required_value_is_named_with_its_flag() {
 fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
     let workspace = Workspace::new();
     let text = refused(&workspace.create(&[
-        "--pipeline",
         "x",
         "--source",
         "nothing",
@@ -420,7 +415,6 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
     ]));
     assert!(text.contains("CLY-MANIFEST-NOT-FOUND"), "{text}");
     let text = refused(&workspace.create(&[
-        "--pipeline",
         "x",
         "--source",
         "pokeapi",
@@ -435,13 +429,22 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
 #[test]
 fn a_local_manifest_with_the_id_of_a_shipped_one_and_other_bytes_is_ambiguous() {
     let workspace = Workspace::new();
-    let shipped = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
+    let shipped = include_str!("../../../sources/pokeapi/0.1.1/manifest.yaml");
     workspace.manifest("pokeapi", &format!("{shipped}# edited locally\n"));
     let text = refused(&workspace.run_local(&["--yes"]));
     assert!(text.contains("CLY-MANIFEST-ID-AMBIGUOUS"), "{text}");
     // The shipped bytes under the same id are the same manifest: a second create reuses them.
     workspace.manifest("pokeapi", shipped);
     success(&workspace.run_local(&["--yes"]));
+    // So is the version an earlier release shipped, and the project keeps it.
+    let older = Workspace::new();
+    let earlier = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
+    older.manifest("pokeapi", earlier);
+    success(&older.run_local(&["--yes"]));
+    assert_eq!(
+        std::fs::read_to_string(older.repo().join("manifests/pokeapi/manifest.yaml")).unwrap(),
+        earlier
+    );
 }
 
 #[test]
@@ -464,14 +467,13 @@ fn a_write_mode_the_destination_does_not_take_and_a_bad_pipeline_id_are_refused(
 
 #[test]
 fn a_write_mode_the_manifest_does_not_list_is_refused_at_creation_and_nothing_is_written() {
-    // `devnull` lists `append`, `overwrite` and `overwrite_deduped`: `pipeline create` reads that list
+    // `devnull` lists `append`, `overwrite` and `overwrite_deduped`: `create pipeline` reads that list
     // from the manifest of the destination, so this is the one refusal of an absent write mode that
     // every destination type shares. `clyote validate` refuses it later with the code of the type.
     let workspace = Workspace::new();
     let text = refused(&workspace.create(&[
         "--source",
         "pokeapi",
-        "--pipeline",
         "pokemon",
         "--destination",
         "devnull",
@@ -532,7 +534,7 @@ fn schema_sources(root: &Path) -> BTreeMap<String, Vec<u8>> {
         .collect()
 }
 
-/// The pin `pipeline create` writes: SHA-256 over every schema name and its bytes in name order.
+/// The pin `create pipeline` writes: SHA-256 over every schema name and its bytes in name order.
 fn schema_pin<'a>(schemas: impl IntoIterator<Item = (&'a String, &'a Vec<u8>)>) -> String {
     use clyote_core::digest::BodyDigest;
     let mut digest = BodyDigest::new();
@@ -544,10 +546,9 @@ fn schema_pin<'a>(schemas: impl IntoIterator<Item = (&'a String, &'a Vec<u8>)>) 
     digest.finalize_hex()
 }
 
-const GCS: [&str; 10] = [
+const GCS: [&str; 9] = [
     "--source",
     "pokeapi",
-    "--pipeline",
     "pokemon",
     "--destination",
     "gcs",
@@ -634,7 +635,7 @@ fn the_json_result_names_the_pipeline_and_the_files_written() {
     assert_eq!(result, golden);
     // A second run writes nothing new on top of the same bundle with another Pipeline.
     let mut flags = GCS.to_vec();
-    flags[3] = "another";
+    flags[2] = "another";
     flags.extend(["--json", "--yes"]);
     let output = workspace.create(&flags);
     success(&output);
@@ -666,7 +667,7 @@ fn a_manifest_that_declares_dynamic_streams_or_is_invalid_leaves_existing_files_
         };
         let mut flags = workspace.local();
         flags[1] = id.into();
-        flags[3] = "another".into();
+        flags[2] = "another".into();
         let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
         assert_eq!(workspace.create(&flags).status.code(), Some(2), "{id}");
         assert_eq!(before, files(&workspace.repo()), "{id}");
@@ -681,7 +682,7 @@ fn adding_a_pipeline_preserves_existing_files_and_force_replaces_only_owned_file
     let repo = workspace.repo();
     let before = files(&repo);
     let mut flags = workspace.local();
-    flags[3] = "another".into();
+    flags[2] = "another".into();
     let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
     success(&workspace.create(&flags));
     for (path, bytes) in before {
@@ -716,7 +717,7 @@ fn pipeline_create_never_contacts_the_manifest_endpoint_or_proxy() {
     workspace.manifest("offline", &source);
     let mut flags = workspace.local();
     flags[1] = "offline".into();
-    flags[3] = "offline".into();
+    flags[2] = "offline".into();
     let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
     success(&workspace.create(&flags));
     if let Some(listener) = listener {
@@ -741,8 +742,13 @@ fn symlink_outputs_are_refused_even_with_force() {
 #[test]
 fn a_conflicting_shared_file_leaves_the_whole_tree_unchanged_and_no_scratch_directory_behind() {
     let workspace = Workspace::new();
-    std::fs::create_dir(workspace.repo()).unwrap();
-    std::fs::write(workspace.repo().join("README.md"), "user content\n").unwrap();
+    // A schema of the same name with other bytes: a file the command writes and would replace.
+    std::fs::create_dir_all(workspace.repo().join("schemas")).unwrap();
+    std::fs::write(
+        workspace.repo().join("schemas/clyote-pipeline.schema.json"),
+        "user content\n",
+    )
+    .unwrap();
     let before = files(&workspace.repo());
     assert_eq!(workspace.run_local(&["--yes"]).status.code(), Some(2));
     assert_eq!(before, files(&workspace.repo()));
@@ -832,6 +838,8 @@ fn placeholder(value: &Value) -> String {
         "project_id" => "example-project".to_owned(),
         "dataset_id" => "example_dataset".to_owned(),
         "location" => "EU".to_owned(),
+        // The `sheets` type takes an id of at least 20 characters, or the URL of one.
+        "spreadsheet" => "example-spreadsheet-id".to_owned(),
         // The ClickHouse url: its schema describes an https URL without a pattern.
         "url" => "https://example.invalid".to_owned(),
         // The Kafka brokers: a JSON array of `host:port`.
@@ -892,8 +900,7 @@ fn unpublished_alternative(destination: &str) -> &'static [&'static str] {
 #[cfg(feature = "azure")]
 #[test]
 fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
-    const VALUES: [&str; 14] = [
-        "--pipeline",
+    const VALUES: [&str; 13] = [
         "blobs",
         "--source",
         "pokeapi",
@@ -920,7 +927,7 @@ fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
             + &String::from_utf8_lossy(&refused.stderr);
         assert!(text.contains("CLY-VALUE-REQUIRED"), "{auth:?}: {text}");
         assert!(
-            text.contains("/destination/secrets/secret"),
+            text.contains("/extract/destination/secrets/secret"),
             "{auth:?}: {text}"
         );
         assert!(
@@ -947,14 +954,43 @@ fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
     ));
 }
 
+/// What a source type is created with: the values its manifest requires, a user and a password
+/// where it takes them, and one table where the manifest declares none.
+fn type_source_flags(source: &str) -> Vec<String> {
+    let described = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["show", "manifest", source, "--json"])
+        .output()
+        .unwrap();
+    success(&described);
+    let described: Value = serde_json::from_slice(&described.stdout).unwrap();
+    let mut flags = Vec::new();
+    for value in described["values"].as_array().unwrap() {
+        let name = value["name"].as_str().unwrap();
+        if value["required"] != true && name != "username" && name != "password" {
+            continue;
+        }
+        if value["secret"] == true {
+            flags.push("--source-secret".to_owned());
+            flags.push(format!("{name}=env:EXAMPLE_SECRET"));
+        } else {
+            flags.push("--source-value".to_owned());
+            flags.push(format!("{name}={}", placeholder(value)));
+        }
+    }
+    if !matches!(source, "files" | "sheets") {
+        flags.extend(["--stream".to_owned(), "orders".to_owned()]);
+    }
+    flags
+}
+
 #[test]
 fn every_shipped_source_and_every_available_destination_create_and_validate() {
-    let binary = env!("CARGO_BIN_EXE_clyote");
+    let binary = env!("CARGO_BIN_EXE_clyote-extract");
     let run = |args: &[&str]| Command::new(binary).args(args).output().unwrap();
-    let listed = run(&["destination", "list", "--json"]);
+    let listed = run(&["list", "destinations", "--json"]);
     success(&listed);
     let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
-    let sources = run(&["source", "list", "--json"]);
+    let sources = run(&["list", "manifests", "--json"]);
     success(&sources);
     let sources: Value = serde_json::from_slice(&sources.stdout).unwrap();
     let mut pairs = 0;
@@ -962,17 +998,25 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
         if source["origin"] != "shipped" {
             continue;
         }
+        // The manifest of a source type declares no columns of its tables, and a `files` source
+        // only reads incrementally, so some destinations refuse them: each type is created into
+        // `local`, and an API manifest into every destination.
+        let api = source["kind"] == "manifest";
         let source = source["id"].as_str().unwrap();
+        let of_source = if api {
+            Vec::new()
+        } else {
+            type_source_flags(source)
+        };
         for destination in listed["destinations"].as_array().unwrap() {
-            if destination["available"] != true {
+            if destination["available"] != true || (!api && destination["id"] != "local") {
                 continue;
             }
             let id = destination["id"].as_str().unwrap();
-            let described = run(&["destination", "describe", id, "--json"]);
+            let described = run(&["show", "destination", id, "--json"]);
             success(&described);
             let described: Value = serde_json::from_slice(&described.stdout).unwrap();
             let mut flags = vec![
-                "--pipeline".to_owned(),
                 "pair".to_owned(),
                 "--source".to_owned(),
                 source.to_owned(),
@@ -980,6 +1024,7 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
                 id.to_owned(),
                 "--yes".to_owned(),
             ];
+            flags.extend(of_source.iter().cloned());
             let conditional = conditionally_required(&described);
             for value in described["values"].as_array().unwrap() {
                 let name = value["name"].as_str().unwrap();
@@ -1024,13 +1069,13 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
 #[test]
 fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_write_commands() {
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(args)
             .output()
             .expect("run clyote")
     };
     let workspace = Workspace::new();
-    let created = workspace.create(&["--pipeline", "sample", "--source", "pokeapi", "--yes"]);
+    let created = workspace.create(&["sample", "--source", "pokeapi", "--yes"]);
     success(&created);
     let path = workspace.repo().join("pipelines/sample/pipeline.yaml");
     let text = std::fs::read_to_string(&path).unwrap();
@@ -1049,29 +1094,34 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
     let report: Value = serde_json::from_slice(&validated_json.stdout).unwrap();
     assert_eq!(report["destination_sha256"], "");
 
-    let discovered = run(&["discover", "--pipeline", path.to_str().unwrap(), "--json"]);
+    let discovered = run(&[
+        "list",
+        "streams",
+        "--pipeline",
+        path.to_str().unwrap(),
+        "--json",
+    ]);
     success(&discovered);
 
     let pipeline_arg = path.to_str().unwrap();
     for args in [
         vec!["run", "--pipeline", pipeline_arg, "--json"],
         vec![
-            "status",
+            "show",
+            "run",
+            "00000000-0000-4000-8000-000000000001",
             "--pipeline",
             pipeline_arg,
-            "--run-id",
-            "00000000-0000-4000-8000-000000000001",
             "--json",
         ],
         vec![
-            "state",
             "reset",
+            "state",
             "--pipeline",
             pipeline_arg,
-            "--stream-key",
+            "--stream",
             "pokemon",
-            "--confirm",
-            "pokemon",
+            "--yes",
             "--json",
         ],
         vec!["serve", "--pipeline", pipeline_arg],
@@ -1097,9 +1147,9 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
 }
 
 /// A document of a built-in source kind (here `kind: postgres`) under `manifests/` is not an HTTP
-/// manifest and needs no gate for one: its `config_schema` is what `source describe` and
-/// `pipeline create` read, in the build that reads Clyote manifests only as in any other.
-/// `pipeline create` then writes the Pipeline when the build has the source type, and refuses
+/// manifest and needs no gate for one: its `config_schema` is what `show manifest` and
+/// `create pipeline` read, in the build that reads Clyote manifests only as in any other.
+/// `create pipeline` then writes the Pipeline when the build has the source type, and refuses
 /// without writing anything when it has not.
 #[test]
 fn a_built_in_source_kind_under_manifests_describes_and_creates() {
@@ -1109,8 +1159,8 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
     )
     .unwrap();
     workspace.manifest("local-postgres", &postgres);
-    let described = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .args(["--json", "source", "describe", "local-postgres", "--dir"])
+    let described = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["--json", "show", "manifest", "local-postgres", "--dir"])
         .arg(workspace.repo())
         .env_remove("CLYOTE_CONFIG_DIR")
         .output()
@@ -1133,7 +1183,6 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
     let created = workspace.create(&[
         "--source",
         "local-postgres",
-        "--pipeline",
         "from-postgres",
         "--destination",
         "local",
@@ -1164,7 +1213,113 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
         // nothing is written.
         assert_eq!(created.status.code(), Some(2));
         let stderr = String::from_utf8_lossy(&created.stderr);
-        assert!(stderr.contains("CLY-SOURCE-TYPE-UNSUPPORTED"), "{stderr}");
+        assert!(stderr.contains("CLY-TYPE-NOT-COMPILED"), "{stderr}");
+        assert!(stderr.contains("Cargo feature `postgres`"), "{stderr}");
         assert!(!written.exists());
     }
+}
+
+/// A TLS server on loopback that answers every request with one page of two orders, and the file of
+/// its certificate.
+fn api(directory: &Path) -> (u16, PathBuf) {
+    use std::io::{Read, Write};
+    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let pem = directory.join("ca.pem");
+    std::fs::write(&pem, certificate.cert.pem()).unwrap();
+    let key = rustls::pki_types::PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());
+    let config = std::sync::Arc::new(
+        rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate.cert.der().clone()], key.into())
+        .unwrap(),
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    // The thread ends with the test process.
+    std::thread::spawn(move || {
+        for socket in listener.incoming().flatten() {
+            let mut tls = rustls::StreamOwned::new(
+                rustls::ServerConnection::new(config.clone()).unwrap(),
+                socket,
+            );
+            let mut request = Vec::new();
+            let mut byte = [0; 1];
+            while !request.ends_with(b"\r\n\r\n") && request.len() < 16_384 {
+                if tls.read_exact(&mut byte).is_err() {
+                    break;
+                }
+                request.push(byte[0]);
+            }
+            let body = r#"{"data":[{"id":1,"status":"open"},{"id":2,"status":"paid"}]}"#;
+            let _ = write!(
+                tls,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = tls.flush();
+        }
+    });
+    (port, pem)
+}
+
+#[test]
+fn the_address_of_a_list_becomes_a_source_a_pipeline_and_a_sample_in_one_command() {
+    let workspace = Workspace::new();
+    let (port, certificate) = api(&workspace.0);
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        // No --stream: the last part of the path names it.
+        .args(["create", "pipeline", "orders", "--yes"])
+        .args(["--url", &format!("https://localhost:{port}/v1/orders")])
+        .args(["--destination", "local", "--destination-value"])
+        .arg(format!("path={}", workspace.0.join("data").display()))
+        .args(["--destination-value", "format=jsonl", "--dir"])
+        .arg(workspace.repo())
+        .env("CLYOTE_TEST_CA_CERT", &certificate)
+        .env_remove("CLYOTE_CONFIG_DIR")
+        .output()
+        .unwrap();
+    success(&output);
+    let told = String::from_utf8_lossy(&output.stderr);
+    assert!(told.contains("The stream is named `orders`"), "{told}");
+    assert!(told.contains("The records are under `data`"), "{told}");
+    assert!(told.contains("2 record(s) from one page"), "{told}");
+    assert!(told.contains("Fields: id, status"), "{told}");
+    assert!(!told.contains("paid"), "a value was shown unasked: {told}");
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert!(printed.contains("connects orders to local"), "{printed}");
+    let manifest =
+        std::fs::read_to_string(workspace.repo().join("manifests/orders/manifest.yaml")).unwrap();
+    assert!(manifest.contains("records_path"), "{manifest}");
+    assert!(manifest.contains("status"), "{manifest}");
+    success(&validate(
+        &workspace.repo().join("pipelines/orders/pipeline.yaml"),
+    ));
+}
+
+#[test]
+fn a_project_keeps_its_own_files_and_its_gitignore_only_gains_lines() {
+    let workspace = Workspace::new();
+    let repo = workspace.repo();
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(repo.join("README.md"), "# my project\n").unwrap();
+    std::fs::write(repo.join(".gitignore"), "target/").unwrap();
+    let mut flags = GCS.to_vec();
+    flags.extend(["--all", "--yes"]);
+    success(&workspace.create(&flags));
+    assert_eq!(
+        std::fs::read_to_string(repo.join("README.md")).unwrap(),
+        "# my project\n"
+    );
+    assert!(!repo.join(".gitattributes").exists());
+    assert_eq!(
+        std::fs::read_to_string(repo.join(".gitignore")).unwrap(),
+        format!(
+            "target/\n{}/\npipelines/*/data/\n",
+            clyote_core::product::PROJECT_DIRECTORY
+        )
+    );
 }

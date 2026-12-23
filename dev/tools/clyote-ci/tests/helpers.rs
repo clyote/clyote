@@ -138,12 +138,19 @@ fn smoke_evidence_and_document_helpers_preserve_contract() {
             .unwrap(),
         0,
     );
-    let source = json(&t.0.join("source.json"));
+    let source = json(&t.0.join("manifests/smoke-items/manifest.yaml"));
     assert_eq!(source["streams"][0]["url"], "https://localhost:12345/items");
-    assert_eq!(json(&t.0.join("pipeline-bq.json"))["id"], "OWNER-bq");
-    let destination = json(&t.0.join("destination-bq.json"));
-    assert_eq!(destination["write_mode"], "overwrite");
-    assert_eq!(destination["schema"]["required"], json!(["id", "name"]));
+    for (suffix, destination) in [("gcs", "gcs"), ("bq", "bigquery"), ("iam", "bigquery")] {
+        let pipeline = json(&t.0.join(format!("pipelines/{suffix}/pipeline.yaml")));
+        assert_eq!(pipeline["id"], format!("OWNER-{suffix}"));
+        assert_eq!(pipeline["source"]["manifest"], source["id"]);
+        assert_eq!(pipeline["destination"]["manifest"], destination);
+        assert_eq!(pipeline["output"]["write_mode"], "overwrite");
+        assert_eq!(
+            pipeline["output"]["schema"]["required"],
+            json!(["id", "name"])
+        );
+    }
 }
 struct Server(Child);
 impl Drop for Server {

@@ -4,7 +4,7 @@
 //! typed with the origin schema the source announces, or Arrow batches of a `files` source (typed
 //! pages), kept as they are. Nothing is forwarded to a destination writer: a format writer cuts and
 //! uploads parts while pages arrive, and the source cursor must not commit before the outputs do. The
-//! sink keeps each page as Arrow and digests the rows. In `finish` it hands everything to the stage runner, which runs Clyote Transform and
+//! sink keeps each page as Arrow and digests the rows. In `finish` it hands everything to the stage runner, which runs `clyote-transform` and
 //! writes each output table. The input stream itself commits no object, so the run's commit only
 //! advances the origin cursor, and it does that last.
 //!
@@ -157,6 +157,10 @@ impl CaptureSink {
                         "transform: {} at {}: {} ({bytes} bytes spooled, limit {max_bytes})",
                         refusal.code, refusal.path, refusal.message
                     );
+                    super::note_refusal(
+                        refusal.code,
+                        Some(clyote_core::product::env::DEDUP_SPILL_MAX_BYTES),
+                    );
                     self.refusal = Some(refusal);
                     note_failure(STAGE_COMPONENT, INPUT_BUFFER, &ExecutionError::Budget);
                     Err(ExecutionError::Budget)
@@ -178,6 +182,7 @@ impl CaptureSink {
                 "transform: {} at {}: {} ({held} bytes held, budget {})",
                 refusal.code, refusal.path, refusal.message, self.memory_limit
             );
+            super::note_refusal(refusal.code, Some("max_memory_bytes"));
             self.refusal = Some(refusal);
             note_failure(STAGE_COMPONENT, INPUT_BUFFER, &ExecutionError::Budget);
             return Err(ExecutionError::Budget);

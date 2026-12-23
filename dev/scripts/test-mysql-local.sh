@@ -136,14 +136,19 @@ for test in "${destination_tests[@]}"; do
   check destination "$test" cargo test --locked -p clyote-mysql --test destination "$test" -- --ignored --exact --nocapture
 done
 for test in the_binary_writes_a_loopback_source_into_mysql_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
-  check end-to-end "$test" cargo test --locked -p clyote --no-default-features --features http,mysql --test mysql_destination "$test" -- --ignored --exact --nocapture
+  check end-to-end "$test" cargo test --locked -p clyote-extract --no-default-features --features http,mysql --test mysql_destination "$test" -- --ignored --exact --nocapture
+done
+# cli/clyote/tests/database_sources.rs: the binary reads this server as a source (whole tables, a
+# cursor and the binlog) and `export` reads the result back.
+for test in mysql_reads_whole_tables mysql_reads_by_cursor mysql_reads_by_date mysql_captures_changes mysql_captures_changes_of_an_altered_table mysql_captures_compressed_changes_and_truncates mysql_keeps_values; do
+  check source "$test" cargo test --locked -p clyote --no-default-features --features ops,gcs,localfs,secrets,mysql --test integration "database_sources::mysql::$test" -- --ignored --exact --nocapture
 done
 # The operator commands on a MySQL destination, through the destination contract. They name the
 # database `clyote_test` (CLYOTE_TEST_MYSQL_DATABASE overrides it) and need it to exist: the service
 # container of the hosted jobs creates it (MYSQL_DATABASE), and --local-podman does the same.
 mysql_operator_tests=(
-  'clyote serve_reports_ready_for_live_mysql --no-default-features --features http,localfs,mysql --test serve_every_destination'
-  'clyote status_and_state_work_on_mysql_and_obey_lease --no-default-features --features http,localfs,mysql --test operator_control_stores'
+  'clyote-extract serve_reports_ready_for_live_mysql --no-default-features --features http,localfs,mysql --test serve_every_destination'
+  'clyote-extract status_and_state_work_on_mysql_and_obey_lease --no-default-features --features http,localfs,mysql --test operator_control_stores'
   'clyote-ops history_every_destination::history_audit_and_index_work_on_mysql --features mysql --test integration'
 )
 for operator in "${mysql_operator_tests[@]}"; do

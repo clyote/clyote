@@ -1,23 +1,54 @@
 //! `clyote status`: inspect one logical run through its pipeline-scoped
 //! commit pointer, or, with no run id, list the newest runs of the pipeline.
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::table;
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 #[derive(clap::Args)]
 pub(crate) struct StatusArgs {
     /// Pipeline document whose destination stores the commit pointer.
-    #[arg(long)]
-    pipeline: PathBuf,
-    /// The run to inspect, a UUID. Without it, the newest runs of the pipeline are listed.
-    #[arg(long)]
+    #[arg(long, hide = true)]
+    pub(crate) pipeline: Option<PathBuf>,
+    /// The run `show run` names; `None` lists the newest ones.
+    #[arg(skip)]
     run_id: Option<String>,
-    /// With no --run-id, the most runs to list, newest first (1 to 100).
-    #[arg(long, default_value_t = 10, conflicts_with = "run_id")]
+    /// The most runs to list: one for `status`, `--limit` of `list runs`.
+    #[arg(skip = 1_u64)]
     limit: u64,
+    /// Print the status as JSON.
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
+    /// Narrow to one stage of the Pipeline: its last run, and what an enrich stage holds (batch
+    /// jobs, token use).
+    #[arg(long, value_name = "NAME")]
+    stage: Option<String>,
+}
+
+impl StatusArgs {
+    /// What `show run` asks: one run of a pipeline, by its id.
+    pub(crate) fn one(pipeline: Option<PathBuf>, run_id: String, json: bool) -> Self {
+        Self {
+            pipeline,
+            run_id: Some(run_id),
+            limit: 1,
+            json,
+            stage: None,
+        }
+    }
+
+    /// What `list runs` asks: the newest `limit` runs.
+    pub(crate) fn newest(pipeline: Option<PathBuf>, limit: u64, json: bool) -> Self {
+        Self {
+            pipeline,
+            run_id: None,
+            limit,
+            json,
+            stage: None,
+        }
+    }
 }
 
 pub(crate) fn status(args: StatusArgs) -> ExitCode {
@@ -31,7 +62,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
             }
         },
     };
-    if run_id.is_none() && !(1..=MAX_LISTED_RUNS).contains(&args.limit) {
+    if run_id.is_none() && !listable(args.limit) {
         print_status_error(args.json, "CLY-STATUS-LIMIT-INVALID");
         return ExitCode::from(EXIT_NOT_STARTED);
     }
@@ -40,7 +71,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         return ExitCode::from(EXIT_NOT_STARTED);
     }
     let cancellation = super::cancellation::HistoryCancellation;
-    let (exit_code, value) = match open_read_only(&args.pipeline) {
+    let (exit_code, value) = match open_read_only(args.pipeline.as_deref()) {
         Err(refusal) => refusal,
         Ok((loaded, mut control)) => {
             let location = control.location().to_owned();
@@ -68,8 +99,28 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
             }
         }
     };
+    let (mut exit_code, mut value) = (exit_code, value);
+    if run_id.is_none() {
+        let mut stages = stage_runs(args.pipeline.as_deref(), &cancellation);
+        if let Some(stage) = &args.stage {
+            stages.retain(|entry| entry["stage"] == stage.as_str());
+        }
+        // A `view` or `files` source commits nothing of its own: its runs are its stages'. A
+        // stage that is asked about answers even before it has run.
+        if value["code"] == PIPELINE_NOT_FOUND
+            && (args.stage.is_some() || stages.iter().any(|stage| stage["last_run"].is_object()))
+        {
+            (exit_code, value) = (EXIT_SUCCESS, only_stages(args.pipeline.as_deref()));
+        }
+        if exit_code == EXIT_SUCCESS && !stages.is_empty() {
+            value["stages"] = serde_json::Value::Array(stages);
+        }
+    }
     if exit_code != 0 {
         return print_failure(args.json, exit_code, &value);
+    }
+    if let Some(stage) = &args.stage {
+        return one_stage(&args, stage, &value);
     }
     if args.json {
         println!(
@@ -78,6 +129,10 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         );
     } else if let Some(run_id) = &run_id {
         print_run(run_id, &value);
+    } else if table::at_terminal() {
+        for line in person_run_lines(&value) {
+            println!("{line}");
+        }
     } else {
         for line in run_list_lines(&value) {
             println!("{line}");
@@ -86,14 +141,276 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
     ExitCode::from(EXIT_SUCCESS)
 }
 
+/// The listing of a Pipeline that has no run of its own.
+fn only_stages(path: Option<&std::path::Path>) -> serde_json::Value {
+    let id = super::selected_pipeline(path)
+        .ok()
+        .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok())
+        .and_then(|document| document["id"].as_str().map(str::to_owned));
+    serde_json::json!({"pipeline_id": id, "runs": [], "more": false})
+}
+
+/// `status --stage`: the line of the stage, then what its kind holds beside it.
+fn one_stage(args: &StatusArgs, stage: &str, value: &serde_json::Value) -> ExitCode {
+    let Ok(pipeline) = super::selected_pipeline(args.pipeline.as_deref()) else {
+        return ExitCode::from(EXIT_NOT_STARTED);
+    };
+    let entry = value["stages"].get(0).cloned();
+    if let Some(entry) = &entry
+        && !args.json
+    {
+        if table::at_terminal() {
+            println!("{}", person_stage_line(entry));
+        } else {
+            println!("{}", stage_line(entry));
+        }
+    }
+    match super::stages::status(&pipeline, stage, args.json) {
+        Ok(held) => {
+            if args.json {
+                let mut entry = entry.unwrap_or_else(|| serde_json::json!({"stage": stage}));
+                if let Some(held) = held {
+                    entry["held"] = held;
+                }
+                println!("{}", serde_json::json!({"stages": [entry]}));
+            }
+            ExitCode::from(EXIT_SUCCESS)
+        }
+        Err(code) => ExitCode::from(code),
+    }
+}
+
+/// The last run of each stage of the Pipeline at `path`, in the order the stages run. A stage
+/// commits under its own id, where its own destination placement puts it.
+fn stage_runs(
+    path: Option<&std::path::Path>,
+    cancellation: &impl clyote_core::execution::CancellationPort,
+) -> Vec<serde_json::Value> {
+    let Ok(path) = super::selected_pipeline(path) else {
+        return Vec::new();
+    };
+    let Ok(document) = clyote_core::read_document_value(&path, "pipeline") else {
+        return Vec::new();
+    };
+    let Ok(steps) = clyote_core::transform::run_order(&document) else {
+        return Vec::new();
+    };
+    steps
+        .iter()
+        .map(|step| {
+            let mut entry = serde_json::json!({"stage": step.id, "tool": step.tool.key()});
+            match last_run(&path, step, cancellation) {
+                Ok(mut run) => {
+                    // A stage's own run commits no row: its tables do, each by a run of its own
+                    // that starts and ends within it.
+                    let at = |key: &str| run[key].as_str()?.parse::<DateTime<Utc>>().ok();
+                    if let (Some(from), Some(to)) = (at("started_at"), at("finished_at")) {
+                        let outputs = stage_outputs(&path, step, from, to, cancellation);
+                        if !outputs.is_empty() {
+                            run["rows"] = serde_json::json!(records_of(&outputs));
+                            entry["outputs"] = serde_json::Value::Array(outputs);
+                        }
+                    }
+                    entry["last_run"] = run;
+                }
+                Err(code) => entry["code"] = serde_json::json!(code),
+            }
+            entry
+        })
+        .collect()
+}
+
+/// The newest run record of the stage `step`, `Null` when it has none, or the code of why it
+/// could not be read.
+fn last_run(
+    path: &std::path::Path,
+    step: &clyote_core::transform::Step,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
+) -> Result<serde_json::Value, &'static str> {
+    let runs = stage_history(path, step, &[None], 1, cancellation)?;
+    Ok(runs
+        .into_iter()
+        .flatten()
+        .next()
+        .map_or(serde_json::Value::Null, |list| {
+            runs_value(&list)["runs"]
+                .get(0)
+                .cloned()
+                .unwrap_or(serde_json::Value::Null)
+        }))
+}
+
+/// The rows each table of the stage `step` got from the runs that started between `from` and
+/// `to`, as `outputs` of a result. Empty when no run wrote one, or the history cannot be read.
+pub(super) fn stage_outputs(
+    path: &std::path::Path,
+    step: &clyote_core::transform::Step,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
+) -> Vec<serde_json::Value> {
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return Vec::new();
+    };
+    let tables: Vec<&str> = document[step.tool.key()][step.id.as_str()]["outputs"]
+        .as_object()
+        .map(|outputs| outputs.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+    let ids: Vec<Option<&str>> = tables.iter().copied().map(Some).collect();
+    let Ok(lists) = stage_history(
+        path,
+        step,
+        &ids,
+        clyote_core::commit::MAX_RECENT_RUNS,
+        cancellation,
+    ) else {
+        return Vec::new();
+    };
+    tables
+        .iter()
+        .zip(lists)
+        .filter_map(|(table, list)| {
+            let records = rows_between(&list?.runs, from, to)?;
+            Some(serde_json::json!({"stream": table, "records": records}))
+        })
+        .collect()
+}
+
+/// Whether no run of the stage `step` has committed any of its tables, so what reads them has
+/// nothing to read. `false` when that cannot be known.
+pub(super) fn stage_never_committed(
+    path: &std::path::Path,
+    step: &clyote_core::transform::Step,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
+) -> bool {
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return false;
+    };
+    let ids: Vec<Option<&str>> = document[step.tool.key()][step.id.as_str()]["outputs"]
+        .as_object()
+        .map(|outputs| outputs.keys().map(String::as_str).map(Some).collect())
+        .unwrap_or_default();
+    let Ok(lists) = stage_history(
+        path,
+        step,
+        &ids,
+        clyote_core::commit::MAX_RECENT_RUNS,
+        cancellation,
+    ) else {
+        return false;
+    };
+    !lists.is_empty()
+        && lists.iter().all(|list| {
+            list.as_ref().is_none_or(|list| {
+                // Older runs than the list holds may have committed.
+                !list.more && list.runs.iter().all(|run| run.state != "succeeded")
+            })
+        })
+}
+
+/// The rows the runs of `runs` that started between `from` and `to` committed; `None` without one.
+fn rows_between(
+    runs: &[clyote_core::commit::RunSummary],
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Option<u64> {
+    runs.iter()
+        .filter(|run| run.state == "succeeded" && run.started_at >= from && run.started_at <= to)
+        .map(|run| run.rows)
+        .reduce(u64::saturating_add)
+}
+
+/// The rows of the `outputs` of a result, added up.
+pub(super) fn records_of(outputs: &[serde_json::Value]) -> u64 {
+    outputs
+        .iter()
+        .filter_map(|output| output["records"].as_u64())
+        .sum()
+}
+
+/// The newest runs of the stage (`None`) or of its tables (`Some`), in the order asked.
+fn stage_history(
+    path: &std::path::Path,
+    step: &clyote_core::transform::Step,
+    tables: &[Option<&str>],
+    limit: usize,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
+) -> Result<Vec<Option<clyote_core::commit::RunList>>, &'static str> {
+    const UNAVAILABLE: &str = "CLY-STATUS-UNAVAILABLE";
+    crate::register_destinations().map_err(|_| crate::ADAPTER_REGISTRATION_FAILED)?;
+    let loaded = clyote_runtime::load::load_stage(Some(path), step.tool, Some(&step.id), || {})
+        .map_err(|_| "CLY-CONFIGURATION-INVALID")?;
+    let mut secrets = clyote_runtime::composition::LazySecrets::default();
+    let request = clyote_core::destinations::ControlRequest {
+        loaded: &loaded,
+        secrets: &mut secrets,
+        configured_bucket: std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok(),
+        access: clyote_core::destinations::ControlAccess::ReadOnly,
+    };
+    let Some(mut control) =
+        clyote_core::destinations::open_control(request).map_err(|_| UNAVAILABLE)?
+    else {
+        // No list at all: the destination keeps no run records, so nothing is known of a table.
+        return Ok(Vec::new());
+    };
+    let mut history =
+        clyote_core::commit::HistoryReadContext::new(Duration::from_secs(30), Some(cancellation));
+    tables
+        .iter()
+        .map(|table| {
+            let id = match table {
+                Some(table) => format!("{}--{table}", loaded.pipeline_id),
+                None => loaded.pipeline_id.clone(),
+            };
+            clyote_core::commit::list_recent_runs(
+                &mut control,
+                &id,
+                limit,
+                Duration::from_secs(10),
+                &mut history,
+            )
+            .map_err(|_| UNAVAILABLE)
+        })
+        .collect()
+}
+
+/// The line of one stage in a run listing.
+fn stage_line(stage: &serde_json::Value) -> String {
+    let name = format!(
+        "Stage {} ({})",
+        stage["stage"].as_str().unwrap_or_default(),
+        stage["tool"].as_str().unwrap_or_default()
+    );
+    let run = &stage["last_run"];
+    if run.is_object() {
+        format!(
+            "{name}: last run {}  {}  {}  rows {}  exit {}",
+            run["run_id"].as_str().unwrap_or_default(),
+            rfc3339(&run["finished_at"]),
+            run["state"].as_str().unwrap_or("unknown"),
+            run["rows"],
+            run["exit_code"],
+        )
+    } else if let Some(code) = stage["code"].as_str() {
+        format!("{name}: status unavailable ({code})")
+    } else {
+        format!("{name}: no run yet")
+    }
+}
+
 /// The most runs one listing returns: the limit of the core read.
 const MAX_LISTED_RUNS: u64 = clyote_core::commit::MAX_RECENT_RUNS as u64;
+
+/// Whether `list runs --limit` takes `limit`.
+pub(crate) fn listable(limit: u64) -> bool {
+    (1..=MAX_LISTED_RUNS).contains(&limit)
+}
 
 /// Open the control store of the pipeline document at `path` read-only, with the loaded
 /// pipeline, or the refusal as an exit code and the value that names it. Shared by every
 /// read-only inspection of the commit pointer: `status` and `state show`.
 pub(super) fn open_read_only(
-    path: &std::path::Path,
+    path: Option<&std::path::Path>,
 ) -> Result<
     (
         clyote_core::ValidatedConfiguration,
@@ -101,11 +418,13 @@ pub(super) fn open_read_only(
     ),
     (u8, serde_json::Value),
 > {
-    let loaded = super::load_pipeline(Some(path)).map_err(|failure| {
-        (
-            EXIT_NOT_STARTED,
-            clyote_runtime::load::operator_configuration_refusal(&failure),
-        )
+    let loaded = super::load_pipeline(path).map_err(|failure| {
+        // With no Pipeline named there is nothing to validate: say that one is missing.
+        let refusal = match path {
+            None => serde_json::json!({"code": "CLY-CLI-PIPELINE-REQUIRED"}),
+            Some(_) => clyote_runtime::load::operator_configuration_refusal(&failure),
+        };
+        (EXIT_NOT_STARTED, refusal)
     })?;
     let mut secrets = clyote_runtime::composition::LazySecrets::default();
     let request = clyote_core::destinations::ControlRequest {
@@ -121,7 +440,7 @@ pub(super) fn open_read_only(
             serde_json::json!({
                 "code": PIPELINE_NOT_FOUND,
                 "message": format!(
-                    "no commit pointer for pipeline {}: the destination control store has not been initialized yet",
+                    "nothing is committed yet for pipeline {}: no run has written to this destination",
                     loaded.pipeline_id
                 ),
             }),
@@ -214,6 +533,7 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
         Some("CLY-STATUS-RUN-NOT-FOUND") => "CLY-STATUS-RUN-NOT-FOUND",
         Some("CLY-STATUS-RUN-ID-INVALID") => "CLY-STATUS-RUN-ID-INVALID",
         Some("CLY-CONFIGURATION-INVALID") => "CLY-CONFIGURATION-INVALID",
+        Some("CLY-CLI-PIPELINE-REQUIRED") => "CLY-CLI-PIPELINE-REQUIRED",
         Some("CLY-PIPELINE-DESTINATION-REQUIRED") => "CLY-PIPELINE-DESTINATION-REQUIRED",
         _ => "CLY-STATUS-UNAVAILABLE",
     };
@@ -436,7 +756,7 @@ fn run_list_lines(value: &serde_json::Value) -> Vec<String> {
         value["pipeline_id"].as_str().unwrap_or_default(),
         runs.len(),
         if value["more"] == true {
-            "; older runs exist (raise --limit)"
+            "; older runs exist: see `list runs`"
         } else {
             ""
         }
@@ -467,6 +787,13 @@ fn run_list_lines(value: &serde_json::Value) -> Vec<String> {
                 .unwrap_or_default(),
         ));
     }
+    lines.extend(
+        value["stages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(stage_line),
+    );
     for stream in value["streams"].as_array().map_or(&[][..], Vec::as_slice) {
         lines.push(format!(
             "Last progress: {}  {}{}",
@@ -479,6 +806,122 @@ fn run_list_lines(value: &serde_json::Value) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// A run listing as a person reads it at a terminal: times to the second, how long each run took,
+/// no exit code, and one line for each stage and stream.
+fn person_run_lines(value: &serde_json::Value) -> Vec<String> {
+    let runs = value["runs"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut lines = vec![format!(
+        "Runs of {}: {} shown{}",
+        value["pipeline_id"].as_str().unwrap_or_default(),
+        runs.len(),
+        if value["more"] == true {
+            "; older runs exist: see `list runs`"
+        } else {
+            ""
+        }
+    )];
+    if let Some(active) = value["active_run"].as_object() {
+        lines.push(format!(
+            "Running now: {} since {}, lease until {}",
+            active
+                .get("run_id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default(),
+            to_the_second(&active["started_at"]),
+            to_the_second(&active["lease_deadline"]),
+        ));
+    }
+    if !runs.is_empty() {
+        let mut rows = vec![
+            ["STARTED", "TOOK", "STATE", "ROWS", "RUN ID", ""]
+                .map(str::to_owned)
+                .to_vec(),
+        ];
+        rows.extend(runs.iter().map(|run| {
+            vec![
+                to_the_second(&run["started_at"]),
+                took(&run["started_at"], &run["finished_at"]),
+                run["state"].as_str().unwrap_or("unknown").to_owned(),
+                table::cell(&run["rows"]),
+                run["run_id"].as_str().unwrap_or_default().to_owned(),
+                run["error_code"].as_str().unwrap_or_default().to_owned(),
+            ]
+        }));
+        lines.extend(table::aligned(&rows));
+    }
+    lines.extend(
+        value["stages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(person_stage_line),
+    );
+    for stream in value["streams"].as_array().map_or(&[][..], Vec::as_slice) {
+        lines.push(format!(
+            "Stream {}: last progress {}",
+            table::clean(stream["stream"].as_str().unwrap_or_default()),
+            stream["last_progress_at"].as_str().map_or_else(
+                || "not known".to_owned(),
+                |_| to_the_second(&stream["last_progress_at"])
+            ),
+        ));
+    }
+    lines
+}
+
+/// [`stage_line`] as a person reads it at a terminal.
+fn person_stage_line(stage: &serde_json::Value) -> String {
+    let run = &stage["last_run"];
+    if !run.is_object() {
+        return stage_line(stage);
+    }
+    format!(
+        "Stage {} ({}): {} at {}, took {}, rows {}{}",
+        stage["stage"].as_str().unwrap_or_default(),
+        stage["tool"].as_str().unwrap_or_default(),
+        run["state"].as_str().unwrap_or("unknown"),
+        to_the_second(&run["finished_at"]),
+        took(&run["started_at"], &run["finished_at"]),
+        run["rows"],
+        run["error_code"]
+            .as_str()
+            .map(|code| format!("  {code}"))
+            .unwrap_or_default(),
+    )
+}
+
+fn instant(value: &serde_json::Value) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(value.as_str()?)
+        .ok()
+        .map(|at| at.to_utc())
+}
+
+/// `2026-12-22 04:37:08Z`, or `-` where there is no time.
+fn to_the_second(value: &serde_json::Value) -> String {
+    instant(value).map_or_else(
+        || "-".to_owned(),
+        |at| at.format("%Y-%m-%d %H:%M:%SZ").to_string(),
+    )
+}
+
+/// How long a run took: `0.3 s`, `2 min 5 s`, `1 h 3 min`.
+fn took(started: &serde_json::Value, finished: &serde_json::Value) -> String {
+    let Some(millis) = instant(started)
+        .zip(instant(finished))
+        .map(|(started, finished)| (finished - started).num_milliseconds().max(0))
+    else {
+        return "-".to_owned();
+    };
+    let seconds = millis / 1000;
+    if seconds < 60 {
+        format!("{seconds}.{} s", millis % 1000 / 100)
+    } else if seconds < 3600 {
+        format!("{} min {} s", seconds / 60, seconds % 60)
+    } else {
+        format!("{} h {} min", seconds / 3600, seconds % 3600 / 60)
+    }
 }
 
 fn status_value(

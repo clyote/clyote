@@ -1,6 +1,6 @@
 #![cfg(all(feature = "files", feature = "localfs"))]
 //! End-to-end `clyote` CLI proof of the multi-format `files` source (`kind: files`):
-//! `validate`, `discover`, `read`, and `run` over local `file:///` CSV, JSONL, and Microsoft
+//! `validate`, `list streams`, `sample --all`, and `run` over local `file:///` CSV, JSONL, and Microsoft
 //! Excel (`.xlsx`) files into a `local` destination.
 
 use std::io::Write;
@@ -49,7 +49,7 @@ fn rendered(output: &Output) -> String {
 }
 
 fn run_cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .output()
         .expect("clyote binary")
@@ -228,7 +228,8 @@ fn cli_validates_discovers_reads_and_runs_local_csv_and_xlsx() {
 
     // 2. Discover Excel .xlsx schema
     let out = run_cli(&[
-        "discover",
+        "list",
+        "streams",
         "--pipeline",
         xlsx_conn.to_str().unwrap(),
         "--json",
@@ -240,7 +241,7 @@ fn cli_validates_discovers_reads_and_runs_local_csv_and_xlsx() {
     assert!(text.contains("region"), "missing region column: {text}");
 
     // 3. Read Excel .xlsx records to stdout
-    let out = run_cli(&["read", "--pipeline", xlsx_conn.to_str().unwrap()]);
+    let out = run_cli(&["sample", "--all", "--pipeline", xlsx_conn.to_str().unwrap()]);
     assert!(out.status.success(), "read failed: {}", rendered(&out));
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
@@ -271,6 +272,91 @@ fn cli_validates_discovers_reads_and_runs_local_csv_and_xlsx() {
         "xlsx-run-1",
     ]);
     assert!(out.status.success(), "xlsx run failed: {}", rendered(&out));
+}
+
+/// A source that delivers its rows directly is mapped to the output's columns on the way to the
+/// files, so what is written as null there is counted by field and reported.
+#[test]
+fn a_value_the_column_cannot_hold_is_counted_and_reported() {
+    let ws = Workspace::new("nulled");
+    ws.write(
+        "inbox/items.jsonl",
+        b"{\"id\":1,\"amount\":\"many\",\"day\":\"yesterday\"}\n{\"id\":2,\"amount\":\"few\",\"day\":\"2026-01-02\"}\n",
+    );
+    ws.write(
+        "manifests/inbox/manifest.yaml",
+        format!(
+            "api_version: clyote/v1
+kind: files
+format: jsonl
+streams:
+  - name: items
+    path: file://{}/
+",
+            ws.0.join("inbox").display()
+        )
+        .as_bytes(),
+    );
+    let pipeline = ws.write(
+        "pipelines/items.yaml",
+        format!(
+            "api_version: clyote/v1
+kind: pipeline
+id: local-items
+source:
+  manifest: inbox
+destination:
+  manifest: local
+  config:
+    path: {}
+    format: jsonl
+streams:
+  - name: items
+    sync_mode: incremental
+output:
+  write_mode: append
+  schema:
+    type: object
+    properties:
+      id:
+        type: integer
+      amount:
+        type: integer
+      day:
+        type: string
+        format: date
+",
+            ws.0.join("out").display()
+        )
+        .as_bytes(),
+    );
+    let out = run_cli(&[
+        "run",
+        "--json",
+        "--pipeline",
+        pipeline.to_str().unwrap(),
+        "--idempotency-key",
+        "nulled-1",
+    ]);
+    assert!(out.status.success(), "run failed: {}", rendered(&out));
+    let result: Value = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .rev()
+        .find_map(|line| serde_json::from_str(line).ok())
+        .unwrap_or_else(|| panic!("no JSON result: {}", rendered(&out)));
+    let validation = &result["schema_validation"][r#"[null,"items"]"#];
+    assert_eq!(validation["examined"], 0, "{result}");
+    assert_eq!(validation["rows_with_nulled_values"], 2, "{result}");
+    assert_eq!(
+        validation["nulled_by_field"],
+        serde_json::json!({"amount": 2, "day": 1}),
+        "{result}"
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("clyote_schema_validation"),
+        "{}",
+        rendered(&out)
+    );
 }
 
 /// A source with its own document format does not run quality checks, so a `quality` block on one

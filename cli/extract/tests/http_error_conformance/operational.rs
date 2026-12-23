@@ -31,9 +31,10 @@ fn paginated_read(fixture: &Fixture, kind: &str, header: &str, collision: bool) 
     )
     .unwrap();
     bounded_output(
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(super::document_args::expand(&[
-                "read".to_owned(),
+                "sample".to_owned(),
+                "--all".to_owned(),
                 "--source".to_owned(),
                 fixture
                     .dir

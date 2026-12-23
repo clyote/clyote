@@ -6,12 +6,13 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 
 /// A call the server refuses before it runs anything: a registered code, the JSON Pointer of the
-/// argument at fault, and a message.
+/// argument at fault, a message and, where the code's own action does not fit, what to do.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Refusal {
     pub(crate) code: &'static str,
     pub(crate) path: String,
     pub(crate) message: String,
+    pub(crate) hint: Option<&'static str>,
 }
 
 impl Refusal {
@@ -20,7 +21,13 @@ impl Refusal {
             code,
             path: path.to_owned(),
             message: message.into(),
+            hint: None,
         }
+    }
+
+    pub(crate) fn with_hint(mut self, hint: &'static str) -> Self {
+        self.hint = Some(hint);
+        self
     }
 }
 
@@ -29,15 +36,17 @@ pub(crate) const ARGUMENT_INVALID: &str = "CLY-MCP-ARGUMENT-INVALID";
 pub(crate) const SOURCE_TYPE_REFUSED: &str = "CLY-MCP-SOURCE-TYPE-REFUSED";
 pub(crate) const DESTINATION_TYPE_REFUSED: &str = "CLY-MCP-DESTINATION-TYPE-REFUSED";
 
-/// The source types Clyote Transform and Clyote Enrich read in this build: a `view` of another pipeline, `files`
+/// The source types `clyote-transform` and `clyote enrich` read in this build: a `view` of another pipeline, `files`
 /// in Cloud Storage (`gs://` only, see [`Workdir::files`]), and the `derived` output of a run.
 const COMPANION_SOURCES: [&str; 3] = ["view", "files", "derived"];
-/// The destination types Clyote Transform and Clyote Enrich write in this build. Iceberg is left out: its catalog is
+/// The destination types `clyote-transform` and `clyote enrich` write in this build. Iceberg is left out: its catalog is
 /// a host the document names, and no tool here reaches one.
 const COMPANION_DESTINATIONS: [&str; 2] = ["gcs", "local"];
-/// The destination types `status` reads: the commit pointer of a run is kept in Cloud Storage, or
-/// in the control bucket of a BigQuery destination.
-const STATUS_DESTINATIONS: [&str; 3] = ["gcs", "bigquery", "duckdb"];
+/// The destination types `status`, `list_runs`, `show_state` and `show_run` read. Their command
+/// gets no secret value and only the Google Cloud credential settings, so a store that needs more
+/// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself. A `kafka`,
+/// `pubsub` or `sheets` destination has no store that `clyote status` opens.
+const STATUS_DESTINATIONS: [&str; 4] = ["gcs", "bigquery", "duckdb", "local"];
 
 /// What a tool does with the pipeline it was given.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,10 +59,10 @@ pub(crate) enum Use {
     Write,
     /// Reads or checks the destination without reading from the source.
     Destination,
-    /// Reads the commit pointer of a run: the destination must be `gcs` or `bigquery`, and no
-    /// source is read.
+    /// Reads the commit pointer of a run: the destination is one of [`STATUS_DESTINATIONS`], a
+    /// local one is confined as it is for a run, and no source is read.
     Status,
-    /// Runs Clyote Transform or Clyote Enrich: reads a source of a type they read here, writes to a destination of a
+    /// Runs `clyote-transform` or `clyote enrich`: reads a source of a type they read here, writes to a destination of a
     /// type they write here, and reads the local files the document names.
     Companion,
 }
@@ -64,7 +73,7 @@ pub(crate) enum Use {
 const FILE_KEYS: [&str; 4] = ["path", "file", "prompt", "sql"];
 
 /// The key of a list whose strings name files a companion tool reads: the `instructions` of an
-/// Clyote Enrich operation, a list of paths that Clyote Enrich joins to the pipeline's directory and reads.
+/// `clyote enrich` operation, a list of paths that `clyote enrich` joins to the pipeline's directory and reads.
 const FILE_LIST_KEY: &str = "instructions";
 
 /// Whether `document` writes a `clyote-transform` or `enrich` key with a stage.
@@ -73,6 +82,34 @@ fn holds_stages(document: &Value) -> bool {
     Tool::ALL
         .into_iter()
         .any(|tool| !stages(document, tool).is_empty())
+}
+
+/// Whether `status` refuses a destination of the Pipeline at `path`: one of a type that is not in
+/// [`STATUS_DESTINATIONS`]. `false` for a file that cannot be read.
+pub(crate) fn status_refuses(path: &Path) -> bool {
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return false;
+    };
+    document
+        .get("destination")
+        .into_iter()
+        .chain(stage_destinations(&document))
+        .any(|block| {
+            let holder = serde_json::json!({ "destination": block });
+            clyote_core::resolve_pipeline_blocks(path, &holder)
+                .and_then(|blocks| blocks.destination_type)
+                .is_some_and(|kind| !STATUS_DESTINATIONS.contains(&kind.as_str()))
+        })
+}
+
+/// The `destination` blocks the stages of `document` name.
+pub(crate) fn stage_destinations(document: &Value) -> Vec<&Value> {
+    use clyote_core::transform::{Tool, stages};
+    Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(document, tool))
+        .filter_map(|entry| entry.value.get("destination"))
+        .collect()
 }
 
 /// Every string under one of [`FILE_KEYS`], and every string of a [`FILE_LIST_KEY`] list, anywhere
@@ -126,6 +163,15 @@ fn unreadable(argument: &str, what: &str) -> Refusal {
 
 pub(crate) struct Workdir {
     root: PathBuf,
+}
+
+/// Whether `root`, a resolved directory, holds too much to serve: the root of a file system, or
+/// the home directory.
+pub(crate) fn too_broad(root: &Path, home: Option<&Path>) -> bool {
+    root.parent().is_none()
+        || home
+            .and_then(|home| home.canonicalize().ok())
+            .is_some_and(|home| home == root)
 }
 
 /// `path` as the operating system reads it: each existing component has its symbolic links
@@ -244,6 +290,12 @@ impl Workdir {
         }
     }
 
+    /// Whether the Pipeline at `pipeline` writes a stage.
+    pub(crate) fn has_stages(&self, pipeline: &Path) -> bool {
+        clyote_core::read_document_value(pipeline, "pipeline")
+            .is_ok_and(|document| holds_stages(&document))
+    }
+
     /// Follow what the Pipeline document at `pipeline` reads and refuse a path that leaves the
     /// working directory: the manifest its `source` block names, the files the blocks name, and,
     /// for a tool that writes, the `path` of the destination block. A tool that reads from the source
@@ -265,18 +317,11 @@ impl Workdir {
             Err(_) => return Ok(()),
         };
         let directory = pipeline.parent().unwrap_or(&self.root);
-        let link =
-            |document: &Value, field: &str, base: &Path| -> Result<Option<PathBuf>, Refusal> {
-                match document.get(field).and_then(Value::as_str) {
-                    Some(text) => {
-                        self.inside(base, text, argument)?;
-                        // The child resolves further links relative to the written path.
-                        Ok(Some(base.join(text)))
-                    }
-                    None => Ok(None),
-                }
-            };
-        if usage == Use::Companion {
+        // `clyote validate`, `clyote run` and `clyote status` load each stage of the document, so
+        // what a stage reads is judged for them too.
+        let staged =
+            matches!(usage, Use::Validate | Use::Write | Use::Status) && holds_stages(&document);
+        if usage == Use::Companion || staged {
             self.files(&document, directory, argument, false)?;
         }
         if let Some(blocks) = clyote_core::resolve_pipeline_blocks(pipeline, &document) {
@@ -299,8 +344,11 @@ impl Workdir {
                             Some(clyote_core::product::document::VIEW_KIND) => "view",
                             Some(kind) => kind,
                         };
+                        // The stages of a `view` or `files` source read it in place, without
+                        // an extraction, and `run` is how they run.
+                        let in_place = staged && matches!(source_type, "view" | "files");
                         match usage {
-                            Use::Read | Use::Write if source_type != "api" => {
+                            Use::Read | Use::Write if source_type != "api" && !in_place => {
                                 return Err(Refusal::new(
                                     SOURCE_TYPE_REFUSED,
                                     argument,
@@ -315,18 +363,21 @@ impl Workdir {
                                 if !COMPANION_SOURCES.contains(&source_type)
                                     && !holds_stages(&document) =>
                             {
+                                // Over such a source only a stage of the Pipeline can run, and it
+                                // has none: that is the cause a person can act on.
                                 return Err(Refusal::new(
                                     SOURCE_TYPE_REFUSED,
                                     argument,
                                     format!(
-                                        "The source type is `{source_type}`. Clyote Transform and Clyote Enrich run here only on a source of type {}.",
+                                        "The Pipeline has no stage for this to run. Its source type is `{source_type}`, and without a stage only a source of type {} is taken.",
                                         quoted(&COMPANION_SOURCES)
                                     ),
-                                ));
+                                )
+                                .with_hint("Add a stage with `create_stage`, or call the tool without `stage`, `step` and `with_enrich`."));
                             }
                             _ => {}
                         }
-                        if usage == Use::Companion {
+                        if usage == Use::Companion || in_place {
                             let manifest_base = checked.parent().unwrap_or(&self.root);
                             // Only a `files` or a `view` manifest names files a companion reads.
                             // The `path` of an `api` stream is a URL path of the API, which a
@@ -356,48 +407,87 @@ impl Workdir {
                 .filter(|value| value.is_object())
             {
                 let destination_type = blocks.destination_type.as_deref().unwrap_or_default();
-                let allowed: Option<&[&str]> = match usage {
-                    Use::Companion => Some(&COMPANION_DESTINATIONS),
-                    Use::Status => Some(&STATUS_DESTINATIONS),
-                    Use::Validate | Use::Read | Use::Write | Use::Destination => None,
-                };
-                if let Some(types) = allowed
-                    && !types.contains(&destination_type)
-                {
-                    return Err(Refusal::new(
-                        DESTINATION_TYPE_REFUSED,
-                        argument,
-                        format!(
-                            "The destination type is `{destination_type}`. This tool takes only a destination of type {}.",
-                            quoted(types)
-                        ),
-                    ));
-                }
-                if matches!(usage, Use::Write | Use::Companion | Use::Destination)
-                    || (usage == Use::Status && destination_type == "duckdb")
-                {
-                    for section in ["config", "secrets"] {
-                        if let Some(map) = destination_block.get(section) {
-                            link(map, "path", directory)?;
-                            link(map, "path", &self.root)?;
-                            if matches!(usage, Use::Companion | Use::Write | Use::Destination)
-                                && destination_type == "local"
-                                && let Some(path) = map.get("path").and_then(Value::as_str)
-                            {
-                                let root = self.inside(directory, path, argument)?;
-                                self.local_store(&root, argument)?;
-                                self.local_store(
-                                    &self.inside(&self.root, path, argument)?,
-                                    argument,
-                                )?;
-                            }
-                        }
-                    }
-                }
+                self.destination(
+                    destination_block,
+                    destination_type,
+                    directory,
+                    argument,
+                    usage,
+                )?;
             }
+        }
+        // A destination a stage names is written and read as the Pipeline's own is.
+        for block in stage_destinations(&document) {
+            let holder = serde_json::json!({ "destination": block });
+            let destination_type = clyote_core::resolve_pipeline_blocks(pipeline, &holder)
+                .and_then(|blocks| blocks.destination_type)
+                .unwrap_or_default();
+            self.destination(block, &destination_type, directory, argument, usage)?;
         }
         // A Pipeline without blocks is not a form `clyote` loads: it refuses the document with
         // its own diagnostic, so nothing of it is read or written.
+        Ok(())
+    }
+
+    /// Refuse the destination block `block`, of the type `destination_type`, when a tool of `usage`
+    /// does not take the type, or when a directory it names leaves the working directory.
+    fn destination(
+        &self,
+        block: &Value,
+        destination_type: &str,
+        directory: &Path,
+        argument: &str,
+        usage: Use,
+    ) -> Result<(), Refusal> {
+        let allowed: Option<&[&str]> = match usage {
+            Use::Companion => Some(&COMPANION_DESTINATIONS),
+            Use::Status => Some(&STATUS_DESTINATIONS),
+            Use::Validate | Use::Read | Use::Write | Use::Destination => None,
+        };
+        if let Some(types) = allowed
+            && !types.contains(&destination_type)
+        {
+            return Err(Refusal::new(
+                DESTINATION_TYPE_REFUSED,
+                argument,
+                format!(
+                    "The destination type is `{destination_type}`. This tool takes only a destination of type {}.",
+                    quoted(types)
+                ),
+            ));
+        }
+        if !matches!(
+            usage,
+            Use::Write | Use::Companion | Use::Destination | Use::Status
+        ) {
+            return Ok(());
+        }
+        // A `kafka`, `pubsub` or `sheets` destination may keep its control records in a local
+        // directory, which a run writes.
+        if let Some(control) = block.pointer("/config/control")
+            && control.get("type").and_then(Value::as_str) == Some("local")
+            && let Some(path) = control.get("path").and_then(Value::as_str)
+        {
+            for base in [directory, self.root.as_path()] {
+                let root = self.inside(base, path, argument)?;
+                self.local_store(&root, argument)?;
+            }
+        }
+        for section in ["config", "secrets"] {
+            if let Some(path) = block
+                .get(section)
+                .and_then(|map| map.get("path"))
+                .and_then(Value::as_str)
+            {
+                self.inside(directory, path, argument)?;
+                self.inside(&self.root, path, argument)?;
+                if destination_type == "local" {
+                    let root = self.inside(directory, path, argument)?;
+                    self.local_store(&root, argument)?;
+                    self.local_store(&self.inside(&self.root, path, argument)?, argument)?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -592,7 +682,7 @@ mod tests {
 
     /// A manifest of an `api` source.
     const API: &str = "kind: manifest\n";
-    /// A manifest of a `files` source, a type Clyote Transform and Clyote Enrich read, with no streams of its own.
+    /// A manifest of a `files` source, a type `clyote-transform` and `clyote enrich` read, with no streams of its own.
     const FILES: &str = "kind: files\n";
     /// The destination block of a local directory inside the working directory.
     const LOCAL: &str = "  manifest: local\n  config:\n    path: data\n";
@@ -632,6 +722,26 @@ mod tests {
                 "{destination}"
             );
         }
+    }
+
+    #[test]
+    fn a_local_control_directory_outside_is_refused_for_a_tool_that_writes() {
+        let (dir, workdir) = sandbox("control");
+        let kafka = |path: String| {
+            format!(
+                "  manifest: kafka\n  config:\n    control:\n      type: local\n      path: {path}\n"
+            )
+        };
+        let inside = dir.join("work/control").display().to_string();
+        let path = bundle(&dir, "", "", API, &kafka(inside));
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Write), Ok(()));
+        let outside = dir.join("outside/control").display().to_string();
+        let path = bundle(&dir, "", "", API, &kafka(outside));
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Write)),
+            PATH_OUTSIDE
+        );
     }
 
     #[test]
@@ -694,7 +804,7 @@ mod tests {
         std::fs::write(dir.join("outside/secret.md"), "secret\n").unwrap();
         let inside = bundle(&dir, &enrich_instructions("notes.md"), "", FILES, LOCAL);
         assert_eq!(workdir.pipeline(&inside, "/c", Use::Companion), Ok(()));
-        // Clyote Enrich reads each name from the pipeline's directory without a check of its own, so a
+        // `clyote enrich` reads each name from the pipeline's directory without a check of its own, so a
         // name with `..` would read a file outside the working directory if this check let it by.
         for files in [
             "../../outside/secret.md",
@@ -725,6 +835,24 @@ mod tests {
                 "{rest}{manifest}"
             );
         }
+    }
+
+    #[test]
+    fn a_stage_file_outside_is_refused_for_the_commands_that_run_stages() {
+        let (dir, workdir) = sandbox("run-stage-files");
+        let api = "kind: manifest\nstreams:\n  - name: items\n    path: /items\n";
+        let inside = "transform:\n  s:\n    inputs: [{stream: items}]\n    outputs:\n      t:\n        sql: t.sql\n";
+        let path = bundle(&dir, inside, "", api, LOCAL);
+        for usage in [Use::Validate, Use::Write] {
+            assert_eq!(workdir.pipeline(&path, "/c", usage), Ok(()));
+        }
+        let outside = inside.replace("t.sql", "../../outside/t.sql");
+        let path = bundle(&dir, &outside, "", api, LOCAL);
+        for usage in [Use::Validate, Use::Write] {
+            assert_eq!(code(workdir.pipeline(&path, "/c", usage)), PATH_OUTSIDE);
+        }
+        // A read runs no stage.
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
     }
 
     #[cfg(target_os = "linux")]
@@ -899,10 +1027,15 @@ mod tests {
         let (dir, workdir) = sandbox("companion-types");
         for manifest in [API, "kind: postgres\n"] {
             let path = bundle(&dir, "", "", manifest, LOCAL);
-            assert_eq!(
-                code(workdir.pipeline(&path, "/c", Use::Companion)),
-                SOURCE_TYPE_REFUSED,
-                "{manifest}"
+            let refused = workdir.pipeline(&path, "/c", Use::Companion).unwrap_err();
+            assert_eq!(refused.code, SOURCE_TYPE_REFUSED, "{manifest}");
+            // The cause is that there is no stage, and the message starts with it.
+            assert!(
+                refused
+                    .message
+                    .starts_with("The Pipeline has no stage for this to run."),
+                "{}",
+                refused.message
             );
         }
         for destination in [
@@ -927,9 +1060,13 @@ mod tests {
     }
 
     #[test]
-    fn status_takes_the_commit_pointer_of_a_gcs_or_bigquery_destination_only() {
+    fn status_takes_the_destinations_it_can_read_without_a_secret() {
         let (dir, workdir) = sandbox("status-types");
-        for destination in [LOCAL, "  manifest: iceberg\n"] {
+        for destination in [
+            "  manifest: iceberg\n",
+            "  manifest: postgres\n",
+            "  manifest: s3\n  config:\n    bucket: b\n",
+        ] {
             let path = bundle(&dir, "", "", API, destination);
             assert_eq!(
                 code(workdir.pipeline(&path, "/c", Use::Status)),
@@ -938,6 +1075,7 @@ mod tests {
             );
         }
         for destination in [
+            LOCAL,
             "  manifest: gcs\n  config:\n    bucket: b\n",
             "  manifest: bigquery\n",
             "  manifest: duckdb\n  config:\n    path: data.duckdb\n",
@@ -949,6 +1087,52 @@ mod tests {
                 "{destination}"
             );
         }
+    }
+
+    #[test]
+    fn a_local_destination_outside_is_refused_for_status() {
+        let (dir, workdir) = sandbox("status-local-outside");
+        let absolute = format!(
+            "  manifest: local\n  config:\n    path: {}\n",
+            dir.join("outside/data").display()
+        );
+        for destination in [
+            absolute.as_str(),
+            "  manifest: local\n  config:\n    path: ../../outside/data\n",
+        ] {
+            let path = bundle(&dir, "", "", API, destination);
+            assert_eq!(
+                code(workdir.pipeline(&path, "/c", Use::Status)),
+                PATH_OUTSIDE,
+                "{destination}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_local_destination_that_links_outside_is_refused_for_status() {
+        let (dir, workdir) = sandbox("status-local-link");
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join("pipelines")).unwrap();
+        let path = bundle(&dir, "", "", API, LOCAL);
+        // The destination directory itself is a link that leaves the working directory.
+        let data = work.join("pipelines/data");
+        std::os::unix::fs::symlink(dir.join("outside"), &data).unwrap();
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Status)),
+            PATH_OUTSIDE
+        );
+        // The directory is inside, and a part of its store is a link that leaves.
+        std::fs::remove_file(&data).unwrap();
+        std::fs::create_dir(&data).unwrap();
+        std::os::unix::fs::symlink(dir.join("outside"), data.join("objects")).unwrap();
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Status)),
+            PATH_OUTSIDE
+        );
+        std::fs::remove_file(data.join("objects")).unwrap();
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Status), Ok(()));
     }
 
     #[test]
@@ -1003,6 +1187,71 @@ mod tests {
         let pipeline = work.join("pipelines/p/pipeline.yaml");
         std::fs::write(&pipeline, pipeline_yaml).unwrap();
         pipeline
+    }
+
+    #[test]
+    fn a_destination_of_a_stage_is_confined_as_the_pipelines_own() {
+        let (dir, workdir) = sandbox("stage-destination");
+        let stage = |path: &str| {
+            format!(
+                "transform:\n  memos:\n    inputs: [{{stream: memo}}]\n    destination:\n      manifest: local\n      config:\n        path: {path}\n"
+            )
+        };
+        let inside = bundle(&dir, &stage("derived"), "", API, LOCAL);
+        for usage in [Use::Write, Use::Destination] {
+            assert_eq!(workdir.pipeline(&inside, "/c", usage), Ok(()));
+        }
+        let outside = bundle(&dir, &stage("../../outside/derived"), "", API, LOCAL);
+        for usage in [Use::Write, Use::Destination] {
+            assert_eq!(code(workdir.pipeline(&outside, "/c", usage)), PATH_OUTSIDE);
+        }
+    }
+
+    #[test]
+    fn a_pipeline_with_an_extract_block_is_refused_the_same_things() {
+        let (dir, workdir) = sandbox("block-extract");
+        let pipeline = |extraction: &str| {
+            write_block_bundle(
+                &dir,
+                &format!("api_version: clyote/v1\nkind: pipeline\nid: p\nextract:\n{extraction}"),
+            )
+        };
+        let source = "  source:\n    manifest: pokeapi\n";
+        let inside = "  destination:\n    manifest: local\n    config:\n      path: data\n";
+        let conn = pipeline(&format!("{source}{inside}"));
+        assert_eq!(workdir.pipeline(&conn, "/c", Use::Write), Ok(()));
+        let escapes = [
+            (
+                format!(
+                    "{source}  destination:\n    manifest: local\n    config:\n      path: ../../../outside/escape\n"
+                ),
+                Use::Write,
+            ),
+            (
+                format!(
+                    "{source}  destination:\n    manifest: local\n    secrets:\n      path: ../../../outside/escape\n"
+                ),
+                Use::Write,
+            ),
+            (
+                format!("  source:\n    manifest: ../../outside\n{inside}"),
+                Use::Validate,
+            ),
+            (
+                format!(
+                    "{source}    network:\n      extra_ca_file: ../../../outside/ca.pem\n{inside}"
+                ),
+                Use::Read,
+            ),
+        ];
+        for (extraction, usage) in escapes {
+            let conn = pipeline(&extraction);
+            assert_eq!(
+                code(workdir.pipeline(&conn, "/c", usage)),
+                PATH_OUTSIDE,
+                "{extraction}"
+            );
+        }
     }
 
     #[test]

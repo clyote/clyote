@@ -162,7 +162,7 @@ fn the_list_does_not_widen_which_hosts_the_egress_policy_lets_through() {
     let mut strict = client(EgressPolicy::strict(Vec::<String>::new()), &[&entry]);
     assert_eq!(
         send(&mut strict, &url).err(),
-        Some(ExecutionError::UnsafeRequest)
+        Some(ExecutionError::EgressRefused("127.0.0.1".to_owned()))
     );
     // Named in egress_allow_hosts too, it is reached.
     let mut allowed = client(EgressPolicy::strict(["127.0.0.1".to_owned()]), &[&entry]);
@@ -227,4 +227,33 @@ fn destination_clients_stay_https_only_whatever_a_source_lists() {
     // refuses the same URL. No list reaches it: the list lives in the source client's settings.
     let destination = clyote_http::hardened_blocking_client(&HardenedOptions::https()).unwrap();
     assert!(destination.get("http://127.0.0.1:9/a").send().is_err());
+}
+
+#[test]
+fn a_request_names_the_product_as_its_user_agent_unless_it_names_its_own() {
+    let (port, server) = serve(
+        2,
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+    );
+    let mut client = client(EgressPolicy::permissive(), &["127.0.0.1"]);
+    let url = format!("http://127.0.0.1:{port}/records");
+    send(&mut client, &url).unwrap();
+    let mut own = get(&url);
+    own.headers
+        .insert("User-Agent".to_owned(), "acme-loader/2".to_owned());
+    client.send(&own, 1024, TIMEOUT).unwrap();
+
+    let seen = server.join().unwrap();
+    let agents = |head: &str| {
+        head.lines()
+            .filter_map(|line| line.split_once(':'))
+            .filter(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
+            .map(|(_, value)| value.trim().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        agents(&seen[0].head),
+        [concat!("clyote/", env!("CARGO_PKG_VERSION"))]
+    );
+    assert_eq!(agents(&seen[1].head), ["acme-loader/2"]);
 }

@@ -1,21 +1,22 @@
-//! `clyote-enrich describe`: print what an `enrich` stage reads, calls and writes, offline.
+//! `clyote enrich describe`: print what an `enrich` stage reads, calls and writes, offline.
 //!
-//! The command loads the Pipeline as `clyote-enrich validate` does (the same documents, the same
+//! The command loads the Pipeline as `clyote enrich validate` does (the same documents, the same
 //! diagnostics), skips the check of the output table schemas, and prints, per stage: the stage id,
 //! the input stream, what each operation reads (`input.<column>`, `audio`, or another operation of
 //! the same output), the model, the three token limits (with `--with-usage`, what each has spent), and per output table its primary key,
 //! its complete schema (the one to copy into `output.stream_schemas.<table>`) and the id of its
 //! output pipeline. It writes nothing, opens no store and exits `0`; a Pipeline that does not
-//! load exits `2` with the diagnostics of `clyote-enrich validate`.
+//! load exits `2` with the diagnostics of `clyote enrich validate`.
 //!
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use chrono::Utc;
-use clyote_enrich::{Operation, OperationKind, Source};
+use clyote_enrich::{EnrichBlock, Operation, OperationKind, Provider, Source};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
+use clyote_runtime::table;
 use serde_json::{Value, json};
 
 use crate::cost::OperationCost;
@@ -28,14 +29,14 @@ const SCHEMA_VERSION: u64 = 1;
 /// The joiner of a stage id and an output table name in an output pipeline id.
 const OUTPUT_ID_JOINER: &str = "--";
 
-/// The flags of `clyote-enrich describe`.
+/// The flags of `clyote enrich describe`.
 #[derive(clap::Args, Clone, Default)]
 pub struct DescribeArgs {
     /// Pipeline document that holds the `enrich` stage. It names its source and destination
     /// documents itself.
     #[arg(long)]
     pub pipeline: Option<PathBuf>,
-    /// The stage to describe: its key under `enrich`. Without it, every Clyote Enrich stage of the Pipeline
+    /// The stage to describe: its key under `enrich`. Without it, every `clyote enrich` stage of the Pipeline
     /// is described.
     #[arg(long, value_name = "ID")]
     pub stage: Option<String>,
@@ -94,6 +95,12 @@ fn read_stages(args: &DescribeArgs) -> Result<Vec<Valid>, crate::validate::Failu
 /// The id of the output pipeline of `table` of the stage `stage_id`: `<stage>--<table>`.
 fn output_pipeline_id(stage_id: &str, table: &str) -> String {
     format!("{stage_id}{OUTPUT_ID_JOINER}{table}")
+}
+
+/// The schema of an output table, its key columns typed from the input when that is known.
+fn schema_of(valid: &Valid, output: &clyote_enrich::OutputSpec) -> Option<Value> {
+    crate::types::described_schema(&valid.block, output, valid.inputs.as_ref())
+        .map(|(schema, _)| schema)
 }
 
 /// What an operation reads, as the document spells it.
@@ -232,7 +239,7 @@ fn stage_value(stage: &Stage<'_>, table: Option<&str>, limits: &Limits) -> Value
                 "primary_key": output.primary_key,
                 "order_by": output.order_by,
                 "operations": operations,
-                "schema": clyote_enrich::output_schema(block, &output.table),
+                "schema": schema_of(stage.valid, output),
             })
         })
         .collect();
@@ -250,28 +257,77 @@ fn stage_value(stage: &Stage<'_>, table: Option<&str>, limits: &Limits) -> Value
             "max_bytes": block.audio.max_bytes,
             "max_seconds": block.audio.max_seconds,
         },
-        "model": {
-            "provider": "vertex",
-            "project": block.model.project,
-            "location": block.model.location,
-            "name": block.model.name,
-            "thinking_budget": block.model.thinking_budget,
-            "pricing": block.model.pricing.map(|p| json!({
-                "input_text": p.input_text,
-                "input_audio": p.input_audio,
-                "output": p.output,
-            })),
-        },
+        "model": model_value(block),
+        "sends": sends(stage),
         "limits": limits.view(stage).to_json(),
         "outputs": outputs,
     })
+}
+
+/// What of an input row the stage sends to its model: `show pipeline --stage`, `run --plan` and
+/// the MCP answer that asks for a yes all list this.
+fn sends(stage: &Stage<'_>) -> Vec<String> {
+    let block = &stage.valid.block;
+    let prompts = &stage.valid.files.prompts;
+    clyote_enrich::sent_columns(
+        block.allow_input.as_deref(),
+        block.outputs.iter().flat_map(|output| {
+            output.operations.iter().map(move |operation| {
+                let key = (output.table.clone(), operation.name.clone());
+                (operation, prompts.get(&key).map(String::as_str))
+            })
+        }),
+    )
+}
+
+/// The model settings: what names the model for its provider. A secret reference is not shown.
+fn model_value(block: &EnrichBlock) -> Value {
+    let mut model = json!({
+        "provider": block.model.provider.name(),
+        "name": block.model.name,
+        "host": host(block),
+        "pricing": block.model.pricing.map(|p| json!({
+            "input_text": p.input_text,
+            "input_audio": p.input_audio,
+            "output": p.output,
+        })),
+    });
+    match block.model.provider {
+        Provider::Vertex => {
+            model["project"] = json!(block.model.project);
+            model["location"] = json!(block.model.location);
+            model["thinking_budget"] = json!(block.model.thinking_budget);
+        }
+        Provider::ChatCompletions => model["endpoint"] = json!(block.model.endpoint),
+    }
+    model
+}
+
+/// The host the rows of the stage go to.
+fn host(block: &EnrichBlock) -> String {
+    crate::vertex::host(block.model.endpoint.as_deref(), &block.model.location)
+}
+
+/// The model in one line of the text description.
+fn model_line(block: &EnrichBlock) -> String {
+    let model = &block.model;
+    let settings = match model.provider {
+        Provider::Vertex => format!("{}, {}", model.project, model.location),
+        Provider::ChatCompletions => model.endpoint.clone().unwrap_or_default(),
+    };
+    format!(
+        "{} {} ({settings}), rows go to {}",
+        model.provider.name(),
+        model.name,
+        host(block)
+    )
 }
 
 /// The whole `--json` description.
 fn describe_value(stages: &[Stage<'_>], table: Option<&str>, limits: &[Limits]) -> Value {
     json!({
         "schema_version": SCHEMA_VERSION,
-        "tool": clyote_core::product::binary::ENRICH,
+        "tool": clyote_core::product::command::ENRICH,
         "stages": stages.iter().zip(limits).map(|(s, l)| stage_value(s, table, l)).collect::<Vec<_>>(),
     })
 }
@@ -288,9 +344,11 @@ fn describe_text(
         console.out(&format!("Stage {}", stage.id));
         console.out(&format!("  Input stream: {}", block.stream));
         console.out(&format!("  Mode: {}", block.mode.name()));
+        console.out(&format!("  Model: {}", model_line(block)));
         console.out(&format!(
-            "  Model: vertex {} ({}, {})",
-            block.model.name, block.model.project, block.model.location
+            "  Sends to {}: {}",
+            host(block),
+            sends(stage).join(", ")
         ));
         console.out("  Limits:");
         for line in limit.view(stage).lines() {
@@ -325,11 +383,9 @@ fn describe_text(
                     OperationCost::of(block, operation, &stage.id).line()
                 ));
             }
-            if let Some(schema) = clyote_enrich::output_schema(block, &output.table) {
-                console.out("    Schema:");
-                let text = serde_json::to_string_pretty(&schema).expect("schema serializes");
-                for line in text.lines() {
-                    console.out(&format!("      {line}"));
+            if let Some(schema) = schema_of(stage.valid, output) {
+                for line in table::schema_lines(&schema, table::at_terminal()) {
+                    console.out(&format!("    {line}"));
                 }
             }
         }
@@ -408,7 +464,7 @@ pub fn execute(args: &DescribeArgs, console: &mut dyn Console) -> u8 {
     EXIT_SUCCESS
 }
 
-/// The process entry of `clyote-enrich describe`.
+/// The process entry of `clyote enrich describe`.
 pub fn describe(args: &DescribeArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

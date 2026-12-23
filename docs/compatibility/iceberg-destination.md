@@ -12,22 +12,27 @@ snapshot is published after the commit.
 Configuration. The `destination` and `output` blocks of the Pipeline, for a GCS destination:
 
 ```yaml
-destination:
-  manifest: gcs
-  config:
-    bucket: example-bucket
-    table: iceberg
-    format: parquet
-    iceberg:
-      catalog:
-        type: biglake
-        uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
-        warehouse: "bl://projects/PROJECT/catalogs/CATALOG"
-      namespace: name
-      table: name
-output:
-  write_mode: append             # or overwrite, overwrite_deduped, append_deduped
-  schema: {type: object, properties: {id: {type: string}}}
+extract:
+  destination:
+    manifest: gcs
+    config:
+      bucket: example-bucket
+      table: iceberg
+      format: parquet
+      iceberg:
+        catalog:
+          type: biglake
+          uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
+          warehouse: "bl://projects/PROJECT/catalogs/CATALOG"
+        namespace: name
+        table: name
+  output:
+    write_mode: append             # or overwrite, overwrite_deduped, append_deduped
+    schema:
+      type: object
+      properties:
+        id:
+          type: string
 ```
 
 Implemented:
@@ -61,9 +66,9 @@ Implemented:
 
 Evidence:
 
-- Unit tests with fake catalog and object stores in `destinations/iceberg/src/publish.rs` (38 publication and
-  expiry tests), the REST client (`destinations/iceberg/tests/rest_catalog.rs`) and validation
-  (`destinations/iceberg/tests/validation_golden.rs`). CLI-level tests against a fake REST catalog in
+- Unit tests with fake catalog and object stores in `adapters/iceberg/src/publish.rs` (38 publication and
+  expiry tests), the REST client (`adapters/iceberg/tests/rest_catalog.rs`) and validation
+  (`adapters/iceberg/tests/validation_golden.rs`). CLI-level tests against a fake REST catalog in
   `cli/extract/tests/iceberg_rest.rs`.
 - Live, against a development BigLake catalog (`CLYOTE_LIVE_ICEBERG=1`, ignored by default): two
   snapshots committed, a retry wrote nothing, and `pyiceberg` read the table back with the expected
@@ -73,7 +78,7 @@ Evidence:
   `CLYOTE_LIVE_ICEBERG_CATALOG`, `CLYOTE_LIVE_ICEBERG_NAMESPACE` (both starting with `clyote-e2e-`) and
   `CLYOTE_LIVE_ICEBERG_BUCKET_PREFIX`, and it is skipped when any is unset. Its table is named
   `clyote-e2e-live-<unix time>`, and it stops before it writes a data file when the catalog placed the table
-  outside the prefix. See `destinations/iceberg/tests/iceberg_live.rs`.
+  outside the prefix. See `adapters/iceberg/tests/iceberg_live.rs`.
 - Live, with the `clyote` binary and BigQuery: see "End-to-end proof against BigLake and BigQuery" below.
 
 Generic REST catalogs (`catalog.type: rest`), on a `gcs` or an `s3` destination:
@@ -185,23 +190,26 @@ and is not supported.
 Polaris, Lakekeeper or Nessie on an `s3` destination (**unverified** as to the catalog's side; the Clyote side is tested with fake transports):
 
 ```yaml
-destination:
-  manifest: s3
-  config:
-    bucket: example-bucket
-    region: us-east-1
-    table: iceberg
-    format: parquet
-    iceberg:
-      catalog:
-        type: rest
-        uri: https://catalog.example.com/api/catalog
-        warehouse: example-catalog
-        auth: {type: oauth2, scope: "PRINCIPAL_ROLE:ALL"}
-        credentials_ref: env:CATALOG_CLIENT
-      namespace: raw
-      table: records
-      table_location: s3://example-bucket/records
+extract:
+  destination:
+    manifest: s3
+    config:
+      bucket: example-bucket
+      region: us-east-1
+      table: iceberg
+      format: parquet
+      iceberg:
+        catalog:
+          type: rest
+          uri: https://catalog.example.com/api/catalog
+          warehouse: example-catalog
+          auth:
+            type: oauth2
+            scope: "PRINCIPAL_ROLE:ALL"
+          credentials_ref: env:CATALOG_CLIENT
+        namespace: raw
+        table: records
+        table_location: s3://example-bucket/records
 ```
 
 A catalog on this machine, over plain http, for a test:
@@ -211,29 +219,34 @@ A catalog on this machine, over plain http, for a test:
         type: rest
         uri: http://127.0.0.1:8181/api/catalog
         allow_insecure_loopback: true
-        auth: {type: oauth2}
+        auth:
+          type: oauth2
         credentials_ref: env:CATALOG_CLIENT
 ```
 
 AWS Glue (**unverified** as to Glue's side; the signing and the validation rules are tested with fake transports, and the signer's published vector is copied from memory):
 
 ```yaml
-destination:
-  manifest: s3
-  config:
-    bucket: example-bucket
-    region: us-east-1
-    table: iceberg
-    format: parquet
-    iceberg:
-      catalog:
-        type: rest
-        uri: https://glue.us-east-1.amazonaws.com/iceberg
-        warehouse: "123456789012"
-        auth: {type: sigv4, region: us-east-1, service: glue}
-      namespace: raw
-      table: records
-      table_location: s3://example-bucket/raw/records
+extract:
+  destination:
+    manifest: s3
+    config:
+      bucket: example-bucket
+      region: us-east-1
+      table: iceberg
+      format: parquet
+      iceberg:
+        catalog:
+          type: rest
+          uri: https://glue.us-east-1.amazonaws.com/iceberg
+          warehouse: "123456789012"
+          auth:
+            type: sigv4
+            region: us-east-1
+            service: glue
+        namespace: raw
+        table: records
+        table_location: s3://example-bucket/raw/records
 ```
 
 The Glue profile is a set of validation rules, with the code `CLY-DESTINATION-ICEBERG-GLUE-INVALID`: the `warehouse` is a 12-digit
@@ -243,21 +256,25 @@ account ID, the destination is `s3`, `table_location` is given, and the namespac
 Amazon S3 Tables (**unverified** and probably unfit; the signing, the host pin and the warehouse rule are tested with fake transports):
 
 ```yaml
-destination:
-  manifest: s3
-  config:
-    bucket: example-bucket
-    region: us-east-1
-    table: iceberg
-    format: parquet
-    iceberg:
-      catalog:
-        type: rest
-        uri: https://s3tables.us-east-1.amazonaws.com/iceberg
-        warehouse: arn:aws:s3tables:us-east-1:123456789012:bucket/example-table-bucket
-        auth: {type: sigv4, region: us-east-1, service: s3tables}
-      namespace: raw
-      table: records
+extract:
+  destination:
+    manifest: s3
+    config:
+      bucket: example-bucket
+      region: us-east-1
+      table: iceberg
+      format: parquet
+      iceberg:
+        catalog:
+          type: rest
+          uri: https://s3tables.us-east-1.amazonaws.com/iceberg
+          warehouse: arn:aws:s3tables:us-east-1:123456789012:bucket/example-table-bucket
+          auth:
+            type: sigv4
+            region: us-east-1
+            service: s3tables
+        namespace: raw
+        table: records
 ```
 
 The S3 Tables profile is a set of validation rules, reported as `CLY-DESTINATION-ICEBERG-CATALOG-INVALID`: `warehouse` is a table bucket ARN,
@@ -276,24 +293,27 @@ check this; it is not a supported way to publish.
 Iceberg on Azure Blob Storage (**experimental**; no storage account has run it, and no emulator serves the `abfss://` endpoint):
 
 ```yaml
-destination:
-  manifest: azure_blob
-  config:
-    container: warehouse
-    account: examplestorage
-    auth: managed_identity
-    table: iceberg
-    format: parquet
-    iceberg:
-      catalog:
-        type: rest
-        uri: https://catalog.example.com/api/catalog
-        warehouse: example-catalog
-        auth: {type: oauth2, scope: "PRINCIPAL_ROLE:ALL"}
-        credentials_ref: env:CATALOG_CLIENT
-      namespace: raw
-      table: records
-      table_location: abfss://warehouse@examplestorage.dfs.core.windows.net/records
+extract:
+  destination:
+    manifest: azure_blob
+    config:
+      container: warehouse
+      account: examplestorage
+      auth: managed_identity
+      table: iceberg
+      format: parquet
+      iceberg:
+        catalog:
+          type: rest
+          uri: https://catalog.example.com/api/catalog
+          warehouse: example-catalog
+          auth:
+            type: oauth2
+            scope: "PRINCIPAL_ROLE:ALL"
+          credentials_ref: env:CATALOG_CLIENT
+        namespace: raw
+        table: records
+        table_location: abfss://warehouse@examplestorage.dfs.core.windows.net/records
 ```
 
 - The table's location is `abfss://CONTAINER@ACCOUNT.dfs.core.windows.net/PATH`: the container and the storage account of the destination
@@ -314,7 +334,11 @@ Databricks Unity Catalog (**unproven**; whether a workspace accepts the writes i
         type: rest
         uri: https://WORKSPACE.example.com/api/2.1/unity-catalog/iceberg-rest
         warehouse: example_catalog
-        auth: {type: oauth2, token_uri: "https://WORKSPACE.example.com/oidc/v1/token", scope: all-apis, client_auth: basic}
+        auth:
+          type: oauth2
+          token_uri: "https://WORKSPACE.example.com/oidc/v1/token"
+          scope: all-apis
+          client_auth: basic
         credentials_ref: env:CATALOG_CLIENT
 ```
 
@@ -494,7 +518,7 @@ Proof date: 2026-11-20.
 - Setup. A multi-bucket BigLake catalog (`gcloud beta biglake iceberg catalogs create clyote_e2e_iceberg
   --catalog-type=biglake --default-location=gs://example-bucket/warehouse`) and a namespace of the same name, in a
   development project (`example-project` here) and a regional bucket in `us-central1`. The pipeline is
-  the PokeAPI pipeline that `clyote pipeline create --source pokeapi` generates, with `write_mode: append`, and the destination
+  the PokeAPI pipeline that `clyote create pipeline --source pokeapi` generates, with `write_mode: append`, and the destination
   of the configuration above with `warehouse: bl://projects/example-project/catalogs/clyote_e2e_iceberg` and table
   `pokemon_append`. The binary is `clyote` built with `--features iceberg`. Underscores, not hyphens, in the catalog,
   namespace and table names keep the BigQuery name valid.
@@ -548,7 +572,7 @@ A publication that fails:
 - Live evidence: see the end-to-end proof above. A run was killed right after its commit, before its catalog commit,
   and the next run's snapshot added both runs' files.
 
-BigLake table location (found 2026-11-21, with a Clyote Transform derived table):
+BigLake table location (found 2026-11-21, with a derived table of a `transform` stage):
 
 - BigLake keeps a table under the catalog's default location, in the namespace path. It refuses a `table_location` outside
   that path: `400 INVALID_ARGUMENT, "Setting table location outside of namespace path is not allowed for BigLake catalogs in
@@ -564,10 +588,10 @@ BigLake table location (found 2026-11-21, with a Clyote Transform derived table)
 
 Herbarium derived as an Iceberg table (2026-11-21):
 
-- A Clyote Transform transform reads the committed view of the Herbarium raw pipeline through a `view` source. Its one output,
+- A `transform` stage reads the committed view of the Herbarium raw pipeline through a `view` source. Its one output,
   `survey_readings`, is an `append_deduped` Iceberg table keyed by survey, reading, segment type and segment start,
   ordered by extraction time. The serve project runs it after each committed raw run (see
-  [Clyote Transform in a serve project](../operations/transform.md#clyote-transform-in-a-serve-project)).
+  [transform stages in a serve project](../operations/transform.md#transform-stages-in-a-serve-project)).
 - Measured on a development BigLake catalog, in a new folder of the catalog's bucket, with the raw view at 3,075 reads over 281
   surveys: the table held 1,714 rows, 1,714 distinct leg keys and 281 surveys, and BigQuery read them through the
   four-part name. The leg keys equal the raw view's leg keys in both directions. Counts and keys only are recorded here.
@@ -585,7 +609,8 @@ See [Build features](../operations/build-features.md).
 
 Maintenance:
 
-- `clyote iceberg maintain` (feature `iceberg-rest`, or `iceberg`) expires old snapshot references. It keeps the newest 20
+- `clyote ops iceberg` (feature `iceberg-rest`, or `iceberg`) expires old snapshot references. It asks first, and needs
+  `--yes` without a terminal; `--plan` says how many snapshots of each table would expire and commits nothing. It keeps the newest 20
   snapshots by sequence number (`--retain-snapshots`, at least 1) and every snapshot a ref names: `main`, other
   branches and tags. The count is the number of newest snapshots, so `main` counts among them when it is one of the
   newest, and it is kept in addition to them when a rollback moved it back. A snapshot a ref names counts once. The

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish the release binaries as one tarball per binary, each with a sha256 file, to a GCS prefix.
+# Publish the release binaries as one tarball per executable, each with a sha256 file, to a GCS prefix.
 #
 #   dev/scripts/publish-release-binaries.sh <binary-directory> <gs://bucket/prefix> <version>
 #
@@ -7,9 +7,10 @@
 # of deploy/build-binaries.sh, built for linux/amd64). For every binary it uploads
 #   <prefix>/<version>/<binary>-<version>-linux-amd64.tar.gz
 #   <prefix>/<version>/<binary>-<version>-linux-amd64.tar.gz.sha256
-# The tarball holds the one executable at its root. The sha256 file has the `sha256sum` format, so
-# `sha256sum --check` reads it. A binary missing from the directory, or a directory file that the
-# list does not name, stops the script before any upload.
+# The tarball holds the executable at its root, with the link of each further name of its line. The
+# sha256 file has the `sha256sum` format, so `sha256sum --check` reads it. A binary or a link missing
+# from the directory, or a directory file that the list does not name, stops the script before any
+# upload.
 #
 # Environment: BINARY_LIST (the list file) and GCLOUD (the gcloud command) default to the repository
 # list and `gcloud`; the tests replace both. The script writes only under a temporary directory.
@@ -37,26 +38,37 @@ digest() {
 }
 
 binaries=()
-while read -r package binary extra; do
+# Every name the directory may hold: the executables and their links.
+listed=()
+# For each executable, the names its tarball holds, separated by spaces.
+contents=()
+while read -r package binary names; do
   [[ -z ${package:-} || $package == \#* ]] && continue
-  [[ -n ${binary:-} && -z ${extra:-} ]] || { echo "publish-release-binaries: malformed line in $list" >&2; exit 2; }
-  [[ -f $directory/$binary && -x $directory/$binary ]] || { echo "publish-release-binaries: $directory/$binary is missing or not executable" >&2; exit 1; }
+  [[ -n ${binary:-} && $names != */* ]] || { echo "publish-release-binaries: malformed line in $list" >&2; exit 2; }
+  [[ -f $directory/$binary && ! -L $directory/$binary && -x $directory/$binary ]] || { echo "publish-release-binaries: $directory/$binary is missing or not executable" >&2; exit 1; }
+  read -r -a links <<<"$names"
+  for name in ${links[@]+"${links[@]}"}; do
+    [[ -L $directory/$name && $(readlink "$directory/$name") == "$binary" ]] || { echo "publish-release-binaries: $directory/$name is not a link to $binary" >&2; exit 1; }
+  done
   binaries+=("$binary")
+  listed+=("$binary" ${links[@]+"${links[@]}"})
+  contents+=("$binary${names:+ $names}")
 done <"$list"
 [[ ${#binaries[@]} -gt 0 ]] || { echo "publish-release-binaries: $list names no binary" >&2; exit 2; }
 
 for entry in "$directory"/*; do
   name=$(basename "$entry")
   found=0
-  for binary in "${binaries[@]}"; do [[ $binary == "$name" ]] && found=1; done
+  for known in "${listed[@]}"; do [[ $known == "$name" ]] && found=1; done
   [[ $found -eq 1 ]] || { echo "publish-release-binaries: $name is in $directory but not in $list" >&2; exit 1; }
 done
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-for binary in "${binaries[@]}"; do
-  archive="$binary-$version-$platform.tar.gz"
-  tar -C "$directory" -czf "$work/$archive" "$binary"
+for index in "${!binaries[@]}"; do
+  archive="${binaries[$index]}-$version-$platform.tar.gz"
+  read -r -a entries <<<"${contents[$index]}"
+  tar -C "$directory" -czf "$work/$archive" "${entries[@]}"
   (cd "$work" && digest "$archive" | awk -v name="$archive" '{print $1 "  " name}' >"$archive.sha256")
 done
 for binary in "${binaries[@]}"; do

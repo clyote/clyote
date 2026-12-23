@@ -1,5 +1,5 @@
 #![cfg(feature = "local")]
-//! `clyote-ops gc --files` against a local destination. The committed parts are REAL: the
+//! `clyote ops clean --files` against a local destination. The committed parts are REAL: the
 //! production record sink writes them in Parquet and in Avro from the output schema the loaded
 //! documents give the `files` stream, the local file sink lands the files, and the commit pointer
 //! names the parts as a run's commit does. The binary reads them with the production column
@@ -37,6 +37,17 @@ struct Workspace {
 }
 
 impl Workspace {
+    /// Points the destination at `folder` of this workspace.
+    fn use_destination(&self, folder: &str, format: &str) {
+        self.write(
+            "destination.yaml",
+            &format!(
+                "type: local\npath: {}\nformat: {format}\nwrite_mode: append\nschema: {{type: object, properties: {{id: {{type: string}}, surveyId: {{type: string}}}}}}\n",
+                self.dir.join(folder).display()
+            ),
+        );
+    }
+
     fn new(format: &str) -> Self {
         let dir = std::env::temp_dir().canonicalize().unwrap().join(format!(
             "clyote-ops-gc-local-{}-{}",
@@ -48,13 +59,7 @@ impl Workspace {
         let workspace = Self { dir };
         workspace.write("source.yaml", SOURCE);
         workspace.write("pipeline.yaml", PIPELINE_DOCUMENT);
-        workspace.write(
-            "destination.yaml",
-            &format!(
-                "type: local\npath: {}\nformat: {format}\nwrite_mode: append\nschema: {{type: object, properties: {{id: {{type: string}}, surveyId: {{type: string}}}}}}\n",
-                workspace.store().display()
-            ),
-        );
+        workspace.use_destination("store", format);
         workspace
     }
 
@@ -183,6 +188,11 @@ impl Workspace {
     }
 
     fn gc(&self, args: &[&str]) -> Output {
+        self.gc_edited(args, |_| {})
+    }
+
+    /// [`Self::gc`] with the Pipeline the command reads changed by `edit`.
+    fn gc_edited(&self, args: &[&str], edit: impl FnOnce(&mut Value)) -> Output {
         // The same documents the commit above loaded, as the linked form the command takes.
         let documents = fixture_pipeline::PipelineFixture::new(
             &self.dir.join("source.yaml"),
@@ -190,14 +200,18 @@ impl Workspace {
             &self.dir.join("destination.yaml"),
         )
         .unwrap_or_else(|failure| panic!("the documents must convert: {failure:?}"));
+        let written = std::fs::read(&documents.pipeline).unwrap();
+        let mut pipeline: Value = serde_json::from_slice(&written).unwrap();
+        edit(&mut pipeline);
+        std::fs::write(&documents.pipeline, serde_json::to_vec(&pipeline).unwrap()).unwrap();
         Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
-            .arg("gc")
+            .arg("clean")
             .arg("--pipeline")
             .arg(&documents.pipeline)
             .args(args)
             .current_dir(&self.dir)
             .output()
-            .expect("run clyote-ops gc")
+            .expect("run clyote ops clean")
     }
 }
 
@@ -305,7 +319,7 @@ fn names(files: &Value) -> Vec<String> {
 fn a_dry_run_lists_the_old_orphan_of_real_parts_and_deletes_nothing() {
     for format in ["parquet", "avro"] {
         let workspace = story(format);
-        let output = workspace.gc(&["--files", "--json"]);
+        let output = workspace.gc(&["--files", "--plan", "--json"]);
         assert_eq!(output.status.code(), Some(0), "{format}: {output:?}");
         let files = &report(&output)["files"];
         assert_eq!(files["listed"], 4, "{format}");
@@ -321,7 +335,7 @@ fn a_dry_run_lists_the_old_orphan_of_real_parts_and_deletes_nothing() {
 fn delete_removes_only_the_old_orphan_and_the_committed_rows_still_resolve() {
     for format in ["parquet", "avro"] {
         let workspace = story(format);
-        let output = workspace.gc(&["--files", "--delete", "--json"]);
+        let output = workspace.gc(&["--files", "--yes", "--json"]);
         assert_eq!(output.status.code(), Some(0), "{format}: {output:?}");
         let files = &report(&output)["files"];
         assert_eq!(names(&files["deleted"]), ["old.opus"], "{format}");
@@ -337,7 +351,7 @@ fn delete_removes_only_the_old_orphan_and_the_committed_rows_still_resolve() {
             );
         }
         // Nothing is left to do, and the young orphan waits for the floor.
-        let again = workspace.gc(&["--files", "--delete", "--json"]);
+        let again = workspace.gc(&["--files", "--yes", "--json"]);
         assert_eq!(again.status.code(), Some(0), "{format}");
         assert_eq!(
             names(&report(&again)["files"]["found"]),
@@ -355,7 +369,7 @@ fn a_young_orphan_survives_delete_until_the_floor_has_passed() {
     workspace.commit("run-1", &["r1.opus"]);
     workspace.age("r1.opus", DAY * 30);
     workspace.age("young.opus", DAY * 6);
-    let output = workspace.gc(&["--files", "--delete", "--json"]);
+    let output = workspace.gc(&["--files", "--yes", "--json"]);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         names(&report(&output)["files"]["deleted"]),
@@ -364,20 +378,85 @@ fn a_young_orphan_survives_delete_until_the_floor_has_passed() {
     assert!(workspace.file("young.opus").exists());
     // `--min-age-hours` can only make the wait longer, never shorter than the floor.
     workspace.age("young.opus", DAY * 8);
-    let longer = workspace.gc(&["--files", "--delete", "--min-age-hours", "240", "--json"]);
+    let longer = workspace.gc(&["--files", "--yes", "--min-age-hours", "240", "--json"]);
     assert_eq!(
         names(&report(&longer)["files"]["deleted"]),
         Vec::<String>::new()
     );
     assert!(workspace.file("young.opus").exists());
-    let output = workspace.gc(&["--files", "--delete", "--json"]);
+    let output = workspace.gc(&["--files", "--yes", "--json"]);
     assert_eq!(names(&report(&output)["files"]["deleted"]), ["young.opus"]);
+}
+
+#[test]
+fn a_moved_destination_keeps_the_files_its_rows_name() {
+    let workspace = story("parquet");
+    std::fs::rename(workspace.store(), workspace.dir.join("moved")).unwrap();
+    workspace.use_destination("moved", "parquet");
+
+    let output = workspace.gc(&["--files", "--yes", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(names(&report(&output)["files"]["deleted"]), ["old.opus"]);
+    let files = workspace
+        .dir
+        .join(format!("moved/raw/{PIPELINE}/_files/{STREAM}"));
+    for name in ["r1.opus", "r2.opus", "young.opus"] {
+        assert!(files.join(name).exists(), "{name} stays");
+    }
+}
+
+#[test]
+fn rows_that_name_no_file_here_delete_nothing_and_say_why() {
+    let workspace = story("parquet");
+    for name in ["r1.opus", "r2.opus"] {
+        std::fs::remove_file(workspace.file(name)).unwrap();
+    }
+
+    let output = workspace.gc(&["--files", "--yes", "--json"]);
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let files = &report(&output)["files"];
+    assert_eq!(files["stopped"], "gc_files_not_under_path");
+    assert_eq!(names(&files["found"]), Vec::<String>::new());
+    assert_eq!(names(&files["deleted"]), Vec::<String>::new());
+    assert!(workspace.file("old.opus").exists());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("gc_files_not_under_path"), "{said}");
+}
+
+/// A table of a stage may hold the path of a file under a column of any name, after the extracted
+/// row that named it is gone.
+#[test]
+fn a_pipeline_with_a_stage_lists_its_orphans_and_removes_none() {
+    let workspace = story("parquet");
+    let output = workspace.gc_edited(&["--files", "--yes", "--json"], |pipeline| {
+        pipeline["transform"] = json!({"clean": {
+            "inputs": [{"stream": STREAM}],
+            "outputs": {"memo_clean": {
+                "sql": "clean.sql",
+                "primary_key": ["id"],
+                "schema": {
+                    "type": "object",
+                    "properties": {"id": {"type": "string"}},
+                    "required": ["id"]
+                }
+            }}
+        }});
+    });
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let files = &report(&output)["files"];
+    assert_eq!(names(&files["found"]), ["old.opus"]);
+    assert_eq!(names(&files["deleted"]), Vec::<String>::new());
+    assert!(workspace.file("old.opus").exists());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("this Pipeline has a stage"), "{said}");
 }
 
 #[test]
 fn the_text_report_names_each_file_and_counts() {
     let workspace = story("parquet");
-    let output = workspace.gc(&["--files"]);
+    let output = workspace.gc(&["--files", "--plan"]);
     assert_eq!(output.status.code(), Some(0));
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("unreferenced file "), "{text}");
@@ -403,13 +482,13 @@ fn without_files_only_the_staging_of_dead_runs_is_collected() {
     }
     drop(store);
 
-    let listed = report(&workspace.gc(&["--json"]));
+    let listed = report(&workspace.gc(&["--plan", "--json"]));
     assert_eq!(listed["staging"]["found"][0]["path"], dead, "{listed}");
     assert_eq!(listed["staging"]["found"].as_array().unwrap().len(), 1);
     assert!(listed["files"].is_null(), "{listed}");
     assert!(workspace.object_exists(dead));
 
-    let output = workspace.gc(&["--delete", "--json"]);
+    let output = workspace.gc(&["--yes", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let deleted = report(&output);
     assert_eq!(deleted["staging"]["deleted"][0]["path"], dead, "{deleted}");
@@ -426,7 +505,7 @@ fn a_directory_without_the_pipeline_is_refused_before_any_deletion() {
     let workspace = Workspace::new("parquet");
     let orphan = workspace.land("old.opus");
     workspace.age("old.opus", DAY * 30);
-    let output = workspace.gc(&["--files", "--delete", "--json"]);
+    let output = workspace.gc(&["--files", "--yes", "--json"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),

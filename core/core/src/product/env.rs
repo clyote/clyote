@@ -27,17 +27,17 @@ pub const ENRICH_BIN: &str = "CLYOTE_ENRICH_BIN";
 
 // --- Logging, per executable. ---
 
-/// The level of the structured events of `clyote` and `clyote-ops`.
+/// The level of the structured events of `clyote` and `clyote ops`.
 pub const LOG_LEVEL: &str = "CLYOTE_LOG_LEVEL";
-/// `1` to suppress progress and info events of `clyote` and `clyote-ops`.
+/// `1` to suppress progress and info events of `clyote` and `clyote ops`.
 pub const QUIET: &str = "CLYOTE_QUIET";
 /// The level of the structured events of `clyote-transform`.
 pub const TRANSFORM_LOG_LEVEL: &str = "CLYOTE_TRANSFORM_LOG_LEVEL";
 /// `1` to suppress progress and info events of `clyote-transform`.
 pub const TRANSFORM_QUIET: &str = "CLYOTE_TRANSFORM_QUIET";
-/// The level of the structured events of `clyote-enrich`.
+/// The level of the structured events of `clyote enrich`.
 pub const ENRICH_LOG_LEVEL: &str = "CLYOTE_ENRICH_LOG_LEVEL";
-/// `1` to suppress progress and info events of `clyote-enrich`.
+/// `1` to suppress progress and info events of `clyote enrich`.
 pub const ENRICH_QUIET: &str = "CLYOTE_ENRICH_QUIET";
 
 // --- Where state and configuration live. ---
@@ -50,7 +50,7 @@ pub const OAUTH_COORDINATION_BUCKET: &str = "CLYOTE_OAUTH_COORDINATION_BUCKET";
 pub const CONFIG_DIR: &str = "CLYOTE_CONFIG_DIR";
 /// A file of local secrets, for a run on a developer's machine.
 pub const LOCAL_SECRETS_FILE: &str = "CLYOTE_LOCAL_SECRETS_FILE";
-/// The address of the sources index `source pull` reads.
+/// The address of the sources index `create manifest --from-registry` reads.
 pub const SOURCES_URL: &str = "CLYOTE_SOURCES_URL";
 
 // --- Pins an operator sets so a run uses the documents they approved. ---
@@ -86,6 +86,11 @@ pub const TOKEN_LEDGER: &str = "CLYOTE_TOKEN_LEDGER";
 pub const TRACEPARENT: &str = "CLYOTE_TRACEPARENT";
 /// The W3C `tracestate` of the parent's span.
 pub const TRACESTATE: &str = "CLYOTE_TRACESTATE";
+
+// --- Documents held before they are written, passed from a parent process to a child. ---
+
+/// `1` when the parent writes the documents it holds on the child's standard input.
+pub const CANDIDATE_ON_STDIN: &str = "CLYOTE_CANDIDATE_ON_STDIN";
 
 // --- The serve service. ---
 
@@ -130,6 +135,20 @@ pub const TEST_CA_CERT: &str = "CLYOTE_TEST_CA_CERT";
 /// Set to make a debug build's source client refuse private, loopback and metadata destinations.
 pub const TEST_EGRESS_STRICT: &str = "CLYOTE_TEST_EGRESS_STRICT";
 
+/// What the crash point variable `variable` ([`TEST_ABORT_AT`] or [`TEST_HOLD_AT`]) holds in a
+/// test build: a debug build, or one with the `crash-points` feature.
+#[cfg(any(debug_assertions, feature = "crash-points"))]
+pub fn crash_point(variable: &str) -> Option<String> {
+    std::env::var(variable).ok()
+}
+
+/// A shipped build has no crash point, so it reads no such variable and cannot be made to stop or
+/// wait by one.
+#[cfg(not(any(debug_assertions, feature = "crash-points")))]
+pub fn crash_point(_variable: &str) -> Option<String> {
+    None
+}
+
 /// Every variable above, for tests of the whole table.
 pub const ALL: &[&str] = &[
     BIN,
@@ -159,6 +178,7 @@ pub const ALL: &[&str] = &[
     TOKEN_LEDGER,
     TRACEPARENT,
     TRACESTATE,
+    CANDIDATE_ON_STDIN,
     SERVE_AUTH_TOKEN,
     SERVE_AUTH_TOKEN_SHA256,
     SERVE_AUTH_PREVIOUS_TOKEN,

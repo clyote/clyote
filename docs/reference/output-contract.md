@@ -29,7 +29,7 @@ from the stream's schema.
 
 | Column | Present | Logical type | Meaning |
 | --- | --- | --- | --- |
-| `_clyote_record_json` | always | JSON | The whole record, as the source sent it, lossless: with `schema_normalization: default` too, the payload keeps the record from before the values were converted to the declared types. A native JSON type in a database where that type keeps the value, text where it does not and in files. |
+| `_clyote_record_json` | always | JSON | The whole record, with the values as the source sent them: with `schema_normalization: default` too, the payload keeps the record from before the values were converted to the declared types. Fields that the stream's `transformations` add or remove are added or removed here too, and the keys are sorted. A native JSON type in a database where that type keeps the value, text where it does not and in files. |
 | `_clyote_raw_id` | always | text | The identity of the row: a UUID, derived, the same on a retry. |
 | `_clyote_extracted_at` | always | timestamp | The instant the run reserved for the stream's rows, the same for every row of the stream in the run. |
 | `_clyote_loaded_at` | always | timestamp | The load timestamp of the run in a database, the instant the commit unit began in an object store. See [`_clyote_loaded_at`](#_clyote_loaded_at). |
@@ -47,7 +47,7 @@ declare is narrower than the prefix: the validation refuses a schema column name
 (`CLY-DESTINATION-METADATA-COLLISION`). Any other name that starts with `_clyote_` is an ordinary
 column of the schema, so a stream can declare the window labels `_clyote_scope_interval_start` and
 `_clyote_scope_interval_end` that a transformation adds, and the row columns of
-[Clyote Enrich](../operations/enrich.md), named `_clyote_enrich_*`, which the output table of an
+[`clyote enrich`](../operations/enrich.md), named `_clyote_enrich_*`, which the output table of an
 enrich stage declares itself. The prefix stays Clyote's: a name a later contract version adds under it
 is reserved then. A source record
 that carries a field named like a contract column (`_clyote_record_json` and the others above) is
@@ -170,10 +170,10 @@ the first line sees every column. Control columns are keys like any other: `_cly
 | `_clyote_record_json`, `_clyote_metadata_json` | a JSON string holding the JSON text: **a string, not an embedded value** |
 | null | `null`. An empty string is `""`, so the two stay apart |
 
-**The payload is a string.** `_clyote_record_json` is the record exactly as the source sent it, with its key order and the
-spelling of its number tokens. An embedded object would be parsed and written again by every JSON tool that touches the
+**The payload is a string.** `_clyote_record_json` holds the record with its keys sorted, as in
+every file format, and each number as the source wrote it. An embedded object would be parsed and written again by every JSON tool that touches the
 file, and that can change it (a number past a double, an exponent, the order of keys), so the column would stop being
-the record. As a string it is byte-exact, it has the same type here as in Parquet, Avro, CSV and ORC, and a loader sees
+the record. As a string it keeps every digit, it has the same type here as in Parquet, Avro, CSV and ORC, and a loader sees
 one type for the column on every line. The cost is a second parse for a reader that wants the fields inside:
 parsing the string again: `JSON.parse(line._clyote_record_json)` in a script, or the JSON parse function of the loader.
 The same holds for `_clyote_metadata_json`.
@@ -339,7 +339,7 @@ Each element of `field_changes` has exactly the keys `change_type`, `field_name`
 
 | `reason_type` | Meaning |
 | --- | --- |
-| `type_mismatch` | The value's JSON type is not the type of its column. |
+| `type_mismatch` | The value is not of the type of its column: another JSON type, or a text that is not the date, time or date-time its column declares. |
 
 Example, a row whose `amount` held text in a numeric column:
 
@@ -363,7 +363,7 @@ A change in the stream's schema between runs is classified and decided by policy
 
 A stream of a `replication_method: cdc` source (PostgreSQL, MySQL, SQL Server and BigQuery) carries three fields in each record. They are fields of the record, not contract columns, and the prefix `_clyote_cdc_` is reserved for them. A destination that stores the whole record writes them in `_clyote_record_json`.
 
-- `_clyote_cdc_op` is `r` for a row of the first snapshot, `c` for an insert, `u` for an update, `d` for a delete and `t` for a truncate. A truncate is a marker row: PostgreSQL emits one for each captured table a `TRUNCATE` statement names, and the row carries only the three change fields, so every other column is null. It sits in commit order among the other rows of its transaction. A destination in append mode appends the marker like any other row and deletes nothing; a reader that wants the table as it stood treats the rows before the marker, up to the same position, as emptied. The other change sources do not emit `t`.
+- `_clyote_cdc_op` is `r` for a row of the first snapshot, `c` for an insert, `u` for an update, `d` for a delete and `t` for a truncate. A truncate is a marker row: PostgreSQL and MySQL emit one for each captured table a `TRUNCATE` statement names, and the row carries only the three change fields, so every other column is null. It sits in commit order among the other rows. A destination in append mode appends the marker like any other row and deletes nothing; a reader that wants the table as it stood treats the rows before the marker, up to the same position, as emptied. The other change sources do not emit `t`.
 - `_clyote_cdc_cursor` is the position of the change in the source: a log sequence number on PostgreSQL, the binlog file and position on MySQL (`file:position`), a Change Tracking version on SQL Server, and a change timestamp on BigQuery. A snapshot row carries the position at which the snapshot was taken.
 - `_clyote_cdc_deleted_at` is the time of a delete, and every other row, a truncate marker included, carries null.
 
@@ -371,35 +371,26 @@ These streams deliver at least once. See [delivery guarantees](delivery-guarante
 
 ## Existing data
 
-The contract is version 3. Version 3 renamed one column: `_clyote_data_json`, the whole record as
-lossless JSON, is now `_clyote_record_json`. Nothing else changed, so a version 2 destination holds
-the same values under one old name.
+The contract is version 3, and every release of Clyote writes version 3. No release of Clyote wrote
+another version, so there is nothing to migrate today. This section says what Clyote does with a
+destination of another version, and what `clyote ops migrate` does when a later release raises it.
 
-A destination that holds data of version 2 is refused, not continued. A run, a repair, a
-`clyote-enrich` run and a `clyote-transform` run against it stop before they write anything, with
-`CLY-CONTRACT-MIGRATION-REQUIRED`. A `clyote-transform` or `clyote-enrich` run checks its stage and
-every output pipeline `<stage>--<table>` first, before it reads the origin, runs a query or calls a
-model, so no output commits and no model call is paid for before the refusal. Clyote never writes version 3 rows into a version 2 folder or
-table. A destination that holds nothing and records no version is new, and is created as version 3.
+| What the destination holds | What a run, a repair and a transform or enrich run do |
+| --- | --- |
+| nothing, and no recorded version | create it as version 3 |
+| data of version 3 | go on |
+| data of an older version | stop with `CLY-CONTRACT-MIGRATION-REQUIRED`, and write nothing |
+| data of a newer version | stop with `CLY-CONTRACT-VERSION-NEWER`, and write nothing. `clyote ops migrate` refuses it too: use the release that wrote it, or a later one |
+| data that Runnel 0.1.x wrote | stop with `CLY-CONTRACT-FORMER-NAME-STORE`, and write nothing. `clyote ops migrate` and a read of the view refuse it too: see [Coming from Runnel](../operations/upgrading.md#coming-from-runnel-01x) |
 
-A destination that holds data of a version above the current one, written by a newer release, is
-refused as well, by a run, a repair, a `clyote-transform` or `clyote-enrich` run and `clyote-ops
-migrate`, with `CLY-CONTRACT-VERSION-NEWER`. Nothing is written and nothing is migrated: upgrade
-this binary and its companions to the release that wrote the destination. Releases 0.1.8 and 0.1.9
-refuse the same data as `control_state_invalid`, which carries no such hint. A run that ends with
-this code counts as `other` in the `error_class` label of `clyote.runs`, as
-`CLY-CONTRACT-MIGRATION-REQUIRED` does.
+A transform or enrich run checks its stage and every output pipeline `<stage>--<table>` before it
+reads the origin, runs a query or calls a model, so no output commits and no model call is paid for
+before the refusal. A run that ends with one of the first two codes counts as `other` in the
+`error_class` label of `clyote.runs`.
 
-A destination that a 0.1.x release wrote under the product's former name is refused too, with
-`CLY-CONTRACT-FORMER-NAME-STORE`, by a run, a repair, a `clyote-transform` or `clyote-enrich` run, a
-view read and `clyote-ops migrate`. Clyote does not read, continue or migrate it, and never starts a
-second store beside it: read it with a 0.1.x binary, or write to a new location. Nothing is written
-for the refusal. The check runs only when the destination holds no control state of this release for
-the pipeline, so a destination Clyote wrote makes no extra call; a destination with nothing of
-either release is new, as before.
-
-The former release is recognised by the control state it kept for the pipeline, and only where that
-is unambiguous:
+Runnel is the name this project had until 0.1.11. Its data is recognised by the control state it kept
+for the pipeline, and only where that is unambiguous. The check runs only when the destination holds no
+control state of Clyote for the pipeline, so a destination Clyote wrote makes no extra call:
 
 | Destination | What is looked for |
 | --- | --- |
@@ -407,170 +398,77 @@ is unambiguous:
 | PostgreSQL, MySQL, SQL Server, DuckDB, Snowflake, Redshift | the former control table of the schema or database, and the commit pointer of the pipeline in it |
 | ClickHouse | a control column of the former release in a target table of the run |
 
-A local directory store keeps its records under the same names in both releases, so it has no marker
-that tells them apart and is not checked.
+A local directory keeps its records under the same names in both, so nothing tells them apart and it is
+not checked: give Clyote a directory of its own.
 
 ### Migrating a destination
 
-`clyote-ops migrate --pipeline <file>` moves a destination to the current version in place. When
-the document declares stages (`transform`, `enrich`), the same command moves them too: see
-[Stages](#stages). One
-command does it for every destination type that can be migrated. `--dry-run` reports what it would
-do and writes nothing, and `--json` prints the same report as one JSON object.
+`clyote ops migrate <file>` moves a destination to the current version in place, one version at a time.
+It asks first at a terminal and takes `--yes` elsewhere. `--plan` reports what it would do and how many
+steps remain, and writes nothing. `--json` prints the same report as one JSON object. On a destination
+that is already current it reports that and changes nothing, which is what it does on every destination
+Clyote wrote so far.
 
-* **Object stores** (local, GCS, S3, Azure Blob, in Parquet, Avro, CSV, ORC or JSON Lines; S3 and Azure Blob write Parquet, Avro or JSON Lines). Each committed part
-  is read, written again with the column renamed (same rows, same order, same compression, the
-  version in the file's metadata where the format has one) under a new name, and the commit pointer
-  is published once, atomically, with the new parts. The new version is recorded after that, and the
-  old parts are deleted last. A crash at any point is safe: the next run of the command finds the
-  parts it already wrote, finishes the pointer, the record and the deletion, and repeats nothing. A
-  destination that is already migrated is reported as current and left alone. A part that cannot be
-  read, or whose row count differs after the rewrite, stops the command before it publishes
-  anything.
-* **Tables** (DuckDB, PostgreSQL, MySQL, SQL Server, BigQuery, Snowflake, Redshift, ClickHouse,
-  Databricks). The column is renamed in place with `ALTER TABLE … RENAME COLUMN` (`sp_rename` on SQL
-  Server), in one transaction where the destination has transactional DDL (DuckDB, PostgreSQL, SQL
-  Server and Redshift). A table that already has the new name is left as it is, and a table that has
-  both names is refused without a change (`migrate_columns_conflict`). The version is recorded after
-  the renames. BigQuery, Snowflake and Redshift are experimental here: no emulator or live suite
-  covers their rename yet.
-  * *ClickHouse* keeps no commit control store, so no version is recorded: the column names a table
-    holds are its version. A run refuses a table that still has the old column
-    (`CLY-CONTRACT-MIGRATION-REQUIRED`) before it creates, alters or writes anything, because it would
-    add the new column beside the old one and split the stream.
-  * *Databricks* renames a column only on a Delta table with column mapping
-    (`delta.columnMapping.mode` of `name` or `id`). Clyote does not change the table protocol itself:
-    a table without it stops the migration before any table changes
-    (`databricks_column_mapping_required`), and the output gives the statement to run once you have
-    checked that every reader of the table supports reader version 2:
-    `ALTER TABLE <catalog>.<schema>.<table> SET TBLPROPERTIES ('delta.columnMapping.mode' = 'name',
-    'delta.minReaderVersion' = '2', 'delta.minWriterVersion' = '5')`.
-  * *SQL Server* tables made by Clyote carry `CHECK (ISJSON(...))` on the column, and SQL Server
-    refuses to rename a column that an enforced check names. The migration drops the check it finds
-    in the catalog, renames the column and makes the check again over the new name, in the same
-    transaction, so a table ends as one made by this version: the check is validated against the
-    rows, which reads the table once, and the table is locked meanwhile. The registration of the
-    table in the destination's owners table is renamed in the same transaction. A column that
-    something else depends on (a view, function or procedure that reads it, a computed column or
-    filtered index over it, a check that is not the JSON check) stops the migration before any table
-    changes (`migrate_column_dependency`); drop that object, migrate, and create it again over
-    `_clyote_record_json`.
-  * *DuckDB* refuses to alter a table that an index depends on, and the deduplicating modes keep a
-    unique index on the key columns. The migration drops each index of the tables it renames in one
-    committed transaction (DuckDB forgets a dropped unique index only when that transaction
-    commits), then renames the columns and makes each index again from its own statement in a
-    second transaction; a failure of the second leaves the names as they were and makes the indexes
-    again. An index that names the renamed column stops the migration the same way
-    (`migrate_column_dependency`).
-* **Google Sheets.** The header cell of each tab is renamed through the Sheets API (one update of the
-  first row), and the version is recorded when the destination has a `control` location. A tab that
-  holds both names is refused.
-* **Kafka, Pub/Sub and devnull** hold no column to rename: the migration records the version in the
-  `control` location when there is one. Messages already sent keep the old field name, and a consumer
-  reads `_clyote_record_json` from the first message after the upgrade.
-* **Iceberg-published destinations** are not migrated in place and are refused with
-  `CLY-CONTRACT-MIGRATION-UNSUPPORTED`. The manifests of an Iceberg table name the data files, and
-  Clyote reads those files by their column names, so neither a rewrite of the files nor a rename in
-  the table keeps both readable. Publish the stream to a new table (a new pipeline id or a new table
-  name), and drop the old table once its readers use `_clyote_record_json`.
+* **Object stores** (local, GCS, S3 and Azure Blob). Each committed part is read and written again under
+  a new name, with the same rows in the same order. The commit pointer is published once, with all the
+  new parts; the new version is recorded after that, and the old parts are deleted last. A crash at any
+  point is safe: the next run of the command finds the parts it already wrote and finishes the rest. A
+  part that cannot be read, or whose row count differs after the rewrite, stops the command before it
+  publishes anything.
+* **Tables.** The columns are changed in place with the statements of the database, in one transaction
+  where the database has transactional DDL (DuckDB, PostgreSQL, SQL Server and Redshift), and the
+  version is recorded after them. No test runs this against a live BigQuery, Snowflake or Redshift yet.
+  * *Databricks* renames a column only on a Delta table with column mapping. Clyote does not change the
+    protocol of a table: without it the command stops before any table changes
+    (`databricks_column_mapping_required`), and its output gives the statement to run.
+  * *SQL Server* and *DuckDB*: an object that depends on the column (a view, a function, an index that
+    names it) stops the command before any table changes (`migrate_column_dependency`). Drop that object,
+    migrate, and create it again.
+  * *ClickHouse* keeps no control store, so no version is recorded: the column names of a table are its
+    version.
+* **Google Sheets.** The header row of each tab is changed, and the version is recorded when the
+  destination has a `control` location.
+* **Kafka, Pub/Sub and devnull** hold no column to change: the command records the version in the
+  `control` location when there is one. Messages already sent stay as they are.
+* **Iceberg-published destinations** are refused with `CLY-CONTRACT-MIGRATION-UNSUPPORTED`, because the
+  manifests of an Iceberg table name the data files and their columns. Publish the stream to a new table,
+  and drop the old one once its readers moved.
+
+Records of runs that already finished keep the names of the parts as they were. For each part it
+replaces, the command keeps a small record of where the part went
+(`pipelines/<id>/contract-moved-v<N>/<sha256 of the old path>.json`), and `clyote status`, a retried run
+and a pipeline that reads the view look there. A tool of your own that reads those records must do the
+same.
+
+The command refuses while a run holds the pipeline (`pipeline_active`), before it changes anything. It
+does not hold the lease while it works, so stop every writer first (see [Mixed fleets](#mixed-fleets)).
+It writes a span `clyote.migrate`, counters for parts and tables, and an event for each failure; see
+[observability](../operations/observability.md).
+
+A file destination does not continue a view written under another version: the commit protocol compares
+the identity of the output (the schema document and the format) with the view's, and the identity
+includes the control column names.
 
 #### Stages
 
-A Clyote Transform or Clyote Enrich stage has a pipeline of its own, named by the stage id, and writes
-each output table through the pipeline `<stage>--<table>`. Release 0.1.7 left each of them in an
-object store or table like any other pipeline: the stage's pipeline holds the commit that advanced
-the origin cursor and no rows, and an output holds its rows with the control columns, so the retired
-`_clyote_data_json` among them. All of them read as version 2 and are refused. `clyote-ops migrate
---pipeline <file>` over the document that declares the stage moves them in the same command and the
-same way as the Pipeline's own destination: the parts of an output are rewritten (a table is
-renamed), and for the stage's own pipeline, which holds no rows, the version is recorded. The report
-lists each pipeline under `stages`. A stage or output that never ran is reported as holding nothing
-and is not created. A stage whose destination type no stage writes to (a stage writes to an object
-store or a local directory, or reads a `view` or `files` source as it is) cannot have state and is
-reported as `skipped`. State under a stage id that the document no longer declares is not found: put
-the stage back in the document, run the command, and remove it afterwards.
-
-Runs that already finished keep their history entries: an entry that names a superseded part names
-the part that took its place. The records written before the migration (each run's commit record
-and manifest, the entries archived out of the pointer, a repartition's record, the cursor another
-pipeline keeps over the view) name the parts as they were and cannot be rewritten, so the migration
-keeps, for each part it replaces, a small immutable record of where the part went:
-`pipelines/<id>/contract-moved-v<N>/<sha256 of the old path>.json`. It names the old part (path,
-generation, digest, size, rows), the part that took its place, the stream and the output identity
-before and after. It is written before the pointer is published and is kept for good, and every
-reader that meets a part that is gone asks there before it concludes the part was lost: the rebuild
-of a run's manifest (a retried run id, `clyote-ops status`, a view stage's output keys), the proof
-that a repartition's inputs came from the runs that wrote them, and the cursor of a pipeline that
-reads the view, which therefore does not read the whole view again after the migration (a cursor
-the migration cannot translate, because a part has no record, reads it again as a compacted view
-and its consumers deduplicate, as before). A destination that nothing migrated reads no such
-record. Because readers resolve the old parts through these records, the old parts are deleted even
-when the pointer has an archive of older history. Garbage collection collects a migrated part
-(`contract-<N>-part-…`) like any other part once nothing names it, and only after the migration is
-recorded as complete (`output-contract/v<N>.json` exists); a part that an archived entry still names
-by its old name keeps the migrated part too. If the deletion record is too large for one record,
-or the store cannot delete objects, the superseded parts stay and the report says so; running the
-migration again deletes what an earlier attempt left. A part is read back and verified after it is
-written, before the pointer names it and before anything is deleted.
-
-Not covered: a tool of your own that reads an archived history entry and then reads the bytes of
-the part it names finds the part gone; resolve it through the record above or through the current
-view.
-
-The command refuses while a run holds the pipeline (`pipeline_active`), before it changes anything:
-a table destination is checked before its first column is renamed, and an object store publishes
-its one new pointer against the generation it read. It does not hold the lease while it works, so
-stop every writer first (see [Mixed fleets](#mixed-fleets)). It also refuses a destination a newer
-version wrote (`control_state_invalid`) before it writes, recovering no run there. It is stepwise: a destination more than one version behind moves one version at
-a time, and a dry run reports the first step and how many remain. The command writes a span
-`clyote.migrate`, counters for parts rewritten and tables renamed, and an event for each failure; see
-[observability](../operations/observability.md).
-
-**Downstream SQL must change.** A view, a query, a dbt model or a dashboard that selects
-`_clyote_data_json` stops working after the migration. Replace the name with `_clyote_record_json`
-in the same release that you migrate the destination. Parts written by version 2 keep the old name
-until the command rewrites them.
-
-A file destination does not continue a view written under another version: the commit protocol
-compares the identity of the output (the schema document and the format) with the view's, and the
-identity includes the control column names. The migration rewrites the identity records of every
-stream with the parts, so the check is not weakened. A database table whose columns Clyote's
-destination cannot fill is refused rather than changed. The format identity of a MySQL, PostgreSQL or
-Databricks target includes the contract version, so a table written under another version is refused
-before any statement changes it, until it is migrated.
+A transform or enrich stage has a pipeline of its own, named by the stage id, and writes each output
+table through the pipeline `<stage>--<table>`. `clyote ops migrate <file>` over the document that
+declares the stage moves them in the same command, and the report lists each of them under `stages`. A
+stage or output that never ran holds nothing and is not created. State under a stage id that the document
+no longer declares is not found: put the stage back in the document, run the command, and remove it
+afterwards.
 
 ### Mixed fleets
 
-Run no writer of release 0.1.7 or earlier against a destination of version 3, and stop every such
-writer before you migrate. Those releases never read the version record, so they cannot tell the
-two versions apart; they write version 2 into what is now version 3. A release from 0.1.8 on refuses
-a destination of a newer version, `control_state_invalid`, from `clyote run`, `clyote-transform`,
-`clyote-enrich` and `clyote-ops migrate`, and writes nothing there.
+Releases of Clyote that write the same version can write to one destination side by side. When a later
+release raises the version, stop the older writers before you migrate: a release refuses a destination of
+a version above its own and writes nothing there.
 
-What release 0.1.7 does on a destination of version 3, read from its source for each destination
-type (a run it does not refuse still writes, and nothing marks the result):
+A command that only reads (`clyote ops clean --plan`, `ops history audit`, `export` of raw parts) is safe
+on a migrated destination.
 
-| Destination | Append and append deduplicated | Overwrite and overwrite deduplicated |
-| --- | --- | --- |
-| Local, Cloud Storage, S3, Azure Blob (every format) | Refused with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH` before the source is read, after the run took the lease: it leaves a failed run record and a schema document, no part and no change to the view. Right after a migration, and until the first run commits, it can fail earlier, while it recovers the newest run record, which names parts the migration replaced. | Not checked. The view is replaced by a view of version 2 (`part-NNNNN` files, `_clyote_data_json`) while the version record still says 3. The migrated parts stay in the store, and `clyote-ops migrate` does not repair it, because it moves a destination by its recorded version. |
-| `clyote-transform`, `clyote-enrich` outputs | Refused as above, after the origin was read. | |
-| PostgreSQL, MySQL, SQL Server, Redshift, ClickHouse | Refused (identity or column layout). | PostgreSQL, MySQL, SQL Server, Redshift refuse the missing column; ClickHouse replaces the table with one of version 2. |
-| BigQuery | Refused (table schema) after staging. | Refused (table schema). |
-| Snowflake, Databricks | Refused after staging. | The old column is added and the table is rewritten under the old identity. |
-| DuckDB | Not refused in any mode: the old column is added next to the new one, and the rows 0.1.7 writes have no `_clyote_record_json`. | Same, and the table is replaced. |
-| Kafka, Pub/Sub, Google Sheets | With a control store: refused. Without one, the messages or rows carry the old name. | Sheets: the tab is replaced with the old header. |
-
-A reader that only reads (`clyote-ops gc`, `history audit`, `export` of raw parts) is safe on a
-migrated destination. `clyote-view` sources, `repartition` and `attachments` refuse it. Release
-0.1.7 collects no `contract-<N>-…` part, so a store it wrote into keeps them until a newer
-`clyote-ops gc` runs.
-
-No change of the destination itself stops release 0.1.7 on an object store without also stopping
-this release: both read the same pointer, lease and view. Stop the old writers, or take their
-write permission away, before `clyote-ops migrate`.
-
-From version 2 on, a change of the contract stays compatible or ships a supported migration; see
-[Promises across releases](#promises-across-releases). The migration of version 3 is the first.
+A change of the contract stays compatible or ships a supported migration; see
+[Promises across releases](#promises-across-releases).
 
 ### Iceberg
 
@@ -579,12 +477,12 @@ evolves a schema only by appending columns. The contract gives `_clyote_metadata
 `1000000004`, `_clyote_record_json` the id `1000000005` and `_clyote_loaded_at` the id `1000000006`, and
 leaves `1000000003` unused for good, because an id that was given up is never handed out again. A
 table made under another contract version is refused with `CLY-ICEBERG-PUBLICATION-SCHEMA-CHANGE`
-rather than evolved, and `clyote-ops migrate` does not move an Iceberg-published destination. Publish the stream to a new table.
+rather than evolved, and `clyote ops migrate` does not move an Iceberg-published destination. Publish the stream to a new table.
 
 ## Transform and enrich outputs
 
-The output tables of a [Clyote Transform](../operations/transform.md) stage and of a
-[Clyote Enrich](../operations/enrich.md) stage are written by a nested run of the pipeline
+The output tables of a [transform](../operations/transform.md) stage and of a
+[`clyote enrich`](../operations/enrich.md) stage are written by a nested run of the pipeline
 `<stage>--<table>`, through the same commit protocol and the same object writers as an extractor
 destination. This is what the contract guarantees for them today, and the test that holds each part.
 
@@ -609,7 +507,7 @@ destination. This is what the contract guarantees for them today, and the test t
   `enrich_run_refuses_a_destination_on_contract_version_2_and_writes_nothing`. When only an output
   pipeline is behind, the run starts and stops at that output's run, which commits no row to it
   (`transform_run_commits_no_row_to_an_output_pipeline_on_contract_version_2`).
-* **Names beyond the contract.** The ten row columns of Clyote Enrich are `_clyote_enrich_status`,
+* **Names beyond the contract.** The ten row columns of `clyote enrich` are `_clyote_enrich_status`,
   `_clyote_enrich_errors_json`, `_clyote_enrich_model`, `_clyote_enrich_model_version`,
   `_clyote_enrich_digest`, `_clyote_enrich_mode`, `_clyote_enrich_input_tokens`,
   `_clyote_enrich_output_tokens`, `_clyote_enrich_cost_usd` and `_clyote_enrich_enriched_at`. They are
@@ -620,12 +518,12 @@ destination. This is what the contract guarantees for them today, and the test t
   `cli/enrich/tests/golden/stage_column_names.json` pins all thirteen names, and
   `stage_column_names_golden` fails when one is added, renamed or dropped.
 
-Migration: `clyote-ops migrate --pipeline <file>` over the document that declares a stage moves the
+Migration: `clyote ops migrate <file>` over the document that declares a stage moves the
 stage's own pipeline and each output pipeline `<stage>--<table>` with the Pipeline's own destination
 (see [Stages](#stages)); give it the file that declares the stage.
 
-What is not promised here: the row columns of Clyote Enrich have no type or nullability contract
-beyond the schema `clyote-enrich describe` prints.
+What is not promised here: the row columns of `clyote enrich` have no type or nullability contract
+beyond the schema `clyote show pipeline --stage` prints.
 
 ## Destinations that do not conform
 

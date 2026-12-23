@@ -205,6 +205,62 @@ fn the_token_limits_of_an_enrich_block_are_not_credentials() {
     assert_eq!(errors[0].path, "/enrich/api_token");
 }
 
+#[test]
+fn the_key_of_a_stage_model_endpoint_takes_a_reference_and_nothing_else_does() {
+    crate::secrets::register_syntax(std::sync::Arc::new(crate::secrets::EnvSyntax));
+    let paths = |document: &'static str, value: Value| {
+        let mut errors = Vec::new();
+        inspect_inline_secrets(&value, document, "", &mut errors);
+        assert!(errors.iter().all(|error| error.code == "CLY-INLINE-SECRET"));
+        errors
+            .into_iter()
+            .map(|error| error.path)
+            .collect::<Vec<_>>()
+    };
+    let block = |key: &str| json!({"model": {"api_key_secret": key}});
+    // As the Pipeline writes it, and as the block a stage is rebuilt into.
+    let written = json!({"enrich": {"topics": block("env:MODEL_KEY")}});
+    assert!(paths("pipeline", written).is_empty());
+    assert!(paths("pipeline", json!({"enrich": block("env:MODEL_KEY")})).is_empty());
+    // The key itself is refused there.
+    assert_eq!(
+        paths(
+            "pipeline",
+            json!({"enrich": {"topics": block("sk-literal")}})
+        ),
+        ["/enrich/topics/model/api_key_secret"]
+    );
+    // A reference under a secret's name anywhere else is refused as before.
+    for elsewhere in [
+        json!({"transform": {"topics": block("env:MODEL_KEY")}}),
+        json!({"enrich": {"topics": {"api_key_secret": "env:MODEL_KEY"}}}),
+        json!({"enrich": {"topics": {"model": {"api_token": "env:MODEL_KEY"}}}}),
+        json!({"config": block("env:MODEL_KEY")}),
+    ] {
+        assert_eq!(paths("pipeline", elsewhere.clone()).len(), 1, "{elsewhere}");
+    }
+    assert_eq!(
+        paths("source", json!({"enrich": block("env:MODEL_KEY")})).len(),
+        1
+    );
+}
+
+#[test]
+fn a_number_under_a_tokens_key_is_a_count_for_the_block_to_judge() {
+    let scan = |pipeline: Value| {
+        let mut errors = Vec::new();
+        inspect_inline_secrets(&pipeline, "pipeline", "", &mut errors);
+        errors
+    };
+    // A key that does not exist is the enrich reader's to refuse, by its name.
+    assert!(scan(json!({"enrich": {"model": {"max_output_tokens": 32}}})).is_empty());
+    // Text under the same key may be a credential.
+    assert_eq!(
+        scan(json!({"enrich": {"model": {"max_output_tokens": "abc"}}}))[0].code,
+        "CLY-INLINE-SECRET"
+    );
+}
+
 fn oauth_secret_paths(source: &Value) -> Vec<String> {
     let mut errors = Vec::new();
     inspect_inline_secrets(source, "source", "", &mut errors);

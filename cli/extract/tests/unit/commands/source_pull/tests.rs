@@ -134,7 +134,7 @@ fn the_default_base_is_the_main_branch_and_the_variable_overrides_it() {
     let default = base_url(None);
     assert_eq!(
         default,
-        "https://raw.githubusercontent.com/clyote/clyote-cli/main/sources"
+        "https://raw.githubusercontent.com/clyote/clyote-sources/main"
     );
     assert!(
         !default.contains(env!("CARGO_PKG_VERSION")),
@@ -157,6 +157,32 @@ fn without_a_version_the_newest_supported_one_is_pulled() {
     assert!(!pulled.replaced && !pulled.unchanged);
     assert_eq!(fs::read(bundle.manifest("items")).unwrap(), NEW);
     assert_eq!(pulled.files[0].sha256, sha256_hex(NEW));
+}
+
+#[test]
+fn a_plan_reads_and_checks_the_version_and_writes_nothing() {
+    let bundle = Bundle::new();
+    let mut request = Request::parse("items").unwrap();
+    request.plan = true;
+    let answers = mirror();
+    let fetch = |url: &str, _limit: usize| match answers.get(url) {
+        Some(Ok(bytes)) => Ok(bytes.clone()),
+        _ => Err(FetchFault::Unreachable),
+    };
+    let planned = pull(
+        &request,
+        &bundle.0,
+        false,
+        BASE,
+        Version::parse("0.1.8").unwrap(),
+        &fetch,
+    )
+    .unwrap();
+    assert_eq!(
+        planned.plan_text(),
+        "Would write items 0.2.0 in manifests/items/manifest.yaml; nothing was written"
+    );
+    assert!(!bundle.0.join("manifests").exists());
 }
 
 #[test]
@@ -231,7 +257,7 @@ fn a_file_that_does_not_match_the_index_is_never_written() {
         "CLY-SOURCE-PULL-HASH-MISMATCH"
     );
     assert!(!bundle.0.join("manifests").exists(), "nothing was created");
-    // The same refusal applies when the bundle already holds a manifest and --replace is given.
+    // The same refusal applies when the bundle already holds a manifest and --force is given.
     bundle.put("items", "kept\n");
     assert_eq!(
         code(pull_from(&answers, "items", &bundle, true)),
@@ -301,7 +327,7 @@ fn replacing_a_manifest_needs_replace_and_names_both_versions() {
         "{}",
         refusal.message
     );
-    assert!(refusal.message.contains("--replace"), "{}", refusal.message);
+    assert!(refusal.message.contains("--force"), "{}", refusal.message);
     assert_eq!(fs::read(bundle.manifest("items")).unwrap(), OLD);
 
     let pulled = pull_from(&mirror(), "items", &bundle, true).unwrap();
@@ -536,7 +562,7 @@ fn a_differing_sidecar_needs_replace_and_a_missing_one_is_added() {
         fs::read(bundle.0.join("manifests/pairs/pairs.pb")).unwrap(),
         SIDECAR
     );
-    // A sidecar that is missing is written without --replace.
+    // A sidecar that is missing is written without --force.
     fs::remove_file(bundle.0.join("manifests/pairs/pairs.pb")).unwrap();
     let completed = pull_from(&pairs_mirror(), "pairs", &bundle, false).unwrap();
     assert!(!completed.replaced && !completed.unchanged);

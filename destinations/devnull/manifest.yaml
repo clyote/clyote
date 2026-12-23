@@ -5,7 +5,10 @@ destination_type: devnull
 stability: stable
 dual_source: false
 cdc_supported: false
-write_modes: ["append", "overwrite", "overwrite_deduped"]
+write_modes:
+  - append
+  - overwrite
+  - overwrite_deduped
 formats: []
 schema_drift:
   typed_columns: false
@@ -22,6 +25,8 @@ config_schema:
       description: Emit per-stream record counts to stderr during the run.
     test_destination_type:
       type: string
-      enum: ["silent", "logging"]
+      enum:
+        - silent
+        - logging
       default: silent
       description: Whether the destination discards records silently or logs them. `logging` has the effect of the `logging` option.

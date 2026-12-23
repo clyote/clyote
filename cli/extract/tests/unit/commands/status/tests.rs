@@ -395,7 +395,7 @@ fn the_run_list_text_has_one_line_per_run_and_says_when_older_runs_exist() {
     let lines = run_list_lines(&listed_runs());
     assert_eq!(lines.len(), 4, "{lines:#?}");
     assert!(lines[0].contains("3 shown"), "{lines:#?}");
-    assert!(lines[0].contains("raise --limit"), "{lines:#?}");
+    assert!(lines[0].contains("see `list runs`"), "{lines:#?}");
     assert!(
         lines[1].starts_with("run-3  2026-12-01T10:00:00Z"),
         "{lines:#?}"
@@ -467,4 +467,82 @@ fn the_run_list_text_shows_when_each_stream_last_made_progress() {
             .iter()
             .all(|line| !line.starts_with("Last progress"))
     );
+}
+
+#[test]
+fn a_stage_line_shows_its_last_run_or_that_it_has_none() {
+    let ran = serde_json::json!({
+        "stage": "species",
+        "tool": "transform",
+        "last_run": {"run_id": "r-1", "finished_at": "2026-12-01T00:00:00Z", "state": "succeeded", "rows": 2, "exit_code": 0},
+    });
+    assert_eq!(
+        stage_line(&ran),
+        "Stage species (transform): last run r-1  2026-12-01T00:00:00Z  succeeded  rows 2  exit 0"
+    );
+    let never = serde_json::json!({"stage": "notes", "tool": "enrich", "last_run": null});
+    assert_eq!(stage_line(&never), "Stage notes (enrich): no run yet");
+}
+
+/// A stage's own run commits no row, so its rows are those of the table runs within it.
+#[test]
+fn the_rows_of_a_stage_are_those_of_the_table_runs_within_it() {
+    let at = |second: u32| {
+        format!("2026-12-01T00:00:{second:02}Z")
+            .parse::<DateTime<Utc>>()
+            .unwrap()
+    };
+    let run = |second: u32, state: &'static str, rows: u64| clyote_core::commit::RunSummary {
+        run_id: format!("r{second}"),
+        attempt_id: "a".to_owned(),
+        state,
+        started_at: at(second),
+        finished_at: at(second + 1),
+        rows,
+        error_code: None,
+    };
+    let runs = [
+        run(20, "succeeded", 4000),
+        run(15, "failed", 9),
+        run(12, "succeeded", 53),
+        run(1, "succeeded", 7),
+    ];
+
+    assert_eq!(rows_between(&runs, at(10), at(30)), Some(4053));
+    assert_eq!(rows_between(&runs, at(30), at(40)), None);
+}
+
+#[test]
+fn at_a_terminal_a_run_is_its_start_its_length_its_state_and_its_rows() {
+    let mut value = listed_runs();
+    value["runs"][0]["started_at"] = serde_json::json!("2026-12-01T10:00:00.617882857Z");
+    value["runs"][0]["finished_at"] = serde_json::json!("2026-12-01T10:00:00.992419866Z");
+    value["streams"] = serde_json::json!([
+        {"stream": "items", "last_progress_at": "2026-12-01T10:05:00.892419866Z", "last_progress_run_id": "run-3"}
+    ]);
+    value["stages"] = serde_json::json!([{
+        "stage": "species",
+        "tool": "transform",
+        "last_run": {"run_id": "r-1", "started_at": "2026-12-01T10:00:00Z", "finished_at": "2026-12-01T10:02:05Z", "state": "succeeded", "rows": 2, "exit_code": 0},
+    }]);
+    let lines = person_run_lines(&value);
+    let text = lines.join("\n");
+    assert!(
+        lines[2].starts_with("2026-12-01 10:00:00Z  0.3 s"),
+        "{text}"
+    );
+    assert!(lines[2].ends_with("120   run-3"), "{text}");
+    assert!(text.contains("5 min 0 s"), "{text}");
+    assert!(
+        text.contains(
+            "Stage species (transform): succeeded at 2026-12-01 10:02:05Z, took 2 min 5 s, rows 2"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("Stream items: last progress 2026-12-01 10:05:00Z"),
+        "{text}"
+    );
+    assert!(!text.contains("exit"), "{text}");
+    assert!(!text.contains(".617"), "{text}");
 }

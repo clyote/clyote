@@ -1,17 +1,17 @@
 [package]
 name = "clyote-redshift"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 autotests = false
 description = "The Amazon Redshift destination: Data API client with SigV4, planner, control records and recovery."
 
 [dependencies]
-clyote-core = { path = "../../core/core" }
-clyote-s3-client = { path = "../../providers/aws/s3-client" }
-clyote-http = { path = "../../core/http" }
+clyote-core = { path = "../../core/core", version = "=0.3.0" }
+clyote-s3-client = { path = "../../providers/aws/s3-client", version = "=0.3.0" }
+clyote-http = { path = "../../core/http", version = "=0.3.0" }
 reqwest.workspace = true
 uuid.workspace = true
 serde.workspace = true

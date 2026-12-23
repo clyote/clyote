@@ -1,10 +1,11 @@
 [package]
 name = "clyote-postgres"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
+description = "The PostgreSQL source and destination of Clyote."
 
 [features]
 # Google Cloud IAM database authentication through Application Default Credentials.
@@ -14,8 +15,8 @@ gcp-iam = ["dep:clyote-gcp-auth"]
 destination = ["dep:serde_json_canonicalizer", "dep:jsonschema"]
 
 [dependencies]
-clyote-core = { path = "../../core/core" }
-clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", optional = true }
+clyote-core = { path = "../../core/core", version = "=0.3.0" }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", version = "=0.3.0", optional = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 serde.workspace = true
 postgres = { version = "0.19.12", features = ["with-chrono-0_4", "with-uuid-1"] }

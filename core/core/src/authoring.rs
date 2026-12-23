@@ -1,6 +1,6 @@
 //! The rules of authoring a native manifest from flags, offline.
 //!
-//! `clyote manifest create` and the MCP server's `manifest_create` tool and `create_connector`
+//! `clyote create manifest` and the MCP server's `manifest_create` tool and `create_manifest`
 //! prompt apply the same rules to the same values; they live here so that one reading decides
 //! every surface. Nothing here opens a file or contacts a host.
 
@@ -51,6 +51,13 @@ pub fn base_url(text: &str) -> Result<String, &'static str> {
         }
         _ => Err(BASE_URL_MESSAGE),
     }
+}
+
+/// `reference`, such as `/api/v3`, as the address it means in the document read from `address`.
+#[must_use]
+pub fn resolved_address(address: &str, reference: &str) -> Option<String> {
+    let address = url::Url::parse(address).ok()?;
+    address.join(reference).ok().map(String::from)
 }
 
 /// A host name or address, with an optional port.
@@ -119,6 +126,52 @@ pub fn stream_path(base_url: &str, path: &str) -> bool {
         && joined.path().len() > prefix.len()
         && joined.query().is_none()
         && joined.fragment().is_none()
+}
+
+/// The pairs of a URL's query (`a=1&b=two+words`), decoded.
+pub fn query_pairs(query: &str) -> Vec<(String, String)> {
+    url::form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect()
+}
+
+/// Whether a header or query parameter of this name usually carries a credential, which a
+/// manifest never holds as a value.
+pub fn credential_name(name: &str) -> bool {
+    let plain = name.to_ascii_lowercase().replace(['-', '_'], "");
+    // A page token is a position in a list.
+    if plain.contains("page") {
+        return false;
+    }
+    crate::validation::secret_key(name)
+        || matches!(plain.as_str(), "key" | "sig" | "signature" | "cookie")
+        || plain.ends_with("authorization")
+}
+
+/// Whether the address of a document carries a credential: user information, or a parameter of its
+/// query or fragment that is named like one, a signed link's signature among them. An address that
+/// does not parse and could hold one counts.
+pub fn address_holds_credential(address: &str) -> bool {
+    let Ok(url) = url::Url::parse(address) else {
+        return address.contains(['@', '?', '#']);
+    };
+    let named = |part: Option<&str>| {
+        part.is_some_and(|part| {
+            query_pairs(part).iter().any(|(name, _)| {
+                let lower = name.to_ascii_lowercase();
+                // A page token is a position in a list.
+                credential_name(name)
+                    || !lower.contains("page")
+                        && ["signature", "credential", "token"]
+                            .iter()
+                            .any(|word| lower.contains(word))
+            })
+        })
+    };
+    !url.username().is_empty()
+        || url.password().is_some()
+        || named(url.query())
+        || named(url.fragment())
 }
 
 /// The kind of reference a documentation entry is.

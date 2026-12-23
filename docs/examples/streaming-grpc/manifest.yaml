@@ -11,7 +11,9 @@ version: 0.1.0
 config_schema:
   type: object
   additionalProperties: false
-  required: [topic, api_key]
+  required:
+    - topic
+    - api_key
   properties:
     topic:
       type: string
@@ -29,11 +31,13 @@ streams:
     streaming:
       form: grpc
       # Each response message is a ReadingBatch; its `readings` list holds the records.
-      records_path: [readings]
+      records_path:
+        - readings
       # The `seq` of the last message read is the resumption position. It goes back into the
       # request message, in the `after` field, when the call is made again.
       position:
-        field: [seq]
+        field:
+          - seq
         start: "0"
       grpc:
         method: example.feed.v1.Feed/Subscribe
@@ -43,7 +47,8 @@ streams:
         request:
           message:
             topic: "{{ config['topic'] }}"
-          position_field: [after]
+          position_field:
+            - after
         connect_timeout_seconds: 10
         keep_alive:
           interval_seconds: 30
@@ -63,6 +68,10 @@ streams:
     schema:
       type: object
       properties:
-        sensor: {type: string}
-        value: {type: integer}
-      required: [sensor, value]
+        sensor:
+          type: string
+        value:
+          type: integer
+      required:
+        - sensor
+        - value

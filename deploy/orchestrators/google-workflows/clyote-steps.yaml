@@ -1,0 +1,86 @@
+# Example Google Cloud Workflows definition that runs one Pipeline as three Cloud Run Jobs, one after the
+# other: extract, then transform, then enrich. A step that fails stops the ones after it.
+# This is an example only and has not been run in CI or against GCP.
+#
+# Prerequisites: the three jobs of `deploy/gcp/cloud-run-job-stages.yaml`, and a service account for this
+# workflow with `run.jobs.run`, `run.jobs.runWithOverrides`, `run.executions.get` and `run.operations.get`.
+#
+# The three jobs get the same key. Extract uses it as it is and a stage adds its own id, so the runs carry the
+# keys that one `clyote run` of the whole Pipeline would give them, and none does the work of another.
+# `containerOverrides[].args` replaces the `args` of the job, so each step passes the full command.
+main:
+  params:
+    - args
+  steps:
+    - init:
+        assign:
+          - parent: ${"projects/" + args.project_id + "/locations/" + args.region + "/jobs/"}
+          - pipeline_path: ${args.pipeline_path}
+          # Workflow execution IDs use ASCII letters, digits and hyphens, which the key accepts.
+          - idempotency_key: ${"wf-" + sys.get_env("GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID")}
+
+    - extract:
+        call: googleapis.run.v2.projects.locations.jobs.run
+        args:
+          name: ${parent + "clyote-extract"}
+          body:
+            overrides:
+              containerOverrides:
+                - args:
+                    - "run"
+                    - ${pipeline_path}
+                    - "--step"
+                    - "extract"
+                    - "--idempotency-key"
+                    - ${idempotency_key}
+                    - "--json"
+          # The connector waits 1800s by default: set it above the job's `timeoutSeconds`.
+          connector_params:
+            timeout: 3660
+        result: extract_execution
+
+    - transform:
+        call: googleapis.run.v2.projects.locations.jobs.run
+        args:
+          name: ${parent + "clyote-transform"}
+          body:
+            overrides:
+              containerOverrides:
+                - args:
+                    - "run"
+                    - ${pipeline_path}
+                    - "--step"
+                    - "transform"
+                    - "--idempotency-key"
+                    - ${idempotency_key}
+                    - "--json"
+          # The connector waits 1800s by default: set it above the job's `timeoutSeconds`.
+          connector_params:
+            timeout: 3660
+        result: transform_execution
+
+    - enrich:
+        call: googleapis.run.v2.projects.locations.jobs.run
+        args:
+          name: ${parent + "clyote-enrich"}
+          body:
+            overrides:
+              containerOverrides:
+                - args:
+                    - "run"
+                    - ${pipeline_path}
+                    - "--step"
+                    - "enrich"
+                    - "--with-enrich"
+                    - "--idempotency-key"
+                    - ${idempotency_key}
+                    - "--json"
+          # The connector waits 1800s by default: set it above the job's `timeoutSeconds`.
+          connector_params:
+            timeout: 3660
+        result: enrich_execution
+
+    - done:
+        return:
+          outcome: "succeeded"
+          idempotency_key: ${idempotency_key}

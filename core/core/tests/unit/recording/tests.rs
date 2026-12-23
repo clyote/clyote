@@ -3,6 +3,18 @@ use crate::execution::HttpMethod;
 
 const SECRET: &str = "s3cr3t-token-value";
 
+fn percent_encode(text: &str) -> String {
+    text.bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() {
+                char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
+}
+
 /// A transport that answers each request from a list and keeps nothing.
 struct Canned {
     answers: Vec<(u16, BTreeMap<String, String>, Vec<u8>)>,
@@ -60,7 +72,7 @@ fn files_of(
     secrets: &[&str],
 ) -> Result<Vec<(String, Vec<u8>)>, RecordingError> {
     let secrets: Vec<String> = secrets.iter().map(|secret| (*secret).to_owned()).collect();
-    recorder.finish(&secrets, "dry-run", 1, &[])
+    recorder.finish(&secrets, "sample", 1, &[])
 }
 
 fn text(files: &[(String, Vec<u8>)]) -> String {
@@ -179,6 +191,69 @@ fn a_short_secret_a_token_from_an_answer_and_a_big_body_are_refused() {
 }
 
 #[test]
+fn a_token_the_run_obtained_is_removed_in_every_spelling() {
+    // Named so that each encoder writes it differently.
+    let token = "tok/ab=cd~ef*gh ij";
+    let mut recorder = Recorder::new(Canned {
+        answers: vec![
+            // The login answer, which spells the token with JSON escapes and echoes it in a
+            // field of another name and inside a JSON text.
+            answer(
+                r#"{"token":"tok\/ab\u003dcd~ef*gh ij","echo":"Session tok/ab=cd~ef*gh ij","inner":"{\"t\":\"tok\\/ab=cd~ef*gh ij\"}","id":123456789012345678}"#,
+            ),
+            answer(r#"{"items":[1]}"#),
+        ],
+    });
+    send(
+        &mut recorder,
+        &request("https://api.example/login", Some("user=u"), &[]),
+    );
+    recorder.credential_obtained(token);
+    // As `query_pairs_mut` writes it, as a path does (lower-case hex), and in a form body.
+    let query: String = url::form_urlencoded::byte_serialize(token.as_bytes()).collect();
+    send(
+        &mut recorder,
+        &request(
+            &format!("https://api.example/tok%2fab=cd~ef*gh%20ij/items?sid={query}"),
+            Some(&format!("sid={query}")),
+            &[("content-type", "application/x-www-form-urlencoded")],
+        ),
+    );
+    let files = files_of(recorder, &[]).unwrap();
+    let written = text(&files);
+    for part in ["ab=cd", "ab%3Dcd", "ab\\u003dcd", "ab%3dcd"] {
+        assert!(!written.contains(part), "{part}: {written}");
+    }
+    assert!(written.contains("https://api.example/redacted/items?sid=redacted"));
+    assert!(written.contains("sid=redacted"));
+    // What held no token keeps its bytes: a number above 2^53 is not rewritten.
+    assert!(written.contains("123456789012345678"), "{written}");
+    let (_, exchanges) = from_files(|name| {
+        files
+            .iter()
+            .find(|(file, _)| file == name)
+            .map(|(_, bytes)| bytes.clone())
+            .ok_or_else(|| name.to_owned())
+    })
+    .unwrap();
+    let login: serde_json::Value = serde_json::from_str(&exchanges[0].response.body.data).unwrap();
+    assert_eq!(login["token"], "redacted");
+    assert_eq!(login["echo"], "Session redacted");
+    assert_eq!(login["inner"], r#"{"t":"redacted"}"#);
+}
+
+#[test]
+fn a_short_token_is_refused() {
+    let mut recorder = Recorder::new(Canned {
+        answers: vec![answer("{}")],
+    });
+    send(&mut recorder, &request("https://api.example/a", None, &[]));
+    recorder.credential_obtained("abc");
+    let refused = files_of(recorder, &[]).unwrap_err();
+    assert!(matches!(refused, RecordingError::Refused(_)), "{refused}");
+}
+
+#[test]
 fn a_secret_in_the_pipeline_document_beside_the_recording_is_refused() {
     let mut recorder = Recorder::new(Canned {
         answers: vec![answer("{}")],
@@ -186,7 +261,7 @@ fn a_secret_in_the_pipeline_document_beside_the_recording_is_refused() {
     send(&mut recorder, &request("https://api.example/a", None, &[]));
     let document = format!("config: {{key: {SECRET}}}");
     let refused = recorder
-        .finish(&[SECRET.to_owned()], "dry-run", 1, &[document.as_bytes()])
+        .finish(&[SECRET.to_owned()], "sample", 1, &[document.as_bytes()])
         .unwrap_err();
     assert!(matches!(refused, RecordingError::Refused(_)), "{refused}");
 }
@@ -271,7 +346,7 @@ fn a_changed_or_foreign_file_is_not_a_recording() {
 
     let mut files = recording_of_two_pages();
     files[0].1 =
-        br#"{"format":"other/v9","command":"dry-run","sample_pages":1,"exchanges":[]}"#.to_vec();
+        br#"{"format":"other/v9","command":"sample","sample_pages":1,"exchanges":[]}"#.to_vec();
     let error = replayer(&files).err().expect("another format is refused");
     assert!(matches!(error, RecordingError::Invalid(_)), "{error}");
 

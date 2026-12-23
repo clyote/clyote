@@ -1,6 +1,6 @@
 # BigQuery source
 
-The `bigquery` source type reads tables of a BigQuery dataset. A stream with a `cursor_field` can run `incremental`; with `replication_method: cdc` it reads `CHANGES()` intervals.
+The `bigquery` source type reads tables of a BigQuery dataset. A stream with a `cursor_field` can run `incremental`; with `replication_method: cdc` it reads `CHANGES()` intervals. How the cursor column is read: [database cursor columns](README.md#cursor-columns-of-database-sources).
 
 - [Change capture](../change-capture.md): the table option and the time-travel window BigQuery needs.
 - [BigQuery destination](../destinations/bigquery.md).
@@ -17,6 +17,14 @@ The `bigquery` source type reads tables of a BigQuery dataset. A stream with a `
 | What a stream is | One table. |
 | Required settings | `project`, `dataset`. |
 | Against a real server | Tested against stand-ins. Not run against the live service in this repository's tests. |
+
+## Values
+
+- **`NUMERIC` and `BIGNUMERIC`** are numbers with every digit the service sends.
+- **`TIMESTAMP`** keeps microseconds.
+- **An update in change capture** is one `u` row with the new values. `CHANGES()` reports it as a delete and an insert, and Clyote joins the two. When the update changes the primary key, nothing says that the old key is gone.
+
+`clyote sample` limits the rows that a query returns, not the bytes the service reads and bills.
 
 ## Column selection
 

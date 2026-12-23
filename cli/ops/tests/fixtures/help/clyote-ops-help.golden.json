@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "binary": "clyote-ops",
-  "version": "0.2.0",
+  "binary": "clyote ops",
+  "version": "0.3.0",
   "global_arguments": [
     {
       "long": "--log-level",
@@ -43,12 +43,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read from it, and any other type is refused before a client is built"
+          "help": "The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read from it, and any other type is refused before a client is built",
+          "deprecated": true
         },
         {
           "long": "--stream",
@@ -147,6 +156,12 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
       ]
     },
     {
@@ -167,12 +182,21 @@
       "feature": "http",
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read from it, and any other type is refused before a client is built"
+          "help": "The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read from it, and any other type is refused before a client is built",
+          "deprecated": true
         },
         {
           "long": "--stream",
@@ -318,72 +342,11 @@
           "required": false,
           "repeatable": false
         }
-      ]
-    },
-    {
-      "path": [
-        "export"
-      ],
-      "about": "Export committed parts to a directory, or decode committed rows as JSON Lines",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "none",
-      "effect_flags": {
-        "--out": "writes_files"
-      },
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "long": "--pipeline",
-          "value_name": "PATH",
-          "value_type": "path",
-          "required": true,
-          "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it"
-        },
-        {
-          "long": "--stream",
-          "value_name": "STREAM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Limit the export to one committed stream: its name, `namespace/name`, or raw stream key"
-        },
-        {
-          "long": "--out",
-          "value_name": "DIR",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Write each committed part as a plain Parquet, Avro, CSV, ORC or JSON Lines file under this directory, grouped in one folder per stream. Refuses to overwrite an existing file"
-        },
-        {
-          "long": "--jsonl",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Decode committed records and print them as JSON Lines on standard output"
-        },
-        {
-          "long": "--max-records",
-          "value_name": "N",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Maximum number of JSON Lines records to print with `--jsonl` (default: 100)"
-        }
       ],
       "conflicts": [
         [
-          "--jsonl",
-          "--out"
-        ],
-        [
-          "--max-records",
-          "--out"
+          "--pipeline",
+          "name"
         ]
       ]
     },
@@ -404,12 +367,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it"
+          "help": "The Pipeline document, as `run` takes it",
+          "deprecated": true
         },
         {
           "long": "--prune",
@@ -423,7 +395,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Also compact each closed day of each stream into one Parquet file"
+          "help": "Also compact each closed day of each stream into one file"
         },
         {
           "long": "--closed-before",
@@ -443,36 +415,70 @@
           "help": "With --compact: the most bytes one day's files may hold together (1 MiB to 4 GiB)"
         },
         {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --prune or --compact: delete without asking. Needed without a terminal"
+        },
+        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
       ]
     },
     {
       "path": [
-        "gc"
+        "clean"
       ],
-      "about": "List, or delete with --delete, staged GCS objects no commit references",
+      "about": "Remove staged objects, raw files or cache entries nothing references",
       "takes_documents": [
         "pipeline:reads"
       ],
-      "effect": "none",
-      "effect_flags": {
-        "--delete": "deletes"
-      },
+      "effect": "deletes",
       "reaches": [
         "destination"
       ],
       "arguments": [
+        {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix collected come from it and the documents it links"
+          "help": "The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix cleaned come from it and the documents it links",
+          "deprecated": true
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "List what would be removed, and remove nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Remove without asking. Needed without a terminal"
         },
         {
           "long": "--min-age-hours",
@@ -506,21 +512,64 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Also collect landed raw files (`raw/<raw_path>/_files/`) that no committed row of the pipeline references. Only files last updated at least 7 days ago (or `--min-age-hours` when that is longer) are considered, and nothing is deleted unless every committed part was read to the end. Without `--delete` the files are only listed"
+          "help": "Also collect landed raw files (`raw/<raw_path>/_files/`) that no committed row of the pipeline references. Only files last updated at least 7 days ago (or `--min-age-hours` when that is longer) are considered, and nothing is removed unless every committed part was read to the end"
         },
         {
-          "long": "--delete",
+          "long": "--cache",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Delete the objects found; without it they are only listed"
+          "help": "Instead, remove the cached answers of analysis fields that neither this pipeline nor a `--keep` one names, stored more than 30 days ago (see `--retention-days`). Every other cached answer stays. Name every pipeline that shares the destination; a project pipeline that shares it and is not named refuses the command"
+        },
+        {
+          "long": "--keep",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": true,
+          "help": "With --cache: another pipeline of the same destination, whose entries stay. Repeatable"
+        },
+        {
+          "long": "--retention-days",
+          "value_name": "DAYS",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "With --cache: an unreferenced entry is removed only when it was stored more than this many days ago (30 by default)"
         },
         {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
+      ],
+      "conflicts": [
+        [
+          "--cache",
+          "--files"
+        ],
+        [
+          "--cache",
+          "--max-objects"
+        ],
+        [
+          "--cache",
+          "--min-age-hours"
+        ],
+        [
+          "--cache",
+          "--timeout-seconds"
+        ],
+        [
+          "--pipeline",
+          "name"
+        ],
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     },
     {
@@ -538,12 +587,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline whose destination holds the run history"
+          "help": "The Pipeline whose destination holds the run history",
+          "deprecated": true
         },
         {
           "long": "--timeout-seconds",
@@ -558,8 +616,15 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
       ]
     },
     {
@@ -567,26 +632,41 @@
         "history",
         "index"
       ],
-      "about": "Build the run index of the archive chain in one walk and swap the pointer to it; with --remove, write the pointer back without the index (both refused while a run holds the lease); with --collect, list the objects under the pipeline's run-index/ prefix that the pointer's index does not reach and, with --apply, delete those older than a safety age",
+      "about": "Build the run index of the archive chain in one walk and swap the pointer to it; with --remove, write the pointer back without the index (both refused while a run holds the lease); with --collect, delete the objects under the pipeline's run-index/ prefix that the pointer's index does not reach and that are older than a safety age. --plan writes nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
-      "effect": "none",
+      "effect": "changes_state",
       "effect_flags": {
-        "--apply": "changes_state",
-        "--remove": "changes_state"
+        "--collect": "deletes"
       },
       "reaches": [
         "destination"
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline whose destination holds the run history"
+          "help": "The Pipeline whose destination holds the run history",
+          "deprecated": true
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say what would be written or deleted, and write nothing"
         },
         {
           "long": "--remove",
@@ -600,14 +680,14 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Find the run index objects the pointer's index does not reach (superseded by later archive batches). Counts and bytes only, unless --apply. Needs a pointer at schema version 9 or later; a run may hold the lease meanwhile"
+          "help": "Delete the run index objects the pointer's index does not reach (superseded by later archive batches): at most --max-deletes, oldest first; run again to continue. Needs a pointer at schema version 9 or later; a run may hold the lease meanwhile"
         },
         {
-          "long": "--apply",
+          "long": "--yes",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "With --collect, delete the objects found (at most --max-deletes, oldest first); run again to continue"
+          "help": "With --collect: delete without asking. Needed without a terminal"
         },
         {
           "long": "--min-age-hours",
@@ -625,7 +705,7 @@
           "default": "3600",
           "required": false,
           "repeatable": false,
-          "help": "With --collect, the longest lease any run of the pipeline can hold (1 to 604800 seconds): a DuckDB or BigQuery run holds its run deadline plus a minute, an object run 90 seconds. Set it to the longest in use"
+          "help": "With --collect, the longest lease any run of the pipeline can hold (1 to 604800 seconds): a run into a table destination holds its run deadline plus a minute, an object run 90 seconds. Set it to the longest in use"
         },
         {
           "long": "--max-deletes",
@@ -634,7 +714,7 @@
           "default": "1000",
           "required": false,
           "repeatable": false,
-          "help": "With --collect --apply, the most objects one run deletes (1 to 1000000)"
+          "help": "With --collect, the most objects one run deletes (1 to 1000000)"
         },
         {
           "long": "--max-objects",
@@ -658,13 +738,91 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
       ],
       "conflicts": [
         [
           "--collect",
           "--remove"
+        ],
+        [
+          "--pipeline",
+          "name"
+        ],
+        [
+          "--plan",
+          "--yes"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "iceberg"
+      ],
+      "about": "Expire old snapshot references of the Iceberg tables a destination publishes",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "deletes",
+      "reaches": [
+        "destination"
+      ],
+      "available": false,
+      "feature": "iceberg",
+      "arguments": [
+        {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Pipeline document; it names its source and destination",
+          "deprecated": true
+        },
+        {
+          "long": "--retain-snapshots",
+          "value_name": "RETAIN_SNAPSHOTS",
+          "value_type": "integer",
+          "default": "20",
+          "required": false,
+          "repeatable": false,
+          "help": "Newest snapshots kept, by sequence number. Every ref's snapshot (`main`, other branches, tags) is kept as well. `main` counts among the newest when it is one of them. At least 1",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say how many snapshots of each table would expire, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Expire without asking. Needed without a terminal"
+        }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ],
+        [
+          "--plan",
+          "--yes"
         ]
       ]
     },
@@ -672,7 +830,7 @@
       "path": [
         "migrate"
       ],
-      "about": "Move a destination's data to the current output contract version, in place; --dry-run writes nothing",
+      "about": "Move a destination's data to the current output contract version, in place; --plan writes nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -682,19 +840,35 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline whose destination is migrated"
+          "help": "The Pipeline whose destination is migrated",
+          "deprecated": true
         },
         {
-          "long": "--dry-run",
+          "long": "--plan",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
           "help": "Report what would be rewritten or renamed, and write, rename and delete nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Migrate without asking. Needed without a terminal"
         },
         {
           "long": "--timeout-seconds",
@@ -709,39 +883,80 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ],
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     },
     {
       "path": [
-        "repartition",
-        "plan"
+        "repartition"
       ],
-      "about": "Inspect the current committed view and write a create-only local plan",
+      "about": "Rewrite a committed object stream from a saved plan, without reading the source",
       "takes_documents": [
         "pipeline:reads"
       ],
-      "effect": "writes_files",
+      "effect": "changes_state",
       "reaches": [
         "destination"
       ],
       "arguments": [
+        {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it"
+          "help": "The Pipeline document, as `run` takes it",
+          "deprecated": true
         },
         {
           "long": "--plan",
-          "value_name": "PLAN",
-          "value_type": "path",
-          "required": true,
+          "value_type": "boolean",
+          "required": false,
           "repeatable": false,
-          "help": "Local path to create; an existing file is never overwritten"
+          "help": "Inspect the current committed view and say what would be rewritten, writing nothing to the destination; --out saves the plan"
+        },
+        {
+          "long": "--out",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --plan: the local file to save the plan in; an existing file is never overwritten"
+        },
+        {
+          "long": "--from-plan",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Revalidate a saved plan against the destination and execute it"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --from-plan: rewrite without asking. Needed without a terminal"
         },
         {
           "long": "--stream",
@@ -818,81 +1033,55 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
-        }
-      ]
-    },
-    {
-      "path": [
-        "repartition",
-        "apply"
-      ],
-      "about": "Revalidate and execute a previously saved maintenance plan",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "changes_state",
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
           "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it"
-        },
-        {
-          "long": "--plan",
-          "value_name": "PLAN",
-          "value_type": "path",
-          "required": true,
-          "repeatable": false
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false
+          "help": "Print the result as JSON"
         }
-      ]
-    },
-    {
-      "path": [
-        "completions"
       ],
-      "about": "Generate shell completions (`bash`, `zsh`, `fish`)",
-      "takes_documents": [],
-      "effect": "none",
-      "arguments": [
-        {
-          "positional": "shell",
-          "value_name": "SHELL",
-          "value_type": "string",
-          "required": true,
-          "repeatable": false,
-          "help": "Target shell (`bash`, `zsh`, `fish`)"
-        }
-      ]
-    },
-    {
-      "path": [
-        "help"
-      ],
-      "about": "Print help for a command, or emit the command tree as JSON",
-      "takes_documents": [],
-      "effect": "none",
-      "arguments": [
-        {
-          "positional": "path",
-          "value_name": "COMMAND",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "Command path to describe, e.g. `history audit`"
-        }
+      "conflicts": [
+        [
+          "--from-plan",
+          "--max-input-bytes"
+        ],
+        [
+          "--from-plan",
+          "--max-object-bytes"
+        ],
+        [
+          "--from-plan",
+          "--max-objects"
+        ],
+        [
+          "--from-plan",
+          "--max-output-objects"
+        ],
+        [
+          "--from-plan",
+          "--max-records"
+        ],
+        [
+          "--from-plan",
+          "--memory-bytes"
+        ],
+        [
+          "--from-plan",
+          "--plan"
+        ],
+        [
+          "--from-plan",
+          "--stream"
+        ],
+        [
+          "--from-plan",
+          "--timeout-seconds"
+        ],
+        [
+          "--pipeline",
+          "name"
+        ],
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     }
   ]

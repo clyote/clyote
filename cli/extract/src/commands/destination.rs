@@ -1,77 +1,17 @@
-//! Native destination-role operations.
-use clap::Subcommand;
+//! The destinations of this build (`list destinations`, `show destination`) and the check of the one
+//! a pipeline names, which `check` runs.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use std::{path::PathBuf, process::ExitCode};
+use clyote_runtime::table;
+use std::process::ExitCode;
 
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct DestinationArgs {
-    #[command(subcommand)]
-    command: DestinationCommand,
+/// `clyote list destinations`.
+pub(crate) fn list_command(json: bool) -> ExitCode {
+    finish(list(json))
 }
 
-#[derive(Subcommand)]
-enum DestinationCommand {
-    /// List the destinations compiled into the catalog, and whether this build can run each.
-    List,
-    /// Describe one destination: its write modes, formats and every value its config_schema asks for.
-    Describe {
-        /// A destination id `destination list` shows.
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Check access to the destination a Pipeline names, without publishing records.
-    Check {
-        /// The Pipeline document; the destination block it carries is the one checked.
-        #[arg(long, required_unless_present = "destination")]
-        pipeline: Option<PathBuf>,
-        #[arg(long, default_value_t = 30)]
-        timeout_seconds: u64,
-        // Removed: a Destination document of its own. The hidden flag takes what an old invocation
-        // gave, so it is refused with the new path and not with a usage error.
-        #[arg(long, hide = true)]
-        destination: Option<PathBuf>,
-    },
-    /// Removed: `clyote destination describe <id>` prints what a destination accepts.
-    #[command(hide = true, disable_help_flag = true)]
-    Spec {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
-}
-
-pub(crate) fn run(args: DestinationArgs, json: bool) -> ExitCode {
-    match args.command {
-        DestinationCommand::Spec { .. } => {
-            super::moved("destination spec", "clyote destination describe <id>")
-        }
-        DestinationCommand::List => finish(list(json)),
-        DestinationCommand::Describe { id } => finish(describe(&id, json)),
-        DestinationCommand::Check {
-            destination: Some(_),
-            ..
-        } => super::moved(
-            "destination check --destination",
-            "clyote destination check --pipeline <file>",
-        ),
-        DestinationCommand::Check {
-            pipeline,
-            timeout_seconds,
-            ..
-        } => match check_destination(
-            pipeline.as_deref(),
-            std::time::Duration::from_secs(timeout_seconds),
-        ) {
-            Ok(()) => {
-                println!("{{\"status\":\"SUCCEEDED\"}}");
-                ExitCode::from(EXIT_SUCCESS)
-            }
-            Err(refusal) => {
-                eprint!("{}", clyote_core::diagnostic_stderr_text_of_lines(&refusal));
-                ExitCode::from(EXIT_NOT_STARTED)
-            }
-        },
-    }
+/// `clyote show destination ID`.
+pub(crate) fn describe_command(id: &str, json: bool) -> ExitCode {
+    finish(describe(id, json))
 }
 
 fn finish(result: Result<(), String>) -> ExitCode {
@@ -143,20 +83,29 @@ fn list(json: bool) -> Result<(), String> {
         );
         return Ok(());
     }
-    println!("ID\tDESTINATION TYPE\tAVAILABLE\tSTABILITY");
-    for entry in &entries {
-        let (available, feature) = availability(&entry.connector);
-        let state = match (available, feature) {
-            (true, _) => "yes".to_owned(),
-            (false, Some(feature)) => format!("no (cargo feature {feature})"),
-            (false, None) => "no".to_owned(),
-        };
-        println!(
-            "{}\t{}\t{state}\t{}",
-            entry.id,
-            entry.connector,
-            stability_of(entry)
-        );
+    let rows = entries
+        .iter()
+        .map(|entry| {
+            let (available, feature) = availability(&entry.connector);
+            let state = match (available, feature) {
+                (true, _) => "yes".to_owned(),
+                (false, Some(feature)) => format!("no (cargo feature {feature})"),
+                (false, None) => "no".to_owned(),
+            };
+            vec![
+                entry.id.to_string(),
+                entry.connector.to_string(),
+                state,
+                stability_of(entry).to_string(),
+            ]
+        })
+        .collect();
+    for line in table::listing(
+        &["ID", "DESTINATION TYPE", "AVAILABLE", "STABILITY"],
+        rows,
+        table::at_terminal(),
+    ) {
+        println!("{line}");
     }
     Ok(())
 }
@@ -167,7 +116,10 @@ fn describe(id: &str, json: bool) -> Result<(), String> {
         clyote_core::diagnostic_text_line(
             "CLY-MANIFEST-NOT-FOUND",
             "destination",
-            "No destination has this id: run `clyote destination list` to see the ids.",
+            &format!(
+                "No destination has this id. The destinations of this build are: {}.",
+                clyote_core::destinations::catalog_ids().join(", ")
+            ),
             "",
         )
     })?;
@@ -269,7 +221,67 @@ pub(crate) fn check_destination(
         .map_err(|failure| failure.to_string().trim_end().to_owned())?;
     let destination: serde_json::Value = serde_json::from_slice(&loaded.destination_bytes)
         .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID".to_owned())?;
-    let runtime = clyote_core::destinations::runtime(&loaded.destination_type)
+    reach(pipeline, &loaded.destination_type, destination, timeout)?;
+    let path = super::selected_pipeline(pipeline)
+        .map_err(|failure| failure.to_string().trim_end().to_owned())?;
+    for (stage, destination_type, values) in stage_destinations(&path) {
+        reach(Some(&path), &destination_type, values, timeout)
+            .map_err(|code| format!("{code}: the destination of stage {stage}"))?;
+    }
+    Ok(())
+}
+
+/// The destinations the stages of the Pipeline at `path` name for themselves: each stage's id, the
+/// type of its destination and the values of it. The load of the Pipeline has checked them; a file
+/// that cannot be read names none.
+fn stage_destinations(path: &std::path::Path) -> Vec<(String, String, serde_json::Value)> {
+    use clyote_core::transform::{Tool, stages};
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return Vec::new();
+    };
+    Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(&document, tool))
+        .filter_map(|stage| {
+            let block = stage.value.get("destination")?;
+            let manifest = block.get("manifest")?.as_str()?;
+            let destination_type = clyote_core::destinations::catalog_entry(manifest)
+                .map_or_else(|| manifest.to_owned(), |entry| entry.connector);
+            let mut values = serde_json::Map::new();
+            for map in ["config", "secrets"] {
+                if let Some(written) = block.get(map).and_then(serde_json::Value::as_object) {
+                    values.extend(written.clone());
+                }
+            }
+            values.insert("type".to_owned(), destination_type.clone().into());
+            Some((
+                stage.id.to_owned(),
+                destination_type,
+                serde_json::Value::Object(values),
+            ))
+        })
+        .collect()
+}
+
+/// Reaches the destination of the type `destination_type` with the values `destination`, which the
+/// Pipeline at `pipeline` names, writing nothing.
+fn reach(
+    pipeline: Option<&std::path::Path>,
+    destination_type: &str,
+    mut destination: serde_json::Value,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    // A relative setting, such as the `path` of a local directory, binds to the Pipeline's
+    // directory, as the load of a run binds it.
+    if let Some(registered) = clyote_core::destinations::registered(destination_type) {
+        let document = super::selected_pipeline(pipeline)
+            .map_err(|failure| failure.to_string().trim_end().to_owned())?;
+        registered
+            .contract
+            .resolve_document(&document, &mut destination)
+            .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID".to_owned())?;
+    }
+    let runtime = clyote_core::destinations::runtime(destination_type)
         .ok_or_else(|| "CLY-DESTINATION-TYPE-UNAVAILABLE".to_owned())?;
     // Built only when the runtime asks for it; a runtime that needs no secrets never builds it.
     let secrets = || -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str> {

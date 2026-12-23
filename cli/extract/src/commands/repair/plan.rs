@@ -1,4 +1,4 @@
-//! `clyote repair plan`: resolve a repair's arguments and print them. The one command that fills in
+//! `clyote repair --plan`: resolve a repair's arguments and print them. The one command that fills in
 //! the range and the step by default (`run` fills in only a left-out `--dedup`, by the same rule);
 //! it reads the documents and the commit pointer, writes nothing and claims no lease.
 use std::process::ExitCode;
@@ -29,48 +29,35 @@ use clyote_core::destinations::ControlAccess;
 /// Where the counts of the plan come from.
 #[derive(Clone, Copy, clap::ValueEnum)]
 #[value(rename_all = "snake_case")]
-enum CountArg {
+pub(super) enum CountArg {
     Metadata,
     Data,
     Source,
 }
 
-#[derive(clap::Args)]
 pub(crate) struct PlanArgs {
-    #[command(flatten)]
-    target: PipelineArgs,
+    pub(super) target: PipelineArgs,
     /// The stream: its name, or `namespace/name`.
-    #[arg(long)]
-    stream: String,
+    pub(super) stream: String,
     /// First instant of the range, included [default the stream's start date].
-    #[arg(long)]
-    from: Option<String>,
+    pub(super) from: Option<String>,
     /// Instant the range ends before, excluded [default the live cursor].
-    #[arg(long)]
-    to: Option<String>,
+    pub(super) to: Option<String>,
     /// Which rows of a window are written [default `skip_existing` with a primary key, else `replace`; an append_deduped stream takes no value, and its own rule decides].
-    #[arg(long, value_enum)]
-    dedup: Option<DedupArg>,
+    pub(super) dedup: Option<DedupArg>,
     /// Length of one window, an ISO 8601 duration [default the manifest's step, else `P1D`].
-    #[arg(long)]
-    step: Option<String>,
+    pub(super) step: Option<String>,
     /// Allow a range that starts before the stream's start date.
-    #[arg(long)]
-    allow_before_start_date: bool,
+    pub(super) allow_before_start_date: bool,
     /// For an API that takes no window start or end: read each partition to the present in one
     /// window and keep only the rows of the range. The plan cannot bound that read's requests.
-    #[arg(long)]
-    client_side_range: bool,
+    pub(super) client_side_range: bool,
     /// Where the counts per day come from.
-    #[arg(long, value_enum, default_value = "metadata")]
-    count: CountArg,
+    pub(super) count: CountArg,
     /// A day with rows is `low` under this fraction of the median of the days that have rows.
-    #[arg(long, default_value_t = 0.5)]
-    low_ratio: f64,
-    #[arg(long)]
-    json: bool,
-    #[command(flatten)]
-    resources: ResourceArgs,
+    pub(super) low_ratio: f64,
+    pub(super) json: bool,
+    pub(super) resources: ResourceArgs,
 }
 
 pub(crate) fn run(args: PlanArgs) -> ExitCode {
@@ -92,7 +79,7 @@ fn execute(mut args: PlanArgs, console: &mut dyn Console) -> u8 {
     let _snapshot = match snapshot_pipeline(&mut args.target.pipeline) {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            console.err(&format!("clyote repair plan configuration: {error}"));
+            console.err(&format!("clyote repair configuration: {error}"));
             return clyote_runtime::exit::EXIT_NOT_STARTED;
         }
     };

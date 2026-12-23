@@ -662,7 +662,7 @@ fn recovery_before_a_run_does_not_trust_a_manifest_whose_outputs_differ_from_the
     );
 }
 
-/// What `clyote-ops migrate` does to the pointer of `committed_seed_with_manifest`: the history
+/// What `clyote ops migrate` does to the pointer of `committed_seed_with_manifest`: the history
 /// names `renamed` in place of the part the run wrote, with its own generation, digest and size.
 fn replace_the_part_in_the_history(store: &mut MemoryStore, renamed: &str) {
     let object = store

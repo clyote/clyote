@@ -393,7 +393,7 @@ pub fn state_in(
 }
 
 /// Every job record of `pipeline` in the control store `results`, with the generation of each, in id
-/// order. Reads only: `clyote-enrich status` lists the jobs through it without opening the job files.
+/// order. Reads only: `clyote enrich status` lists the jobs through it without opening the job files.
 ///
 /// # Errors
 /// The store's failure, or a record that does not read.

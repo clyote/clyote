@@ -30,7 +30,7 @@ fn the_pokeapi_duckdb_pipeline_validates() {
         "the quickstart pipeline declares no schema"
     );
     fs::write(&pipeline, document).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--pipeline"])
         .arg(pipeline)
         .output();

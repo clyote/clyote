@@ -1,5 +1,6 @@
-//! `clyote discover`: emit available streams and resolved manifest schemas.
+//! `clyote list streams`: emit available streams and resolved manifest schemas.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
+use clyote_runtime::table;
 use std::{path::PathBuf, process::ExitCode};
 
 use super::limits;
@@ -8,23 +9,82 @@ use super::source_failure::SourceOperationError;
 #[derive(clap::Args)]
 pub(crate) struct DiscoverArgs {
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
+    /// Print the streams as JSON.
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
 }
 
 pub(crate) fn discover(args: DiscoverArgs) -> ExitCode {
     match discover_catalog(&args) {
         Ok(catalog) => {
-            println!(
-                "{}",
-                serde_json::to_string(&catalog).expect("catalog serializes")
-            );
+            if !args.json && table::at_terminal() {
+                for line in stream_lines(&catalog) {
+                    println!("{line}");
+                }
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string(&catalog).expect("catalog serializes")
+                );
+            }
             ExitCode::from(EXIT_SUCCESS)
         }
         Err(message) => fail(&args, message).0,
     }
+}
+
+/// The streams of a catalog as a person reads them; `--json` has each stream's schema.
+fn stream_lines(catalog: &serde_json::Value) -> Vec<String> {
+    let joined = |value: &serde_json::Value| -> String {
+        match value {
+            serde_json::Value::Array(parts) => parts
+                .iter()
+                .map(|part| match part {
+                    serde_json::Value::Array(path) => {
+                        path.iter().map(table::cell).collect::<Vec<_>>().join(".")
+                    }
+                    other => table::cell(other),
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+            other => table::cell(other),
+        }
+    };
+    let or_dash = |text: String| {
+        if text.is_empty() {
+            "-".to_owned()
+        } else {
+            text
+        }
+    };
+    let rows = catalog["streams"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|stream| {
+            let name = table::cell(&stream["name"]);
+            let name = match stream["namespace"].as_str() {
+                Some(namespace) => format!("{namespace}/{name}"),
+                None => name,
+            };
+            vec![
+                name,
+                or_dash(joined(&stream["supported_sync_modes"])),
+                or_dash(joined(&stream["primary_key"])),
+                or_dash(joined(&stream["cursor_field"])),
+                stream["json_schema"]["properties"]
+                    .as_object()
+                    .map_or_else(|| "-".to_owned(), |fields| fields.len().to_string()),
+            ]
+        })
+        .collect();
+    table::listing(
+        &["STREAM", "SYNC MODES", "PRIMARY KEY", "CURSOR", "FIELDS"],
+        rows,
+        true,
+    )
 }
 
 pub(crate) fn discover_catalog(

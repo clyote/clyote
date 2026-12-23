@@ -52,8 +52,6 @@ mod files_source_cli;
 mod help;
 #[path = "http_manifest_features.rs"]
 mod http_manifest_features;
-#[path = "iceberg_maintain.rs"]
-mod iceberg_maintain;
 #[path = "insecure_http.rs"]
 mod insecure_http;
 #[path = "inspect_run_progress.rs"]
@@ -70,6 +68,8 @@ mod manifest_bootstrap;
 mod manifest_create;
 #[path = "manifest_import_openapi.rs"]
 mod manifest_import_openapi;
+#[path = "manifest_read.rs"]
+mod manifest_read;
 #[path = "native_manifest_e2e.rs"]
 mod native_manifest_e2e;
 // `otlp.rs` declares a module `otlp` itself; a module of the same name
@@ -78,6 +78,8 @@ mod native_manifest_e2e;
 mod clyote_view_dedup;
 #[path = "otlp.rs"]
 mod otlp_tests;
+#[path = "packaging.rs"]
+mod packaging;
 #[path = "pipeline_add.rs"]
 mod pipeline_add;
 #[path = "pipeline_alone.rs"]
@@ -102,6 +104,8 @@ mod repair_async_job;
 mod repair_stream_shapes;
 #[path = "repository_hygiene.rs"]
 mod repository_hygiene;
+#[path = "sample_shows_rows.rs"]
+mod sample_shows_rows;
 #[path = "schema_drift_local.rs"]
 mod schema_drift_local;
 #[path = "serve_multi.rs"]

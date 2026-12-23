@@ -129,7 +129,7 @@ async fn addresses(plan: &Plan) -> Result<Vec<SocketAddr>, GrpcFailure> {
     let allowed = plan
         .egress
         .filter_resolved(&plan.host, found)
-        .map_err(|_| GrpcFailure::Host(ExecutionError::UnsafeRequest))?;
+        .map_err(|_| GrpcFailure::Host(ExecutionError::EgressRefused(plan.host.clone())))?;
     if allowed.is_empty() {
         return Err(GrpcFailure::Transient);
     }
@@ -148,6 +148,8 @@ async fn connect(plan: &Plan) -> Result<tonic::transport::Channel, GrpcFailure> 
         let mut endpoint = Endpoint::from_shared(format!("{}://{address}", plan.scheme))
             .map_err(|_| GrpcFailure::Host(ExecutionError::UnsafeRequest))?
             .origin(origin.clone())
+            .user_agent(clyote_core::product::USER_AGENT)
+            .map_err(|_| GrpcFailure::Host(ExecutionError::Configuration))?
             .connect_timeout(plan.connect_timeout)
             .tcp_nodelay(true)
             .initial_stream_window_size(window)
@@ -240,7 +242,7 @@ pub(crate) fn open(
     policies
         .egress()
         .check_url(&url)
-        .map_err(|_| host(ExecutionError::UnsafeRequest))?;
+        .map_err(|_| host(ExecutionError::egress_refused(&url)))?;
     let tls = url.scheme() == "https";
     let (host_text, ip_literal) = match url.host() {
         Some(url::Host::Domain(name)) => (name.to_owned(), None),

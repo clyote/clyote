@@ -1,4 +1,4 @@
-//! Integration tests for `clyote-enrich help`, `help <path>`, `help --json`, golden snapshot,
+//! Integration tests for `clyote enrich help`, `help <path>`, `help --json`, golden snapshot,
 //! and usage refusals naming the help path.
 use std::process::{Command, Output};
 
@@ -8,7 +8,7 @@ fn enrich(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clyote-enrich"))
         .args(args)
         .output()
-        .expect("clyote-enrich binary runs")
+        .expect("clyote enrich binary runs")
 }
 
 fn stdout(output: &Output) -> String {
@@ -23,11 +23,9 @@ fn stderr(output: &Output) -> String {
 fn u14_t24_enrich_help_text_subtree_and_refusals() {
     for path in [
         &[][..],
-        &["cache"][..],
-        &["cache", "prune"][..],
         &["taxonomy"][..],
         &["taxonomy", "propose"][..],
-        &["validate"][..],
+        &["eval"][..],
     ] {
         let mut help_args = vec!["help"];
         help_args.extend_from_slice(path);
@@ -75,27 +73,20 @@ fn u14_t24_enrich_help_text_subtree_and_refusals() {
     );
     assert!(
         err.trim_end()
-            .ends_with("Run 'clyote-enrich help taxonomy' for its arguments."),
+            .ends_with("Run 'clyote enrich help taxonomy' for its arguments."),
         "{err}"
     );
 
-    let json_err = enrich(&["--json", "cache", "prune"]);
+    let json_err = enrich(&["--json", "ledger", "release"]);
     assert_eq!(json_err.status.code(), Some(64));
     let parsed: Value = serde_json::from_str(&stderr(&json_err)).expect("JSON error");
-    assert_eq!(parsed["help"], serde_json::json!(["cache", "prune"]));
+    assert_eq!(parsed["help"], serde_json::json!(["ledger", "release"]));
 
     let bash = enrich(&["completions", "bash"]);
     assert_eq!(bash.status.code(), Some(0));
     let bash_out = stdout(&bash);
-    for top in [
-        "run",
-        "plan",
-        "validate",
-        "cache",
-        "taxonomy",
-        "completions",
-        "help",
-    ] {
+    assert!(!bash_out.contains("completions"), "{bash_out}");
+    for top in ["eval", "ledger", "taxonomy"] {
         assert!(
             bash_out.contains(top),
             "completions missing `{top}`: {bash_out}"
@@ -109,7 +100,7 @@ fn u14_t25_enrich_golden_help_json() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let actual: Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");
     assert_eq!(actual["schema_version"], 1);
-    assert_eq!(actual["binary"], "clyote-enrich");
+    assert_eq!(actual["binary"], "clyote enrich");
     assert_eq!(actual["version"], env!("CARGO_PKG_VERSION"));
 
     let expected: Value =

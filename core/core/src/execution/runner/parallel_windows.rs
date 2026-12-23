@@ -27,7 +27,7 @@ use std::{
 type WindowTask = (usize, (Map<String, Value>, usize), Arc<Mutex<WorkerPorts>>);
 
 /// A stream may use the window pool once its runtime partition is known.
-pub(super) fn eligible_stream(stream: &execution::Stream) -> bool {
+fn eligible_stream(stream: &execution::Stream) -> bool {
     stream.partition.is_none()
         && stream.async_retriever.is_none()
         && !stream
@@ -37,6 +37,30 @@ pub(super) fn eligible_stream(stream: &execution::Stream) -> bool {
         && stream.cursor.as_ref().is_some_and(|cursor| {
             cursor.kind == CursorKind::Datetime && cursor.step.is_some() && !cursor.data_feed
         })
+}
+
+impl execution::ExecutionPlan {
+    /// Whether the windows of stream `index` may be read at once, as far as the plan can say: a
+    /// stepped datetime cursor whose windows are independent requests, no rotating key, and, for
+    /// an extraction, no daily partitions over records the stream changes. Under `parallel` a
+    /// stream that lands files reads its windows in turn: the number goes to its downloads.
+    pub(in crate::execution) fn windows_can_pool(
+        &self,
+        index: usize,
+        stream: &execution::Stream,
+        extracts: bool,
+    ) -> bool {
+        eligible_stream(stream)
+            && self.rotating_keys.is_empty()
+            && !(self.parallel_reads.is_some() && self.file_landing.of(index).is_some())
+            && !(extracts
+                && self.date_partitioning_of(index).is_some()
+                && (!stream.transformations.is_empty()
+                    || !matches!(
+                        stream.schema_normalization,
+                        execution::plan::SchemaNormalization::None
+                    )))
+    }
 }
 
 /// How long before the run's work deadline a window worker stops, so the windows already
@@ -89,6 +113,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             && self.plan.rotating_keys.is_empty()
             && self.sample_max_records.is_none()
             && eligible_stream(window.stream)
+            && !(self.plan.parallel_reads.is_some()
+                && self.plan.file_landing.of(window.index).is_some())
             && window.partition.is_empty()
             && !self.window_workers.is_empty()
     }
@@ -308,7 +334,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 unmerged_reports
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(position, window_report_snapshot(&report));
+                    .insert(position, report.clone());
                 let cursor_candidate = worker.cursor_candidates.remove(&window.index);
                 drop(worker);
                 if let Some(error) = pages.error() {
@@ -345,32 +371,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             records,
                         )
                     }
-                    Event::Complete(output) => {
+                    Event::Complete(mut output) => {
                         unmerged_reports
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .remove(&output.position);
-                        coordinator.report.requests += output.report.requests;
-                        coordinator.report.pages += output.report.pages;
-                        coordinator.report.records += output.report.records;
-                        coordinator.report.response_bytes += output.report.response_bytes;
-                        coordinator.report.partitions += output.report.partitions;
-                        coordinator.report.retries += output.report.retries;
-                        coordinator.report.merge_credentials(&output.report);
-                        coordinator.report.merge_ignored(&output.report);
-                        coordinator.report.schemas_validated += output.report.schemas_validated;
-                        coordinator.report.merge_schema_observations(&output.report);
+                        coordinator
+                            .sink
+                            .api_pages(window.index, output.report.pages);
                         coordinator
                             .report
-                            .merge_nulled_values(&output.report.nulled_values);
-                        for (&stream, &evictions) in &output.report.partition_evictions_by_stream {
-                            coordinator
-                                .report
-                                .record_partition_evictions(stream, evictions);
-                        }
-                        for (&stream, &beyond) in &output.report.cursor_beyond_by_stream {
-                            coordinator.report.record_cursor_beyond(stream, beyond);
-                        }
+                            .merge_worker(std::mem::take(&mut output.report));
                         coordinator.take_window(window, output)
                     }
                 }
@@ -381,23 +392,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
         {
-            self.report.requests += report.requests;
-            self.report.pages += report.pages;
-            self.report.records += report.records;
-            self.report.response_bytes += report.response_bytes;
-            self.report.partitions += report.partitions;
-            self.report.retries += report.retries;
-            self.report.merge_credentials(&report);
-            self.report.merge_ignored(&report);
-            self.report.schemas_validated += report.schemas_validated;
-            self.report.merge_schema_observations(&report);
-            self.report.merge_nulled_values(&report.nulled_values);
-            for (stream, evictions) in report.partition_evictions_by_stream {
-                self.report.record_partition_evictions(stream, evictions);
-            }
-            for (stream, beyond) in report.cursor_beyond_by_stream {
-                self.report.record_cursor_beyond(stream, beyond);
-            }
+            self.report.merge_worker(report);
         }
         self.report.records = self.report.records.saturating_sub(replayed_records);
         self.cursor_candidates = std::mem::take(&mut coordinator.cursor_candidates);
@@ -435,29 +430,5 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             self.checkpoint_interval(window.index, window.stream, window.partition, &interval)?;
         }
         Ok(())
-    }
-}
-
-// Reports from later workers still count even when their records are discarded.
-pub(super) fn window_report_snapshot(report: &ExecutionReport) -> ExecutionReport {
-    ExecutionReport {
-        requests: report.requests,
-        pages: report.pages,
-        records: report.records,
-        response_bytes: report.response_bytes,
-        partitions: report.partitions,
-        retries: report.retries,
-        schemas_validated: report.schemas_validated,
-        source_schema_observations: report.source_schema_observations.clone(),
-        nulled_values: report.nulled_values.clone(),
-        coerced_values: report.coerced_values.clone(),
-        files: report.files.clone(),
-        partition_states_evicted: report.partition_states_evicted,
-        partition_states_evicted_by_stream: report.partition_states_evicted_by_stream.clone(),
-        partition_evictions_by_stream: report.partition_evictions_by_stream.clone(),
-        cursor_beyond_by_stream: report.cursor_beyond_by_stream.clone(),
-        ignored_responses: report.ignored_responses,
-        ignored_responses_by_stream: report.ignored_responses_by_stream.clone(),
-        ..ExecutionReport::default()
     }
 }

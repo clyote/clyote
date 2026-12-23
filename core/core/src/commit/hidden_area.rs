@@ -6,7 +6,7 @@
 //!
 //! - `staging/`: staged output, `[<prefix>/]_clyote/staging/<pipeline>/<run>/<attempt>/...`.
 //! - `control/`: mutable run state (commit pointers, run records, prepared commits, outcomes,
-//!   maintenance records, raw-folder owners and Clyote Enrich's records), under
+//!   maintenance records, raw-folder owners and `clyote enrich`'s records), under
 //!   `[<prefix>/]_clyote/control/<logical path>`.
 //! - `config/`: the configuration bundle an operator publishes (pipelines, sources,
 //!   destinations and manifests), under `[<prefix>/]_clyote/config/<kind>/...`.
@@ -31,7 +31,7 @@ pub const CONTROL_DIR: &str = "control";
 /// The directory of operator-published configuration inside the hidden area.
 pub const CONFIG_DIR: &str = "config";
 
-/// The first segment of every logical control path the core writes. `clyote-enrich` holds the enrichment
+/// The first segment of every logical control path the core writes. `clyote enrich` holds the enrichment
 /// product's records (result cache, taxonomy locks, stats and batch state) in the same control
 /// area, so one rule governs every record that is not staged output or configuration.
 pub const CONTROL_ROOTS: [&str; 11] = [
@@ -107,7 +107,7 @@ pub fn config_root(prefix: &str) -> String {
 
 /// Whether a destination prefix would collide with the hidden area: its first segment is
 /// `_clyote` itself. Control, staging and configuration directories live *inside* the hidden
-/// area, so a prefix named `control`, `config`, `staging` or `clyote-enrich` cannot collide with them.
+/// area, so a prefix named `control`, `config`, `staging` or `clyote enrich` cannot collide with them.
 pub fn reserved_prefix(prefix: &str) -> bool {
     prefix
         .trim_start_matches('/')

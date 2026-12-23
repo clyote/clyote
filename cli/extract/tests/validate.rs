@@ -85,7 +85,7 @@ fn inputs(
 }
 
 fn command_with_documents(args: Vec<String>) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.args(document_args::expand(&args));
     command
 }
@@ -109,6 +109,15 @@ fn command_with_triple(
     command_with_documents(args)
 }
 
+/// The `--json` flags of a command that exercises the source: `check` is kept to the source side.
+fn source_alone(command: &str) -> &'static [&'static str] {
+    if command == "check" {
+        &["--only=source", "--json"]
+    } else {
+        &["--json"]
+    }
+}
+
 fn run_cli(paths: &(PathBuf, PathBuf, PathBuf)) -> std::process::Output {
     let args = vec![
         "validate".to_owned(),
@@ -120,13 +129,13 @@ fn run_cli(paths: &(PathBuf, PathBuf, PathBuf)) -> std::process::Output {
         paths.2.to_string_lossy().into_owned(),
         "--json".to_owned(),
     ];
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(document_args::expand(&args))
         .output()
         .expect("run the Clyote CLI")
 }
 
-/// A bundle that holds one source manifest under `manifests/<id>/`, as `source describe` reads it.
+/// A bundle that holds one source manifest under `manifests/<id>/`, as `show manifest` reads it.
 fn bundle_with(dir: &FixtureDir, id: &str, bytes: &[u8]) -> PathBuf {
     fs::create_dir_all(dir.0.join("pipelines")).unwrap();
     let folder = dir.0.join("manifests").join(id);
@@ -137,13 +146,13 @@ fn bundle_with(dir: &FixtureDir, id: &str, bytes: &[u8]) -> PathBuf {
 
 #[test]
 fn source_describe_names_the_values_of_a_manifest_without_pipeline_or_destination_files() {
-    let manifest = "api_version: clyote/v1\nkind: manifest\nid: example\nversion: 1.0.0\nbase_url: https://api.example.invalid\nconfig_schema:\n  type: object\n  required: [api_key]\n  properties:\n    api_key: {type: string, secret: true}\n    region: {type: string, default: west}\nstreams:\n  - name: items\n    path: /items\n    records_path: [items]\n    schema: {type: object}\n";
+    let manifest = "api_version: clyote/v1\nkind: manifest\nid: example\nversion: 1.0.0\nbase_url: https://api.example.invalid\nconfig_schema:\n  type: object\n  additionalProperties: false\n  required: [api_key]\n  properties:\n    api_key: {type: string, secret: true}\n    region: {type: string, default: west}\nstreams:\n  - name: items\n    path: /items\n    records_path: [items]\n    schema: {type: object}\n";
     {
         let (name, text) = ("native", manifest);
         let dir = FixtureDir::new();
         let bundle = bundle_with(&dir, name, text.as_bytes());
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
-            .args(["source", "describe", name, "--json", "--dir"])
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["show", "manifest", name, "--json", "--dir"])
             .arg(&bundle)
             .output()
             .unwrap();
@@ -167,8 +176,8 @@ fn source_describe_names_the_values_of_a_manifest_without_pipeline_or_destinatio
 #[cfg(not(feature = "gcs"))]
 #[test]
 fn destination_describe_reports_a_gcs_destination_the_build_leaves_out() {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .args(["destination", "describe", "gcs", "--json"])
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["show", "destination", "gcs", "--json"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(0));
@@ -180,8 +189,8 @@ fn destination_describe_reports_a_gcs_destination_the_build_leaves_out() {
 #[cfg(feature = "gcs")]
 #[test]
 fn destination_specification_declares_the_gcs_fields_and_every_native_write_mode() {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .args(["destination", "describe", "gcs", "--json"])
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["show", "destination", "gcs", "--json"])
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -236,7 +245,7 @@ fn run_cli_run(paths: &(PathBuf, PathBuf, PathBuf)) -> std::process::Output {
         paths.2.to_string_lossy().into_owned(),
         "--json".to_owned(),
     ];
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(document_args::expand(&args))
         .output()
         .expect("run the Clyote CLI")
@@ -610,7 +619,8 @@ fn native_read_emits_the_records_of_the_source() {
     let pipeline = dir.write("pipeline.yaml", PIPELINE.as_bytes());
     let certificate_path = dir.write("test-ca.pem", &certificate);
     let output = command_with_documents(vec![
-        "read".to_owned(),
+        "sample".to_owned(),
+        "--all".to_owned(),
         "--source".to_owned(),
         source.to_string_lossy().into_owned(),
         "--pipeline".to_owned(),
@@ -657,24 +667,29 @@ fn native_check_and_dry_run_exercise_the_source() {
     let pipeline = dir.write("pipeline.yaml", PIPELINE.as_bytes());
     let certificate_path = dir.write("test-ca.pem", &certificate);
 
-    for operation in ["check", "dry-run"] {
-        let output = command_with_documents(vec![
-            (*operation).to_owned(),
+    for (operation, flags, closing) in [
+        ("check", &["--only=source"][..], "No data persisted."),
+        ("sample", &[][..], "Nothing was written."),
+    ] {
+        let mut args = vec![operation.to_owned()];
+        args.extend(flags.iter().map(|flag| (*flag).to_owned()));
+        args.extend([
             "--source".to_owned(),
             source.to_string_lossy().into_owned(),
             "--pipeline".to_owned(),
             pipeline.to_string_lossy().into_owned(),
-        ])
-        .env("CLYOTE_TEST_CA_CERT", &certificate_path)
-        .output()
-        .unwrap();
+        ]);
+        let output = command_with_documents(args)
+            .env("CLYOTE_TEST_CA_CERT", &certificate_path)
+            .output()
+            .unwrap();
         assert!(
             output.status.success(),
             "{operation}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
         assert!(output.stderr.is_empty());
-        assert!(String::from_utf8_lossy(&output.stdout).contains("No data persisted."));
+        assert!(String::from_utf8_lossy(&output.stdout).contains(closing));
     }
     assert!(server.join().unwrap());
 }
@@ -688,7 +703,8 @@ fn native_discover_lists_the_streams_of_the_source() {
     let source = dir.write("source.yaml", source_yaml("").as_bytes());
     let pipeline = dir.write("pipeline.yaml", PIPELINE.as_bytes());
     let output = command_with_documents(vec![
-        "discover".to_owned(),
+        "list".to_owned(),
+        "streams".to_owned(),
         "--source".to_owned(),
         source.to_string_lossy().into_owned(),
         "--pipeline".to_owned(),
@@ -1176,8 +1192,8 @@ fn dry_run_and_source_check_subprocesses_use_https_and_emit_safe_reports() {
         DESTINATION.as_bytes(),
     );
     let certificate_path = dir.write("test-ca.pem", &certificate);
-    for command in ["dry-run", "check"] {
-        let output = command_with_triple(command, &paths, &["--json"])
+    for command in ["sample", "check"] {
+        let output = command_with_triple(command, &paths, source_alone(command))
             .env("CLYOTE_TEST_CA_CERT", &certificate_path)
             .output()
             .unwrap();
@@ -1218,10 +1234,16 @@ fn discover_checks_the_stream_selection_like_validate() {
             "pipeline.yaml",
             format!("id: local-test\nstreams:\n{selection}").as_bytes(),
         );
-        let destination = dir.write("destination.yaml", DESTINATION.as_bytes());
-        let output = command_with_triple("discover", &(source, pipeline, destination), &[])
-            .output()
-            .unwrap();
+        let output = command_with_documents(vec![
+            "list".to_owned(),
+            "streams".to_owned(),
+            "--source".to_owned(),
+            source.to_string_lossy().into_owned(),
+            "--pipeline".to_owned(),
+            pipeline.to_string_lossy().into_owned(),
+        ])
+        .output()
+        .unwrap();
         let shown = format!(
             "{}{}",
             String::from_utf8_lossy(&output.stdout),
@@ -1979,7 +2001,7 @@ fn oauth_validates_and_rejected_forms_fail_offline() {
 #[test]
 #[cfg(all(feature = "gcs", feature = "http"))]
 fn unsupported_parameter_expressions_fail_before_execution_commands() {
-    for command in ["validate", "dry-run", "check"] {
+    for command in ["validate", "sample", "check"] {
         let dir = FixtureDir::new();
         let mut source = native_source();
         source["streams"][0]["path"] = serde_json::json!("{{ unsafe_canary() }}");
@@ -1991,7 +2013,7 @@ fn unsupported_parameter_expressions_fail_before_execution_commands() {
             PIPELINE.as_bytes(),
             DESTINATION.as_bytes(),
         );
-        let output = command_with_triple(command, &paths, &["--json"])
+        let output = command_with_triple(command, &paths, source_alone(command))
             .output()
             .unwrap();
         assert!(!output.status.success());
@@ -2009,7 +2031,7 @@ fn execution_commands_reject_a_selected_unsupported_stream_before_effects() {
         other["path"] = "{{ SECRET_canary_function() }}".into();
         source["streams"].as_array_mut().unwrap().push(other);
     };
-    for command in ["validate", "dry-run", "check"] {
+    for command in ["validate", "sample", "check"] {
         let dir = FixtureDir::new();
         let mut source = native_source();
         unsupported(&mut source);
@@ -2024,7 +2046,7 @@ fn execution_commands_reject_a_selected_unsupported_stream_before_effects() {
             DESTINATION.as_bytes(),
         );
         let before = fs::read_dir(&dir.0).unwrap().count();
-        let output = command_with_triple(command, &paths, &["--json"])
+        let output = command_with_triple(command, &paths, source_alone(command))
             .output()
             .unwrap();
         assert!(!output.status.success());
@@ -2302,7 +2324,7 @@ fn malformed_and_unsupported_source_constructs_fail_closed() {
 
 #[test]
 fn source_describe_failures_emit_no_partial_stdout_and_name_safe_diagnostics() {
-    // `source describe` reads one manifest and names why it cannot: a document that is not
+    // `show manifest` reads one manifest and names why it cannot: a document that is not
     // readable, and one that is not a native manifest. A manifest without `config_schema` is no
     // failure: it asks for no value.
     for (id, bytes, code) in [
@@ -2315,8 +2337,8 @@ fn source_describe_failures_emit_no_partial_stdout_and_name_safe_diagnostics() {
     ] {
         let dir = FixtureDir::new();
         let bundle = bundle_with(&dir, id, bytes);
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
-            .args(["source", "describe", id, "--dir"])
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["show", "manifest", id, "--dir"])
             .arg(&bundle)
             .output()
             .unwrap();
@@ -2326,6 +2348,46 @@ fn source_describe_failures_emit_no_partial_stdout_and_name_safe_diagnostics() {
             String::from_utf8_lossy(&output.stderr).contains(code),
             "{id}: {}",
             String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn a_manifest_with_an_unknown_key_is_neither_valid_nor_shown() {
+    let manifest = b"api_version: clyote/v1
+kind: manifest
+id: example
+version: 1.0.0
+base_url: https://api.example.invalid
+streams:
+  - name: items
+    path: items
+    colour: red
+    records_path:
+      - items
+    schema:
+      type: object
+";
+    let dir = FixtureDir::new();
+    let bundle = bundle_with(&dir, "example", manifest);
+    let file = bundle.join("manifests/example/manifest.yaml");
+    let file = file.to_str().unwrap();
+    let bundle = bundle.to_str().unwrap();
+    for args in [
+        &["validate", file][..],
+        &["show", "manifest", file],
+        &["show", "manifest", "example", "--dir", bundle],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(
+            stderr.contains("CLY-MANIFEST-INVALID") && stderr.contains("/streams/0/colour"),
+            "{args:?}: {stderr}"
         );
     }
 }
@@ -2376,5 +2438,132 @@ fn validate_accepts_typed_request_bodies_and_an_incrementing_count_cursor() {
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn a_command_takes_the_pipeline_by_name_or_takes_the_only_one() {
+    let dir = FixtureDir::new();
+    fs::create_dir_all(dir.0.join("pipelines/orders")).unwrap();
+    fs::write(
+        dir.0.join("pipelines/orders/pipeline.yaml"),
+        "kind: other\n",
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(arguments)
+            .current_dir(&dir.0)
+            .env("CLYOTE_CONFIG_DIR", dir.0.join("config-root"))
+            .output()
+            .expect("clyote starts")
+    };
+    let stderr =
+        |output: &std::process::Output| String::from_utf8_lossy(&output.stderr).into_owned();
+
+    let only = run(&["validate"]);
+    assert!(
+        stderr(&only).contains("Using pipeline `orders`"),
+        "{}",
+        stderr(&only)
+    );
+    let named = run(&["validate", "orders"]);
+    assert_eq!(named.status.code(), Some(2), "{}", stderr(&named));
+    assert!(!stderr(&named).contains("CLY-CLI-PIPELINE-REQUIRED"));
+
+    let unknown = run(&["validate", "ordres"]);
+    assert_eq!(unknown.status.code(), Some(64));
+    assert!(
+        stderr(&unknown).contains("no pipeline named `ordres`. Pipelines found: orders."),
+        "{}",
+        stderr(&unknown)
+    );
+    let both = run(&["validate", "orders", "--pipeline", "x.yaml"]);
+    assert_eq!(both.status.code(), Some(64), "{}", stderr(&both));
+}
+
+#[test]
+fn validate_checks_a_manifest_alone_and_says_what_it_did_not_check() {
+    let dir = FixtureDir::new();
+    let manifest = dir.write("items.yaml", source_yaml("").as_bytes());
+    let run = |command: &str| {
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .arg(command)
+            .arg(&manifest)
+            .output()
+            .expect("clyote starts")
+    };
+
+    let checked = run("validate");
+    let stdout = String::from_utf8_lossy(&checked.stdout);
+    assert_eq!(checked.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.starts_with("Manifest items-source is valid (1 stream).\nNot checked: "),
+        "{stdout}"
+    );
+
+    let refused = run("sample");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("is a manifest (`kind: manifest`)"),
+        "{stderr}"
+    );
+}
+
+/// A Pipeline written before the `extract` block is read, and `validate` says in one line where
+/// its keys go; a Pipeline with the block gets no such line, and its refusals name the path under
+/// it.
+#[cfg(feature = "http")]
+#[test]
+fn validate_says_once_where_the_keys_of_the_older_form_go() {
+    let dir = FixtureDir::new();
+    let bundle = bundle_with(&dir, "items-source", source_yaml("").as_bytes());
+    let head = "api_version: clyote/v1\nkind: pipeline\nid: notice\n";
+    let older = bundle.join("pipelines/older.yaml");
+    fs::write(
+        &older,
+        format!(
+            "{head}source:\n  manifest: items-source\nstreams:\n  - name: items\n    sync_mode: full_refresh\n"
+        ),
+    )
+    .unwrap();
+    let nested = bundle.join("pipelines/nested.yaml");
+    fs::write(
+        &nested,
+        format!(
+            "{head}extract:\n  source:\n    manifest: items-source\n  streams:\n    - name: items\n      sync_mode: full_refresh\n"
+        ),
+    )
+    .unwrap();
+    let said = |pipeline: &PathBuf| {
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .arg("validate")
+            .arg(pipeline)
+            .output()
+            .expect("clyote starts");
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+        stdout
+            .lines()
+            .filter(|line| line.contains("go under extract"))
+            .count()
+    };
+    assert_eq!(said(&older), 1);
+    assert_eq!(said(&nested), 0);
+
+    let wrong = bundle.join("pipelines/wrong.yaml");
+    fs::write(&wrong, format!("{head}extract:\n  unknown: 1\n")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["validate", "--json"])
+        .arg(&wrong)
+        .output()
+        .expect("clyote starts");
+    assert_eq!(output.status.code(), Some(2));
+    let diagnostics = parse_diagnostics(&output);
+    assert_eq!(
+        diagnostics[0]["path"], "/extract/unknown",
+        "{diagnostics:?}"
     );
 }

@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Tested against PostgreSQL 17. |
 | Stability | Stable |
-| Cargo feature | `postgres-destination` |
+| Cargo feature | `postgres-destination` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. By the primary key (one top-level column that is not `jsonb`), in the database, inside the run transaction. The winner is the last record of the run, or the record with the latest cursor. |
@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `postgres` job of the Gate, against a PostgreSQL 17 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `host`, `database`, `username`, `password_secret` |
 | Against a live service | Run against a real PostgreSQL 17 server in this repository's tests. Not run against a managed service. |
 
@@ -85,7 +85,7 @@ Because an identifier comes from a document, a schema or a stream name, every id
 when it enters SQL. A double quote is doubled and every other character, a semicolon or a space
 included, is part of the name. Every value is a bind parameter or `COPY` data. An empty name, a
 name with NUL and a name over 63 bytes are refused when the document is validated. Column names
-that start with `_clyote_` and the name `_clyote_record_json` are reserved, except the `_clyote_enrich_*` row columns of a Clyote Enrich stage.
+that start with `_clyote_` and the name `_clyote_record_json` are reserved, except the `_clyote_enrich_*` row columns of a `clyote enrich` stage.
 
 ## Types
 
@@ -116,10 +116,8 @@ value: a date that is not a date, a time zone on a `timestamp without time zone`
 a `numeric` column, a NUL character in text or inside `jsonb`.
 
 Decimals are exact: a `numeric` column takes the decimal text of the value without rounding, and a
-`numeric(p,s)` column holds what the server rounds to its scale. A JSON number is read by the
-source as a double before the destination sees it, so a number with more digits than a double
-holds reaches the destination already rounded; a source that sends such values as strings, under a
-`string` or `number` schema that accepts them, keeps every digit.
+`numeric(p,s)` column holds what the server rounds to its scale. A JSON number keeps its digits
+from the source to the column, however many it has.
 
 ## Write modes
 
@@ -248,7 +246,7 @@ Run against one disposable `postgres:17` container, by `dev/scripts/test-postgre
   `COMMIT` (the first run's rows stay whole, the retry of the same run key adds its rows once), the
   answer to its `COMMIT` lost (the same run key reads no source and writes nothing again), and a
   changed schema (a breaking change is refused before any write and the first run's rows and record
-  stay as they were); these ran in no hosted job yet and are unrun on this revision;
+  stay as they were);
 * every write mode with exact row contents, overlapping keys in a second run, and a null or
   missing key;
 * every column type with nulls and undeclared fields, hostile column names, additive schema
@@ -268,7 +266,7 @@ a few thousand rows.
 one PostgreSQL transaction that replaces or adds the window's rows and records the repair's progress in the
 `clyote_control_objects` row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations)
 for what each `--dedup` does and what a failure leaves behind. The account needs `DELETE` on the stream's table besides
-the privileges above. Repair ran end to end against a disposable local PostgreSQL 17 server in this repository's tests (a window, repetition, each `--dedup`, a failure, `repair abandon`, a killed process and a lost connection, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `postgres` job; [evidence](../repair.md#evidence-per-destination)).
+the privileges above. Repair ran end to end against a disposable local PostgreSQL 17 server in this repository's tests (a window, repetition, each `--dedup`, a failure, `repair --abandon`, a killed process and a lost connection, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `postgres` job; [evidence](../repair.md#evidence-per-destination)).
 
 ## Memory
 
@@ -295,7 +293,7 @@ to temporary files.
 * A failed run keeps the closed outcome of every destination (`execution_failed` or
   `commit_failed`); the cause is the diagnostic printed beside it, see
   [Refusals](#refusals). A run record read later by `clyote status` carries only the closed outcome.
-* `clyote status` does not read the PostgreSQL control table. The terminal record of each run is
-  a row of `clyote_control_objects` and the run's output lists the tables.
+* The terminal record of each run is a row of `clyote_control_objects`, which `clyote status`
+  reads, and the run's output lists the tables.
 * The role needs `CREATE` on the database when the target schema does not exist, `CREATE` on the
   schema when a table does not exist, and `INSERT`, `UPDATE`, `DELETE` and `SELECT` on the tables.

@@ -3,6 +3,7 @@ use super::MemoryBudget;
 use super::{ExecutionError, Result};
 use crate::expression::{Context, Template};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{
     Arc, Mutex,
@@ -12,7 +13,7 @@ use std::sync::{
 #[cfg(test)]
 use std::{collections::VecDeque, thread};
 
-pub(super) const MAX_RUN_CONCURRENCY: usize = 32;
+pub(crate) const MAX_RUN_CONCURRENCY: usize = crate::parallel::MAX_PARALLEL;
 
 /// The run counters a reservation settles against: borrowed for a call that settles before it
 /// returns, shared for a streamed response that carries its grant while the body is read.
@@ -194,6 +195,18 @@ pub(crate) fn resolve_async_job_cap(
     Ok(count)
 }
 
+/// The most streams a `ConcurrencyLevel` that resolved lets run at once: its `max_concurrency`,
+/// never above the Clyote cap.
+pub(crate) fn declared_maximum(value: &Value) -> usize {
+    value
+        .get("max_concurrency")
+        .and_then(Value::as_u64)
+        .and_then(|number| usize::try_from(number).ok())
+        .map_or(MAX_RUN_CONCURRENCY, |number| {
+            number.clamp(1, MAX_RUN_CONCURRENCY)
+        })
+}
+
 /// Resolve the `ConcurrencyLevel` against non-secret pipeline config.
 /// The hard Clyote cap applies even when the manifest declares a larger max.
 pub(crate) fn resolve_concurrency_level(
@@ -260,7 +273,8 @@ pub(super) struct RunUsage {
     /// the server said instead of by its own backoff.
     server_wait_millis: AtomicU64,
     async_polls: AtomicUsize,
-    sample_pages: AtomicUsize,
+    /// The pages a sample has reserved of each stream, by source index.
+    sample_pages: Mutex<BTreeMap<usize, usize>>,
     /// Estimated heap bytes of the parent-stream rows held now, across every worker.
     parent_bytes: AtomicUsize,
     parent_refusals: AtomicUsize,
@@ -454,8 +468,21 @@ impl RunUsage {
         self.async_polls.load(Ordering::Acquire)
     }
 
-    pub(super) fn reserve_sample_pages(&self, amount: usize, limit: usize) -> bool {
-        Self::reserve(&self.sample_pages, amount, limit).is_ok()
+    /// Take `amount` of the `limit` pages a sample reads of `stream`; `false` when it has
+    /// fewer left. Each stream has its own, and the run's limits bound them all together.
+    pub(super) fn reserve_sample_pages(&self, stream: usize, amount: usize, limit: usize) -> bool {
+        let mut reserved = self
+            .sample_pages
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let used = reserved.entry(stream).or_default();
+        match used.checked_add(amount) {
+            Some(total) if total <= limit => {
+                *used = total;
+                true
+            }
+            _ => false,
+        }
     }
 
     #[cfg(test)]

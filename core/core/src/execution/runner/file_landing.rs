@@ -61,6 +61,10 @@ impl<H: HttpPort + ?Sized> HttpPort for LentHttp<'_, H> {
         self.0.send(request, max_bytes, timeout)
     }
 
+    fn credential_obtained(&mut self, value: &str) {
+        self.0.credential_obtained(value);
+    }
+
     fn send_streaming(
         &mut self,
         request: &HttpRequest,

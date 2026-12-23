@@ -7,7 +7,7 @@ use clyote_runtime::telemetry::{
     CommandTelemetry, invoked_path, paths_where, telemetry_of, verify_table,
 };
 
-use crate::{COMMAND_ANNOTATIONS, COMMAND_TELEMETRY, Cli};
+use super::{COMMAND_ANNOTATIONS, COMMAND_TELEMETRY, Cli, INTERNAL};
 
 fn selected(words: &[&str]) -> Option<&'static CommandTelemetry> {
     let args: Vec<OsString> = words.iter().map(OsString::from).collect();
@@ -16,8 +16,13 @@ fn selected(words: &[&str]) -> Option<&'static CommandTelemetry> {
 
 #[test]
 fn every_visible_command_has_exactly_one_telemetry_entry() {
-    verify_table("transform", COMMAND_ANNOTATIONS, COMMAND_TELEMETRY).unwrap_or_else(|errors| {
-        panic!("clyote-transform telemetry drifted:\n{}", errors.join("\n"))
+    let visible: Vec<_> = COMMAND_TELEMETRY
+        .iter()
+        .filter(|(path, _)| !INTERNAL.contains(&path[0]))
+        .copied()
+        .collect();
+    verify_table("transform", COMMAND_ANNOTATIONS, &visible).unwrap_or_else(|errors| {
+        panic!("clyote transform telemetry drifted:\n{}", errors.join("\n"))
     });
 }
 
@@ -38,7 +43,7 @@ fn only_run_and_serve_keep_their_own_span_and_two_commands_only_print() {
             telemetry,
             CommandTelemetry::Observed { .. }
         )),
-        ["describe", "develop", "validate"]
+        ["describe", "develop", "query", "sample", "validate"]
     );
 }
 
@@ -92,7 +97,7 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
         );
     }
     // `run` and `serve` keep theirs, in the dispatch.
-    let main = include_str!("../../src/main.rs");
+    let main = include_str!("../../src/app.rs");
     assert!(main.contains("telemetry::command(\"transform.run\""));
     assert!(main.contains("telemetry::command(\"transform.serve\""));
 }

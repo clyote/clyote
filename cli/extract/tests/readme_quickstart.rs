@@ -3,7 +3,7 @@
 //!
 //! The quickstart is the first `sh` block under `## Quickstart into a DuckDB file`. The test copies it to a script
 //! and runs it with `sh -e` in a scratch directory laid out like the repository root:
-//! `sources/pokeapi/0.1.0/manifest.yaml` is the repository's file and `./target/release/clyote` is the
+//! `sources/pokeapi/0.1.1/manifest.yaml` is the repository's file and `./target/release/clyote` is the
 //! binary this test was built with. `cargo` and `brew` are stubs on `PATH`, so the build line is
 //! not executed; the test checks its arguments against the features of the `clyote` package
 //! instead.
@@ -13,7 +13,7 @@
 //! `pokeapi.co`:
 //!
 //! ```sh
-//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote --features duckdb \
+//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote-extract --features duckdb \
 //!     --test readme_quickstart -- --ignored
 //! ```
 #![cfg(all(unix, feature = "http", feature = "duckdb"))]
@@ -59,15 +59,15 @@ impl Scratch {
     fn new() -> Self {
         let root =
             std::env::temp_dir().join(format!("clyote-readme-quickstart-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(root.join("sources/pokeapi/0.1.0")).unwrap();
+        fs::create_dir_all(root.join("sources/pokeapi/0.1.1")).unwrap();
         fs::copy(
-            repository_root().join("sources/pokeapi/0.1.0/manifest.yaml"),
-            root.join("sources/pokeapi/0.1.0/manifest.yaml"),
+            repository_root().join("sources/pokeapi/0.1.1/manifest.yaml"),
+            root.join("sources/pokeapi/0.1.1/manifest.yaml"),
         )
         .unwrap();
         fs::create_dir_all(root.join("target/release")).unwrap();
         symlink(
-            env!("CARGO_BIN_EXE_clyote"),
+            env!("CARGO_BIN_EXE_clyote-extract"),
             root.join("target/release/clyote"),
         )
         .unwrap();
@@ -158,17 +158,17 @@ fn the_quickstart_has_the_commands_the_tests_run() {
     assert_eq!(
         commands,
         [
-            "./target/release/clyote validate --pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
-            "./target/release/clyote dry-run --pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
-            "./target/release/clyote run --pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
+            "./target/release/clyote validate target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
+            "./target/release/clyote sample target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
+            "./target/release/clyote run target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
         ]
     );
     let network = script
         .find(FIRST_NETWORK_STEP)
         .expect("step 4 opens the commands that send requests");
     let validate = script.find(commands[0]).unwrap();
-    let dry_run = script.find(commands[1]).unwrap();
-    assert!(validate < network && network < dry_run);
+    let sample = script.find(commands[1]).unwrap();
+    assert!(validate < network && network < sample);
 }
 
 #[test]
@@ -195,10 +195,7 @@ fn the_quickstart_runs_as_written_up_to_the_first_request() {
     let offline = &script[..script.find(FIRST_NETWORK_STEP).unwrap()];
     let stdout = succeeded(&scratch.run(offline));
     // The lines the guide says step 3 prints.
-    assert!(
-        stdout.contains("Pipeline is valid (1 selected stream(s))."),
-        "{stdout}"
-    );
+    assert!(stdout.contains("1 stream selected."), "{stdout}");
     assert!(stdout.contains("Source type: api"), "{stdout}");
     for document in [
         "manifests/pokeapi/manifest.yaml",
@@ -221,7 +218,7 @@ fn the_manifest_the_readme_shows_is_the_one_the_quickstart_runs() {
     )
     .to_owned();
     let manifest =
-        fs::read_to_string(repository_root().join("sources/pokeapi/0.1.0/manifest.yaml")).unwrap();
+        fs::read_to_string(repository_root().join("sources/pokeapi/0.1.1/manifest.yaml")).unwrap();
     let without_comment: String = manifest
         .lines()
         .skip_while(|line| line.starts_with('#'))
@@ -242,9 +239,9 @@ fn the_whole_quickstart_runs_as_written_against_pokeapi() {
     // The lines the guide says steps 4 and 5 print.
     let exercised = stdout
         .lines()
-        .find(|line| line.starts_with("Source exercised:"))
-        .unwrap_or_else(|| panic!("no `Source exercised:` line:\n{stdout}"));
-    for part in ["1 request", "1 page", "200 record"] {
+        .find(|line| line.starts_with("Read "))
+        .unwrap_or_else(|| panic!("no `Read ` line:\n{stdout}"));
+    for part in ["200 records", "1 page"] {
         assert!(exercised.contains(part), "{exercised}");
     }
     assert!(

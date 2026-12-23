@@ -23,8 +23,9 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// Directories that never hold a manifest to keep: version control and build output.
-const NOT_SCANNED: [&str; 3] = [".git", "target", "node_modules"];
+/// Directories that never hold a manifest to keep: version control, build output, and the copies
+/// a published crate carries (`dev/scripts/sync-packaged-files.py`), whose originals are scanned.
+const NOT_SCANNED: [&str; 4] = [".git", "target", "node_modules", "packaged"];
 
 /// Pages whose manifests another test checks (path from the repository root, and where).
 const CHECKED_ELSEWHERE: [(&str, &str); 1] = [(

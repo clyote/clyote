@@ -1,7 +1,6 @@
-//! Stage insertion: `clyote pipeline
-//! add` inserts one stage into a Pipeline file that exists, keeps every byte outside the inserted
-//! lines, and refuses before it writes anything.
-#![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
+//! Stage insertion: `clyote create stage` inserts one stage into a Pipeline file that exists, keeps
+//! every byte outside the inserted lines, and refuses before it writes anything.
+#![cfg(all(unix, feature = "http", feature = "localfs", feature = "gcs"))]
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -59,8 +58,8 @@ impl Bundle {
     }
 
     fn add(&self, extra: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
-            .args(["--json", "pipeline", "add", "--pipeline"])
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["--json", "create", "stage", "--pipeline"])
             .arg(self.pipeline())
             .args(extra)
             // No companion tool is installed for these tests: the stage's own check is skipped.
@@ -113,16 +112,42 @@ fn refusals(output: &Output) -> Vec<String> {
         .collect()
 }
 
-/// `clyote validate` accepts the Pipeline with its new stage.
+/// `clyote validate` accepts the Pipeline with its new stage. The stage's own check is a fake
+/// companion's: these tests are of what `pipeline add` wrote into the Pipeline.
 fn validates(bundle: &Bundle) {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--pipeline"])
         .arg(bundle.pipeline())
-        .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
-        .env("CLYOTE_ENRICH_BIN", "/nonexistent/clyote-enrich")
+        .env(
+            "CLYOTE_TRANSFORM_BIN",
+            accepting(bundle, clyote_core::product::command::TRANSFORM),
+        )
+        .env(
+            "CLYOTE_ENRICH_BIN",
+            accepting(bundle, clyote_core::product::command::ENRICH),
+        )
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", output_text(&output));
+}
+
+/// A companion that answers its identity and accepts every `validate`, outside the bundle.
+#[cfg(unix)]
+fn accepting(bundle: &Bundle, product: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let name = bundle.0.file_name().unwrap().to_string_lossy();
+    let companion = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{product}.sh"));
+    std::fs::write(
+        &companion,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n  --version) printf '{{\"product\":\"{product}\",\"version\":\"{}\"}}\\n' ;;\n  validate) exit 0 ;;\n  *) exit 64 ;;\nesac\n",
+            env!("CARGO_PKG_VERSION")
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&companion, std::fs::Permissions::from_mode(0o755)).unwrap();
+    companion
 }
 
 fn succeeded(output: &Output) {
@@ -130,7 +155,7 @@ fn succeeded(output: &Output) {
 }
 
 const CLYOTE_ENRICH_FLAGS: [&str; 10] = [
-    "--with",
+    "--kind",
     "enrich",
     "--enrich-input",
     "text:name",
@@ -145,15 +170,123 @@ const CLYOTE_ENRICH_FLAGS: [&str; 10] = [
 #[test]
 fn t49_a_transform_stage_is_added_and_is_the_stage_the_pipeline_loads() {
     let bundle = Bundle::new();
-    succeeded(&bundle.add(&["--with", "transform"]));
+    succeeded(&bundle.add(&["--kind", "transform"]));
     let text = bundle.text();
     assert!(
         text.contains("\ntransform:\n  pokemon-transform:\n"),
         "{text}"
     );
-    let sql = bundle.0.join("pipelines/pokemon/sql/pokemon.sql");
+    // The stream is written with overwrite, so the stage replaces its tables.
+    assert!(text.contains("\n      write_mode: overwrite\n"), "{text}");
+    let stage = &text[text.find("\ntransform:\n").unwrap()..];
+    assert!(
+        stage.find("\n    outputs:\n") < stage.find("\n    output:\n"),
+        "{stage}"
+    );
+    let sql = bundle.0.join("pipelines/pokemon/sql/pokemon_clean.sql");
     assert!(sql.is_file());
     // The Pipeline with the stage is a Pipeline `validate` accepts.
+    validates(&bundle);
+}
+
+/// The stages of `text` that replace their tables.
+fn replacing_stages(text: &str) -> usize {
+    text.split("\ntransform:\n")
+        .nth(1)
+        .map_or(0, |stages| stages.matches("write_mode: overwrite").count())
+}
+
+/// A stream that is appended keeps its rows, so a stage over it merges: the key is not written.
+#[test]
+fn a_stage_over_an_appended_stream_has_no_write_mode() {
+    let bundle = Bundle::new();
+    let appended = bundle.text().replace(
+        "sync_mode: full_refresh\n",
+        "sync_mode: full_refresh\n      write_mode: append\n",
+    );
+    assert!(appended.contains("write_mode: append"), "{appended}");
+    std::fs::write(bundle.pipeline(), appended).unwrap();
+    succeeded(&bundle.add(&["--kind", "transform"]));
+    let text = bundle.text();
+    assert_eq!(replacing_stages(&text), 0, "{text}");
+    assert!(!text.contains("\n    output:\n"), "{text}");
+    validates(&bundle);
+}
+
+/// The line that says so is printed with and without `--plan`.
+#[test]
+fn the_command_says_that_the_tables_are_replaced() {
+    let bundle = Bundle::new();
+    for extra in [&["--plan"][..], &[]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["create", "stage", "--kind", "transform", "--pipeline"])
+            .arg(bundle.pipeline())
+            .args(extra)
+            .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
+            .output()
+            .unwrap();
+        succeeded(&output);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("The stage's tables are replaced in each run."),
+            "{stdout}"
+        );
+    }
+}
+
+/// A `files` or `view` source is read as it is: a stage over it never replaces its tables. A `view`
+/// declares no columns and such a stage reads no stage's table, so the new stage is over files.
+#[cfg(feature = "files")]
+#[test]
+fn a_stage_over_a_source_read_as_it_is_has_no_write_mode() {
+    let bundle = Bundle::new();
+    let manifest = bundle.0.join("manifests/origin/manifest.yaml");
+    std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    std::fs::write(
+        &manifest,
+        "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: surveys\n    path: gs://raw-bucket/surveys/\n    primary_key:\n      - leg_id\n    columns:\n      - name: leg_id\n        type: string\n        nullable: false\n",
+    )
+    .unwrap();
+    std::fs::write(
+        bundle.pipeline(),
+        "api_version: clyote/v1\nkind: pipeline\nid: pokemon\nsource:\n  manifest: origin\ndestination:\n  manifest: gcs\n  config:\n    bucket: derived-bucket\n    format: parquet\nstreams:\n  - name: surveys\n    sync_mode: incremental\ntransform:\n  first:\n    inputs:\n      - stream: surveys\n    outputs:\n      readings:\n        sql: sql/readings.sql\n        primary_key:\n          - leg_id\n        schema:\n          type: object\n          properties:\n            leg_id:\n              type: string\n          required:\n            - leg_id\n",
+    )
+    .unwrap();
+    let sql = bundle.0.join("pipelines/pokemon/sql/readings.sql");
+    std::fs::create_dir_all(sql.parent().unwrap()).unwrap();
+    std::fs::write(sql, "SELECT leg_id FROM surveys\n").unwrap();
+    succeeded(&bundle.add(&["--kind", "transform", "second", "--stream", "surveys"]));
+    let text = bundle.text();
+    assert!(text.contains("\n  second:\n"), "{text}");
+    assert_eq!(replacing_stages(&text), 0, "{text}");
+}
+
+/// A stage reads the table another stage writes, and the file says which stage and which table.
+#[test]
+fn a_transform_stage_reads_the_table_of_another_stage() {
+    let bundle = Bundle::new();
+    succeeded(&bundle.add(&["--kind", "transform"]));
+    succeeded(&bundle.add(&[
+        "--kind",
+        "transform",
+        "second",
+        "--stream",
+        "pokemon",
+        "--stream",
+        "pokemon-transform:pokemon_clean=first_pokemon",
+        "--transform-table",
+        "pokemon_two=pokemon",
+    ]));
+    let text = bundle.text();
+    assert!(
+        text.contains(
+            "\n      - stage: pokemon-transform\n        table: pokemon_clean\n        as: first_pokemon\n"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("pokemon-transform--pokemon"), "{text}");
+    // The first stage reads the stream and replaces; the second reads a stage and does not.
+    assert_eq!(replacing_stages(&text), 1, "{text}");
     validates(&bundle);
 }
 
@@ -164,7 +297,98 @@ fn t49_an_enrich_stage_is_added_with_the_default_id_and_table() {
     let text = bundle.text();
     assert!(text.contains("\nenrich:\n  pokemon-enrich:\n"), "{text}");
     assert!(text.contains("pokemon_enriched"), "{text}");
-    assert!(text.contains("\"max_tokens\":5000000"), "{text}");
+    assert!(text.contains("\n      max_tokens: 5000000\n"), "{text}");
+    assert!(!text.contains("_clyote_enrich_"), "{text}");
+    validates(&bundle);
+}
+
+/// Raw, then transformed, then enriched: each stage is added by naming the table it reads, and a
+/// transform can read the table of a stage alone.
+#[test]
+fn a_stage_of_each_kind_reads_the_table_of_a_transform_stage() {
+    let bundle = Bundle::new();
+    succeeded(&bundle.add(&["--kind", "transform"]));
+    succeeded(&bundle.add(&[
+        "--kind",
+        "enrich",
+        "--stream",
+        "pokemon-transform:pokemon_clean",
+        "--enrich-input",
+        "text:name",
+        "--enrich-model",
+        "my-project/us-central1/gemini-2.5-flash",
+        "--enrich-max-tokens",
+        "5000000",
+        "--enrich-key",
+        "name",
+    ]));
+    succeeded(&bundle.add(&[
+        "--kind",
+        "transform",
+        "second",
+        "--stream",
+        "pokemon-transform:pokemon_clean",
+    ]));
+    let text = bundle.text();
+    assert!(
+        text.contains("\n    input:\n      stage: pokemon-transform\n      table: pokemon_clean\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n      - stage: pokemon-transform\n        table: pokemon_clean\n"),
+        "{text}"
+    );
+    assert!(text.contains("\n      pokemon_clean_2:\n"), "{text}");
+    assert!(
+        bundle
+            .0
+            .join("pipelines/pokemon/sql/pokemon_clean_2.sql")
+            .is_file()
+    );
+    validates(&bundle);
+
+    let before = bundle.files();
+    let output = bundle.add(&[
+        "--kind",
+        "enrich",
+        "third",
+        "--stream",
+        "pokemon-transform:nothing",
+        "--enrich-input",
+        "text:name",
+        "--enrich-model",
+        "p/l/n",
+        "--enrich-max-tokens",
+        "10",
+    ]);
+    assert_eq!(refusals(&output), ["CLY-STAGE-INPUT-INVALID"]);
+    assert!(
+        output_text(&output).contains("pokemon-transform:pokemon"),
+        "{}",
+        output_text(&output)
+    );
+    assert_eq!(bundle.files(), before);
+}
+
+/// A Pipeline with its keys at the top, as 0.2.0 wrote it, takes a stage of each kind too.
+#[test]
+fn a_stage_is_added_to_a_pipeline_with_its_keys_at_the_top() {
+    let bundle = Bundle::new();
+    let old = "api_version: clyote/v1\nkind: pipeline\nid: pokemon\nsource:\n  manifest: pokeapi\ndestination:\n  manifest: gcs\n  config:\n    bucket: example-bucket\n    format: parquet\nstreams:\n  - name: pokemon\n    sync_mode: full_refresh\noutput:\n  write_mode: overwrite\n";
+    std::fs::write(bundle.pipeline(), old).unwrap();
+    succeeded(&bundle.add(&["--kind", "transform"]));
+    succeeded(&bundle.add(&CLYOTE_ENRICH_FLAGS));
+    let text = bundle.text();
+    assert!(text.starts_with(old), "{text}");
+    assert!(
+        text[old.len()..].starts_with("\ntransform:\n  pokemon-transform:\n"),
+        "{text}"
+    );
+    assert!(text.contains("\n\nenrich:\n  pokemon-enrich:\n"), "{text}");
+    // The keys at the top say overwrite too; an enrich stage never takes the key.
+    let (transform, enrich) = text[old.len()..].split_once("\nenrich:\n").unwrap();
+    assert!(transform.contains("write_mode: overwrite"), "{transform}");
+    assert!(!enrich.contains("write_mode"), "{enrich}");
     validates(&bundle);
 }
 
@@ -174,7 +398,7 @@ fn t50_every_byte_outside_the_inserted_lines_is_kept() {
     let original = bundle.text();
     let commented = format!("# a note the owner wrote\n{original}# a closing note\n");
     std::fs::write(bundle.pipeline(), &commented).unwrap();
-    succeeded(&bundle.add(&["--with", "transform"]));
+    succeeded(&bundle.add(&["--kind", "transform"]));
     let after = bundle.text();
     assert!(
         after.starts_with(&commented),
@@ -182,14 +406,13 @@ fn t50_every_byte_outside_the_inserted_lines_is_kept() {
     );
     let inserted = &after[commented.len()..];
     assert!(
-        inserted.starts_with("transform:\n  pokemon-transform:\n"),
+        inserted.starts_with("\ntransform:\n  pokemon-transform:\n"),
         "{inserted}"
     );
     // A second stage lands inside the key that exists, and the bytes after it stay.
     succeeded(&bundle.add(&[
-        "--with",
+        "--kind",
         "transform",
-        "--transform-stage",
         "second",
         "--transform-table",
         "pokemon_two=pokemon",
@@ -211,7 +434,7 @@ fn t50_flow_style_is_refused_and_the_file_is_unchanged() {
     );
     std::fs::write(bundle.pipeline(), &flow).unwrap();
     let before = bundle.files();
-    let output = bundle.add(&["--with", "transform", "--transform-stage", "other"]);
+    let output = bundle.add(&["--kind", "transform", "other"]);
     assert_eq!(refusals(&output), ["CLY-PIPELINE-ADD-FLOW-STYLE"]);
     assert_eq!(bundle.files(), before);
 }
@@ -219,9 +442,9 @@ fn t50_flow_style_is_refused_and_the_file_is_unchanged() {
 #[test]
 fn t50_a_stage_id_that_is_taken_changes_nothing() {
     let bundle = Bundle::new();
-    succeeded(&bundle.add(&["--with", "transform"]));
+    succeeded(&bundle.add(&["--kind", "transform"]));
     let before = bundle.files();
-    let output = bundle.add(&["--with", "transform"]);
+    let output = bundle.add(&["--kind", "transform"]);
     assert_eq!(refusals(&output), ["CLY-STAGE-ID-TAKEN"]);
     assert_eq!(bundle.files(), before);
 }
@@ -231,7 +454,7 @@ fn t51_each_refusal_comes_before_any_write() {
     let cases: Vec<(Vec<&str>, &str)> = vec![
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-model",
                 "p/l/n",
@@ -242,7 +465,7 @@ fn t51_each_refusal_comes_before_any_write() {
         ),
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-input",
                 "text:name",
@@ -255,7 +478,7 @@ fn t51_each_refusal_comes_before_any_write() {
         ),
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-input",
                 "text:nothing",
@@ -270,7 +493,7 @@ fn t51_each_refusal_comes_before_any_write() {
         ),
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-input",
                 "text:name",
@@ -287,7 +510,7 @@ fn t51_each_refusal_comes_before_any_write() {
         ),
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-input",
                 "text:name",
@@ -297,14 +520,14 @@ fn t51_each_refusal_comes_before_any_write() {
                 "10",
                 "--enrich-key",
                 "name",
-                "--enrich-stream",
+                "--stream",
                 "nope",
             ],
             "CLY-STAGE-INPUT-INVALID",
         ),
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-input",
                 "text:name",
@@ -314,39 +537,36 @@ fn t51_each_refusal_comes_before_any_write() {
                 "10",
                 "--enrich-key",
                 "name",
-                "--enrich-stream",
+                "--stream",
                 "other:pokemon",
             ],
             "CLY-STAGE-INPUT-ELSEWHERE",
         ),
         (
-            vec!["--with", "transform", "--transform-input", "nope"],
+            vec!["--kind", "transform", "--stream", "nope"],
             "CLY-STAGE-INPUT-INVALID",
         ),
         (
-            vec!["--with", "transform", "--enrich-input", "file"],
+            vec!["--kind", "transform", "--enrich-input", "file"],
             "CLY-PIPELINE-ADD-REFUSED",
         ),
         (
             // A stream of a Pipeline that is not in the bundle.
             vec![
-                "--with",
+                "--kind",
                 "transform",
-                "--transform-input",
+                "--stream",
                 "pokemon",
-                "--transform-input",
+                "--stream",
                 "battles:moves=battle_moves",
             ],
             "CLY-STAGE-INPUT-ELSEWHERE",
         ),
         (
-            vec!["--with", "transform", "--transform-stage", "Not Valid"],
+            vec!["--kind", "transform", "Not Valid"],
             "CLY-STAGE-ID-INVALID",
         ),
-        (
-            vec!["--with", "transform", "--transform-stage", "pokemon"],
-            "CLY-STAGE-ID-TAKEN",
-        ),
+        (vec!["--kind", "transform", "pokemon"], "CLY-STAGE-ID-TAKEN"),
     ];
     for (flags, code) in cases {
         let bundle = Bundle::new();
@@ -360,4 +580,80 @@ fn t51_each_refusal_comes_before_any_write() {
         );
         assert_eq!(bundle.files(), before, "{flags:?} wrote");
     }
+}
+
+#[test]
+fn a_chat_completions_stage_is_added_with_its_endpoint_and_model() {
+    let bundle = Bundle::new();
+    succeeded(&bundle.add(&[
+        "--kind",
+        "enrich",
+        "--enrich-input",
+        "text:name",
+        "--enrich-provider",
+        "chat_completions",
+        "--enrich-endpoint",
+        "http://127.0.0.1:8000/v1",
+        "--enrich-model",
+        "org/local-model",
+        "--enrich-api-key-secret",
+        "env:MODEL_KEY",
+        "--enrich-max-tokens",
+        "5000000",
+        "--enrich-key",
+        "name",
+    ]));
+    let text = bundle.text();
+    for written in [
+        "chat_completions",
+        "http://127.0.0.1:8000/v1",
+        "org/local-model",
+        "env:MODEL_KEY",
+    ] {
+        assert!(text.contains(written), "{written}: {text}");
+    }
+    let other = Bundle::new();
+    let before = other.files();
+    let output = other.add(&[
+        "--kind",
+        "enrich",
+        "--enrich-input",
+        "text:name",
+        "--enrich-model",
+        "p/l/n",
+        "--enrich-endpoint",
+        "http://127.0.0.1:8000/v1",
+        "--enrich-max-tokens",
+        "10",
+        "--enrich-key",
+        "name",
+    ]);
+    assert_eq!(refusals(&output), ["CLY-PIPELINE-ADD-REFUSED"]);
+    assert_eq!(other.files(), before);
+}
+
+#[test]
+fn a_planned_stage_shows_its_lines_and_writes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let bundle = Bundle::new();
+    let before = bundle.files();
+    let folder = bundle.pipeline().parent().unwrap().to_path_buf();
+    let set_mode = |mode| {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set_mode(0o555);
+    let output = bundle.add(&["--kind", "transform", "--plan"]);
+    set_mode(0o755);
+    succeeded(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["plan"], true);
+    assert!(
+        report["content"]
+            .as_str()
+            .unwrap()
+            .contains("pokemon-transform:"),
+        "{report}"
+    );
+    assert_eq!(bundle.files(), before, "--plan wrote");
+    assert!(!bundle.0.join("pipelines/pokemon/sql").exists());
 }

@@ -7,6 +7,7 @@
 
 use arrow::array::RecordBatch;
 use arrow::json::ArrayWriter;
+use clyote_core::commit::{MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS};
 use clyote_core::execution::{DestinationFormat, ExecutionError};
 use clyote_core::mapping::OutputIdentity;
 use serde_json::Value;
@@ -33,6 +34,31 @@ pub fn empty_batch(
     format: DestinationFormat,
 ) -> Result<RecordBatch, ExecutionError> {
     clyote_formats::committed_records_batch(format, schema, identity, &[])
+}
+
+/// The committed object `bytes`, written under `schema` and `identity`, as Arrow batches of at most
+/// `batch_rows` rows, each handed to `on_batch` as it is decoded; returns the rows decoded. The
+/// decode may retain `memory_bytes`, and the object what one committed object may hold.
+pub fn committed_batches(
+    schema: &Value,
+    identity: &OutputIdentity,
+    format: DestinationFormat,
+    bytes: Vec<u8>,
+    memory_bytes: usize,
+    batch_rows: usize,
+    on_batch: impl FnMut(&RecordBatch) -> Result<(), ExecutionError>,
+) -> Result<u64, ExecutionError> {
+    clyote_formats::decode_committed_batches(
+        format,
+        bytes,
+        schema,
+        identity,
+        MAX_OBJECT_BYTES,
+        MAX_OBJECT_RECORDS,
+        memory_bytes,
+        batch_rows,
+        on_batch,
+    )
 }
 
 /// The rows of `batches`, one JSON object per row. A null cell has no key, as the writer reads a

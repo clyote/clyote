@@ -1,0 +1,300 @@
+//! `export`: the committed rows of a pipeline, few enough for an agent to read. The command
+//! reads and counts; this keeps the rows inside a size bound, leaves the control columns out
+//! unless the call asks for them (by the rule of the command's tables, so
+//! `_clyote_enrich_status` stays), and says how many of how many are here.
+use std::ffi::{OsStr, OsString};
+
+use clyote_core::output_contract::{COLUMN_PREFIX, PAYLOAD_COLUMN};
+use clyote_runtime::table::leave_out_control_columns;
+use serde_json::{Map, Value};
+
+use super::{Admitted, Arguments, Reply, Server, Stop, clyote, command_report, words};
+
+/// The rows asked of the command when the call names no number.
+const DEFAULT_ROWS: u64 = 20;
+/// The bytes of rows a result holds when the call names no number.
+const DEFAULT_BYTES: u64 = 32 * 1024;
+
+/// The streams the shared limit of rows did not reach, as the command names them.
+const NOT_REACHED: &str = "not_reached";
+
+/// The argument that keeps the control columns of each row.
+const CONTROL_COLUMNS: &str = "control_columns";
+
+pub(super) fn export(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let argv = command(arguments, admitted.pipeline().as_os_str());
+    let mut reply = command_report(clyote(server, id, admitted, argv)?);
+    shape(
+        &mut reply,
+        arguments.number("max_bytes").unwrap_or(DEFAULT_BYTES),
+        arguments.value(CONTROL_COLUMNS) == Some(&Value::Bool(true)),
+    );
+    Ok(reply)
+}
+
+/// The words of the `clyote export` that answers a call.
+fn command(arguments: &Arguments<'_>, pipeline: &OsStr) -> Vec<OsString> {
+    let mut argv = words(&["export", "--jsonl", "--json"]);
+    arguments.flag("stage", "--stage", &mut argv);
+    arguments.flag("stream", "--stream", &mut argv);
+    let rows = arguments.number("max_records").unwrap_or(DEFAULT_ROWS);
+    argv.push(OsString::from(format!("--max-records={rows}")));
+    argv.push("--".into());
+    argv.push(pipeline.into());
+    argv
+}
+
+/// Turn the lines the command printed into `records`, and add `rows_total`.
+///
+/// The command says on standard error how many of how many rows it printed when it left some
+/// out, and which streams have none here. It says nothing when it printed them all, so the total
+/// is then the number of its lines.
+fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
+    let failed = reply.is_error;
+    let Some(body) = reply.body.as_object_mut() else {
+        return;
+    };
+    let (total, not_reached) = take_counts(body);
+    if failed {
+        return;
+    }
+    if let Some(not_reached) = not_reached {
+        body.insert(NOT_REACHED.to_owned(), not_reached);
+    }
+    let printed: Vec<Value> = match body.remove("output") {
+        Some(Value::String(lines)) => lines
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect(),
+        Some(record @ Value::Object(_)) => vec![record],
+        _ => Vec::new(),
+    };
+    let cut = body.get("truncated") == Some(&Value::Bool(true));
+    let total = total.or_else(|| (!cut).then_some(printed.len() as u64));
+    let mut left = max_bytes;
+    let mut records = Vec::new();
+    for record in printed {
+        let record = if control_columns {
+            record
+        } else {
+            without_control_columns(record)
+        };
+        let size = record.to_string().len() as u64;
+        if size > left {
+            break;
+        }
+        left -= size;
+        records.push(record);
+    }
+    body.insert("records".to_owned(), Value::Array(records));
+    if let Some(total) = total {
+        body.insert("rows_total".to_owned(), Value::from(total));
+    }
+}
+
+/// Take the line of the command that counts the rows out of the log events, and return its
+/// total and the streams it names as not reached.
+fn take_counts(body: &mut Map<String, Value>) -> (Option<u64>, Option<Value>) {
+    let Some(events) = body.get_mut("events").and_then(Value::as_array_mut) else {
+        return (None, None);
+    };
+    let Some(at) = events
+        .iter()
+        .position(|event| event["printed"].is_u64() && event["total"].is_u64())
+    else {
+        return (None, None);
+    };
+    let mut counted = events.remove(at);
+    if events.is_empty() {
+        body.remove("events");
+    }
+    let not_reached = counted.get_mut(NOT_REACHED).map(Value::take);
+    (counted["total"].as_u64(), not_reached)
+}
+
+/// Leave the columns the writer adds out of a row, as the command's tables do.
+fn leave_out_added(row: &mut Map<String, Value>) {
+    let mut shown: Vec<String> = row.keys().cloned().collect();
+    leave_out_control_columns(&mut shown);
+    row.retain(|name, _| shown.contains(name));
+}
+
+/// The row as the schema of its stream describes it. A field the schema does not declare is in
+/// the control column that keeps the whole record, so it is brought out of it first.
+fn without_control_columns(record: Value) -> Value {
+    let Value::Object(mut row) = record else {
+        return record;
+    };
+    let whole = match row.get(PAYLOAD_COLUMN) {
+        Some(Value::String(text)) => serde_json::from_str(text).ok(),
+        other => other.cloned(),
+    };
+    if let Some(Value::Object(whole)) = whole {
+        for (name, value) in whole {
+            if !name.starts_with(COLUMN_PREFIX) {
+                row.entry(name).or_insert(value);
+            }
+        }
+    }
+    leave_out_added(&mut row);
+    Value::Object(row)
+}
+
+/// The rows a stage's sample prints, without the columns the writer adds to a table.
+pub(super) fn drop_sample_control_columns(body: &mut Value) {
+    let Some(outputs) = body
+        .pointer_mut("/output/outputs")
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for output in outputs {
+        let records = output.get_mut("records").and_then(Value::as_array_mut);
+        for record in records.into_iter().flatten() {
+            if let Some(row) = record.as_object_mut() {
+                leave_out_added(row);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn line(id: u64) -> String {
+        json!({
+            "_clyote_raw_id": "r",
+            "_clyote_record_json": format!("{{\"id\":{id},\"extra\":true}}"),
+            "_clyote_enrich_status": "ok",
+            "id": id,
+        })
+        .to_string()
+    }
+
+    fn reply(lines: &[String], events: Value) -> Reply {
+        let mut body = json!({"exit_code": 0, "output": lines.join("\n")});
+        if !events.is_null() {
+            body["events"] = events;
+        }
+        Reply {
+            body,
+            is_error: false,
+        }
+    }
+
+    #[test]
+    fn the_stage_and_the_stream_of_a_call_reach_the_command() {
+        let given = json!({"stage": "facts", "stream": "items"});
+        let arguments = Arguments(given.as_object().unwrap());
+        assert_eq!(
+            command(&arguments, OsStr::new("pipeline.yaml")),
+            words(&[
+                "export",
+                "--jsonl",
+                "--json",
+                "--stage=facts",
+                "--stream=items",
+                "--max-records=20",
+                "--",
+                "pipeline.yaml",
+            ])
+        );
+    }
+
+    #[test]
+    fn rows_are_an_array_without_control_columns_and_keep_every_field() {
+        let mut result = reply(&[line(1), line(2)], Value::Null);
+        shape(&mut result, DEFAULT_BYTES, false);
+        // `_clyote_enrich_status` stays: it says whether a row has its answers.
+        assert_eq!(
+            result.body["records"],
+            json!([
+                {"_clyote_enrich_status": "ok", "id": 1, "extra": true},
+                {"_clyote_enrich_status": "ok", "id": 2, "extra": true},
+            ])
+        );
+        assert_eq!(result.body["rows_total"], 2);
+        assert!(result.body.get("output").is_none(), "{}", result.body);
+
+        let mut kept = reply(&[line(1), line(2)], Value::Null);
+        shape(&mut kept, DEFAULT_BYTES, true);
+        assert_eq!(kept.body["records"][0]["_clyote_raw_id"], "r");
+    }
+
+    #[test]
+    fn a_stage_sample_shows_rows_without_control_columns() {
+        let mut body = json!({"output": {"outputs": [{"table": "t", "rows": 1, "records": [
+            {"id": 1, "_clyote_raw_id": "r", "_clyote_record_json": "{\"id\":1}",
+             "_clyote_enrich_status": "failed"},
+        ]}]}});
+        drop_sample_control_columns(&mut body);
+        assert_eq!(
+            body["output"]["outputs"][0]["records"],
+            json!([{"id": 1, "_clyote_enrich_status": "failed"}])
+        );
+    }
+
+    #[test]
+    fn the_total_is_the_one_the_command_counted() {
+        let counted = json!([{"severity": "WARNING", "printed": 2, "total": 98, "message": "m"}]);
+        let mut result = reply(&[line(1), line(2)], counted);
+        shape(&mut result, DEFAULT_BYTES, false);
+        assert_eq!(result.body["rows_total"], 98);
+        assert!(result.body.get("events").is_none(), "{}", result.body);
+    }
+
+    #[test]
+    fn the_streams_the_limit_did_not_reach_are_named_in_the_answer() {
+        let counted = json!([{"severity": "WARNING", "printed": 2, "total": 9, "message": "m",
+                              "not_reached": ["orders", "refunds"]}]);
+        let mut result = reply(&[line(1), line(2)], counted);
+        shape(&mut result, DEFAULT_BYTES, false);
+        assert_eq!(result.body["not_reached"], json!(["orders", "refunds"]));
+        assert_eq!(result.body["rows_total"], 9);
+        assert!(result.body.get("events").is_none(), "{}", result.body);
+    }
+
+    #[test]
+    fn rows_stop_at_the_size_bound() {
+        let lines: Vec<String> = (1..=5).map(line).collect();
+        let one = without_control_columns(serde_json::from_str(&lines[0]).unwrap())
+            .to_string()
+            .len() as u64;
+        let mut result = reply(&lines, Value::Null);
+        shape(&mut result, 2 * one, false);
+        assert_eq!(result.body["records"].as_array().unwrap().len(), 2);
+        assert_eq!(result.body["rows_total"], 5);
+
+        let mut none = reply(&lines, Value::Null);
+        shape(&mut none, one - 1, false);
+        assert_eq!(none.body["records"], json!([]));
+        assert_eq!(none.body["rows_total"], 5);
+    }
+
+    #[test]
+    fn a_cut_output_without_a_count_claims_no_total() {
+        let mut result = reply(&[line(1), line(2)], Value::Null);
+        result.body["truncated"] = json!(true);
+        shape(&mut result, DEFAULT_BYTES, false);
+        assert!(result.body.get("rows_total").is_none(), "{}", result.body);
+    }
+
+    #[test]
+    fn a_failed_export_keeps_what_the_command_said() {
+        let body = json!({"exit_code": 1, "diagnostics": [{"code": "pipeline_not_found"}]});
+        let mut result = Reply {
+            body: body.clone(),
+            is_error: true,
+        };
+        shape(&mut result, DEFAULT_BYTES, false);
+        assert_eq!(result.body, body);
+    }
+}

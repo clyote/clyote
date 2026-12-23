@@ -4,7 +4,7 @@
 
 | Fact | kafka |
 |---|---|
-| Evidence | Stand-ins only. Not run against a broker. |
+| Evidence | Full refresh ran against a Redpanda broker; the rest against stand-ins. |
 | Stability | Experimental |
 | Cargo feature | `kafka` |
 | Full refresh write modes | `append` |
@@ -15,14 +15,14 @@
 | Schema drift | No. The destination keeps no typed columns to change. |
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status` and `state reset`: only with a `control` location. `gc`: no. `repartition`: no. |
+| Operations | `status` and `reset state`: only with a `control` location. `ops clean`: no. `repartition`: no. |
 | Required settings | `bootstrap_servers`, `topic` |
-| Against a live service | Not run against a broker. A test file and a script for a disposable local broker are in the repository; see [Tests](#tests). |
+| Against a live service | Full refresh ran against Redpanda v24.3.7 in a container, in the [full sweep](../../operations/release-sweep.md). Incremental runs, TLS and SASL did not, and neither Apache Kafka nor a managed service was used. See [Tests](#tests). |
 
 > [!NOTE]
-> **Experimental.** The Kafka-compatible destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against a broker in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The Kafka-compatible destination is experimental: its full refresh is proven against one broker, and the rest against stand-ins only; behaviour and settings may change in a later release.
 >
-> This destination was written against the published Kafka protocol as the `rskafka` client speaks it. Its run tests use a recording stand-in for the brokers, and it has not been run against Apache Kafka, Redpanda or any other broker.
+> This destination was written against the published Kafka protocol as the `rskafka` client speaks it. Most of its run tests use a recording stand-in for the brokers. Five tests use a disposable Redpanda broker; they run in the full sweep before a release, not on every pull request. It has not been run against Apache Kafka.
 
 The `kafka` destination (`clyote-kafka`, Cargo feature `kafka`) sends each extracted record as one message to one topic of an Apache Kafka cluster or of a broker that speaks the Kafka protocol (Redpanda and similar). It takes the shape of the [Pub/Sub destination](pubsub.md): one message for each record, the full [output contract](../output-contract.md) row as the value, and a cursor kept in a `control` location because a topic cannot hold one.
 
@@ -32,7 +32,7 @@ The `kafka` destination (`clyote-kafka`, Cargo feature `kafka`) sends each extra
 | --- | --- |
 | Key | The primary key of the stream, when the stream declares one and `message_key` is `primary_key`. One field is the key as it is (a string as its text, another value as its JSON text). Several fields are the JSON array text of their values. A record with a missing or null part of the key, or a stream with no primary key, sends no key. |
 | Value | One JSON object: each control column of the output contract under its own name (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id`, `_clyote_metadata_json`), and `_clyote_record_json` holding the record. The record and the metadata are JSON values in the object, not JSON text inside a string, and a number keeps the token the source sent. Instants are RFC 3339 with milliseconds and a `Z` suffix. The generation is a JSON integer, and a row without one is refused. |
-| Headers | `clyote_stream` (the stream name) and `clyote_run_id` (the run identifier). |
+| Headers | `clyote_stream` (the stream name, or `namespace/name`) and `clyote_run_id` (the run identifier). |
 | Timestamp | The instant the run extracted the record (`_clyote_extracted_at`), so a retry of a run stamps the same time. |
 
 No column is added to the contract. A value larger than `max_message_bytes` (key, value and headers together) ends the run as a sink failure before anything is sent.
@@ -75,27 +75,31 @@ Settings the destination does not offer, and why:
 api_version: clyote/v1
 kind: pipeline
 id: orders-events
-source:
-  manifest: orders-api
-destination:
-  manifest: kafka
-  config:
-    bootstrap_servers: ["broker-1.example:9093", "broker-2.example:9093"]
-    topic: raw-events
-    sasl_mechanism: scram-sha-512
-    sasl_username: clyote
-    compression: gzip
-    control:
-      type: gcs
-      bucket: acme-clyote-control
-      prefix: kafka/raw-events
-  secrets:
-    sasl_password_secret: env:KAFKA_PASSWORD
-streams:
-  - name: orders
-    sync_mode: incremental
-output:
-  write_mode: append
+
+extract:
+  source:
+    manifest: orders-api
+  destination:
+    manifest: kafka
+    config:
+      bootstrap_servers:
+        - "broker-1.example:9093"
+        - "broker-2.example:9093"
+      topic: raw-events
+      sasl_mechanism: scram-sha-512
+      sasl_username: clyote
+      compression: gzip
+      control:
+        type: gcs
+        bucket: acme-clyote-control
+        prefix: kafka/raw-events
+    secrets:
+      sasl_password_secret: env:KAFKA_PASSWORD
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    write_mode: append
 ```
 
 ## The client
@@ -152,4 +156,4 @@ A message is JSON and has no typed columns, so the destination declares no `sche
 
 ## Tests
 
-The unit tests cover the settings and their refusals, the message mapping, the partition function and the batching. The run tests (`adapters/kafka/tests/incremental_run.rs` and `conformance.rs`) put a recording stand-in behind the producer port and prove the commit order, a resume from the cursor, the unacknowledged batch, a lost pointer write, a competing run and a cancel. `adapters/kafka/tests/broker.rs` writes to a real broker and reads the messages back; its tests are ignored by default, and `dev/scripts/test-kafka-local.sh` starts a disposable Redpanda container for them (`--local-podman`) or uses one named by the environment (`--external`). None of these has been run against a broker yet, so the page keeps the destination experimental.
+The unit tests cover the settings and their refusals, the message mapping, the partition function and the batching. The run tests (`adapters/kafka/tests/incremental_run.rs` and `conformance.rs`) put a recording stand-in behind the producer port and prove the commit order, a resume from the cursor, the unacknowledged batch, a lost pointer write, a competing run and a cancel. `adapters/kafka/tests/broker.rs` writes to a real broker and reads the messages back: one keyed message for each record with its headers, `gzip` and `snappy`, messages without a key spread over three partitions, a topic that does not exist, and an address where no broker listens. Its tests are ignored by default, and `dev/scripts/test-kafka-local.sh` starts a disposable Redpanda container for them (`--local-podman`) or uses one named by the environment (`--external`). They ran against Redpanda v24.3.7 over a plain loopback connection. Not run against any broker: Apache Kafka itself, a managed service, TLS, SASL, an incremental run with its `control` location, and a broker that stops during a run. The page keeps the destination experimental.

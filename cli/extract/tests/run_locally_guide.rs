@@ -2,20 +2,20 @@
 //! directory sections) as they are written, on the default build, offline.
 //!
 //! The guide teaches one bundle, `target/local-guide`, with one Pipeline, `pokeapi-raw`, that has
-//! a `local` destination block, and then a Clyote Transform stage added to it. The test runs the `sh` blocks
+//! a `local` destination block, and then a `transform` stage added to it. The test runs the `sh` blocks
 //! that need no network in a scratch directory with `sh -e`, and checks that each YAML and SQL block
 //! the guide shows is the file the command wrote. The blocks that send requests (`clyote run`) or
-//! need another executable (`clyote-transform run`, `clyote-ops export`, which `cli/ops/tests/run_locally_guide.rs`
+//! need another executable (`clyote-transform run`, `clyote export`, which `cli/ops/tests/run_locally_guide.rs`
 //! runs) are not run here, and the ignored test runs the one that contacts `pokeapi.co`:
 //!
 //! ```sh
-//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote --test run_locally_guide -- --ignored
+//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote-extract --test run_locally_guide -- --ignored
 //! ```
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -26,7 +26,7 @@ const DESTINATION: &str = "\n## The destination block\n";
 const RAW: &str = "\n## Raw: Clyote writes a directory\n";
 const EXPORT: &str = "\n## Export committed data\n";
 const DERIVED: &str =
-    "\n## Derived: Clyote Transform reads that directory and writes more tables\n";
+    "\n## Derived: a transform stage reads that directory and writes more tables\n";
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -70,7 +70,11 @@ impl Scratch {
         let root =
             std::env::temp_dir().join(format!("clyote-run-locally-guide-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(root.join("bin")).unwrap();
-        symlink(env!("CARGO_BIN_EXE_clyote"), root.join("bin/clyote")).unwrap();
+        symlink(
+            env!("CARGO_BIN_EXE_clyote-extract"),
+            root.join("bin/clyote"),
+        )
+        .unwrap();
         Self(root)
     }
 
@@ -80,6 +84,32 @@ impl Scratch {
 
     /// Runs `script` with `sh -e` in `directory`, with `clyote` on the `PATH` and no companion tool.
     fn run_in(&self, directory: &Path, script: &str) -> Output {
+        // No `clyote-transform` is installed for this test: the check of a new stage is skipped.
+        self.run_with(
+            directory,
+            script,
+            Path::new("/nonexistent/clyote-transform"),
+        )
+    }
+
+    /// A stand-in for the transform stage that accepts its check. The executable of this test
+    /// holds no transform stage, and `validate` refuses a stage it cannot check.
+    fn accepting_transform(&self) -> PathBuf {
+        let path = self.0.join("accepting-transform.sh");
+        fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n  --version) printf '{{\"product\":\"{}\",\"version\":\"{}\"}}\\n' ;;\n  validate) exit 0 ;;\n  *) exit 64 ;;\nesac\n",
+                clyote_core::product::command::TRANSFORM,
+                env!("CARGO_PKG_VERSION")
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn run_with(&self, directory: &Path, script: &str, transform: &Path) -> Output {
         let path = self.0.join("guide.sh");
         fs::write(&path, script).unwrap();
         let search = format!(
@@ -92,8 +122,7 @@ impl Scratch {
             .arg(&path)
             .current_dir(directory)
             .env("PATH", search)
-            // No `clyote-transform` is installed for this test: the check of a new stage is skipped.
-            .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
+            .env("CLYOTE_TRANSFORM_BIN", transform)
             .output()
             .unwrap()
     }
@@ -154,17 +183,15 @@ fn every_command_of_the_local_sections_names_the_one_pipeline() {
     let mut seen = 0;
     for heading in [DESTINATION, RAW, EXPORT, DERIVED] {
         for block in blocks(section(&guide, heading), "sh") {
-            for program in ["clyote", "clyote-ops", "clyote-transform"] {
-                for command in commands(block, program) {
-                    if command.starts_with("clyote pipeline create") {
-                        continue;
-                    }
-                    seen += 1;
-                    assert!(
-                        command.contains(&format!("--pipeline {PIPELINE}")),
-                        "{command}"
-                    );
+            for command in commands(block, "clyote") {
+                if command.starts_with("clyote create pipeline") {
+                    continue;
                 }
+                seen += 1;
+                assert!(
+                    command.split_whitespace().any(|word| word == PIPELINE),
+                    "{command}"
+                );
             }
         }
     }
@@ -181,14 +208,11 @@ fn the_destination_block_commands_work_as_written_and_write_the_document_shown()
             .iter()
             .map(|line| line.split_whitespace().nth(1).unwrap())
             .collect::<Vec<_>>(),
-        ["pipeline", "validate"]
+        ["create", "validate"]
     );
     let scratch = Scratch::new();
     let stdout = succeeded(&scratch.run_in(&scratch.0, script));
-    assert!(
-        stdout.contains("Pipeline is valid (1 selected stream(s))."),
-        "{stdout}"
-    );
+    assert!(stdout.contains("1 stream selected."), "{stdout}");
     assert_eq!(scratch.document(PIPELINE), blocks(section, "yaml")[0]);
     assert!(
         scratch
@@ -218,13 +242,13 @@ fn the_path_codes_of_the_table_are_the_codes_validate_gives() {
     let original = scratch.document(PIPELINE);
     let mut given = BTreeSet::new();
     for changed in [
-        original.replace(",\"path\":\"data/raw\"", ""),
-        original.replace("\"path\":\"data/raw\"", "\"path\":\"../raw\""),
+        original.replace("\n      path: data/raw", ""),
+        original.replace("path: data/raw", "path: ../raw"),
     ] {
         assert_ne!(changed, original);
         let path = scratch.bundle().join(PIPELINE);
         fs::write(&path, changed).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["--json", "validate", "--pipeline"])
             .arg(&path)
             .current_dir(scratch.bundle())
@@ -285,7 +309,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     let add = blocks(derived, "sh")[0];
     assert_eq!(
         commands(add, "clyote"),
-        [format!("clyote pipeline add --pipeline {PIPELINE} --with transform").as_str()]
+        [format!("clyote create stage --pipeline {PIPELINE} --kind transform").as_str()]
     );
     succeeded(&scratch.run_in(&scratch.bundle(), add));
 
@@ -296,26 +320,27 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
         "the stage the guide shows is not in the file:\n{pipeline}"
     );
     assert_eq!(
-        scratch.document("pipelines/pokeapi-raw/sql/pokemon.sql"),
+        scratch.document("pipelines/pokeapi-raw/sql/pokemon_clean.sql"),
         blocks(derived, "sql")[0]
     );
 
     // The whole Pipeline, stage included, validates offline.
-    let stdout = succeeded(&scratch.run_in(
+    let stdout = succeeded(&scratch.run_with(
         &scratch.bundle(),
-        &format!("clyote validate --pipeline {PIPELINE}\n"),
+        &format!("clyote validate {PIPELINE}\n"),
+        &scratch.accepting_transform(),
     ));
-    assert!(
-        stdout.contains("Pipeline is valid (1 selected stream(s))."),
-        "{stdout}"
-    );
+    assert!(stdout.contains("1 stream selected."), "{stdout}");
 
-    // The companion command is the last block of the section, and it names the stage's Pipeline.
-    let companion = blocks(derived, "sh")[1];
+    // The command that runs the stage is the last block of the section, and it names the
+    // stage and its Pipeline.
+    let run = blocks(derived, "sh")[1];
     assert_eq!(
-        commands(companion, "clyote-transform").len(),
-        1,
-        "{companion}"
+        commands(run, "clyote"),
+        [format!(
+            "clyote run {PIPELINE} --stage pokeapi-raw-transform --idempotency-key pokeapi-raw-transform-1"
+        )
+        .as_str()]
     );
 }
 
@@ -326,7 +351,7 @@ fn the_raw_run_is_the_one_command_that_sends_requests() {
     assert_eq!(raw.len(), 1);
     assert_eq!(
         commands(raw[0], "clyote"),
-        [format!("clyote run --pipeline {PIPELINE} --idempotency-key pokeapi-raw-1").as_str()]
+        [format!("clyote run {PIPELINE} --idempotency-key pokeapi-raw-1").as_str()]
     );
 }
 

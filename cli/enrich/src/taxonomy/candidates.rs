@@ -1,6 +1,6 @@
-//! The texts a classification reads, as `clyote-enrich taxonomy propose` finds them.
+//! The texts a classification reads, as `clyote enrich taxonomy propose` finds them.
 //!
-//! The pipeline's input is read from the start, through the same input run `clyote-enrich plan` uses but
+//! The pipeline's input is read from the start, through the same input run `clyote enrich plan` uses but
 //! over a store that remembers nothing, so the cursor of the pipeline neither limits the texts
 //! nor moves. Each input row becomes an item, and its text is what the classification reads for it:
 //! an input column, or the result of the operation before it, taken from the result cache. A result

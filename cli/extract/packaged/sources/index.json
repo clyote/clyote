@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "sources": {
+    "api": {
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.2.0",
+          "date": "2026-12-18",
+          "files": [
+            {
+              "path": "api/0.1.0/manifest.yaml",
+              "sha256": "e362d9c8670d515df5c55633286a0f7f269b86ccf1ef3acd298a2a4bcfa6d530"
+            }
+          ]
+        },
+        {
+          "version": "0.1.1",
+          "min_clyote": "0.2.0",
+          "date": "2026-12-22",
+          "files": [
+            {
+              "path": "api/0.1.1/manifest.yaml",
+              "sha256": "bc873dda0053c226caee0547f4780592f8e2f76fcc46f549fd17848b4aa0d6d3"
+            }
+          ]
+        }
+      ]
+    },
+    "gtfs-realtime": {
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.2.0",
+          "date": "2026-12-18",
+          "files": [
+            {
+              "path": "gtfs-realtime/0.1.0/manifest.yaml",
+              "sha256": "7254e92e42d702e089d538634d6d907acbc917f6afc30de7aceb3f2faff98750"
+            },
+            {
+              "path": "gtfs-realtime/0.1.0/gtfs-realtime.pb",
+              "sha256": "8237075ceb76b04b7e74df8a417c4d020966037a5e53abf93cb35a48d4b96a46"
+            }
+          ]
+        },
+        {
+          "version": "0.1.1",
+          "min_clyote": "0.2.0",
+          "date": "2026-12-22",
+          "files": [
+            {
+              "path": "gtfs-realtime/0.1.1/manifest.yaml",
+              "sha256": "73529214d4306c117ae1b2c71dd29efacd5e4a764cbab724940a8f3c569002cb"
+            },
+            {
+              "path": "gtfs-realtime/0.1.1/gtfs-realtime.pb",
+              "sha256": "8237075ceb76b04b7e74df8a417c4d020966037a5e53abf93cb35a48d4b96a46"
+            }
+          ]
+        }
+      ]
+    },
+    "pokeapi": {
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.2.0",
+          "date": "2026-12-18",
+          "files": [
+            {
+              "path": "pokeapi/0.1.0/manifest.yaml",
+              "sha256": "1d4cb47abfbe78f1f80b05c6be86a0d9fe2ca08844d5223cf8961f5b969012a5"
+            }
+          ]
+        },
+        {
+          "version": "0.1.1",
+          "min_clyote": "0.2.0",
+          "date": "2026-12-22",
+          "files": [
+            {
+              "path": "pokeapi/0.1.1/manifest.yaml",
+              "sha256": "008b7f48e0c453785e233b27cc8e6787c2e29f9aa29301345d39e9c9c92815d0"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,4 +1,4 @@
-//! Clyote Enrich's token limits. The executor checks them in a fixed order before each call, per call (the
+//! `clyote enrich`'s token limits. The executor checks them in a fixed order before each call, per call (the
 //! item's input, in the executor), then per Pipeline stage (`budget.max_tokens`), then global
 //! (`CLYOTE_TOKEN_LIMIT`, through [`GlobalTokens`]), and a refusal names the level that stopped it.
 //!

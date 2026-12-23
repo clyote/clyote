@@ -134,18 +134,24 @@ fn is_family_document(name: &str, doc: &serde_json::Value) -> bool {
         "mssql" => doc["kind"] == "mssql",
         // The BigQuery source family (`--features bigquery`).
         "bigquery" => doc["kind"] == "bigquery",
-        // The files source family, which clyote-transform and clyote-enrich register (adapters/files).
+        // The files source family, which clyote-transform and clyote enrich register (adapters/files).
         "files" => doc["kind"] == "files",
         // The view source family (`--features view`, adapters/clyote-view).
         "view" => doc["kind"] == "clyote-view",
-        // The Google Sheets source family (`--features sheets`): its document holds the tabs and the
-        // config_schema of its values.
+        // The Google Sheets source family (`--features sheets`): its document holds the tabs, and
+        // the config_schema of its values, which the core reads before the adapter.
         "sheets" => {
-            doc["sheets"].is_array()
+            doc["kind"] == "sheets"
+                && (doc["api_version"].is_null()
+                    || doc["api_version"] == clyote_core::product::document::API_VERSION)
+                && doc["sheets"].is_array()
                 && doc.as_object().is_some_and(|object| {
-                    object
-                        .keys()
-                        .all(|key| key == "sheets" || key == "config_schema")
+                    object.keys().all(|key| {
+                        matches!(
+                            key.as_str(),
+                            "api_version" | "kind" | "sheets" | "config_schema"
+                        )
+                    })
                 })
         }
         // The derived source family reads the config of its pipeline (core/runtime/src/derived).

@@ -7,13 +7,13 @@ you keep next to your source manifest.
 ## See what a source offers
 
 ```sh
-clyote discover --pipeline ./pipeline.yaml
+clyote list streams ./pipeline.yaml
 ```
 
-The output lists every stream the manifest declares, including streams a dynamic
+At a terminal the output is a table of the streams; with `--json`, or through a pipe, it lists every stream the manifest declares, including streams a dynamic
 resolver produces (`dynamic_streams`), each with `name`, `namespace`,
 `supported_sync_modes`, `cursor_field`, `primary_key`, and `json_schema`. A
-pipeline with `streams: []` makes `discover` list all of them. The list reflects
+Pipeline that selects no stream lists all of them. The list reflects
 the manifest, not an endpoint: Clyote does not probe a bare URL, so a source such
 as `https://pokeapi.co/api/v2/` needs a manifest that names its resources (a static
 list, or a dynamic resolver over the index, which discovers all 51 PokeAPI
@@ -27,30 +27,30 @@ the stream in the Pipeline's `streams`. Restore the item, or take the stream out
 
 ## Choose streams and sync modes
 
-`clyote pipeline create` creates the repository, vendors the manifest and writes one
+`clyote create pipeline` creates the repository, vendors the manifest and writes one
 Pipeline document. It only accepts static streams and never contacts the source. See the
-[CLI reference](../reference/cli.md#clyote-pipeline-create).
+[CLI reference](../reference/cli.md#clyote-create-pipeline).
 
 ```sh
 # every stream, full refresh
-clyote pipeline create --pipeline pokemon --source pokeapi \
+clyote create pipeline pokemon --source pokeapi \
   --destination local --destination-value path=/var/lib/clyote/pokemon \
   --destination-value format=parquet --dir ./pipelines-repo --all --yes
 
 # incremental where supported, full refresh elsewhere
 # (a manifest of your own goes under ./pipelines-repo/manifests/<id>/manifest.yaml)
-clyote pipeline create --pipeline events --source events \
+clyote create pipeline events --source events \
   --destination gcs --destination-value bucket=example-bucket \
   --destination-value format=parquet --dir ./pipelines-repo \
   --all --mode incremental --yes
 
 # named streams, each with its own mode
-clyote pipeline create --pipeline selected --source events \
+clyote create pipeline selected --source events \
   --destination local --destination-value path=/var/lib/clyote/selected \
   --destination-value format=parquet --dir ./pipelines-repo \
   --stream items --stream events:incremental --source-value page_size=50 --yes
 
-clyote validate --pipeline ./pipelines-repo/pipelines/selected/pipeline.yaml
+clyote validate ./pipelines-repo/pipelines/selected/pipeline.yaml
 ```
 
 An unknown name or unsupported mode is refused before any files are installed.
@@ -58,11 +58,11 @@ An unknown name or unsupported mode is refused before any files are installed.
 given only as a reference, with `--source-secret` or `--destination-secret`; the command never
 reads or writes its value.
 
-On a terminal, `clyote pipeline create` asks for each required value no flag gave (with
+On a terminal, `clyote create pipeline` asks for each required value no flag gave (with
 `--interactive`, for the optional ones without a default too) and prints the equivalent flags
 command; without a terminal, or with `--yes`, it never asks and names every missing value with
 its flag.
 
-`discover`, `dry-run` and `read` apply the same selection checks as `validate`:
+`list streams` and `sample` apply the same selection checks as `validate`:
 an undeclared or duplicate stream, or an incompatible sync mode, fails with a
 `CLY-STREAM-*` or `CLY-SYNC-MODE-*` code before any request.

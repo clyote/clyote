@@ -11,13 +11,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use clyote_core::commit::CursorStateKind;
+use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
-    SourceStreamDefinition,
+    SourceStreamDefinition, TableSample,
 };
 use serde_json::{Map, Value, json};
 use tiberius::{Client, Row};
@@ -25,7 +25,9 @@ use tokio::net::TcpStream;
 use tokio_util::compat::Compat;
 
 use crate::quote;
-use crate::source::{mssql_type_to_json_schema, row_to_json};
+use crate::source::{
+    ReadColumn, describe_read, describe_sql, mssql_type_to_json_schema, row_to_json, select_sql,
+};
 
 const PAGE_ROWS: usize = 512;
 
@@ -107,6 +109,16 @@ pub(crate) fn compile_dynamic_document(
                 ));
             }
         };
+        // Change capture reads the log, whatever cursor the stream names for a table read.
+        let by_time = !cdc_enabled
+            && clyote_core::execution::entry_cursor_is_datetime(entry).ok_or_else(|| {
+                clyote_core::diagnostic(
+                    "CLY-MSSQL-CURSOR-KIND-INVALID",
+                    "pipeline",
+                    format!("{path}/cursor_kind"),
+                    "cursor_kind must be `datetime` or `incrementing`, beside a cursor_field.",
+                )
+            })?;
         let (cursor_field, cursor_kind, supported_sync_modes) = if cdc_enabled {
             (
                 Some(CDC_CURSOR_COLUMN.to_owned()),
@@ -124,7 +136,11 @@ pub(crate) fn compile_dynamic_document(
             }
             (
                 Some(cf.to_owned()),
-                Some(SourceCursorKind::Incrementing),
+                Some(if by_time {
+                    SourceCursorKind::Datetime
+                } else {
+                    SourceCursorKind::Incrementing
+                }),
                 vec![SyncMode::FullRefresh, SyncMode::Incremental],
             )
         } else {
@@ -160,7 +176,13 @@ pub(crate) fn compile_dynamic_document(
             "schema": schema,
             "table": table,
             "cursor_field": cursor_field,
-            "cursor_kind": if cdc_enabled { "sync_token" } else { "incrementing" },
+            "cursor_kind": if cdc_enabled {
+                "sync_token"
+            } else if by_time {
+                "datetime"
+            } else {
+                "incrementing"
+            },
             "json_schema": null,
         }));
     }
@@ -364,6 +386,8 @@ pub(crate) trait TrackingSession {
         first: &str,
         second: &str,
     ) -> Result<Vec<String>, ExecutionError>;
+    /// Describe the columns a statement gives, without reading a row.
+    fn describe(&mut self, statement: &str) -> Result<Vec<ReadColumn>, ExecutionError>;
     /// Read every row as a JSON object, with an optional `BIGINT` bound to `@P1`.
     fn rows(&mut self, statement: &str, version: Option<i64>)
     -> Result<Vec<Value>, ExecutionError>;
@@ -428,6 +452,10 @@ impl TrackingSession for ClientSession<'_> {
             .collect())
     }
 
+    fn describe(&mut self, statement: &str) -> Result<Vec<ReadColumn>, ExecutionError> {
+        self.runtime.block_on(describe_read(self.client, statement))
+    }
+
     fn rows(
         &mut self,
         statement: &str,
@@ -469,6 +497,19 @@ pub(crate) fn require_snapshot_isolation(
     }
 }
 
+/// Refuse a table that has no Change Tracking: it has no changes to read.
+pub(crate) fn require_tracked_table(
+    session: &mut dyn TrackingSession,
+    schema: &str,
+    table: &str,
+) -> Result<(), ExecutionError> {
+    let fq_name = format!("{schema}.{table}");
+    match session.integer(MIN_VALID_VERSION_SQL, Some(fq_name.as_str()))? {
+        Some(_) => Ok(()),
+        None => Err(ExecutionError::Configuration),
+    }
+}
+
 /// Execute SQL Server Change Tracking CDC across selected streams.
 ///
 /// The retention check, the version that becomes the next cursor and every table read run in
@@ -507,6 +548,7 @@ fn read_tracked_streams(
     let mut records_used = 0usize;
     let mut pages_used = 0usize;
     let mut total_bytes = 0usize;
+    let page_limit = TableSample::run_pages(context.mode, context.limits);
     let selected_streams = context.selected_streams.clone();
 
     for selected in selected_streams {
@@ -529,12 +571,19 @@ fn read_tracked_streams(
         // The columns the pipeline lists for the stream: the snapshot and the changed rows select
         // only them, and what a change read returns beyond them is dropped.
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
-        let snapshot_select = crate::source::select_sql(selected_columns.as_deref(), None)?;
-        let changed_select = crate::source::select_sql(selected_columns.as_deref(), Some("t"))?;
+        let read = session.describe(&describe_sql(selected_columns.as_deref(), &table_sql)?)?;
+        let snapshot_select = select_sql(selected_columns.as_deref(), None, &read)?;
+        let changed_select = select_sql(selected_columns.as_deref(), Some("t"), &read)?;
+        let mut sample = TableSample::of(context.mode, context.limits);
 
+        // Only an incremental stream of a run that keeps positions has one. A full refresh, a
+        // sample and a read take a snapshot: they read and propose no version.
+        let tracked =
+            context.allow_incremental && selected.source_mode == SourceSyncMode::Incremental;
         let committed_version = context
             .committed_cursor_states
             .get(&selected.source_index)
+            .filter(|_| tracked)
             .map(parse_ct_version)
             .transpose()?;
 
@@ -571,8 +620,13 @@ fn read_tracked_streams(
                 .iter()
                 .map(|c| {
                     let q = quote(c).map_err(|_| ExecutionError::Configuration)?;
+                    // A money key is read as a decimal from the change table too.
+                    let value = match read.iter().find(|(name, _)| name == c) {
+                        Some((_, Some(decimal))) => format!("CAST(ct.{q} AS {decimal})"),
+                        _ => format!("ct.{q}"),
+                    };
                     Ok(format!(
-                        "ct.{q} AS {}",
+                        "{value} AS {}",
                         quote(&format!("__ct_pk_{c}"))
                             .map_err(|_| ExecutionError::Configuration)?
                     ))
@@ -641,7 +695,7 @@ fn read_tracked_streams(
                 context.observe_cdc(val[CDC_OP_COLUMN].as_str(), || None);
                 batch.push(val);
                 if batch.len() >= PAGE_ROWS {
-                    if pages_used >= context.limits.pages {
+                    if pages_used >= page_limit {
                         return Err(ExecutionError::Budget);
                     }
                     let emitted = batch.len();
@@ -654,10 +708,22 @@ fn read_tracked_streams(
                 }
             }
         } else {
+            // A table without Change Tracking would give a snapshot now and no changes to read
+            // later, so an incremental stream of one is refused before its first row.
+            if tracked {
+                require_tracked_table(session, schema, table)?;
+            }
             // Initial full snapshot pinned to current_version
-            let sql = format!("SELECT {snapshot_select} FROM {table_sql}");
+            let sql = match sample.row_limit() {
+                Some(rows) => format!("SELECT TOP ({rows}) {snapshot_select} FROM {table_sql}"),
+                None => format!("SELECT {snapshot_select} FROM {table_sql}"),
+            };
             let rows = session.rows(&sql, None)?;
             for row in rows {
+                if sample.full() {
+                    outcome.report.incomplete_sampling = true;
+                    break;
+                }
                 if records_used >= context.limits.records {
                     return Err(ExecutionError::Budget);
                 }
@@ -681,7 +747,7 @@ fn read_tracked_streams(
                 context.observe_cdc(val[CDC_OP_COLUMN].as_str(), || None);
                 batch.push(val);
                 if batch.len() >= PAGE_ROWS {
-                    if pages_used >= context.limits.pages {
+                    if pages_used >= page_limit {
                         return Err(ExecutionError::Budget);
                     }
                     let emitted = batch.len();
@@ -691,12 +757,13 @@ fn read_tracked_streams(
                     outcome.report.records += emitted;
                     outcome.report.pages += 1;
                     pages_used += 1;
+                    sample.page_sent();
                 }
             }
         }
 
         if !batch.is_empty() {
-            if pages_used >= context.limits.pages {
+            if pages_used >= page_limit {
                 return Err(ExecutionError::Budget);
             }
             let emitted = batch.len();
@@ -705,15 +772,17 @@ fn read_tracked_streams(
             outcome.report.pages += 1;
             pages_used += 1;
         }
-        let token = json!({
-            "mode": "cdc",
-            "version": current_version,
-        });
-        outcome.set_cursor_candidate(
-            selected.source_index,
-            CursorStateKind::SyncToken,
-            json!({ "state_type": "sync_token", "token": token.to_string() }),
-        )?;
+        if tracked {
+            let token = json!({
+                "mode": "cdc",
+                "version": current_version,
+            });
+            outcome.set_cursor_candidate(
+                selected.source_index,
+                CursorStateKind::SyncToken,
+                json!({ "state_type": "sync_token", "token": token.to_string() }),
+            )?;
+        }
     }
 
     Ok(())
@@ -756,6 +825,8 @@ mod tests {
         min_valid_version: i64,
         changes: Vec<Value>,
         table: Vec<Value>,
+        columns: Vec<ReadColumn>,
+        change_statements: Vec<String>,
     }
 
     impl FakeSession {
@@ -769,6 +840,8 @@ mod tests {
                     "__ct_op": "I", "__ct_ver": 7, "__ct_pk_id": 4, "id": 4, "name": "Dora"
                 })],
                 table: vec![json!({ "id": 1, "name": "Alice" })],
+                columns: vec![("id".to_owned(), None), ("name".to_owned(), None)],
+                change_statements: Vec::new(),
             }
         }
     }
@@ -805,6 +878,10 @@ mod tests {
                 .push(format!("primary key of {first}.{second}"));
             Ok(vec!["id".to_owned()])
         }
+        fn describe(&mut self, statement: &str) -> Result<Vec<ReadColumn>, ExecutionError> {
+            self.statements.push(statement.to_owned());
+            Ok(self.columns.clone())
+        }
         fn rows(
             &mut self,
             statement: &str,
@@ -813,6 +890,7 @@ mod tests {
             match version {
                 Some(version) => {
                     assert!(statement.contains("CHANGETABLE(CHANGES [dbo].[orders], @P1)"));
+                    self.change_statements.push(statement.to_owned());
                     self.statements.push(format!("changes since {version}"));
                     Ok(self.changes.clone())
                 }
@@ -870,11 +948,24 @@ mod tests {
         session: &mut FakeSession,
         committed: Option<i64>,
     ) -> (Result<(), ExecutionError>, ExecutionOutcome, Vec<Value>) {
+        let limits = Limits::default();
+        run_streams(session, committed, &["orders"], Mode::Extract, &limits)
+    }
+
+    fn run_streams(
+        session: &mut FakeSession,
+        committed: Option<i64>,
+        tables: &[&str],
+        mode: Mode,
+        limits: &Limits,
+    ) -> (Result<(), ExecutionError>, ExecutionOutcome, Vec<Value>) {
         let config = Map::new();
         let secret_references = BTreeMap::new();
         let pins = BTreeMap::new();
-        let limits = Limits::default();
-        let plan = vec![json!({ "schema": "dbo", "table": "orders" })];
+        let plan: Vec<Value> = tables
+            .iter()
+            .map(|table| json!({ "schema": "dbo", "table": table }))
+            .collect();
         let mut sink = CollectSink::default();
         let mut outcome = ExecutionOutcome::new();
         let committed_cursor_states = committed
@@ -886,18 +977,23 @@ mod tests {
         let mut context = SourceRunContext {
             config: &config,
             secret_references: &secret_references,
-            selected_streams: vec![SelectedStreamDescriptor {
-                source_index: 0,
-                stream_key: "[\"dbo\",\"orders\"]".to_owned(),
-                source_mode: SourceSyncMode::Incremental,
-                primary_key_paths: vec![vec!["id".into()]],
-                cursor_field: Some(CDC_CURSOR_COLUMN.into()),
-            }],
+            selected_streams: tables
+                .iter()
+                .enumerate()
+                .map(|(source_index, table)| SelectedStreamDescriptor {
+                    source_index,
+                    stream_key: format!("[\"dbo\",\"{table}\"]"),
+                    source_mode: SourceSyncMode::Incremental,
+                    primary_key_paths: vec![vec!["id".into()]],
+                    cursor_field: Some(CDC_CURSOR_COLUMN.into()),
+                })
+                .collect(),
             adapter_plan: None,
             committed_cursor_states,
-            limits: &limits,
-            mode: Mode::Extract,
-            allow_incremental: true,
+            limits,
+            mode,
+            // A sample keeps no position, so its streams read snapshots.
+            allow_incremental: matches!(mode, Mode::Extract),
             pins: &pins,
             http: &mut NoHttp,
             secrets: &mut NoSecret,
@@ -922,6 +1018,7 @@ mod tests {
                 "SET TRANSACTION ISOLATION LEVEL SNAPSHOT".to_owned(),
                 "BEGIN TRANSACTION".to_owned(),
                 "SELECT CHANGE_TRACKING_CURRENT_VERSION()".to_owned(),
+                "SELECT TOP (0) * FROM [dbo].[orders]".to_owned(),
                 "SELECT CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(@P1)) -- dbo.orders".to_owned(),
                 "primary key of dbo.orders".to_owned(),
                 "changes since 5".to_owned(),
@@ -947,6 +1044,8 @@ mod tests {
                 "SET TRANSACTION ISOLATION LEVEL SNAPSHOT".to_owned(),
                 "BEGIN TRANSACTION".to_owned(),
                 "SELECT CHANGE_TRACKING_CURRENT_VERSION()".to_owned(),
+                "SELECT TOP (0) * FROM [dbo].[orders]".to_owned(),
+                "SELECT CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(@P1)) -- dbo.orders".to_owned(),
                 "SELECT * FROM [dbo].[orders]".to_owned(),
                 "COMMIT TRANSACTION".to_owned(),
             ]
@@ -954,6 +1053,76 @@ mod tests {
         assert_eq!(records[0]["_clyote_cdc_op"], json!("r"));
         assert_eq!(records[0][CDC_CURSOR_COLUMN], json!("9"));
         assert!(outcome.next_cursor_states.contains_key(&0));
+    }
+
+    #[test]
+    fn money_is_cast_in_the_snapshot_and_in_the_changes_key_included() {
+        let columns = vec![
+            ("id".to_owned(), Some("decimal(19,4)")),
+            ("fee".to_owned(), Some("decimal(10,4)")),
+        ];
+        let mut session = FakeSession::new();
+        session.columns = columns.clone();
+        run(&mut session, None).0.expect("initial read");
+        assert!(session.statements.contains(
+            &"SELECT CAST([id] AS decimal(19,4)) AS [id], CAST([fee] AS decimal(10,4)) AS [fee] \
+              FROM [dbo].[orders]"
+                .to_owned()
+        ));
+
+        let mut session = FakeSession::new();
+        session.columns = columns;
+        run(&mut session, Some(5)).0.expect("change read");
+        let changes = &session.change_statements[0];
+        for part in [
+            "CAST(ct.[id] AS decimal(19,4)) AS [__ct_pk_id]",
+            "CAST(t.[id] AS decimal(19,4)) AS [id]",
+            "CAST(t.[fee] AS decimal(10,4)) AS [fee]",
+            "ON ct.[id] = t.[id]",
+        ] {
+            assert!(changes.contains(part), "{part} is not in {changes}");
+        }
+    }
+
+    #[test]
+    fn a_sample_takes_its_page_of_each_captured_table_and_succeeds() {
+        let mut session = FakeSession::new();
+        session.table = (0..600).map(|id| json!({ "id": id })).collect();
+        let limits = Limits::default();
+        let (result, outcome, records) = run_streams(
+            &mut session,
+            None,
+            &["orders", "events"],
+            Mode::Sample { pages: 1 },
+            &limits,
+        );
+        result.expect("sample");
+        assert_eq!(records.len(), 1_024);
+        assert_eq!(outcome.report.records, 1_024);
+        assert_eq!(outcome.report.pages, 2);
+        assert!(outcome.report.incomplete_sampling);
+        assert!(outcome.next_cursor_states.is_empty());
+        for table in ["orders", "events"] {
+            assert!(
+                session
+                    .statements
+                    .contains(&format!("SELECT TOP (513) * FROM [dbo].[{table}]"))
+            );
+        }
+
+        // A table no longer than the sample is read whole.
+        let mut session = FakeSession::new();
+        session.table = (0..512).map(|id| json!({ "id": id })).collect();
+        let (result, outcome, records) = run_streams(
+            &mut session,
+            None,
+            &["orders"],
+            Mode::Sample { pages: 1 },
+            &limits,
+        );
+        result.expect("sample");
+        assert_eq!(records.len(), 512);
+        assert!(!outcome.report.incomplete_sampling);
     }
 
     #[test]
@@ -987,5 +1156,28 @@ mod tests {
         );
         assert!(records.is_empty());
         assert!(outcome.next_cursor_states.is_empty());
+    }
+
+    #[test]
+    fn a_dynamic_stream_reads_by_the_kind_of_cursor_it_names() {
+        let entry = json!({"name":"orders","sync_mode":"incremental","cursor_field":"updated_at","cursor_kind":"datetime"});
+        let compile = |pipeline: Value, cdc| compile_dynamic_document(&pipeline, "dbo", cdc);
+        let plan = compile(json!({"streams":[entry]}), false).unwrap();
+        assert_eq!(
+            plan.streams[0].cursor_kind,
+            Some(SourceCursorKind::Datetime)
+        );
+        assert_eq!(plan.adapter_plan["queries"][0]["cursor_kind"], "datetime");
+        // Change capture reads the log, whatever the stream says about a column.
+        let captured = compile(json!({"streams":[entry]}), true).unwrap();
+        assert_eq!(
+            captured.streams[0].cursor_kind,
+            Some(SourceCursorKind::SyncToken)
+        );
+        let alone = json!({"streams":[{"name":"orders","cursor_kind":"datetime"}]});
+        assert_eq!(
+            compile(alone, false).unwrap_err().code,
+            "CLY-MSSQL-CURSOR-KIND-INVALID"
+        );
     }
 }

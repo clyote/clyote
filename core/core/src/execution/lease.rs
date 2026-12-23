@@ -682,7 +682,7 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
             &merged,
             self.policy.renewal_timeout,
         )
-        .map_err(|_| ExecutionError::Lease)?;
+        .map_err(reservation_error)?;
         Ok(())
     }
 

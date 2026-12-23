@@ -1,4 +1,5 @@
-# Example GKE CronJob for periodic `clyote run` invocations. Not tested in a cluster.
+# Example GKE CronJob for periodic `clyote run` invocations. A hosted job runs it on a kind cluster with
+# a test image and a test Pipeline. It has not run on GKE.
 # Runs `clyote run` directly (no HTTP endpoint, so no serve token applies).
 # Replace `<version>@sha256:<image-digest>` in the image reference with the version tag and digest from
 # the release asset `image-digest.txt` (the release workflow never pushes `:latest`).
@@ -44,7 +45,6 @@ spec:
               image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
               args:
                 - "run"
-                - "--pipeline"
                 - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
                 - "--idempotency-key"
                 - "$(CLYOTE_JOB_NAME)"

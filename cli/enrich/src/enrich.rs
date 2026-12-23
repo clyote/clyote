@@ -17,12 +17,12 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arrow::array::RecordBatch;
-use arrow::datatypes::SchemaRef;
+use arrow::datatypes::{DataType, FieldRef, SchemaRef};
 use arrow::json::ReaderBuilder;
-use clyote_core::execution::{DeduplicationProgress, ExecutionError};
+use clyote_core::execution::{CODE_OUTPUT_ROWS_INVALID, DeduplicationProgress, ExecutionError};
 use clyote_enrich::stats::{OperationRows, OperationRunStats};
 use clyote_enrich::{
     Checkpoint, EnrichBlock, EnrichedRow, ExecItem, Executor, GlobalTokens, Level, LimitReached,
@@ -39,6 +39,7 @@ use crate::batch::{BatchStage, Step, Unaccounted, Waiting};
 use crate::models::ModelFactory;
 use crate::notice::{self, Concern, Stop};
 use crate::plans::{BATCH_ROWS, Skips, TablePlan, Window, WindowFilter, input_count, item_limit};
+use crate::progress::Progress;
 use crate::spend::Journal;
 use clyote_core::destinations::DestinationStore;
 
@@ -60,6 +61,8 @@ pub struct Totals {
     pub items_skipped_too_large: u64,
     /// The retries of the model calls, by the reason of each.
     pub retries: RetryReasons,
+    /// The stage sets no `model.pricing`, so `cost_usd` says nothing about what was paid.
+    pub unpriced: bool,
 }
 
 impl Totals {
@@ -86,6 +89,11 @@ impl SharedTotals {
 
     pub fn get(&self) -> Totals {
         *self.lock()
+    }
+
+    /// Notes that the run has no price list.
+    pub fn set_unpriced(&self, unpriced: bool) {
+        self.lock().unpriced = unpriced;
     }
 }
 
@@ -182,6 +190,14 @@ pub fn refuse_row(stage: &str, error: &crate::plans::RowError) -> ExecutionError
     stop_about(Stop::REFUSED, error.code, &concern)
 }
 
+/// Reports rows that do not fit their table. No repeat of the run can succeed until the Pipeline
+/// or its input changes, so the failure is not [`ExecutionError::Configuration`], which a
+/// scheduler may retry.
+fn output_invalid(concern: &Concern) -> ExecutionError {
+    notice::stopped_about(Stop::REFUSED, Some(CODE_OUTPUT_ROWS_INVALID), None, concern);
+    ExecutionError::OutputRowsInvalid
+}
+
 /// Reports the stop of the stage with the registered code that names it, and fails the stage.
 fn stop_with_code(stop: Stop, code: &'static str) -> ExecutionError {
     stop_about(stop, code, &Concern::default())
@@ -213,6 +229,8 @@ pub struct EnrichProducer {
     batch: Option<(Arc<BatchStage>, SharedWaiting)>,
     /// `--backfill`: the analysis fields to fill in. Only the rows that lack one of them are asked.
     pub backfill: Option<Vec<String>>,
+    /// A person reads the run: say on standard error how far it is.
+    pub progress: bool,
     /// The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.
     global: Option<Arc<dyn GlobalTokens>>,
     /// Where a stop at a token total is reported.
@@ -242,6 +260,7 @@ impl EnrichProducer {
             targets: BTreeMap::new(),
             batch: None,
             backfill: None,
+            progress: false,
             global: None,
             limit: SharedLimit::default(),
         }
@@ -288,12 +307,9 @@ impl EnrichProducer {
         let output = self.block.outputs.iter().find(|o| o.table == table);
         match (output, self.tables.get(table), self.targets.get(table)) {
             (Some(output), Some(plan), Some(target)) => Ok((output, plan, target)),
-            _ => Err(refuse(
-                &self.pipeline,
-                "ENR-OUTPUT-INVALID",
-                &format!("/enrich/outputs/{table}"),
-                "The table is not an output of the enrich stage.",
-            )),
+            _ => Err(output_invalid(&Concern::default().pointer(
+                &crate::validate::at_stage(&self.pipeline, &format!("/enrich/outputs/{table}")),
+            ))),
         }
     }
 
@@ -466,6 +482,15 @@ impl EnrichProducer {
             let mut visited = false;
             let mut all_retryable = true;
             let mut done_items = 0u64;
+            let mut progress = self.progress.then(|| {
+                Progress::new(
+                    &table,
+                    window_items,
+                    self.block.rate.requests_per_minute,
+                    self.block.rate.tokens_per_minute,
+                    Instant::now(),
+                )
+            });
             for window in replay_chunks.chain(online_chunks) {
                 let Window { items, skipped } = window?;
                 self.totals.lock().skips.add(&skipped);
@@ -478,8 +503,19 @@ impl EnrichProducer {
                     continue;
                 }
                 visited = true;
-                let outcome = executor_session.run(&items, &mut |_: &Checkpoint| {
+                let calls_before = self.totals.get().provider_calls;
+                let outcome = executor_session.run(&items, &mut |at: &Checkpoint| {
                     let _ = sender.try_send(());
+                    if let Some(line) = progress.as_mut().and_then(|progress| {
+                        progress.line(
+                            done_items + at.items_done,
+                            calls_before + at.provider_calls,
+                            at,
+                            Instant::now(),
+                        )
+                    }) {
+                        eprintln!("{line}");
+                    }
                     Ok(())
                 });
                 self.totals.lock().add(&outcome.stats);
@@ -572,7 +608,7 @@ impl EnrichProducer {
             .count() as u64
     }
 
-    /// A backfill visits only the rows that lack a named field.
+    /// The rows a backfill visits (see [`Executor::backfill_visits`]).
     fn backfill_items(
         &self,
         executor: &Executor,
@@ -580,7 +616,7 @@ impl EnrichProducer {
     ) -> Result<Vec<ExecItem>, ExecutionError> {
         if self.backfill.is_some() {
             let needed = executor
-                .analysis_needs_call(&items, self.cache.as_ref())
+                .backfill_visits(&items, self.cache.as_ref())
                 .map_err(|_| {
                     notice::stopped(Stop::INPUT_FAILED, None, Some("backfill"));
                     ExecutionError::Sink
@@ -858,36 +894,91 @@ fn output_rows(
         .collect()
 }
 
+/// The first column of `target` that `rows` do not fit, and the type of the value that does not.
+/// Looked for only after the rows were refused as a whole. A required column that holds nothing
+/// is found as `null`. The value itself is never returned.
+fn unfit_column(target: &SchemaRef, rows: &[Value]) -> Option<(FieldRef, &'static str)> {
+    target.fields().iter().find_map(|field| {
+        let alone = std::sync::Arc::new(arrow::datatypes::Schema::new(vec![field.clone()]));
+        let fits = |row: &Value| {
+            let Ok(mut text) = serde_json::to_vec(row) else {
+                return false;
+            };
+            text.push(b'\n');
+            ReaderBuilder::new(alone.clone())
+                .build(std::io::Cursor::new(text))
+                .is_ok_and(|mut reader| reader.all(|batch| batch.is_ok()))
+        };
+        let row = rows.iter().find(|row| !fits(row))?;
+        Some((field.clone(), json_type(&row[field.name().as_str()])))
+    })
+}
+
+/// The JSON Schema type of `value`.
+fn json_type(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(number) if number.is_i64() || number.is_u64() => "integer",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+/// The type a table schema declares for a column of this Arrow type, in the words of the schema.
+fn declared_type(data_type: &DataType) -> &'static str {
+    match data_type {
+        DataType::Boolean => "boolean",
+        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => "integer",
+        DataType::Float16 | DataType::Float32 | DataType::Float64 => "number",
+        DataType::Decimal128(..) | DataType::Decimal256(..) => "number",
+        DataType::Date32 | DataType::Date64 => "date",
+        DataType::Timestamp(..) => "date-time",
+        DataType::List(_) | DataType::LargeList(_) => "array",
+        DataType::Struct(_) | DataType::Map(..) => "object",
+        _ => "string",
+    }
+}
+
 /// The rows as Arrow batches typed by the table's declared schema. A row that does not fit it (a
-/// required column that holds nothing) refuses the stage.
+/// value of another type, or a required column that holds nothing) refuses the stage, naming the
+/// column, the type it declares and the type found.
 fn to_batches(
     stage: &str,
     target: &SchemaRef,
     table: &str,
     rows: &[Value],
 ) -> Result<Vec<RecordBatch>, ExecutionError> {
-    let invalid = |reason: String| {
-        refuse(
-            stage,
-            "ENR-OUTPUT-INVALID",
-            &format!("/output/stream_schemas/{table}"),
-            &format!("The enriched rows do not fit the declared table schema: {reason}"),
-        )
+    let invalid = |unfit: Option<(FieldRef, &'static str)>| {
+        let mut path = format!("/output/stream_schemas/{table}");
+        if let Some((field, _)) = &unfit {
+            path.push_str("/properties/");
+            path.push_str(&field.name().replace('~', "~0").replace('/', "~1"));
+        }
+        let mut concern = Concern::default().pointer(&crate::validate::at_stage(stage, &path));
+        if let Some((field, found)) = &unfit {
+            concern = concern
+                .column(field.name())
+                .types(declared_type(field.data_type()), found);
+        }
+        output_invalid(&concern)
     };
     // The rows go through their JSON text, not through serde: a number of the workspace's JSON values
     // is not a primitive to a serializer.
     let mut text = Vec::new();
     for row in rows {
-        serde_json::to_writer(&mut text, row).map_err(|error| invalid(error.to_string()))?;
+        serde_json::to_writer(&mut text, row).map_err(|_| invalid(None))?;
         text.push(b'\n');
     }
     let reader = ReaderBuilder::new(target.clone())
         .with_batch_size(BATCH_ROWS)
-        .build(std::io::Cursor::new(text))
-        .map_err(|error| invalid(error.to_string()))?;
+        .build(std::io::Cursor::new(&text))
+        .map_err(|_| invalid(None))?;
     let mut batches = Vec::new();
     for batch in reader {
-        batches.push(batch.map_err(|error| invalid(error.to_string()))?);
+        batches.push(batch.map_err(|_| invalid(unfit_column(target, rows)))?);
     }
     Ok(batches)
 }

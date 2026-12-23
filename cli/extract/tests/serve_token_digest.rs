@@ -1,4 +1,4 @@
-//! `clyote serve-token-digest` prints the SHA-256 digest of a serve token read on standard input.
+//! `clyote serve token-digest` prints the SHA-256 digest of a serve token read on standard input.
 //! It never takes the token as an argument and never prints it.
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
@@ -10,8 +10,8 @@ const TOKEN_DIGEST: &str =
     "sha256:ad86667274798dd52df5ae731ebbd44d058f5cb8831e08c72112326b9fc2eb0c";
 
 fn digest(args: &[&str], stdin: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .arg("serve-token-digest")
+    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["serve", "token-digest"])
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -84,8 +84,8 @@ fn a_token_given_as_an_argument_is_refused_and_not_echoed() {
 
 #[test]
 fn the_command_is_listed_and_explained_in_help() {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .args(["serve-token-digest", "--help"])
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["serve", "token-digest", "--help"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(0));

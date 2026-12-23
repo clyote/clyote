@@ -1,8 +1,8 @@
-//! `clyote-ops gc` for a local destination. It collects the staged objects under
+//! The collection of `clyote ops clean` for a local destination. It collects the staged objects under
 //! `_clyote/staging/<pipeline>/` that no committed view or history references and that no live
 //! run owns (`LocalObjectStore::collect_staging_garbage`), and with `--files` also the landed raw
 //! files under `<path>/raw/<raw_path>/_files/<raw_name>/` that no committed row references
-//! (`clyote_local::files_gc`). Without `--delete` both are only listed.
+//! (`clyote_local::files_gc`). With `--plan` both are only listed.
 use clyote_runtime::exit::operator_commit_error;
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS, Exit};
 use std::{process::ExitCode, time::Duration};
@@ -105,7 +105,7 @@ pub(super) fn gc_local(
         let raw_path = loaded.raw_path();
         let options = LocalFilesGcOptions {
             min_age,
-            delete: args.delete,
+            delete: args.delete && super::removes_files(args.pipeline.as_deref()),
             timeout,
             max_listed_files: args.max_objects,
             cancellation: Some(&crate::cancellation::HistoryCancellation),
@@ -129,7 +129,17 @@ pub(super) fn gc_local(
         diagnostic.map(|diagnostic| operator_commit_error(&CommitError::HistoryRead(diagnostic)))
     };
     let staging_stopped = stopped(staging.stopped);
-    let files_stopped = files.as_ref().and_then(|report| stopped(report.stopped));
+    let unmatched = files.as_ref().is_some_and(|report| report.unmatched);
+    if unmatched {
+        super::say_files_unmatched(&root.join("raw").join(loaded.raw_path()).join("_files"));
+    }
+    let files_stopped = files.as_ref().and_then(|report| {
+        if report.unmatched {
+            Some(super::FILES_NOT_UNDER_PATH)
+        } else {
+            stopped(report.stopped)
+        }
+    });
     print_report(
         args.json,
         &root,
@@ -263,7 +273,7 @@ fn print_report(json: bool, root: &std::path::Path, report: &Report<'_>) {
         files.skipped.len(),
         files.failed.len()
     );
-    if let Some(code) = report.files_stopped {
+    if let Some(code) = report.files_stopped.filter(|_| !files.unmatched) {
         println!(
             "Stopped before deleting {} files: {code}. Run again to continue.",
             files.not_attempted.len()

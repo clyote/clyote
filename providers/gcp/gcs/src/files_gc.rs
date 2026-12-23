@@ -4,7 +4,9 @@
 //! A run that dies after uploading a file and before the pointer commit leaves an object that
 //! nothing names. A file is deleted only when all of these hold:
 //!
-//! * no row of a committed part carries its `gs://` path in `_clyote_file_path`. Every part of the
+//! * no row of a committed part carries its path in `_clyote_file_path`, compared from below
+//!   `raw/<raw_path>/_files/` so that a copy under another bucket or prefix keeps its files. Every
+//!   part of the
 //!   pointer's stream views that can hold the column is read by projection, and the references are
 //!   struck from the candidates; a failure, the deadline or the cancellation anywhere in that
 //!   traversal ends the collection with nothing deleted;
@@ -23,6 +25,7 @@ use clyote_core::commit::{
 use clyote_core::execution::CancellationPort;
 use clyote_gcs_client::StorageClient;
 use clyote_object_store::{ListingFailure, ObjectStore};
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -81,6 +84,9 @@ pub struct FilesGarbage {
     /// operation was cancelled; they are untouched.
     pub not_attempted: Vec<StagedListing>,
     pub stopped: Option<HistoryReadDiagnostic>,
+    /// Committed rows name files and not one of them is an object listed here, so this is not
+    /// where they were landed: nothing is deleted or listed as unreferenced.
+    pub unmatched: bool,
 }
 
 /// The least age a landed file needs: `min_age`, and never less than [`FILES_MIN_AGE_FLOOR`].
@@ -99,6 +105,17 @@ fn files_prefix(target: FilesTarget<'_>, dir: &str) -> String {
     } else {
         format!("{prefix}/{folder}")
     }
+}
+
+/// What follows the files folder of `raw_path` in an object name or a `gs://` URI: the part that
+/// stays the same when the objects are copied to another bucket or prefix.
+fn below_files<'a>(path: &'a str, raw_path: &str) -> Option<&'a str> {
+    let marker = format!(
+        "{RAW_DIRECTORY}/{}/{FILES_DIRECTORY}/",
+        raw_path.trim_matches('/')
+    );
+    let at = path.rfind(&marker)?;
+    (at == 0 || path[..at].ends_with('/')).then(|| &path[at + marker.len()..])
 }
 
 /// The landed-file collection of an object store: the files a pipeline landed that no committed
@@ -173,18 +190,26 @@ impl<C: StorageClient> FileGarbageCollection for ObjectStore<C> {
             listed: listed.len() as u64,
             ..FilesGarbage::default()
         };
+        let key = |object: &StagedListing| {
+            below_files(&object.path, target.raw_path)
+                .unwrap_or(&object.path)
+                .to_owned()
+        };
+        let here = listed.iter().map(key).collect::<HashSet<_>>();
         let candidates = listed
             .iter()
             .filter(|object| object.updated_at < cutoff && !object.path.ends_with('/'))
-            .map(|object| object.path.clone())
+            .map(key)
             .collect::<HashSet<_>>();
         let count = report.listed;
         let after_listing = |error: CommitError| ListingFailure::new(error, count);
-        let garbage = unreferenced_files(self, target, candidates, options, &mut history)
+        let garbage = unreferenced_files(self, target, candidates, &here, options, &mut history)
             .map_err(after_listing)?;
+        report.unmatched = garbage.is_none();
+        let garbage = garbage.unwrap_or_default();
         let mut pending = listed
             .into_iter()
-            .filter(|object| garbage.contains(&object.path))
+            .filter(|object| garbage.contains(&key(object)))
             .collect::<Vec<_>>()
             .into_iter();
         while let Some(object) = pending.next() {
@@ -218,20 +243,27 @@ impl<C: StorageClient> FileGarbageCollection for ObjectStore<C> {
 }
 
 /// The candidates left after every reference of every readable view was struck. Empty when
-/// the pipeline has no pointer: nothing is known unused.
+/// the pipeline has no pointer: nothing is known unused. `None` when rows name files and not one
+/// of those is in `here`, what the listings held.
 fn unreferenced_files<C: StorageClient>(
     store: &mut ObjectStore<C>,
     target: FilesTarget<'_>,
     mut candidates: HashSet<String>,
+    here: &HashSet<String>,
     options: &FilesGcOptions<'_>,
     history: &mut HistoryReadContext<'_>,
-) -> Result<HashSet<String>, CommitError> {
-    let scheme = format!("gs://{}/", store.bucket);
+) -> Result<Option<HashSet<String>>, CommitError> {
     let read_paths = options.read_paths;
-    let references = move |name: &str, bytes: &[u8]| -> Result<Vec<String>, ()> {
+    let (named, found_here) = (Cell::new(false), Cell::new(false));
+    let references = |name: &str, bytes: &[u8]| -> Result<Vec<String>, ()> {
         Ok(read_paths(name, bytes)?
             .into_iter()
-            .filter_map(|path| path.strip_prefix(&scheme).map(str::to_owned))
+            .filter_map(|path| {
+                named.set(true);
+                let below = below_files(&path, target.raw_path)?;
+                found_here.set(found_here.get() || here.contains(below));
+                Some(below.to_owned())
+            })
             .collect())
     };
     let selected = |key: &str| {
@@ -248,7 +280,13 @@ fn unreferenced_files<C: StorageClient>(
         options.timeout,
         history,
     )?;
-    Ok(if known { candidates } else { HashSet::new() })
+    if !known {
+        return Ok(Some(HashSet::new()));
+    }
+    // The traversal stops early only once every candidate is struck, so with a candidate left
+    // every reference was seen.
+    let unmatched = named.get() && !found_here.get() && !candidates.is_empty();
+    Ok((!unmatched).then_some(candidates))
 }
 
 #[cfg(test)]

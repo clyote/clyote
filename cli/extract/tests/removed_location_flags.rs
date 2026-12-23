@@ -3,7 +3,7 @@
 use std::process::Command;
 
 fn clyote() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
 }
 
 #[test]
@@ -16,38 +16,29 @@ fn removed_location_flags_exit_64_with_replacement_and_help_path() {
                 "orders",
                 "--pipeline",
                 "pipeline.yaml",
-                "--run-id",
-                "00000000-0000-0000-0000-000000000001",
             ],
             "--pipeline-id",
             "clyote status --help",
         ),
         (
-            &[
-                "status",
-                "--database",
-                "state.duckdb",
-                "--run-id",
-                "00000000-0000-0000-0000-000000000001",
-            ],
+            &["status", "--database", "state.duckdb"],
             "--database",
             "clyote status --help",
         ),
         (
             &[
-                "state",
                 "reset",
+                "state",
                 "--pipeline-id",
                 "orders",
                 "--pipeline",
                 "pipeline.yaml",
-                "--stream-key",
+                "--stream",
                 "items",
-                "--confirm",
-                "items",
+                "--yes",
             ],
             "--pipeline-id",
-            "clyote state reset --help",
+            "clyote reset state --help",
         ),
         (
             &[
@@ -86,8 +77,8 @@ fn removed_location_flags_exit_64_with_replacement_and_help_path() {
             "expected stderr to name removed flag {flag} for {args:?}; stderr:\n{stderr}"
         );
         assert!(
-            stderr.contains("--pipeline"),
-            "expected stderr to name replacement --pipeline for {args:?}; stderr:\n{stderr}"
+            stderr.contains("name the pipeline instead"),
+            "expected stderr to name the replacement for {args:?}; stderr:\n{stderr}"
         );
         assert!(
             stderr.contains(help_path),

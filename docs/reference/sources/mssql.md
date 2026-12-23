@@ -1,6 +1,6 @@
 # SQL Server source
 
-The `mssql` source type reads tables of a SQL Server database. A stream with a `cursor_field` can run `incremental`; with `replication_method: cdc` it reads Change Tracking.
+The `mssql` source type reads tables of a SQL Server database. A stream with a `cursor_field` can run `incremental`; with `replication_method: cdc` it reads Change Tracking. How the cursor column is read: [database cursor columns](README.md#cursor-columns-of-database-sources).
 
 - [Change capture](../change-capture.md): what SQL Server needs for Change Tracking.
 - [SQL Server destination](../destinations/mssql.md).
@@ -16,7 +16,14 @@ The `mssql` source type reads tables of a SQL Server database. A stream with a `
 | Change capture | Yes. `replication_method: cdc`, by Change Tracking (with `ALLOW_SNAPSHOT_ISOLATION` on). Experimental. |
 | What a stream is | One table. |
 | Required settings | `host`, `database`. |
-| Against a real server | Tested against the SQL Server 2019 engine (Azure SQL Edge) and stand-ins. Change Tracking capture was not run against a real server. |
+| Against a real server | The CI tests run the `clyote` executable against a SQL Server 2022 server: whole tables, a `cursor_field` stream and Change Tracking capture. Not run against a managed service. |
+
+## Values
+
+- **`decimal` and `numeric`** are numbers with every digit the server sends, the zeros of the scale included. `money` and `smallmoney` are decimals with four places, and exact.
+- **`datetime`** counts in steps of 1/300 of a second, and is written as the server shows it, rounded to .000, .003 or .007.
+
+This holds for a read of the table and for change capture.
 
 ## Column selection
 

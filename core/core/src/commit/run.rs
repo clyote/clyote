@@ -153,6 +153,8 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
                 ExecutionError::DedupBufferExceeded => "CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED",
                 ExecutionError::SourceOriginMismatch => "CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH",
                 ExecutionError::CursorBeyondCeiling => "CLY-EXECUTION-CURSOR-BEYOND-CEILING",
+                ExecutionError::CursorUnreadable { .. } => "CLY-EXECUTION-CURSOR-UNREADABLE",
+                ExecutionError::SourceRefused(refusal) => refusal.code,
                 ExecutionError::RepairCursorMissing => "CLY-REPAIR-CURSOR-MISSING",
                 ExecutionError::RepairDedupMemory(_) => "CLY-REPAIR-DEDUP-MEMORY",
                 ExecutionError::RepairDedupRead => "CLY-REPAIR-DEDUP-READ",
@@ -175,6 +177,7 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
                 }
                 ExecutionError::EmptyOverwriteRejected => "empty_overwrite_rejected",
                 ExecutionError::QualityCheckFailed => crate::quality::CODE_CHECK_FAILED,
+                ExecutionError::OutputRowsInvalid => crate::execution::CODE_OUTPUT_ROWS_INVALID,
                 _ => "execution_failed",
             }
         }
@@ -526,6 +529,7 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
                 | ExecutionError::RepairDedupRead
                 | ExecutionError::RepairReplaceMemory(_)
                 | ExecutionError::RepairReplaceRead
+                | ExecutionError::SourceRefused(_)
                 | ExecutionError::QualityCheckFailed,
             ),
         ) => {
@@ -548,6 +552,13 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
             ))
         }
         Err(error) => {
+            // The code alone does not say which stream or field.
+            if let crate::execution::CommittedExecutionError::Execution(
+                inner @ ExecutionError::CursorUnreadable { .. },
+            ) = &error
+            {
+                eprintln!("run {run_id}: {inner}");
+            }
             // A record the mapper refused persists its own mapping code; the stream, field
             // and record ordinal (never the value) are in the run's terminal event.
             let materialized = crate::commit::materialize_run_manifest(

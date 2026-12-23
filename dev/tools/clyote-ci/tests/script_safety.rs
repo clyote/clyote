@@ -17,14 +17,18 @@ const IAM_LABEL: &str = "575b67c1b18fd342117b05a03acfda11";
 /// credentials.
 const POSTGRES_SOURCE_RUNS: usize = 6;
 /// The cargo runs of the PostgreSQL script: the six source checks, the 37 destination checks of
-/// the adapter, the 2 end-to-end checks of the binary and the 2 stage checks (a Transform and an
-/// Enrich stage writing a table), each one exact ignored test. The logical-replication check runs
-/// only when `CLYOTE_TEST_PG_CDC_PORT` names a second server, which these tests do not set.
-const POSTGRES_CARGO_RUNS: usize = POSTGRES_SOURCE_RUNS + 37 + 2 + 2;
+/// the adapter, the 2 end-to-end checks of the binary, the 3 reads of the server as a source by
+/// the binary (whole tables, an integer cursor, a date cursor) and the 2 stage checks (a Transform
+/// and an Enrich stage writing a table), each one exact ignored test. The logical-replication
+/// checks run only when `CLYOTE_TEST_PG_CDC_PORT` names a second server, which these tests do not
+/// set.
+const POSTGRES_CARGO_RUNS: usize = POSTGRES_SOURCE_RUNS + 37 + 2 + 3 + 2;
 /// The cargo runs of the MySQL script: 6 adapter checks (the two source tests included), 39
-/// destination checks, the 2 end-to-end checks of the binary and the 3 operator checks (`serve`,
-/// `status`, `history`), each one exact ignored test.
-const MYSQL_CARGO_RUNS: usize = 6 + 39 + 2 + 3;
+/// destination checks, the 2 end-to-end checks of the binary, the 7 reads of the server as a
+/// source by the binary (whole tables, an integer cursor, a date cursor, the binlog, the binlog
+/// across an `ALTER TABLE`, a compressed transaction and a `TRUNCATE`, and the values of each
+/// type) and the 3 operator checks (`serve`, `status`, `history`), each one exact ignored test.
+const MYSQL_CARGO_RUNS: usize = 6 + 39 + 2 + 7 + 3;
 struct Fixture {
     temp: Temp,
     kind: String,
@@ -554,11 +558,11 @@ fn local_feature_matrix_requires_no_gcp_tree_and_type_checks_or_builds_each_set(
     }
     for (package, features) in [
         ("clyote-gcs", None),
-        ("clyote", None),
-        ("clyote", Some("http,events")),
-        ("clyote", Some("http,gcs,bigquery")),
-        ("clyote", Some("http,gcs,sheets")),
-        ("clyote", Some("s3,iceberg-rest")),
+        ("clyote-extract", None),
+        ("clyote-extract", Some("http,events")),
+        ("clyote-extract", Some("http,gcs,bigquery")),
+        ("clyote-extract", Some("http,gcs,sheets")),
+        ("clyote-extract", Some("s3,iceberg-rest")),
         ("clyote-iceberg", Some("rest,publish,sigv4")),
         ("clyote-runtime", Some("iceberg-rest")),
     ] {
@@ -611,14 +615,14 @@ fn local_feature_matrix_requires_no_gcp_tree_and_type_checks_or_builds_each_set(
     assert!(!last.iter().any(|arg| arg == "-i"), "{last:?}");
 }
 
-/// The cargo actions of the fixture that build, test or lint `clyote` with `features`.
+/// The cargo actions of the fixture that build, test or lint `clyote-extract` with `features`.
 fn actions_for(calls: &[Value], features: &str) -> Vec<String> {
     calls
         .iter()
         .filter(|c| {
             let args = c["args"].as_array().unwrap();
             args.windows(2)
-                .any(|pair| pair[0] == "-p" && pair[1] == "clyote")
+                .any(|pair| pair[0] == "-p" && pair[1] == "clyote-extract")
                 && args
                     .windows(2)
                     .any(|pair| pair[0] == "--features" && pair[1] == features)
@@ -669,7 +673,7 @@ fn every_package_with_features_is_built_and_tested_with_all_features_and_with_it
     let full = ["build", "test", "clippy"];
     // Every feature at once: the one build that runs a test gated on a feature.
     for package in [
-        "clyote",
+        "clyote-extract",
         "clyote-runtime",
         "clyote-core",
         "clyote-transform-cli",
@@ -690,7 +694,21 @@ fn every_package_with_features_is_built_and_tested_with_all_features_and_with_it
     }
     // The default features, where a test gated on the absence of a feature runs. `clyote-runtime`
     // has no default features and the matrix names that as `--no-default-features`.
+    assert_eq!(actions_with(&calls, "clyote-extract", &[]), full);
+    // The product binary: every surface in it, and the slim build without them.
     assert_eq!(actions_with(&calls, "clyote", &[]), full);
+    assert_eq!(
+        actions_with(
+            &calls,
+            "clyote",
+            &[
+                "--no-default-features",
+                "--features",
+                "http,gcs,localfs,secrets,otel-otlp"
+            ]
+        ),
+        full
+    );
     assert_eq!(
         actions_with(&calls, "clyote-runtime", &["--no-default-features"]),
         full
@@ -706,6 +724,7 @@ fn every_package_with_features_is_built_and_tested_with_all_features_and_with_it
     }
     // A feature set between the two is type-checked and linted only.
     for (package, selection) in [
+        ("clyote", vec!["--all-features"]),
         ("clyote-core", vec!["--features", "protobuf"]),
         ("clyote-transform-cli", vec!["--features", "events"]),
         ("clyote-transform-cli", vec!["--features", "iceberg"]),
@@ -760,10 +779,10 @@ fn the_matrix_runs_every_combination_and_lists_each_failure_at_the_end() {
         summary.lines().collect::<Vec<_>>(),
         [
             "4 failure(s)",
-            "  test failed: clyote --no-default-features --features gcs",
-            "  clippy failed: clyote --no-default-features --features bigquery",
-            "  clippy failed: clyote --no-default-features --features http,gcs,bigquery",
-            "  build failed: clyote --no-default-features --features http,localfs",
+            "  test failed: clyote-extract --no-default-features --features gcs",
+            "  clippy failed: clyote-extract --no-default-features --features bigquery",
+            "  clippy failed: clyote-extract --no-default-features --features http,gcs,bigquery",
+            "  build failed: clyote-extract --no-default-features --features http,localfs",
         ],
         "{stderr}"
     );
@@ -837,7 +856,7 @@ fn a_named_group_states_the_proofs_first_and_runs_only_its_own_checks() {
     let f = Fixture::new("features");
     let r = f
         .command("check-features.sh")
-        .arg("enrich-runtime-core")
+        .arg("runtime-core")
         .output()
         .unwrap();
     code(&r, 0);
@@ -866,10 +885,7 @@ fn a_named_group_states_the_proofs_first_and_runs_only_its_own_checks() {
             .iter()
             .any(|a| a == "clyote-core")
     }));
-    assert!(contains_text(
-        &r,
-        "feature matrix passed: enrich-runtime-core"
-    ));
+    assert!(contains_text(&r, "feature matrix passed: runtime-core"));
 }
 
 /// Whether the standard error of an output holds `needle`.
@@ -893,7 +909,7 @@ fn a_failure_in_a_named_group_is_listed_and_fails_the_script() {
         summary.lines().collect::<Vec<_>>(),
         [
             "1 failure(s)",
-            "  test failed: clyote --no-default-features --features gcs",
+            "  test failed: clyote-extract --no-default-features --features gcs",
         ],
         "{stderr}"
     );

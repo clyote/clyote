@@ -14,6 +14,7 @@ use std::process::ExitCode;
 use clyote_core::ValidatedConfiguration;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
+use clyote_runtime::table;
 use serde_json::{Value, json};
 
 use crate::command::{check_pipeline, load_documents_offline};
@@ -34,7 +35,7 @@ pub struct DescribeArgs {
     /// documents itself.
     #[arg(long)]
     pub pipeline: Option<PathBuf>,
-    /// The stage to describe: its key under `transform`. Without it, every Clyote Transform stage of the
+    /// The stage to describe: its key under `transform`. Without it, every `transform` stage of the
     /// Pipeline is described.
     #[arg(long, value_name = "ID")]
     pub stage: Option<String>,
@@ -135,14 +136,19 @@ fn describe_text(stages: &[Stage], console: &mut dyn Console) {
     for stage in stages {
         console.out(&format!("Stage {}", stage.id));
         for input in &stage.inputs {
-            let origin = input
-                .origin_pipeline
-                .as_deref()
-                .map_or_else(String::new, |id| format!(" of pipeline {id}"));
-            console.out(&format!(
-                "  Input {} <- stream {}{origin}",
-                input.relation, input.stream
-            ));
+            let origin = input.origin_pipeline.as_deref();
+            // An output of a stage is committed as `<stage>--<table>`, its stream the table.
+            let written = origin
+                .and_then(|id| id.rsplit_once("--"))
+                .filter(|(_, table)| *table == input.stream);
+            let read = match written {
+                Some((writer, table)) => format!("{table} of stage {writer}"),
+                None => {
+                    let origin = origin.map_or_else(String::new, |id| format!(" of pipeline {id}"));
+                    format!("stream {}{origin}", input.stream)
+                }
+            };
+            console.out(&format!("  Input {} <- {read}", input.relation));
         }
         for output in &stage.outputs {
             console.out(&format!(
@@ -158,11 +164,8 @@ fn describe_text(stages: &[Stage], console: &mut dyn Console) {
                 console.out(&format!("    Order by: {order}"));
             }
             if output.spec.schema.is_object() {
-                console.out("    Schema:");
-                let text =
-                    serde_json::to_string_pretty(&output.spec.schema).expect("schema serializes");
-                for line in text.lines() {
-                    console.out(&format!("      {line}"));
+                for line in table::schema_lines(&output.spec.schema, table::at_terminal()) {
+                    console.out(&format!("    {line}"));
                 }
             }
         }
@@ -213,7 +216,7 @@ pub fn execute(args: &DescribeArgs, console: &mut dyn Console) -> u8 {
             if args.json {
                 let value = json!({
                     "schema_version": SCHEMA_VERSION,
-                    "tool": clyote_core::product::binary::TRANSFORM,
+                    "tool": clyote_core::product::command::TRANSFORM,
                     "stages": stages.iter().map(stage_value).collect::<Vec<_>>(),
                 });
                 console.out(&serde_json::to_string_pretty(&value).expect("description serializes"));

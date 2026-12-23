@@ -1,4 +1,4 @@
-//! End-to-end Clyote Transform stage tests against the three real object-store emulators (`floci-gcp`,
+//! End-to-end `transform` stage tests against the three real object-store emulators (`floci-gcp`,
 //! `floci` S3, and `floci-az`): each stage reads a local origin and writes its output table as
 //! Parquet objects under the stage's own pipeline in the emulator bucket or container.
 
@@ -207,15 +207,30 @@ fn run_pipeline(
     result
 }
 
-/// The rows the outputs of a run committed.
+/// The rows of the stage's table after its newest run, which merges the rows it read into the table by
+/// primary key. The stage's own run commits none: each table is written by a run of its own, of the
+/// pipeline `<stage>--<table>`.
 #[cfg(any(feature = "s3", feature = "azure"))]
-fn output_records(result: &Value) -> u64 {
-    result["outputs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|output| output["records"].as_u64())
-        .sum()
+fn table_records(destination: &Path) -> u64 {
+    // A run record is read against the destination type it names, so this process needs the types too.
+    clyote_transform_cli::command::register();
+    let timeout = std::time::Duration::from_secs(5);
+    let mut store = clyote_local::LocalObjectStore::open_existing(destination.to_owned())
+        .expect("open the destination");
+    let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
+    clyote_core::commit::list_recent_runs(
+        &mut store,
+        "files-stage--orders_doubled",
+        clyote_core::commit::MAX_RECENT_RUNS,
+        timeout,
+        &mut history,
+    )
+    .expect("read the runs of the table")
+    .expect("the table is known")
+    .runs
+    .first()
+    .expect("the table has a run")
+    .rows
 }
 
 /// The proof of a `files` source over an object store, whatever the store: a stream whose `path`
@@ -307,7 +322,7 @@ transform:
     let first = run("files-1");
     assert_eq!(first["status"], "succeeded", "{first}");
     assert_ne!(first["idle"], true, "{first}");
-    assert_eq!(output_records(&first), 3, "{first}");
+    assert_eq!(table_records(&bundle.join("out")), 3, "{first}");
 
     // Nothing new: the cursor holds both objects, so the run is idle and reads nothing.
     let second = run("files-2");
@@ -321,10 +336,11 @@ transform:
     let third = run("files-3");
     assert_eq!(third["status"], "succeeded", "{third}");
     assert_ne!(third["idle"], true, "{third}");
-    assert_eq!(output_records(&third), 2, "{third}");
+    assert_eq!(table_records(&bundle.join("out")), 5, "{third}");
 
     let fourth = run("files-4");
     assert_eq!(fourth["idle"], true, "{fourth}");
+    assert_eq!(table_records(&bundle.join("out")), 5, "{fourth}");
     let _ = std::fs::remove_dir_all(&bundle);
 }
 

@@ -1,9 +1,10 @@
-//! `clyote validate`: check a Pipeline document, with the Source and Destination documents
-//! it links, without network or cloud access.
+//! `clyote validate`: check a Pipeline document, with the source and destination it names, or a
+//! manifest or serve project alone, without network or cloud access.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::view;
 use std::{path::Path, process::ExitCode};
 
-use super::{check_transform, load_pipeline, load_pipeline_for_source};
+use super::{load_pipeline, load_pipeline_for_source};
 
 /// The report `--json` prints for a load with notices: its fields, then the notices.
 #[derive(serde::Serialize)]
@@ -19,6 +20,57 @@ struct ReportWithNotices<'a> {
     /// Present only when the destination type is declared `experimental`: a notice, not a failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_destination: Option<serde_json::Value>,
+    /// Present only when `extract.parallel` asks for more than the run reads or writes at once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parallel_notice: Option<String>,
+    /// Present only when a stage's tables keep rows the source no longer has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kept_rows_notice: Option<String>,
+    /// Present only when the declared formats of a cursor show records lost or written again.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<String>,
+}
+
+/// What the cursor formats of `loaded` already show, in the words of a run's warnings.
+fn cursor_warnings(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> {
+    loaded
+        .plan
+        .cursor_format_warnings()
+        .iter()
+        .map(clyote_core::cursor_notes::CursorNote::message)
+        .collect()
+}
+
+/// The one line about the stages of `document` that `wanted` keeps and whose tables never lose a
+/// row: every enrich stage, and a transform stage without `output.write_mode: overwrite`.
+pub(crate) fn kept_rows_notice(
+    document: &serde_json::Value,
+    wanted: impl Fn(&str) -> bool,
+) -> Option<String> {
+    use clyote_core::transform::{Tool, replaces_tables, stages};
+    let mut ids = Vec::new();
+    let mut transform = false;
+    for tool in Tool::ALL {
+        for entry in stages(document, tool) {
+            if wanted(entry.id) && !(tool == Tool::Transform && replaces_tables(entry.value)) {
+                transform |= tool == Tool::Transform;
+                ids.push(entry.id);
+            }
+        }
+    }
+    if ids.is_empty() {
+        return None;
+    }
+    let mut text = format!(
+        "Rows removed at the source stay in the tables of these stages: {}.",
+        ids.join(", ")
+    );
+    if transform {
+        text.push_str(
+            " With output.write_mode: overwrite, a transform stage replaces its tables each run.",
+        );
+    }
+    Some(text)
 }
 
 /// Whether the manifest of `destination_type` declares it `experimental`.
@@ -63,23 +115,204 @@ fn interval_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde
     })
 }
 
-pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
-    match load_pipeline_for_source(pipeline)
-        .and_then(|loaded| check_transform(&loaded).map(|()| loaded))
-    {
-        Ok(loaded)
+/// The one line about a Pipeline written before the `extract` block, which is still read.
+const EXTRACT_NOTICE: &str = "source, destination, streams and the other keys of the extraction now go under extract; this file is still read as it is.";
+
+/// What `validate` leaves unchecked in a manifest that no Pipeline gives values to.
+const MANIFEST_NOT_CHECKED: &str = "what needs a pipeline's values, such as templates that read config, and requests to the source";
+
+/// `clyote validate <file or name>`: the kind the document declares decides what is checked. A
+/// name is a pipeline.
+pub(crate) fn validate_named(path: &Path, json: bool, stage: Option<&str>) -> ExitCode {
+    match clyote_runtime::pipeline_arg::declared_kind(path).as_deref() {
+        Some("manifest") => validate_manifest(path, json),
+        Some("serve") => validate_serve_project(path, json),
+        kind => {
+            // A retired kind has a diagnostic that says so; any other one gets this sentence
+            // before the diagnostic that refuses it.
+            if !json
+                && let Some(kind) = kind
+                && !["pipeline", "source", "destination"].contains(&kind)
+            {
+                eprintln!(
+                    "{} declares `kind: {kind}`; `{} validate` reads a pipeline, a manifest or a \
+                     serve project.",
+                    path.display(),
+                    clyote_core::product::command::CLI
+                );
+            }
+            validate(Some(path), json, stage)
+        }
+    }
+}
+
+/// The checks a load makes of a manifest document before any Pipeline gives it values. `show
+/// manifest` makes them too, so it describes no manifest that `validate` refuses.
+pub(super) fn check_manifest(
+    manifest: &serde_json::Value,
+) -> Result<(), clyote_core::ValidationFailure> {
+    use clyote_core::ValidationFailure;
+    clyote_core::adapters::require_clyote_manifest(manifest)
+        .map_err(|diagnostic| ValidationFailure(vec![diagnostic]))?;
+    clyote_core::native_manifest::lower(manifest)?;
+    let mut found = manifest
+        .get("config_schema")
+        .map(clyote_core::check_config_schema_closed)
+        .unwrap_or_default();
+    found.extend(clyote_core::check_config_keys_declared(manifest));
+    if found.is_empty() {
+        Ok(())
+    } else {
+        Err(ValidationFailure(found))
+    }
+}
+
+/// [`check_manifest`] of the document in the file `path`.
+pub(super) fn checked_manifest(
+    path: &Path,
+) -> Result<serde_json::Value, clyote_core::ValidationFailure> {
+    let manifest = clyote_core::read_document_value(path, "source")?;
+    check_manifest(&manifest)?;
+    Ok(manifest)
+}
+
+/// A manifest alone, without a Pipeline.
+fn validate_manifest(path: &Path, json: bool) -> ExitCode {
+    let manifest = match checked_manifest(path) {
+        Ok(manifest) => manifest,
+        Err(failure) => return refuse(&failure, json),
+    };
+    let id = manifest["id"].as_str().unwrap_or_default();
+    let count = |key: &str| manifest[key].as_array().map_or(0, Vec::len);
+    let (streams, groups) = (count("streams"), count("dynamic_streams"));
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "kind": "manifest",
+                "id": id,
+                "valid": true,
+                "streams": streams,
+                "dynamic_stream_groups": groups,
+                "not_checked": MANIFEST_NOT_CHECKED,
+            })
+        );
+    } else {
+        let mut holds = counted(streams, "stream");
+        if groups > 0 {
+            holds = format!("{holds}, {}", counted(groups, "group of dynamic streams"));
+        }
+        println!("Manifest {id} is valid ({holds}).");
+        println!("Not checked: {MANIFEST_NOT_CHECKED}.");
+    }
+    ExitCode::from(EXIT_SUCCESS)
+}
+
+fn counted(count: usize, noun: &str) -> String {
+    match (count, noun.split_once(' ')) {
+        (1, _) => format!("1 {noun}"),
+        (_, Some((first, rest))) => format!("{count} {first}s {rest}"),
+        (_, None) => format!("{count} {noun}s"),
+    }
+}
+
+pub(super) fn refuse(failure: &clyote_core::ValidationFailure, json: bool) -> ExitCode {
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::to_string(&failure.0).expect("diagnostics serialize")
+        );
+    } else {
+        eprint!("{}", refusal_text(failure));
+    }
+    ExitCode::from(EXIT_NOT_STARTED)
+}
+
+/// The diagnostics of a document that is not valid, as whoever reads the process wants them.
+fn refusal_text(failure: &clyote_core::ValidationFailure) -> String {
+    if view::for_people() {
+        view::diagnostics_text(&failure.0)
+    } else {
+        failure.stderr_text()
+    }
+}
+
+/// The first line of a valid Pipeline: what was checked. The load merges the `source` and
+/// `destination` blocks away, so the names they give are read from the document as written. A
+/// destination is named only when the load checked one.
+fn checked_line(pipeline: Option<&Path>, loaded: &clyote_core::ValidatedConfiguration) -> String {
+    let written = super::selected_pipeline(pipeline)
+        .ok()
+        .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok());
+    let manifest_of = |block: &str| written.as_ref()?.get(block)?.get("manifest")?.as_str();
+    let id = &loaded.pipeline_id;
+    let Some(source) = manifest_of("source") else {
+        return format!("Pipeline {id} is valid.");
+    };
+    if loaded.destination_type.is_empty() {
+        return format!(
+            "Pipeline {id} is valid. Source {source} is valid too. It has no destination block, \
+             which `{} run` needs.",
+            clyote_core::product::command::CLI
+        );
+    }
+    let destination = manifest_of("destination").unwrap_or(&loaded.destination_type);
+    format!("Pipeline {id} is valid. Source {source} and destination {destination} are valid too.")
+}
+
+/// The digests of what was checked: what a deployment pins, and what a person at a terminal asks
+/// for with `--verbose`.
+fn print_digests(report: &clyote_core::ValidationReport) {
+    if let Some(overlay) = &report.applied_overlay {
+        println!("Adaptation SHA-256: {}", overlay.overlay_sha256);
+    }
+    println!("Source SHA-256: {}", report.source_sha256);
+    println!("Source semantic SHA-256: {}", report.source_semantic_sha256);
+    println!("Pipeline SHA-256: {}", report.pipeline_sha256);
+    println!(
+        "Pipeline semantic SHA-256: {}",
+        report.pipeline_semantic_sha256
+    );
+    if !report.destination_sha256.is_empty() {
+        println!("Destination SHA-256: {}", report.destination_sha256);
+        println!(
+            "Destination semantic SHA-256: {}",
+            report.destination_semantic_sha256
+        );
+    }
+    println!(
+        "Cursor definition SHA-256: {}",
+        report.cursor_definition_sha256
+    );
+}
+
+/// `clyote validate`: the Pipeline's documents, then its stages, or the one stage `stage` names.
+pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> ExitCode {
+    let checked = load_pipeline_for_source(pipeline).map(|mut loaded| {
+        let held = parallel_notice(pipeline, &mut loaded);
+        (loaded, held)
+    });
+    let kept = super::selected_pipeline(pipeline)
+        .ok()
+        .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok())
+        .and_then(|document| kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id)));
+    match checked {
+        Ok((loaded, held))
             if json
+                && held.is_none()
+                && kept.is_none()
                 && loaded.plan.insecure_http_hosts().is_empty()
                 && loaded.plan.interval_shorter_than_deadline().is_none()
-                && !is_experimental(&loaded.destination_type) =>
+                && !is_experimental(&loaded.destination_type)
+                && cursor_warnings(&loaded).is_empty() =>
         {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&loaded.report).expect("report serializes")
             );
-            stages_exit(pipeline, json)
+            stages_exit(pipeline, json, stage)
         }
-        Ok(loaded) if json => {
+        Ok((loaded, held)) if json => {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&ReportWithNotices {
@@ -87,17 +320,19 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
                     insecure_transport: insecure_report(&loaded),
                     interval_warning: interval_report(&loaded),
                     experimental_destination: experimental_report(&loaded.destination_type),
+                    parallel_notice: held,
+                    kept_rows_notice: kept,
+                    warnings: cursor_warnings(&loaded),
                 })
                 .expect("report serializes")
             );
-            stages_exit(pipeline, json)
+            stages_exit(pipeline, json, stage)
         }
-        Ok(loaded) => {
+        Ok((loaded, held)) => {
+            println!("{}", checked_line(pipeline, &loaded));
+            let warnings = cursor_warnings(&loaded);
             let report = loaded.report;
-            println!(
-                "Pipeline is valid ({} selected stream(s)).",
-                report.selected_streams
-            );
+            println!("{} selected.", counted(report.selected_streams, "stream"));
             println!("Source type: {}", report.source_type);
             if let Some(overlay) = &report.applied_overlay {
                 println!(
@@ -105,26 +340,10 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
                     overlay.connector, overlay.label
                 );
                 println!("Adaptation note: {}", overlay.note);
-                println!("Adaptation SHA-256: {}", overlay.overlay_sha256);
             }
-            println!("Source SHA-256: {}", report.source_sha256);
-            println!("Source semantic SHA-256: {}", report.source_semantic_sha256);
-            println!("Pipeline SHA-256: {}", report.pipeline_sha256);
-            println!(
-                "Pipeline semantic SHA-256: {}",
-                report.pipeline_semantic_sha256
-            );
-            if !report.destination_sha256.is_empty() {
-                println!("Destination SHA-256: {}", report.destination_sha256);
-                println!(
-                    "Destination semantic SHA-256: {}",
-                    report.destination_semantic_sha256
-                );
+            if view::details() {
+                print_digests(&report);
             }
-            println!(
-                "Cursor definition SHA-256: {}",
-                report.cursor_definition_sha256
-            );
             let listed = |validation: bool| {
                 report
                     .ignored_streams
@@ -178,71 +397,121 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
                     "Warning: interval_seconds ({interval}s) is shorter than the run deadline ({deadline}s); starts while a previous run is still active will be skipped."
                 );
             }
+            for warning in warnings {
+                println!("Warning: {warning}");
+            }
             if is_experimental(&loaded.destination_type) {
                 println!("Notice: {}", experimental_notice(&loaded.destination_type));
             }
-            stages_exit(pipeline, json)
-        }
-        Err(failure) => {
-            if json {
-                eprintln!(
-                    "{}",
-                    serde_json::to_string(&failure.0).expect("diagnostics serialize")
-                );
-            } else {
-                eprint!("{}", failure.stderr_text());
+            if let Some(held) = held {
+                println!("Notice: {held}");
             }
-            ExitCode::from(EXIT_NOT_STARTED)
+            if let Some(kept) = kept {
+                println!("Notice: {kept}");
+            }
+            if pipeline.is_some_and(|path| {
+                clyote_core::documents::writes_extraction_at_top(
+                    &super::config_dir::resolve_pipeline(path),
+                )
+            }) {
+                println!("Notice: {EXTRACT_NOTICE}");
+            }
+            stages_exit(pipeline, json, stage)
         }
+        Err(failure) => refuse(&failure, json),
     }
+}
+
+/// The one notice of `extract.parallel`: what a run of the Pipeline still reads or writes one at
+/// a time.
+fn parallel_notice(
+    pipeline: Option<&Path>,
+    loaded: &mut clyote_core::ValidatedConfiguration,
+) -> Option<String> {
+    let pipeline = super::selected_pipeline(pipeline).ok()?;
+    let asked = super::parallel::asked(Some(&pipeline), None)?;
+    super::parallel::apply(loaded, asked).map(|held| held.text)
 }
 
 /// The exit of a valid Pipeline: when it holds stages, the companion tool of each checks its
-/// stage as a child (`clyote-transform validate --stage`, `clyote-enrich validate --stage`). A tool that is not
-/// installed is a warning, because the Pipeline itself is valid. With `--json` the line of a valid
+/// stage as a child (`clyote-transform validate --stage`, `clyote enrich validate --stage`). A tool that is not
+/// that is not there is a refusal, as `clyote run` refuses it. With `--json` the line of a valid
 /// stage goes to standard error, so that standard output stays the one JSON document of the report.
-fn stages_exit(pipeline: Option<&Path>, json: bool) -> ExitCode {
-    use super::companion::{ENRICH, TRANSFORM, ToolValidation, validate_quietly};
+fn stages_exit(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> ExitCode {
+    let valid = pipeline.is_none_or(|path| {
+        check_stages(&super::config_dir::resolve_pipeline(path), json, &[], stage)
+    });
+    ExitCode::from(if valid {
+        EXIT_SUCCESS
+    } else {
+        EXIT_NOT_STARTED
+    })
+}
+
+/// Checks each stage of the Pipeline at `path` with its tool, but those in `except`, or the one
+/// `only` names: whether all were checked and accepted. What a tool said is printed.
+fn check_stages(path: &Path, json: bool, except: &[String], only: Option<&str>) -> bool {
+    use super::companion::{ToolValidation, validate_quietly};
     use clyote_core::transform::{Tool, stages};
-    let Some(path) = pipeline else {
-        return ExitCode::from(EXIT_SUCCESS);
-    };
     let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
-        return ExitCode::from(EXIT_SUCCESS);
+        return true;
     };
-    for (tool, program) in [(Tool::Transform, &TRANSFORM), (Tool::Enrich, &ENRICH)] {
-        for entry in stages(&document, tool) {
-            let id = entry.id;
-            let arguments = [
-                "--pipeline".into(),
-                path.as_os_str().to_owned(),
-                "--stage".into(),
-                id.into(),
-            ];
-            match validate_quietly(program, &arguments) {
-                ToolValidation::Passed if json => {
-                    eprintln!("Stage {id} ({}): valid.", tool.key());
+    let listed: Vec<(Tool, String)> = Tool::ALL
+        .into_iter()
+        .flat_map(|tool| {
+            stages(&document, tool)
+                .into_iter()
+                .map(move |entry| (tool, entry.id.to_owned()))
+        })
+        .collect();
+    if let Some(only) = only
+        && !listed.iter().any(|(_, id)| id == only)
+    {
+        let ids: Vec<String> = listed.into_iter().map(|(_, id)| id).collect();
+        eprintln!("{}", super::stages::missing(only, &ids));
+        return false;
+    }
+    for (tool, id) in &listed {
+        if except.contains(id) || only.is_some_and(|only| only != id) {
+            continue;
+        }
+        let program = super::stages::surface_of(*tool);
+        let arguments = [
+            "--pipeline".into(),
+            path.as_os_str().to_owned(),
+            "--stage".into(),
+            id.into(),
+        ];
+        match validate_quietly(program, &arguments) {
+            ToolValidation::Passed if json => {
+                eprintln!("Stage {id} ({}): valid.", tool.key());
+            }
+            ToolValidation::Passed => {
+                println!("Stage {id} ({}): valid.", tool.key());
+                for line in super::stages::label_steps_of(path, id) {
+                    println!("{line}");
                 }
-                ToolValidation::Passed => println!("Stage {id} ({}): valid.", tool.key()),
-                ToolValidation::Failed(output) => {
-                    eprintln!("Stage {id} ({}) is not valid:\n{output}", tool.key());
-                    return ExitCode::from(EXIT_NOT_STARTED);
-                }
-                ToolValidation::Skipped(why) => {
-                    eprintln!(
-                        "Warning: stage {id} ({}) was not checked: {why}",
-                        tool.key()
-                    );
-                }
+            }
+            ToolValidation::Failed(output) => {
+                eprintln!("Stage {id} ({}) is not valid:\n{output}", tool.key());
+                return false;
+            }
+            ToolValidation::Skipped(why) => {
+                eprintln!(
+                    "{}: stage {id} ({}) cannot be checked, so the Pipeline cannot run: {why}",
+                    clyote_runtime::companion::NOT_FOUND,
+                    tool.key()
+                );
+                return false;
             }
         }
     }
-    ExitCode::from(EXIT_SUCCESS)
+    true
 }
 
-/// `clyote validate --serve-project`: the serve project and every Pipeline document it lists,
+/// `clyote validate <serve project>`: the serve project and every Pipeline document it lists,
 /// offline, with the resource options at their defaults. An entry with a transform stage is
-/// checked by `clyote-transform validate` as a child, or skipped with a warning when Clyote Transform is not installed.
+/// checked by `clyote-transform validate` as a child, or skipped with a warning when `clyote-transform` is not installed.
 pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
     let resources = super::resources::ResourceArgs::default();
     let load = |pipeline: &Path| load_pipeline(Some(pipeline));
@@ -255,7 +524,7 @@ pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
                     serde_json::to_string(&failure.0).expect("diagnostics serialize")
                 );
             } else {
-                eprint!("{}", failure.stderr_text());
+                eprint!("{}", refusal_text(&failure));
             }
             return ExitCode::from(EXIT_NOT_STARTED);
         }
@@ -270,6 +539,19 @@ pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
             }
         }
         return ExitCode::from(EXIT_NOT_STARTED);
+    }
+    // The stages an extraction entry runs itself: those the project does not list as entries.
+    for entry in &project.entries {
+        if !entry.is_transform()
+            && !check_stages(
+                &entry.pipeline,
+                json,
+                &project.listed_stages(&entry.pipeline),
+                None,
+            )
+        {
+            return ExitCode::from(EXIT_NOT_STARTED);
+        }
     }
     if json {
         let mut report = super::serve::project::report(&project);
@@ -291,7 +573,7 @@ pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
             .map(|group| format!(", budget_group {group}"))
             .unwrap_or_default();
         let runner = if entry.is_transform() {
-            ", runs clyote-transform"
+            ", runs a transform stage"
         } else {
             ""
         };
@@ -335,3 +617,7 @@ fn tool_diagnostic_line(diagnostic: &serde_json::Value) -> String {
     }
     line
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/validate/tests.rs"]
+mod tests;

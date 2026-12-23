@@ -869,3 +869,43 @@ fn a_failed_reservation_notes_its_class_and_stays_a_lost_lease() {
         );
     }
 }
+
+/// A pin keyed by something that is no path segment (a secret reference, say) is refused before
+/// the store is read; the run reports a lost lease, and the note says what was refused.
+#[test]
+fn a_refused_secret_pin_notes_its_cause() {
+    let policy = crate::commit::object_run_lease_policy(32).unwrap();
+    let started = DateTime::parse_from_rfc3339("2026-12-13T04:00:00Z")
+        .unwrap()
+        .to_utc();
+    let mut store = Untouched;
+    let mut supervisor = DestinationRunControl {
+        store: &mut store,
+        pipeline_id: "conn",
+        run_id: "run",
+        attempt_id: "attempt",
+        owner: "owner",
+        fence: 1,
+        generation: 1,
+        claimed_at: started,
+        started_at: started,
+        lease_deadline: policy.lease_deadline(started).unwrap(),
+        policy,
+        cross_renewal_point: true,
+        destination_pins: BTreeMap::new(),
+        cursor_boundary: Default::default(),
+        http_validators: Default::default(),
+        checkpoints_published: false,
+        repair: None,
+        deferred_metadata: Default::default(),
+    };
+    let _ = crate::sources::failure::take_failure();
+    let pins = BTreeMap::from([("env:PASSWORD".to_owned(), "env:PASSWORD@1".to_owned())]);
+    assert_eq!(
+        supervisor.record_secret_versions(&pins, started),
+        Err(ExecutionError::Lease)
+    );
+    let noted = crate::sources::failure::take_failure().expect("the cause is noted");
+    assert_eq!((noted.component, noted.step), ("commit", "reserve"));
+    assert_eq!(noted.code, CommitError::InvalidPreparedOutput.code());
+}

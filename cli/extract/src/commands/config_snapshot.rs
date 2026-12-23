@@ -78,7 +78,12 @@ fn parse(bytes: &[u8]) -> Result<Value, &'static str> {
     if bytes.len() > MAX_BYTES {
         return Err("configuration object exceeds 16 MiB");
     }
-    clyote_core::parse_config_yaml(bytes).map_err(|_| "invalid configuration document")
+    let mut document =
+        clyote_core::parse_config_yaml(bytes).map_err(|_| "invalid configuration document")?;
+    // The checks below read the Pipeline's keys, which it may write under `extract`.
+    clyote_core::documents::lift_extract(&mut document)
+        .map_err(|_| "the pipeline's extract block is not valid; validate the file to see why")?;
+    Ok(document)
 }
 
 /// The object of a Pipeline under `_clyote/config/pipelines/`, with `.` and `..` resolved; a
@@ -161,12 +166,47 @@ where
         manifest_pin,
         |object| fetch(&mut read, object),
     )?);
+    for object in stage_files(&pipeline, &pipeline_path)? {
+        let bytes = fetch(&mut read, &object)?;
+        documents.push((object, bytes));
+    }
     write_snapshot(documents, pipeline_path).map(Some)
+}
+
+/// The SQL files of the Pipeline's transform stages, beside the Pipeline object: `run` and
+/// `serve` run those stages, so their files come with the Pipeline.
+#[cfg(any(feature = "cloud-control", test))]
+fn stage_files(pipeline: &Value, pipeline_path: &Path) -> Result<Vec<PathBuf>, &'static str> {
+    let folder = pipeline_path
+        .parent()
+        .ok_or("invalid configuration object link")?;
+    let mut files = Vec::new();
+    for stage in clyote_core::transform::stages(pipeline, clyote_core::transform::Tool::Transform) {
+        let outputs = stage.value.get("outputs").and_then(Value::as_object);
+        for output in outputs.into_iter().flat_map(|outputs| outputs.values()) {
+            let Some(sql) = output.get("sql").and_then(Value::as_str) else {
+                continue;
+            };
+            let relative = Path::new(sql);
+            if sql.contains('\\')
+                || !relative
+                    .components()
+                    .all(|part| matches!(part, Component::Normal(_)))
+            {
+                return Err("a stage's sql is a relative path beside the Pipeline, without ..");
+            }
+            let object = folder.join(relative);
+            if !files.contains(&object) {
+                files.push(object);
+            }
+        }
+    }
+    Ok(files)
 }
 
 /// The refusal of a bucket Pipeline in the retired three-document form.
 #[cfg(any(feature = "cloud-control", test))]
-const RETIRED_FORM: &str = "Source and Destination documents no longer exist: the pipeline must hold source and destination blocks that name each manifest by id; create it with clyote pipeline create";
+const RETIRED_FORM: &str = "Source and Destination documents no longer exist: the pipeline must hold source and destination blocks that name each manifest by id; create it with clyote create pipeline";
 
 /// The objects a Pipeline with `source` and `destination` blocks needs besides itself: its source
 /// manifest, at `<bundle>/manifests/<id>/manifest.yaml`, where the bundle is the parent of the
@@ -343,6 +383,36 @@ mod tests {
         .ok_or(Refusal::Reason("missing snapshot"))
     }
 
+    /// The same Pipeline with the extraction's keys under `extract`.
+    fn extract_fixture(destination: &str) -> BTreeMap<String, Vec<u8>> {
+        let mut objects = blocks_fixture(destination);
+        let mut pipeline: Value = serde_json::from_slice(&objects[PIPELINE_KEY]).unwrap();
+        let map = pipeline.as_object_mut().unwrap();
+        let mut extract = serde_json::Map::new();
+        for key in ["source", "destination", "streams", "output"] {
+            extract.insert(key.to_owned(), map.remove(key).unwrap());
+        }
+        map.insert("extract".to_owned(), Value::Object(extract));
+        objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
+        objects
+    }
+
+    #[test]
+    fn a_pipeline_with_an_extract_block_is_checked_as_the_older_form_is() {
+        let Err(refusal) = snapshot(&extract_fixture("s3"), None, None) else {
+            panic!("an s3 destination under extract was accepted");
+        };
+        assert!(matches!(&refusal, Refusal::DestinationType(t) if t == "s3"));
+        let objects = extract_fixture("gcs");
+        let manifest_pin = clyote_core::digest::sha256_hex(&objects[MANIFEST_KEY]);
+        assert!(snapshot(&objects, None, Some("bad")).is_err());
+        let saved = snapshot(&objects, None, Some(&manifest_pin)).unwrap();
+        assert_eq!(
+            std::fs::read(&saved.pipeline).unwrap(),
+            objects[PIPELINE_KEY]
+        );
+    }
+
     #[test]
     fn a_destination_type_without_cloud_storage_control_is_refused() {
         let objects = blocks_fixture("s3");
@@ -445,7 +515,7 @@ mod tests {
         let Err(Refusal::Reason(reason)) = refused else {
             panic!("the retired form was accepted");
         };
-        assert!(reason.contains("clyote pipeline create"), "{reason}");
+        assert!(reason.contains("clyote create pipeline"), "{reason}");
     }
 
     #[test]
@@ -492,6 +562,31 @@ mod tests {
             ))
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_sql_files_of_the_transform_stages_come_with_the_pipeline() {
+        let mut objects = blocks_fixture("gcs");
+        let mut pipeline: Value = serde_json::from_slice(&objects[PIPELINE_KEY]).unwrap();
+        pipeline["transform"] = serde_json::json!({"species": {
+            "inputs": [{"stream": "pokemon"}],
+            "outputs": {"species": {"sql": "sql/species.sql"}},
+        }});
+        objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
+        objects.insert(
+            "_clyote/config/pipelines/sql/species.sql".into(),
+            b"SELECT 1".to_vec(),
+        );
+        let saved = snapshot(&objects, None, None).unwrap();
+        let sql = saved.pipeline.parent().unwrap().join("sql/species.sql");
+        assert_eq!(std::fs::read(sql).unwrap(), b"SELECT 1");
+        pipeline["transform"]["species"]["outputs"]["species"]["sql"] =
+            Value::String("../outside.sql".into());
+        objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
+        assert!(matches!(
+            snapshot(&objects, None, None),
+            Err(Refusal::Reason(_))
+        ));
     }
 
     #[test]

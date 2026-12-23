@@ -1,0 +1,9 @@
+{
+  "exit_code": 0,
+  "records": [
+    {"id": 1, "label": "r1", "active": true},
+    {"id": 2, "label": "r2", "active": false},
+    {"id": 3, "label": "r3", "active": true}
+  ],
+  "rows_total": 3
+}

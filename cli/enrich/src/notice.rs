@@ -9,9 +9,10 @@
 //!
 //! A stop may also say what it concerns, as extra fields of the same line: `pointer` (the JSON
 //! pointer of the pipeline value, as the diagnostic names it), `column` (a column the pipeline or
-//! the input names), and the counts `count`, `limit` and `needed`. They are names the pipeline
-//! document declares and numbers, never a row value, a prompt, a key or the text of an error; a
-//! value that is not a plain printable token is dropped, not shortened.
+//! the input names), `declared_type` and `found_type` (the JSON Schema types of a value that does
+//! not fit its column), and the counts `count`, `limit` and `needed`. They are names the pipeline
+//! document declares, type names and numbers, never a row value, a prompt, a key or the text of an
+//! error; a value that is not a plain printable token is dropped, not shortened.
 //!
 //! | Event | Severity | Meaning |
 //! | --- | --- | --- |
@@ -112,6 +113,7 @@ impl Warning {
 pub(crate) struct Concern {
     pointer: Option<String>,
     column: Option<String>,
+    types: Option<(&'static str, &'static str)>,
     count: Option<u64>,
     limit: Option<u64>,
     needed: Option<u64>,
@@ -144,6 +146,13 @@ impl Concern {
         self
     }
 
+    /// The type the column declares and the type of the value found in it.
+    #[must_use]
+    pub(crate) fn types(mut self, declared: &'static str, found: &'static str) -> Self {
+        self.types = Some((declared, found));
+        self
+    }
+
     /// What was counted and the limit it passed or reached.
     #[must_use]
     pub(crate) fn counts(mut self, count: u64, limit: u64) -> Self {
@@ -172,6 +181,10 @@ impl Concern {
         }
         if let Some(column) = &self.column {
             event["column"] = json!(column);
+        }
+        if let Some((declared, found)) = self.types {
+            event["declared_type"] = json!(declared);
+            event["found_type"] = json!(found);
         }
         if let Some(count) = self.count {
             event["count"] = json!(count);
@@ -333,7 +346,7 @@ pub(crate) fn warning(warning: Warning, step: Option<&'static str>) {
     print(&event);
 }
 
-/// Reports the ledger entry of this run: the name `clyote-enrich ledger release --entry` takes if the
+/// Reports the ledger entry of this run: the name `clyote enrich ledger release --entry` takes if the
 /// run dies with reservations held. The entry is a random identifier of the run, not a secret.
 pub(crate) fn ledger_entry(entry: &str) {
     let event = ledger_entry_event(entry, &scope());

@@ -1,42 +1,5 @@
-//! The tools that print a manifest and report on standard error: `manifest_import` and
-//! `manifest_create`.
+//! The reply of a command that prints a manifest and reports on standard error.
 use super::*;
-
-pub(super) fn manifest_import(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["manifest", "import", "--report-json"]);
-    arguments.flag("from", "--from", &mut argv);
-    arguments.flag("id", "--id", &mut argv);
-    argv.push(admitted.path("input").into());
-    Ok(manifest_with_report(clyote(server, id, admitted, argv)?))
-}
-
-pub(super) fn manifest_create(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["manifest", "create", "--report-json"]);
-    for name in [
-        "id",
-        "base_url",
-        "stream",
-        "records_path",
-        "primary_key",
-        "auth",
-        "auth_header",
-        "auth_param",
-        "documentation",
-    ] {
-        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
-    }
-    Ok(manifest_with_report(clyote(server, id, admitted, argv)?))
-}
 
 /// The reply of a command that prints a manifest and, with `--report-json`, one JSON object on
 /// standard error: the manifest text, and that object as `report`. Any other structured event of

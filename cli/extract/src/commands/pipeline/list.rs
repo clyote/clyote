@@ -1,10 +1,11 @@
 //! `clyote pipeline list`: the Pipeline files of one bundle, read without contacting anything.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::table;
 use serde_json::{Value, json};
 use std::{path::PathBuf, process::ExitCode};
 
 #[derive(clap::Args)]
-pub(super) struct ListArgs {
+pub(crate) struct ListArgs {
     /// The bundle: the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".")]
     dir: PathBuf,
@@ -102,7 +103,7 @@ fn read(dir: &std::path::Path, id: &str) -> Option<Listed> {
     })
 }
 
-pub(super) fn run(args: &ListArgs, json: bool) -> ExitCode {
+pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
     let ids = match pipeline_folders(&args.dir) {
         Ok(ids) => ids,
         Err(message) => {
@@ -120,23 +121,39 @@ pub(super) fn run(args: &ListArgs, json: bool) -> ExitCode {
         );
         return ExitCode::from(EXIT_SUCCESS);
     }
-    println!("ID\tSOURCE\tDESTINATION\tSTREAMS\tPATH");
-    for item in &listed {
-        match &item.problem {
-            Some(problem) => println!("{}\t-\t-\t-\t{}\t{problem}", item.id, item.path),
-            None => println!(
-                "{}\t{}\t{}\t{}\t{}",
-                item.id,
-                item.source.as_deref().unwrap_or("-"),
-                item.destination.as_deref().unwrap_or("-"),
-                if item.streams.is_empty() {
-                    "-".to_owned()
-                } else {
-                    item.streams.join(",")
-                },
-                item.path
-            ),
-        }
+    let rows = listed
+        .iter()
+        .map(|item| {
+            let dash = || "-".to_owned();
+            match &item.problem {
+                Some(problem) => vec![
+                    item.id.to_string(),
+                    dash(),
+                    dash(),
+                    dash(),
+                    item.path.to_string(),
+                    problem.to_string(),
+                ],
+                None => vec![
+                    item.id.to_string(),
+                    item.source.as_deref().map_or_else(dash, str::to_owned),
+                    item.destination.as_deref().map_or_else(dash, str::to_owned),
+                    if item.streams.is_empty() {
+                        dash()
+                    } else {
+                        item.streams.join(",")
+                    },
+                    item.path.to_string(),
+                ],
+            }
+        })
+        .collect();
+    for line in table::listing(
+        &["ID", "SOURCE", "DESTINATION", "STREAMS", "PATH"],
+        rows,
+        table::at_terminal(),
+    ) {
+        println!("{line}");
     }
     ExitCode::from(EXIT_SUCCESS)
 }

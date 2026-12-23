@@ -1,6 +1,7 @@
 # Example Apache Airflow / Cloud Composer DAG that triggers a Clyote Cloud Run Job via
 # `CloudRunExecuteJobOperator`.
-# This is an example only and has not been run in CI or against Airflow / Cloud Composer.
+# This is an example only. The hosted job `airflow` imports this DAG and renders its key. No job runs
+# its task, and it has not run against Cloud Run or Cloud Composer.
 #
 # Auth note:
 # - A Cloud Run Job has no HTTP endpoint and is protected by IAM on the Job only (`roles/run.invoker`
@@ -23,7 +24,7 @@
 #   out of the key (`--idempotency-key` accepts `[A-Za-z0-9._:-]`, 1..=128 chars; a longer key
 #   exits 2 with CLY-RUN-IDEMPOTENCY-KEY-INVALID). Whether `ti.try_number` is 1 in the first try
 #   differs between Airflow versions (unverified): render the key for tries 1 and 2 before relying
-#   on it. The Jinja `replace` filter is used as in Jinja's documentation (unverified in Airflow).
+#   on it. The hosted job renders the Jinja `replace` filter with Airflow.
 # - To read the outcome, add a second task that calls `clyote status` or `GET /status` with the
 #   run id computed from the key (see "Run id and keys" in the orchestrators page).
 # - Exit `2` (refused input) fails the Job and Airflow retries it, because the Job path cannot see
@@ -33,8 +34,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from airflow import DAG
 from airflow.providers.google.cloud.operators.cloud_run import CloudRunExecuteJobOperator
+from airflow.sdk import DAG
 
 PROJECT_ID = "example-project"
 REGION = "us-central1"
@@ -43,7 +44,7 @@ PIPELINE_PATH = "gs://example-config-bucket/_clyote/config/pipelines/example-pip
 
 with DAG(
     dag_id="clyote_cloud_run_extract",
-    description="Example DAG invoking Clyote via a Cloud Run Job (not run in CI).",
+    description="Example DAG invoking Clyote via a Cloud Run Job (no job runs its task).",
     start_date=datetime(2026, 1, 1),
     schedule="*/15 * * * *",
     catchup=False,
@@ -70,7 +71,6 @@ with DAG(
                 {
                     "args": [
                         "run",
-                        "--pipeline",
                         PIPELINE_PATH,
                         "--idempotency-key",
                         "airflow-{{ dag.dag_id[:40] }}-{{ run_id | replace('+', 'p') }}-try-{{ ti.try_number }}",

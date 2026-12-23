@@ -1,11 +1,11 @@
-//! `clyote-enrich status`: what a stage holds in its control area, read and never changed.
+//! `clyote enrich status`: what a stage holds in its control area, read and never changed.
 //!
 //! The command lists the batch jobs of the stage with their phase, the holds the installation's
 //! ledger keeps for batch jobs and for running runs, and the tokens used in the period at
 //! each level. It reads only the stage's control records and the ledger's entries of the current
 //! period. It calls no model, asks no provider for the state of a job, reads no prediction, writes
-//! nothing, releases nothing and submits nothing: to move a job along, run `clyote-enrich run`; to take
-//! back a hold nobody settled, run `clyote-enrich ledger release`.
+//! nothing, releases nothing and submits nothing: to move a job along, run `clyote enrich run`; to take
+//! back a hold nobody settled, run `clyote enrich ledger release`.
 //!
 //! A job's phase is the last one a run recorded. A job that finished at the provider since the last
 //! poll is still `open` here, and `next_poll_after` says when a run asks again.
@@ -27,7 +27,7 @@ use crate::{ledger, limits};
 /// The version of the `--json` shape.
 const SCHEMA_VERSION: u64 = 1;
 
-/// The flags of `clyote-enrich status`.
+/// The flags of `clyote enrich status`.
 #[derive(clap::Args, Clone, Default)]
 pub struct StatusArgs {
     /// Pipeline document that holds the `enrich` stage. It names its source and destination
@@ -332,7 +332,7 @@ pub fn execute(args: &StatusArgs, console: &mut dyn Console) -> u8 {
     if args.json {
         let value = json!({
             "schema_version": SCHEMA_VERSION,
-            "tool": clyote_core::product::binary::ENRICH,
+            "tool": clyote_core::product::command::ENRICH,
             "stage": stage,
             "mode": valid.block.mode.name(),
             "observed_at": stamp(now),
@@ -356,7 +356,7 @@ pub fn execute(args: &StatusArgs, console: &mut dyn Console) -> u8 {
     EXIT_SUCCESS
 }
 
-/// The process entry of `clyote-enrich status`.
+/// The process entry of `clyote enrich status`.
 pub fn status(args: &StatusArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

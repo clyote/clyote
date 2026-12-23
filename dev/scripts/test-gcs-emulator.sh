@@ -58,12 +58,12 @@ test_log=$(mktemp)
   cargo test --locked -p clyote-gcs-client --test emulator_gcs --test emulator_uploads -- --ignored --nocapture
   cargo test --locked -p clyote-gcs --test emulator_conformance -- --ignored --nocapture
   cargo test --locked -p clyote-runtime --features gcs --test emulator_flat_parts_run -- --ignored --nocapture
-  cargo test --locked -p clyote --test audit_regression -- --ignored emulator:: --nocapture
-  cargo test --locked -p clyote --test object_store_emulators -- --ignored gcs_proof:: --nocapture
-  cargo test --locked -p clyote --test emulator_repair -- --ignored gcs_emulator_repair --nocapture
-  cargo test --locked -p clyote --test object_store_emulators -- --ignored drift::gcs --nocapture
-  cargo test --locked -p clyote --test object_store_emulators -- --ignored migration::gcs --nocapture
-  cargo test --locked -p clyote --test write_modes -- --ignored gcs:: --nocapture
+  cargo test --locked -p clyote-extract --test audit_regression -- --ignored emulator:: --nocapture
+  cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored gcs_proof:: --nocapture
+  cargo test --locked -p clyote-extract --test emulator_repair -- --ignored gcs_emulator_repair --nocapture
+  cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored drift::gcs --nocapture
+  cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored migration::gcs --nocapture
+  cargo test --locked -p clyote-extract --test write_modes -- --ignored gcs:: --nocapture
   cargo test --locked -p clyote-ops --features gcs --test emulator_object_stores -- --ignored gcs:: --nocapture
   cargo test --locked -p clyote-transform-cli --test emulator_object_stores -- --ignored gcs_emulator_stage --nocapture
   cargo test --locked -p clyote-enrich-cli --test emulator_object_stores -- --ignored gcs_emulator_stage --nocapture

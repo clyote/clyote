@@ -42,13 +42,17 @@ streams:
   - name: readings
     streaming:
       form: webhook
-      records_path: [readings]
-      batch: {max_records: 500, window_seconds: 5}
+      records_path:
+        - readings
+      batch:
+        max_records: 500
+        window_seconds: 5
       max_event_bytes: 262144
       max_duration_seconds: 3600
       webhook:
         path: /hooks/readings
-        position_field: [sequence]
+        position_field:
+          - sequence
         auth:
           scheme: hmac
           secret: "{{ config.signing_secret }}"
@@ -56,13 +60,24 @@ streams:
           algorithm: sha256
           encoding: hex
           prefix: "sha256="
-          timestamp: {header: X-Example-Timestamp, tolerance_seconds: 300}
+          timestamp:
+            header: X-Example-Timestamp
+            tolerance_seconds: 300
           signed_payload: "{timestamp}.{body}"
         handshake:
-          when: {field: [type], equals: url_verification}
-          challenge: {field: [challenge]}
-          respond: {as: json, field: challenge}
-        responses: {accepted: 200, retry: 503}
+          when:
+            field:
+              - type
+            equals: url_verification
+          challenge:
+            field:
+              - challenge
+          respond:
+            as: json
+            field: challenge
+        responses:
+          accepted: 200
+          retry: 503
 ```
 
 A complete manifest is [`docs/examples/streaming-webhook/manifest.yaml`](../examples/streaming-webhook/manifest.yaml);
@@ -109,10 +124,11 @@ is read. A secret is never written in the manifest. `secret` names a field of `c
 pipeline supplies its value by reference in `source.secrets`:
 
 ```yaml
-source:
-  manifest: webhook-feed
-  secrets:
-    signing_secret: env:EXAMPLE_SIGNING_SECRET
+extract:
+  source:
+    manifest: webhook-feed
+    secrets:
+      signing_secret: env:EXAMPLE_SIGNING_SECRET
 ```
 
 A secret that is missing or empty stops the start with `CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE`.
@@ -161,9 +177,16 @@ The manifest declares how to recognise it and what to echo.
 ```yaml
 handshake:
   method: POST              # POST (default) or GET
-  when: {field: [type], equals: url_verification}
-  challenge: {field: [challenge]}
-  respond: {as: json, field: challenge}   # or {as: text}
+  when:
+    field:
+      - type
+    equals: url_verification
+  challenge:
+    field:
+      - challenge
+  respond:
+    as: json              # or text, without `field`
+    field: challenge
 ```
 
 * **`POST`** (the default): a request that passes the same authentication as any other, whose body
@@ -176,10 +199,16 @@ handshake:
   ```yaml
   handshake:
     method: GET
-    when: {param: hub.mode, equals: subscribe}
-    challenge: {param: hub.challenge}
-    verification: {param: hub.verify_token, secret: "{{ config.verify_token }}"}
-    respond: {as: text}
+    when:
+      param: hub.mode
+      equals: subscribe
+    challenge:
+      param: hub.challenge
+    verification:
+      param: hub.verify_token
+      secret: "{{ config.verify_token }}"
+    respond:
+      as: text
   ```
 
   `verification` is required for `GET`, so an unauthenticated request can never make the listener
@@ -266,7 +295,7 @@ webhook pipeline run through it fails with `CLY-RUN-WEBHOOK-NOT-CONFIGURED`.
 ## Under `clyote serve`
 
 ```sh
-clyote serve --pipeline pipeline.yaml --port 8080 \
+clyote serve pipeline.yaml --port 8080 \
   --webhook-bind 127.0.0.1 --webhook-port 9000
 ```
 
@@ -317,4 +346,4 @@ An invalid `streaming` block is reported by `clyote validate` at the stream's `s
 * Server-side TLS in the listener.
 * Replay protection inside the timestamp tolerance (deduplicate by key).
 * A sender whose signature header carries several signatures.
-* `clyote read` and `clyote check` do not listen: a webhook stream there reads an empty stream.
+* `clyote sample --all` and `clyote check` do not listen: a webhook stream there reads an empty stream.

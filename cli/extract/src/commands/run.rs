@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use clyote_core::commit::RunFailure;
 use clyote_core::destinations::RunInvocation;
-use clyote_core::execution::{CancellationPort, RequestObserver};
+use clyote_core::execution::{CancellationPort, ExecutionError, RequestObserver};
+use clyote_core::transform::Tool;
 use clyote_runtime::cancellation::{self, SignalCancellation};
 use clyote_runtime::exit::{
     EXIT_NOT_STARTED, EXIT_SUCCESS, failed_exit_code, run_failure_exit_code,
@@ -36,30 +37,85 @@ use super::log;
 use super::resources::{self, ResourceArgs};
 use super::telemetry::{Telemetry, Timeline};
 use super::{configured_pipeline_digest, valid_idempotency_key};
+use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::view;
+use std::collections::BTreeMap;
+
+/// One of the three steps of a run, which `--step` runs alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum RunStep {
+    Extract,
+    Transform,
+    Enrich,
+}
+
+impl RunStep {
+    /// The tool whose stages the step runs; `None` for the extraction.
+    pub(super) fn tool(self) -> Option<Tool> {
+        match self {
+            Self::Extract => None,
+            Self::Transform => Some(Tool::Transform),
+            Self::Enrich => Some(Tool::Enrich),
+        }
+    }
+}
 
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
-    pipeline: Option<PathBuf>,
+    #[arg(long, hide = true)]
+    pub(super) pipeline: Option<PathBuf>,
     /// Names this run: a run started again with the same key returns the outcome of the first
     /// instead of running twice.
     #[arg(long)]
-    idempotency_key: Option<String>,
+    pub(super) idempotency_key: Option<String>,
+    /// Print the result of the run as JSON.
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
     #[command(flatten)]
-    resources: ResourceArgs,
+    pub(super) resources: ResourceArgs,
     /// Run again, up to this many runs in all (1 to 1000), while each succeeds leaving
     /// windows for the next (`windows_remaining`): a backfill continues in this process, each
     /// run committing what it read. Each run has its own deadline and limits.
     #[arg(long, default_value_t = 1)]
-    max_runs: u32,
+    pub(super) max_runs: u32,
+    /// Make up to this many requests to the source at once, and write this many files at once
+    /// (1 to 32), in place of the Pipeline's `extract.parallel`. 1 does one at a time.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
+    pub(super) parallel: Option<u32>,
+    /// Run one step alone: the extraction, or every stage of one tool over what is committed.
+    /// The enrich step calls a model, which costs money, and needs --with-enrich.
+    #[arg(long, value_enum, value_name = "STEP", conflicts_with = "stage")]
+    pub(super) step: Option<RunStep>,
+    /// Also run the enrich stages, which call a model and cost money.
+    #[arg(long)]
+    pub(super) with_enrich: bool,
+    /// Run one stage alone, over what is committed: no extraction.
+    #[arg(long, value_name = "NAME")]
+    pub(super) stage: Option<String>,
+    /// Say what would run and the most the enrich stages may cost. Nothing is written and no
+    /// model is called.
+    #[arg(long, conflicts_with = "idempotency_key")]
+    pub(super) plan: bool,
+    /// With --stage, fill these analysis fields or classifications (comma-separated) of an
+    /// enrich stage, from the start of its input.
+    #[arg(long, value_name = "FIELDS", value_delimiter = ',', requires = "stage")]
+    pub(super) backfill: Vec<String>,
+    /// Set by `clyote serve`: run the enrich stages that say `serve: true`, and take a stage
+    /// that another run holds as no failure.
+    #[arg(long, hide = true)]
+    pub(super) serve_stages: bool,
+    /// The stages `clyote serve` runs as entries of their own.
+    #[arg(skip)]
+    pub(super) skip_stages: Vec<String>,
+    /// The Pipeline as it was given, when the run reads a copy of it.
+    #[arg(skip)]
+    pub(super) shown_pipeline: Option<PathBuf>,
     #[command(flatten)]
     webhook: super::webhook::WebhookArgs,
 }
 
-pub(crate) fn run(mut args: RunArgs) -> ExitCode {
+pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     // First, so a SIGTERM that arrives while the run is still loading (a stopping `serve` hands
     // its own on at once) cancels it instead of killing it.
     cancellation::reset();
@@ -76,6 +132,14 @@ pub(crate) fn run(mut args: RunArgs) -> ExitCode {
         );
         telemetry.shutdown();
         return ExitCode::from(code);
+    }
+    if let Err(code) = name.apply(&mut args.pipeline, "run", args.json) {
+        telemetry.shutdown();
+        return code;
+    }
+    if let Some(message) = args.usage_refusal() {
+        telemetry.shutdown();
+        return super::parallel::usage(&mut Process, args.json, message);
     }
     if let Some(pipeline) = args.pipeline.as_deref() {
         args.pipeline = Some(super::config_dir::resolve_pipeline(pipeline));
@@ -94,7 +158,7 @@ pub(crate) fn run(mut args: RunArgs) -> ExitCode {
         }
     };
     if let Some(snapshot) = &_snapshot {
-        args.pipeline = Some(snapshot.pipeline.clone());
+        args.shown_pipeline = args.pipeline.replace(snapshot.pipeline.clone());
     }
     let host = RunHost {
         cancellation: &SignalCancellation,
@@ -103,6 +167,7 @@ pub(crate) fn run(mut args: RunArgs) -> ExitCode {
         runs_sharing: 1,
         request_observer: None,
         process_context: true,
+        service: None,
     };
     let code = execute(&args, &mut Process, &host);
     telemetry.shutdown();
@@ -123,6 +188,17 @@ pub(crate) struct RunHost<'a> {
     pub(crate) request_observer: Option<Arc<dyn RequestObserver>>,
     /// Whether this run is the only one of its process, so the panic hook may name it.
     pub(crate) process_context: bool,
+    /// What a `clyote serve` that runs this in its own process gives the stages' children.
+    pub(crate) service: Option<ServedStages<'a>>,
+}
+
+/// The process a hosted run's stages are children of.
+#[derive(Clone, Copy)]
+pub(crate) struct ServedStages<'a> {
+    /// Where the children are registered, so that a stopping service tells them.
+    pub(crate) children: &'a super::serve::Children,
+    /// The environment that gives a child one run's share of the memory.
+    pub(crate) environment: &'a [(String, String)],
 }
 
 /// One `clyote run` with arguments built by a host: the pipeline document and the idempotency
@@ -138,13 +214,140 @@ pub(crate) fn hosted_run_args(
         json: true,
         resources,
         max_runs: 1,
+        parallel: None,
+        step: None,
+        with_enrich: false,
+        stage: None,
+        plan: false,
+        backfill: Vec::new(),
+        serve_stages: true,
+        skip_stages: Vec::new(),
+        shown_pipeline: None,
         webhook: super::webhook::WebhookArgs::default(),
     }
 }
 
+impl RunArgs {
+    /// Why these options do not go together, when they do not.
+    fn usage_refusal(&self) -> Option<&'static str> {
+        let stages_only =
+            self.stage.is_some() || self.step.is_some_and(|step| step.tool().is_some());
+        if self.parallel.is_some() && stages_only {
+            Some(
+                "`--parallel` sets how the extraction runs: --stage and --step transform or enrich extract nothing.",
+            )
+        } else if self.with_enrich
+            && matches!(self.step, Some(RunStep::Extract | RunStep::Transform))
+        {
+            Some(
+                "`--with-enrich` goes with a whole run or with --step enrich: the other steps call no model.",
+            )
+        } else {
+            None
+        }
+    }
+
+    /// The same run, leaving the stages named to whoever else runs them.
+    pub(crate) fn without_stages(mut self, stages: Vec<String>) -> Self {
+        self.skip_stages = stages;
+        self
+    }
+}
+
 /// The body of `clyote run`, for the process or a host: its exit code, with every line of output in
-/// `console`.
+/// `console`. The Pipeline's stages run after the extraction.
 pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
+    if args.plan || args.stage.is_some() || args.step.is_some() {
+        return match super::stages::of(args) {
+            Some(stages) => super::stages::asked(&stages, args, console, host),
+            None => super::stages::unreadable(args, console, host),
+        };
+    }
+    match super::stages::of(args) {
+        Some(stages) => super::stages::run(&stages, args, console, host),
+        None => extract_alone(args, console, host),
+    }
+}
+
+/// An extraction with no stages after it, ended as such a run ends.
+pub(super) fn extract_alone(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
+    let mut tail = Tail::default();
+    let code = extract(args, console, host, &mut None, &mut tail);
+    let next = tail
+        .summary
+        .as_ref()
+        .zip(args.pipeline.as_deref())
+        .map(|(summary, path)| next_command(path, summary.readable()));
+    tail.print(console, next);
+    code
+}
+
+/// What an extraction leaves for its caller to print after everything else of the run.
+#[derive(Default)]
+pub(super) struct Tail {
+    /// How the run ends for a person at a terminal, when the extraction succeeded.
+    pub(super) summary: Option<Summary>,
+    /// Printed last, so a person sees them.
+    pub(super) warnings: Vec<String>,
+    /// The span of the last run of the chain, which the stages that follow take as their parent.
+    #[cfg(feature = "otel")]
+    pub(super) run_span: Option<opentelemetry::Context>,
+}
+
+pub(super) struct Summary {
+    /// The rows of each stream over the chain of runs.
+    pub(super) rows: BTreeMap<String, u64>,
+    pub(super) elapsed: std::time::Duration,
+    /// The type and the place of the destination.
+    pub(super) destination: (String, String),
+}
+
+impl Summary {
+    /// Whether `export` can show what the run wrote: it reads a local directory and Cloud Storage.
+    pub(super) fn readable(&self) -> bool {
+        !self.rows.is_empty() && exports(&self.destination.0)
+    }
+}
+
+/// Whether `export` reads what a destination of type `kind` holds.
+fn exports(kind: &str) -> bool {
+    [
+        #[cfg(feature = "localfs")]
+        clyote_local::LOCAL_DESTINATION_TYPE,
+        #[cfg(feature = "gcs")]
+        clyote_gcs::GCS_DESTINATION_TYPE,
+    ]
+    .contains(&kind)
+}
+
+impl Tail {
+    /// Prints the summary, with the command `next` as its last line, then the warnings.
+    pub(super) fn print(self, console: &mut dyn Console, next: Option<String>) {
+        if let Some(Summary {
+            rows,
+            elapsed,
+            destination: (kind, place),
+        }) = self.summary
+        {
+            for line in summary_lines(&rows, elapsed, (&kind, &place), next) {
+                console.out(&line);
+            }
+        }
+        for warning in self.warnings {
+            console.err(&warning);
+        }
+    }
+}
+
+/// The extraction of one `clyote run`. `key` receives the run's idempotency key, and `tail` what
+/// the caller prints after everything else and the span of the run.
+pub(super) fn extract(
+    args: &RunArgs,
+    console: &mut dyn Console,
+    host: &RunHost<'_>,
+    key: &mut Option<String>,
+    tail: &mut Tail,
+) -> u8 {
     let mut timeline = Timeline::start();
     let telemetry = host.telemetry;
     let super::open::Opened {
@@ -188,6 +391,7 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         .clone()
         .or_else(|| generated_idempotency_key.clone())
         .expect("one idempotency key was selected");
+    *key = Some(idempotency_key.clone());
     let display_idempotency_key = generated_idempotency_key.as_deref();
     if !valid_idempotency_key(&idempotency_key) {
         return start_failed(
@@ -224,6 +428,12 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
     }
     let execution_reference = cloud_run_execution_reference();
     attach_cloud_run_execution(&mut loaded, execution_reference.clone());
+    // `--parallel`, or the Pipeline's `extract.parallel`: requests and writes at once.
+    if let Some(asked) = super::parallel::asked(args.pipeline.as_deref(), args.parallel)
+        && let Some(held) = super::parallel::apply(&mut loaded, asked)
+    {
+        super::parallel::say(console, &held, host.process_context, &loaded.pipeline_id);
+    }
     // The hosts the source may reach over plain HTTP. Not empty only when the pipeline opted in.
     let insecure_hosts = loaded.plan.insecure_http_hosts().entries();
     let insecure = !insecure_hosts.is_empty();
@@ -255,6 +465,10 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         args.max_runs
     };
     let mut runs = 0;
+    // What a person is told at the end: the rows of each stream over the chain, and how long the
+    // command took.
+    let started = std::time::Instant::now();
+    let mut rows = BTreeMap::new();
     // Every run of the chain, in order: `--json` prints one object for the chain, which lists them.
     let mut run_ids: Vec<String> = Vec::new();
     loop {
@@ -328,12 +542,17 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         #[allow(clippy::redundant_closure_call)]
         // A note left by an earlier run of this process is not this run's.
         let _ = clyote_core::sources::failure::take_failure();
+        let _ = clyote_core::sources::failure::take_refused_host();
+        let _ = clyote_core::sources::failure::take_refused_source();
         let _ = clyote_core::schema_drift::take_applied();
         let _ = clyote_core::schema_drift::take_refused();
         let _ = clyote_core::schema_drift::take_undeclared();
         let _ = clyote_core::schema_drift::take_coerced();
         let _ = clyote_core::commit::identity_change::take_changed();
         let _ = clyote_core::run_progress::take();
+        let _ = clyote_core::more_pages::take();
+        let _ = clyote_core::sources::warnings::take();
+        let _ = clyote_core::cursor_notes::take();
         let result = (|| {
             // Validation rejects a destination this build left out, so this fails closed only if
             // that guarantee is ever broken.
@@ -359,6 +578,8 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
             )
         })();
         let step_failure = clyote_core::sources::failure::take_failure();
+        let refused_host = clyote_core::sources::failure::take_refused_host();
+        let refused_source = clyote_core::sources::failure::take_refused_source();
         // What the schema drift check decided for this run: a refusal is printed with the field
         // and the types it names, and an applied change goes into the run's status output.
         let drift_applied = clyote_core::schema_drift::take_applied();
@@ -376,6 +597,33 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
             &loaded.pipeline_id,
             &clyote_core::commit::identity_change::take_changed(),
         );
+        // Streams whose read ended although their response said there is more.
+        let more_pages = clyote_core::more_pages::take();
+        // The Pipeline as the command named it, not the snapshot the run reads.
+        let detect_subject = if more_pages.is_empty() {
+            String::new()
+        } else {
+            crate::commands::manifest::subject::detect_words(
+                args.shown_pipeline.as_deref().or(args.pipeline.as_deref()),
+            )
+        };
+        super::telemetry::emit_more_pages(
+            &run_id,
+            &loaded.pipeline_id,
+            &detect_subject,
+            &more_pages,
+        );
+        // Cursor values that cannot be read, or that lose or repeat records.
+        let cursor_notes = clyote_core::cursor_notes::take();
+        super::telemetry::emit_cursor_warnings(&run_id, &loaded.pipeline_id, &cursor_notes);
+        // Said at the end of the run: the streams with more pages, what the cursor values showed,
+        // and what a database source warned about.
+        let page_warnings: Vec<String> = more_pages
+            .iter()
+            .map(|stream| stream.message(&detect_subject))
+            .chain(cursor_notes.iter().map(|note| note.message()))
+            .chain(clyote_core::sources::warnings::take())
+            .collect();
         let undeclared_warnings = drift_undeclared
             .into_iter()
             .filter(|report| report.outcome == "reported")
@@ -410,6 +658,15 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
             && let Some(failure) = &emitted_step_failure
         {
             console.err(&failure.to_string());
+            if let Some(line) = refused_host_line(&failure.code, refused_host.as_deref()) {
+                console.err(&line);
+            }
+            if let Some(line) = refused_source
+                .as_deref()
+                .filter(|line| line.starts_with(&failure.code))
+            {
+                console.err(line);
+            }
         }
         let committed_attempt_id = committed_attempt(&result);
         emit_run_log_events(
@@ -484,11 +741,30 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
                     .and_then(|(manifest, _)| idle_published(manifest)),
             },
         );
+        #[cfg(feature = "otel")]
+        {
+            tail.run_span = run_trace.as_parent();
+        }
         telemetry.record_result(&loaded, &run_id, &result, times, run_trace);
         // The code of a failed run borrows from the result, which the match below takes apart.
         let failure_exit = run_failure_exit_code(terminal_state, error_code);
         match result {
             Ok((manifest, reused)) => {
+                for output in &manifest.outputs {
+                    *rows
+                        .entry(clyote_core::commit::stream_label(&output.stream))
+                        .or_insert(0) += output.records;
+                }
+                // A table destination writes no object: its rows are what its tables took.
+                for output in manifest
+                    .external_outputs
+                    .iter()
+                    .filter(|_| manifest.outputs.is_empty())
+                {
+                    *rows
+                        .entry(clyote_core::commit::stream_label(&output.stream))
+                        .or_insert(0) += output.records;
+                }
                 if runs_again(&manifest, runs, max_runs, host.cancellation.is_cancelled()) {
                     if !args.json {
                         print_run_result(
@@ -505,6 +781,7 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
                                 schema_undeclared: &undeclared_warnings,
                                 not_modified: &not_modified,
                                 progress: progress.as_ref(),
+                                warnings: &page_warnings,
                             },
                         );
                     }
@@ -517,6 +794,7 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
                     super::schema_validation::mark_result(&mut value, &schema_validation);
                     mark_not_modified(&mut value, &manifest, &not_modified);
                     mark_progress(&mut value, &manifest, progress.as_ref());
+                    mark_warnings(&mut value, &page_warnings);
                     value["runs"] = serde_json::json!(runs);
                     value["run_ids"] = serde_json::json!(run_ids);
                     console.out(&value.to_string());
@@ -535,7 +813,16 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
                             schema_undeclared: &undeclared_warnings,
                             not_modified: &not_modified,
                             progress: progress.as_ref(),
+                            warnings: &page_warnings,
                         },
+                    );
+                }
+                // Printed last, so it is not one line in the middle of the run's output.
+                if !args.json {
+                    tail.warnings.extend(
+                        page_warnings
+                            .iter()
+                            .map(|warning| format!("Warning: {warning}")),
                     );
                 }
                 // A stored outcome returned for the same key keeps its own status.
@@ -546,6 +833,20 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
                 };
                 if let Some(code) = failed_exit_code(outcome) {
                     return code;
+                }
+                if view::for_people() && !args.json && outcome == "succeeded" {
+                    tail.summary = Some(Summary {
+                        rows: std::mem::take(&mut rows),
+                        elapsed: started.elapsed(),
+                        destination: (
+                            manifest.configuration.destination_type.as_str().to_owned(),
+                            manifest
+                                .configuration
+                                .destination_bucket
+                                .as_str()
+                                .to_owned(),
+                        ),
+                    });
                 }
             }
             Err(failure) => {
@@ -566,6 +867,74 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         break;
     }
     EXIT_SUCCESS
+}
+
+/// The end of a run as a person reads it: the rows of each stream, the time, the destination and
+/// the next command.
+fn summary_lines(
+    rows: &BTreeMap<String, u64>,
+    elapsed: std::time::Duration,
+    (kind, place): (&str, &str),
+    next: Option<String>,
+) -> Vec<String> {
+    let mut lines: Vec<String> = rows
+        .iter()
+        .map(|(stream, count)| {
+            let stream = clyote_runtime::table::clean(stream);
+            format!("  {stream}: {}", view::counted(*count, "row"))
+        })
+        .collect();
+    let destination = if place.is_empty() {
+        kind.to_owned()
+    } else {
+        let current = std::env::current_dir().ok();
+        format!("{kind} {}", from_here(place, current.as_deref()))
+    };
+    lines.push(format!(
+        "Finished in {:.1} s. Destination: {destination}.",
+        elapsed.as_secs_f64()
+    ));
+    if let Some(next) = next {
+        lines.push(format!("Next: {next}"));
+    }
+    lines
+}
+
+/// `place` as a person standing in `current` would type it: relative when it is a directory
+/// inside that one, and as it is otherwise.
+fn from_here(place: &str, current: Option<&std::path::Path>) -> String {
+    current
+        .and_then(|current| std::path::Path::new(place).strip_prefix(current).ok())
+        .filter(|inside| !inside.as_os_str().is_empty())
+        .map_or_else(|| place.to_owned(), |inside| inside.display().to_string())
+}
+
+/// What a person does after a run in which nothing failed: look at the first rows where they can
+/// be read, else ask for the status.
+pub(super) fn next_command(path: &std::path::Path, readable: bool) -> String {
+    if readable {
+        format!(
+            "{} export {} --max-records 10",
+            clyote_core::product::command::CLI,
+            status_argument(path)
+        )
+    } else {
+        status_command(path)
+    }
+}
+
+/// The command that shows what the runs of the pipeline at `path` came to.
+pub(super) fn status_command(path: &std::path::Path) -> String {
+    format!(
+        "{} status {}",
+        clyote_core::product::command::CLI,
+        status_argument(path)
+    )
+}
+
+/// What the next command calls the pipeline at `path`: its name when it has one, else its file.
+pub(super) fn status_argument(path: &std::path::Path) -> String {
+    clyote_runtime::pipeline_arg::shown(path)
 }
 
 /// The exit code of a run that could not start: `2`, after its failure is printed, logged as an
@@ -596,6 +965,8 @@ struct ResultNotes<'a> {
     not_modified: &'a [String],
     /// What the run moved, when it did the work and succeeded.
     progress: Option<&'a clyote_core::run_progress::RunProgress>,
+    /// The streams whose read ended although their response said there is more.
+    warnings: &'a [String],
 }
 
 /// Add the streams of a succeeded run that answered `304 Not Modified` as `not_modified`: the
@@ -628,6 +999,13 @@ fn mark_progress(
     }
 }
 
+/// Add `warnings`, in the words a person is told, when there is one.
+fn mark_warnings(value: &mut serde_json::Value, warnings: &[String]) {
+    if !warnings.is_empty() {
+        value["warnings"] = serde_json::json!(warnings);
+    }
+}
+
 fn print_run_result(
     console: &mut dyn Console,
     manifest: &clyote_core::commit::RunManifest,
@@ -644,6 +1022,7 @@ fn print_run_result(
         schema_undeclared,
         not_modified,
         progress,
+        warnings,
     } = notes;
     result::print_run_result_with(
         console,
@@ -674,6 +1053,7 @@ fn print_run_result(
             super::schema_validation::mark_result(value, schema_validation);
             mark_not_modified(value, manifest, not_modified);
             mark_progress(value, manifest, progress);
+            mark_warnings(value, warnings);
             if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
                 && !schema_changes.is_empty()
             {
@@ -710,6 +1090,13 @@ fn print_run_result(
     if !json {
         super::schema_validation::print_lines(console, schema_validation);
     }
+}
+
+/// The line under the failure of a run whose egress rules refused a host: the code alone does not
+/// say which one. `None` for any other failure.
+pub(super) fn refused_host_line(code: &str, host: Option<&str>) -> Option<String> {
+    let host = host.filter(|_| code == "CLY-EXECUTION-EGRESS-REFUSED")?;
+    Some(ExecutionError::EgressRefused(host.to_owned()).to_string())
 }
 
 /// Print the schema drift changes the run refused, one line of JSON each with `--json`, and the

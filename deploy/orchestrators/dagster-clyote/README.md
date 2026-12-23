@@ -1,12 +1,12 @@
 # dagster-clyote
 
-**An example, not a product, and unverified.** This package was written without a run: nothing in it has run against Dagster or against the real `clyote` binary, and every statement about Dagster in its files comes from memory. It is not published to any package index (its metadata carries the trove classifier `Private :: Do Not Upload`, which makes PyPI refuse an upload; unverified), has no release, and no version number beyond `0.0.0`. Use it as a starting point and read each file before you rely on it.
+**An example, not a product.** The hosted job `dagster` runs its tests with the pinned Dagster version against a fake `clyote`. Nothing in it has run against the real `clyote` binary or in a Dagster deployment, and what its files say about Dagster beyond those tests comes from memory. It is not published to any package index (its metadata carries the trove classifier `Private :: Do Not Upload`, which makes PyPI refuse an upload; unverified), has no release, and no version number beyond `0.0.0`. Use it as a starting point and read each file before you rely on it.
 
 It wraps two things of this folder as Dagster objects, with nothing else added:
 
 | Object | What it is | Source of the rule |
 |---|---|---|
-| `ClyoteResource` | Runs `clyote run --pipeline <file> --idempotency-key <key> --json` with `Popen`, forwards SIGTERM and waits before it kills, waits and keeps the key on `pipeline_active` | the key and retry rules of [Orchestrators](../../../docs/operations/orchestrators.md) |
+| `ClyoteResource` | Runs `clyote run <file> --idempotency-key <key> --json` with `Popen`, forwards SIGTERM and waits before it kills, waits and keeps the key on `pipeline_active` | the key and retry rules of [Orchestrators](../../../docs/operations/orchestrators.md) |
 | `raise_unless_succeeded` | Turns an outcome that is not a success into a `Failure`: no retry for a refused input or an unknown outcome, a retry (with the next key) for a failed, cancelled or panicked run | the same page |
 | `clyote_assets(pipeline_path=..., streams=[...])` | One multi-asset: one `clyote run` is one step, each selected stream is one asset, with the records and bytes of its `outputs[]` as metadata. Not partitioned: a run reads from the committed cursor to now | the same page |
 | `dagster_clyote.result` | A copy of [`lib/clyote_result.py`](../lib/clyote_result.py) (`classify`, `next_idempotency_key`, `run_id`); a test fails when the two differ | [`lib/`](../lib/) |

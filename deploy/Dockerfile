@@ -3,10 +3,22 @@ ENV RUSTUP_TOOLCHAIN=1.98.1
 WORKDIR /workspace
 RUN apt-get update && apt-get install --yes --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
+
+# The manifests of the workspace with an empty program for every target (deploy/dependency-skeleton.py).
+FROM builder AS skeleton
 COPY . .
+RUN python3 deploy/dependency-skeleton.py /skeleton
+
+FROM builder AS compiled
 ARG CLYOTE_FEATURES=
-ARG CLYOTE_OPS_FEATURES=
-RUN sha256sum --check sources/image-manifest-allowlist.sha256 \
+# The dependency layer: it is reused until a manifest, the lock file or a target changes.
+COPY --from=skeleton /skeleton/ ./
+RUN deploy/build-binaries.sh /tmp/skeleton-bin && rm -rf /tmp/skeleton-bin
+COPY . .
+# Cargo compares modification times: every file of the context has to be newer than the empty
+# programs built above, or their artifacts would be taken for the real ones.
+RUN find . -path ./target -prune -o -type f -exec touch {} + \
+    && sha256sum --check sources/image-manifest-allowlist.sha256 \
     && deploy/build-binaries.sh /out/bin
 RUN mkdir -p /out/docs /out/manifests \
     && cp LICENSE NOTICE /out/docs/ \
@@ -22,16 +34,13 @@ RUN apt-get update && apt-get install --yes --no-install-recommends ca-certifica
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 65532 clyote \
     && useradd --uid 65532 --gid clyote --home-dir /home/clyote --create-home clyote
-COPY --from=builder /out/bin/ /usr/local/bin/
-COPY --from=builder /out/docs/ /usr/share/doc/clyote/
-COPY --from=builder /out/manifests/ /usr/share/clyote/manifests/
+COPY --from=compiled /out/bin/ /usr/local/bin/
+COPY --from=compiled /out/docs/ /usr/share/doc/clyote/
+COPY --from=compiled /out/manifests/ /usr/share/clyote/manifests/
 LABEL org.opencontainers.image.licenses="Apache-2.0"
+LABEL org.opencontainers.image.description="Extract, load, transform and enrich data from APIs, databases and files. One CLI, YAML files, an MCP server."
 WORKDIR /home/clyote
 USER clyote
-
-FROM base AS ops
-LABEL org.opencontainers.image.title="Clyote operations"
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/clyote-ops"]
 
 FROM base AS runtime
 LABEL org.opencontainers.image.title="Clyote"

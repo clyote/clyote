@@ -8,12 +8,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use chrono::{DateTime, SecondsFormat, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
-use clyote_core::execution::{ExecutionError, ExecutionOutcome, Mode, SyncMode};
+use clyote_core::execution::{
+    CursorColumn, DateCursor, ExecutionError, ExecutionOutcome, Mode, SyncMode,
+    check_cursor_column, check_cursor_nulls, parse_cursor_time,
+};
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition,
+    SourceRunContext, SourceStreamDefinition, TableSample,
 };
 use serde_json::{Map, Value, json};
 use tiberius::{AuthMethod, Client, Config, EncryptionLevel, Row};
@@ -23,7 +27,7 @@ use tokio_util::compat::TokioAsyncWriteCompatExt;
 use crate::quote;
 
 mod values;
-pub(crate) use values::{mssql_type_to_json_schema, row_to_json};
+pub(crate) use values::{ReadColumn, mssql_type_to_json_schema, row_to_json};
 
 const SOURCE_TYPE: &str = "mssql";
 const PAGE_ROWS: usize = 512;
@@ -38,6 +42,10 @@ pub fn register_source() -> Result<bool, sources::RegistrationError> {
 impl SourceAdapter for MssqlSource {
     fn source_type(&self) -> &'static str {
         SOURCE_TYPE
+    }
+
+    fn reads_oldest_first(&self) -> bool {
+        true
     }
 
     fn specification(&self) -> Option<Value> {
@@ -346,6 +354,27 @@ fn compile_document(
                 ));
             }
         };
+        // Change capture reads the log, so its position is the cursor whatever column the
+        // manifest names for a table read.
+        let (cursor_field, stream_kind, plan_kind) = if cdc_enabled {
+            (
+                Some(clyote_core::output_contract::CDC_CURSOR_COLUMN.to_owned()),
+                Some(SourceCursorKind::SyncToken),
+                Some("sync_token"),
+            )
+        } else {
+            (
+                cursor_field,
+                cursor_kind.map(|k| match k {
+                    CursorKind::Incrementing => SourceCursorKind::Incrementing,
+                    CursorKind::Datetime => SourceCursorKind::Datetime,
+                }),
+                cursor_kind.map(|k| match k {
+                    CursorKind::Incrementing => "incrementing",
+                    CursorKind::Datetime => "datetime",
+                }),
+            )
+        };
         let mut supported_sync_modes = vec![SyncMode::FullRefresh];
         if cursor_field.is_some() {
             supported_sync_modes.push(SyncMode::Incremental);
@@ -357,10 +386,7 @@ fn compile_document(
             supported_sync_modes,
             primary_key,
             cursor_field: cursor_field.clone(),
-            cursor_kind: cursor_kind.map(|k| match k {
-                CursorKind::Incrementing => SourceCursorKind::Incrementing,
-                CursorKind::Datetime => SourceCursorKind::Datetime,
-            }),
+            cursor_kind: stream_kind,
             partitioned_cursor_state: false,
         });
         query_plans.push(json!({
@@ -368,10 +394,7 @@ fn compile_document(
             "schema": schema,
             "table": table,
             "cursor_field": cursor_field,
-            "cursor_kind": cursor_kind.map(|k| match k {
-                CursorKind::Incrementing => "incrementing",
-                CursorKind::Datetime => "datetime",
-            }),
+            "cursor_kind": plan_kind,
             "json_schema": json_schema,
         }));
     }
@@ -395,24 +418,85 @@ fn compile_document(
 }
 
 /// The select list of a read: every listed column quoted (each with the `alias.` prefix when one is
-/// given), or `*` (`alias.*`) for a stream that reads them all.
+/// given), or `*` (`alias.*`) for a stream that reads them all. `read` describes what that list
+/// gives; when it holds money, every column is named and each money column is cast.
 pub(crate) fn select_sql(
     columns: Option<&[String]>,
     alias: Option<&str>,
+    read: &[ReadColumn],
 ) -> Result<String, ExecutionError> {
     let prefix = alias.map(|alias| format!("{alias}.")).unwrap_or_default();
-    match columns {
-        None => Ok(format!("{prefix}*")),
-        Some(columns) => Ok(columns
+    let named = |name: &String, decimal: Option<&str>| -> Result<String, ExecutionError> {
+        let quoted = quote(name).map_err(|_| ExecutionError::Configuration)?;
+        Ok(match decimal {
+            Some(decimal) => format!("CAST({prefix}{quoted} AS {decimal}) AS {quoted}"),
+            None => format!("{prefix}{quoted}"),
+        })
+    };
+    let selected = if read.iter().any(|(_, decimal)| decimal.is_some()) {
+        read.iter()
+            .map(|(name, decimal)| named(name, *decimal))
+            .collect::<Result<Vec<_>, ExecutionError>>()?
+    } else if let Some(columns) = columns {
+        columns
             .iter()
-            .map(|column| {
-                quote(column)
-                    .map(|quoted| format!("{prefix}{quoted}"))
-                    .map_err(|_| ExecutionError::Configuration)
-            })
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ")),
-    }
+            .map(|name| named(name, None))
+            .collect::<Result<Vec<_>, ExecutionError>>()?
+    } else {
+        return Ok(format!("{prefix}*"));
+    };
+    Ok(selected.join(", "))
+}
+
+/// The statement that asks the server what a read of these columns gives, without a row.
+pub(crate) fn describe_sql(
+    columns: Option<&[String]>,
+    table_sql: &str,
+) -> Result<String, ExecutionError> {
+    let select_list = select_sql(columns, None, &[])?;
+    Ok(format!("SELECT TOP (0) {select_list} FROM {table_sql}"))
+}
+
+/// The select list of a table read, with the row limit of a sample.
+fn table_select(
+    columns: Option<&[String]>,
+    read: &[ReadColumn],
+    row_limit: Option<usize>,
+) -> Result<String, ExecutionError> {
+    let select_list = select_sql(columns, None, read)?;
+    Ok(match row_limit {
+        Some(rows) => format!("TOP ({rows}) {select_list}"),
+        None => select_list,
+    })
+}
+
+/// Run a [`describe_sql`] statement.
+pub(crate) async fn describe_read(
+    client: &mut Client<tokio_util::compat::Compat<TcpStream>>,
+    statement: &str,
+) -> Result<Vec<ReadColumn>, ExecutionError> {
+    let mut stream = client
+        .query(statement, &[])
+        .await
+        .map_err(|_| ExecutionError::Http)?;
+    let columns = stream
+        .columns()
+        .await
+        .map_err(|_| ExecutionError::Http)?
+        .ok_or(ExecutionError::Response)?
+        .iter()
+        .map(|column| {
+            (
+                column.name().to_owned(),
+                values::decimal_type_of_money(column.column_type()),
+            )
+        })
+        .collect();
+    stream
+        .into_results()
+        .await
+        .map_err(|_| ExecutionError::Http)?;
+    Ok(columns)
 }
 
 fn parse_primary_key(
@@ -537,7 +621,7 @@ fn parse_selection(
                 "CLY-MSSQL-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
-                "Selected stream is not declared in the SQL Server source document.",
+                "Selected stream is not declared in the SQL Server manifest.",
             )
         })?;
         if !seen.insert(source_index) {
@@ -666,7 +750,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             .ok_or(ExecutionError::Secret)?;
         let secret = context.secrets.access(password_ref, connect_timeout)?;
         if !secret.version.is_empty() {
-            secret_pins.insert((**password_ref).to_owned(), secret.version);
+            secret_pins.insert("password".to_owned(), secret.version);
         }
         AuthMethod::sql_server(username, secret.value)
     } else {
@@ -676,7 +760,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             .ok_or(ExecutionError::Secret)?;
         let secret = context.secrets.access(token_ref, connect_timeout)?;
         if !secret.version.is_empty() {
-            secret_pins.insert((**token_ref).to_owned(), secret.version);
+            secret_pins.insert("access_token".to_owned(), secret.version);
         }
         AuthMethod::aad_token(secret.value)
     };
@@ -760,6 +844,16 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             if count == 0 {
                 return Err(ExecutionError::Response);
             }
+            if !cdc_enabled
+                && selected.source_mode == SourceSyncMode::Incremental
+                && let Some(field) = query.get("cursor_field").and_then(Value::as_str)
+            {
+                let datetime = query["cursor_kind"].as_str() == Some("datetime");
+                let column = cursor_column(&runtime, &mut client, schema, table, field)?;
+                let shown = format!("{schema}.{table}");
+                check_cursor_column(datetime, column.class(), &shown, field)?;
+            }
+            outcome.report.checked_streams += 1;
         }
         if cdc_enabled {
             let mut session = crate::cdc::ClientSession {
@@ -767,6 +861,21 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 client: &mut client,
             };
             crate::cdc::require_snapshot_isolation(&mut session)?;
+            for selected in &context.selected_streams {
+                if selected.source_mode != SourceSyncMode::Incremental {
+                    continue;
+                }
+                let query = plan
+                    .get(selected.source_index)
+                    .ok_or(ExecutionError::Configuration)?;
+                let schema = query["schema"]
+                    .as_str()
+                    .ok_or(ExecutionError::Configuration)?;
+                let table = query["table"]
+                    .as_str()
+                    .ok_or(ExecutionError::Configuration)?;
+                crate::cdc::require_tracked_table(&mut session, schema, table)?;
+            }
         }
         return Ok(outcome);
     }
@@ -804,10 +913,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         return Ok(outcome);
     }
 
-    let page_limit = match context.mode {
-        Mode::Sample { pages } => context.limits.pages.min(pages),
-        _ => context.limits.pages,
-    };
+    let page_limit = TableSample::run_pages(context.mode, context.limits);
     let batch_byte_limit = context
         .limits
         .response_bytes
@@ -856,9 +962,43 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             quote(schema).map_err(|_| ExecutionError::Configuration)?,
             quote(table).map_err(|_| ExecutionError::Configuration)?
         );
+        let shown = format!("{schema}.{table}");
+        let mut column_type = String::new();
+        if incremental {
+            let field = cursor_field.ok_or(ExecutionError::Configuration)?;
+            let column = cursor_column(&runtime, &mut client, schema, table, field)?;
+            check_cursor_column(
+                cursor_kind == CursorKind::Datetime,
+                column.class(),
+                &shown,
+                field,
+            )?;
+            if column.nullable {
+                let column_name = quote(field).map_err(|_| ExecutionError::Configuration)?;
+                let sql =
+                    format!("SELECT COUNT_BIG(*) FROM {table_sql} WHERE {column_name} IS NULL");
+                let rows = runtime.block_on(async {
+                    let row = client
+                        .query(&sql, &[])
+                        .await
+                        .map_err(|_| ExecutionError::Http)?
+                        .into_row()
+                        .await
+                        .map_err(|_| ExecutionError::Http)?;
+                    row.and_then(|row| row.get::<i64, _>(0))
+                        .and_then(|rows| u64::try_from(rows).ok())
+                        .ok_or(ExecutionError::Response)
+                })?;
+                check_cursor_nulls(rows, &shown, field)?;
+            }
+            column_type = column.data_type;
+        }
         // Only the columns the pipeline lists are selected; none listed reads them all.
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
-        let select_list = select_sql(selected_columns.as_deref(), None)?;
+        let describe = describe_sql(selected_columns.as_deref(), &table_sql)?;
+        let read = runtime.block_on(describe_read(&mut client, &describe))?;
+        let mut sample = TableSample::of(context.mode, context.limits);
+        let select_list = table_select(selected_columns.as_deref(), &read, sample.row_limit())?;
         let rows: Vec<Row> = if incremental {
             let cursor_col = quote(cursor_field.ok_or(ExecutionError::Configuration)?)
                 .map_err(|_| ExecutionError::Configuration)?;
@@ -877,14 +1017,16 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                             .map_err(|_| ExecutionError::Http)
                     })?
                 }
+                // The committed instant is taken again: rows that share it may have been
+                // written since, and the ones delivered are dropped.
                 Some(CursorValue::Datetime(dt)) => {
-                    let iso = dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+                    let (bound, value) = time_bound(&column_type, *dt);
                     let sql = format!(
-                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} > TRY_CONVERT(DATETIMEOFFSET(6), @P1) ORDER BY {cursor_col} ASC"
+                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} >= {bound} ORDER BY {cursor_col} ASC"
                     );
                     runtime.block_on(async {
                         client
-                            .query(&sql, &[&iso.as_str()])
+                            .query(&sql, &[&value.as_str()])
                             .await
                             .map_err(|_| ExecutionError::Http)?
                             .into_first_result()
@@ -922,8 +1064,24 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
         let mut batch_bytes = 0usize;
         let mut max_cursor: Option<CursorValue> = None;
+        let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
+            let committed = match &committed_cursor {
+                Some(CursorValue::Datetime(value)) => Some(*value),
+                _ => None,
+            };
+            let delivered = context
+                .lease_supervisor
+                .as_deref_mut()
+                .map(|lease| lease.take_cursor_boundary(selected.source_index))
+                .unwrap_or_default();
+            DateCursor::resume(committed, delivered)
+        });
 
         for row in rows {
+            if sample.full() {
+                outcome.report.incomplete_sampling = true;
+                break;
+            }
             if records_used >= context.limits.records {
                 return Err(ExecutionError::Budget);
             }
@@ -938,25 +1096,32 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             }
 
             if incremental && let Some(field) = cursor_field {
-                let value = match cursor_kind {
-                    CursorKind::Incrementing => record
-                        .get(field)
-                        .and_then(Value::as_i64)
-                        .map(CursorValue::Integer),
-                    CursorKind::Datetime => record
-                        .get(field)
-                        .and_then(Value::as_str)
-                        .and_then(parse_datetime)
-                        .map(CursorValue::Datetime),
+                let value = record.get(field).ok_or(ExecutionError::Response)?;
+                // A row written between the count of NULL rows and this read.
+                if value.is_null() {
+                    check_cursor_nulls(1, &shown, field)?;
                 }
-                .ok_or(ExecutionError::Response)?;
-                if committed_cursor
-                    .as_ref()
-                    .is_some_and(|lower| !value.follows(lower))
-                {
-                    return Err(ExecutionError::Response);
+                if let Some(dates) = dates.as_mut() {
+                    let at = value
+                        .as_str()
+                        .and_then(parse_cursor_time)
+                        .ok_or(ExecutionError::Response)?;
+                    if !dates.admit(at, &record)? {
+                        continue;
+                    }
+                } else {
+                    let value = value
+                        .as_i64()
+                        .map(CursorValue::Integer)
+                        .ok_or(ExecutionError::Response)?;
+                    if committed_cursor
+                        .as_ref()
+                        .is_some_and(|lower| !value.follows(lower))
+                    {
+                        return Err(ExecutionError::Response);
+                    }
+                    max_cursor = Some(max_cursor.map_or(value.clone(), |prev| prev.max(value)));
                 }
-                max_cursor = Some(max_cursor.map_or(value.clone(), |prev| prev.max(value)));
             }
 
             if !batch.is_empty() && batch_bytes.saturating_add(record_bytes) > batch_byte_limit {
@@ -972,6 +1137,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 outcome.report.pages += 1;
                 pages_used += 1;
                 batch_bytes = 0;
+                sample.page_sent();
+                if sample.full() {
+                    outcome.report.incomplete_sampling = true;
+                    break;
+                }
             }
             batch.push(record);
             records_used += 1;
@@ -991,6 +1161,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 outcome.report.pages += 1;
                 pages_used += 1;
                 batch_bytes = 0;
+                sample.page_sent();
             }
         }
 
@@ -1006,19 +1177,96 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             pages_used += 1;
         }
 
-        if incremental && let Some(cursor_value) = max_cursor {
-            let (kind, value) = match cursor_value {
-                CursorValue::Integer(n) => (CursorStateKind::Incrementing, json!(n)),
-                CursorValue::Datetime(dt) => (
-                    CursorStateKind::Datetime,
-                    json!(dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
-                ),
-            };
-            outcome.set_cursor_candidate(selected.source_index, kind, value)?;
+        if let Some(dates) = dates {
+            dates.finish(selected.source_index, &mut outcome)?;
+        } else if incremental && let Some(CursorValue::Integer(n)) = max_cursor {
+            outcome.set_cursor_candidate(
+                selected.source_index,
+                CursorStateKind::Incrementing,
+                json!(n),
+            )?;
         }
     }
 
     Ok(outcome)
+}
+
+/// What the cursor column of a table is, as `INFORMATION_SCHEMA` says.
+struct CursorColumnFacts {
+    /// Empty when the table has no such column.
+    data_type: String,
+    nullable: bool,
+}
+
+impl CursorColumnFacts {
+    fn class(&self) -> CursorColumn {
+        cursor_column_class(&self.data_type)
+    }
+}
+
+/// `timestamp`, the other name of `rowversion`, is a version number and not a time.
+fn cursor_column_class(data_type: &str) -> CursorColumn {
+    match data_type {
+        "tinyint" | "smallint" | "int" | "bigint" => CursorColumn::Integer,
+        "date" | "datetime" | "datetime2" | "smalldatetime" | "datetimeoffset" => {
+            CursorColumn::Time
+        }
+        _ => CursorColumn::Other,
+    }
+}
+
+/// The SQL of a date or time bound and the text of its parameter. The parameter is converted to
+/// the column's own type, never the column, so that an index on it is used. A time without a
+/// zone is UTC, as the records carry it.
+fn time_bound(data_type: &str, at: DateTime<Utc>) -> (&'static str, String) {
+    let naive = || at.naive_utc().format("%Y-%m-%dT%H:%M:%S%.6f").to_string();
+    match data_type {
+        "date" => ("CAST(@P1 AS date)", at.format("%Y-%m-%d").to_string()),
+        "datetimeoffset" => (
+            "CAST(@P1 AS datetimeoffset(7))",
+            at.to_rfc3339_opts(SecondsFormat::Micros, true),
+        ),
+        // Their literals take three fraction digits at most: read it as datetime2 first.
+        "datetime" => ("CAST(CAST(@P1 AS datetime2(7)) AS datetime)", naive()),
+        "smalldatetime" => ("CAST(CAST(@P1 AS datetime2(7)) AS smalldatetime)", naive()),
+        _ => ("CAST(@P1 AS datetime2(7))", naive()),
+    }
+}
+
+fn cursor_column(
+    runtime: &tokio::runtime::Runtime,
+    client: &mut Client<tokio_util::compat::Compat<TcpStream>>,
+    schema: &str,
+    table: &str,
+    field: &str,
+) -> Result<CursorColumnFacts, ExecutionError> {
+    let row: Option<Row> = runtime.block_on(async {
+        client
+            .query(
+                "SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE \
+                 FROM INFORMATION_SCHEMA.COLUMNS \
+                 WHERE TABLE_SCHEMA = @P1 AND TABLE_NAME = @P2 AND COLUMN_NAME = @P3",
+                &[&schema, &table, &field],
+            )
+            .await
+            .map_err(|_| ExecutionError::Http)?
+            .into_row()
+            .await
+            .map_err(|_| ExecutionError::Http)
+    })?;
+    // The server matches a column name whatever its case; a record carries its spelling.
+    let found = row
+        .as_ref()
+        .filter(|row| row.get::<&str, _>(0) == Some(field));
+    Ok(CursorColumnFacts {
+        data_type: found
+            .and_then(|row| row.get::<&str, _>(1))
+            .unwrap_or_default()
+            .to_ascii_lowercase(),
+        nullable: found
+            .and_then(|row| row.get::<&str, _>(2))
+            .is_some_and(|nullable| nullable.eq_ignore_ascii_case("YES")),
+    })
 }
 
 fn discover_table_schema(
@@ -1174,11 +1422,72 @@ mod tests {
                 code
             );
         }
-        assert_eq!(select_sql(None, None).unwrap(), "*");
-        assert_eq!(select_sql(None, Some("t")).unwrap(), "t.*");
+        assert_eq!(select_sql(None, None, &[]).unwrap(), "*");
+        assert_eq!(select_sql(None, Some("t"), &[]).unwrap(), "t.*");
         assert_eq!(
-            select_sql(Some(&["id".to_owned(), "name".to_owned()]), Some("t")).unwrap(),
+            select_sql(Some(&["id".to_owned(), "name".to_owned()]), Some("t"), &[]).unwrap(),
             "t.[id], t.[name]"
+        );
+    }
+
+    #[test]
+    fn a_read_that_holds_money_names_every_column_and_casts_it() {
+        let plain = [("id".to_owned(), None), ("name".to_owned(), None)];
+        assert_eq!(select_sql(None, None, &plain).unwrap(), "*");
+        let priced = [
+            ("id".to_owned(), None),
+            ("unit price".to_owned(), Some("decimal(19,4)")),
+            ("fee".to_owned(), Some("decimal(10,4)")),
+        ];
+        assert_eq!(
+            select_sql(None, None, &priced).unwrap(),
+            "[id], CAST([unit price] AS decimal(19,4)) AS [unit price], \
+             CAST([fee] AS decimal(10,4)) AS [fee]"
+        );
+        assert_eq!(
+            select_sql(None, Some("t"), &priced[..2]).unwrap(),
+            "t.[id], CAST(t.[unit price] AS decimal(19,4)) AS [unit price]"
+        );
+        assert_eq!(
+            describe_sql(None, "[dbo].[orders]").unwrap(),
+            "SELECT TOP (0) * FROM [dbo].[orders]"
+        );
+        // A sample asks for one row more than it takes, and never for the whole table.
+        assert_eq!(
+            table_select(None, &plain, Some(513)).unwrap(),
+            "TOP (513) *"
+        );
+        assert_eq!(table_select(None, &plain, None).unwrap(), "*");
+    }
+
+    #[test]
+    fn a_date_bound_is_converted_to_the_type_of_its_column() {
+        // `timestamp` is the other name of rowversion.
+        for data_type in ["timestamp", "rowversion", "time", "nvarchar", ""] {
+            assert_eq!(cursor_column_class(data_type), CursorColumn::Other);
+        }
+        let at = parse_cursor_time("2026-12-22T10:00:00.123456Z").unwrap();
+        assert_eq!(
+            time_bound("datetime2", at),
+            (
+                "CAST(@P1 AS datetime2(7))",
+                "2026-12-22T10:00:00.123456".to_owned()
+            )
+        );
+        assert_eq!(
+            time_bound("datetime", at).0,
+            "CAST(CAST(@P1 AS datetime2(7)) AS datetime)"
+        );
+        assert_eq!(
+            time_bound("datetimeoffset", at),
+            (
+                "CAST(@P1 AS datetimeoffset(7))",
+                "2026-12-22T10:00:00.123456Z".to_owned()
+            )
+        );
+        assert_eq!(
+            time_bound("date", at),
+            ("CAST(@P1 AS date)", "2026-12-22".to_owned())
         );
     }
 }

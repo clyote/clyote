@@ -109,7 +109,7 @@ fn validate(workspace: &Workspace, destination: &str) -> (Option<i32>, Value) {
     let source = workspace.write("source.yaml", SOURCE_FOR_VALIDATION);
     let pipeline = workspace.write("pipeline.yaml", PIPELINE_FOR_VALIDATION);
     let destination = workspace.write("destination.yaml", destination);
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(document_args::expand(&[
             "validate".to_owned(),
             "--json".to_owned(),
@@ -245,8 +245,8 @@ fn validate_refuses_a_path_written_two_ways_a_bucket_and_the_cloud_fields() {
 /// origin unit tests of `clyote-view` in every build, and by `clyote-transform run` below.
 #[test]
 fn the_destination_description_is_the_local_one() {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .args(["destination", "describe", "local", "--json"])
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["show", "destination", "local", "--json"])
         .output()
         .expect("run clyote");
     assert!(output.status.success(), "{}", rendered(&output));
@@ -272,10 +272,10 @@ fn destination_check_creates_the_directory_and_refuses_one_it_cannot_use() {
             &destination_document(&format!("path: {}\n", path.display())),
         );
         // The command takes the Pipeline alone; the destination it names is the one checked.
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(document_args::expand(&[
-                "destination".to_owned(),
                 "check".to_owned(),
+                "--only=destination".to_owned(),
                 "--source".to_owned(),
                 source.to_string_lossy().into_owned(),
                 "--pipeline".to_owned(),
@@ -443,7 +443,7 @@ fn clyote_run(workspace: &Workspace, key: &str) -> Output {
         ],
         &workspace.0,
     );
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
@@ -468,7 +468,7 @@ fn transform_run(workspace: &Workspace, binary: &Path, key: &str) -> Output {
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
         .current_dir(&workspace.0)
         .output()
-        .expect("run clyote-transform")
+        .expect("run clyote transform")
 }
 
 /// The JSON result printed on stdout, after asserting the run succeeded.
@@ -624,7 +624,7 @@ fn raw_then_derived_on_a_laptop_with_no_cloud_account() {
     );
     assert_eq!(raw.len(), 4, "append keeps every row of both runs: {raw:?}");
 
-    // 4. Clyote Transform reads that raw through clyote-view and writes a deduplicated output.
+    // 4. `clyote-transform` reads that raw through clyote-view and writes a deduplicated output.
     workspace.write(
         "../manifests/derived-origin/manifest.yaml",
         &format!(
@@ -742,10 +742,15 @@ fn a_csv_destination_runs_twice_through_the_binary() {
     assert_eq!(names, ["alpha", "alpha-renamed", "beta", "gamma"]);
 
     let (_, pipeline) = document_args::last_documents().expect("the Pipeline used for the run");
-    let status = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .args(["status", "--pipeline"])
+    let status = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args([
+            "show",
+            "run",
+            second["run_id"].as_str().unwrap(),
+            "--pipeline",
+        ])
         .arg(&pipeline)
-        .args(["--run-id", second["run_id"].as_str().unwrap(), "--json"])
+        .arg("--json")
         .output()
         .unwrap();
     assert!(status.status.success(), "{}", rendered(&status));
@@ -753,12 +758,34 @@ fn a_csv_destination_runs_twice_through_the_binary() {
     assert_eq!(status["state"], "succeeded");
     assert_eq!(status["run_id"], second["run_id"]);
 
-    let reset = Command::new(env!("CARGO_BIN_EXE_clyote"))
-        .args(["state", "reset", "--pipeline"])
-        .arg(&pipeline)
-        .args(["--stream-key", "items", "--confirm", "items"])
-        .output()
-        .unwrap();
+    let reset_state = |tail: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["reset", "state", "--pipeline"])
+            .arg(&pipeline)
+            .args(tail)
+            .output()
+            .unwrap()
+    };
+    // A stream the Pipeline does not have is refused before any write, by the plan too.
+    let before = pointer(&workspace.raw(), "raw-items");
+    for tail in [
+        ["--stream", "itms", "--yes"],
+        ["--stream", "itms", "--plan"],
+    ] {
+        let refused = reset_state(&tail);
+        assert_eq!(refused.status.code(), Some(2), "{}", rendered(&refused));
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(
+            stderr.contains("CLY-STATE-RESET-STREAM-UNKNOWN")
+                && stderr.contains("Known streams: items."),
+            "{stderr}"
+        );
+    }
+    let planned = reset_state(&["--stream", "items", "--plan"]);
+    assert!(planned.status.success(), "{}", rendered(&planned));
+    assert_eq!(before, pointer(&workspace.raw(), "raw-items"));
+
+    let reset = reset_state(&["--stream", "items", "--yes"]);
     assert!(reset.status.success(), "{}", rendered(&reset));
     assert!(String::from_utf8_lossy(&reset.stdout).contains("Cleared cursor checkpoint: yes."));
 }
@@ -867,6 +894,125 @@ fn a_jsonl_destination_runs_twice_through_the_binary() {
     .collect();
     names.sort();
     assert_eq!(names, ["alpha", "alpha-renamed", "beta", "gamma"]);
+}
+
+const DATED_SCHEMA: &str = "{type: object, properties: {id: {type: integer}, name: {type: string}, updated_at: {type: string, format: date-time}, seen_at: {type: string, format: date-time}}}";
+
+/// A `date-time` column whose text is not a date is written as null and counted, and the run
+/// succeeds. The same text in the cursor fails the run, which names the stream and the field and
+/// leaves the cursor where it was.
+#[test]
+fn a_bad_date_is_null_and_counted_and_a_bad_cursor_date_is_refused_by_name() {
+    let dated = |id: i64, updated_at: &str, seen_at: &str| json!({"id": id, "name": "n", "updated_at": updated_at, "seen_at": seen_at});
+    for write_mode in ["append", "append_deduped"] {
+        let workspace = Workspace::new(&format!("bad-date-{write_mode}"));
+        let api = Api::start(vec![
+            dated(1, "2026-01-01T00:00:00Z", "2026-01-01"),
+            dated(2, "2026-01-02T00:00:00Z", "2026-01-02T00:00:00.000+0000"),
+        ]);
+        workspace.write(
+            "raw-source.yaml",
+            &api_source(api.port).replace(ITEM_SCHEMA, DATED_SCHEMA),
+        );
+        workspace.write(
+            "raw-pipeline.yaml",
+            &format!(
+                "id: raw-items\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1:{}\"]\nstreams:\n  - name: items\n    sync_mode: incremental\n",
+                api.port
+            ),
+        );
+        workspace.write(
+            "raw-destination.yaml",
+            &format!(
+                "type: local\npath: {}\nformat: jsonl\nwrite_mode: {write_mode}\nschema: {DATED_SCHEMA}\n",
+                workspace.raw().display()
+            ),
+        );
+
+        let first = succeeded(&clyote_run(&workspace, "dated-1"));
+        assert_eq!(
+            first["schema_validation"][r#"[null,"items"]"#]["nulled_by_field"],
+            json!({"seen_at": 1}),
+            "{write_mode}: {first}"
+        );
+        let rows = view_rows(
+            &workspace.raw(),
+            "raw-items",
+            "items",
+            DestinationFormat::Jsonl,
+        );
+        let seen_at = |id: i64| rows.iter().find(|row| row["id"] == id).unwrap()["seen_at"].clone();
+        assert!(seen_at(1).is_null(), "{write_mode}: {rows:?}");
+        assert!(
+            seen_at(2)
+                .as_str()
+                .is_some_and(|at| at.starts_with("2026-01-02T00:00:00")),
+            "{write_mode}: {rows:?}"
+        );
+
+        api.rows
+            .lock()
+            .unwrap()
+            .push(dated(3, "yesterday", "2026-01-03T00:00:00Z"));
+        let args = document_args::expand_in(
+            &[
+                "run",
+                "--idempotency-key",
+                "dated-2",
+                "--source",
+                "raw-source.yaml",
+                "--pipeline",
+                "raw-pipeline.yaml",
+                "--destination",
+                "raw-destination.yaml",
+            ]
+            .map(str::to_owned),
+            &workspace.0,
+        );
+        let refused = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(args)
+            .env_remove("CLYOTE_CONTROL_BUCKET")
+            .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+            .env_remove("CLYOTE_TEST_EGRESS_STRICT")
+            .current_dir(&workspace.0)
+            .output()
+            .expect("run clyote");
+        assert_eq!(refused.status.code(), Some(3), "{}", rendered(&refused));
+        assert!(
+            rendered(&refused).contains(
+                r#"code=CLY-MAPPING-INCOMPATIBLE stream=[null,"items"] field=/updated_at"#
+            ),
+            "{write_mode}: {}",
+            rendered(&refused)
+        );
+
+        // The refused run moved nothing: the next one still reads from the last good cursor.
+        api.rows.lock().unwrap().pop();
+        succeeded(&clyote_run(&workspace, "dated-3"));
+        let last = api.requests.lock().unwrap().last().unwrap().clone();
+        assert!(last.contains("since=2026-01-02"), "{write_mode}: {last}");
+    }
+}
+
+#[test]
+fn a_run_names_the_unknown_key_of_its_manifest() {
+    let workspace = Workspace::new("unknown-key");
+    workspace.write(
+        "raw-source.yaml",
+        &SOURCE_FOR_VALIDATION.replace("    path: items\n", "    path: items\n    colour: red\n"),
+    );
+    workspace.write("raw-pipeline.yaml", PIPELINE_FOR_VALIDATION);
+    workspace.write(
+        "raw-destination.yaml",
+        &destination_document(&format!("path: {}\n", workspace.raw().display())),
+    );
+    let refused = clyote_run(&workspace, "unknown-key");
+    let text = rendered(&refused);
+    assert!(!refused.status.success(), "{text}");
+    assert!(
+        text.contains("CLY-MANIFEST-INVALID") && text.contains("/streams/0/colour"),
+        "{text}"
+    );
 }
 
 fn without_epoch(pointer: &Value) -> Value {

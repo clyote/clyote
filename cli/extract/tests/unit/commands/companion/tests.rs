@@ -1,27 +1,28 @@
 use super::*;
 
 #[test]
-fn an_option_before_the_word_is_refused_naming_the_executable_and_the_fix() {
-    for (word, binary) in [
-        ("transform", "clyote-transform"),
-        ("enrich", "clyote-enrich"),
-        ("ops", "clyote-ops"),
-        ("mcp", "clyote-mcp"),
+fn an_option_before_the_word_is_refused_naming_the_command_and_the_fix() {
+    for (word, command) in [
+        ("transform", "clyote transform"),
+        ("enrich", "clyote enrich"),
+        ("ops", "clyote ops"),
+        ("mcp", "clyote mcp"),
     ] {
         let message = options_before_message(word);
         assert_eq!(
             message,
             format!(
-                "options written before `{word}` are not passed to {binary}; write them after the word, as in `clyote {word} --json`"
+                "options written before `{word}` are not passed to {command}; write them after the word, as in `clyote {word} --json`"
             )
         );
     }
 }
 
 #[test]
-fn every_forwarded_word_names_the_executable_of_its_own_name() {
+fn every_forwarded_word_names_its_own_command_and_executable() {
     for (word, tool) in FORWARDED {
         assert_eq!(tool.name, format!("clyote-{word}"));
+        assert_eq!(tool.command, format!("clyote {word}"));
     }
 }
 

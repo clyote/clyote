@@ -1,8 +1,8 @@
 //! A model that counts its calls against the three token limits, for the commands that call the model
-//! outside the executor (`clyote-enrich taxonomy propose`). Before each call it measures the input, reserves
+//! outside the executor (`clyote enrich taxonomy propose`). Before each call it measures the input, reserves
 //! the call's worst case against the per-call limits, the stage total and the installation total, and
 //! after the call it records what the call cost with the stage's other spend, so the totals the next
-//! `clyote-enrich run` reads include it.
+//! `clyote enrich run` reads include it.
 
 use std::sync::{Arc, Mutex, PoisonError};
 

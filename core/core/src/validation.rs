@@ -207,6 +207,17 @@ const UPDATER_STRUCTURE: &[&str] = &[
     "refresh_token_error_values",
 ];
 
+/// Whether `pointer` is the `model.api_key_secret` of an enrich stage, as the Pipeline writes it
+/// (`/enrich/<stage>/…`) or in the one block a stage is rebuilt into (`/enrich/…`).
+fn is_model_key(pointer: &str) -> bool {
+    pointer.strip_prefix("/enrich/").is_some_and(|rest| {
+        matches!(
+            rest.split('/').collect::<Vec<_>>().as_slice(),
+            ["model", "api_key_secret"] | [_, "model", "api_key_secret"]
+        )
+    })
+}
+
 pub(crate) fn inspect_inline_secrets(
     value: &Value,
     document: &'static str,
@@ -344,6 +355,11 @@ fn scan_inline_secrets(
                     .iter()
                     .any(|suffix| name.ends_with(suffix))
                 };
+                // A number under a plural `tokens` key counts model tokens
+                // (`max_output_tokens`): the reader of the block judges whether the key exists.
+                let token_count = document == "pipeline"
+                    && (child.is_number() || child.is_boolean())
+                    && key.to_ascii_lowercase().ends_with("tokens");
                 // A destination setting that names the secret holding a credential
                 // (`password_secret: projects/p/secrets/db/versions/latest`) carries a reference,
                 // not the credential: only text that a registered reference syntax accepts is let
@@ -352,9 +368,19 @@ fn scan_inline_secrets(
                     && child
                         .as_str()
                         .is_some_and(crate::secrets::reference_is_valid);
+                // The one other field that takes a reference under a secret's name: the key of a
+                // stage's model endpoint, which `clyote enrich` reads itself. Only what a
+                // registered syntax parses passes, so a literal key is still refused.
+                let model_key_reference = document == "pipeline"
+                    && is_model_key(&child_path)
+                    && child
+                        .as_str()
+                        .is_some_and(crate::secrets::matches_registered_syntax);
                 let inline_secret = if secret_key(key)
                     && !destination_reference
+                    && !model_key_reference
                     && !token_metadata
+                    && !token_count
                     && !structural
                     && !affixed_token
                     && !names_a_component
@@ -545,7 +571,7 @@ pub(crate) fn validate_secret_references(pipeline: &Value, errors: &mut Vec<Diag
                     "CLY-SECRET-REFERENCE-INVALID",
                     "pipeline",
                     "/secrets",
-                    "Secret reference is not valid for any secret backend this build supports.",
+                    "Secret reference is not valid for any secret backend this build supports; an environment variable is env:NAME.",
                 ));
             }
         }
@@ -1018,7 +1044,7 @@ fn validate_commit_granularity(
 /// Validate a pipeline's stream selection against the declared streams:
 /// the selection limit, descriptors, duplicates, undeclared streams, and
 /// whether each sync mode fits its stream. Shared by `validate` and the
-/// source-only commands (`discover`, `dry-run`, `read`) so they agree.
+/// source-only commands (`discover`, `sample`, `read`) so they agree.
 pub(crate) fn validate_stream_selections(
     source: &Value,
     selections: Option<&Vec<Value>>,

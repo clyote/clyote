@@ -1,5 +1,5 @@
-//! `clyote-enrich` refuses removed limit and batching resource flags naming the Pipeline
-//! keys, keeps `--memory-limit-bytes` on `clyote-enrich run`, and uses the Pipeline's `limits` and
+//! `clyote enrich` refuses removed limit and batching resource flags naming the Pipeline
+//! keys, keeps `--memory-limit-bytes` on `clyote enrich run`, and uses the Pipeline's `limits` and
 //! `resources`.
 
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ fn enrich(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clyote-enrich"))
         .args(args)
         .output()
-        .expect("clyote-enrich executes")
+        .expect("clyote enrich executes")
 }
 
 #[test]
@@ -46,12 +46,12 @@ fn removed_limit_flags_exit_64_and_name_pipeline_key() {
             assert_eq!(
                 output.status.code(),
                 Some(64),
-                "expected exit 64 for `clyote-enrich {}`:\n{stderr}",
+                "expected exit 64 for `clyote enrich {}`:\n{stderr}",
                 args.join(" ")
             );
             assert!(
                 stderr.contains(key),
-                "expected stderr for `clyote-enrich {}` to name `{key}`:\n{stderr}",
+                "expected stderr for `clyote enrich {}` to name `{key}`:\n{stderr}",
                 args.join(" ")
             );
         }
@@ -66,11 +66,11 @@ fn removed_resource_flags_exit_64_and_name_pipeline_key() {
         assert_eq!(
             output.status.code(),
             Some(64),
-            "expected exit 64 for `clyote-enrich run {flag} 10`:\n{stderr}"
+            "expected exit 64 for `clyote enrich run {flag} 10`:\n{stderr}"
         );
         assert!(
             stderr.contains(key),
-            "expected stderr for `clyote-enrich run {flag} 10` to name `{key}`:\n{stderr}"
+            "expected stderr for `clyote enrich run {flag} 10` to name `{key}`:\n{stderr}"
         );
     }
 }
@@ -114,10 +114,11 @@ impl ExampleProject {
         self.0.join("pipelines/herbarium-memos-enriched.yaml")
     }
 
-    fn append_pipeline(&self, extra: &str) {
-        let mut text = std::fs::read_to_string(self.pipeline()).expect("read pipeline");
-        text.push('\n');
-        text.push_str(extra);
+    /// Writes `extra`, lines indented by two spaces, as keys of the `extract` block.
+    fn add_to_extract(&self, extra: &str) {
+        let text = std::fs::read_to_string(self.pipeline()).expect("read pipeline");
+        assert!(text.contains("\nextract:\n"), "{text}");
+        let text = text.replacen("\nextract:\n", &format!("\nextract:\n{extra}"), 1);
         std::fs::write(self.pipeline(), text).expect("write pipeline");
     }
 
@@ -131,7 +132,7 @@ impl ExampleProject {
             .current_dir(&self.0)
             .stdin(Stdio::null())
             .output()
-            .expect("run clyote-enrich")
+            .expect("run clyote enrich")
     }
 }
 
@@ -144,7 +145,7 @@ impl Drop for ExampleProject {
 #[test]
 fn enrich_uses_pipeline_resources_and_refuses_pipeline_memory_limit_bytes() {
     let mem_project = ExampleProject::new("conn-mem");
-    mem_project.append_pipeline("resources:\n  memory_limit_bytes: 134217728\n");
+    mem_project.add_to_extract("  resources:\n    memory_limit_bytes: 134217728\n");
     let out_mem = mem_project.run_enrich(&["validate"]);
     let combined_mem = format!(
         "{}{}",
@@ -158,9 +159,10 @@ fn enrich_uses_pipeline_resources_and_refuses_pipeline_memory_limit_bytes() {
     );
 
     // Oversized batch_bytes + record_bytes in Pipeline resources is rejected against
-    // `--memory-limit-bytes`, proving `clyote-enrich run` reads Pipeline `resources`.
+    // `--memory-limit-bytes`, proving `clyote enrich run` reads Pipeline `resources`.
     let res_project = ExampleProject::new("conn-res");
-    res_project.append_pipeline("resources:\n  batch_bytes: 67108864\n  record_bytes: 67108864\n");
+    res_project
+        .add_to_extract("  resources:\n    batch_bytes: 67108864\n    record_bytes: 67108864\n");
     let out_res = res_project.run_enrich(&["run", "--memory-limit-bytes", "134217728", "--json"]);
     let combined_res = format!(
         "{}{}",
@@ -170,6 +172,6 @@ fn enrich_uses_pipeline_resources_and_refuses_pipeline_memory_limit_bytes() {
     assert_eq!(out_res.status.code(), Some(2), "{combined_res}");
     assert!(
         combined_res.contains("resources_invalid"),
-        "expected clyote-enrich run to apply Pipeline resources and refuse 8x(batch+record) > memory:\n{combined_res}"
+        "expected clyote enrich run to apply Pipeline resources and refuse 8x(batch+record) > memory:\n{combined_res}"
     );
 }

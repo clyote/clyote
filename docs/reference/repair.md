@@ -9,7 +9,7 @@
 > [Support by destination and operation](#support-by-destination-and-operation) lists all of it, and a test keeps it equal to what the
 > destination manifests declare.
 
-Status: `plan` (`--count metadata|data|source`), `run` (`--dedup replace|skip_existing|when_changed` for `write_mode: append`; none for `write_mode: append_deduped`, which merges by the stream's own rule), `list`, `abandon`, and their MCP tools (`repair_plan`, `repair_run`, `repair_list`, `repair_abandon`) are implemented for object-store destinations and for the table destinations listed in [Repair on table destinations](#repair-on-table-destinations), with the limits in [Limits of this release](#limits-of-this-release). The state the commands keep is specified in [Repair state contract](repair-state.md), and the design and its reasons in [the repair design note](../architecture/repair-design-2026-12-05.md).
+Status: `plan` (`--count metadata|data|source`), `run` (`--dedup replace|skip_existing|when_changed` for `write_mode: append`; none for `write_mode: append_deduped`, which merges by the stream's own rule), `list`, `abandon`, and their MCP tools (`repair`, with `plan` or `abandon`, and `list_repairs`) are implemented for object-store destinations and for the table destinations listed in [Repair on table destinations](#repair-on-table-destinations), with the limits in [Limits of this release](#limits-of-this-release). The state the commands keep is specified in [Repair state contract](repair-state.md), and the design and its reasons in [the repair design note](../architecture/repair-design-2026-12-05.md).
 
 A repair extracts a named period of one stream again and adds what is missing to the place the stream already
 writes to. Readers then see one stream: the same folder, the same file names and numbering, the same schema and
@@ -28,8 +28,8 @@ A repair never resets the live cursor, never runs the pipeline from zero, and ne
 
 ## Support by destination and operation
 
-The repair has four commands, `plan`, `run`, `list` and `abandon` (and the MCP tools `repair_plan`, `repair_run`,
-`repair_list` and `repair_abandon`). A repair that stopped is resumed by running the same `run` again, which
+The repair has four commands, `plan`, `run`, `list` and `abandon` (and the MCP tools `repair`, with `plan` or
+`abandon`, and `list_repairs`). A repair that stopped is resumed by running the same `run` again, which
 continues at the first window that is not committed; there is no separate command. A destination declares its repair
 once, in the `repair` block of its manifest and in its runtime, so every command takes part together or is refused
 together: no destination plans a repair that it cannot run.
@@ -40,7 +40,7 @@ together: no destination plans a repair that it cannot run.
 | `gcs` | supported | supported | supported | supported | supported | `repair-emulators` |
 | `s3` | supported | supported | supported | supported | supported | `repair-emulators` |
 | `azure_blob` | supported | supported | supported | supported | supported | `repair-emulators` |
-| `duckdb` | supported | supported | supported | supported | supported | `gate` |
+| `duckdb` | supported | supported | supported | supported | supported | `gate-test` |
 | `postgres` | supported | supported | supported | supported | supported | `postgres` |
 | `mysql` | supported | supported | supported | supported | supported | `mysql` |
 | `mssql` | supported | supported | supported | supported | supported | `mssql` |
@@ -61,9 +61,9 @@ together: no destination plans a repair that it cannot run.
   disposable server; no managed cloud service has run it.
 - **experimental (unproven)**: the repair is declared or reachable, and nothing has run it against a service or an
   emulator. `snowflake` and `redshift` have unit tests of the statements they send and of the type and unit of the
-  cursor column (`adapters/snowflake/src/repair.rs`, `adapters/redshift/src/repair.rs`, run by `gate`), a
+  cursor column (`adapters/snowflake/src/repair.rs`, `adapters/redshift/src/repair.rs`, run by `gate-test`), a
   manifest-level test that they declare a repair, and run-level tests against an in-repository stand-in for the
-  service's API (`adapters/snowflake/tests/integration.rs`, `adapters/redshift/tests/runs.rs`, run by `gate`): the
+  service's API (`adapters/snowflake/tests/integration.rs`, `adapters/redshift/tests/runs.rs`, run by `gate-test`): the
   statements of each window of a `replace`, `skip_existing` and `when_changed` repair in the order the adapter sends
   them, the pointer fence, a lost answer that landed and one that did not (the re-run reaches the same table), the
   counts of the plan, and the refusal of an unrepresentable bound. The stand-in keeps the tables in memory and
@@ -106,7 +106,7 @@ The owner of the data now wants everything since `2025-10-01`. Edit `start_date`
 the pipeline, then ask for a plan. A repair never edits the document; it reads the start date from it.
 
 ```sh
-clyote repair plan --pipeline pipelines/example-items/pipeline.yaml --stream items
+clyote repair pipelines/example-items/pipeline.yaml --plan --stream items
 ```
 
 ```text
@@ -125,7 +125,7 @@ Days with few rows (below half of the median, 1180): 2026-03-13 (212), 2026-03-1
 Gaps: 2025-10-01T00:00:00Z to 2026-01-01T00:00:00Z; 2026-03-13T00:00:00Z to 2026-03-16T00:00:00Z.
 
 Run this repair with:
-  clyote repair run --pipeline pipelines/example-items/pipeline.yaml --stream items \
+  clyote repair pipelines/example-items/pipeline.yaml --stream items \
     --from 2025-10-01T00:00:00Z --to 2026-11-28T06:14:09Z --dedup skip_existing --step P1D
 ```
 
@@ -134,9 +134,9 @@ date, so the repair asks the API again for 424 days. To spend fewer requests, pl
 those:
 
 ```sh
-clyote repair plan --pipeline pipelines/example-items/pipeline.yaml --stream items \
+clyote repair pipelines/example-items/pipeline.yaml --plan --stream items \
   --from 2025-10-01T00:00:00Z --to 2026-01-01T00:00:00Z
-clyote repair run --pipeline pipelines/example-items/pipeline.yaml --stream items \
+clyote repair pipelines/example-items/pipeline.yaml --stream items \
   --from 2025-10-01T00:00:00Z --to 2026-01-01T00:00:00Z --dedup skip_existing --step P1D
 ```
 
@@ -149,8 +149,8 @@ date (`rows_before_start_date`), and they stay where they are.
 
 ## How a repair works
 
-1. `repair plan` resolves the range and reads what the destination already holds. It writes nothing.
-2. `repair run` takes the pipeline's lease, the same lease every run takes. A live run and a repair of one
+1. `repair --plan` resolves the range and reads what the destination already holds. It writes nothing.
+2. `repair` takes the pipeline's lease, the same lease every run takes. A live run and a repair of one
    pipeline never write at the same time.
 3. Each window is read from the source with the window's own start and end, filtered to the range, compared
    with the rows already there (`--dedup`), staged, verified and committed. The commit appends the window's
@@ -162,14 +162,14 @@ date (`rows_before_start_date`), and they stay where they are.
 
 ## Commands
 
-All four commands take the pipeline as `clyote run` does (`--pipeline <file>`) and print text, or one JSON
+All four commands take the pipeline as `clyote run` does (by name or file, right after the command) and print text, or one JSON
 document with `--json`. Text and arguments name a stream by its name, or `namespace/name`. Exit codes are those
 of [the CLI reference](cli.md#exit-codes).
 
-### `clyote repair plan`
+### `clyote repair --plan`
 
 ```text
-clyote repair plan --pipeline <file> --stream <name>
+clyote repair <file> --plan --stream <name>
     [--from <instant>] [--to <instant>] [--dedup replace|skip_existing|when_changed]
     [--step <duration>] [--allow-before-start-date] [--client-side-range]
     [--count metadata|data|source] [--low-ratio <number>] [--json]
@@ -227,18 +227,21 @@ How `--count metadata` reads the view:
 - The rows counted include the rows of earlier repairs. A view too large to list is refused with
   `view_materialization_limit_exceeded`.
 
-### `clyote repair run`
+### `clyote repair`
 
 ```text
-clyote repair run --pipeline <file> --stream <name>
+clyote repair <file> --stream <name>
     --from <instant> --to <instant> [--dedup replace|skip_existing|when_changed] --step <duration>
-    [--allow-before-start-date] [--client-side-range] [--max-runs <n>] [--json]
+    [--allow-before-start-date] [--client-side-range] [--max-runs <n>] [--yes] [--json]
     [limit flags] [resource flags]
 ```
 
+At a terminal the command asks before it writes. Anywhere else, such as a scheduler, it needs `--yes`; without it
+the command is refused with exit 64 and nothing is read or written.
+
 Run extracts and commits. `--from`, `--to` and `--step` are required, and so is `--dedup` for an `append` stream whose
 default you do not want: copy the arguments from the plan's `run_arguments`, which lists `--dedup` for an `append`
-stream and leaves it out for an `append_deduped` one. The same `--pipeline`, `--stream`, `--from`, `--to` and
+stream and leaves it out for an `append_deduped` one. The same pipeline, `--stream`, `--from`, `--to` and
 `--dedup` name the same repair, so the same command continues it. A different range or deduplication is a different
 repair. `--step` may change
 between runs of one repair; the next window starts at the last committed boundary.
@@ -261,21 +264,23 @@ between runs of one repair; the next window starts at the last committed boundar
 Exit codes: 0 when the run succeeded or the repair was already complete; 2 when it was refused before the
 claim; 3 when the run started and failed, or found the pipeline active; 4 when it was cancelled.
 
-### `clyote repair list`
+### `clyote list repairs`
 
 ```text
-clyote repair list --pipeline <file> [--json]
+clyote list repairs <file> [--json]
 ```
 
 Lists the open and complete repairs of the pipeline, with their progress, and the repair that holds the lease
-now, if any. Abandoned repairs are not listed; their runs stay in the history (`clyote status --run-id`).
+now, if any. Abandoned repairs are not listed; their runs stay in the history (`clyote show run <run-id>`).
 Exit 0, or 2 when the pipeline has no commit pointer (`pipeline_not_found`).
 
-### `clyote repair abandon`
+### `clyote repair --abandon`
 
 ```text
-clyote repair abandon --pipeline <file> <id> [--json]
+clyote repair <file> --abandon <id> [--plan] [--yes] [--json]
 ```
+
+It asks first; without a terminal it needs `--yes`. `--plan` says which repair would end, and writes nothing.
 
 Ends a repair. Its committed windows stay committed: abandon removes no row of the view and no committed file. It does delete what the repair left that no view holds: the objects a replacing window superseded and had not yet deleted (see [Replacing the period](#replacing-the-period)), and the staged parts of windows that failed or were cut off before their commit (for a repair of an `append_deduped` stream the staged parts are left, because its merged views leave earlier parts out of the view while the history names them). The cleanup is best effort for the staged parts: what it could not delete is counted in `cleanup_failed` and stays in the store until it is removed. Its range no longer
 blocks an overlapping repair, and the same `run` command starts a new repair. Abandon is one conditional write of
@@ -367,13 +372,13 @@ What a failure leaves behind:
 | When the run stops | The destination holds | A re-run |
 | --- | --- | --- |
 | Before the commit (the source failed, a read failed, memory ran out, the process was stopped) | The view as it was. At most a few unreferenced new parts. | Reads the window again and commits it. |
-| After the commit and before the delete | The new view. The superseded objects still exist, and the record names them. They are not in the view. | The next `repair run` of the pipeline deletes them at its start; so does `repair abandon`. |
+| After the commit and before the delete | The new view. The superseded objects still exist, and the record names them. They are not in the view. | The next `repair` of the pipeline deletes them at its start; so does `repair --abandon`. |
 | A delete that fails (storage error, no work time left) | The new view. The objects stay in the record. | The same: a later run or `abandon` deletes them. |
 
 - A delete that fails never fails the run: the window is committed. The run writes the warning event
   `clyote_repair_replace_deferred` and the record keeps the objects.
 - A repair that is already complete is answered without a run, so a process that died after the last window's
-  commit leaves its record until `repair abandon` of that repair or the next run of the pipeline settles it.
+  commit leaves its record until `repair --abandon` of that repair or the next run of the pipeline settles it.
 - The delete removes an object only when the view does not hold it and only at the generation the record names.
 - The record holds at most 20,000 objects. A window that would supersede more fails before its commit.
 - The window's objects are read into memory to be rewritten, inside `--memory-limit-bytes`. A window whose mixed
@@ -389,7 +394,7 @@ What a failure leaves behind:
   period.
 - A stream whose `dt=` folders come from another field than the cursor prunes no folder: every object of the view
   is read.
-- The rows a `replace` window removed are counted in `rows.removed` of `repair run --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`repair list`).
+- The rows a `replace` window removed are counted in `rows.removed` of `repair --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
 - `plan` warns `period_replaced` for a `replace` repair: the rows the source returns for each window replace what the
   destination holds for that period, so a row it no longer returns is removed.
 - On a table destination the rows of the period are deleted and the window's rows inserted in one transaction. The
@@ -588,7 +593,7 @@ What a window does to the table, in the transaction that also records the window
 - The quality checks of the pipeline's stream run on a window's rows before its transaction begins, as they do
   on the object stores. A window that fails a check ends the run with `CLY-QUALITY-CHECK-FAILED`, commits nothing
   and leaves the table and the repair's progress as they were.
-- `rows.removed` of `repair run --json` counts the rows a `--dedup replace` window removed from an object store. A
+- `rows.removed` of `repair --json` counts the rows a `--dedup replace` window removed from an object store. A
   table destination deletes the period's rows inside the window's transaction and does not count them: its
   `rows.removed` is 0, and `rows.written` counts the rows inserted.
 - A window for which the source returned no rows leaves the table as it is. A repair replaces a period with what
@@ -660,7 +665,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
 
 ## What readers see
 
-- **Through the commit pointer** (`clyote-view`, Clyote Transform, Clyote Enrich): a repair window's files appear with the commit
+- **Through the commit pointer** (`clyote-view`, transform, enrich): a repair window's files appear with the commit
   that adds them, after every file committed before. A `clyote-view` cursor reads them as new objects of a view
   that only grew, so the derived tables receive the repaired rows on their next run.
 - **The raw folder** (`raw/<raw_path>/<raw_name>/[dt=D/]part-<n>.parquet`): the files arrive after the commit,
@@ -668,50 +673,17 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
   window's files and not the rest. A file never replaces another, and a name never changes its bytes.
 - **An external table over the raw folder**: the repaired rows appear in their days when the copy completes. A
   table that caches its file list shows them after its next refresh.
-- **Compaction**: `clyote-ops flat-parts --compact` merges a closed day's files, the repair's files included,
+- **Compaction**: `clyote ops flat-parts --compact` merges a closed day's files, the repair's files included,
   into one file. During the merge, a reader that lists the folder can count the merged rows twice, never fewer.
 - **Events**: a repair commit announces its rows like any commit. Each written row has an event, and a skipped
   row has none. With `commit_notifications`, the `run.committed` event names the repair in its `repair` field.
   There is no switch to keep a repair silent.
 
-## Adopting files produced elsewhere (planned, not in this release)
+## Files produced elsewhere
 
-`clyote-ops flat-parts --adopt` is specified below and is not implemented in this release. When built, it adds Parquet files that were made outside Clyote to a stream, through the same commit. Put the files under the stream's inbox, not in its raw folder:
-
-```text
-raw/<raw_path>/_adopt/<raw_name>/[dt=YYYY-MM-DD/]<any name>.parquet
-```
-
-A file placed directly in the raw folder under a `part-…` name is deleted by `--prune` and by the hourly
-maintenance tick, because it is not in the stream's list.
-
-```sh
-clyote-ops flat-parts --pipeline pipelines/example-items/pipeline.yaml --adopt
-clyote-ops flat-parts --pipeline pipelines/example-items/pipeline.yaml --adopt --apply
-```
-
-Without `--apply`, adoption checks each file and prints the result; it writes nothing. With `--apply`, it takes
-the pipeline's lease, copies the accepted files to the stream's staging area, commits them to the stream, and
-copies them to the raw folder under the next numbers of their days. Every file must pass every check, or nothing
-is adopted. `--adopt` cannot be combined with `--prune` or `--compact`.
-
-Each file must:
-
-- lie directly under the stream's inbox, in a `dt=` folder when the stream is date-partitioned and at its root
-  otherwise;
-- be Parquet, for a stream written as Parquet;
-- have the schema of the stream's live output: the same columns in the same order, with the same types,
-  nullability and field IDs, and the key-value metadata `clyote.pipeline_id` and `clyote.stream_index` of the
-  pipeline and the stream;
-- hold, in every row, the `_clyote_partition_date` of its `dt=` folder;
-- hold a non-null `_clyote_raw_id` in every row, unique within the file;
-- keep the generation that was checked until it is copied.
-
-Adoption does not compare the rows of a file with the rows already in the stream. A file that repeats rows adds
-them again. Check first with `clyote repair plan --count data`, or give `--check-keys`, which reports how many
-rows of each file have a key that the folder already holds and adopts nothing. A file whose bytes equal a
-committed file is reported as `already_present` and skipped. Adoption never deletes or moves a file of the
-inbox; remove them yourself after the adoption.
+A repair reads the source again. There is no command that adds a Parquet file made outside Clyote to a stream. Do not
+put one in the raw folder: `clyote ops flat-parts --prune` and the hourly maintenance delete a file under a `part-…`
+name that is not in the stream's list.
 
 ## What is guaranteed
 
@@ -769,15 +741,15 @@ against a loopback source whose rows the test changes between runs:
 | `gcs`, `flat_parts` layout | the floci-gcp 0.14.0 emulator | the same file, `gcs_emulator_repair_flat_parts_proof`: cells 1, 5, 8 and 9, and the raw parts after a replace | `repair-emulators` | stable |
 | `s3` | the floci 2.6.0 emulator | the same file, `s3_emulator_repair_proof::cell_1` to `cell_8`, and `s3_emulator_repair_replace_crash_before_delete` | `repair-emulators` | stable |
 | `azure_blob` | the floci-az 0.18.0 emulator | the same file, `azure_blob_emulator_repair_proof::cell_1` to `cell_8`, and `azure_blob_emulator_repair_replace_crash_before_delete` | `repair-emulators` | stable |
-| `local` | a directory | the same file, `local_repair_proof::cell_1` to `cell_9` (ignored in `gate`, run with `--include-ignored` by the job); `cli/extract/tests/audit_regression/repair.rs` also repairs a directory, in `gate` | `repair-emulators` | stable |
-| `duckdb` | a DuckDB file | `cli/extract/tests/table_repair.rs`, `duckdb_repair_proof::cell_1` to `cell_8` | `gate` | stable |
+| `local` | a directory | the same file, `local_repair_proof::cell_1` to `cell_9` (ignored in `gate-test`, run with `--include-ignored` by the job); `cli/extract/tests/audit_regression/repair.rs` also repairs a directory, in `gate-test` | `repair-emulators` | stable |
+| `duckdb` | a DuckDB file | `cli/extract/tests/table_repair.rs`, `duckdb_repair_proof::cell_1` to `cell_8` | `gate-test` | stable |
 | `postgres` | a PostgreSQL 17 container | the same file, `postgres_repair_proof::cell_1` to `cell_8` | `postgres` | stable |
 | `mysql` | a MySQL 8.4 container | the same file, `mysql_repair_proof::cell_1` to `cell_8` | `mysql` | stable |
 | `mssql` | a SQL Server 2022 container | the same file, `mssql_repair_proof::cell_1` to `cell_8` | `mssql` | stable |
-| `snowflake` | an in-repository stand-in for the SQL API | the unit tests of `adapters/snowflake/src/repair.rs` (statements, the composition of a window and the unit of the cursor column) and the run-level repair tests of `adapters/snowflake/tests/integration.rs`; no run through the binary, no resume, `abandon` or telemetry test | `gate` | experimental |
-| `redshift` | an in-repository stand-in for the Data API | the unit tests of `adapters/redshift/src/repair.rs` and the run-level repair tests of `adapters/redshift/tests/runs.rs` (the same) | `gate` | experimental |
+| `snowflake` | an in-repository stand-in for the SQL API | the unit tests of `adapters/snowflake/src/repair.rs` (statements, the composition of a window and the unit of the cursor column) and the run-level repair tests of `adapters/snowflake/tests/integration.rs`; no run through the binary, no resume, `abandon` or telemetry test | `gate-test` | experimental |
+| `redshift` | an in-repository stand-in for the Data API | the unit tests of `adapters/redshift/src/repair.rs` and the run-level repair tests of `adapters/redshift/tests/runs.rs` (the same) | `gate-test` | experimental |
 
-Beside the eight cases, the Gate runs these proofs, through the `clyote` binary against a loopback source (job `gate`):
+Beside the eight cases, the Gate runs these proofs, through the `clyote` binary against a loopback source (job `gate-test`):
 
 - **A child of parent records and `--client-side-range`**, on `local` and `duckdb`
   (`cli/extract/tests/repair_stream_shapes.rs`): a child read once for each record of its parent
@@ -792,7 +764,7 @@ Beside the eight cases, the Gate runs these proofs, through the `clyote` binary 
   the period of each of the three, `skip_existing` and `when_changed` are refused for each with
   `CLY-REPAIR-DEDUP-FORMAT-UNSUPPORTED`, and an Avro `append_deduped` stream is merged by key. `duckdb` writes no file
   format. The `gcs`, `s3` and `azure_blob` stores have no repair test with another format than Parquet.
-- **A view migrated by `clyote-ops migrate`**, in the in-memory harness of the core tests
+- **A view migrated by `clyote ops migrate`**, in the in-memory harness of the core tests
   (`core/core/tests/unit/execution/tests/repair_run.rs`): a `replace` repair of a period that cuts through migrated
   parts replaces it, removes the superseded parts from the view and deletes them at their migrated names, and a repair
   of an `append_deduped` stream merges into the migrated view by key. A repair never reads the moved-part records.
@@ -812,14 +784,14 @@ defined in `.github/workflows/gate.yml`.
 - Asynchronous job streams whose creation request sends the window.
 - `skip_existing` and `when_changed` on Parquet output only (an object store); a table destination takes them whatever its columns, with a primary key of top-level columns.
 - Windows are read one after the other, never in parallel.
-- `run.committed` event `repair` metadata, `clyote-ops flat-parts --adopt`, and `clyote serve`-scheduled repairs are not in this release.
+- `run.committed` event `repair` metadata and `clyote serve`-scheduled repairs are not in this release.
 - At most 64 open or complete repairs per pipeline.
 
 ## JSON output
 
 Field names are stable. A field that has no value is `null`, never left out.
 
-### `repair plan --json`
+### `repair --plan --json`
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -843,11 +815,11 @@ Field names are stable. A field that has no value is `null`, never left out.
 | `overlapping_repairs` | array | Each `{ "id", "status", "from", "to" }` of the stream's repairs whose range overlaps. |
 | `warnings` | array | Each `{ "code", "message" }`, for example `period_replaced` when `dedup` is `replace`. |
 | `repair_id` | string or null | The ID of the repair these arguments continue, or `null` when `run` would start a new one. |
-| `run_arguments` | object | The exact arguments of `repair run`: `pipeline`, `stream`, `from`, `to`, `dedup` (left out for an `append_deduped` stream), `step`, `allow_before_start_date`, and `client_side_range` when the repair needs it. |
+| `run_arguments` | object | The exact arguments of `repair`: `pipeline`, `stream`, `from`, `to`, `dedup` (left out for an `append_deduped` stream), `step`, `allow_before_start_date`, and `client_side_range` when the repair needs it. |
 | `partitions` | object | Only for a stream with partitions: `known` (the count the manifest's lists give, or `null`), `parents`, `cursor_per_partition`, `asynchronous_job`, `windows_per_partition`, `requests_at_least` (or `null`) and `requests_bounded` (always `false`). |
 | `whole_range` | boolean | Only with `--client-side-range`: `true`. |
 
-### `repair run --json`
+### `repair --json`
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -870,32 +842,30 @@ Field names are stable. A field that has no value is `null`, never left out.
 | `run_arguments` | object or null | The same arguments again, when windows remain; `null` when the repair is complete. |
 | `runs` | integer | With `--max-runs`, the runs this invocation made. |
 
-### `repair list --json`
+### `list repairs --json`
 
 `{ "pipeline_id": …, "active_repair_id": … or null, "repairs": [ … ] }`. Each item of `repairs` has the fields
 of a repair entry in [the state contract](repair-state.md#a-repair-entry), except `key` and
 `live_cursor_at_creation`, plus `windows_total` (at the latest step) and `active` (whether its run holds the
 lease now). `stream` is the stream label.
 
-### `repair abandon --json`
+### `repair --abandon --json`
 
 `{ "repair_id", "previous_status", "done_through", "windows_committed", "rows_written", "superseded_deleted", "orphan_parts_deleted", "cleanup_failed", "run_id" }`. `superseded_deleted` counts the recorded superseded objects deleted, `orphan_parts_deleted` the staged parts of unfinished windows, and `cleanup_failed` what could not be cleaned up. `run_id` is
 always `null`: an abandon is not a run.
 
 ## MCP tools
 
-`clyote-mcp` offers one tool per command, with the command's arguments as the tool's arguments:
+`clyote mcp` offers two tools, with the command's arguments as the tools' arguments:
 
 | Tool | Command | Kind | Needs `--allow-effects` |
 | --- | --- | --- | --- |
-| `repair_plan` | `clyote repair plan … --json` | Read-only; Network with `count: source` | No |
-| `repair_run` | `clyote repair run … --json` | Write | Yes |
-| `repair_list` | `clyote repair list … --json` | Read-only | No |
-| `repair_abandon` | `clyote repair abandon … --json` | Write | Yes |
+| `repair` with `plan` | `clyote repair … --plan --json` | Read-only; Network with `count: source` | No |
+| `repair` | `clyote repair … --json` | Write | Yes |
+| `list_repairs` | `clyote list repairs … --json` | Read-only | No |
+| `repair` with `abandon` | `clyote repair … --abandon ID --json` | Write | Yes |
 
-For `dedup: replace` and `dedup: when_changed`, `repair_run` also requires the MCP confirmation `<pipeline id>:repair_replace:<stream>` and uses one destructive call. See [the MCP guard](../operations/mcp.md#the-guard).
-
-`clyote-ops flat-parts --adopt` has no MCP tool, like every `clyote-ops` command.
+The command asks a person before every repair that writes or is ended, so `repair` without `plan` requires the MCP confirmation and uses one destructive call: `<pipeline id>:repair_replace:<stream>` for `dedup: replace`, `when_changed` or none, `<pipeline id>:repair:<stream>` for `skip_existing`, and `<pipeline id>:repair_abandon` with `abandon`. See [the MCP guard](../operations/mcp.md#the-guard).
 
 ## Diagnostics
 
@@ -916,7 +886,7 @@ For `dedup: replace` and `dedup: when_changed`, `repair_run` also requires the M
 | `CLY-REPAIR-BOUND-FROM-CONFIG` | A request template reads a configuration key that the cursor's start or end reads. | Send the window through `incremental.start_param` and `end_param`, or `stream_interval`. |
 | `CLY-REPAIR-STREAM-UNSUPPORTED` | The stream has a `files` block, switches between a full and an incremental branch, or belongs to a source that is not an API. | Not in this release. |
 | `CLY-REPAIR-WRITE-MODE-UNSUPPORTED` | The stream's write mode is not `append` or `append_deduped`. | Run the pipeline. |
-| `CLY-REPAIR-DEDUP-REQUIRED` | A repair of an `append` stream names no `--dedup` value where none can be defaulted. | Use `--dedup replace`, `skip_existing` or `when_changed`; `repair plan` prints the value to use. |
+| `CLY-REPAIR-DEDUP-REQUIRED` | A repair of an `append` stream names no `--dedup` value where none can be defaulted. | Use `--dedup replace`, `skip_existing` or `when_changed`; `repair --plan` prints the value to use. |
 | `CLY-REPAIR-DEDUP-NOT-APPLICABLE` | Any `--dedup` value on an `append_deduped` stream, whose own rule decides which rows are written. | Leave `--dedup` out. |
 | `CLY-REPAIR-DESTINATION-UNSUPPORTED` | The destination cannot take part in a repair: this release repairs `gcs`, `local`, `s3`, `azure_blob`, `duckdb`, `postgres`, `mysql` and `mssql`, and, experimental, `snowflake` and `redshift`. The message names the destination type. | Run the pipeline; this destination is not repaired in this release. |
 | `CLY-REPAIR-CURSOR-COLUMN-TYPE` | `--dedup replace` on a table destination whose cursor column is not a date or a timestamp. | Use `--dedup skip_existing` or `--dedup when_changed` on a stream with a primary key, or declare the cursor column as a date or a timestamp. |
@@ -932,15 +902,8 @@ For `dedup: replace` and `dedup: when_changed`, `repair_run` also requires the M
 | `CLY-REPAIR-REPLACE-MEMORY` | `--dedup replace` on an object store: the objects that hold rows of a window's period do not fit the memory budget to be rewritten without them. Nothing was committed or deleted. | Raise `--memory-limit-bytes`, or use a shorter `--step`. |
 | `CLY-REPAIR-REPLACE-READ` | `--dedup replace` on an object store: the objects that hold rows of a window's period could not be read. Nothing was committed or deleted. | Run the repair again once storage is readable. |
 | `CLY-REPAIR-CURSOR-MISSING` | A row of the window has no cursor value. | Fix the manifest's cursor field; nothing of the window was committed. |
-| `CLY-REPAIR-NOT-FOUND` | `abandon` names no repair of the pipeline. | Check the ID with `clyote repair list`. |
+| `CLY-REPAIR-NOT-FOUND` | `abandon` names no repair of the pipeline. | Check the ID with `clyote list repairs`. |
 | `CLY-REPAIR-RUNNING` | `abandon` names a repair whose run holds the lease. | Cancel the run, or wait for it. |
-| `CLY-ADOPT-LOCATION-INVALID` | An inbox file is outside the expected folders. | Move it under `raw/<raw_path>/_adopt/<raw_name>/[dt=D/]`. |
-| `CLY-ADOPT-FORMAT-UNSUPPORTED` | A file is not Parquet, or the stream is not written as Parquet. | Adopt Parquet into Parquet streams. |
-| `CLY-ADOPT-SCHEMA-MISMATCH` | A file's schema differs from the live output's. The message names the first difference. | Write the file with the live schema. |
-| `CLY-ADOPT-PARTITION-MISMATCH` | A row's `_clyote_partition_date` differs from its folder. | Split the file by day. |
-| `CLY-ADOPT-RAW-ID-INVALID` | A row has no `_clyote_raw_id`, or two rows share one. | Give every row its own raw ID. |
-| `CLY-ADOPT-FILE-CHANGED` | A file changed between its check and its copy. | Run the adoption again. |
-| `CLY-ADOPT-IDENTITY-MISMATCH` | The stream's committed view has another identity than its documents. | Fix the documents first. |
 
 Run outcome codes (`pipeline_active`, `commit_outcome_unknown`, `lease_lost` and the others) keep their meaning.
 See [Delivery guarantees](delivery-guarantees.md).

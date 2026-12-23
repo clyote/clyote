@@ -223,6 +223,12 @@ impl MappingError {
     pub fn code(&self) -> &'static str {
         self.code
     }
+    /// The same refusal in stream `stream_index`, for a caller that learns it after the record.
+    #[must_use]
+    pub fn in_stream(mut self, stream_index: usize) -> Self {
+        self.stream_index = stream_index;
+        self
+    }
     pub fn stream_index(&self) -> usize {
         self.stream_index
     }
@@ -277,6 +283,35 @@ struct Field {
     /// The column allows null, in any of the spellings `allows_null` reads.
     nullable: bool,
     json_encoded: bool,
+    /// Set for a string column a destination writes as a date or a time: its text has to be one.
+    temporal: Option<Temporal>,
+}
+
+#[derive(Clone, Copy)]
+enum Temporal {
+    Date,
+    Time,
+    DateTime,
+}
+
+impl Temporal {
+    fn of(format: &str) -> Option<Self> {
+        match format {
+            "date" => Some(Self::Date),
+            "time" => Some(Self::Time),
+            "date-time" => Some(Self::DateTime),
+            _ => None,
+        }
+    }
+
+    /// Whether the column can hold `text`, by the reader the file encoders convert it with.
+    fn reads(self, text: &str) -> bool {
+        match self {
+            Self::Date => crate::time::parse_date(text).is_some(),
+            Self::Time => crate::time::parse_time_of_day(text).is_some(),
+            Self::DateTime => crate::time::parse_instant(text).is_some(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -565,11 +600,15 @@ impl Mapper {
                         message: "Destination property names must be valid Avro field names.",
                     });
                 }
+                let temporal = (kind.as_deref() == Some("string") && !json_encoded)
+                    .then(|| resolve_format(schema, property).and_then(Temporal::of))
+                    .flatten();
                 Ok(Field {
                     name: name.clone(),
                     required: required.contains(name),
                     nullable: allows_null(schema, property),
                     json_encoded,
+                    temporal,
                 })
             })
             .collect::<Result<Vec<_>, MappingConfigError>>()?;
@@ -696,6 +735,15 @@ impl Mapper {
     /// identity of their own; the schema identity does not change.
     pub fn set_content_identity(&mut self) {
         self.content_identity = true;
+    }
+
+    /// The destination schema the mapper was compiled from, under whatever policy wraps it.
+    pub(crate) fn declared_schema(&self) -> Option<&Value> {
+        let mut document = &self.identity_document;
+        while let Some(base) = document.get("base_output") {
+            document = base;
+        }
+        document.get("schema")
     }
 
     /// The document this mapper's schema identity hashes (see [`schema_document_identity`]).
@@ -864,6 +912,16 @@ impl Mapper {
                 if path.is_empty() { "/".into() } else { path },
             ));
         }
+        // The validator does not judge a `format`: a date column that holds no date would fail
+        // only in the encoder, which cannot name the field.
+        if let Some(name) = self.unreadable_temporals(&mapped).next() {
+            return Err(MappingError::new(
+                "CLY-MAPPING-INCOMPATIBLE",
+                stream_index,
+                record_index,
+                format!("/{}", json_pointer_escape(name)),
+            ));
+        }
         for field in self.fields.iter().filter(|field| field.json_encoded) {
             if let Some(value) = mapped.get_mut(&field.name)
                 && !value.is_null()
@@ -883,21 +941,37 @@ impl Mapper {
 }
 
 impl Mapper {
+    /// The declared date and time columns of `mapped` that hold a text that is not one.
+    fn unreadable_temporals<'a>(&'a self, mapped: &'a Value) -> impl Iterator<Item = &'a str> {
+        self.fields
+            .iter()
+            .filter(move |field| {
+                field.temporal.is_some_and(|temporal| {
+                    mapped
+                        .get(&field.name)
+                        .and_then(Value::as_str)
+                        .is_some_and(|text| !temporal.reads(text))
+                })
+            })
+            .map(|field| field.name.as_str())
+    }
+
     /// Write a value its column's type cannot hold as null and say
     /// so in the record's meta column (`field_changes`: the field name, `nulled`,
-    /// `type_mismatch`), so one malformed value does not fail the run. Only a
-    /// JSON type mismatch of a whole top-level value is nulled, in an optional column outside
-    /// `key_fields`, and only when a meta column records it; any other error (a constraint, a
-    /// format, a nested value, a required or key column) still fails the record. Returns the
-    /// names of the fields written as null, never a value.
+    /// `type_mismatch`), so one malformed value does not fail the run. A value of the wrong JSON
+    /// type is one, and so is a text that is not the date or time of its column. Only a whole
+    /// top-level value is nulled, in an optional column outside `key_fields`, and only when a
+    /// meta column records it; any other error (a constraint, a nested value, a required or key
+    /// column) still fails the record. Returns the names of the fields written as null, never a
+    /// value.
     fn null_mistyped_values(&self, mapped: &mut Value, key_fields: &[&str]) -> Vec<String> {
         let Some(names) = &self.metadata_names else {
             return Vec::new();
         };
-        if self.validator.is_valid(mapped) {
+        if self.validator.is_valid(mapped) && self.unreadable_temporals(mapped).next().is_none() {
             return Vec::new();
         }
-        let mistyped = self
+        let mut mistyped = self
             .validator
             .iter_errors(mapped)
             .filter(|error| {
@@ -908,6 +982,7 @@ impl Mapper {
             })
             .filter_map(|error| top_level_field(&error.instance_path().to_string()))
             .collect::<std::collections::BTreeSet<_>>();
+        mistyped.extend(self.unreadable_temporals(mapped).map(str::to_owned));
         let Some(object) = mapped.as_object_mut() else {
             return Vec::new();
         };
@@ -963,6 +1038,19 @@ impl Mapper {
 fn top_level_field(pointer: &str) -> Option<String> {
     let segment = pointer.strip_prefix('/')?;
     (!segment.contains('/')).then(|| segment.replace("~1", "/").replace("~0", "~"))
+}
+
+/// The schema of the text column a declared property is stored as when its values are kept as JSON
+/// text (an array, an object or more than one type), or `None` for a property stored as its own
+/// type. `create stage` declares a transform's column with it.
+pub fn json_text_column(root: &Value, property: &Value) -> Option<Value> {
+    requires_json_encoding(root, property).then(|| {
+        if allows_null(root, property) {
+            serde_json::json!({"type": ["string", "null"]})
+        } else {
+            serde_json::json!({"type": "string"})
+        }
+    })
 }
 
 /// The scalar type of a declared property and whether it allows null, by the one rule the mapper
@@ -1051,6 +1139,89 @@ fn decimal_format(
             path: "/schema/properties",
             message: "A decimal property must have a precision from 1 to 38 and a scale not above it.",
         }),
+    }
+}
+
+/// Whether `root` declares text, and not a value like `value`, for the field at `path`: the
+/// property takes a string and nothing of the JSON type of `value`. A null is not a type a text
+/// column takes in place of its text. `false` where the schema does not say.
+pub(crate) fn declares_text_not(root: &Value, path: &[String], value: &Value) -> bool {
+    let mut current = root;
+    let mut references = BTreeSet::new();
+    for name in path {
+        while current.get("properties").is_none()
+            && let Some(reference) = current.get("$ref").and_then(Value::as_str)
+        {
+            let Some(target) = reference
+                .strip_prefix('#')
+                .filter(|_| references.insert(reference))
+                .and_then(|pointer| root.pointer(pointer))
+            else {
+                return false;
+            };
+            current = target;
+        }
+        let Some(property) = current
+            .get("properties")
+            .and_then(|properties| properties.get(name))
+        else {
+            return false;
+        };
+        current = property;
+    }
+    let mut types = BTreeSet::new();
+    if !declared_types(root, current, 0, &mut types) || !types.contains("string") {
+        return false;
+    }
+    match value {
+        Value::Null => true,
+        Value::Bool(_) => !types.contains("boolean"),
+        Value::Number(number) => {
+            !(types.contains("number")
+                || types.contains("integer")
+                    && crate::expression::decimal_number_is_integer(number))
+        }
+        _ => false,
+    }
+}
+
+/// Collects the JSON types `schema` declares, through `anyOf`, `oneOf` and local references.
+/// `false` when a branch does not say its types.
+fn declared_types<'a>(
+    root: &'a Value,
+    schema: &'a Value,
+    depth: usize,
+    types: &mut BTreeSet<&'a str>,
+) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    match schema.get("type") {
+        Some(Value::String(kind)) => {
+            types.insert(kind.as_str());
+            true
+        }
+        Some(Value::Array(kinds)) => {
+            types.extend(kinds.iter().filter_map(Value::as_str));
+            true
+        }
+        _ => {
+            if let Some(branches) = ["anyOf", "oneOf"]
+                .iter()
+                .find_map(|key| schema.get(*key).and_then(Value::as_array))
+            {
+                branches
+                    .iter()
+                    .all(|branch| declared_types(root, branch, depth + 1, types))
+            } else {
+                schema
+                    .get("$ref")
+                    .and_then(Value::as_str)
+                    .and_then(|reference| reference.strip_prefix('#'))
+                    .and_then(|pointer| root.pointer(pointer))
+                    .is_some_and(|target| declared_types(root, target, depth + 1, types))
+            }
+        }
     }
 }
 
@@ -1155,6 +1326,33 @@ pub(crate) fn allows_null(root: &Value, schema: &Value) -> bool {
         };
         current = target;
     }
+}
+
+/// The first property of `schema` that `format` cannot write, for the path of the refusal that
+/// [`Mapper::compile`] gives without naming it.
+pub(crate) fn unsupported_property<'a>(schema: &'a Value, format: &str) -> Option<&'a str> {
+    schema
+        .get("properties")?
+        .as_object()?
+        .iter()
+        .find(|(name, property)| {
+            let json_encoded = requires_json_encoding(schema, property);
+            let kind = if json_encoded {
+                Some("string".to_owned())
+            } else {
+                resolve_scalar_type(schema, property)
+            };
+            match kind.as_deref() {
+                Some(kind @ ("boolean" | "integer" | "number" | "string")) => {
+                    format == "avro" && !avro_identifier(name)
+                        || resolve_format(schema, property) == Some("decimal")
+                            && decimal_format(property, kind, &mut Value::Object(Map::new()))
+                                .is_err()
+                }
+                _ => true,
+            }
+        })
+        .map(|(name, _)| name.as_str())
 }
 
 fn avro_identifier(name: &str) -> bool {

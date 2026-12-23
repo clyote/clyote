@@ -1,5 +1,5 @@
 #![cfg(feature = "local")]
-//! End-to-end tests for `clyote-ops export` against a real local object store.
+//! End-to-end tests for `clyote export` against a real local object store.
 //!
 //! Each fixture commits through `clyote_core::commit::run_object_with_ports` and
 //! `clyote_formats::ConfiguredRecordSink`, so the store holds real commit pointers,
@@ -189,7 +189,7 @@ impl Fixture {
             .arg(self.pipeline_path())
             .args(args)
             .output()
-            .expect("run clyote-ops export")
+            .expect("run clyote export")
     }
 
     /// Decode one exported part. An ORC part carries no Clyote metadata, so its reader takes the
@@ -516,7 +516,13 @@ fn jsonl_max_records_returns_exact_count_in_stable_order() {
             "limit={limit}, stderr={}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert!(output.stderr.is_empty());
+        // Rows that are not printed are counted on standard error, with how to get them.
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr).trim(),
+            format!(
+                "Printed {limit} of 5 rows. For all of them, add --max-records 5, or write the files with --out DIR."
+            )
+        );
         let rows: Vec<Value> = String::from_utf8(output.stdout)
             .unwrap()
             .lines()
@@ -528,9 +534,114 @@ fn jsonl_max_records_returns_exact_count_in_stable_order() {
         assert_eq!(ids, expected);
     }
 
+    let program = fixture.export(&["--jsonl", "--json", "--max-records", "2"]);
+    let notice: Value = serde_json::from_slice(&program.stderr).unwrap();
+    assert_eq!(
+        (&notice["printed"], &notice["total"]),
+        (&json!(2), &json!(5))
+    );
+    let all = fixture.export(&["--jsonl", "--max-records", "5"]);
+    assert!(all.stderr.is_empty());
+
     let zero = fixture.export(&["--jsonl", "--max-records", "0"]);
     assert_eq!(zero.status.code(), Some(64));
     assert!(zero.stdout.is_empty());
+}
+
+/// `--max-records` is shared by the streams in JSON Lines, and each stream's own in the table, so
+/// no stream goes unseen without being named.
+#[test]
+fn a_row_limit_leaves_no_stream_out_unsaid() {
+    let fixture = Fixture::new(
+        "stream-limit",
+        DestinationFormat::Parquet,
+        &["alpha", "beta"],
+    );
+    fixture.commit(
+        "run-1",
+        vec![
+            json!({"items": [
+                {"id": 1, "label": "one", "active": true},
+                {"id": 2, "label": "two", "active": false},
+                {"id": 3, "label": "three", "active": true},
+            ]}),
+            json!({"items": [
+                {"id": 10, "label": "ten"},
+                {"id": 20, "label": "twenty"},
+            ]}),
+        ],
+        2,
+    );
+    let said = |output: &Output| String::from_utf8_lossy(&output.stderr).trim().to_owned();
+
+    let lines = fixture.export(&["--jsonl", "--max-records", "2"]);
+    assert_eq!(lines.status.code(), Some(0), "{}", said(&lines));
+    assert_eq!(String::from_utf8_lossy(&lines.stdout).lines().count(), 2);
+    assert_eq!(
+        said(&lines),
+        "Printed 2 of 5 rows. For all of them, add --max-records 5, or write the files with --out DIR. Not reached: beta."
+    );
+
+    let table = fixture.export(&["--table", "--max-records", "1"]);
+    assert_eq!(table.status.code(), Some(0), "{}", said(&table));
+    let shown = String::from_utf8_lossy(&table.stdout);
+    let counts: Vec<&str> = shown
+        .lines()
+        .filter(|line| line.starts_with("Stream ") || line.ends_with(" rows."))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            "Stream alpha:",
+            "1 of 3 rows.",
+            "Stream beta:",
+            "1 of 2 rows."
+        ],
+        "{shown}"
+    );
+    assert_eq!(
+        said(&table),
+        "Printed 2 of 5 rows. For the full records, use --jsonl; for all of them, add --max-records 3, or write the files with --out DIR."
+    );
+}
+
+/// The tables of a stage are pipelines of their own, `<stage>--<table>`, which `--stage` reads.
+#[test]
+fn a_stage_exports_the_tables_it_wrote() {
+    let fixture = Fixture::new("stage", DestinationFormat::Parquet, &["alpha"]);
+    let path = fixture.pipeline_path();
+    let pipeline = fs::read_to_string(&path).unwrap();
+    // What a run of the stage leaves: the rows of table `alpha` under `tidy--alpha`.
+    fixture.write(
+        "pipelines/pipeline.yaml",
+        &pipeline.replace(&format!("id: {PIPELINE_ID}"), "id: tidy--alpha"),
+    );
+    fixture.commit(
+        "run-1",
+        vec![json!({"items": [{"id": 1, "label": "a", "active": true}]})],
+        100,
+    );
+    fixture.write(
+        "pipelines/pipeline.yaml",
+        &format!(
+            "{pipeline}transform:\n  tidy:\n    inputs: [{{stream: alpha}}]\n    outputs:\n      alpha:\n        sql: sql/alpha.sql\n        primary_key: [id]\n        schema: {{type: object, required: [id], properties: {{id: {{type: integer}}}}}}\n"
+        ),
+    );
+
+    let output = fixture.export(&["--stage", "tidy", "--jsonl"]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let rows: Vec<Value> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(project_alpha(&rows), [(1, "a".to_owned(), true)]);
+
+    let other = fixture.export(&["--stage", "tidy", "--stream", "gamma", "--jsonl"]);
+    let stderr = String::from_utf8_lossy(&other.stderr);
+    assert_eq!(other.status.code(), Some(64), "{stderr}");
+    assert!(stderr.contains("Stage tidy writes: alpha."), "{stderr}");
 }
 
 #[test]
@@ -703,7 +814,7 @@ fn mode_conflicts_and_missing_flags_exit_with_usage_code() {
 
 /// Whether this build has a writer for the `duckdb` destination. The feature of this package is not the
 /// only way to it: a workspace build can turn on `duckdb` of `clyote-destinations` for another package.
-/// The `clyote-ops` binary of this package is built in the same Cargo invocation as this test
+/// The `clyote ops` binary of this package is built in the same Cargo invocation as this test
 /// executable, so both have the same answer, provided no test replaces the binary (the nested builds of
 /// the tests of other packages go to a target directory of their own).
 fn duckdb_compiled() -> bool {

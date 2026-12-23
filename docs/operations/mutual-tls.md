@@ -14,24 +14,26 @@ value is the name of one key of the same block's `secrets`:
 api_version: clyote/v1
 kind: pipeline
 id: partner
-source:
-  manifest: partner-api
-  config:
-    base_url: https://api.partner.example.com
-  secrets:
-    client_pem: projects/example-project/secrets/partner-client/versions/1
-  network:
-    client_certificate: client_pem
-destination:
-  manifest: local
-  config:
-    path: data
-    format: parquet
-output:
-  write_mode: append
-streams:
-  - name: partners
-    sync_mode: full_refresh
+
+extract:
+  source:
+    manifest: partner-api
+    config:
+      base_url: https://api.partner.example.com
+    secrets:
+      client_pem: projects/example-project/secrets/partner-client/versions/1
+    network:
+      client_certificate: client_pem
+  destination:
+    manifest: local
+    config:
+      path: data
+      format: parquet
+  streams:
+    - name: partners
+      sync_mode: full_refresh
+  output:
+    write_mode: append
 ```
 
 The name uses the same syntax as `secrets`: a flat key such as `client_pem`, or a

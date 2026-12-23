@@ -1,5 +1,5 @@
 //! The columns an output contract version renames in the tables of a ClickHouse destination: the
-//! check a run makes before it writes, and the in-place rename of `clyote-ops migrate`.
+//! check a run makes before it writes, and the in-place rename of `clyote ops migrate`.
 //!
 //! ClickHouse keeps no commit pointer and records no version, so the column names a table holds
 //! are the version it was written under. A table that still has an old name is refused by a run,

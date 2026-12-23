@@ -75,7 +75,7 @@ fn describe(args: &[&str]) -> (Option<i32>, String, String) {
         .env_remove("CLYOTE_TRANSFORM_LOG_LEVEL")
         .current_dir(example())
         .output()
-        .expect("run clyote-transform describe");
+        .expect("run clyote transform describe");
     (
         output.status.code(),
         String::from_utf8(output.stdout).expect("UTF-8"),
@@ -120,7 +120,7 @@ fn a_stage_that_is_not_in_the_pipeline_is_refused() {
     assert_eq!(stdout, "");
     assert_eq!(
         stderr,
-        "CLY-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /transform\n  stage `nope`; the pipeline's stage is `pokemon-transform`\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; describe prints the stage ids.\nRun `clyote explain CLY-STAGE-NOT-FOUND` for what this code means.\n"
+        "CLY-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /transform\n  stage `nope`; the pipeline's stage is `pokemon-transform`\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; clyote show pipeline prints the stage ids.\nRun `clyote explain CLY-STAGE-NOT-FOUND` for what this code means.\n"
     );
 }
 

@@ -76,11 +76,18 @@ impl CommitControlPort for Origin {
 /// Publish the origin's `surveys` view as `objects`, oldest first, under a new pointer generation.
 /// Identities are digests, as the commit protocol writes them.
 fn publish(origin: &mut Origin, objects: &[ObjectRef]) {
+    publish_keys(origin, &[r#"[null,"surveys"]"#], objects);
+}
+
+/// [`publish`] under each of the stream keys `keys`.
+fn publish_keys(origin: &mut Origin, keys: &[&str], objects: &[ObjectRef]) {
     let identity = json!({"schema": "c".repeat(64), "format": "d".repeat(64)});
-    let pointer = json!({
-        "schema_version": 1,
-        "streams": {r#"[null,"surveys"]"#: {"identity": identity, "objects": objects}},
-    });
+    let view = json!({"identity": identity, "objects": objects});
+    let streams: Map<String, Value> = keys
+        .iter()
+        .map(|key| ((*key).to_owned(), view.clone()))
+        .collect();
+    let pointer = json!({"schema_version": 1, "streams": streams});
     origin.pointer = Some(serde_json::to_vec(&pointer).unwrap());
     origin.generation += 1;
 }
@@ -342,6 +349,35 @@ fn an_origin_without_a_pointer_leaves_the_cursor_alone() {
     )
     .unwrap();
     assert_eq!(outcome, None);
+}
+
+/// A database's streams are committed under their schema, and a view names them by table: the one
+/// stream of that name is read, and a name two schemas hold is refused before a row is read.
+#[test]
+fn a_stream_under_a_namespace_is_read_by_its_name_when_only_one_namespace_holds_it() {
+    let mut origin = Origin::default();
+    let mut rows = BTreeMap::new();
+    let objects = [object("r1", 1, &[1, 2], &mut rows)];
+    publish_keys(&mut origin, &[r#"["sales","surveys"]"#], &objects);
+    let mut decoded = Vec::new();
+    let (emitted, _) = run(&mut origin, &rows, None, &mut decoded);
+    assert_eq!(raw_ids(&emitted), [1, 2]);
+
+    publish_keys(
+        &mut origin,
+        &[r#"["sales","surveys"]"#, r#"["public","surveys"]"#],
+        &objects,
+    );
+    let refused = read_new_records(
+        &mut origin,
+        ORIGIN,
+        "surveys",
+        None,
+        |_, _, _| Ok(Vec::new()),
+        |_| Ok(()),
+        |_, _| Ok(()),
+    );
+    assert!(matches!(refused, Err(ExecutionError::Configuration)));
 }
 
 /// A stream whose view has nothing past the cursor is reported once, with the view's identity, so a
@@ -729,7 +765,7 @@ fn the_decode_budget_of_an_object_follows_the_run_limits_and_its_memory_share() 
         DecodeBudget {
             max_bytes: 100,
             max_records: 10,
-            memory_bytes: DECODE_MEMORY_BYTES,
+            memory_bytes: MAX_OBJECT_DECODE_MEMORY_BYTES,
         }
     );
     assert_eq!(
@@ -739,7 +775,7 @@ fn the_decode_budget_of_an_object_follows_the_run_limits_and_its_memory_share() 
     );
     assert_eq!(
         DecodeBudget::for_object(&Limits::default(), Some(usize::MAX)).memory_bytes,
-        DECODE_MEMORY_BYTES,
+        MAX_OBJECT_DECODE_MEMORY_BYTES,
         "the family's ceiling still caps a larger share"
     );
     let generous = Limits {

@@ -1,9 +1,10 @@
-//! `clyote repair abandon`: end a repair. Its committed windows stay committed; its range no longer
+//! `clyote repair --abandon`: end a repair. Its committed windows stay committed; its range no longer
 //! blocks an overlapping repair.
 use std::process::ExitCode;
 
 use clyote_core::commit::{
-    CommitError, abandon_repair_cleaning, read_pointer_snapshot, safe_commit_error, stream_label,
+    CommitError, RepairEntry, RepairStatus, abandon_repair_cleaning, read_pointer_snapshot,
+    safe_commit_error, stream_label,
 };
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_RUN_FAILED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
@@ -15,14 +16,13 @@ use super::shared::{
 };
 use clyote_core::destinations::ControlAccess;
 
-#[derive(clap::Args)]
 pub(crate) struct AbandonArgs {
-    #[command(flatten)]
-    target: PipelineArgs,
+    pub(super) target: PipelineArgs,
     /// The repair's ID, as `repair list` prints it.
-    id: String,
-    #[arg(long)]
-    json: bool,
+    pub(super) id: String,
+    /// Say what would end, and write nothing.
+    pub(super) plan: bool,
+    pub(super) json: bool,
 }
 
 pub(crate) fn run(args: AbandonArgs) -> ExitCode {
@@ -34,7 +34,7 @@ fn execute(mut args: AbandonArgs, console: &mut dyn Console) -> u8 {
     let _snapshot = match snapshot_pipeline(&mut args.target.pipeline) {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            console.err(&format!("clyote repair abandon configuration: {error}"));
+            console.err(&format!("clyote repair configuration: {error}"));
             return clyote_runtime::exit::EXIT_NOT_STARTED;
         }
     };
@@ -54,7 +54,12 @@ fn execute(mut args: AbandonArgs, console: &mut dyn Console) -> u8 {
     let Some(runtime) = clyote_core::destinations::runtime(&loaded.destination_type) else {
         return refuse(console, json, "destination_adapter_unavailable", "");
     };
-    let mut store = match open_store(&*runtime, &loaded, ControlAccess::ReadWrite) {
+    let access = if args.plan {
+        ControlAccess::ReadOnly
+    } else {
+        ControlAccess::ReadWrite
+    };
+    let mut store = match open_store(&*runtime, &loaded, access) {
         Ok(store) => store,
         Err(code) => {
             return refuse(console, json, code, &open_refusal_detail(code, &loaded));
@@ -66,6 +71,9 @@ fn execute(mut args: AbandonArgs, console: &mut dyn Console) -> u8 {
         .flatten()
         .and_then(|pointer| pointer.repairs)
         .and_then(|repairs| repairs.entries.get(&args.id).cloned());
+    if args.plan {
+        return planned(console, json, entry.as_ref());
+    }
     match abandon_repair_cleaning(&mut store, &loaded.pipeline_id, &args.id, READ_TIMEOUT) {
         Ok(abandoned) => {
             let Some(entry) = entry else {
@@ -77,10 +85,7 @@ fn execute(mut args: AbandonArgs, console: &mut dyn Console) -> u8 {
                 console.out(
                     &json!({
                         "repair_id": entry.id,
-                        "previous_status": match entry.status {
-                            clyote_core::commit::RepairStatus::Open => "open",
-                            clyote_core::commit::RepairStatus::Complete => "complete",
-                        },
+                        "previous_status": status(&entry),
                         "done_through": rfc(entry.done_through),
                         "windows_committed": entry.windows_committed,
                         "rows_written": entry.counts.rows_written,
@@ -122,4 +127,48 @@ fn execute(mut args: AbandonArgs, console: &mut dyn Console) -> u8 {
             }
         }
     }
+}
+
+fn status(entry: &RepairEntry) -> &'static str {
+    match entry.status {
+        RepairStatus::Open => "open",
+        RepairStatus::Complete => "complete",
+    }
+}
+
+/// `repair --abandon ID --plan`: the repair that would end, read and not touched.
+fn planned(console: &mut dyn Console, json: bool, entry: Option<&RepairEntry>) -> u8 {
+    let Some(entry) = entry else {
+        let code = safe_commit_error(&CommitError::RepairNotFound);
+        if json {
+            console.err(&json!({ "code": code }).to_string());
+        } else {
+            console.err(code);
+        }
+        return EXIT_FAILURE;
+    };
+    if json {
+        console.out(
+            &json!({
+                "plan": true,
+                "repair_id": entry.id,
+                "previous_status": status(entry),
+                "done_through": rfc(entry.done_through),
+                "windows_committed": entry.windows_committed,
+                "rows_written": entry.counts.rows_written,
+            })
+            .to_string(),
+        );
+    } else {
+        console.out(&format!(
+            "Would end repair {} ({}, {}): {} windows committed, {} rows written. Nothing was \
+             changed.",
+            entry.id,
+            stream_label(&entry.stream),
+            status(entry),
+            entry.windows_committed,
+            entry.counts.rows_written
+        ));
+    }
+    EXIT_SUCCESS
 }

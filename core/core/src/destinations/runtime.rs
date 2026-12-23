@@ -128,7 +128,7 @@ pub struct RepairTableCounts {
 }
 
 /// How a destination takes part in the migration of its data to a newer output contract version
-/// (`clyote-ops migrate`).
+/// (`clyote ops migrate`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContractMigration {
     /// Data objects: the committed parts are rewritten under a new commit.
@@ -252,7 +252,7 @@ pub trait DestinationRuntime: Send + Sync {
     /// default notes nothing.
     fn remember_prefix(&self, _pipeline_id: &str, _prefix: &str) {}
 
-    /// How this destination takes part in `clyote-ops migrate`. The default follows
+    /// How this destination takes part in `clyote ops migrate`. The default follows
     /// [`opens_store`](Self::opens_store): a destination with an object store is migrated as
     /// objects, any other is refused.
     fn contract_migration(&self) -> ContractMigration {
@@ -395,7 +395,7 @@ pub fn registered_runtime_types() -> Vec<&'static str> {
         .collect()
 }
 
-/// Forwards all five `HttpPort` methods, the defaulted ones included, so a wrapped
+/// Forwards the `HttpPort` methods, the defaulted ones included, so a wrapped
 /// transport keeps its streaming and worker support.
 pub struct DynHttp<'a>(pub &'a mut dyn HttpPort);
 
@@ -412,6 +412,11 @@ impl HttpPort for DynHttp<'_> {
         timeout: Duration,
     ) -> Result<HttpResponse, ExecutionError> {
         self.0.send(request, max_bytes, timeout)
+    }
+
+    // Defaulted in the port: forwarded, so a recorder under this handle learns the token.
+    fn credential_obtained(&mut self, value: &str) {
+        self.0.credential_obtained(value);
     }
 
     // Defaulted in the port: forwarded, so a lazy body stays lazy.

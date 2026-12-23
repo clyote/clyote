@@ -50,7 +50,7 @@ fn exercise(receiver: Option<&otlp::Receiver>) {
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(target, text).unwrap();
     }
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     otlp::clean_environment(&mut command);
     command
         .current_dir(&directory.0)
@@ -91,7 +91,7 @@ fn run_command(receiver: &otlp::Receiver, name: &str, args: &[&str]) -> std::pro
     let directory =
         Project(std::env::temp_dir().join(format!("clyote-otlp-{name}-{}", std::process::id())));
     std::fs::create_dir_all(&directory.0).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     otlp::clean_environment(&mut command);
     command
         .current_dir(&directory.0)
@@ -144,7 +144,11 @@ fn a_failing_validate_exports_its_span_count_start_failure_and_event() {
 #[test]
 fn a_succeeding_command_exports_one_count_and_no_start_failure() {
     let receiver = otlp::Receiver::start();
-    let output = run_command(&receiver, "source-list", &["source", "list", "--dir", "."]);
+    let output = run_command(
+        &receiver,
+        "source-list",
+        &["list", "manifests", "--dir", "."],
+    );
     assert_eq!(
         output.status.code(),
         Some(0),
@@ -154,13 +158,13 @@ fn a_succeeding_command_exports_one_count_and_no_start_failure() {
     assert!(
         receiver
             .span_names("clyote")
-            .contains(&"clyote.source.list".to_owned())
+            .contains(&"clyote.list.manifests".to_owned())
     );
     assert_eq!(
         receiver.metric_total(
             "clyote",
             "clyote.commands",
-            Some(("operation", "clyote.source.list"))
+            Some(("operation", "clyote.list.manifests"))
         ),
         1
     );
@@ -195,7 +199,7 @@ fn run_source_command(name: &str, args: &[&str]) -> (otlp::Receiver, std::proces
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(target, text).unwrap();
     }
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     otlp::clean_environment(&mut command);
     command
         .current_dir(&directory.0)
@@ -208,8 +212,12 @@ fn run_source_command(name: &str, args: &[&str]) -> (otlp::Receiver, std::proces
 
 #[test]
 fn the_commands_that_read_a_source_export_its_request_metrics() {
-    for name in ["dry-run", "check", "read"] {
-        let (receiver, output) = run_source_command(name, &[name]);
+    for (name, args, operation) in [
+        ("sample", &["sample"][..], "clyote.sample"),
+        ("check", &["check"][..], "clyote.check"),
+        ("sample-all", &["sample", "--all"][..], "clyote.sample"),
+    ] {
+        let (receiver, output) = run_source_command(name, args);
         assert!(
             output.status.success(),
             "{name}: {}",
@@ -231,13 +239,8 @@ fn the_commands_that_read_a_source_export_its_request_metrics() {
             "{name}: every request series carries the pipeline"
         );
         // The command is still counted once: the observer adds series, not a second count.
-        let operation = format!("clyote.{}", name.replace('-', "_"));
         assert_eq!(
-            receiver.metric_total(
-                "clyote",
-                "clyote.commands",
-                Some(("operation", operation.as_str()))
-            ),
+            receiver.metric_total("clyote", "clyote.commands", Some(("operation", operation))),
             1,
             "{name}"
         );
@@ -251,11 +254,11 @@ fn the_commands_that_read_a_source_export_its_request_metrics() {
 
 #[test]
 fn discover_is_one_span_and_one_count_whatever_it_requests() {
-    let (receiver, _output) = run_source_command("discover", &["discover"]);
+    let (receiver, _output) = run_source_command("discover", &["list", "streams"]);
     assert!(
         receiver
             .span_names("clyote")
-            .contains(&"clyote.discover".to_owned())
+            .contains(&"clyote.list.streams".to_owned())
     );
     assert_eq!(receiver.metric_total("clyote", "clyote.commands", None), 1);
 }

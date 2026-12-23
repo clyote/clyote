@@ -59,6 +59,7 @@ fn cursor_observation_error_releases_charged_original_sidecar() {
         };
         let judge = Judge {
             stream: &plan.streams[0],
+            columns: None,
             client_window: None,
             repair: None,
             context: &context,
@@ -220,6 +221,7 @@ fn filter_before_transform_drops_row_without_reserving_original_snapshot() {
     let budget = execution::MemoryBudget::new(1024);
     let judge = Judge {
         stream: &plan.streams[0],
+        columns: None,
         client_window: None,
         repair: None,
         context: &context,

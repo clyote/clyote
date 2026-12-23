@@ -27,7 +27,7 @@ use super::resources;
 
 /// A stream's retry summary. The stream digest joins lifecycle logs; partition values and media
 /// URLs never enter the event. The caller emits it once for fresh work, not a replayed outcome.
-/// It lives in the `clyote` binary because the Clyote Transform chain links `core/runtime` and may not
+/// It lives in the `clyote` binary because the `clyote-transform` chain links `core/runtime` and may not
 /// name `clyote_core::partition_retry`.
 pub(crate) fn partition_retry_event(
     run_id: &str,
@@ -164,6 +164,70 @@ pub(crate) fn emit_schema_undeclared(
     for report in reports {
         log::emit(&schema_undeclared_event(run_id, pipeline_id, report));
     }
+}
+
+/// The structured event of a stream whose read ended although its response said there is more:
+/// the stream and what a person can do, never a response value beyond a record count.
+pub(crate) fn emit_more_pages(
+    run_id: &str,
+    pipeline_id: &str,
+    subject: &str,
+    found: &[clyote_core::more_pages::MorePages],
+) {
+    for stream in found {
+        log::emit(&more_pages_event(run_id, pipeline_id, subject, stream));
+    }
+}
+
+/// The warning of one stream whose response says there is more than the run read.
+pub(crate) fn more_pages_event(
+    run_id: &str,
+    pipeline_id: &str,
+    subject: &str,
+    stream: &clyote_core::more_pages::MorePages,
+) -> serde_json::Value {
+    serde_json::json!({
+        "severity": "WARNING",
+        "message": clyote_core::product::event::MORE_PAGES,
+        "run_id": run_id,
+        "pipeline_id": pipeline_id,
+        "stream": stream.stream,
+        "warning": stream.message(subject),
+    })
+}
+
+/// The structured events of what the run's cursor values showed: the stream, the cursor field, a
+/// closed reason and a count, never a value.
+pub(crate) fn emit_cursor_warnings(
+    run_id: &str,
+    pipeline_id: &str,
+    found: &[clyote_core::cursor_notes::CursorNote],
+) {
+    for note in found {
+        log::emit(&cursor_warning_event(run_id, pipeline_id, note));
+    }
+}
+
+/// One warning about the cursor of one stream.
+pub(crate) fn cursor_warning_event(
+    run_id: &str,
+    pipeline_id: &str,
+    note: &clyote_core::cursor_notes::CursorNote,
+) -> serde_json::Value {
+    let mut event = serde_json::json!({
+        "severity": "WARNING",
+        "message": clyote_core::product::event::CURSOR_WARNING,
+        "run_id": run_id,
+        "pipeline_id": pipeline_id,
+        "stream": note.stream,
+        "cursor_field": note.field,
+        "reason": note.reason(),
+        "warning": note.message(),
+    });
+    if let Some(records) = note.records() {
+        event["records"] = records.into();
+    }
+    event
 }
 
 /// The structured event of the values a stream's normalization (`schema_normalization: default`)
@@ -309,7 +373,7 @@ impl Timeline {
     }
 }
 
-/// The request observer of a command that only the process telemetry covers (`read`, `dry-run`,
+/// The request observer of a command that only the process telemetry covers (`read`, `sample`,
 /// `check` and `discover`; [`clyote_runtime::telemetry::observed_command`] started it): the same
 /// `clyote.http.*` series as a run reports, on the meter of that telemetry, scoped to `pipeline_id`
 /// (an empty id reports none). `None` without an exporter, so a command that no endpoint observes
@@ -1124,6 +1188,17 @@ pub(crate) struct RunTrace {
     context: Option<opentelemetry::Context>,
     #[cfg(feature = "otel")]
     _guard: Option<opentelemetry::ContextGuard>,
+}
+
+#[cfg(feature = "otel")]
+impl RunTrace {
+    /// The run's span as the parent of what follows the run: its ids stand after it has ended.
+    /// `None` when the run made no span.
+    pub(crate) fn as_parent(&self) -> Option<opentelemetry::Context> {
+        use opentelemetry::trace::TraceContextExt;
+        let span = self.context.as_ref()?.span().span_context().clone();
+        Some(opentelemetry::Context::new().with_remote_span_context(span))
+    }
 }
 
 #[cfg(feature = "otel")]

@@ -1,9 +1,10 @@
 //! `clyote serve`: authenticated on-demand HTTP run requests for a Cloud Run
 //! Service. Each accepted request runs a child `clyote run`.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::pipeline_arg::PipelineName;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -12,6 +13,8 @@ use std::time::{Duration, Instant};
 
 #[path = "serve/auth.rs"]
 mod auth;
+#[path = "serve/events.rs"]
+pub(crate) mod events;
 #[path = "serve/hosted.rs"]
 mod hosted;
 #[path = "serve/interval.rs"]
@@ -40,6 +43,7 @@ use relay::project_partition_warning;
 use server::MAX_IN_FLIGHT_REQUESTS;
 use server::ServerLimits;
 
+use clyote_runtime::view;
 use uuid::Uuid;
 
 use super::log;
@@ -53,14 +57,15 @@ use super::{
 #[derive(clap::Args)]
 pub(crate) struct ServeArgs {
     /// A serve project (`kind: serve`) that lists several Pipeline documents to host in this
-    /// process, each on its own cadence. Its `limits` replace `--max-active-runs`.
+    /// process, which starts their runs itself, each on its own cadence. Its `limits` replace
+    /// `--max-active-runs`.
     #[arg(long, conflicts_with = "pipeline")]
     serve_project: Option<PathBuf>,
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pipeline: Option<PathBuf>,
-    /// Bind address. Defaults to `0.0.0.0` in Cloud Run (`K_SERVICE` set) and `127.0.0.1` locally.
-    /// Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve-token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`.
+    /// Bind address. Defaults to `0.0.0.0` when `K_SERVICE` is set, as on a container platform, and `127.0.0.1` otherwise.
+    /// Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`.
     #[arg(long)]
     bind: Option<String>,
     #[arg(long, default_value_t = 8080)]
@@ -75,6 +80,17 @@ pub(crate) struct ServeArgs {
     /// The address and port of the listener a webhook stream needs; see `clyote run --help`.
     #[command(flatten)]
     webhook: super::webhook::WebhookArgs,
+}
+
+impl ServeArgs {
+    /// Takes the pipeline as every command does: by position, or the only one there is. A serve
+    /// project lists its own.
+    pub(crate) fn name_pipeline(&mut self, name: PipelineName, json: bool) -> Result<(), ExitCode> {
+        if self.serve_project.is_some() {
+            return Ok(());
+        }
+        name.apply(&mut self.pipeline, "serve", json)
+    }
 }
 
 type RunRunner = dyn Fn(&str, &ServeArgs) -> (u16, Vec<u8>) + Send + Sync;
@@ -130,7 +146,7 @@ impl Drop for RunSlot<'_> {
 /// The `clyote run` children serving requests now. Cloud Run sends SIGTERM to this process
 /// only, so a stopping service hands it to each of them, and to any child started after.
 #[derive(Default)]
-struct Children {
+pub(crate) struct Children {
     pids: Mutex<BTreeSet<u32>>,
     stopping: AtomicBool,
 }
@@ -177,7 +193,7 @@ impl Drop for RegisteredChild<'_> {
 
 /// Send SIGTERM to one child: its `clyote run` marks the run cancelled and records it.
 #[cfg(unix)]
-fn terminate(pid: u32) {
+pub(super) fn terminate(pid: u32) {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
     if let Ok(pid) = i32::try_from(pid) {
@@ -187,7 +203,7 @@ fn terminate(pid: u32) {
 
 /// No signal can be sent off Unix: a stopping service only waits out its grace.
 #[cfg(not(unix))]
-fn terminate(_: u32) {}
+pub(super) fn terminate(_: u32) {}
 
 pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     if let Some(pipeline) = args.pipeline.as_deref() {
@@ -219,11 +235,6 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    if let Err(failure) = super::check_transform(&loaded) {
-        eprintln!("clyote serve configuration is invalid");
-        eprint!("{}", failure.stderr_text());
-        return ExitCode::from(EXIT_NOT_STARTED);
-    }
     if let Err(message) = check_control_store(&loaded) {
         eprintln!("{message}");
         return ExitCode::from(EXIT_NOT_STARTED);
@@ -237,6 +248,12 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     }
     if !super::config_snapshot::local_manifest_pin_matches(&loaded.source_bytes) {
         eprintln!("CLYOTE_MANIFEST_SHA256 does not match the manifest bytes");
+        return ExitCode::from(EXIT_NOT_STARTED);
+    }
+    if let Some(path) = args.pipeline.as_deref()
+        && let Err(message) = check_stages(path, &loaded.pipeline_id, &[])
+    {
+        eprintln!("{message}");
         return ExitCode::from(EXIT_NOT_STARTED);
     }
     let pipeline =
@@ -276,7 +293,7 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
         )
         .with_failure_backoff(interval::failure_backoff_from_env())
     });
-    let maintenance = match maintenance_pass(&loaded) {
+    let maintenance = match maintenance_pass(&loaded, args.pipeline.as_deref()) {
         Ok(maintenance) => maintenance,
         Err(message) => {
             eprintln!("{message}");
@@ -290,6 +307,11 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
+    if view::person_attends()
+        && let Some(note) = unkept_cadence(&pipeline, loaded.plan.interval_config().is_some())
+    {
+        eprintln!("{note}");
+    }
     let args = Arc::new(args);
     let readiness = Arc::new(live_readiness(&loaded, &args));
     let children = Arc::new(Children::default());
@@ -360,6 +382,47 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     ExitCode::from(EXIT_SUCCESS)
 }
 
+/// What a person who starts `serve NAME` reads about runs this process will not start: it answers
+/// requests and keeps no timer. `None` for a Pipeline with neither `interval_seconds` (`interval`)
+/// nor `schedule`.
+fn unkept_cadence(pipeline: &serde_json::Value, interval: bool) -> Option<String> {
+    let why = if interval {
+        "Note: this process starts no run on a timer: `interval_seconds` repeats runs only within a \
+         scheduler's `POST /run` (header `x-cloudscheduler: true`)."
+    } else if pipeline["schedule"].is_string() {
+        "Note: this process starts no run on a timer, so `schedule` is not kept here: a scheduler \
+         outside calls `POST /run`."
+    } else {
+        return None;
+    };
+    let cli = clyote_core::product::command::CLI;
+    Some(format!(
+        "{why} `{cli} serve --serve-project FILE` starts the runs itself."
+    ))
+}
+
+/// Checks the stages the service will run for the Pipeline at `path`, and says once which enrich
+/// stages it will not run.
+fn check_stages(
+    path: &std::path::Path,
+    pipeline_id: &str,
+    listed: &[String],
+) -> Result<(), String> {
+    let left = super::stages::check_served(path, listed).map_err(|message| {
+        let cli = clyote_core::product::command::CLI;
+        format!("{cli} serve configuration is invalid\n{message}")
+    })?;
+    for stage in left {
+        log::emit(&serde_json::json!({
+            "severity": "NOTICE",
+            "message": clyote_core::product::telemetry::SERVE_STAGE_NOT_RUN_EVENT,
+            "pipeline_id": pipeline_id,
+            "stage": stage,
+        }));
+    }
+    Ok(())
+}
+
 /// Check the destination's control-store contract before starting the service.
 fn check_control_store(loaded: &clyote_core::ValidatedConfiguration) -> Result<(), String> {
     if !clyote_core::destinations::supports_control_store(&loaded.destination_type) {
@@ -393,14 +456,16 @@ type ConfiguredMaintenance = (
 /// The maintenance tick of the loaded pipeline and what it runs, when its `maintenance` block is
 /// enabled. A destination the pass does not cover refuses to start the service rather than
 /// silently never collecting.
+#[cfg_attr(not(feature = "gcs"), allow(unused_variables))]
 fn maintenance_pass(
     loaded: &clyote_core::ValidatedConfiguration,
+    pipeline: Option<&Path>,
 ) -> Result<Option<ConfiguredMaintenance>, &'static str> {
     let Some(config) = loaded.plan.maintenance_config() else {
         return Ok(None);
     };
     #[cfg(feature = "gcs")]
-    let pass = maintenance::gcs::GcsMaintenance::for_loaded(loaded)
+    let pass = maintenance::gcs::GcsMaintenance::for_loaded(loaded, pipeline)
         .map(|pass| Arc::new(pass) as Arc<dyn maintenance::MaintenancePass>);
     #[cfg(not(feature = "gcs"))]
     let pass: Option<Arc<dyn maintenance::MaintenancePass>> = None;
@@ -721,8 +786,7 @@ fn status_run_id(url: &str) -> Option<String> {
 }
 
 /// The `limit` of `GET /status` without `run_id`: `Some(None)` for `/status`, `Some(Some(n))` for
-/// `/status?limit=<n>`, and `None` for anything else. The list needs `clyote status` to take
-/// `--limit` and to list the newest runs when it has no `--run-id`.
+/// `/status?limit=<n>` with `n` in the range `list runs` takes, and `None` for anything else.
 fn status_list_limit(url: &str) -> Option<Option<u64>> {
     if url == "/status" {
         return Some(None);
@@ -731,40 +795,55 @@ fn status_list_limit(url: &str) -> Option<Option<u64>> {
     (!value.contains('&'))
         .then(|| value.parse::<u64>().ok())
         .flatten()
+        .filter(|limit| super::status::listable(*limit))
         .map(Some)
 }
 
-/// Look a run up through `clyote status`, scoped to this service's pipeline
+/// Look a run up through `clyote show run`, scoped to this service's pipeline
 /// and destination. The service never reads the pointer itself.
 fn execute_service_status(run_id: &str, args: &ServeArgs) -> (u16, Vec<u8>) {
-    service_status(&["--run-id", run_id], args)
+    service_status(&status_words(Some(run_id), None), args)
 }
 
-/// List the newest runs through `clyote status` without `--run-id`, scoped like
+/// List the newest runs through `clyote list runs`, scoped like
 /// [`execute_service_status`]. `limit` is the child's own `--limit` (its default when `None`).
 fn execute_service_status_list(limit: Option<u64>, args: &ServeArgs) -> (u16, Vec<u8>) {
-    match limit {
-        Some(limit) => service_status(&["--limit", &limit.to_string()], args),
-        None => service_status(&[], args),
-    }
+    service_status(&status_words(None, limit), args)
 }
 
-fn service_status(selector: &[&str], args: &ServeArgs) -> (u16, Vec<u8>) {
+/// The command and its values that answer `GET /status`: one run, or the newest ones.
+fn status_words(run_id: Option<&str>, limit: Option<u64>) -> Vec<String> {
+    let words: &[&str] = match run_id {
+        Some(run_id) => &["show", "run", run_id],
+        None => &["list", "runs"],
+    };
+    let mut words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+    if let Some(limit) = limit {
+        words.extend(["--limit".to_owned(), limit.to_string()]);
+    }
+    words
+}
+
+fn service_status(words: &[String], args: &ServeArgs) -> (u16, Vec<u8>) {
     let Ok(exe) = std::env::current_exe() else {
         return (500, br#"{"code":"runtime_unavailable"}"#.to_vec());
     };
     let Some(pipeline) = args.pipeline.as_deref() else {
         return (500, br#"{"code":"CLY-CONFIGURATION-INVALID"}"#.to_vec());
     };
-    let mut command = ProcessCommand::new(exe);
-    clyote_core::serve_auth::remove_serve_variables(&mut command);
+    run_status_child(&mut status_command(&exe, words, pipeline))
+}
+
+/// The child that answers: `words` on the service's pipeline, as JSON.
+fn status_command(exe: &Path, words: &[String], pipeline: &Path) -> ProcessCommand {
+    // This executable again, as `clyote` whatever its file is called.
+    let mut command = clyote_runtime::companion::own_command(exe);
     command
-        .arg("status")
-        .args(selector)
+        .args(words)
         .arg("--json")
         .arg("--pipeline")
         .arg(pipeline);
-    run_status_child(&mut command)
+    command
 }
 
 fn run_status_child(command: &mut ProcessCommand) -> (u16, Vec<u8>) {
@@ -774,7 +853,7 @@ fn run_status_child(command: &mut ProcessCommand) -> (u16, Vec<u8>) {
     }
 }
 
-/// Map `clyote status --json` to an HTTP answer: its exit code `0` carries the
+/// Map the answer of `clyote show run` or `clyote list runs` to an HTTP one: its exit code `0` carries the
 /// run or the list of runs, `1` means the run is unknown, anything else is an opaque failure.
 fn project_status_output(exit_code: Option<i32>, stdout: &[u8]) -> (u16, Vec<u8>) {
     match exit_code {
@@ -831,11 +910,20 @@ pub(super) fn idempotency_key_argument(key: &str) -> OsString {
 /// The `clyote run` that serves one request, or `None` when the service has no complete input
 /// configuration. Its memory options are this run's share of the service's.
 fn run_command(exe: PathBuf, idempotency_key: &str, args: &ServeArgs) -> Option<ProcessCommand> {
-    let mut command = ProcessCommand::new(exe);
+    // This executable again, as `clyote` whatever its file is called.
+    let mut command = clyote_runtime::companion::own_command(&exe);
     command.arg("run");
     // Startup has already loaded this Pipeline document, so the child receives exactly the
     // input the service accepted.
-    command.arg("--pipeline").arg(args.pipeline.as_ref()?);
+    let pipeline = args.pipeline.as_ref()?;
+    command.arg("--pipeline").arg(pipeline);
+    // The stages run after the commit as the service runs them: of the enrich stages only those
+    // that say `serve: true`, and a stage another run holds is no failure of this one.
+    if clyote_core::read_document_value(pipeline, "pipeline")
+        .is_ok_and(|document| super::stages::has_stages(&document))
+    {
+        command.arg("--serve-stages");
+    }
     // The child runs at this service's level. It takes it from the environment, not an argument,
     // so the argument list of a run child is unchanged.
     // One `--idempotency-key=<value>` argument: a key that starts with `-` is read as the value,
@@ -848,7 +936,6 @@ fn run_command(exe: PathBuf, idempotency_key: &str, args: &ServeArgs) -> Option<
         .env(clyote_core::product::env::LOG_LEVEL, log::level().as_str())
         .arg("--json")
         .stdin(Stdio::null());
-    clyote_core::serve_auth::remove_serve_variables(&mut command);
     #[cfg(feature = "otel")]
     super::telemetry::trace_context::configure_child(&mut command);
     Some(command)
@@ -858,7 +945,7 @@ fn run_command(exe: PathBuf, idempotency_key: &str, args: &ServeArgs) -> Option<
 /// stderr itself to forward its structured events, so the `stderr` of the output stays empty. A
 /// failed `run --json` writes its one JSON error object (`{"code":"CLY-…"}`) to stdout, which
 /// the output keeps.
-fn service_child_output(
+pub(super) fn service_child_output(
     command: &mut ProcessCommand,
     children: &Children,
     mut forward: impl FnMut(serde_json::Value) + Send + 'static,
@@ -918,6 +1005,7 @@ pub(crate) fn project_service_output(
                     | "code"
                     | "partition_states_evicted"
                     | "partition_retries"
+                    | "stages"
             )
         });
         project_partition_warning(object, "partition_state_warning");
@@ -972,7 +1060,12 @@ pub(crate) fn project_service_output(
         {
             object.insert("code".into(), code);
         }
-        object.retain(|key, _| matches!(key.as_str(), "code" | "run_id" | "status" | "reused"));
+        object.retain(|key, _| {
+            matches!(
+                key.as_str(),
+                "code" | "run_id" | "status" | "reused" | "stages"
+            )
+        });
         if !object.contains_key("code") {
             object.insert("code".into(), serde_json::json!("execution_failed"));
         }

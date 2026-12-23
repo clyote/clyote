@@ -1,7 +1,7 @@
 //! The maintenance pass over a GCS destination: the staging collector, the run index collector,
 //! for `layout: flat_parts` the published files outside the current list, and, when a selected
 //! stream declares a `files` block, the landed files no committed row references (never younger
-//! than seven days).
+//! than seven days). A Pipeline with a stage keeps every landed file.
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -17,7 +17,7 @@ use super::{MaintenancePass, PassSummary};
 use crate::commands::telemetry::CollectorSummary;
 
 /// The most objects one listing of a pass may hold; a pipeline with more fails that collector
-/// before any deletion, and the operator runs `clyote-ops gc --max-objects` instead.
+/// before any deletion, and the operator runs `clyote ops clean --max-objects` instead.
 const MAX_LISTED_OBJECTS: usize = 200_000;
 
 /// What the pass works on, read once from the loaded configuration.
@@ -38,15 +38,21 @@ fn file_paths(name: &str, bytes: &[u8]) -> Result<Vec<String>, ()> {
 }
 
 impl GcsMaintenance {
-    /// The pass for the loaded pipeline, or `None` when its destination is not GCS.
+    /// The pass for the loaded pipeline, read from the file `pipeline`, or `None` when its
+    /// destination is not GCS.
     pub(in crate::commands::serve) fn for_loaded(
         loaded: &clyote_core::ValidatedConfiguration,
+        pipeline: Option<&std::path::Path>,
     ) -> Option<Self> {
         let destination = loaded
             .plan
             .destination()
             .filter(|_| loaded.destination_type == clyote_gcs::GCS_DESTINATION_TYPE)?;
-        let file_streams = loaded.file_raw_names();
+        let mut file_streams = loaded.file_raw_names();
+        // A table of a stage may name a file that no extracted row names any more.
+        if clyote_core::transform::may_hold_stages(pipeline) {
+            file_streams.clear();
+        }
         let flat = clyote_core::destinations::destination_document(&loaded.destination_bytes)
             .is_some_and(|document| declares_flat_parts(&document));
         let flat_streams = if flat {

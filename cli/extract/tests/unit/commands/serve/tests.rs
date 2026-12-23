@@ -121,6 +121,18 @@ fn service_http_trigger_forwards_explicit_key_and_uses_parameterized_config() {
     assert!(response.contains("\"run_id\":\"run-1\""));
 }
 
+/// Without a token, a page open in a browser on the same machine reaches the loopback port; the
+/// `Origin` its browser adds is refused.
+#[test]
+fn without_a_token_a_request_from_a_web_page_starts_nothing() {
+    let response = service_response(
+        "POST /run HTTP/1.1\r\nHost: localhost\r\nOrigin: https://page.example\r\nContent-Length: 0\r\n\r\n",
+        |_, _| panic!("a request of a web page must not run"),
+    );
+    assert!(response.starts_with("HTTP/1.1 403 Forbidden"), "{response}");
+    assert!(response.contains("origin_refused"), "{response}");
+}
+
 #[test]
 fn service_rejects_invalid_key_without_starting_execution() {
     let response = service_response(
@@ -748,6 +760,22 @@ fn an_invalid_status_request_is_rejected_without_running_anything() {
         "{response}"
     );
     assert!(response.contains("run_id_invalid"));
+}
+
+#[test]
+fn a_limit_outside_the_range_is_refused_before_a_child_starts() {
+    for limit in [0, 101, 1000] {
+        let response = service_response(
+            &format!("GET /status?limit={limit} HTTP/1.1\r\nHost: localhost\r\n\r\n"),
+            |_, _| panic!("a status lookup must not start a run"),
+        );
+        assert!(
+            response.starts_with("HTTP/1.1 400 Bad Request"),
+            "{response}"
+        );
+        assert!(response.contains("limit_invalid"), "{response}");
+    }
+    assert_eq!(status_list_limit("/status?limit=100"), Some(Some(100)));
 }
 
 #[test]
@@ -2687,5 +2715,47 @@ mod request_counter {
                 "{outcome} is not a closed outcome"
             );
         }
+    }
+}
+
+#[test]
+fn a_cadence_serve_does_not_keep_is_said_with_who_would_keep_it() {
+    let scheduled = serde_json::json!({"schedule": "* * * * *"});
+    let note = unkept_cadence(&scheduled, false).unwrap();
+    assert!(
+        note.contains("`schedule` is not kept here") && note.contains("serve --serve-project"),
+        "{note}"
+    );
+    let note = unkept_cadence(&scheduled, true).unwrap();
+    assert!(
+        note.contains("`interval_seconds` repeats runs only within")
+            && note.contains("serve --serve-project"),
+        "{note}"
+    );
+    assert_eq!(unkept_cadence(&serde_json::json!({}), false), None);
+}
+
+#[test]
+fn the_children_that_answer_get_status_are_commands_the_parser_takes() {
+    use clap::Parser;
+    let run = "00000000-0000-5000-8000-000000000000";
+    for (words, expected) in [
+        (status_words(Some(run), None), vec!["show", "run", run]),
+        (status_words(None, None), vec!["list", "runs"]),
+        (
+            status_words(None, Some(25)),
+            vec!["list", "runs", "--limit", "25"],
+        ),
+    ] {
+        let command = status_command("clyote".as_ref(), &words, "c.yaml".as_ref());
+        let arguments: Vec<_> = command.get_args().collect();
+        assert_eq!(
+            arguments,
+            [expected, vec!["--json", "--pipeline", "c.yaml"]].concat()
+        );
+        let parsed = crate::Cli::try_parse_from(
+            std::iter::once(std::ffi::OsStr::new("clyote")).chain(arguments.iter().copied()),
+        );
+        assert!(parsed.is_ok(), "{arguments:?}: {:?}", parsed.err());
     }
 }

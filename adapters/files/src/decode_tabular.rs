@@ -1,9 +1,14 @@
 //! Shared tabular-row to Arrow [`RecordBatch`] builder and Arrow-to-JSON conversion.
 //!
-//! CSV, JSON/JSONL, Avro and Excel `.xlsx` decoders parse their source bytes into [`TableData`]
-//! (headers + typed JSON cell values) and hand it here, so schema inference, declared-column
-//! projection, nullability enforcement and budget checks behave identically across every format.
+//! CSV, JSON/JSONL, Avro and Excel `.xlsx` decoders are readers of rows ([`TableReader`]) and are
+//! built here, so schema inference, declared-column projection, nullability enforcement and budget
+//! checks behave identically across every format.
+//!
+//! An object is read twice. The first pass learns its columns, their types, its rows and the text
+//! they hold, and keeps none of the values. The arrays those rows need are compared with the budget
+//! then, before any is allocated, and the second pass fills them one row at a time.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -17,30 +22,249 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde_json::{Map, Value};
 
 use crate::columns::{ColumnType, Declared};
-use crate::decode::{DecodeBudget, DecodeError};
+use crate::decode::{DecodeBudget, DecodeError, EXACT_INTEGER_LIMIT};
 
-/// Parsed row-oriented table produced by a format decoder.
-#[derive(Debug, Default)]
-pub(crate) struct TableData {
-    pub headers: Vec<String>,
-    pub rows: Vec<Vec<Value>>,
+/// What one column takes besides its values: its name, its field and its array.
+const COLUMN_BYTES: usize = 256;
+
+/// One value of a row, as a reader gives it.
+pub(crate) enum Cell {
+    Value(Value),
+    /// A shared string of a workbook: every cell that shows it points at the one copy.
+    Shared(Arc<str>),
 }
 
-/// Converts [`TableData`] into Arrow [`RecordBatch`]es, conforming to `stream` when an earlier
-/// object already established the stream schema, or inferring a normalized schema otherwise.
+/// The columns of an object, as one pass over it meets them.
+pub(crate) struct Columns<'a> {
+    names: Vec<String>,
+    index: BTreeMap<String, usize>,
+    /// The columns the stream declares, when it does: no other is read.
+    declared: Option<&'a Declared>,
+    wanted: Vec<bool>,
+    /// Columns met by name, in the values of each row, rather than listed in a header.
+    by_name: bool,
+    met_any: bool,
+    bytes: usize,
+    memory_bytes: usize,
+}
+
+impl<'a> Columns<'a> {
+    fn new(declared: Option<&'a Declared>, memory_bytes: usize) -> Self {
+        Self {
+            names: Vec::new(),
+            index: BTreeMap::new(),
+            declared,
+            wanted: Vec::new(),
+            by_name: false,
+            met_any: false,
+            bytes: 0,
+            memory_bytes,
+        }
+    }
+
+    fn declares(&self, name: &str) -> bool {
+        self.declared
+            .is_none_or(|declared| declared.columns.iter().any(|column| column.name == name))
+    }
+
+    /// The next column of a header row.
+    pub(crate) fn push(&mut self, name: String) -> Result<usize, DecodeError> {
+        self.met_any = true;
+        self.bytes = self
+            .bytes
+            .saturating_add(name.len())
+            .saturating_add(COLUMN_BYTES);
+        if self.bytes > self.memory_bytes {
+            return Err(DecodeError::Budget);
+        }
+        let position = self.names.len();
+        self.wanted.push(self.declares(&name));
+        // The last of two columns with one name is the one read.
+        self.index.insert(name.clone(), position);
+        self.names.push(name);
+        Ok(position)
+    }
+
+    /// The column `name`, for a reader that meets its columns by name. `None` when the stream
+    /// declares its columns and this is not one of them.
+    pub(crate) fn named(&mut self, name: &str) -> Result<Option<usize>, DecodeError> {
+        self.met_any = true;
+        self.by_name = true;
+        if let Some(&position) = self.index.get(name) {
+            return Ok(Some(position));
+        }
+        if !self.declares(name) {
+            return Ok(None);
+        }
+        self.push(name.to_owned()).map(Some)
+    }
+
+    /// Whether the values of the column at `position` are read.
+    pub(crate) fn wants(&self, position: usize) -> bool {
+        self.wanted.get(position).copied().unwrap_or(false)
+    }
+
+    /// Adds the values of one object to `cells`, by the columns their keys name.
+    pub(crate) fn object_cells(
+        &mut self,
+        object: Map<String, Value>,
+        cells: &mut Vec<(usize, Cell)>,
+    ) -> Result<(), DecodeError> {
+        cells.clear();
+        for (name, value) in object {
+            if let Some(position) = self.named(&name)?
+                && !value.is_null()
+            {
+                cells.push((position, Cell::Value(value)));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What a reader calls with each row: its values that are not null, by column position.
+pub(crate) type RowSink<'a> = dyn FnMut(&[(usize, Cell)]) -> Result<(), DecodeError> + 'a;
+
+/// The rows of one object, read from its bytes as many times as asked, the same each time.
+pub(crate) trait TableReader {
+    /// The cells are the file's own text, as in CSV: a text column keeps them as they are, and
+    /// any other column reads its value from them.
+    fn cells_are_text(&self) -> bool {
+        false
+    }
+
+    /// Reads the object from its start, naming its columns in `columns` and giving `row` each row.
+    fn read(&self, columns: &mut Columns<'_>, row: &mut RowSink<'_>) -> Result<(), DecodeError>;
+}
+
+/// What the first pass keeps of one column.
+#[derive(Clone, Copy, Debug, Default)]
+struct Seen {
+    int: bool,
+    float: bool,
+    boolean: bool,
+    other: bool,
+    wide_int: bool,
+    /// The bytes of its text, which a text column holds.
+    text: usize,
+}
+
+impl Seen {
+    fn note(&mut self, cell: &Cell, cells_are_text: bool, infer: bool) {
+        let value = match cell {
+            Cell::Shared(text) => {
+                self.other = true;
+                self.text = self.text.saturating_add(text.len());
+                return;
+            }
+            Cell::Value(value) => value,
+        };
+        self.text = self.text.saturating_add(match value {
+            Value::String(text) => text.len(),
+            Value::Array(_) | Value::Object(_) => value.to_string().len(),
+            _ => 0,
+        });
+        if !infer {
+            return;
+        }
+        // A cell of a text file counts as a number or a boolean when reading it as one loses
+        // nothing, else it is the text it already is.
+        let scalar;
+        let value = match value {
+            Value::String(text) if cells_are_text => match scalar_cell(text) {
+                Some(found) if !(found.is_number() && number_loses_text(text.trim())) => {
+                    scalar = found;
+                    &scalar
+                }
+                _ => value,
+            },
+            value => value,
+        };
+        match value {
+            Value::Null => {}
+            Value::Bool(_) => self.boolean = true,
+            Value::Number(n) => {
+                if let Some(integer) = n.as_i64() {
+                    self.int = true;
+                    self.wide_int |= beyond_float(integer);
+                } else if is_integer_text(&n.to_string()) {
+                    // Past 64 bits: the float next to it is another number.
+                    self.other = true;
+                } else {
+                    self.float = true;
+                }
+            }
+            Value::String(_) | Value::Array(_) | Value::Object(_) => self.other = true,
+        }
+    }
+
+    fn data_type(&self, cells_are_text: bool) -> DataType {
+        // A float column would round an integer past 2^53 of a text file.
+        let other = self.other || (cells_are_text && self.float && self.wide_int);
+        if other {
+            DataType::Utf8
+        } else if self.boolean && !self.int && !self.float {
+            DataType::Boolean
+        } else if self.float && !self.boolean {
+            DataType::Float64
+        } else if self.int && !self.boolean {
+            DataType::Int64
+        } else {
+            DataType::Utf8
+        }
+    }
+}
+
+/// What the first pass over an object learns.
+struct Survey<'a> {
+    columns: Columns<'a>,
+    seen: Vec<Seen>,
+    rows: usize,
+}
+
+fn survey<'a>(
+    table: &dyn TableReader,
+    declared: Option<&'a Declared>,
+    budget: DecodeBudget,
+) -> Result<Survey<'a>, DecodeError> {
+    let mut columns = Columns::new(declared, budget.memory_bytes);
+    let mut seen: Vec<Seen> = Vec::new();
+    let mut rows = 0_usize;
+    let cells_are_text = table.cells_are_text();
+    table.read(&mut columns, &mut |cells| {
+        if rows >= budget.max_records {
+            return Err(DecodeError::Budget);
+        }
+        rows += 1;
+        for (position, cell) in cells {
+            if *position >= seen.len() {
+                seen.resize(position + 1, Seen::default());
+            }
+            seen[*position].note(cell, cells_are_text, declared.is_none());
+        }
+        Ok(())
+    })?;
+    if !columns.met_any {
+        return Err(DecodeError::Unreadable);
+    }
+    seen.resize(columns.names.len(), Seen::default());
+    Ok(Survey {
+        columns,
+        seen,
+        rows,
+    })
+}
+
+/// Reads a table into Arrow [`RecordBatch`]es, conforming to `stream` when an earlier object
+/// already established the stream schema, or inferring a normalized schema otherwise.
 pub(crate) fn table_to_batches(
-    table: TableData,
+    table: &dyn TableReader,
     stream: Option<&SchemaRef>,
     held_bytes: usize,
     budget: DecodeBudget,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), DecodeError> {
-    if table.rows.len() > budget.max_records {
-        return Err(DecodeError::Budget);
-    }
-    if table.headers.is_empty() {
-        return Err(DecodeError::Unreadable);
-    }
-    let inferred = infer_schema(&table.headers, &table.rows);
+    let survey = survey(table, None, budget)?;
+    let inferred = infer_schema(&survey, table.cells_are_text());
     let schema = match stream {
         Some(existing) => {
             check_schema_match(&inferred, existing)?;
@@ -48,34 +272,20 @@ pub(crate) fn table_to_batches(
         }
         None => inferred,
     };
-    let batch = build_batch(&schema, &table.headers, &table.rows, false)?;
-    let mem = held_bytes.saturating_add(batch.get_array_memory_size());
-    if mem > budget.memory_bytes {
-        return Err(DecodeError::Budget);
-    }
-    let batches = if batch.num_rows() == 0 {
-        Vec::new()
-    } else {
-        vec![batch]
-    };
+    let batches = build_batches(table, &schema, &survey, false, held_bytes, budget)?;
     Ok((schema, batches))
 }
 
-/// Projects [`TableData`] onto `declared` columns, casting and checking nullability strictly.
+/// Reads a table projected onto `declared` columns, casting and checking nullability strictly.
 pub(crate) fn table_to_declared_batches(
-    table: TableData,
+    table: &dyn TableReader,
     declared: &Declared,
     held_bytes: usize,
     budget: DecodeBudget,
 ) -> Result<Vec<RecordBatch>, DecodeError> {
-    if table.rows.len() > budget.max_records {
-        return Err(DecodeError::Budget);
-    }
-    if table.headers.is_empty() {
-        return Err(DecodeError::Unreadable);
-    }
+    let survey = survey(table, Some(declared), budget)?;
     for col in &declared.columns {
-        if !table.headers.iter().any(|h| h == &col.name) {
+        if !survey.columns.index.contains_key(&col.name) {
             return Err(DecodeError::Mismatch(format!(
                 "column {} is missing where the declared type is {}",
                 col.name,
@@ -83,16 +293,7 @@ pub(crate) fn table_to_declared_batches(
             )));
         }
     }
-    let batch = build_batch(&declared.schema, &table.headers, &table.rows, true)?;
-    let mem = held_bytes.saturating_add(batch.get_array_memory_size());
-    if mem > budget.memory_bytes {
-        return Err(DecodeError::Budget);
-    }
-    if batch.num_rows() == 0 {
-        Ok(Vec::new())
-    } else {
-        Ok(vec![batch])
-    }
+    build_batches(table, &declared.schema, &survey, true, held_bytes, budget)
 }
 
 fn check_schema_match(object: &Schema, stream: &Schema) -> Result<(), DecodeError> {
@@ -136,221 +337,255 @@ fn compatible_inferred(found: &DataType, expected: &DataType) -> bool {
         )
 }
 
-fn infer_schema(headers: &[String], rows: &[Vec<Value>]) -> SchemaRef {
-    let fields: Vec<Field> = headers
-        .iter()
-        .enumerate()
-        .map(|(col_idx, name)| {
-            let mut has_int = false;
-            let mut has_float = false;
-            let mut has_bool = false;
-            let mut has_other = false;
-            for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
-                match value {
-                    Value::Null => {}
-                    Value::Bool(_) => has_bool = true,
-                    Value::Number(n) => {
-                        if n.is_i64() {
-                            has_int = true;
-                        } else {
-                            has_float = true;
-                        }
-                    }
-                    Value::String(_) | Value::Array(_) | Value::Object(_) => has_other = true,
-                }
-            }
-            let data_type = if has_other {
-                DataType::Utf8
-            } else if has_bool && !has_int && !has_float {
-                DataType::Boolean
-            } else if has_float && !has_bool {
-                DataType::Float64
-            } else if has_int && !has_bool {
-                DataType::Int64
-            } else {
-                DataType::Utf8
-            };
-            Field::new(name, data_type, true)
+fn infer_schema(survey: &Survey<'_>, cells_are_text: bool) -> SchemaRef {
+    let names = &survey.columns.names;
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    // Columns met by name have no order of their own: a header's columns keep theirs.
+    if survey.columns.by_name {
+        order.sort_by(|a, b| names[*a].cmp(&names[*b]));
+    }
+    let fields: Vec<Field> = order
+        .into_iter()
+        .map(|position| {
+            let data_type = survey.seen[position].data_type(cells_are_text);
+            Field::new(&names[position], data_type, true)
         })
         .collect();
     Arc::new(Schema::new(fields))
 }
 
-fn build_batch(
+/// The least an array of `rows` values takes: what is compared with the budget before it is made.
+fn array_bytes(data_type: &DataType, rows: usize, text: usize) -> usize {
+    match data_type {
+        DataType::Utf8 | DataType::Binary => rows.saturating_mul(4).saturating_add(text),
+        DataType::Int64 | DataType::Float64 | DataType::Timestamp(..) => rows.saturating_mul(8),
+        DataType::Date32 => rows.saturating_mul(4),
+        _ => rows / 8,
+    }
+}
+
+/// The array of one column, filled a row at a time.
+enum Column {
+    Text(StringBuilder),
+    Integer(Int64Builder),
+    Number(Float64Builder),
+    Boolean(BooleanBuilder),
+    Date(Date32Builder),
+    Timestamp(TimestampMicrosecondBuilder, Option<Arc<str>>),
+    Binary(BinaryBuilder),
+}
+
+impl Column {
+    fn new(data_type: &DataType, rows: usize, text: usize) -> Result<Self, DecodeError> {
+        Ok(match data_type {
+            DataType::Utf8 => Self::Text(StringBuilder::with_capacity(rows, text)),
+            DataType::Int64 => Self::Integer(Int64Builder::with_capacity(rows)),
+            DataType::Float64 => Self::Number(Float64Builder::with_capacity(rows)),
+            DataType::Boolean => Self::Boolean(BooleanBuilder::with_capacity(rows)),
+            DataType::Date32 => Self::Date(Date32Builder::with_capacity(rows)),
+            DataType::Timestamp(TimeUnit::Microsecond, zone) => Self::Timestamp(
+                TimestampMicrosecondBuilder::with_capacity(rows),
+                zone.clone(),
+            ),
+            DataType::Binary => Self::Binary(BinaryBuilder::with_capacity(rows, text)),
+            _ => return Err(DecodeError::Unreadable),
+        })
+    }
+
+    fn append_null(&mut self) {
+        match self {
+            Self::Text(builder) => builder.append_null(),
+            Self::Integer(builder) => builder.append_null(),
+            Self::Number(builder) => builder.append_null(),
+            Self::Boolean(builder) => builder.append_null(),
+            Self::Date(builder) => builder.append_null(),
+            Self::Timestamp(builder, _) => builder.append_null(),
+            Self::Binary(builder) => builder.append_null(),
+        }
+    }
+
+    fn append(
+        &mut self,
+        field: &Field,
+        found: Option<&Cell>,
+        cells_are_text: bool,
+        strict_declared: bool,
+    ) -> Result<(), DecodeError> {
+        let mismatch = || {
+            DecodeError::Mismatch(format!(
+                "column {} has a value that does not convert to {}",
+                field.name(),
+                field.data_type()
+            ))
+        };
+        // A text column takes a shared string as it is, with no copy of its own.
+        if let (Self::Text(builder), Some(Cell::Shared(text))) = (&mut *self, found) {
+            builder.append_value(text);
+            return Ok(());
+        }
+        let value = cell(found, field.data_type(), cells_are_text);
+        let value: &Value = &value;
+        if value.is_null() {
+            if !field.is_nullable() {
+                let reason = if strict_declared {
+                    "the document declares it nullable: false"
+                } else {
+                    "the stream's first object declares it required"
+                };
+                return Err(DecodeError::Mismatch(format!(
+                    "column {} holds a null where {reason}",
+                    field.name()
+                )));
+            }
+            self.append_null();
+            return Ok(());
+        }
+        match self {
+            Self::Text(builder) => match value {
+                Value::String(s) => builder.append_value(s),
+                Value::Bool(b) => builder.append_value(if *b { "true" } else { "false" }),
+                Value::Number(n) => builder.append_value(n.to_string()),
+                other => builder.append_value(other.to_string()),
+            },
+            Self::Integer(builder) => {
+                builder.append_value(value_as_i64(value).ok_or_else(mismatch)?);
+            }
+            Self::Number(builder) => {
+                let parsed = value_as_f64(value).ok_or_else(mismatch)?;
+                // A later object whose integers the stream's float column would round.
+                if cells_are_text && !strict_declared && value.as_i64().is_some_and(beyond_float) {
+                    return Err(mismatch());
+                }
+                builder.append_value(parsed);
+            }
+            Self::Boolean(builder) => {
+                builder.append_value(value_as_bool(value).ok_or_else(mismatch)?);
+            }
+            Self::Date(builder) => {
+                builder.append_value(value_as_date32(value).ok_or_else(mismatch)?);
+            }
+            Self::Timestamp(builder, _) => {
+                builder.append_value(value_as_timestamp_micros(value).ok_or_else(mismatch)?);
+            }
+            Self::Binary(builder) => {
+                builder.append_value(value.as_str().ok_or_else(mismatch)?.as_bytes());
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> ArrayRef {
+        match self {
+            Self::Text(mut builder) => Arc::new(builder.finish()),
+            Self::Integer(mut builder) => Arc::new(builder.finish()),
+            Self::Number(mut builder) => Arc::new(builder.finish()),
+            Self::Boolean(mut builder) => Arc::new(builder.finish()),
+            Self::Date(mut builder) => Arc::new(builder.finish()),
+            Self::Timestamp(mut builder, zone) => {
+                let array = builder.finish();
+                Arc::new(match zone {
+                    Some(zone) => array.with_timezone(zone),
+                    None => array,
+                })
+            }
+            Self::Binary(mut builder) => Arc::new(builder.finish()),
+        }
+    }
+}
+
+/// The second pass: the batch of `schema`, filled from the table within the budget. No batch for a
+/// table with no row.
+fn build_batches(
+    table: &dyn TableReader,
     schema: &SchemaRef,
-    headers: &[String],
-    rows: &[Vec<Value>],
+    survey: &Survey<'_>,
     strict_declared: bool,
-) -> Result<RecordBatch, DecodeError> {
-    let header_index: BTreeMap<&str, usize> = headers
-        .iter()
-        .enumerate()
-        .map(|(idx, name)| (name.as_str(), idx))
-        .collect();
-    let mut columns: Vec<ArrayRef> = Vec::with_capacity(schema.fields().len());
+    held_bytes: usize,
+    budget: DecodeBudget,
+) -> Result<Vec<RecordBatch>, DecodeError> {
+    let mut sources = Vec::with_capacity(schema.fields().len());
+    let mut needed = held_bytes;
     for field in schema.fields() {
-        let Some(&col_idx) = header_index.get(field.name().as_str()) else {
+        let Some(&source) = survey.columns.index.get(field.name().as_str()) else {
             return Err(DecodeError::Mismatch(format!(
                 "column {} is missing",
                 field.name()
             )));
         };
-        let array = build_column(field, rows, col_idx, strict_declared)?;
-        columns.push(array);
+        let text = survey.seen[source].text;
+        needed = needed.saturating_add(array_bytes(field.data_type(), survey.rows, text));
+        sources.push(source);
     }
-    RecordBatch::try_new_with_options(
-        schema.clone(),
-        columns,
-        &arrow::array::RecordBatchOptions::new().with_row_count(Some(rows.len())),
-    )
-    .map_err(|_| DecodeError::Unreadable)
-}
-
-fn build_column(
-    field: &Field,
-    rows: &[Vec<Value>],
-    col_idx: usize,
-    strict_declared: bool,
-) -> Result<ArrayRef, DecodeError> {
-    let check_null = |is_null: bool| -> Result<(), DecodeError> {
-        if is_null && !field.is_nullable() {
-            let reason = if strict_declared {
-                "the document declares it nullable: false"
-            } else {
-                "the stream's first object declares it required"
-            };
-            return Err(DecodeError::Mismatch(format!(
-                "column {} holds a null where {reason}",
-                field.name()
-            )));
+    // Rows times width, before any of it is allocated.
+    if needed > budget.memory_bytes {
+        return Err(DecodeError::Budget);
+    }
+    let mut columns = schema
+        .fields()
+        .iter()
+        .zip(&sources)
+        .map(|(field, source)| {
+            Column::new(field.data_type(), survey.rows, survey.seen[*source].text)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let cells_are_text = table.cells_are_text();
+    let mut again = Columns::new(survey.columns.declared, budget.memory_bytes);
+    // Where each column of the object is in the row at hand.
+    let mut at = vec![usize::MAX; survey.columns.names.len()];
+    table.read(&mut again, &mut |cells| {
+        for (index, (position, _)) in cells.iter().enumerate() {
+            at[*position] = index;
+        }
+        for ((column, field), source) in columns.iter_mut().zip(schema.fields()).zip(&sources) {
+            let found = cells.get(at[*source]).map(|(_, found)| found);
+            column.append(field, found, cells_are_text, strict_declared)?;
+        }
+        for (position, _) in cells {
+            at[*position] = usize::MAX;
         }
         Ok(())
-    };
-    let mismatch = || {
-        DecodeError::Mismatch(format!(
-            "column {} has a value that does not convert to {}",
-            field.name(),
-            field.data_type()
-        ))
-    };
+    })?;
+    let batch = RecordBatch::try_new_with_options(
+        schema.clone(),
+        columns.into_iter().map(Column::finish).collect(),
+        &arrow::array::RecordBatchOptions::new().with_row_count(Some(survey.rows)),
+    )
+    .map_err(|_| DecodeError::Unreadable)?;
+    let memory = held_bytes.saturating_add(batch.get_array_memory_size());
+    if memory > budget.memory_bytes {
+        return Err(DecodeError::Budget);
+    }
+    if batch.num_rows() == 0 {
+        Ok(Vec::new())
+    } else {
+        Ok(vec![batch])
+    }
+}
 
-    match field.data_type() {
-        DataType::Utf8 => {
-            let mut builder = StringBuilder::with_capacity(rows.len(), rows.len() * 16);
-            for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
-                if value.is_null() {
-                    check_null(true)?;
-                    builder.append_null();
-                } else {
-                    match value {
-                        Value::String(s) => builder.append_value(s),
-                        Value::Bool(b) => builder.append_value(if *b { "true" } else { "false" }),
-                        Value::Number(n) => builder.append_value(n.to_string()),
-                        other => builder.append_value(other.to_string()),
-                    }
-                }
-            }
-            Ok(Arc::new(builder.finish()))
+/// The cell as a column of `data_type` reads it. The text of a file stays text for a text column,
+/// and for an integer column when it is an integer, so that it is read whole or refused.
+fn cell<'a>(found: Option<&'a Cell>, data_type: &DataType, cells_are_text: bool) -> Cow<'a, Value> {
+    match found {
+        Some(Cell::Value(Value::String(text)))
+            if cells_are_text
+                && !matches!(data_type, DataType::Utf8)
+                && !(matches!(data_type, DataType::Int64) && is_integer_text(text.trim())) =>
+        {
+            Cow::Owned(parse_scalar_cell(text))
         }
-        DataType::Int64 => {
-            let mut builder = Int64Builder::with_capacity(rows.len());
-            for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
-                if value.is_null() {
-                    check_null(true)?;
-                    builder.append_null();
-                } else {
-                    let parsed = value_as_i64(value).ok_or_else(mismatch)?;
-                    builder.append_value(parsed);
-                }
-            }
-            Ok(Arc::new(builder.finish()))
-        }
-        DataType::Float64 => {
-            let mut builder = Float64Builder::with_capacity(rows.len());
-            for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
-                if value.is_null() {
-                    check_null(true)?;
-                    builder.append_null();
-                } else {
-                    let parsed = value_as_f64(value).ok_or_else(mismatch)?;
-                    builder.append_value(parsed);
-                }
-            }
-            Ok(Arc::new(builder.finish()))
-        }
-        DataType::Boolean => {
-            let mut builder = BooleanBuilder::with_capacity(rows.len());
-            for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
-                if value.is_null() {
-                    check_null(true)?;
-                    builder.append_null();
-                } else {
-                    let parsed = value_as_bool(value).ok_or_else(mismatch)?;
-                    builder.append_value(parsed);
-                }
-            }
-            Ok(Arc::new(builder.finish()))
-        }
-        DataType::Date32 => {
-            let mut builder = Date32Builder::with_capacity(rows.len());
-            for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
-                if value.is_null() {
-                    check_null(true)?;
-                    builder.append_null();
-                } else {
-                    let days = value_as_date32(value).ok_or_else(mismatch)?;
-                    builder.append_value(days);
-                }
-            }
-            Ok(Arc::new(builder.finish()))
-        }
-        DataType::Timestamp(TimeUnit::Microsecond, tz) => {
-            let mut builder = TimestampMicrosecondBuilder::with_capacity(rows.len());
-            for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
-                if value.is_null() {
-                    check_null(true)?;
-                    builder.append_null();
-                } else {
-                    let micros = value_as_timestamp_micros(value).ok_or_else(mismatch)?;
-                    builder.append_value(micros);
-                }
-            }
-            let array = builder.finish();
-            let array = match tz {
-                Some(zone) => array.with_timezone(zone.clone()),
-                None => array,
-            };
-            Ok(Arc::new(array))
-        }
-        DataType::Binary => {
-            let mut builder = BinaryBuilder::with_capacity(rows.len(), rows.len() * 16);
-            for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
-                if value.is_null() {
-                    check_null(true)?;
-                    builder.append_null();
-                } else if let Some(text) = value.as_str() {
-                    builder.append_value(text.as_bytes());
-                } else {
-                    return Err(mismatch());
-                }
-            }
-            Ok(Arc::new(builder.finish()))
-        }
-        _ => Err(DecodeError::Unreadable),
+        Some(Cell::Value(value)) => Cow::Borrowed(value),
+        Some(Cell::Shared(text)) => Cow::Owned(Value::String(text.to_string())),
+        None => Cow::Owned(Value::Null),
     }
 }
 
 fn value_as_i64(value: &Value) -> Option<i64> {
     match value {
         Value::Number(n) => n.as_i64().or_else(|| {
+            // An integer past 64 bits is refused: the float next to it is another number.
+            if is_integer_text(&n.to_string()) {
+                return None;
+            }
             let f = n.as_f64()?;
             (f.is_finite() && f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64)
                 .then_some(f as i64)
@@ -413,31 +648,92 @@ fn value_as_timestamp_micros(value: &Value) -> Option<i64> {
     None
 }
 
-/// Converts a CSV/text scalar string into a typed JSON [`Value`] for schema inference.
-pub(crate) fn parse_scalar_cell(raw: &str) -> Value {
+/// Whether `text` is written as an integer: digits, with an optional sign.
+fn is_integer_text(text: &str) -> bool {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// Whether a float column may round `integer`.
+fn beyond_float(integer: i64) -> bool {
+    i128::from(integer).abs() > EXACT_INTEGER_LIMIT
+}
+
+/// The digits of `mantissa` without the zeros that lead or trail them.
+fn significant_digits(mantissa: &str) -> String {
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    digits.trim_matches('0').to_owned()
+}
+
+/// Whether `text`, which reads as a number, says more than the number keeps: a `+` sign, a
+/// leading zero, an integer past 64 bits, or a decimal with more digits than a float holds.
+fn number_loses_text(text: &str) -> bool {
+    if text.starts_with('+') {
+        return true;
+    }
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let mantissa = unsigned.split(['e', 'E']).next().unwrap_or(unsigned);
+    if matches!(mantissa.as_bytes(), [b'0', b'0'..=b'9', ..]) {
+        return true;
+    }
+    if is_integer_text(text) {
+        return text.parse::<i64>().is_err();
+    }
+    let significant = significant_digits(mantissa);
+    if significant.is_empty() {
+        return false;
+    }
+    let Ok(number) = text.parse::<f64>() else {
+        return false;
+    };
+    // A number too small for a float reads as zero, or with fewer digits than it has.
+    if !number.is_normal() {
+        return true;
+    }
+    match significant.len() {
+        ..=15 => false,
+        // A float written by a common tool has up to 17 digits: it is that float when the
+        // float, written with as many, gives the same ones.
+        count @ (16 | 17) => {
+            let written = format!("{number:.*e}", count - 1);
+            let mantissa = written.split('e').next().unwrap_or(&written);
+            significant_digits(mantissa) != significant
+        }
+        _ => true,
+    }
+}
+
+/// What a column that is not text reads from a cell of a text file.
+fn parse_scalar_cell(raw: &str) -> Value {
+    scalar_cell(raw).unwrap_or_else(|| Value::String(raw.to_owned()))
+}
+
+/// The null, boolean or number a cell reads as; `None` when it is only text.
+fn scalar_cell(raw: &str) -> Option<Value> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Value::Null;
+        return Some(Value::Null);
     }
     if trimmed.eq_ignore_ascii_case("true") {
-        return Value::Bool(true);
+        return Some(Value::Bool(true));
     }
     if trimmed.eq_ignore_ascii_case("false") {
-        return Value::Bool(false);
+        return Some(Value::Bool(false));
     }
     if let Ok(i) = trimmed.parse::<i64>() {
-        // Keep leading-zero strings like "00123" as strings so codes/ZIPs are not mangled.
+        // With a leading zero it is read as a float below: `00123` is a number to a declared
+        // integer or number, and `01` is no boolean.
         if !(trimmed.len() > 1 && (trimmed.starts_with('0') || trimmed.starts_with("-0"))) {
-            return Value::Number(i.into());
+            return Some(Value::Number(i.into()));
         }
     }
     if let Ok(f) = trimmed.parse::<f64>()
         && f.is_finite()
         && let Some(num) = serde_json::Number::from_f64(f)
     {
-        return Value::Number(num);
+        return Some(Value::Number(num));
     }
-    Value::String(raw.to_owned())
+    None
 }
 
 /// Converts an Arrow [`RecordBatch`] into JSON object rows for standard Clyote sinks that do not

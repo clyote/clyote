@@ -27,6 +27,7 @@ use uuid::Uuid;
 use clyote_runtime::cancellation::{self, SignalCancellation};
 use clyote_runtime::cloud_execution::{attach_cloud_run_execution, cloud_run_execution_reference};
 use clyote_runtime::composition;
+use clyote_runtime::derived::{Refusal, take_refusal};
 use clyote_runtime::exit::{EXIT_SUCCESS, failed_exit_code, run_failure_exit_code};
 pub use clyote_runtime::invocation::logical_run_id;
 use clyote_runtime::invocation::{
@@ -45,9 +46,7 @@ use clyote_runtime::{load, log, panic_hook};
 use crate::runner::{
     Invocation, ProductionPublication, PublicationDriver, run_transform_pipeline_with,
 };
-use crate::transform::run::{
-    NoHttp, has_block, has_enrich, output_configurations, plan_of, refuse,
-};
+use crate::transform::run::{NoHttp, has_block, output_configurations, plan_of, refuse};
 
 /// The rows of one output table, and of one origin object, when neither `--max-records` nor the
 /// pipeline's `limits.max_records` sets them: the most a run accepts. The extractor's default of
@@ -64,7 +63,7 @@ pub const MAX_RECORDS_HELP: &str = "Rows of one output table, and of one origin 
 /// The help of `--max-total-bytes` in `clyote-transform run`, with the default above.
 pub const MAX_TOTAL_BYTES_HELP: &str = "Bytes of one origin object, and of the committed table an output merges into [pipeline `limits.max_total_bytes`, default 256 MiB, at most 16 GiB]";
 
-/// The pipeline's `limits` block with Clyote Transform's own defaults for the two limits that size a
+/// The pipeline's `limits` block with `clyote-transform`'s own defaults for the two limits that size a
 /// table, so a flag wins, then the pipeline, then these.
 fn table_limits(
     mut pipeline: clyote_core::execution::PipelineLimits,
@@ -76,9 +75,6 @@ fn table_limits(
 
 /// The diagnostic of a pipeline without a `transform` block.
 pub const STAGE_REQUIRED: &str = "CLY-TRANSFORM-STAGE-REQUIRED";
-/// The diagnostic of a pipeline with an `enrich` block, which `clyote-enrich run` runs and Clyote Transform refuses.
-/// The code is the one `clyote` gives: neither tool runs the block.
-pub const ENRICH_NOT_IN_CLYOTE: &str = "CLY-ENRICH-NOT-IN-CLYOTE";
 
 #[derive(clap::Args, Clone)]
 pub struct RunArgs {
@@ -332,7 +328,7 @@ pub(crate) fn stage_required() -> ValidationFailure {
     refuse(
         STAGE_REQUIRED,
         "/transform",
-        "This pipeline has no transform stage, so there is nothing for Clyote Transform to run. Run it with `clyote run`: `clyote-transform run` runs only a pipeline with a transform stage.",
+        "This pipeline has no transform stage, so there is no stage to run. Run it with `clyote run`.",
     )
 }
 
@@ -341,13 +337,6 @@ pub(crate) fn stage_required() -> ValidationFailure {
 /// destination and the synthetic pipeline that writes each output table. The embedded runner
 /// made this check in `clyote run`, `clyote validate` and `clyote serve`.
 pub fn check_pipeline(loaded: &ValidatedConfiguration) -> Result<(), ValidationFailure> {
-    if has_enrich(loaded) {
-        return Err(refuse(
-            ENRICH_NOT_IN_CLYOTE,
-            "/enrich",
-            "Clyote Transform does not enrich. A pipeline with an enrich stage is run by `clyote-enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.",
-        ));
-    }
     if !has_block(loaded) {
         return Err(stage_required());
     }
@@ -434,7 +423,7 @@ where
     // From here every event of the process names the pipeline, including a start failure.
     panic_hook::set_pipeline(&offline.pipeline_id);
     if !pipeline_digest_matches(
-        &offline.report.pipeline_sha256,
+        offline.pipeline_file_sha256(),
         configured_pipeline_digest().as_deref(),
     ) {
         return start_failed(
@@ -497,7 +486,7 @@ where
         runtime.remember_prefix(&loaded.pipeline_id, &prefix);
     }
     if !pipeline_digest_matches(
-        &loaded.report.pipeline_sha256,
+        loaded.pipeline_file_sha256(),
         configured_pipeline_digest().as_deref(),
     ) {
         return start_failed(
@@ -588,6 +577,7 @@ where
         );
         // A note left by an earlier run of this process is not this run's.
         let _ = clyote_core::sources::failure::take_failure();
+        let _ = take_refusal();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
             let destination = StoreDestination {
@@ -631,6 +621,7 @@ where
             )
         })();
         let step_failure = clyote_core::sources::failure::take_failure();
+        let refusal = take_refusal();
         let (terminal_state, error_code) = clyote_core::commit::run_outcome_state(&result);
         crate::telemetry::run_finished(
             &loaded.pipeline_id,
@@ -683,6 +674,7 @@ where
                             false,
                             reused,
                             display_idempotency_key,
+                            None,
                         );
                     }
                     continue;
@@ -695,6 +687,7 @@ where
                         object_manifest_uri,
                     );
                     value["runs"] = serde_json::json!(runs);
+                    mark_refusal(&mut value, &manifest, reused, refusal.as_ref());
                     console.out(&value.to_string());
                 } else {
                     print_transform_result(
@@ -703,6 +696,7 @@ where
                         json,
                         reused,
                         display_idempotency_key,
+                        refusal.as_ref(),
                     );
                 }
                 // A stored outcome returned for the same key keeps its own status.
@@ -721,7 +715,11 @@ where
                     json,
                     Some(&run_id),
                     display_idempotency_key,
-                    failure.safe_code(),
+                    // The refusal of the stage says more than the closed word of the failure.
+                    refusal
+                        .as_ref()
+                        .filter(|_| failure.safe_code() == "execution_failed")
+                        .map_or(failure.safe_code(), |refusal| refusal.code.as_str()),
                     None,
                     failure.history_diagnostic(),
                 );
@@ -815,6 +813,7 @@ fn print_transform_result(
     json: bool,
     reused: bool,
     idempotency_key: Option<&str>,
+    refusal: Option<&Refusal>,
 ) {
     result::print_run_result_with(
         console,
@@ -825,8 +824,23 @@ fn print_transform_result(
         false,
         object_manifest_uri,
         object_output_lines,
-        |_| {},
+        |value| mark_refusal(value, manifest, reused, refusal),
     );
+}
+
+/// The result of a run that this process saw fail at a refusal of its stage names that refusal.
+fn mark_refusal(
+    value: &mut serde_json::Value,
+    manifest: &RunManifest,
+    reused: bool,
+    refusal: Option<&Refusal>,
+) {
+    if let Some(refusal) = refusal
+        && !reused
+        && manifest.status == TerminalStatus::Failed
+    {
+        refusal.mark(value);
+    }
 }
 
 #[cfg(test)]

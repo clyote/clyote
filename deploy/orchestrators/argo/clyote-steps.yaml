@@ -1,0 +1,86 @@
+# Example Argo CronWorkflow: extract, then transform, then enrich, one pod each.
+# Needs: the ConfigMap of clyote-cronworkflow.yaml, a Pipeline with a `transform` and an `enrich` stage, and
+# destinations that every pod reaches, such as a bucket: the pods share no disk. Add the resources and the
+# security context of clyote-cronworkflow.yaml.
+# Status: example only. No job runs it, and every statement about Argo is unverified.
+#
+# Keys: `<workflow name>-r<retry>`. In the first try the three are the same, as in one whole `clyote run`.
+# A retry takes a new key. `enrich` calls a model, which costs money: it has no retry.
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: clyote-steps
+spec:
+  schedule: "0 * * * *"
+  # One run at a time.
+  concurrencyPolicy: Forbid
+  workflowSpec:
+    entrypoint: chain
+    templates:
+      - name: chain
+        steps:
+          - - name: extract
+              template: step
+              arguments:
+                parameters:
+                  - name: step
+                    value: extract
+          - - name: transform
+              template: step
+              arguments:
+                parameters:
+                  - name: step
+                    value: transform
+          - - name: enrich
+              template: enrich
+
+      - name: step
+        inputs:
+          parameters:
+            - name: step
+        retryStrategy:
+          limit: "1"
+          retryPolicy: Always
+          # Exit 2 (refused) and 64 (usage) fail the same way again.
+          expression: "asInt(lastRetry.exitCode) != 2 && asInt(lastRetry.exitCode) != 64"
+        container:
+          image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
+          args:
+            - "run"
+            - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
+            - "--step"
+            - "{{inputs.parameters.step}}"
+            - "--idempotency-key"
+            - "{{workflow.name}}-r{{retries}}"
+            - "--json"
+          volumeMounts:
+            - name: clyote-config
+              mountPath: /etc/clyote/config
+              readOnly: true
+
+      - name: enrich
+        container:
+          image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
+          args:
+            - "run"
+            - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
+            - "--step"
+            - "enrich"
+            - "--with-enrich"
+            - "--idempotency-key"
+            - "{{workflow.name}}-r0"
+            - "--json"
+          volumeMounts:
+            - name: clyote-config
+              mountPath: /etc/clyote/config
+              readOnly: true
+
+    volumes:
+      - name: clyote-config
+        configMap:
+          name: clyote-pipeline-config
+          items:
+            - key: pipeline.yaml
+              path: pipelines/example-pipeline/pipeline.yaml
+            - key: manifest.yaml
+              path: manifests/example-source/manifest.yaml

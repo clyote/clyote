@@ -1,5 +1,17 @@
 # Cloud Run scheduling
 
+## Does anything need to call it?
+
+Often nothing does. Start with a Job, and use the Service only when something must call Clyote over HTTP.
+
+- **A Cloud Run Job** runs `clyote run` and ends. Cloud Scheduler, Workflows or `gcloud run jobs execute` starts it, Google's IAM decides who may, and there is no address to call and no token.
+- **To see what happened,** you do not call the container either. State, run history and rows are in the destination: from your machine, with read access to the bucket, `clyote status`, `clyote query` and `clyote export` on the same Pipeline file answer.
+- **A Cloud Run Service** (`clyote serve`) is for a load that an HTTP request starts, or for runs less than a minute apart. It has an address, so it asks for a token. The caller sends the token; the service can hold only its SHA-256 digest (`clyote serve token-digest`), which cannot be used to call it.
+
+The rest of this page is about the Service.
+
+## The two checks of the Service
+
 A Cloud Scheduler job calls `POST /run` on the pipeline's Cloud Run Service, which scales to zero.
 Two checks stand in front of the application, and a call must pass both:
 
@@ -25,8 +37,8 @@ creates a Scheduler job or a role for an orchestrator.
 
 Batch jobs without an HTTP endpoint: [`deploy/gcp/cloud-run-job.yaml`](../../deploy/gcp/cloud-run-job.yaml) runs
 `clyote run` as a Cloud Run Job, and [`deploy/gcp/cloud-run-job-stages.yaml`](../../deploy/gcp/cloud-run-job-stages.yaml)
-runs `clyote-transform run` and `clyote-enrich run` the same way (example only, not run; see
-[scheduled transform and enrich jobs](deployment-contract.md#scheduled-transform-and-enrich-jobs)). Cloud Run reads
+runs one Pipeline as three jobs, `--step extract`, `--step transform` and `--step enrich` (example only, not run; see
+[One job or three](transform.md#one-job-or-three)). Cloud Run reads
 Artifact Registry, not ghcr.io: [`deploy/resolve-image.sh --mirror`](deployment-contract.md#resolve-a-release-image)
 verifies the release image and copies it to a registry you name.
 
@@ -63,7 +75,7 @@ repository has not confirmed otherwise. The consequences are:
 Rotate without downtime: set the new token as `CLYOTE_SERVE_AUTH_TOKEN`, move the old one to
 `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, update the callers, then remove the previous variable. When a
 caller can read Secret Manager at call time (Workflows, Composer, a CronJob), prefer that to a stored
-header. To keep the token out of the service, give its digest from `clyote serve-token-digest` in `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` instead; rotation is the same and callers still send the token ([deployment contract](deployment-contract.md)).
+header. To keep the token out of the service, give its digest from `clyote serve token-digest` in `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` instead; rotation is the same and callers still send the token ([deployment contract](deployment-contract.md)).
 
 The token is at least 32 bytes of printable ASCII with no space or newline. Generate it with
 `openssl rand -base64 32 | tr -d '\n'`. Strip the newline: a token with a trailing newline, a space or a control byte
@@ -76,7 +88,7 @@ token at start-up with `CLY-SERVE-AUTH-TOKEN-TOO-SHORT` (exit code 2). The lengt
 
 A Pub/Sub push subscription and an Eventarc trigger send a Google identity token and cannot add a
 custom header, so they cannot carry the serve token. `POST /pubsub` on `clyote serve` and `POST /commit`
-on `clyote-transform serve` stay behind the token and answer `401` to such a call. They are not usable behind the
+on `clyote serve --rules` stay behind the token and answer `401` to such a call. They are not usable behind the
 token until Google identity-token verification is added to the application; that verification does not
 exist yet. Cloud Run IAM does not replace the token check: IAM decides who may reach the Service, and the
 application still requires the token. Until then, use `POST /run` from a caller that can send a header,
@@ -316,8 +328,13 @@ the limits of the whole process:
 ```yaml
 api_version: clyote/v1
 kind: serve
-limits: {max_concurrent_runs: 3, memory_bytes: 1073741824, shutdown_seconds: 9}
-classes: {backfill: {max_concurrent_runs: 1}}
+limits:
+  max_concurrent_runs: 3
+  memory_bytes: 1073741824
+  shutdown_seconds: 9
+classes:
+  backfill:
+    max_concurrent_runs: 1
 pipelines:
   - pipeline: frequent/pipeline.yaml
   - pipeline: dimensions/pipeline.yaml
@@ -345,12 +362,12 @@ pipelines:
   budget to export the final metrics and traces.
 - A change to the serve project or to a listed document takes effect on restart. Pin a document with
   the `sha256` of its entry; `CLYOTE_PIPELINE_CONFIG_SHA256` is refused with a serve project.
-- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote-transform run --stage` child, holding a slot and one run's
+- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote run --stage` child, holding a slot and one run's
   share of the memory like any run; `after: <pipeline_id>` runs an entry once after each run of that
   pipeline that committed new rows, instead of on a timer, one at a time with one follow-up held. See
-  [Clyote Transform in a serve project](transform.md#clyote-transform-in-a-serve-project).
+  [transform stages in a serve project](transform.md#transform-stages-in-a-serve-project).
 
-Check a serve project offline with `clyote validate --serve-project serve.yaml`. Without
+Check a serve project offline with `clyote validate serve.yaml`. Without
 `--serve-project`, `clyote serve` is unchanged. The design and a local load test are in
 [multi-pipeline serve](../architecture/multi-pipeline-serve-2026-11-21.md).
 
@@ -462,7 +479,7 @@ to inspect a Run after delivery:
 
 ```sh
 cargo run --locked -p clyote -- validate \
-  --pipeline ./pipeline.yaml
+  ./pipeline.yaml
 
 terraform -chdir=<clyote-deploy>/gcp plan \
   -var-file=pipeline.tfvars \
@@ -486,7 +503,7 @@ The service ran on a first-generation Cloud Run revision. It had 256 MiB, 1 vCPU
 instances 0, maximum instances 1, and CPU only during requests. It allowed IAM-authenticated invocations
 only, and used the probes in [Health probes](#health-probes). The image was the `runtime` stage of
 `deploy/Dockerfile` with the release profile (fat LTO). Both pipeline documents were baked into the one
-image. Switching between the two modes below changed only the `serve --pipeline` argument and the
+image. Switching between the two modes below changed only the pipeline argument of `serve` and the
 `CLYOTE_PIPELINE_CONFIG_SHA256` pin, with no rebuild. A deploy of a prebuilt image took 20 to 21 seconds.
 `CLYOTE_INSTANCE_MEMORY_BYTES` was set to the instance memory, which gave a 72 MiB run budget.
 

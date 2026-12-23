@@ -120,7 +120,7 @@ fn collect_code(root: &Path, dir: &Path, files: &mut Vec<(String, String)>) {
 const PRODUCT_PREFIXES: [&str; 3] = ["CLYOTE_", "CLYOTE_TRANSFORM_", "CLYOTE_ENRICH_"];
 
 /// Literals with a product prefix that are not environment variables: the value names clap shows
-/// for the arguments `clyote transform` and `clyote enrich` pass on, and the prefix itself
+/// for the arguments `clyote-transform` and `clyote enrich` pass on, and the prefix itself
 /// (`clyote_core::product::env::PREFIX`).
 const NOT_VARIABLES: [&str; 3] = ["CLYOTE_TRANSFORM_ARGS", "CLYOTE_ENRICH_ARGS", "CLYOTE_"];
 
@@ -262,20 +262,24 @@ fn dockerfile_stage<'a>(dockerfile: &'a str, name: &str) -> &'a str {
 }
 
 #[test]
-fn the_ops_stage_ships_the_clyote_ops_binary() {
+fn the_image_holds_one_executable_and_ops_is_an_argument_of_it() {
     let dockerfile = read(&repository_root().join("deploy/Dockerfile"));
     assert!(
         dockerfile
             .lines()
-            .any(|line| line.trim() == "ARG CLYOTE_OPS_FEATURES="),
-        "the Dockerfile must declare the CLYOTE_OPS_FEATURES build argument"
+            .any(|line| line.trim() == "ARG CLYOTE_FEATURES="),
+        "the Dockerfile must declare the CLYOTE_FEATURES build argument"
     );
     assert!(dockerfile.contains("deploy/build-binaries.sh /out/bin"));
-    assert!(dockerfile.contains("COPY --from=builder /out/bin/ /usr/local/bin/"));
-    let stage = dockerfile_stage(&dockerfile, "ops");
+    assert!(dockerfile.contains("COPY --from=compiled /out/bin/ /usr/local/bin/"));
+    let stage = dockerfile_stage(&dockerfile, "runtime");
     assert!(
-        stage.contains("ENTRYPOINT [\"/usr/bin/tini\", \"--\", \"/usr/local/bin/clyote-ops\"]"),
-        "the ops stage must run clyote-ops under tini"
+        stage.contains("ENTRYPOINT [\"/usr/bin/tini\", \"--\", \"/usr/local/bin/clyote\"]"),
+        "the runtime stage must run clyote under tini"
+    );
+    assert!(
+        !dockerfile.contains("FROM base AS ops"),
+        "there is no second image for the operator commands"
     );
 }
 
@@ -304,4 +308,19 @@ fn relative_links_resolve() {
         );
     }
     assert!(checked > 0, "the document has no relative links to check");
+}
+
+/// The points that stop or hold a run are for tests: a shipped build reads no variable for them.
+#[test]
+fn a_shipped_build_reads_no_crash_point() {
+    let root = repository_root();
+    let hooks = read(&root.join("core/runtime/src/flat_parts.rs"));
+    assert!(
+        !hooks.contains("env::var"),
+        "a crash point is read through `crash_point`, which a release build compiles to nothing"
+    );
+    let reader = read(&root.join("core/core/src/product/env.rs"));
+    assert!(reader.contains(
+        "#[cfg(any(debug_assertions, feature = \"crash-points\"))]\npub fn crash_point("
+    ));
 }

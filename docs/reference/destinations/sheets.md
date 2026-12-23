@@ -15,13 +15,13 @@
 | Schema drift | No. The destination keeps no typed columns to change. |
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status` and `state reset`: only with a `control` location. `gc`: no. `repartition`: no. |
+| Operations | `status` and `reset state`: only with a `control` location. `ops clean`: no. `repartition`: no. |
 | Required settings | `spreadsheet_id` |
 | Against a live service | Tested against a recording transport. Not run against the live service. |
 
 
 > [!NOTE]
-> **Experimental.** The Google Sheets destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The Google Sheets destination is experimental: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change in a later release.
 >
 > This destination was written against the published Google Sheets API v4 reference. Its tests use a recording transport, and it has not been run against the live service. In particular, nothing here has measured how large a single `spreadsheets.batchUpdate` or `values:append` request the service accepts, so the request bounds below are this project's own choice and untested against it.
 
@@ -57,21 +57,23 @@ The control location is an object store or a directory of another destination ty
 api_version: clyote/v1
 kind: pipeline
 id: orders-sheet
-source:
-  manifest: orders-api
-destination:
-  manifest: sheets
-  config:
-    spreadsheet_id: 1AbCdEfGhIjKlMnOpQrStUvWxYz
-    control:
-      type: gcs
-      bucket: acme-clyote-control
-      prefix: sheets/orders
-streams:
-  - name: orders
-    sync_mode: incremental
-output:
-  write_mode: append
+
+extract:
+  source:
+    manifest: orders-api
+  destination:
+    manifest: sheets
+    config:
+      spreadsheet_id: 1AbCdEfGhIjKlMnOpQrStUvWxYz
+      control:
+        type: gcs
+        bucket: acme-clyote-control
+        prefix: sheets/orders
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    write_mode: append
 ```
 
 The write of the rows has the time the lease leaves, and no more: before each request the run checks its cancellation and the time left, sends no further request once the run is cancelled or that time is spent, and cuts the timeout of each request to the time left. A spent budget ends the run with `destination_write_failed`, and a cancel ends it as cancelled. The rows already sent stay in the tabs and the cursor stays where it was, so a retry appends them again.
@@ -87,6 +89,8 @@ A run that finds a cursor reads the source from it. A run with no new records mo
 The destination keeps no state of a stream, so the control values come from the run. `_clyote_generation_id` is the start instant of the run in Unix milliseconds (high bits) joined to 20 bits of a digest of the pipeline and run identifiers (low bits): every row of a run has one generation, and a later run has a greater one on a clock that does not step back. `_clyote_extracted_at` is the reading of the run's clock when the run starts. `_clyote_loaded_at` is the reading when the load begins, after the destination is configured and before the first record is encoded, and never earlier than `_clyote_extracted_at`. The position of a row in the extraction seeds `_clyote_raw_id`. A retry of a run is a new load: it writes the same record IDs, and a new generation and load timestamp. Timestamps in cells have millisecond precision. The rule is in the [output contract](../output-contract.md#destinations-without-a-commit-pointer).
 
 ## Schema drift
+
+A cell holds a number as a double, so an integer above 2^53 or a decimal of more than about 15 digits is rounded there. `_clyote_record_json` keeps the digits.
 
 Google Sheets has no typed columns, so it declares no `schema_drift` values, and `clyote validate` refuses a policy key. See [Schema drift](../schema-drift.md#destinations-that-cannot).
 

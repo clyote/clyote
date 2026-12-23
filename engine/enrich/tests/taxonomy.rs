@@ -132,3 +132,15 @@ fn the_label_set_digest_ignores_order_and_follows_the_content() {
     );
     assert_eq!(label_set_digest(&taxonomy.labels).len(), 64);
 }
+
+/// The file a person reviews has one item to a line, and no list on the line of its key.
+#[test]
+fn a_taxonomy_is_written_with_one_item_to_a_line() {
+    let taxonomy = parse_taxonomy(&example()).expect("valid");
+    let text = taxonomy.to_yaml();
+    assert!(
+        text.contains("\n    examples:\n      - my permit card was declined at the gate\n"),
+        "{text}"
+    );
+    assert_eq!(parse_taxonomy_yaml(&text).expect("valid"), taxonomy);
+}

@@ -32,24 +32,36 @@ fn yaml(relative: &str) -> Value {
     serde_saphyr::from_str(&read(relative)).unwrap_or_else(|error| panic!("{relative}: {error}"))
 }
 
-/// The `(package, binary)` pairs of the list, in order.
-fn declared() -> Vec<(String, String)> {
+/// One line of the list: a package, its executable and the further names the executable answers to,
+/// each of them a link to it.
+type Declared = (String, String, Vec<String>);
+
+/// The lines of the list, in order.
+fn declared() -> Vec<Declared> {
     declared_in(&read(LIST))
 }
 
-fn declared_in(text: &str) -> Vec<(String, String)> {
+fn declared_in(text: &str) -> Vec<Declared> {
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| {
             let words: Vec<&str> = line.split_whitespace().collect();
-            assert_eq!(
-                words.len(),
-                2,
-                "list line `{line}` is not `<package> <binary>`"
+            assert!(
+                words.len() >= 2,
+                "list line `{line}` is not `<package> <binary> [<name>...]`"
             );
-            (words[0].to_string(), words[1].to_string())
+            let names = words[2..].iter().map(|name| name.to_string()).collect();
+            (words[0].to_string(), words[1].to_string(), names)
         })
+        .collect()
+}
+
+/// Every name the output directory of the build holds: the executables and their links.
+fn shipped_names() -> Vec<String> {
+    declared()
+        .into_iter()
+        .flat_map(|(_, binary, names)| std::iter::once(binary).chain(names))
         .collect()
 }
 
@@ -123,7 +135,7 @@ fn every_declared_binary_is_a_workspace_binary() {
     let workspace = workspace_binaries();
     let list = declared();
     assert!(!list.is_empty(), "{LIST} names no binary");
-    for (package, binary) in &list {
+    for (package, binary, _) in &list {
         let (_, binaries) = workspace
             .iter()
             .find(|(name, _)| name == package)
@@ -138,17 +150,14 @@ fn every_declared_binary_is_a_workspace_binary() {
             "{LIST}: package {package} builds {produced:?}, not {binary}"
         );
     }
-    let names: BTreeSet<&str> = list.iter().map(|(_, binary)| binary.as_str()).collect();
-    assert_eq!(names.len(), list.len(), "{LIST} repeats a binary");
-    for required in [
-        "clyote",
-        "clyote-ops",
-        "clyote-transform",
-        "clyote-enrich",
-        "clyote-mcp",
-    ] {
-        assert!(names.contains(required), "{LIST} must name {required}");
-    }
+    let shipped = shipped_names();
+    let names: BTreeSet<&str> = shipped.iter().map(String::as_str).collect();
+    assert_eq!(names.len(), shipped.len(), "{LIST} repeats a name");
+    assert_eq!(
+        names,
+        BTreeSet::from(["clyote"]),
+        "{LIST} ships one executable and no link to it"
+    );
 }
 
 #[test]
@@ -166,11 +175,19 @@ fn the_release_dockerfile_copies_exactly_the_declared_binaries() {
         copies,
         [
             "COPY . .",
-            "COPY --from=builder /out/bin/ /usr/local/bin/",
-            "COPY --from=builder /out/docs/ /usr/share/doc/clyote/",
-            "COPY --from=builder /out/manifests/ /usr/share/clyote/manifests/",
+            "COPY --from=skeleton /skeleton/ ./",
+            "COPY . .",
+            "COPY --from=compiled /out/bin/ /usr/local/bin/",
+            "COPY --from=compiled /out/docs/ /usr/share/doc/clyote/",
+            "COPY --from=compiled /out/manifests/ /usr/share/clyote/manifests/",
         ],
-        "the runtime stage copies the binaries and official manifests"
+        "a dependency layer, then the sources; the runtime stage copies the binaries and official manifests"
+    );
+    assert!(
+        builds
+            .iter()
+            .any(|run| run.contains("-exec touch {} +") && run.contains("/out/bin")),
+        "the sources must be newer than the empty programs of the dependency layer"
     );
     assert_eq!(
         instructions(&dockerfile, "ENTRYPOINT").last().unwrap(),
@@ -245,7 +262,7 @@ fn release_runtime_inherits_the_licensed_nonroot_base_and_is_the_default() {
         instructions(&dockerfile, "FROM").last().unwrap(),
         "FROM base AS runtime"
     );
-    let base = dockerfile.split("FROM base AS ops").next().unwrap();
+    let base = dockerfile.split("FROM base AS runtime").next().unwrap();
     assert!(base.contains("USER clyote"));
     assert!(base.contains("org.opencontainers.image.licenses=\"Apache-2.0\""));
 }
@@ -294,15 +311,14 @@ fn the_test_build_configuration_is_valid_and_complete() {
 }
 
 #[test]
-fn the_release_workflow_builds_both_targets_with_the_workspace_release_profile() {
+fn the_release_workflow_builds_the_runtime_target_with_the_workspace_release_profile() {
     let config = yaml(RELEASE_WORKFLOW);
     assert!(config["jobs"]["build"]["timeout-minutes"].as_u64().unwrap() >= 60);
     let text = read(RELEASE_WORKFLOW);
-    for target in ["runtime", "ops"] {
-        assert!(text.contains(&format!(
-            "docker buildx build --file {MAIN_DOCKERFILE} --target {target}"
-        )));
-    }
+    assert!(text.contains(&format!(
+        "docker buildx build --file {MAIN_DOCKERFILE} --target runtime"
+    )));
+    assert!(!text.contains("--target ops"), "one image is published");
     assert!(!read(MAIN_DOCKERFILE).contains("CARGO_PROFILE_RELEASE_LTO"));
     let cargo = read("Cargo.toml");
     assert!(
@@ -356,19 +372,15 @@ fn the_release_build_configuration_builds_the_real_dockerfile_and_target() {
     assert!(root().join(MAIN_DOCKERFILE).is_file());
     assert_eq!(after("--target"), Some("runtime"));
     let dockerfile = read(MAIN_DOCKERFILE);
-    for argument in ["CLYOTE_FEATURES", "CLYOTE_OPS_FEATURES"] {
-        assert!(
-            dockerfile.contains(&format!("ARG {argument}=")),
-            "{MAIN_DOCKERFILE} declares {argument}"
-        );
-        assert!(
-            args.iter()
-                .any(|arg| arg.starts_with(&format!("{argument}="))),
-            "{RELEASE_BUILD} passes {argument}"
-        );
-    }
+    assert!(
+        dockerfile.contains("ARG CLYOTE_FEATURES="),
+        "{MAIN_DOCKERFILE} declares CLYOTE_FEATURES"
+    );
+    assert!(
+        args.iter().any(|arg| arg.starts_with("CLYOTE_FEATURES=")),
+        "{RELEASE_BUILD} passes CLYOTE_FEATURES"
+    );
     assert_eq!(config["substitutions"]["_FEATURES"], "");
-    assert_eq!(config["substitutions"]["_OPS_FEATURES"], "");
     // Every script the config runs exists.
     assert!(root().join(PUBLISH_SCRIPT).is_file());
     assert!(text.contains(PUBLISH_SCRIPT));
@@ -425,8 +437,7 @@ fn the_build_script_builds_and_stages_exactly_the_declared_binaries() {
         .arg(&output_dir)
         .env("CARGO", &cargo)
         .env("CARGO_TARGET_DIR", directory.join("target"))
-        .env("CLYOTE_FEATURES", "http,gcs,localfs")
-        .env_remove("CLYOTE_OPS_FEATURES"));
+        .env("CLYOTE_FEATURES", "http,gcs,localfs"));
     assert!(
         output.status.success(),
         "{}",
@@ -442,14 +453,21 @@ fn the_build_script_builds_and_stages_exactly_the_declared_binaries() {
                 .into_owned()
         })
         .collect();
-    let expected: BTreeSet<String> = declared().into_iter().map(|(_, binary)| binary).collect();
+    let expected: BTreeSet<String> = shipped_names().into_iter().collect();
     assert_eq!(
         staged, expected,
-        "the output directory holds exactly the declared binaries"
+        "the output directory holds exactly the declared binaries and links"
     );
+    for (_, binary, names) in declared() {
+        for name in names {
+            let target = fs::read_link(output_dir.join(&name))
+                .unwrap_or_else(|error| panic!("{name} is not a link: {error}"));
+            assert_eq!(target, Path::new(&binary), "{name}");
+        }
+    }
     let calls = fs::read_to_string(&log).expect("cargo log");
     let calls: Vec<&str> = calls.lines().collect();
-    assert_eq!(calls.len(), expected.len(), "one cargo build per binary");
+    assert_eq!(calls.len(), declared().len(), "one cargo build per binary");
     assert!(
         calls
             .iter()
@@ -458,10 +476,21 @@ fn the_build_script_builds_and_stages_exactly_the_declared_binaries() {
     assert!(calls.iter().any(|call| {
         call.ends_with("--package clyote --no-default-features --features http,gcs,localfs")
     }));
+    fs::remove_file(&log).expect("remove the cargo log");
+    let output = run(Command::new("bash")
+        .arg(root().join(BUILD_SCRIPT))
+        .arg(&output_dir)
+        .env("CARGO", &cargo)
+        .env("CARGO_TARGET_DIR", directory.join("target"))
+        .env_remove("CLYOTE_FEATURES"));
     assert!(
-        calls
-            .iter()
-            .any(|call| call.ends_with("--package clyote-ops")),
+        output.status.success(),
+        "a second build into the same directory replaces the links: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let calls = fs::read_to_string(&log).expect("cargo log");
+    assert!(
+        calls.lines().any(|call| call.ends_with("--package clyote")),
         "empty features keep the package default"
     );
     let _ = fs::remove_dir_all(&directory);
@@ -479,12 +508,12 @@ fn profile_settings(log: &Path) -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
-/// The release profile (fat LTO, one codegen unit) is the one of every binary of the image but one:
-/// `clyote-transform` links the DataFusion SQL engine, and fat LTO over it ran out of memory on a 16 GB
-/// builder, so `deploy/build-binaries.sh` builds that package with the values of `release-dev`. A
-/// second package, or the loss of the exception, is a decision that changes this test.
+/// The release profile (fat LTO, one codegen unit) is the one of every build of the image but one: a
+/// `clyote` that holds the transform surface links the DataFusion SQL engine, and fat LTO over it ran
+/// out of memory on a 16 GB builder, so `deploy/build-binaries.sh` builds it with the values of
+/// `release-dev`. A second package, or the loss of the exception, is a decision that changes this test.
 #[test]
-fn only_the_transform_binary_is_built_with_thin_lto_and_16_codegen_units() {
+fn a_clyote_that_holds_transform_is_built_with_thin_lto_and_16_codegen_units() {
     let cargo_toml = read("Cargo.toml");
     let release_dev = cargo_toml
         .split("[profile.release-dev]")
@@ -510,6 +539,7 @@ fn only_the_transform_binary_is_built_with_thin_lto_and_16_codegen_units() {
             .arg(&output_dir)
             .env("CARGO", &cargo)
             .env("CARGO_TARGET_DIR", directory.join("target"))
+            .env_remove("CLYOTE_FEATURES")
             .env_remove("CARGO_PROFILE_RELEASE_LTO")
             .env_remove("CARGO_PROFILE_RELEASE_CODEGEN_UNITS");
         if let Some((key, value)) = setting {
@@ -523,24 +553,29 @@ fn only_the_transform_binary_is_built_with_thin_lto_and_16_codegen_units() {
         );
         profile_settings(&log)
     };
-    let packages: BTreeSet<String> = declared().into_iter().map(|(package, _)| package).collect();
-    assert!(packages.contains("clyote-transform-cli"));
+    let packages: BTreeSet<String> = declared()
+        .into_iter()
+        .map(|(package, ..)| package)
+        .collect();
+    assert!(packages.contains("clyote"));
 
     let seen = run_build("default", None);
     assert_eq!(seen.keys().cloned().collect::<BTreeSet<_>>(), packages);
-    for (package, settings) in &seen {
-        let expected = if package == "clyote-transform-cli" {
-            "lto=thin cgu=16"
-        } else {
-            "lto=unset cgu=unset"
-        };
-        assert_eq!(settings, expected, "{package}");
+    assert_eq!(seen["clyote"], "lto=thin cgu=16");
+
+    // A feature list decides: with the transform surface the exception holds, without it not.
+    for (features, expected) in [
+        ("full,gcs", "lto=thin cgu=16"),
+        ("transform,localfs", "lto=thin cgu=16"),
+        ("http,gcs,localfs", "lto=unset cgu=unset"),
+    ] {
+        let seen = run_build("features", Some(("CLYOTE_FEATURES", features)));
+        assert_eq!(seen["clyote"], expected, "{features}");
     }
 
     // A setting of the caller wins over the exception, as in the Cloud Build test image (no LTO).
     let seen = run_build("caller", Some(("CARGO_PROFILE_RELEASE_LTO", "off")));
-    assert_eq!(seen["clyote-transform-cli"], "lto=off cgu=16");
-    assert_eq!(seen["clyote"], "lto=off cgu=unset");
+    assert_eq!(seen["clyote"], "lto=off cgu=16");
 
     // The Dockerfile sets nothing: the exception is in the script alone.
     let dockerfile = read(MAIN_DOCKERFILE);
@@ -609,7 +644,7 @@ fn the_scripts_fail_on_any_error_and_name_no_binary() {
             text.contains("release-binaries.txt"),
             "{path}: reads the list"
         );
-        for (_, binary) in declared() {
+        for binary in shipped_names() {
             if binary == "clyote" {
                 continue;
             }
@@ -641,10 +676,17 @@ fn fake_gcloud(directory: &Path, log: &Path) -> PathBuf {
 }
 
 fn binary_directory(directory: &Path, extra: Option<&str>) -> PathBuf {
+    directory_of(directory, declared(), extra)
+}
+
+fn directory_of(directory: &Path, list: Vec<Declared>, extra: Option<&str>) -> PathBuf {
     let bin = directory.join("bin");
     fs::create_dir_all(&bin).expect("bin directory");
-    for (_, binary) in declared() {
+    for (_, binary, names) in list {
         write_executable(&bin.join(&binary), &format!("#!/bin/sh\necho {binary}\n"));
+        for name in names {
+            std::os::unix::fs::symlink(&binary, bin.join(name)).expect("link the name");
+        }
     }
     if let Some(name) = extra {
         write_executable(&bin.join(name), "#!/bin/sh\n");
@@ -653,7 +695,7 @@ fn binary_directory(directory: &Path, extra: Option<&str>) -> PathBuf {
 }
 
 #[test]
-fn the_publish_script_uploads_one_tarball_and_one_checksum_per_binary() {
+fn the_publish_script_uploads_one_tarball_and_one_checksum_per_executable() {
     let directory = scratch("publish");
     let log = directory.join("gcloud.log");
     let gcloud = fake_gcloud(&directory, &log);
@@ -672,7 +714,7 @@ fn the_publish_script_uploads_one_tarball_and_one_checksum_per_binary() {
         String::from_utf8_lossy(&output.stderr)
     );
     let uploaded = directory.join("uploaded");
-    for (_, binary) in declared() {
+    for (_, binary, names) in declared() {
         let archive = format!("{binary}-1.2.3-{PLATFORM}.tar.gz");
         let tarball = uploaded.join(&archive);
         let checksum =
@@ -695,10 +737,15 @@ fn the_publish_script_uploads_one_tarball_and_one_checksum_per_binary() {
             "{archive}: checksum matches the tarball"
         );
         let listing = run(Command::new("tar").arg("-tzf").arg(&tarball));
+        let listing = String::from_utf8_lossy(&listing.stdout);
+        let held: Vec<&str> = listing.lines().collect();
+        let expected: Vec<&str> = std::iter::once(&binary)
+            .chain(&names)
+            .map(String::as_str)
+            .collect();
         assert_eq!(
-            String::from_utf8_lossy(&listing.stdout).trim(),
-            binary,
-            "the tarball holds the one executable"
+            held, expected,
+            "the tarball holds the executable and its links"
         );
     }
     let calls = fs::read_to_string(&log).expect("gcloud log");
@@ -713,11 +760,20 @@ fn the_publish_script_refuses_before_any_upload() {
     let directory = scratch("publish-bad");
     let log = directory.join("gcloud.log");
     let gcloud = fake_gcloud(&directory, &log);
-    let bin = binary_directory(&directory, Some("stray"));
+    // The shipped list links no name to an executable, so a list of its own does, for the refusal
+    // of a name that is not a link.
+    let list = directory.join("list.txt");
+    fs::write(&list, "clyote clyote clyote-alias\n").expect("write list");
+    let bin = directory_of(
+        &directory,
+        declared_in(&fs::read_to_string(&list).expect("list")),
+        Some("stray"),
+    );
     let publish = |bin: &Path, prefix: &str, version: &str| {
         run(Command::new("bash")
             .arg(root().join(PUBLISH_SCRIPT))
             .args([bin.to_str().unwrap(), prefix, version])
+            .env("BINARY_LIST", &list)
             .env("GCLOUD", &gcloud))
     };
     let stray = publish(&bin, "gs://example-bucket/releases", "1.2.3");
@@ -736,10 +792,16 @@ fn the_publish_script_refuses_before_any_upload() {
         Some(2),
         "a version is one path segment"
     );
-    fs::remove_file(bin.join("clyote-transform")).expect("remove clyote-transform");
+    fs::remove_file(bin.join("clyote-alias")).expect("remove clyote-alias");
+    let unlinked = publish(&bin, "gs://example-bucket/releases", "1.2.3");
+    assert_eq!(unlinked.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&unlinked.stderr).contains("clyote-alias is not a link to clyote")
+    );
+    fs::remove_file(bin.join("clyote")).expect("remove clyote");
     let missing = publish(&bin, "gs://example-bucket/releases", "1.2.3");
     assert_eq!(missing.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("clyote-transform is missing"));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("clyote is missing"));
     assert!(!log.exists(), "no upload happened");
     let _ = fs::remove_dir_all(&directory);
 }
@@ -747,10 +809,14 @@ fn the_publish_script_refuses_before_any_upload() {
 #[test]
 fn declared_list_parser_reads_comments_and_blank_lines() {
     assert_eq!(
-        declared_in("# c\n\nfoo-pkg foo\n  bar bar  \n"),
+        declared_in("# c\n\nfoo-pkg foo\n  bar bar baz qux  \n"),
         [
-            ("foo-pkg".to_string(), "foo".to_string()),
-            ("bar".to_string(), "bar".to_string())
+            ("foo-pkg".to_string(), "foo".to_string(), Vec::new()),
+            (
+                "bar".to_string(),
+                "bar".to_string(),
+                vec!["baz".to_string(), "qux".to_string()]
+            )
         ]
     );
 }

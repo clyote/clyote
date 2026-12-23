@@ -74,7 +74,7 @@ impl Bundle {
 
     /// One `clyote run`: its JSON result. The run must exit 0.
     fn run(&self, key: &str, environment: &[(&str, &str)]) -> Value {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["run", "--json", "--idempotency-key", key, "--pipeline"])
             .arg(&self.pipeline)
             .current_dir(&self.root)
@@ -108,6 +108,18 @@ fn output_records(result: &Value) -> u64 {
         .sum()
 }
 
+/// A run that read no object: a `files` run reserves its row metadata before it reads, so it commits
+/// and says `progress: false` where a run of an API says `idle`.
+fn assert_nothing_new(result: &Value) {
+    assert_eq!(result["status"], "succeeded", "{result}");
+    assert_eq!(result["progress"], false, "{result}");
+    assert_eq!(
+        result["progress_streams"][0]["reason"], "caught_up",
+        "{result}"
+    );
+    assert_eq!(output_records(result), 0, "{result}");
+}
+
 /// The proof, whatever the store: `put` writes one object of the store under a key.
 fn assert_a_run_reads_a_prefix_once(
     name: &str,
@@ -130,7 +142,7 @@ fn assert_a_run_reads_a_prefix_once(
 
     // Nothing new: the cursor holds both objects.
     let second = bundle.run("files-2", environment);
-    assert_eq!(second["idle"], true, "{second}");
+    assert_nothing_new(&second);
 
     // A new object is the only one read.
     put("exports/orders/c.csv", b"id,customer\n4,di\n5,ed\n");
@@ -139,7 +151,7 @@ fn assert_a_run_reads_a_prefix_once(
     assert_eq!(output_records(&third), 2, "{third}");
 
     let fourth = bundle.run("files-4", environment);
-    assert_eq!(fourth["idle"], true, "{fourth}");
+    assert_nothing_new(&fourth);
 }
 
 #[cfg(feature = "s3")]

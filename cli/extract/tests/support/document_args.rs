@@ -36,7 +36,7 @@ const OUTPUT_FIELDS: [&str; 7] = [
 const SOURCE_FIELDS: [&str; 4] = ["config", "secrets", "budget_group", "network"];
 
 pub(crate) fn command(args: &[&str]) -> std::process::Command {
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.args(expand_str(args));
     command
 }
@@ -58,15 +58,12 @@ pub(crate) fn expand(args: &[String]) -> Vec<String> {
 /// another directory still names readable files.
 ///
 /// Every command that loads a pipeline takes `--pipeline` alone, so a `--source` on such a
-/// command is always rewritten; `manifest infer-schema` and `manifest detect-pagination` are two of
-/// them, and annotate the manifest their Pipeline names. `pipeline` takes a source id under
-/// `--source` itself, and the other `manifest` commands take no Pipeline: both are left as written.
+/// command is always rewritten; `infer schema` and `detect pagination` are two of them, and
+/// annotate the manifest their Pipeline names. `create pipeline` takes a source id under `--source`
+/// itself, and the old `pipeline` and `manifest` names are refused as written: all are left alone.
 pub(crate) fn expand_in(args: &[String], base: &Path) -> Vec<String> {
     let first = args.first().map(String::as_str).unwrap_or("");
-    let second = args.get(1).map(String::as_str).unwrap_or("");
-    if first == "pipeline"
-        || (first == "manifest" && !matches!(second, "infer-schema" | "detect-pagination"))
-    {
+    if matches!(first, "create" | "pipeline" | "manifest") {
         return args.to_vec();
     }
     let (source, pipeline, destination, mut rest) = split(args);

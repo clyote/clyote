@@ -1,11 +1,15 @@
-//! The start of every executable's `main`, written once: reading the arguments, refusing a removed
+//! The start of every command surface's `run`, written once: naming the program, refusing a removed
 //! flag with its replacement, settling the log level, answering `--version --json`, starting the
 //! process telemetry and wrapping the command a table observes.
 //!
-//! `clyote`, `clyote-ops`, `clyote-transform` and `clyote-enrich` call these functions in this
-//! order, and keep in `main` only what differs between them: their `Cli`, their help annotations,
+//! `clyote`, `clyote ops`, `clyote-transform` and `clyote enrich` call these functions in this
+//! order, and keep in `run` only what differs between them: their `Cli`, their help annotations,
 //! their command telemetry table and their dispatch. The order is part of the contract: a usage
 //! refusal and an invalid level end the process with exit code 2 before any other effect.
+//!
+//! A surface runs once in a process, as all of it: it installs the panic hook, the log level and the
+//! telemetry providers, which a process has once. Its arguments are given to it, not read from the
+//! process, because the `clyote` binary runs a surface from the arguments after its word.
 use std::ffi::OsString;
 use std::process::ExitCode;
 
@@ -25,14 +29,14 @@ pub const REASON_DUCKDB_PATH: &str = "the DuckDB path is read from the Pipeline 
 /// Why a removed flag was removed: the Pipeline document determines the control store.
 pub const REASON_CONTROL_STORE: &str = "the control store is determined by the Pipeline document";
 
-/// A flag that an earlier release of one command had and that `--pipeline` replaced.
+/// A flag that an earlier release of one command had and that naming the pipeline replaced.
 pub struct RemovedFlag {
     /// The command it was removed from: its subcommand names, outermost first. A flag given to a
     /// command below this path matches too.
     pub path: &'static [&'static str],
     /// The flag, with its two leading hyphens.
     pub flag: &'static str,
-    /// Why it was removed, in a phrase that follows "pass `--pipeline`".
+    /// Why it was removed, in a phrase that follows "name the pipeline instead".
     pub reason: &'static str,
 }
 
@@ -45,7 +49,7 @@ pub struct LogEnvironment {
     pub quiet: &'static str,
 }
 
-/// The variables of `clyote` and `clyote-ops`.
+/// The variables of `clyote` and `clyote ops`.
 pub const RUNTIME_LOG: LogEnvironment = LogEnvironment {
     level: env::LOG_LEVEL,
     quiet: env::QUIET,
@@ -55,11 +59,21 @@ pub const TRANSFORM_LOG: LogEnvironment = LogEnvironment {
     level: env::TRANSFORM_LOG_LEVEL,
     quiet: env::TRANSFORM_QUIET,
 };
-/// The variables of `clyote-enrich`.
+/// The variables of `clyote enrich`.
 pub const ENRICH_LOG: LogEnvironment = LogEnvironment {
     level: env::ENRICH_LOG_LEVEL,
     quiet: env::ENRICH_QUIET,
 };
+
+/// `args`, the program name first, with `binary` as the program name: what usage lines and refusals
+/// call the command, whatever name or word the process was started with.
+pub fn named(mut args: Vec<OsString>, binary: &str) -> Vec<OsString> {
+    match args.first_mut() {
+        Some(program) => *program = OsString::from(binary),
+        None => args.push(OsString::from(binary)),
+    }
+    args
+}
 
 /// Extract up to two leading subcommand names from `args`, skipping global flags before them.
 pub fn command_path_from_args(args: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -70,7 +84,7 @@ pub fn command_path_from_args(args: impl IntoIterator<Item = String>) -> Vec<Str
             break;
         }
         if path.is_empty() {
-            if arg == "--log-level" || arg == "--log_level" {
+            if arg == "--log-level" || arg == "--log_level" || arg == "--log-format" {
                 let _ = iter.next();
                 continue;
             }
@@ -113,26 +127,25 @@ pub fn removed_flag_diagnostic(
             && entry.path.iter().zip(&path).all(|(a, b)| *a == b.as_str())
     })?;
     Some(format!(
-        "error: `{flag}` was removed; pass `--pipeline` ({}). See `{binary} {} --help`.",
+        "error: `{flag}` was removed; name the pipeline instead ({}). See `{binary} {} --help`.",
         entry.reason,
         entry.path.join(" ")
     ))
 }
 
-/// Parse the process's arguments as `C`. A refusal is `Err` with the exit code of
-/// [`format_cli_error`], and its text names `<binary> help <path>`; a flag of `removed` is
-/// refused with its replacement and exit code 64.
-pub fn parse_cli<C: Parser>(removed: &[RemovedFlag]) -> Result<C, ExitCode> {
-    let args: Vec<OsString> = std::env::args_os().collect();
-    C::try_parse_from(&args).map_err(|error| {
+/// Parse `args` as `C`. A refusal is `Err` with the exit code of [`format_cli_error`], and its
+/// text names `<binary> help <path>`; a flag of `removed` is refused with its replacement and exit
+/// code 64.
+pub fn parse_cli<C: Parser>(removed: &[RemovedFlag], args: &[OsString]) -> Result<C, ExitCode> {
+    C::try_parse_from(args).map_err(|error| {
         let command = C::command();
-        if let Some(diagnostic) =
-            removed_flag_diagnostic(&error, command.get_name(), removed, std::env::args())
+        let text = args.iter().map(|arg| arg.to_string_lossy().into_owned());
+        if let Some(diagnostic) = removed_flag_diagnostic(&error, command.get_name(), removed, text)
         {
             eprintln!("{diagnostic}");
             return ExitCode::from(EXIT_USAGE);
         }
-        let (code, to_stderr, text) = format_cli_error(&command, &args, &error);
+        let (code, to_stderr, text) = format_cli_error(&command, args, &error);
         if to_stderr {
             eprint!("{text}");
         } else {
@@ -143,9 +156,9 @@ pub fn parse_cli<C: Parser>(removed: &[RemovedFlag]) -> Result<C, ExitCode> {
 }
 
 /// The answer to `<binary> --version --json` (`product` and `version`, which the companions
-/// verify), when that is exactly what the process was asked; `None` for any other arguments.
-pub fn answer_version_json(binary: &str, version: &str) -> Option<ExitCode> {
-    if std::env::args_os().skip(1).eq(["--version", "--json"]) {
+/// verify), when that is exactly what `args` ask; `None` for any other arguments.
+pub fn answer_version_json(binary: &str, version: &str, args: &[OsString]) -> Option<ExitCode> {
+    if args.iter().skip(1).eq(["--version", "--json"]) {
         println!(
             "{}",
             serde_json::json!({
@@ -185,22 +198,22 @@ pub fn start_logging(
     Ok(())
 }
 
-/// Start the shared telemetry providers of the process named `service`, once. Hold the result in
-/// `main` until the process ends: dropping it flushes the exporters. With no OTLP endpoint
+/// Start the shared telemetry providers of the process named `service`, once. `service` is the
+/// surface's name in `clyote_core::product::binary`, never the name of the executable file. Hold
+/// the result in `run` until the process ends: dropping it flushes the exporters. With no OTLP endpoint
 /// nothing starts.
 pub fn start_telemetry(service: &'static str, version: &'static str) -> ProcessTelemetry {
     ProcessTelemetry::from_environment(service, version)
 }
 
-/// The telemetry that `table` names for the command the process's arguments select; `None` for
-/// arguments that select no command of the table (a command that moved, or arguments that did not
-/// parse).
-pub fn command_telemetry(
+/// The telemetry that `table` names for the command `args` select; `None` for arguments that select
+/// no command of the table (a command that moved, or arguments that did not parse).
+pub fn command_telemetry<'table>(
     command: clap::Command,
-    table: &CommandTable,
-) -> Option<&CommandTelemetry> {
-    let args: Vec<OsString> = std::env::args_os().collect();
-    telemetry_of(table, &invoked_path(command, &args))
+    table: &'table CommandTable,
+    args: &[OsString],
+) -> Option<&'table CommandTelemetry> {
+    telemetry_of(table, &invoked_path(command, args))
 }
 
 /// Run the command inside the span, count and finish event of `telemetry` when it is

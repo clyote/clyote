@@ -27,10 +27,29 @@ pub const NAME: &str = "clyote";
 /// The product name as it is written in titles.
 pub const DISPLAY_NAME: &str = "Clyote";
 
+/// The `User-Agent` of a request to a source, unless the manifest sets its own header: the
+/// product name and version, nothing about the machine or its user.
+pub const USER_AGENT: &str = concat!("clyote/", env!("CARGO_PKG_VERSION"));
+
 pub mod env;
 
-/// The executables. `service.name` of the telemetry of each is its executable's name, and the
-/// companions verify one another by these names.
+/// What a user types for each surface. A surface states this as its identity with `--version`, which
+/// the companions verify, and shows it in help, errors and hints.
+pub mod command {
+    /// Extract and load, and the word every other surface follows.
+    pub const CLI: &str = "clyote";
+    /// The transform commands.
+    pub const TRANSFORM: &str = "clyote transform";
+    /// The enrichment commands.
+    pub const ENRICH: &str = "clyote enrich";
+    /// The operator commands.
+    pub const OPS: &str = "clyote ops";
+    /// The Model Context Protocol server.
+    pub const MCP: &str = "clyote mcp";
+}
+
+/// The executable files a build can produce, and the `service.name` of each surface's telemetry.
+/// Only the first is shipped; the others are never shown to a user.
 pub mod binary {
     /// The extraction and load executable.
     pub const CLI: &str = "clyote";
@@ -68,14 +87,39 @@ pub mod telemetry {
     /// The namespace of the instruments, spans and attributes of the runtime executable and the
     /// libraries: every such name is this, then a lower-case dotted path.
     pub const NAMESPACE: &str = "clyote.";
+    /// The event of an enrich stage that `clyote serve` will not run.
+    pub const SERVE_STAGE_NOT_RUN_EVENT: &str = "clyote_serve_stage_not_run";
+    /// The spans of `clyote remove`.
+    pub const REMOVE_PIPELINE: &str = "clyote.remove.pipeline";
+    pub const REMOVE_MANIFEST: &str = "clyote.remove.manifest";
+    pub const REMOVE_STAGE: &str = "clyote.remove.stage";
 }
 
 /// The identifiers of the documents a user writes.
 pub mod document {
     /// The only `api_version` a document may declare.
     pub const API_VERSION: &str = "clyote/v1";
+    /// The refusal of a source document that declares another `api_version`.
+    pub const SOURCE_API_VERSION_REQUIRED: &str = "Source api_version must be clyote/v1.";
     /// The `kind` of the view document the product generates for the output of an earlier stage.
     pub const VIEW_KIND: &str = "clyote-view";
+}
+
+/// The names of the structured events on stderr that code reads by name.
+pub mod event {
+    /// What every event name starts with.
+    pub const PREFIX: &str = "clyote_";
+    pub const RUN_PROGRESS: &str = "clyote_run_progress";
+    pub const RUN_LIFECYCLE: &str = "clyote_run_lifecycle";
+    pub const RUN_TERMINAL: &str = "clyote_run_terminal";
+    pub const RUN_START_FAILED: &str = "clyote_run_start_failed";
+    pub const RUN_RESOURCES: &str = "clyote_run_resources";
+    /// A stream that does not paginate got a response that says there is more.
+    pub const MORE_PAGES: &str = "clyote_more_pages";
+    /// A stream's cursor cannot be read in some records, loses records or repeats them.
+    pub const CURSOR_WARNING: &str = "clyote_cursor_warning";
+    /// `parallel` asked for more at once than the run reads or writes.
+    pub const PARALLEL_ADJUSTED: &str = "clyote_parallel_adjusted";
 }
 
 /// The names of HTTP headers and schema keywords the product defines.
@@ -96,7 +140,7 @@ pub mod header {
 /// The Model Context Protocol server's names.
 pub mod mcp {
     /// `serverInfo.name`.
-    pub const SERVER_NAME: &str = super::binary::MCP;
+    pub const SERVER_NAME: &str = super::NAME;
     /// `serverInfo.title`.
     pub const SERVER_TITLE: &str = super::DISPLAY_NAME;
     /// The scheme of the resources the server offers.
@@ -112,6 +156,23 @@ macro_rules! resource_uri {
     };
 }
 
+/// The path of the agent skill below a directory of agent files. A macro so that `include_str!`
+/// can build with it.
+#[macro_export]
+macro_rules! skill_path {
+    () => {
+        "skills/clyote/SKILL.md"
+    };
+}
+
+/// The path of the subagent file below a directory of agent files.
+#[macro_export]
+macro_rules! subagent_path {
+    () => {
+        "agents/clyote.md"
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +185,19 @@ mod tests {
                 companion.starts_with(&format!("{NAME}-")),
                 "{companion} is not named after the product"
             );
+        }
+    }
+
+    #[test]
+    fn each_command_is_the_product_name_and_its_word() {
+        assert_eq!(command::CLI, NAME);
+        for (command, executable) in [
+            (command::TRANSFORM, binary::TRANSFORM),
+            (command::ENRICH, binary::ENRICH),
+            (command::OPS, binary::OPS),
+            (command::MCP, binary::MCP),
+        ] {
+            assert_eq!(command, executable.replacen('-', " ", 1));
         }
     }
 

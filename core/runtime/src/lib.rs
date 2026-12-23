@@ -18,6 +18,7 @@ pub mod cli;
 pub mod cloud_execution;
 pub mod companion;
 pub mod composition;
+pub mod consent;
 #[cfg(feature = "derived")]
 pub mod derived;
 #[cfg(feature = "events")]
@@ -35,10 +36,14 @@ pub mod log;
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 pub mod object;
 pub mod panic_hook;
+pub mod pipeline_arg;
 pub mod progress;
+pub mod renamed;
 pub mod resources;
 pub mod result;
+pub mod table;
 pub mod telemetry;
+pub mod view;
 
 #[cfg(test)]
 #[path = "../tests/unit/tests.rs"]

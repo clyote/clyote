@@ -83,6 +83,7 @@ impl HttpPort for ScriptedHttp {
             HttpMethod::Post => {
                 let body: Value = serde_json::from_slice(request.body.as_deref().unwrap()).unwrap();
                 assert!(body.get("queryParameters").is_none());
+                assert_eq!(body["formatOptions"]["useInt64Timestamp"], json!(true));
                 format!("POST {}", body["query"].as_str().unwrap())
             }
             _ => format!("GET {}", request.url.trim_start_matches(API_ROOT)),
@@ -108,7 +109,8 @@ fn change_schema() -> Value {
     json!({ "fields": [
         { "name": "id", "type": "INT64", "mode": "REQUIRED" },
         { "name": "_CHANGE_TYPE", "type": "STRING", "mode": "NULLABLE" },
-        { "name": "_CHANGE_TIMESTAMP", "type": "TIMESTAMP", "mode": "NULLABLE" }
+        { "name": "_CHANGE_TIMESTAMP", "type": "TIMESTAMP", "mode": "NULLABLE" },
+        { "name": "_CHANGE_IS_FOR_UPDATE", "type": "BOOLEAN", "mode": "NULLABLE" }
     ] })
 }
 
@@ -140,30 +142,50 @@ fn run_with(
     allow_incremental: bool,
     source_mode: SourceSyncMode,
 ) -> Run {
+    let plan = json!({ "project": "acme-data", "dataset": "sales", "table": "orders" });
+    run_plan(
+        &[plan],
+        committed_states,
+        http,
+        allow_incremental,
+        source_mode,
+        Mode::Extract,
+    )
+}
+
+fn run_plan(
+    plan: &[Value],
+    committed_states: BTreeMap<usize, Value>,
+    http: ScriptedHttp,
+    allow_incremental: bool,
+    source_mode: SourceSyncMode,
+    mode: Mode,
+) -> Run {
     let mut http = http;
     let mut sink = CollectSink::default();
     let config = serde_json::Map::new();
     let secret_references = BTreeMap::new();
     let limits = Limits::default();
     let pins = BTreeMap::new();
-    let plan = [json!({ "project": "acme-data", "dataset": "sales", "table": "orders" })];
     let mut outcome = ExecutionOutcome::default();
     let mut requests_used = 0usize;
     let result = {
         let mut context = SourceRunContext {
             config: &config,
             secret_references: &secret_references,
-            selected_streams: vec![SelectedStreamDescriptor {
-                source_index: 0,
-                stream_key: "[sales,\"orders\"]".into(),
-                source_mode,
-                primary_key_paths: Vec::new(),
-                cursor_field: Some(CDC_CURSOR_COLUMN.into()),
-            }],
+            selected_streams: (0..plan.len())
+                .map(|source_index| SelectedStreamDescriptor {
+                    source_index,
+                    stream_key: format!("[sales,{source_index}]"),
+                    source_mode,
+                    primary_key_paths: Vec::new(),
+                    cursor_field: Some(CDC_CURSOR_COLUMN.into()),
+                })
+                .collect(),
             adapter_plan: None,
             committed_cursor_states: committed_states,
             limits: &limits,
-            mode: Mode::Extract,
+            mode,
             allow_incremental,
             pins: &pins,
             http: &mut http,
@@ -175,7 +197,7 @@ fn run_with(
         };
         execute_cdc(
             &mut context,
-            &plan,
+            plan,
             API_ROOT,
             "token",
             Some("US"),
@@ -220,8 +242,11 @@ fn snapshot_is_pinned_polled_and_read_through_its_last_page() {
         run.seen,
         vec![
             SNAPSHOT_SQL.to_owned(),
-            "GET /projects/acme-data/queries/job-7?maxResults=500&location=US".to_owned(),
-            "GET /projects/acme-data/queries/job-7?maxResults=500&pageToken=next-1&location=US"
+            "GET /projects/acme-data/queries/job-7?maxResults=500\
+             &formatOptions.useInt64Timestamp=true&location=US"
+                .to_owned(),
+            "GET /projects/acme-data/queries/job-7?maxResults=500\
+             &formatOptions.useInt64Timestamp=true&pageToken=next-1&location=US"
                 .to_owned(),
         ]
     );
@@ -270,19 +295,19 @@ fn unfinished_job_without_a_job_reference_is_refused() {
 
 #[test]
 fn resume_reads_half_open_intervals_of_at_most_one_day() {
-    let change_page = |id: &str, kind: &str, seconds: &str| {
+    let change_page = |id: &str, kind: &str, micros: &str| {
         json!({
             "jobComplete": true,
             "jobReference": { "jobId": "job-9", "location": "US" },
             "schema": change_schema(),
-            "rows": [{ "f": [{ "v": id }, { "v": kind }, { "v": seconds }] }]
+            "rows": [{ "f": [{ "v": id }, { "v": kind }, { "v": micros }, { "v": "false" }] }]
         })
     };
-    // 2026-06-08T06:00:00Z is 1780898400 seconds after the epoch.
+    // 2026-06-08T06:00:00Z is 1780898400 seconds after the epoch; the service gives microseconds.
     let http = ScriptedHttp::new(vec![
-        Ok(change_page("1", "INSERT", "1780898400")),
+        Ok(change_page("1", "INSERT", "1780898400000000")),
         Ok(json!({ "jobComplete": true, "schema": change_schema() })),
-        Ok(change_page("1", "DELETE", "1781090000")),
+        Ok(change_page("1", "DELETE", "1781090000000000")),
     ]);
     let run = run(committed("2026-06-08T00:00:00.000000Z"), http);
     run.result.expect("resume");
@@ -290,7 +315,7 @@ fn resume_reads_half_open_intervals_of_at_most_one_day() {
         format!(
             "POST SELECT * FROM CHANGES(TABLE `acme-data.sales.orders`, \
              TIMESTAMP '{lower}+00:00', TIMESTAMP '{upper}+00:00') \
-             ORDER BY _CHANGE_TIMESTAMP ASC"
+             ORDER BY _CHANGE_TIMESTAMP ASC, _CHANGE_TYPE ASC"
         )
     };
     assert_eq!(
@@ -385,7 +410,8 @@ fn a_page_token_is_percent_encoded_in_the_next_request() {
     run.result.expect("snapshot");
     assert_eq!(
         run.seen[1],
-        "GET /projects/acme-data/queries/job-7?maxResults=500&pageToken=ab%2Bc%2Fd%3D%3D&location=US"
+        "GET /projects/acme-data/queries/job-7?maxResults=500\
+         &formatOptions.useInt64Timestamp=true&pageToken=ab%2Bc%2Fd%3D%3D&location=US"
     );
 }
 
@@ -421,4 +447,169 @@ fn a_run_that_may_not_read_incrementally_reads_a_snapshot() {
     );
     run.result.expect("snapshot");
     assert_eq!(run.seen, vec![SNAPSHOT_SQL.to_owned()]);
+}
+
+#[test]
+fn a_dynamic_stream_reads_by_the_kind_of_cursor_it_names() {
+    let entry = json!({"name":"orders","sync_mode":"incremental","cursor_field":"updated_at","cursor_kind":"datetime"});
+    let compile =
+        |pipeline: Value, cdc| compile_dynamic_document(&pipeline, "project", "dataset", cdc);
+    let plan = compile(json!({"streams":[entry]}), false).unwrap();
+    assert_eq!(
+        plan.streams[0].cursor_kind,
+        Some(SourceCursorKind::Datetime)
+    );
+    assert_eq!(plan.adapter_plan["queries"][0]["cursor_kind"], "datetime");
+    // Change capture reads the log, whatever the stream says about a column.
+    let captured = compile(json!({"streams":[entry]}), true).unwrap();
+    assert_eq!(
+        captured.streams[0].cursor_kind,
+        Some(SourceCursorKind::SyncToken)
+    );
+    let alone = json!({"streams":[{"name":"orders","cursor_kind":"datetime"}]});
+    assert_eq!(
+        compile(alone, false).unwrap_err().code,
+        "CLY-BIGQUERY-CURSOR-KIND-INVALID"
+    );
+}
+
+#[test]
+fn an_update_is_one_change_row_whatever_the_order_of_its_pair_and_the_listed_columns() {
+    let row = |id: &str, kind: &str, micros: &str, for_update: &str| json!({ "f": [{ "v": id }, { "v": kind }, { "v": micros }, { "v": for_update }] });
+    let at = "1781090000000000";
+    for listed in [None, Some(json!(["id"]))] {
+        // One interval ends at the horizon. It holds two updates, the pair of each in one of the two
+        // orders, and a delete of a row. The second page holds only the old row of an update.
+        let http = ScriptedHttp::new(vec![
+            Ok(json!({
+                "jobComplete": true,
+                "jobReference": { "jobId": "job-2", "location": "US" },
+                "schema": change_schema(),
+                "pageToken": "next-1",
+                "rows": [
+                    row("1", "DELETE", at, "true"),
+                    row("1", "UPDATE", at, "false"),
+                    row("2", "UPDATE", at, "false"),
+                    row("2", "DELETE", at, "true"),
+                    row("3", "DELETE", at, "false"),
+                ]
+            })),
+            Ok(json!({ "jobComplete": true, "rows": [row("4", "DELETE", at, "true")] })),
+        ]);
+        let mut plan = json!({ "project": "acme-data", "dataset": "sales", "table": "orders" });
+        if let Some(listed) = &listed {
+            plan["columns"] = listed.clone();
+        }
+        let run = run_plan(
+            &[plan],
+            committed("2026-06-10T00:00:00.000000Z"),
+            http,
+            true,
+            SourceSyncMode::Incremental,
+            Mode::Extract,
+        );
+        run.result.expect("changes");
+        let changes: Vec<(Value, Value)> = run
+            .records
+            .iter()
+            .map(|record| (record["id"].clone(), record["_clyote_cdc_op"].clone()))
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                (json!(1), json!("u")),
+                (json!(2), json!("u")),
+                (json!(3), json!("d")),
+            ]
+        );
+        for record in &run.records {
+            assert!(record.get("_CHANGE_IS_FOR_UPDATE").is_none(), "{record}");
+        }
+        assert_eq!(run.outcome.report.records, 3);
+        assert_eq!(run.outcome.report.pages, 1);
+    }
+}
+
+#[test]
+fn a_sample_of_captured_tables_takes_512_rows_of_each() {
+    let page = || {
+        let rows: Vec<Value> = (0..513)
+            .map(|id| json!({ "f": [{ "v": id.to_string() }] }))
+            .collect();
+        Ok(json!({
+            "jobComplete": true,
+            "jobReference": { "jobId": "job-3", "location": "US" },
+            "schema": schema(),
+            "rows": rows
+        }))
+    };
+    let plan = |table: &str| json!({ "project": "acme-data", "dataset": "sales", "table": table });
+    let run = run_plan(
+        &[plan("orders"), plan("events")],
+        BTreeMap::new(),
+        ScriptedHttp::new(vec![page(), page()]),
+        false,
+        SourceSyncMode::Incremental,
+        Mode::Sample { pages: 1 },
+    );
+    run.result.expect("sample");
+    assert_eq!(run.records.len(), 1_024);
+    assert!(run.outcome.report.incomplete_sampling);
+    assert_eq!(run.seen[0], format!("{SNAPSHOT_SQL} LIMIT 513"));
+    assert!(run.seen[1].ends_with(" LIMIT 513"), "{}", run.seen[1]);
+}
+
+#[test]
+fn a_timestamp_keeps_every_microsecond_before_and_after_1970() {
+    let fields = [
+        json!({ "name": "at", "type": "TIMESTAMP" }),
+        json!({ "name": "list", "type": "TIMESTAMP", "mode": "REPEATED" }),
+    ];
+    for (micros, expected) in [
+        ("1780898400123000", "2026-06-08T06:00:00.123000Z"),
+        ("1780898400123451", "2026-06-08T06:00:00.123451Z"),
+        ("1780898400000001", "2026-06-08T06:00:00.000001Z"),
+        ("-1", "1969-12-31T23:59:59.999999Z"),
+        ("-14182940876544", "1969-07-20T20:17:39.123456Z"),
+    ] {
+        let row = json!({ "f": [{ "v": micros }, { "v": [{ "v": micros }] }] });
+        assert_eq!(
+            decode_bq_row(&row, &fields).unwrap(),
+            json!({ "at": expected, "list": [expected] })
+        );
+    }
+    // Seconds with a fraction, which the request does not ask for, are refused and not guessed at.
+    for seconds in ["1.780898400123451E9", "1780898400.123451"] {
+        let row = json!({ "f": [{ "v": seconds }, { "v": [] }] });
+        assert!(matches!(
+            decode_bq_row(&row, &fields),
+            Err(ExecutionError::Response)
+        ));
+    }
+}
+
+#[test]
+fn a_decimal_keeps_every_digit_the_service_sent() {
+    let fields = [
+        json!({ "name": "amount", "type": "NUMERIC" }),
+        json!({ "name": "wide", "type": "BIGNUMERIC" }),
+        json!({ "name": "nested", "type": "RECORD",
+                "fields": [{ "name": "list", "type": "NUMERIC", "mode": "REPEATED" }] }),
+    ];
+    let row = json!({ "f": [
+        { "v": "123456789012345678.91" },
+        { "v": "-12345678901234567890123456789.00000000000000000000000000000000000001" },
+        { "v": { "f": [{ "v": [{ "v": "99999999999999.99" }, { "v": "5" }] }] } }
+    ] });
+    let record = decode_bq_row(&row, &fields).unwrap();
+    for (name, digits) in [
+        ("amount", "123456789012345678.91"),
+        (
+            "wide",
+            "-12345678901234567890123456789.00000000000000000000000000000000000001",
+        ),
+        ("nested", "{\"list\":[99999999999999.99,5]}"),
+    ] {
+        assert_eq!(record[name].to_string(), digits, "{name}");
+    }
 }

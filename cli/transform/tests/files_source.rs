@@ -664,6 +664,65 @@ fn a_failed_run_consumes_nothing_and_its_retry_reads_the_same_objects_under_the_
 }
 
 #[test]
+fn a_window_with_the_rows_of_an_earlier_one_is_written_again() {
+    let world = world("repeated");
+    for (run, amount) in [(1, 10), (2, 20), (3, 10)] {
+        world.bucket.put(
+            &format!("exports/orders/{run}.parquet"),
+            &format!("2026-11-0{run}T00:00:00Z"),
+            orders(&[(1, "ana", amount)]),
+        );
+        let (code, result, stderr) = transform_run(&world, &format!("run-{run}"));
+        succeeded(code, &result, &stderr);
+        assert_eq!(
+            order_rows(&world),
+            [(1, "ana".into(), amount)],
+            "run {run}: {stderr}"
+        );
+    }
+    assert_eq!(output_runs(&world, "orders_clean").len(), 3);
+}
+
+#[test]
+fn the_same_rows_read_again_after_a_state_reset_are_written_again() {
+    let world = world("repeated-reset");
+    world.bucket.put(
+        "exports/orders/a.parquet",
+        "2026-11-01T00:00:00Z",
+        orders(&[(1, "ana", 10)]),
+    );
+    let sql = |text: &str| {
+        std::fs::write(world.dir.join("transform/orders_clean.sql"), text).unwrap();
+    };
+    let reset = |reset_id: &str| {
+        commit::reset_stream_state(
+            &mut world.store.clone(),
+            &world.pipeline_id(),
+            r#"[null,"orders"]"#,
+            reset_id,
+            Utc::now(),
+            TIMEOUT,
+        )
+        .unwrap();
+    };
+    let (code, result, stderr) = transform_run(&world, "run-1");
+    succeeded(code, &result, &stderr);
+
+    sql("SELECT order_id, customer, amount * 2 AS amount FROM orders");
+    reset("reset-1");
+    let (code, result, stderr) = transform_run(&world, "run-2");
+    succeeded(code, &result, &stderr);
+    assert_eq!(order_rows(&world), [(1, "ana".into(), 20)]);
+
+    // The first SQL again, over the rows the first run read.
+    sql(ORDERS_SQL);
+    reset("reset-2");
+    let (code, result, stderr) = transform_run(&world, "run-3");
+    succeeded(code, &result, &stderr);
+    assert_eq!(order_rows(&world), [(1, "ana".into(), 10)], "{stderr}");
+}
+
+#[test]
 fn objects_of_one_stream_with_other_columns_stop_the_run_naming_the_object() {
     let world = world("mismatch");
     world.bucket.put(
@@ -1255,7 +1314,7 @@ fn an_object_that_lacks_a_declared_column_stops_the_run_naming_the_object_and_th
     );
 }
 
-/// Resets the cursor of the stream `orders`, as `clyote state reset` does.
+/// Resets the cursor of the stream `orders`, as `clyote reset state` does.
 fn reset_orders_cursor(world: &World, reset_id: &str) {
     commit::reset_stream_state(
         &mut world.store.clone(),
@@ -1270,7 +1329,7 @@ fn reset_orders_cursor(world: &World, reset_id: &str) {
 
 /// Declaring `columns` on a stream that has a cursor, or changing them, edits the source document,
 /// but not what the stored cursor means, so it never stops the stream: the run goes on from the
-/// stored cursor. `clyote state reset` still clears the cursor, and the next run reads the whole
+/// stored cursor. `clyote reset state` still clears the cursor, and the next run reads the whole
 /// prefix again under the declaration.
 #[test]
 fn declaring_or_changing_columns_on_a_stream_with_a_cursor_never_stops_the_stream() {

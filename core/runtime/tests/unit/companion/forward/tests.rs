@@ -102,7 +102,13 @@ fn four_words_hand_over_to_four_executables_and_no_other_word_does() {
 fn the_install_hint_of_each_forwarded_tool_names_the_override_and_fits_one_line() {
     for (_, tool) in FORWARDED {
         assert!(tool.install.contains(tool.bin_env), "{}", tool.install);
-        assert!(tool.install.contains(tool.name), "{}", tool.install);
+        // `transform` is no command word, so its hint names the build feature, not a command.
+        let names = if tool.name == TRANSFORM.name {
+            "the feature `transform`"
+        } else {
+            tool.command
+        };
+        assert!(tool.install.contains(names), "{}", tool.install);
         assert!(!tool.install.contains("PATH"), "{}", tool.install);
         assert!(tool.install.chars().count() <= 160, "{}", tool.install);
     }
@@ -123,7 +129,7 @@ fn a_sibling_beside_the_calling_executable_is_found_and_verified() {
     let version = env!("CARGO_PKG_VERSION");
     let caller = scratch.0.join("install/clyote");
     for (word, tool) in FORWARDED {
-        let sibling = scratch.sibling("install", tool.name, tool.name, version);
+        let sibling = scratch.sibling("install", tool.name, tool.command, version);
         let prepared = prepare(tool, None, Some(&caller));
         assert_eq!(prepared, Ok(sibling), "{word}");
         // An empty override is no override.
@@ -140,8 +146,8 @@ fn the_override_is_the_only_candidate_and_wins_over_the_file_beside() {
     let scratch = Scratch::new("override");
     let version = env!("CARGO_PKG_VERSION");
     let caller = scratch.0.join("install/clyote");
-    scratch.sibling("install", "clyote-ops", "clyote-ops", version);
-    let pinned = scratch.sibling("pinned", "my-ops", "clyote-ops", version);
+    scratch.sibling("install", "clyote-ops", "clyote ops", version);
+    let pinned = scratch.sibling("pinned", "my-ops", "clyote ops", version);
     assert_eq!(
         prepare(
             &CLYOTE_OPS,
@@ -220,17 +226,19 @@ fn a_sibling_of_another_release_or_product_is_refused_before_it_runs() {
     let caller = scratch.0.join("install/clyote");
     let version = env!("CARGO_PKG_VERSION");
     for (_, tool) in FORWARDED {
-        scratch.sibling("install", tool.name, tool.name, "0.0.1-other");
+        scratch.sibling("install", tool.name, tool.command, "0.0.1-other");
         let skewed = prepare(tool, None, Some(&caller)).unwrap_err();
         assert!(skewed.starts_with(INCOMPATIBLE), "{skewed}");
         assert!(
-            skewed.contains(&format!("reported {} 0.0.1-other", tool.name)),
+            skewed.contains(&format!("reported {} 0.0.1-other", tool.command)),
             "{skewed}"
         );
-        assert!(
-            skewed.contains(&format!("Expected {} {version}", tool.name)),
-            "{skewed}"
-        );
+        let expected = if tool.name == TRANSFORM.name {
+            format!("Expected the transform stage of release {version}")
+        } else {
+            format!("Expected {} {version}", tool.command)
+        };
+        assert!(skewed.contains(&expected), "{skewed}");
         assert!(skewed.contains(tool.bin_env), "{skewed}");
 
         scratch.sibling("install", tool.name, "clyote-other", version);

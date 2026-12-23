@@ -682,6 +682,30 @@ pub(super) enum FormatUnit {
     Months(u32),
 }
 
+impl FormatUnit {
+    /// Whether this unit tells apart two instants that `other` writes alike.
+    pub(super) fn finer_than(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Micros(mine), Self::Micros(theirs)) => mine < theirs,
+            (Self::Months(mine), Self::Months(theirs)) => mine < theirs,
+            (Self::Micros(_), Self::Months(_)) => true,
+            (Self::Months(_), Self::Micros(_)) => false,
+        }
+    }
+}
+
+/// The unit `format` keeps when it is coarser than a second, as a word for a message.
+pub(super) fn coarser_than_a_second(format: &str) -> Option<&'static str> {
+    match format_unit(format)? {
+        FormatUnit::Micros(60_000_000) => Some("minute"),
+        FormatUnit::Micros(3_600_000_000) => Some("hour"),
+        FormatUnit::Micros(86_400_000_000) => Some("day"),
+        FormatUnit::Months(1) => Some("month"),
+        FormatUnit::Months(_) => Some("year"),
+        FormatUnit::Micros(_) => None,
+    }
+}
+
 /// A date written in `format`, as the cursor writes it into a request.
 fn write_with(format: &str, at: DateTime<Utc>) -> Option<String> {
     use std::fmt::Write;

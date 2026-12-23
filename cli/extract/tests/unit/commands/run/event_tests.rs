@@ -66,6 +66,34 @@ fn progress_event(run_id: &str) -> serde_json::Value {
 fn every_run_scoped_event_carries_run_id() {
     assert_run_id(&lifecycle("succeeded", None), "clyote_run_lifecycle");
     assert_run_id(
+        &crate::commands::telemetry::more_pages_event(
+            "run-1",
+            "conn",
+            "pipeline.yaml",
+            &clyote_core::more_pages::MorePages {
+                ended: clyote_core::more_pages::Ended::NotPaginated,
+                stream: "memos".to_owned(),
+                evidence: "a next link".to_owned(),
+            },
+        ),
+        "clyote_more_pages",
+    );
+    let note = clyote_core::cursor_notes::CursorNote {
+        stream: "memos".to_owned(),
+        field: "updated_at".to_owned(),
+        kind: clyote_core::cursor_notes::CursorNoteKind::Unreadable { records: 3 },
+    };
+    let event = crate::commands::telemetry::cursor_warning_event("run-1", "conn", &note);
+    assert_run_id(&event, "clyote_cursor_warning");
+    assert_eq!(
+        (&event["cursor_field"], &event["reason"], &event["records"]),
+        (
+            &serde_json::json!("updated_at"),
+            &serde_json::json!("unreadable"),
+            &serde_json::json!(3)
+        )
+    );
+    assert_run_id(
         &crate::commands::telemetry::partition_retry_event(
             "run-1",
             "conn",
@@ -150,6 +178,8 @@ fn a_budget_refusal_is_an_error_event_naming_the_limit_and_its_settings() {
         3,
         &BudgetRefusal {
             limit: BudgetLimit::Memory,
+            ceiling: None,
+            paired: false,
             memory_limit_bytes: 134_217_728,
             memory_held_bytes: 100_000_000,
             memory_peak_bytes: 120_000_000,

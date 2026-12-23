@@ -40,6 +40,9 @@ pub struct StagingGcOptions<'a> {
     pub cancellation: Option<&'a dyn clyote_core::execution::CancellationPort>,
 }
 
+/// Opens another handle of a store for one writing thread.
+type Writers = std::sync::Arc<dyn Fn() -> Option<Box<dyn ObjectPort + Send>> + Send + Sync>;
+
 pub struct ObjectStore<C> {
     pub bucket: String,
     /// The hidden root control records live under: `[<prefix>/]_clyote`.
@@ -47,6 +50,8 @@ pub struct ObjectStore<C> {
     pub client: C,
     /// Where this store lands raw files, when the run's pipeline declares any.
     file_sinks: Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>>,
+    /// What opens another handle of this store for a writing thread, when the run may have them.
+    writers: Option<Writers>,
 }
 
 impl<C: StorageClient> ObjectStore<C> {
@@ -59,6 +64,7 @@ impl<C: StorageClient> ObjectStore<C> {
             control_root: hidden_root(""),
             client,
             file_sinks: None,
+            writers: None,
         }
     }
 
@@ -96,6 +102,23 @@ impl<C: StorageClient> ObjectStore<C> {
         sinks: std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>,
     ) -> Self {
         self.file_sinks = Some(sinks);
+        self
+    }
+
+    /// Let a run write this store's immutable objects on threads of their own. `open` makes the
+    /// client of one of them, with the settings and identity of this store's own client. Without
+    /// this, every object is written in turn.
+    #[must_use]
+    pub fn with_writers(mut self, open: impl Fn() -> Option<C> + Send + Sync + 'static) -> Self
+    where
+        C: 'static,
+    {
+        let bucket = self.bucket.clone();
+        self.writers = Some(std::sync::Arc::new(move || {
+            open().map(|client| {
+                Box::new(ObjectStore::new(bucket.clone(), client)) as Box<dyn ObjectPort + Send>
+            })
+        }));
         self
     }
 
@@ -246,6 +269,10 @@ const VERIFY_RESERVE: Duration = Duration::from_secs(10);
 impl<C: StorageClient> ObjectPort for ObjectStore<C> {
     fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.file_sinks.clone()
+    }
+
+    fn fork_for_writer(&self) -> Option<Box<dyn ObjectPort + Send>> {
+        self.writers.as_ref().and_then(|open| open())
     }
 
     /// Create the object. An upload whose success response was lost (a timeout after the write,

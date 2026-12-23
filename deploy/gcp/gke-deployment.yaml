@@ -35,7 +35,6 @@ spec:
           image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
           args:
             - "serve"
-            - "--pipeline"
             - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
             - "--bind"
             - "0.0.0.0"

@@ -18,16 +18,20 @@ mod records;
 mod retry;
 mod streaming;
 mod timeout;
+mod unknown_key;
 
 use auth::*;
 use incremental::lower_incremental;
 use partitions::{lower_partitions, shares_one_cursor};
 use records::*;
 use retry::*;
+use unknown_key::unknown_key;
 
 static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
-    let schema = serde_json::from_str(include_str!("../../../schemas/clyote-manifest.schema.json"))
-        .expect("bundled native manifest schema is JSON");
+    let schema = serde_json::from_str(include_str!(
+        "../packaged/schemas/clyote-manifest.schema.json"
+    ))
+    .expect("bundled native manifest schema is JSON");
     jsonschema::validator_for(&schema).expect("bundled native manifest schema is valid")
 });
 
@@ -43,35 +47,48 @@ fn unsupported(path: impl Into<String>, message: &'static str) -> Diagnostic {
     diagnostic("CLY-MANIFEST-UNSUPPORTED", "source", path, message)
 }
 
+/// Whether a template of `value` reads the end of the request window.
+fn reads_window_end(value: &Value) -> bool {
+    match value {
+        Value::String(text) => {
+            text.contains("end_time")
+                && (text.contains("stream_interval") || text.contains("stream_slice"))
+        }
+        Value::Array(items) => items.iter().any(reads_window_end),
+        Value::Object(fields) => fields.values().any(reads_window_end),
+        _ => false,
+    }
+}
+
 /// Validate the parsed native document and lower it to the compiler's declarative graph.
 /// The loader resolves the generated local stream references and hydrates bundled schemas.
 pub fn lower(document: &Value) -> Result<Value, ValidationFailure> {
     if let Err(error) = SCHEMA.validate(document) {
         // Schema errors can contain input values. Report only locations and property names.
+        // An unknown key is reported before anything else: a misspelled key is also why a
+        // required one is missing.
+        if let Some(path) = SCHEMA
+            .iter_errors(document)
+            .find_map(|error| unknown_key(&error))
+        {
+            let message = "Remove this unknown field from the manifest.";
+            return Err(ValidationFailure(vec![invalid(path, message)]));
+        }
         let mut path = error.instance_path().to_string();
         use jsonschema::error::ValidationErrorKind;
         let native_block = path.starts_with("/streams/")
             && matches!(path.split('/').nth(3), Some("job" | "files" | "streaming"));
         let message = if native_block {
-            let (property, message) = match error.kind() {
-                ValidationErrorKind::AdditionalProperties { unexpected } => (
-                    unexpected.first().map(String::as_str),
-                    "Remove this unknown field from the manifest block.",
-                ),
-                ValidationErrorKind::Required { property } => (
-                    property.as_str(),
-                    "Add this required field to the manifest block.",
-                ),
-                _ => (
-                    None,
-                    "Use the field type and values defined in the manifest schema.",
-                ),
-            };
-            if let Some(key) = property {
-                path.push('/');
-                path.push_str(&key.replace('~', "~0").replace('/', "~1"));
+            match error.kind() {
+                ValidationErrorKind::Required { property } => {
+                    if let Some(key) = property.as_str() {
+                        path.push('/');
+                        path.push_str(&crate::documents::pointer_segment(key));
+                    }
+                    "Add this required field to the manifest block."
+                }
+                _ => "Use the field type and values defined in the manifest schema.",
             }
-            message
         } else {
             "Field does not match the clyote/v1 manifest schema."
         };
@@ -666,6 +683,17 @@ fn lower_stream(
     }
     if let Some(incremental) = stream.get("incremental") {
         lowered["cursor_sync"] = lower_incremental(incremental, &format!("{path}/incremental"))?;
+        // Every window would send the same request: without the end of the window, sent to the
+        // source or applied by a template here, each one reads the same records again.
+        if incremental.get("step").is_some()
+            && incremental.get("end_param").is_none()
+            && !reads_window_end(stream)
+        {
+            return Err(invalid(
+                format!("{path}/incremental/end_param"),
+                "A step without end_param reads the same records once for each window: set end_param, or remove step and granularity.",
+            ));
+        }
         if let Some(split) = incremental.get("split_window") {
             for key in ["step", "start_param", "end_param"] {
                 if incremental.get(key).is_none() {
@@ -943,7 +971,7 @@ fn lower_pagination(
             ];
             let expression = match kind {
                 "cursor" => {
-                    fields.extend(["cursor_path", "param"]);
+                    fields.extend(["cursor_path", "param", "start_cursor"]);
                     fields.push("expression");
                     pagination_expression(pagination, "cursor_path", path)?
                 }
@@ -955,6 +983,12 @@ fn lower_pagination(
                 _ => "{{ headers.link.next.url }}".to_owned(),
             };
             allow_fields(pagination, path, &fields)?;
+            if pagination.get("start_cursor").is_some() && location == "path" {
+                return Err(invalid(
+                    format!("{path}/start_cursor"),
+                    "A next URL already starts at the request path. Remove start_cursor or send the cursor as a parameter.",
+                ));
+            }
             if kind == "cursor" && location != "path" {
                 require_fields(pagination, path, &["param"])?;
                 paginator["paging_token"] =
@@ -980,7 +1014,10 @@ fn lower_pagination(
             copy_fields(
                 pagination,
                 &mut cursor,
-                &[("stop_condition", "stop_condition")],
+                &[
+                    ("stop_condition", "stop_condition"),
+                    ("start_cursor", "start_cursor"),
+                ],
             );
             cursor
         }
@@ -3135,6 +3172,48 @@ mod tests {
             streams[0]
                 .supported_sync_modes
                 .contains(&SyncMode::Incremental)
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_is_named_at_any_depth() {
+        let named = |edit: &dyn Fn(&mut Value), path: &str| {
+            let mut manifest = golden(1);
+            edit(&mut manifest);
+            let error = lower(&manifest).unwrap_err().0[0].clone();
+            assert_eq!(error.code, "CLY-MANIFEST-INVALID");
+            assert_eq!(error.path, path);
+        };
+        named(
+            &|manifest: &mut Value| manifest["colour"] = json!("red"),
+            "/colour",
+        );
+        named(
+            &|manifest: &mut Value| manifest["streams"][0]["colour"] = json!("red"),
+            "/streams/0/colour",
+        );
+        // A misspelled key is named, not the key it leaves missing.
+        named(
+            &|manifest: &mut Value| {
+                let streams = manifest.as_object_mut().unwrap().remove("streams");
+                manifest["stream"] = streams.unwrap();
+            },
+            "/stream",
+        );
+        // Inside a place that takes one of several shapes.
+        named(
+            &|manifest: &mut Value| {
+                manifest["streams"][0]["retry"] = json!({
+                    "backoff": [{"constant": {"delay_seconds": 1, "jiter_seconds": 2}}]
+                });
+            },
+            "/streams/0/retry/backoff/0/constant/jiter_seconds",
+        );
+        named(
+            &|manifest: &mut Value| {
+                manifest["streams"][0]["incremental"]["start"] = json!({"templat": "2024-01-01"});
+            },
+            "/streams/0/incremental/start/templat",
         );
     }
 }

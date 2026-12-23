@@ -1,4 +1,4 @@
-//! A Clyote Transform stage on Amazon S3 and on Azure Blob Storage, each behind an in-memory loopback double:
+//! A `transform` stage on Amazon S3 and on Azure Blob Storage, each behind an in-memory loopback double:
 //! the stage reads an origin in a local directory and writes its output table as objects under the
 //! output's own pipeline, and nothing under the stream it read.
 #![cfg(any(feature = "s3", feature = "azure"))]
@@ -46,7 +46,7 @@ fn run_stage(name: &str, destination: &str, environment: &[(&str, &str)]) -> Val
         .current_dir(&dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run clyote-transform");
+        .expect("run clyote transform");
     let result: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{result} {stderr}");

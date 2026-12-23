@@ -1,4 +1,4 @@
-//! `clyote-enrich run` and `clyote-enrich plan` through the binary, offline: the origin is a pipeline committed to
+//! `clyote enrich run` and `clyote enrich plan` through the binary, offline: the origin is a pipeline committed to
 //! a local directory (rows with the landed audio's columns), the destination is a local directory,
 //! and the model is a fake Vertex on loopback that answers from the response schema, counts the
 //! calls it receives and can fail them or take its time.
@@ -365,6 +365,35 @@ fn a_window_is_enriched_a_rerun_is_reused_a_new_key_is_idle_and_a_new_pipeline_p
 }
 
 #[test]
+fn a_pinned_run_over_a_view_takes_the_digest_of_the_file_and_no_other() {
+    let world = World::new("pinned-view");
+    world.publish_origin("origin-1", &[Memo::stored("r1")]);
+    let (fake, generated) = responder::start(Script::default());
+    let pipeline = world.write_pipeline(&Settings::new("surveys-pinned", &fake.endpoint));
+    let digest = clyote_core::digest::sha256_hex(std::fs::read(&pipeline).unwrap());
+    let pinned = |pin: &str| {
+        let output = world
+            .enrich(&["run", "--json", "--idempotency-key", "k"], &pipeline)
+            .env("CLYOTE_PIPELINE_CONFIG_SHA256", pin)
+            .output()
+            .expect("run clyote enrich");
+        parsed(output)
+    };
+
+    let (code, refused, stderr) = pinned(&"0".repeat(64));
+    assert_eq!(code, Some(2), "{refused} {stderr}");
+    assert_eq!(
+        refused["code"], "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
+        "{refused}"
+    );
+    assert_eq!(generated.load(Ordering::SeqCst), 0, "nothing was called");
+
+    let (code, ran, stderr) = pinned(&digest);
+    assert_eq!(code, Some(0), "{ran} {stderr}");
+    assert_eq!(ran["status"], "succeeded", "{ran}");
+}
+
+#[test]
 fn a_503_storm_trips_the_breaker_and_commits_nothing() {
     let world = World::new("storm");
     world.publish_origin("origin-1", &survey_memos(24));
@@ -421,7 +450,7 @@ fn a_token_total_stops_the_run_and_the_next_run_makes_only_the_missing_calls() {
     let output = world
         .enrich(&["plan", "--json"], &pipeline)
         .output()
-        .expect("run clyote-enrich plan");
+        .expect("run clyote enrich plan");
     let (code, plan, stderr) = parsed(output);
     assert_eq!(code, Some(0), "{plan} {stderr}");
     assert_eq!(plan["cache_hits"].as_u64(), Some(paid), "{plan}");
@@ -460,7 +489,7 @@ fn a_sigterm_cancels_the_run_and_a_retry_pays_only_for_missing_calls() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("start clyote-enrich");
+        .expect("start clyote enrich");
     let started = Instant::now();
     while generate_calls(&fake) < 2 {
         assert!(started.elapsed() < Duration::from_secs(30), "no call came");
@@ -471,7 +500,7 @@ fn a_sigterm_cancels_the_run_and_a_retry_pays_only_for_missing_calls() {
         .status()
         .expect("send SIGTERM");
     assert!(signalled.success());
-    let output = child.wait_with_output().expect("wait for clyote-enrich");
+    let output = child.wait_with_output().expect("wait for clyote enrich");
     let (code, result, stderr) = parsed(output);
     assert_eq!(code, Some(4), "{result} {stderr}");
     assert_eq!(result["status"], "cancelled", "{result}");
@@ -610,7 +639,7 @@ fn a_plan_prices_the_window_and_writes_nothing() {
     let output = world
         .enrich(&["plan", "--json"], &pipeline)
         .output()
-        .expect("run clyote-enrich plan");
+        .expect("run clyote enrich plan");
     let (code, plan, stderr) = parsed(output);
     assert_eq!(code, Some(0), "{plan} {stderr}");
     assert_eq!(plan["items"], 2, "{plan}");
@@ -719,7 +748,7 @@ fn waiting_run(name: &str, column: VersionColumn) {
 }
 
 #[test]
-fn a_required_version_column_that_is_not_nullable_refuses_the_rows_with_the_output_invalid_code() {
+fn a_required_version_column_that_is_not_nullable_refuses_the_run_before_a_model_call() {
     let world = World::new("wait-plain");
     world.publish_origin("origin-1", &[Memo::stored("r1")]);
     let (fake, _) = responder::start(Script::default());
@@ -729,8 +758,13 @@ fn a_required_version_column_that_is_not_nullable_refuses_the_rows_with_the_outp
     let pipeline = world.write_pipeline(&settings);
 
     let (code, result, stderr) = world.run(&pipeline, "key-1");
-    assert_eq!(code, Some(3), "{result} {stderr}");
-    assert_stopped(&stderr, "ENR-OUTPUT-INVALID", "refused");
+    assert_eq!(code, Some(2), "{result} {stderr}");
+    assert!(
+        stderr.contains("ENR-STREAM-SCHEMA-REQUIRED-NULLABLE")
+            && stderr.contains("growth_topic_taxonomy_version"),
+        "{stderr}"
+    );
+    assert!(fake.seen().is_empty(), "{stderr}");
     assert!(!output_pointer(&world, "surveys-wait").exists());
 }
 
@@ -758,7 +792,7 @@ fn the_schema_describe_prints_is_the_schema_the_run_writes() {
             &pipeline,
         )
         .output()
-        .expect("run clyote-enrich validate");
+        .expect("run clyote enrich validate");
     assert!(output.status.success(), "{output:?}");
     let described: Value = serde_json::from_slice(&output.stdout).expect("the description");
     let printed = described["stages"][0]["outputs"][0]["schema"].clone();
@@ -1215,7 +1249,7 @@ fn a_population_list_that_cannot_be_read_is_refused_under_its_code_before_any_mo
     assert_eq!(generated.load(Ordering::SeqCst), 0);
 }
 
-/// `clyote-enrich run --json` with the environment `vars` set.
+/// `clyote enrich run --json` with the environment `vars` set.
 fn run_with_env(
     world: &World,
     pipeline: &Path,
@@ -1226,7 +1260,7 @@ fn run_with_env(
     for (name, value) in vars {
         command.env(name, value);
     }
-    parsed(command.output().expect("run clyote-enrich"))
+    parsed(command.output().expect("run clyote enrich"))
 }
 
 /// A window larger than one period's total completes over several periods and publishes once. A new
@@ -1472,7 +1506,7 @@ fn an_output_on_version_two_refuses_the_run_before_the_first_model_call() {
         rendered.contains("CLY-CONTRACT-MIGRATION-REQUIRED"),
         "{rendered}"
     );
-    assert!(rendered.contains("clyote-ops migrate"), "{rendered}");
+    assert!(rendered.contains("clyote ops migrate"), "{rendered}");
     // No model call was paid for, and no token count was asked for.
     assert_eq!(generate_calls(&fake), 0, "{rendered}");
     assert_eq!(fake.seen().len(), 0, "{rendered}");

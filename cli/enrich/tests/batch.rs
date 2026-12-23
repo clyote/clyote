@@ -493,7 +493,7 @@ transform:
             .env_remove("CLYOTE_ENRICH_LOG_LEVEL")
             .current_dir(&world.dir)
             .output()
-            .expect("run clyote-transform");
+            .expect("run clyote transform");
     let (code, result, stderr) = fixture::parsed(output);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "succeeded", "{result}");

@@ -15,12 +15,12 @@
 //!     class: backfill
 //! ```
 //!
-//! A listed entry with a `stage` is a Clyote Transform stage: Clyote reads only its
+//! A listed entry with a `stage` is a `transform` stage: Clyote reads only its
 //! stage id and its cadence, and each run is a `clyote-transform run --stage` child (see `clyote-transform`). An entry
 //! with `after` has no timer: it runs once after each run of the named pipeline that committed a
 //! new generation.
 //!
-//! Everything here is offline: `clyote validate --serve-project` and the start of `clyote serve`
+//! Everything here is offline: `clyote validate <serve project>` and the start of `clyote serve`
 //! read it the same way.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -57,7 +57,7 @@ const CLASS_FIELDS: [&str; 1] = ["max_concurrent_runs"];
 const ENTRY_FIELDS: [&str; 5] = ["pipeline", "class", "sha256", "after", "stage"];
 /// The most `after` links from an entry to a pipeline with its own timer.
 pub(crate) const MAX_CHAIN_DEPTH: usize = 3;
-/// The largest Pipeline document read to tell a Clyote Transform pipeline from a Clyote one.
+/// The largest Pipeline document read to tell a `clyote-transform` pipeline from a Clyote one.
 const MAX_PIPELINE_BYTES: u64 = 1024 * 1024;
 
 const SHAPE: &str = "CLY-SERVE-PROJECT-INVALID";
@@ -80,7 +80,7 @@ pub(crate) enum EntryRunner {
     Transform(TransformEntry),
 }
 
-/// What Clyote reads of a Clyote Transform pipeline.
+/// What Clyote reads of a `clyote-transform` pipeline.
 pub(crate) struct TransformEntry {
     /// The Pipeline's `id`, or the stage id when the entry names a stage.
     pub(crate) pipeline_id: String,
@@ -124,7 +124,7 @@ impl ProjectEntry {
         }
     }
 
-    /// The stage a Clyote Transform entry runs.
+    /// The stage a `clyote-transform` entry runs.
     pub(crate) fn stage(&self) -> Option<&str> {
         match &self.runner {
             EntryRunner::Transform(transform) => Some(transform.stage.as_str()),
@@ -132,7 +132,7 @@ impl ProjectEntry {
         }
     }
 
-    /// The loaded configuration of a Clyote pipeline; `None` for a Clyote Transform one.
+    /// The loaded configuration of a Clyote pipeline; `None` for a `clyote-transform` one.
     pub(crate) fn loaded(&self) -> Option<&ValidatedConfiguration> {
         match &self.runner {
             EntryRunner::InProcess(loaded) => Some(loaded),
@@ -140,7 +140,7 @@ impl ProjectEntry {
         }
     }
 
-    /// The source's request budget group. A Clyote Transform run sends no source request, so it has none.
+    /// The source's request budget group. A `clyote-transform` run sends no source request, so it has none.
     pub(crate) fn budget_group(&self) -> Option<&str> {
         self.loaded().and_then(|loaded| loaded.plan.budget_group())
     }
@@ -159,6 +159,16 @@ pub(crate) struct ServeProject {
 }
 
 impl ServeProject {
+    /// The stages of the Pipeline at `pipeline` that the project lists as entries of their own,
+    /// which the Pipeline's own runs leave to those entries.
+    pub(crate) fn listed_stages(&self, pipeline: &Path) -> Vec<String> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.pipeline == pipeline)
+            .filter_map(|entry| entry.stage().map(str::to_owned))
+            .collect()
+    }
+
     /// The options of every run: the flags, with the project's `memory_bytes` in place of
     /// `--memory-limit-bytes` when it names one.
     pub(crate) fn resources(&self, flags: &ResourceArgs) -> ResourceArgs {
@@ -460,7 +470,6 @@ fn load_entry(
         }
         None => {
             let loaded = load(pipeline).map_err(prefix)?;
-            super::super::check_transform(&loaded).map_err(prefix)?;
             let document = clyote_core::transform::pipeline_document(&loaded.pipeline_bytes)
                 .unwrap_or(Value::Null);
             let interval = loaded
@@ -489,9 +498,9 @@ fn load_entry(
     ))
 }
 
-/// The code of a Clyote Transform pipeline Clyote cannot name, or `clyote-transform validate` refused.
+/// The code of a `clyote-transform` pipeline Clyote cannot name, or `clyote-transform validate` refused.
 pub(crate) const TRANSFORM_INVALID: &str = "CLY-SERVE-TRANSFORM-INVALID";
-pub(crate) const TRANSFORM_INVALID_MESSAGE: &str = "A serve entry with a stage names a Pipeline document that can be read and holds that stage in its transform key, and clyote-transform validate must accept it.";
+pub(crate) const TRANSFORM_INVALID_MESSAGE: &str = "A serve entry with a stage names a Pipeline document that can be read and holds that stage in its transform key, and clyote validate must accept it.";
 
 /// The Pipeline document at `path` and its bytes. An unreadable or oversize document is left
 /// to the loader, whose diagnostics name it.
@@ -509,20 +518,20 @@ fn read_pipeline_document(path: &Path) -> Option<(Value, Vec<u8>)> {
     Some((document, bytes))
 }
 
-/// Whether the Pipeline holds a Clyote Transform stage named `id`.
+/// Whether the Pipeline holds a `transform` stage named `id`.
 fn has_stage(document: &Value, id: &str) -> bool {
     clyote_core::transform::stages(document, clyote_core::transform::Tool::Transform)
         .iter()
         .any(|entry| entry.id == id)
 }
 
-/// The id of the Clyote Transform stage `stage` of the Pipeline at `path`, when it is still there.
+/// The id of the `transform` stage `stage` of the Pipeline at `path`, when it is still there.
 pub(crate) fn transform_stage_id(path: &Path, stage: &str) -> Option<String> {
     let (document, _) = read_pipeline_document(path)?;
     has_stage(&document, stage).then(|| stage.to_owned())
 }
 
-/// What Clyote keeps of a Clyote Transform stage: the stage id, when the Pipeline's `id` is valid,
+/// What Clyote keeps of a `transform` stage: the stage id, when the Pipeline's `id` is valid,
 /// and the digest of the document.
 fn transform_entry(document: &Value, bytes: &[u8], stage: &str) -> Option<TransformEntry> {
     document
@@ -658,7 +667,7 @@ fn chain_depth(start: &str, upstream: &BTreeMap<&str, &str>) -> Option<usize> {
     Some(depth)
 }
 
-/// The `clyote validate --serve-project --json` report of a valid project.
+/// The `clyote validate <serve project> --json` report of a valid project.
 pub(crate) fn report(project: &ServeProject) -> Value {
     serde_json::json!({
         "max_concurrent_runs": project.limits.max_concurrent_runs,
@@ -673,7 +682,7 @@ pub(crate) fn report(project: &ServeProject) -> Value {
             };
             serde_json::json!({
                 "pipeline_id": entry.pipeline_id(),
-                "runner": if entry.is_transform() { clyote_core::product::binary::TRANSFORM } else { clyote_core::product::binary::CLI },
+                "runner": if entry.is_transform() { clyote_core::product::command::TRANSFORM } else { clyote_core::product::command::CLI },
                 "class": entry.class,
                 "cadence_seconds": cadence,
                 "phase_seconds": phase,

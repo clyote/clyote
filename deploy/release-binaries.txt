@@ -1,6 +1,3 @@
-# Packages and executables shipped in the runtime image and release tarballs.
+# What the runtime image and the release tarballs ship, one line per executable:
+#   <package> <binary>
 clyote clyote
-clyote-ops clyote-ops
-clyote-transform-cli clyote-transform
-clyote-enrich-cli clyote-enrich
-clyote-mcp clyote-mcp

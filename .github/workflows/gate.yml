@@ -1,6 +1,8 @@
 name: Gate
 # The checks a change must pass: formatting, Clippy and the workspace tests, all
-# through dev/scripts/gate.sh, which CONTRIBUTING.md names for local runs. The feature matrix and
+# through dev/scripts/gate.sh, which CONTRIBUTING.md names for local runs. They run as the parallel
+# jobs `gate-lint`, `gate-test` (three parts) and `gate-tools`, joined by the one check `gate`. The
+# tests restore a cache of compiled dependencies that only `main` writes. The feature matrix and
 # the PostgreSQL, MySQL and SQL Server container checks (the destination suite of each, run by
 # dev/scripts/test-{postgres,mysql,mssql}-local.sh, and the repair proof of each) and the Cloud
 # Storage emulator checks run beside it, and so does `repair-emulators`, the repair proof of the
@@ -38,16 +40,14 @@ env:
   CARGO_PROFILE_DEV_STRIP: symbols
   CARGO_PROFILE_TEST_STRIP: symbols
 jobs:
-  gate:
+  gate-lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     env:
       DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Fetch the published index of main (the immutability test reads it)
-        run: dev/scripts/fetch-sources-index-base.sh
       - name: Free disk space
         env:
           CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -58,14 +58,89 @@ jobs:
         run: dev/scripts/gate.sh fmt
       - name: Install checked native DuckDB 1.5.6
         run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
-      - name: Record tested checkout and toolchain
-        run: dev/scripts/record-ci-environment.sh target/ci/gate
       - name: Clippy
         run: dev/scripts/gate.sh clippy
+  gate-test:
+    # The workspace tests in three parts that run at the same time (dev/scripts/gate.sh, which says
+    # what each part runs). Only the `integration` part on `main` writes the dependency cache.
+    name: gate-test (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [unit, migration, integration]
+    env:
+      DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
+      LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
+      GATE_PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Fetch the published index of main (the immutability test reads it)
+        run: dev/scripts/fetch-sources-index-base.sh
+      - name: Free disk space
+        env:
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: dev/scripts/free-ci-disk.sh
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install checked native DuckDB 1.5.6
+        run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
+      - name: Record tested checkout and toolchain
+        run: dev/scripts/record-ci-environment.sh target/ci/gate
+      - name: Restore the dependency cache
+        id: dependencies
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug/.fingerprint
+            target/debug/build
+            target/debug/deps
+          key: gate-linux-x86_64-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            gate-linux-x86_64-
       - name: Workspace tests including architecture and controlled DuckDB catalog
-        run: dev/scripts/gate.sh test
+        run: dev/scripts/gate.sh "test-$GATE_PART"
+      - name: Keep only the dependencies in the build directory
+        # A dispatched run prints the size of what the cache would hold, also after a failed test.
+        if: ${{ !cancelled() && matrix.part == 'integration' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
+        run: dev/scripts/prune-dependency-cache.sh
+      - name: Save the dependency cache
+        if: matrix.part == 'integration' && github.ref == 'refs/heads/main' && steps.dependencies.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug/.fingerprint
+            target/debug/build
+            target/debug/deps
+          key: gate-linux-x86_64-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Retain gate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gate-test-${{ matrix.part }}
+          path: target/ci/gate
+  gate-tools:
+    # The repository's own tools and scripts, which need no workspace build.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
       - name: Repository tooling tests with their fixtures
         run: dev/scripts/check-host.sh
+      - name: Release script tests
+        run: |
+          set -euo pipefail
+          dev/scripts/test-homebrew-formula.sh
+          dev/scripts/test-publish-crates.py
       - name: Actual date partition routing through output formats
         env:
           CLYOTE_DATE_PARTITION_EVIDENCE_DIR: ${{ github.workspace }}/target/ci/date-partition-routing/objects
@@ -76,11 +151,28 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: in-repository-five-conformance
-          path: |
-            target/in-repository-five-conformance.json
-            target/ci/gate
-            target/ci/date-partition-routing
+          name: gate-tools
+          path: target/ci/date-partition-routing
+  gate:
+    # The one check that the release and the branch rule read under the name `gate`. It passes when
+    # the Clippy job, every test part and the tools job passed. `always()` makes it report even when
+    # one failed, so a rule never waits on a check that was skipped.
+    needs: [gate-lint, gate-test, gate-tools]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every part of the gate
+        env:
+          LINT_RESULT: ${{ needs.gate-lint.result }}
+          TEST_RESULT: ${{ needs.gate-test.result }}
+          TOOLS_RESULT: ${{ needs.gate-tools.result }}
+        run: |
+          echo "gate-lint: $LINT_RESULT, gate-test: $TEST_RESULT, gate-tools: $TOOLS_RESULT"
+          if [ "$LINT_RESULT" != success ] || [ "$TEST_RESULT" != success ] || [ "$TOOLS_RESULT" != success ]; then
+            echo 'the gate did not pass: a part failed, was cancelled or did not run' >&2
+            exit 1
+          fi
   feature-group:
     # One group of dev/scripts/check-features.sh per job, in parallel: the matrix took about three
     # hours as one job. The group names are the ones `dev/scripts/check-features.sh list` prints;
@@ -95,13 +187,17 @@ jobs:
       matrix:
         group:
           - profiles
+          - tested-profiles
           - cloud-crates
           - databases
           - adapters
           - every-feature
           - single-adapters
           - transform
-          - enrich-runtime-core
+          - transform-features
+          - enrich
+          - runtime-core
+          - product-binary
     env:
       DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
@@ -180,15 +276,39 @@ jobs:
           clyote_require_hosted_linux
           docker exec ${{ job.services.postgres.id }} postgres --version > target/ci/postgres/server-version.txt
           docker inspect --format '{{.Image}}' ${{ job.services.postgres.id }} > target/ci/postgres/image-id.txt
+      - name: Start a second PostgreSQL with logical replication (change capture needs wal_level=logical)
+        # A service container takes no server arguments, so this one is started here. The tests
+        # connect as `postgres` to the database `postgres`.
+        run: |
+          docker run --detach --rm --name clyote-postgres-cdc --env POSTGRES_PASSWORD=clyote-cdc-test \
+            --publish 127.0.0.1:55432:5432 postgres:17-alpine -c wal_level=logical -c max_replication_slots=4 -c max_wal_senders=4 >/dev/null
+          for _ in $(seq 1 60); do
+            # Over TCP: the temporary server of the first start listens on its socket only.
+            if docker exec clyote-postgres-cdc pg_isready --host=127.0.0.1 --username=postgres >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          docker logs clyote-postgres-cdc >&2
+          echo 'the logical-replication PostgreSQL did not become ready' >&2
+          exit 1
       - name: Counted PostgreSQL source and destination correctness checks on ephemeral hosted service
         env:
           CLYOTE_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+          CLYOTE_TEST_PG_CDC_PORT: '55432'
+          CLYOTE_TEST_PG_CDC_PASSWORD: clyote-cdc-test
         run: dev/scripts/test-postgres-local.sh --external 2>&1 | tee target/ci/postgres/tests.log
+      - name: Require the change capture tests to have run (the script runs them only when the server is named)
+        run: |
+          grep -q '^test cdc::tests::live_postgres_dynamic_discover_and_logical_replication_cdc ' target/ci/postgres/tests.log
+          grep -q '^test database_sources::postgresql::postgres_captures_changes ' target/ci/postgres/tests.log
+          grep -q '^test database_sources::postgresql::postgres_captures_values ' target/ci/postgres/tests.log
+      - name: Stop the logical-replication PostgreSQL
+        if: always()
+        run: docker rm --force clyote-postgres-cdc >/dev/null 2>&1 || true
       - name: Repair proof on PostgreSQL (the table_repair cells, ignored without a server)
         env:
           CLYOTE_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
-          cargo test --locked -p clyote --no-default-features --features http,postgres-destination,otel-otlp --test table_repair -- --ignored postgres_ --nocapture --test-threads=4 2>&1 | tee target/ci/postgres/repair-tests.log
+          cargo test --locked -p clyote-extract --no-default-features --features http,postgres-destination,otel-otlp --test table_repair -- --ignored postgres_ --nocapture --test-threads=4 2>&1 | tee target/ci/postgres/repair-tests.log
           # 13 = the five scenarios (replace, abandon and lost connection, bounds, quality checks,
           # key-only plan) and the eight proof cells of the PostgreSQL destination.
           dev/scripts/count-executed-tests.sh 'PostgreSQL repair proof' target/ci/postgres/repair-tests.log 13
@@ -246,7 +366,7 @@ jobs:
         env:
           CLYOTE_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
         run: |
-          cargo test --locked -p clyote --no-default-features --features http,mysql,otel-otlp --test table_repair -- --ignored mysql_ --nocapture --test-threads=4 2>&1 | tee target/ci/mysql/repair-tests.log
+          cargo test --locked -p clyote-extract --no-default-features --features http,mysql,otel-otlp --test table_repair -- --ignored mysql_ --nocapture --test-threads=4 2>&1 | tee target/ci/mysql/repair-tests.log
           # 13 = the five scenarios and the eight proof cells of the MySQL destination.
           dev/scripts/count-executed-tests.sh 'MySQL repair proof' target/ci/mysql/repair-tests.log 13
       - name: Retain MySQL evidence
@@ -303,16 +423,22 @@ jobs:
           fi
           cat target/ci/gcs-emulator/health.json
       - name: Cloud Storage client, commit path, race and lease against the emulator
+        # A hang names itself. Each test binary gets ten minutes: cargo names the one that was
+        # stopped, and libtest has already named each test that ran for more than 60 seconds. The
+        # step ends before the job does, so its log and the emulator's are kept.
+        timeout-minutes: 30
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: timeout --kill-after=30s 10m
         run: |
           {
             cargo test --locked -p clyote-gcs-client --test emulator_gcs --test emulator_uploads -- --ignored --nocapture
             cargo test --locked -p clyote-gcs --test emulator_conformance -- --ignored --nocapture
             cargo test --locked -p clyote-runtime --features gcs --test emulator_flat_parts_run -- --ignored --nocapture
-            cargo test --locked -p clyote --test audit_regression -- --ignored emulator:: --nocapture
-            cargo test --locked -p clyote --test object_store_emulators -- --ignored gcs_proof:: --nocapture
-            cargo test --locked -p clyote --test object_store_emulators -- --ignored drift::gcs --nocapture
-            cargo test --locked -p clyote --test object_store_emulators -- --ignored migration::gcs --nocapture
-            cargo test --locked -p clyote --test write_modes -- --ignored gcs:: --nocapture
+            cargo test --locked -p clyote-extract --test audit_regression -- --ignored emulator:: --nocapture
+            cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored gcs_proof:: --nocapture
+            cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored drift::gcs --nocapture
+            cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored migration::gcs --nocapture
+            cargo test --locked -p clyote-extract --test write_modes -- --ignored gcs:: --nocapture
           } 2>&1 | tee target/ci/gcs-emulator/tests.log
           # A test that finds no emulator returns early and counts as passed, so a skip fails the job.
           if grep -q ': skipped, ' target/ci/gcs-emulator/tests.log; then
@@ -374,7 +500,7 @@ jobs:
         env:
           CLYOTE_TEST_MSSQL_PORT: ${{ job.services.mssql.ports['1433'] }}
         run: |
-          cargo test --locked -p clyote --no-default-features --features http,mssql,otel-otlp --test table_repair -- --ignored mssql_ --nocapture --test-threads=4 2>&1 | tee target/ci/mssql/repair-tests.log
+          cargo test --locked -p clyote-extract --no-default-features --features http,mssql,otel-otlp --test table_repair -- --ignored mssql_ --nocapture --test-threads=4 2>&1 | tee target/ci/mssql/repair-tests.log
           # 13 = the five scenarios and the eight proof cells of the SQL Server destination.
           dev/scripts/count-executed-tests.sh 'SQL Server repair proof' target/ci/mssql/repair-tests.log 13
       - name: Retain SQL Server evidence
@@ -439,7 +565,7 @@ jobs:
           docker inspect --format '{{.Image}}' ${{ job.services.floci-gcp.id }} ${{ job.services.floci-aws.id }} ${{ job.services.floci-az.id }} > target/ci/repair-emulators/image-ids.txt
       - name: Repair proof on the emulators and on a directory
         run: |
-          cargo test --locked -p clyote --features s3,azure,crash-points --test emulator_repair -- --include-ignored --nocapture --test-threads=4 2>&1 | tee target/ci/repair-emulators/tests.log
+          cargo test --locked -p clyote-extract --features s3,azure,crash-points --test emulator_repair -- --include-ignored --nocapture --test-threads=4 2>&1 | tee target/ci/repair-emulators/tests.log
           # A test that finds no emulator returns early and counts as passed, so a skip fails the job.
           if grep -q ': skipped, ' target/ci/repair-emulators/tests.log; then
             echo 'a repair proof test skipped itself' >&2

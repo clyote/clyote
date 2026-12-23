@@ -267,13 +267,16 @@ fn h11_redirects_fail_after_one_request_and_the_location_is_never_requested() {
 
 #[test]
 fn h14_a_request_the_egress_policy_refuses_is_not_retried() {
-    // The transport answers `UnsafeRequest` for a private or loopback destination.
+    // The transport answers `EgressRefused` for a private or loopback destination.
     let run = drive(
         Some(fast()),
-        vec![Step::Fail(ExecutionError::UnsafeRequest), ok_step()],
+        vec![
+            Step::Fail(ExecutionError::EgressRefused("127.0.0.1".to_owned())),
+            ok_step(),
+        ],
     );
     assert_eq!((run.requests(), run.retries(), run.waited()), (1, 0, 0.0));
-    assert_eq!(run.code(), "CLY-EXECUTION-UNSAFE-REQUEST");
+    assert_eq!(run.code(), "CLY-EXECUTION-EGRESS-REFUSED");
     assert!(run.error().source_http_diagnostic().is_none());
 }
 

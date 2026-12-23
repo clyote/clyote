@@ -1,5 +1,5 @@
 //! The world of a run test: an origin pipeline committed to a local directory (its rows carry the
-//! landed audio's columns), an enrich pipeline over it with a local destination, and the `clyote-enrich`
+//! landed audio's columns), an enrich pipeline over it with a local destination, and the `clyote enrich`
 //! binary. Everything is a file in a directory of the test; the model is the fake Vertex.
 #![allow(dead_code)]
 
@@ -83,11 +83,11 @@ pub enum Ops {
 /// How the taxonomy-version column of the waiting classification is declared in the stream schema.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum VersionColumn {
-    /// `{type: string}`, as the earlier fixtures declare it.
+    /// `{type: string}`, which a row that waits for a taxonomy cannot hold.
     Plain,
     /// `{type: string, nullable: true}`, what the stub writer of `taxonomy approve` writes.
     Nullable,
-    /// `{type: [string, "null"]}`, what `clyote-enrich describe` prints.
+    /// `{type: [string, "null"]}`, what `clyote enrich describe` prints.
     Union,
 }
 
@@ -97,7 +97,7 @@ pub struct Settings {
     pub pipeline_id: String,
     pub endpoint: String,
     pub ops: Ops,
-    /// `budget.max_tokens` with `period: day`. Every stage declares one, as `clyote-enrich validate`
+    /// `budget.max_tokens` with `period: day`. Every stage declares one, as `clyote enrich validate`
     /// requires; the default is far above what a test spends.
     pub max_tokens: Option<u64>,
     /// `budget.period`, as the document spells it.
@@ -136,7 +136,7 @@ impl Settings {
             drift: None,
             max_concurrency: 2,
             max_attempts: 1,
-            version_column: VersionColumn::Plain,
+            version_column: VersionColumn::Union,
             stream_schema: None,
             on_version_change: "new_items_only",
             mode: "",
@@ -153,7 +153,10 @@ impl World {
     pub fn new(name: &str) -> Self {
         // The module path keeps two test files that name a world alike apart: each of them
         // includes this file as a module of its own in the one test process.
-        let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        // A unit test that includes this file has no target directory of its own.
+        let root =
+            option_env!("CARGO_TARGET_TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+        let bundle = root.join(format!(
             "enrich-run-{}-{name}",
             module_path!().replace("::", "-")
         ));
@@ -462,9 +465,9 @@ enrich:
         file
     }
 
-    /// `clyote-enrich <args> --pipeline <file>` in this world.
+    /// `clyote enrich <args> --pipeline <file>` in this world.
     pub fn enrich(&self, args: &[&str], pipeline: &Path) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"));
+        let mut command = Command::new(binary());
         command
             .args(args)
             .arg("--pipeline")
@@ -476,14 +479,22 @@ enrich:
         command
     }
 
-    /// Runs `clyote-enrich run --json` and returns its result with the exit code.
+    /// Runs `clyote enrich run --json` and returns its result with the exit code.
     pub fn run(&self, pipeline: &Path, key: &str) -> (Option<i32>, Value, String) {
         let output = self
             .enrich(&["run", "--json", "--idempotency-key", key], pipeline)
             .output()
-            .expect("run clyote-enrich");
+            .expect("run clyote enrich");
         parsed(output)
     }
+}
+
+/// The `clyote-enrich` executable, which Cargo names to an integration test alone.
+fn binary() -> PathBuf {
+    let Some(path) = option_env!("CARGO_BIN_EXE_clyote-enrich") else {
+        panic!("only an integration test runs the binary");
+    };
+    PathBuf::from(path)
 }
 
 /// `text` with every line that is not blank indented `by` more spaces.
@@ -529,7 +540,7 @@ const FULL_PROPERTIES: &str = "        _clyote_file_path: {type: string}
         sentiment: {type: string}
         sentiment_score: {type: number}
         visit_reason: {type: string}
-        visit_reason_taxonomy_version: {type: string}
+        visit_reason_taxonomy_version: {type: [string, \"null\"]}
 ";
 
 const SMART_WAITING_PROPERTIES: &str = "        transcript: {type: string}
@@ -699,7 +710,7 @@ impl Clock for FixedTime {
 /// The binary `name` of `package`, built beside the test binary when it is not there. The chain test
 /// runs it as a child process: the enrichment tool links no transform code.
 pub fn sibling_binary(package: &str, name: &str) -> PathBuf {
-    let enrich = PathBuf::from(env!("CARGO_BIN_EXE_clyote-enrich"));
+    let enrich = binary();
     let directory = enrich.parent().expect("the binary directory");
     let binary = directory.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     if !binary.exists() {

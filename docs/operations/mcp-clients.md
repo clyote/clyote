@@ -1,226 +1,95 @@
-# Connect an AI client to `clyote mcp`: recipes
+# Connect an AI client
 
-This page gives one recipe each for four clients: Claude Code, Codex CLI, Antigravity and OpenCode. Each starts the server as a stdio server with `clyote mcp` (`clyote` becomes `clyote-mcp`, which does all the work), in the read-only mode it has by default, and shows the extra flags for a session that may write. The server, its tools and its guard are described in [MCP server](mcp.md); read [The guard](mcp.md#the-guard) before you start a server with `--allow-effects`.
+`clyote mcp install <client>` adds [the MCP server](mcp.md) to an AI client. It is experimental.
 
-> **None of these recipes has been run with its client.** Each was written from the `clyote-mcp` documents and from the configuration format the client documents, and it is marked *not yet run with the client*. Under each recipe two lines, *Client version* and *Date tested*, stay empty until a person has run the recipe and filled them in. The shape of a client's configuration file can change between versions of the client: if a snippet is refused, trust the client's own documentation and keep the arguments after the command.
+```sh
+clyote mcp install                      # the clients found on this machine
+clyote mcp install claude --project     # this project: the server and the agent files
+clyote mcp install codex                # every project of this user
+clyote mcp install cursor --plan        # show the configuration, write nothing
+clyote mcp remove claude --project
+```
 
-## What every recipe shares
+| Client | `<client>` | User scope (default) | `--project` |
+|---|---|---|---|
+| Claude Code | `claude` | `claude mcp add --scope user` | `claude mcp add --scope project` (`.mcp.json`), with a skill and a subagent in `.claude/` |
+| Codex | `codex` | `codex mcp add` | edits `.codex/config.toml` |
+| Antigravity CLI | `agy` | `agy mcp add` | edits `.agents/mcp_config.json` |
+| OpenCode | `opencode` | `opencode mcp add --global` | `opencode mcp add` (`opencode.json`) |
+| VS Code | `vscode` | `code --add-mcp` | edits `.vscode/mcp.json` |
+| GitHub Copilot CLI | `copilot` | edits `~/.copilot/mcp-config.json` | edits `.github/mcp.json` |
+| Cursor | `cursor` | edits `~/.cursor/mcp.json` | edits `.cursor/mcp.json` |
+| Gemini CLI | `gemini` | edits `~/.gemini/settings.json` | edits `.gemini/settings.json` |
 
-All four recipes start the same program with the same arguments. Only the file or the command that tells the client about it differs.
+With `--project`, every client also gets the skill that teaches an agent the path from API documentation to data: in `.claude/skills/` for Claude Code, `.github/skills/` for VS Code and Copilot CLI, and `.agents/skills/` for the others.
 
-| Part | Value in the recipes | Meaning |
+- A command of the client is shown before it runs. A file the installer edits is replaced in one step and keeps its other entries and comments.
+- While a command of the client changes its file, a copy that only you can read is kept in the temporary directory, then deleted. If the command fails, the entry is put back; the message names the copy only when that was not possible.
+- Claude Code and Antigravity CLI read plain JSON only: the installer does not add to their file while it holds comments or trailing commas. `code --add-mcp` drops comments, so the installer edits a commented VS Code file itself.
+- Running it again changes nothing. An entry or an agent file that differs is kept unless you add `--force`, which keeps no copy of what it replaces.
+- The entry starts `clyote mcp`, or the full path of the running executable when `PATH` does not find it.
+- The server only reads unless you add `--allow-effects`, which needs `--workdir` and `--audit-log`; `--allow-pipeline`, `--allow-destination-location`, `--secret-env` and `--pass-env` are written into the entry too ([Start-up options](mcp.md#start-up-options)).
+- A secret is named, never written. Codex does not forward your environment, so the installer lists the names in `env_vars`.
+- When the client is not installed, the command prints the configuration to copy and exits with an error.
+- `remove` takes out the entry and keeps the file. A VS Code file that then lists no server is named, so you can delete it if `install` created it.
+
+To use the plugin in Claude Code instead, which holds the same skill, subagent and server:
+
+```sh
+claude plugin marketplace add clyote/clyote
+claude plugin install clyote@clyote
+```
+
+## What was run
+
+All on Linux `arm64`.
+
+### The installer, without a login
+
+On 2026-12-22, `clyote mcp install` ran with each client in a temporary home, with no login and no model call, from a build of commit `9022b93e5` and again from a build of commit `9671b04a1`. The server only read.
+
+| Client and version | Written and removed, user and `--project` | Did the client reach the server? |
 |---|---|---|
-| Command | `clyote` | The `clyote` executable. A bare name is found by the client through its own `PATH`; for a client that does not search `PATH` the way you expect, write the absolute path, `/opt/clyote/clyote`. Install `clyote-mcp` and any companion from the same release beside `clyote`: `clyote` finds `clyote-mcp` there (or in `CLYOTE_MCP_BIN`) and never searches `PATH`, and the server finds `clyote` and the companions beside itself ([Build and install](mcp.md#build-and-install)). |
-| First argument | `mcp` | The word that selects the server. `clyote` replaces itself with `clyote-mcp`, which gets every argument after the word, the same standard streams and the same environment. Start `clyote-mcp` directly (`/opt/clyote/clyote-mcp --workdir ...`, with no `mcp`) and it is the same server. |
-| `--workdir` | `/srv/clyote/work` | Required. Every path a tool receives, and every document a pipeline links, must be inside it. Use a directory made for the session, not your home directory. |
+| Claude Code 2.1.354 | yes | yes: `claude mcp list` says connected; a project entry only after approval |
+| Codex 0.179.0 | yes | yes: through `codex app-server`, the tools were listed and called |
+| OpenCode 2.4.4 | yes | yes: `opencode mcp list` says connected, a few seconds after the install |
+| Antigravity CLI 1.6.1 | yes | not proven, configuration only: `agy mcp list` starts no server, and no way to connect without a login was found |
+| VS Code 1.146.0 | yes; the files have the `servers` format VS Code documents | not proven: it needs the window |
 
-A server started with only these two arguments is read-only: it lists only the read class of tools, and a call by name to any other tool is refused with `CLY-MCP-EFFECTS-DISABLED`. There is no second switch ([Read-only mode](mcp.md#the-guard)).
+- A second run changed nothing and no copy of a file was left behind.
+- `remove` gave each file back as it was, byte for byte, with these exceptions: `claude` may rewrite the layout of its project file; `agy` rewrites a file written by hand in its own layout (an empty `args` goes, a final newline comes); and where there was no file before, one stays, empty of servers.
+- With the first of the two builds: an entry that differed was kept until `--force`; a variable named with `--secret-env` reached the server with Claude Code, Codex and OpenCode (with Antigravity CLI and VS Code only the written entry was checked); and without `code` on `PATH`, `install vscode` printed the entry and wrote nothing.
+- The Claude Code plugin, added from a copy of the repository at version 0.3.0, passed `claude plugin validate --strict` with no warning, installed, connected and uninstalled. It was not added from GitHub.
 
-### Flags for effects
+### The tools, with a scripted client
 
-To let a session create a Pipeline, add a stage, run, or reset state, add these arguments after `--workdir`. Each is explained in [Start-up options](mcp.md#start-up-options).
+With the build of commit `9671b04a1` and no model:
 
-| Argument | In the recipes | Notes |
-|---|---|---|
-| `--allow-effects` | no value | Offers the tools with effects. The server refuses to start without `--audit-log` (`CLY-MCP-AUDIT-LOG-REQUIRED`). |
-| `--audit-log FILE` | `/var/log/clyote-mcp/audit.jsonl` | One JSON line per tool call, refused calls included. Give an absolute path in a directory only the operator can change. A file inside `--workdir`, or inside a path an allow-list names, is refused at start-up (`CLY-MCP-AUDIT-LOG-EXPOSED`). |
-| `--allow-pipeline PATH` | `pipelines/orders.yaml` | A tool may load only this Pipeline document. A path from `--workdir`. Repeatable. Without one, any Pipeline inside `--workdir`. |
-| `--allow-destination-location TEXT` | `example-bucket/orders` | A tool may use only a destination at this place: a bucket, a directory, or `host/schema` for a database. Repeatable. Without one, any destination. |
-| `--max-destructive-calls N` | not set | The calls of tools that delete or reset that one process allows. Default 10. |
+- One public API, from its OpenAPI document (a downloaded file, with `url`, `stream`, `records_path` and `primary_key`) and from its address, to exported rows with no correction by hand. Pagination was detected, the schema inferred, a `transform` stage run and its status read. The export of a Pipeline with two streams named the one it did not reach.
+- An `enrich` stage with a stand-in model and source on loopback: the plan, the typed confirmation, rows with their answers, a second run that called no model, a proposed and approved taxonomy, and the labels applied. The run needs the digest the operator approves (`--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256`). The key was in no answer, log or document.
 
-Set both allow-lists whenever you set `--allow-effects`: without them any Pipeline inside `--workdir` and any destination its documents name is allowed. A tool that deletes or resets also asks for a typed `confirm` value; see [Typed confirmation](mcp.md#the-guard).
+### Sessions with a model, registered by hand
 
-### Credentials and the environment
+On 2026-12-21, with release 0.2.0 written into each client by hand.
 
-`clyote-mcp` hands its child commands a closed environment: only the variables you name with `--secret-env NAME` (a secret, masked in everything the server sends) and `--pass-env NAME` (no secret), plus a short fixed list ([A closed environment](mcp.md#safety)). A variable can reach the server only if the client starts the server with it. Whether and how a client forwards a variable from your shell to a stdio server is **not verified for any of the four clients**: test it with a harmless variable and `--pass-env` before you rely on it, and read the warning on [`--secret-env`](mcp.md#start-up-options) first. Do not write a secret value into a client's configuration file or a command line that a shell history keeps; pass credentials scoped to the API under test only.
+| Client and version | Connected, listed and called `explain` | Prompts and resources | Environment and directory |
+|---|---|---|---|
+| Claude Code 2.1.354 | yes, one non-interactive session | both listed; a prompt is a slash command, so the model did not see it | the shell's variables reached the server; it started in the project |
+| Codex 0.179.0 | yes, `codex exec` | neither asked for | only `HOME`, `LANG`, `LOGNAME`, `PATH`, `PWD`, `SHELL` and `USER` reached the server, and a variable listed in `env_vars` |
+| Antigravity CLI 1.6.1 | yes, `agy -p` with `.agents/mcp_config.json` | resources listed, prompts not | variables reached the server; it started in the project |
+| OpenCode 2.4.4 | yes, `opencode run --standalone` | prompts listed, resources not | variables reached the server; it started in the project |
 
-### Checks to run in each client
+### Not proven
 
-After you register the server, check these in order, and write what you saw under *Client version* and *Date tested*:
+- A model using the tools through an entry the installer wrote.
+- VS Code with the server: nothing but its files and its add command was run.
+- Antigravity CLI connecting to the server, its project file and its variables.
+- An `enrich` run started by one of these clients, or with a real model provider.
+- GitHub Copilot CLI, Cursor and Gemini CLI were not installed, so nothing was run with them. Their places come from their documentation.
+- How long each client waits for a tool was not measured.
 
-1. The client starts one process and shows its tools. `ps` shows `clyote-mcp`, not `clyote`: the process was replaced.
-2. A read-only server shows no `run`, `pipeline_create`, `state_reset` or `destination_check` tool. Ask the client to list its tools, or read `tools/list`.
-3. An offline tool works: ask for `help`, or for `explain` of a diagnostic code. Neither needs a network.
-4. The resources (`clyote://schemas/...`, `clyote://docs/...`) and the prompt `create_connector` are listed. A client may show tools and not prompts or resources: check each on its own.
-5. Closing the client ends the process, and the exit code is `0`.
-6. No secret appears in a tool result, in the client's log or in the start-up line on standard error.
-7. The client's per-call timeout. The server stops a tool after 15 minutes ([One child at a time](mcp.md#safety)); a client may give up sooner.
+### What the clients do
 
-If the client does not show the prompt `create_connector`, follow the [authoring guide](connector-from-documentation.md) by hand: read it through the resource `clyote://docs/operations/connector-from-documentation.md`, or from the file, and call the tools yourself in the order the guide gives. The recipe works with tools alone.
-
-## Claude Code
-
-*Not yet run with the client.*
-
-- Client version: ______ (fill in after the test)
-- Date tested: ______ (fill in after the test)
-
-Read-only, registered from a shell. The options come before the name, and `--` ends them:
-
-```sh
-claude mcp add --transport stdio clyote -- \
-  clyote mcp --workdir /srv/clyote/work
-```
-
-The same server written by hand in a `.mcp.json` file, the file a project scope uses:
-
-```json
-{
-  "mcpServers": {
-    "clyote": {
-      "type": "stdio",
-      "command": "clyote",
-      "args": ["mcp", "--workdir", "/srv/clyote/work"]
-    }
-  }
-}
-```
-
-The bare name `clyote` is found through your `PATH`, so the file holds no path of your machine; use `/opt/clyote/clyote` instead where the client does not search `PATH`. Without `--scope`, the command registers the server for you alone, in the project you ran it from.
-
-With effects, remove the read-only entry first (`claude mcp remove clyote`), or give this one another name, so the two never run at once:
-
-```sh
-claude mcp add --transport stdio clyote -- \
-  clyote mcp --workdir /srv/clyote/work \
-  --allow-effects --audit-log /var/log/clyote-mcp/audit.jsonl \
-  --allow-pipeline pipelines/orders.yaml \
-  --allow-destination-location example-bucket/orders
-```
-
-Check with `claude mcp list`, and `/mcp` inside a session. A server prompt appears in Claude Code as a slash command; with the server registered as `clyote`, `/mcp__clyote__create_connector` ([Prompts](mcp.md#prompts)). Check that the command is offered and that an invocation with a `name` starts the work.
-
-## Codex CLI
-
-*Not yet run with the client.*
-
-- Client version: ______ (fill in after the test)
-- Date tested: ______ (fill in after the test)
-
-Read-only, registered from a shell:
-
-```sh
-codex mcp add clyote -- clyote mcp --workdir /srv/clyote/work
-```
-
-The same server written by hand in `~/.codex/config.toml`. `tool_timeout_sec` is the client's per-call limit in seconds; the server's own deadline is 15 minutes (900 seconds). The value is a suggestion, not a measured need:
-
-```toml
-[mcp_servers.clyote]
-command = "clyote"
-args = ["mcp", "--workdir", "/srv/clyote/work"]
-tool_timeout_sec = 900
-```
-
-With effects, the same table with more arguments:
-
-```toml
-[mcp_servers.clyote]
-command = "clyote"
-args = [
-  "mcp",
-  "--workdir", "/srv/clyote/work",
-  "--allow-effects",
-  "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
-  "--allow-pipeline", "pipelines/orders.yaml",
-  "--allow-destination-location", "example-bucket/orders",
-]
-tool_timeout_sec = 900
-```
-
-Check that a refused call comes back as a structured diagnostic (a code such as `CLY-MCP-EFFECTS-DISABLED` in the result) and not as a client error, and what the client does when a tool takes longer than `tool_timeout_sec`.
-
-## Antigravity
-
-*Not yet run with the client.*
-
-- Client version: ______ (fill in after the test)
-- Date tested: ______ (fill in after the test)
-
-The IDE reads its servers from a file named `mcp_config.json`, which the IDE opens from its MCP server management view as the raw configuration. Merge the entry below into its `mcpServers` map and let the IDE discover the server again. Read-only:
-
-```json
-{
-  "mcpServers": {
-    "clyote": {
-      "command": "clyote",
-      "args": ["mcp", "--workdir", "/srv/clyote/work"]
-    }
-  }
-}
-```
-
-With effects:
-
-```json
-{
-  "mcpServers": {
-    "clyote": {
-      "command": "clyote",
-      "args": [
-        "mcp",
-        "--workdir", "/srv/clyote/work",
-        "--allow-effects",
-        "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
-        "--allow-pipeline", "pipelines/orders.yaml",
-        "--allow-destination-location", "example-bucket/orders"
-      ]
-    }
-  }
-}
-```
-
-Check that the IDE rediscovers the server after a change and that it shows a schema resource. The command line client of Antigravity has its own `agy mcp` management, which this recipe does not describe: test it separately and record it as a second line of *Client version* and *Date tested*.
-
-## OpenCode
-
-*Not yet run with the client.*
-
-- Client version: ______ (fill in after the test; record the major version)
-- Date tested: ______ (fill in after the test)
-
-The layout of the `mcp` key differs between major versions of OpenCode, and this page does not know which one you have. The recipe follows the layout of the documentation of the second major version, in `opencode.jsonc`: a server with `"type": "local"` and its command as one list that holds the executable first and the arguments after it. Read-only:
-
-```jsonc
-{
-  "mcp": {
-    "servers": {
-      "clyote": {
-        "type": "local",
-        "command": ["clyote", "mcp", "--workdir", "/srv/clyote/work"]
-      }
-    }
-  }
-}
-```
-
-With effects:
-
-```jsonc
-{
-  "mcp": {
-    "servers": {
-      "clyote": {
-        "type": "local",
-        "command": [
-          "clyote",
-          "mcp",
-          "--workdir", "/srv/clyote/work",
-          "--allow-effects",
-          "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
-          "--allow-pipeline", "pipelines/orders.yaml",
-          "--allow-destination-location", "example-bucket/orders"
-        ]
-      }
-    }
-  }
-}
-```
-
-If the client reports that it cannot negotiate the protocol with the server, the server answers the revision a client asks for from `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05` ([Protocol](mcp.md#protocol)). Check what the client does by default and whether its server entry has a protocol setting, then record the setting in the test lines above. If the snippet is refused, look up the `mcp` layout of the installed version in the OpenCode documentation: only the shape of the entry changes, not the command or its arguments.
-
-## What these recipes do not cover
-
-- Clients not listed. Any client that starts a stdio server from a command and arguments can use the arguments above.
-- A remote server. `clyote-mcp` has only the stdio transport ([Limits of this version](mcp.md#limits-of-this-version)).
-- Whether a client forwards environment variables, shows prompts or resources, or shortens a call. Each is a line of the checklist above, to be filled in after a real test.
+- `claude mcp add` refuses a name that exists; `codex mcp add`, `agy mcp add`, `opencode mcp add` and `code --add-mcp` replace it.
+- Claude Code and Antigravity CLI refuse a configuration file that has comments, and `code --add-mcp` writes one without them.
+- Claude Code, Codex, Antigravity CLI and OpenCode each send a `server/discover` request first; the server refuses it and the client goes on with `initialize`.

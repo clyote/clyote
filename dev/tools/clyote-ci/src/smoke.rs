@@ -126,6 +126,9 @@ pub fn owned_tables(
     // No partial output until every candidate's metadata has passed.
     Ok(owned)
 }
+/// The documents of the smoke, as one bundle below `work`: the source manifest and one Pipeline
+/// per scenario, each naming its source and destination. JSON is YAML, so each is written as JSON.
+/// The script replaces `OWNER` in the Pipeline ids with the token of the run.
 #[allow(clippy::too_many_arguments)]
 pub fn documents(
     work: &Path,
@@ -137,25 +140,34 @@ pub fn documents(
     location: &str,
     table_prefix: &str,
 ) -> Result<()> {
-    write_json(
-        &work.join("source.json"),
+    let document = |folder: &str, name: &str, value: &Value| -> Result<()> {
+        let folder = work.join(folder);
+        fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        write_json(&folder.join(name), value)
+    };
+    document(
+        "manifests/smoke-items",
+        "manifest.yaml",
         &json!({"api_version":"clyote/v1","kind":"manifest","id":"smoke-items","version":"1.0.0","auth":{"type":"none"},"check":{"stream_names":["items"]},"streams":[{"name":"items","url":format!("https://localhost:{port}/items"),"method":"GET","records_path":["items"]}]}),
     )?;
     let schema = json!({"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"}},"required":["id","name"]});
-    for suffix in ["gcs", "bq", "iam"] {
-        write_json(
-            &work.join(format!("pipeline-{suffix}.json")),
-            &json!({"id":format!("OWNER-{suffix}"),"streams":[{"name":"items","sync_mode":"full_refresh"}]}),
+    let gcs = (
+        json!({"manifest":"gcs","config":{"bucket":bucket,"format":"parquet"}}),
+        json!({"prefix":prefix,"write_mode":"overwrite","schema":schema}),
+    );
+    let bigquery = (
+        json!({"manifest":"bigquery","config":{"project_id":project,"dataset_id":dataset,"location":location}}),
+        json!({"table_prefix":table_prefix,"write_mode":"overwrite","schema":schema}),
+    );
+    // `iam` is the BigQuery pipeline again, run with the restricted identity.
+    for (suffix, (destination, output)) in [("gcs", &gcs), ("bq", &bigquery), ("iam", &bigquery)] {
+        document(
+            &format!("pipelines/{suffix}"),
+            "pipeline.yaml",
+            &json!({"api_version":"clyote/v1","kind":"pipeline","id":format!("OWNER-{suffix}"),"source":{"manifest":"smoke-items"},"destination":destination,"streams":[{"name":"items","sync_mode":"full_refresh"}],"output":output}),
         )?;
     }
-    write_json(
-        &work.join("destination-gcs.json"),
-        &json!({"type":"gcs","bucket":bucket,"prefix":prefix,"format":"parquet","write_mode":"overwrite","schema":schema}),
-    )?;
-    write_json(
-        &work.join("destination-bq.json"),
-        &json!({"type":"bigquery","project_id":project,"dataset_id":dataset,"location":location,"table_prefix":table_prefix,"write_mode":"overwrite","schema":schema}),
-    )
+    Ok(())
 }
 fn openssl_der(args: &[&str], work: &Path) -> Result<Vec<u8>> {
     let result = Command::new("openssl")

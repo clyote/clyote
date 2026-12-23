@@ -1,11 +1,20 @@
-//! `clyote dry-run` and `clyote check`: exercise the source and
-//! discard records without destination or state writes.
+//! `clyote sample` and `clyote check`: exercise the source without destination or state writes.
+//! `sample` reads a bounded number of pages and can print the first records; `check` runs the check
+//! the manifest declares.
+use crate::commands::manifest::subject::detect_words;
+use clyote_core::commit::stream_label;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use std::{path::PathBuf, process::ExitCode};
+use clyote_runtime::{table, view};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 use clyote_core::execution::{
-    Clock, DiscardSink, ExecutionError, ExecutionReport, HttpPort, Limits, Mode, SecretPort,
+    Clock, ExecutionError, ExecutionReport, HttpPort, Limits, Mode, RecordSink, SecretPort,
 };
+use serde_json::{Value, json};
 
 use super::limits;
 use super::recording::{self, Failure};
@@ -15,44 +24,209 @@ use clyote_core::recording::{Recorder, RecordingError, RecordingSecrets, ReplayS
 #[derive(clap::Args)]
 pub(crate) struct ExecutionArgs {
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
+    /// Print the report as JSON.
     #[arg(long)]
-    json: bool,
-    #[arg(long, default_value_t = 1)]
-    sample_pages: usize,
+    pub(crate) json: bool,
     /// Write the requests and answers of this run to a new folder, without a credential in them.
+    /// The folder holds the records the source returned: use a test account.
     #[arg(long, conflicts_with = "replay")]
     record: Option<PathBuf>,
     /// Serve this run from a folder made with `--record`, with no network; an unmatched request fails.
     #[arg(long)]
-    replay: Option<PathBuf>,
+    pub(crate) replay: Option<PathBuf>,
 }
 
-pub(crate) fn execute(args: ExecutionArgs, check: bool) -> ExitCode {
-    let result = execute_report(&args, check);
-    match result {
-        Ok(report) => {
-            println!("{}", format_execution_report(&report, args.json, check));
+impl ExecutionArgs {
+    /// The last line of a command that made a recording: what the folder holds.
+    pub(crate) fn recording_note(&self) -> Option<String> {
+        let folder = self.record.as_ref()?;
+        Some(format!(
+            "The folder {} holds the records the source returned.",
+            folder.display()
+        ))
+    }
+}
+
+#[derive(clap::Args)]
+pub(crate) struct SampleArgs {
+    #[command(flatten)]
+    pub(crate) execution: ExecutionArgs,
+    /// Pages to read from each stream.
+    #[arg(long, value_name = "N", default_value_t = 1)]
+    pages: usize,
+    /// Print the first N records read. Records can hold personal data.
+    #[arg(long, value_name = "N")]
+    show: Option<usize>,
+    /// Read every record of every selected stream and print them with the state reached.
+    #[arg(long, conflicts_with_all = ["pages", "show", "record", "replay"])]
+    pub(crate) all: bool,
+    /// With --all: the state an earlier full read printed, to read on from it.
+    #[arg(long, value_name = "FILE", requires = "all")]
+    pub(crate) state: Option<std::path::PathBuf>,
+    /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["pages", "all", "record", "replay"])]
+    stage: Option<String>,
+    /// With --stage, run its SQL over this local file instead of the committed rows.
+    #[arg(long, value_name = "FILE", requires = "stage")]
+    input: Option<std::path::PathBuf>,
+}
+
+/// What the two commands differ in once their arguments are read.
+struct Exercise<'a> {
+    args: &'a ExecutionArgs,
+    check: bool,
+    pages: usize,
+}
+
+/// A report, the records kept to be shown and the names of the streams by source index.
+struct Exercised {
+    report: ExecutionReport,
+    shown: Vec<(usize, Value)>,
+    streams: BTreeMap<usize, String>,
+    /// Whether `--record` wrote what the source returned to a folder.
+    recorded: bool,
+}
+
+/// The rows of each stream a person sees when `--show` names no number.
+const SHOWN_ROWS: usize = 10;
+
+/// Keeps the first `limit` records it is given, of all streams or of each, and discards the rest.
+struct ShowSink {
+    limit: usize,
+    /// Whether `limit` is of each stream.
+    per_stream: bool,
+    records: Vec<(usize, Value)>,
+    /// The streams that handed a page over, by source index.
+    streams: BTreeSet<usize>,
+}
+
+impl ShowSink {
+    /// Add to the streams `report` says were read the ones that handed a page over: every source
+    /// does that here, while only the HTTP runner fills the report by itself.
+    fn name_streams(&self, report: &mut ExecutionReport) {
+        report.sampled_streams.extend(&self.streams);
+    }
+}
+
+impl RecordSink for ShowSink {
+    fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<(), ExecutionError> {
+        self.streams.insert(stream_index);
+        let kept = if self.per_stream {
+            self.records
+                .iter()
+                .filter(|(index, _)| *index == stream_index)
+                .count()
+        } else {
+            self.records.len()
+        };
+        let room = self.limit.saturating_sub(kept);
+        self.records.extend(
+            records
+                .iter()
+                .take(room)
+                .map(|record| (stream_index, record.clone())),
+        );
+        Ok(())
+    }
+}
+
+pub(crate) fn sample(args: SampleArgs, json: bool) -> ExitCode {
+    if let (Some(stage), Some(pipeline)) = (&args.stage, &args.execution.pipeline) {
+        return ExitCode::from(super::stages::sample(
+            pipeline,
+            stage,
+            args.input.as_deref(),
+            args.show,
+            json,
+        ));
+    }
+    let exercise = Exercise {
+        args: &args.execution,
+        check: false,
+        pages: args.pages,
+    };
+    finish(&exercise, args.show)
+}
+
+/// The source half of `check`: its report, or the exit code of a refusal already printed.
+pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
+    let exercise = Exercise {
+        args,
+        check: true,
+        pages: 1,
+    };
+    let _ = clyote_core::more_pages::take();
+    let _ = clyote_core::sources::warnings::take();
+    match execute_report(&exercise, Show::default()) {
+        Ok(outcome) => Ok(with_warnings(
+            format_check_report(&outcome.report, args.json, view::reader(), outcome.recorded),
+            args,
+        )),
+        Err(failure) => Err(refuse(failure, args.json)),
+    }
+}
+
+/// How many records a run keeps to be shown.
+#[derive(Clone, Copy, Default)]
+struct Show {
+    limit: usize,
+    per_stream: bool,
+}
+
+fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
+    let json = exercise.args.json;
+    let _ = clyote_core::more_pages::take();
+    let _ = clyote_core::sources::warnings::take();
+    // A person at a terminal sees the first rows of each stream without asking for them.
+    let table = !json && table::at_terminal();
+    let kept = Show {
+        limit: show.unwrap_or(if table { SHOWN_ROWS } else { 0 }),
+        per_stream: table && show.is_none(),
+    };
+    match execute_report(exercise, kept) {
+        Ok(outcome) => {
+            let report = if table {
+                table_sample_report(&outcome, table::width())
+            } else {
+                format_sample_report(&outcome, json, show)
+            };
+            println!("{}", with_warnings(report, exercise.args));
+            if let Some(note) = exercise.args.recording_note() {
+                // Beside `--json`, standard output stays one JSON document.
+                if json {
+                    eprintln!("{note}");
+                } else {
+                    println!("{note}");
+                }
+            }
             ExitCode::from(EXIT_SUCCESS)
         }
-        Err(ExecutionFailure::Validation(failure)) => {
-            if args.json {
+        Err(failure) => refuse(failure, json),
+    }
+}
+
+/// Prints why a source could not be exercised.
+fn refuse(failure: ExecutionFailure, json: bool) -> ExitCode {
+    match failure {
+        ExecutionFailure::Validation(failure) => {
+            if json {
                 eprintln!(
                     "{}",
                     serde_json::to_string(&failure.0).expect("diagnostics serialize")
                 );
+            } else if view::for_people() {
+                eprint!("{}", view::diagnostics_text(&failure.0));
             } else {
                 eprint!("{}", failure.stderr_text());
             }
-            ExitCode::from(EXIT_NOT_STARTED)
         }
-        Err(ExecutionFailure::Recording(failure)) => {
-            eprintln!("{}", recording::render(&failure, args.json));
-            ExitCode::from(EXIT_NOT_STARTED)
+        ExecutionFailure::Recording(failure) => {
+            eprintln!("{}", recording::render(&failure, json));
         }
-        Err(ExecutionFailure::Runtime(error)) => {
-            if args.json {
+        ExecutionFailure::Runtime(error) => {
+            if json {
                 eprintln!(
                     "{}",
                     super::source_failure::SourceOperationError::from(error).structured_json()
@@ -63,14 +237,15 @@ pub(crate) fn execute(args: ExecutionArgs, check: bool) -> ExitCode {
                     super::source_failure::SourceOperationError::from(error).stderr_text()
                 );
             }
-            ExitCode::from(EXIT_NOT_STARTED)
         }
     }
+    ExitCode::from(EXIT_NOT_STARTED)
 }
 
-fn execute_report(args: &ExecutionArgs, check: bool) -> Result<ExecutionReport, ExecutionFailure> {
+fn execute_report(exercise: &Exercise<'_>, show: Show) -> Result<Exercised, ExecutionFailure> {
+    let args = exercise.args;
     if let Some(dir) = &args.replay {
-        return replay_report(args, check, dir);
+        return replay_report(exercise, show, dir);
     }
     let live = source_client(clyote_core::read_pipeline_transport(
         args.pipeline.as_deref(),
@@ -79,13 +254,14 @@ fn execute_report(args: &ExecutionArgs, check: bool) -> Result<ExecutionReport, 
     let secrets = super::composition::secrets().map_err(ExecutionFailure::Runtime)?;
     let Some(dir) = &args.record else {
         let (mut http, mut secrets) = (live, secrets);
-        return exercise_pipeline(args, check, &mut http, &mut secrets);
+        return exercise_pipeline(exercise, show, &mut http, &mut secrets);
     };
     let mut http = Recorder::new(live);
     let mut secrets = RecordingSecrets::new(secrets);
-    let report = exercise_pipeline(args, check, &mut http, &mut secrets)?;
-    save_recording(args, check, dir, http, secrets.seen())?;
-    Ok(report)
+    let mut outcome = exercise_pipeline(exercise, show, &mut http, &mut secrets)?;
+    save_recording(exercise, dir, http, secrets.seen())?;
+    outcome.recorded = true;
+    Ok(outcome)
 }
 
 /// The run served from the recording in `dir`: no network, and every secret reference answers the
@@ -93,14 +269,14 @@ fn execute_report(args: &ExecutionArgs, check: bool) -> Result<ExecutionReport, 
 /// run with `CLY-RECORDING-UNMATCHED`, and a recorded exchange the run did not ask for with
 /// `CLY-RECORDING-UNUSED`.
 fn replay_report(
-    args: &ExecutionArgs,
-    check: bool,
+    exercise: &Exercise<'_>,
+    show: Show,
     dir: &std::path::Path,
-) -> Result<ExecutionReport, ExecutionFailure> {
+) -> Result<Exercised, ExecutionFailure> {
     let mut http = recording::open(dir).map_err(ExecutionFailure::Recording)?;
-    let outcome = exercise_pipeline(args, check, &mut http, &mut ReplaySecrets);
+    let outcome = exercise_pipeline(exercise, show, &mut http, &mut ReplaySecrets);
     match (outcome, http.finish()) {
-        (Ok(report), Ok(())) => Ok(report),
+        (Ok(outcome), Ok(())) => Ok(outcome),
         (Ok(_), Err(error)) | (Err(_), Err(error @ RecordingError::Unmatched(_))) => {
             Err(ExecutionFailure::Recording(Failure::from(&error)))
         }
@@ -111,13 +287,13 @@ fn replay_report(
 /// Write the recording of the run that just succeeded to `dir`, with the pipeline document beside
 /// it. Nothing is written when the recording is refused.
 fn save_recording<H: HttpPort>(
-    args: &ExecutionArgs,
-    check: bool,
+    exercise: &Exercise<'_>,
     dir: &std::path::Path,
     http: Recorder<H>,
     secrets: &[String],
 ) -> Result<(), ExecutionFailure> {
-    let pipeline = args
+    let pipeline = exercise
+        .args
         .pipeline
         .as_deref()
         .map(std::fs::read)
@@ -130,9 +306,9 @@ fn save_recording<H: HttpPort>(
             })
         })?;
     let scanned: Vec<&[u8]> = pipeline.iter().map(Vec::as_slice).collect();
-    let command = if check { "check" } else { "dry-run" };
+    let command = if exercise.check { "check" } else { "sample" };
     let mut files = http
-        .finish(secrets, command, args.sample_pages, &scanned)
+        .finish(secrets, command, exercise.pages, &scanned)
         .map_err(|error| ExecutionFailure::Recording(Failure::from(&error)))?;
     if let Some(bytes) = pipeline {
         files.push(("pipeline.yaml".to_owned(), bytes));
@@ -142,12 +318,13 @@ fn save_recording<H: HttpPort>(
 
 /// Load the pipeline over these ports and exercise its source.
 fn exercise_pipeline<H: HttpPort, S: SecretPort>(
-    args: &ExecutionArgs,
-    check: bool,
+    exercise: &Exercise<'_>,
+    show: Show,
     http: &mut H,
     secrets: &mut S,
-) -> Result<ExecutionReport, ExecutionFailure> {
+) -> Result<Exercised, ExecutionFailure> {
     use clyote_core::execution::SystemClock;
+    let args = exercise.args;
     let limits = limits::probe_limits(&clyote_core::read_pipeline_limits(args.pipeline.as_deref()));
     let mut clock = SystemClock::default();
     let loaded = super::load_executable_source_pipeline_with_ports(
@@ -160,16 +337,45 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
     )
     .map_err(ExecutionFailure::Validation)?;
     super::insecure_transport::warn_on_stderr(loaded.plan.insecure_http_hosts());
-    exercise_loaded_with_pins(
+    let mut sink = ShowSink {
+        limit: show.limit,
+        per_stream: show.per_stream,
+        records: Vec::new(),
+        streams: BTreeSet::new(),
+    };
+    let mut report = exercise_loaded_with_pins(
         &loaded,
         http,
         secrets,
         &mut clock,
         &limits,
-        mode(check, args.sample_pages),
+        mode(exercise.check, exercise.pages),
         &loaded.resolver_secret_pins,
+        &mut sink,
     )
-    .map_err(ExecutionFailure::Runtime)
+    .map_err(|error| {
+        // A secret read from the environment is refused by its name, not only by its code.
+        if matches!(error.primary_error(), ExecutionError::Secret)
+            && let Some(failure) =
+                super::composition::unset_env_secret(&loaded.plan, "CLY-EXECUTION-SECRET")
+        {
+            return ExecutionFailure::Validation(failure);
+        }
+        ExecutionFailure::Runtime(error)
+    })?;
+    sink.name_streams(&mut report);
+    let streams = loaded
+        .plan
+        .selected_stream_descriptors()
+        .into_iter()
+        .map(|stream| (stream.source_index, stream.stream_key))
+        .collect();
+    Ok(Exercised {
+        report,
+        shown: sink.records,
+        streams,
+        recorded: false,
+    })
 }
 
 enum ExecutionFailure {
@@ -178,16 +384,15 @@ enum ExecutionFailure {
     Recording(Failure),
 }
 
-pub(super) fn mode(check: bool, sample_pages: usize) -> Mode {
+pub(super) fn mode(check: bool, pages: usize) -> Mode {
     if check {
         Mode::Check
     } else {
-        Mode::Sample {
-            pages: sample_pages,
-        }
+        Mode::Sample { pages }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn exercise_loaded_with_pins(
     loaded: &clyote_core::ValidatedConfiguration,
     http: &mut impl HttpPort,
@@ -196,6 +401,7 @@ pub(super) fn exercise_loaded_with_pins(
     limits: &Limits,
     mode: Mode,
     pins: &std::collections::BTreeMap<String, String>,
+    sink: &mut dyn RecordSink,
 ) -> Result<ExecutionReport, ExecutionError> {
     let remaining = loaded.remaining_execution_limits(limits);
     let outcome = clyote_core::sources::execute_selected(
@@ -214,11 +420,16 @@ pub(super) fn exercise_loaded_with_pins(
             http,
             secrets,
             clock,
-            sink: &mut DiscardSink,
+            sink,
             lease_supervisor: None,
             cancellation: None,
         },
     )?;
+    // A run records the version of each secret it read before it reads any record, and refuses
+    // what it cannot record. Nothing is recorded here, so refuse the same thing the same way.
+    if !clyote_core::commit::secret_versions_are_safe(&outcome.secret_pins) {
+        return Err(ExecutionError::Lease);
+    }
     let mut report = outcome.report;
     report.requests = report
         .requests
@@ -239,34 +450,205 @@ pub(super) fn exercise_loaded_with_pins(
     Ok(report)
 }
 
-fn format_execution_report(report: &ExecutionReport, json: bool, check: bool) -> String {
+fn format_check_report(
+    report: &ExecutionReport,
+    json: bool,
+    reader: view::Reader,
+    recorded: bool,
+) -> String {
     if json {
-        serde_json::to_string(report).expect("report serializes")
-    } else {
-        let mut summary = if check {
-            format!(
-                "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s). No data persisted.",
-                report.requests, report.pages, report.records, report.schemas_validated
-            )
-        } else {
-            format!(
-                "Source exercised: {} request(s), {} page(s), {} record(s), {} schema validation(s); incomplete sampling: {}. No data persisted.",
-                report.requests,
-                report.pages,
-                report.records,
-                report.schemas_validated,
-                report.incomplete_sampling
-            )
-        };
-        if !report.source_schema_observations.is_empty() {
-            summary.push_str("\nSource schema observations by source index: ");
-            summary.push_str(
-                &serde_json::to_string(&report.source_schema_observations)
-                    .expect("safe counters serialize"),
-            );
-        }
-        summary
+        return serde_json::to_string(report).expect("report serializes");
     }
+    let mut summary = format!(
+        "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s).",
+        report.requests, report.pages, report.records, report.schemas_validated
+    );
+    // A recording keeps what the source returned.
+    if !recorded {
+        summary.push_str(" No data persisted.");
+    }
+    if reader.details && !report.source_schema_observations.is_empty() {
+        summary.push_str("\nSource schema observations by source index: ");
+        summary.push_str(
+            &serde_json::to_string(&report.source_schema_observations)
+                .expect("safe counters serialize"),
+        );
+    }
+    let mismatching: usize = report
+        .source_schema_observations
+        .values()
+        .map(|seen| seen.mismatching)
+        .sum();
+    if reader.people && mismatching > 0 {
+        let examined: usize = report
+            .source_schema_observations
+            .values()
+            .map(|seen| seen.examined)
+            .sum();
+        summary.push_str(&format!(
+            "\nWarning: {mismatching} of {examined} records did not match the stream's schema."
+        ));
+    }
+    summary
+}
+
+/// `report` with its warnings: the streams that do not paginate and whose response said there is
+/// more, a limit a run would meet, and what a database source noted. They are lines after it, or
+/// its `warnings` with `--json`.
+fn with_warnings(report: String, args: &ExecutionArgs) -> String {
+    let found = clyote_core::more_pages::take();
+    let mut warnings = Vec::new();
+    if !found.is_empty() {
+        let subject = detect_words(args.pipeline.as_deref());
+        warnings.extend(found.iter().map(|one| one.message(&subject)));
+    }
+    warnings.extend(clyote_core::more_pages::take_over_limit());
+    warnings.extend(clyote_core::sources::warnings::take());
+    if warnings.is_empty() {
+        return report;
+    }
+    if args.json
+        && let Ok(mut value) = serde_json::from_str::<Value>(&report)
+    {
+        value["warnings"] = json!(warnings);
+        return value.to_string();
+    }
+    warnings.iter().fold(report, |report, warning| {
+        format!("{report}\nWarning: {warning}")
+    })
+}
+
+/// The answer of `clyote sample`. With `--json`, the report, and the records of `--show` as
+/// `shown_records`. Without it, those records one JSON object per line, then what was read.
+fn format_sample_report(outcome: &Exercised, json: bool, show: Option<usize>) -> String {
+    let report = &outcome.report;
+    let shown = outcome.shown.iter().map(|(index, record)| {
+        json!({
+            "stream": outcome.streams.get(index),
+            "record": record,
+        })
+    });
+    if json {
+        let mut value = serde_json::to_value(report).expect("report serializes");
+        // Left out rather than empty where no stream is known to have been read.
+        let read: Vec<&String> = streams_read(outcome).collect();
+        if !read.is_empty() {
+            value["streams_read"] = json!(read);
+        }
+        if show.is_some() {
+            value["shown_records"] = Value::Array(shown.collect());
+        }
+        return value.to_string();
+    }
+    let mut lines: Vec<String> = shown.map(|line| line.to_string()).collect();
+    lines.extend(sample_summary(outcome));
+    lines.join("\n")
+}
+
+/// The rows of a sample as a person reads them: a table for each stream, no wider than `width`,
+/// then what was read.
+fn table_sample_report(outcome: &Exercised, width: usize) -> String {
+    let mut lines = Vec::new();
+    let mut indexes: Vec<usize> = outcome.shown.iter().map(|(index, _)| *index).collect();
+    indexes.sort_unstable();
+    indexes.dedup();
+    for index in indexes {
+        let records: Vec<&Value> = outcome
+            .shown
+            .iter()
+            .filter(|(of, _)| *of == index)
+            .map(|(_, record)| record)
+            .collect();
+        if outcome.streams.len() > 1
+            && let Some(stream) = outcome.streams.get(&index)
+        {
+            lines.push(format!("Stream {}:", table::clean(&stream_label(stream))));
+        }
+        let (columns, rows) = table::of_records(&records);
+        lines.extend(table::boxed(&columns, &rows, width));
+    }
+    lines.extend(sample_summary(outcome));
+    lines.join("\n")
+}
+
+/// The streams the sample read pages of, as the source names them, in source order.
+fn streams_read(outcome: &Exercised) -> impl Iterator<Item = &String> {
+    outcome
+        .report
+        .sampled_streams
+        .iter()
+        .filter_map(|index| outcome.streams.get(index))
+}
+
+fn sample_summary(outcome: &Exercised) -> [String; 2] {
+    let report = &outcome.report;
+    let names: Vec<String> = streams_read(outcome)
+        .map(|name| format!("`{}`", table::clean(&stream_label(name))))
+        .collect();
+    let of_streams = match names.as_slice() {
+        [] => String::new(),
+        [name] => format!(" of stream {name}"),
+        names => format!(" of streams {}", names.join(", ")),
+    };
+    let mut summary = format!(
+        "Read {} from {}{of_streams}.",
+        counted(report.records, "record"),
+        counted(report.pages, "page")
+    );
+    if let Some(schema) = schema_sentence(report, &outcome.streams) {
+        summary.push(' ');
+        summary.push_str(&schema);
+    }
+    let closing = if outcome.recorded {
+        "The destination was not written or checked."
+    } else {
+        "Nothing was written. The destination was not checked."
+    };
+    [summary, closing.to_owned()]
+}
+
+fn counted(count: usize, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
+    }
+}
+
+/// What the records read say about the schemas their streams declare; `None` when none was read.
+fn schema_sentence(report: &ExecutionReport, streams: &BTreeMap<usize, String>) -> Option<String> {
+    if report.records == 0 {
+        return None;
+    }
+    let observations = &report.source_schema_observations;
+    let examined: usize = observations.values().map(|seen| seen.examined).sum();
+    let mismatching: usize = observations.values().map(|seen| seen.mismatching).sum();
+    Some(if examined == 0 {
+        "No record was compared with a schema.".to_owned()
+    } else if mismatching > 0 {
+        let by_stream: Vec<String> = observations
+            .iter()
+            .filter(|(_, seen)| seen.mismatching > 0)
+            .map(|(index, seen)| match streams.get(index) {
+                Some(name) => format!(
+                    "{} in stream `{}`",
+                    seen.mismatching,
+                    table::clean(&stream_label(name))
+                ),
+                None => seen.mismatching.to_string(),
+            })
+            .collect();
+        format!(
+            "{mismatching} of {examined} compared did not match the schema: {}.",
+            by_stream.join(", ")
+        )
+    } else if examined < report.records {
+        format!("The {examined} compared with a schema match it.")
+    } else if examined == 1 {
+        "It matches the schema.".to_owned()
+    } else {
+        "All match the schema.".to_owned()
+    })
 }
 
 #[cfg(test)]

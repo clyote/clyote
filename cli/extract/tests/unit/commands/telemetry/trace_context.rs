@@ -159,3 +159,33 @@ fn duplicate_http_parents_are_ignored_and_tracestate_is_bounded() {
         );
     }
 }
+
+#[test]
+fn the_parent_of_the_stages_is_the_run_then_what_arrived_then_the_current_context() {
+    let context = |span: &str, flags: &str| {
+        remote_context(
+            Some(&format!(
+                "00-4bf92f3577b34da6a3ce929d0e0e4736-{span}-{flags}"
+            )),
+            None,
+        )
+    };
+    let run = context("1111111111111111", "01");
+    let received = context("2222222222222222", "00");
+    let current = context("3333333333333333", "01");
+    let span_of = |context: Context| context.span().span_context().span_id().to_string();
+
+    let chosen = stage_parent(Some(run), Some(received.clone()), current.clone());
+    assert_eq!(span_of(chosen), "1111111111111111");
+    // Without a span of the extraction, what the process received, sampled or not.
+    let chosen = stage_parent(None, Some(received), current.clone());
+    assert!(!chosen.span().span_context().is_sampled());
+    assert_eq!(span_of(chosen), "2222222222222222");
+    // A service receives no parent of its own, and an invalid one is none.
+    let chosen = stage_parent(None, None, current.clone());
+    assert_eq!(span_of(chosen), "3333333333333333");
+    let chosen = stage_parent(None, Some(Context::new()), current);
+    assert_eq!(span_of(chosen), "3333333333333333");
+    let none = stage_parent(None, None, Context::new());
+    assert!(!none.span().span_context().is_valid());
+}

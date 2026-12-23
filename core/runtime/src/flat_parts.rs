@@ -5,9 +5,10 @@
 //! The publication follows the commit and never changes the run's outcome. A publication that
 //! fails, or a process that dies between the commit and the publication, leaves the stream pending;
 //! the next run of the pipeline, idle or not, finishes it under the same names, and so does
-//! `clyote-ops flat-parts`.
+//! `clyote ops flat-parts`.
 use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{CommitControlPort, RunManifest, TerminalStatus};
+use clyote_core::product::env::crash_point;
 use clyote_gcs::GcsObjectStore;
 use clyote_gcs::flat_parts::{
     EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, PublishedObjectPort,
@@ -37,9 +38,10 @@ const HOLD_AFTER_UPLOAD_PREFIX: &str = "after_upload:";
 pub const HOLD_MESSAGE: &str = "clyote_test_hold";
 
 /// Stop the process at `point` when [`ABORT_ENV`] names it. Test only: a crash that no handler
-/// sees, so what the run left behind is what a killed instance leaves.
+/// sees, so what the run left behind is what a killed instance leaves. A release build reads no
+/// variable here (see `crash_point`).
 pub fn abort_at(point: &str) {
-    if std::env::var(ABORT_ENV).is_ok_and(|value| value == point) {
+    if crash_point(ABORT_ENV).is_some_and(|value| value == point) {
         eprintln!(
             "{}",
             serde_json::json!({"severity":"WARNING","message":"clyote_test_abort","point":point})
@@ -62,7 +64,7 @@ fn hold_at(point: &str) -> ! {
 
 /// The staged part after which [`HOLD_ENV`] makes the process wait: the `N` of `after_upload:N`.
 fn hold_after_upload() -> Option<u64> {
-    let value = std::env::var(HOLD_ENV).ok()?;
+    let value = crash_point(HOLD_ENV)?;
     let count = value
         .strip_prefix(HOLD_AFTER_UPLOAD_PREFIX)?
         .parse::<u64>()
@@ -87,7 +89,7 @@ impl<O> AbortAfterUpload<O> {
     pub fn new(inner: O) -> Self {
         Self {
             inner,
-            armed: std::env::var(ABORT_ENV).is_ok_and(|value| value == ABORT_AFTER_UPLOAD),
+            armed: crash_point(ABORT_ENV).is_some_and(|value| value == ABORT_AFTER_UPLOAD),
             hold_after: hold_after_upload(),
         }
     }
@@ -120,6 +122,31 @@ impl<O: clyote_core::execution::ObjectPort> clyote_core::execution::ObjectPort
     /// The wrapped store's raw-file sinks: the wrapper changes nothing but the crash point.
     fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.inner.file_sinks()
+    }
+
+    /// The wrapped store's writer, with the same crash point: a run that writes parts at once
+    /// stops after an upload as one that writes them in turn does.
+    fn fork_for_writer(&self) -> Option<Box<dyn clyote_core::execution::ObjectPort + Send>> {
+        let inner = Forked(self.inner.fork_for_writer()?);
+        Some(Box::new(AbortAfterUpload {
+            inner,
+            armed: self.armed,
+            hold_after: self.hold_after,
+        }))
+    }
+}
+
+/// A writer handle of the wrapped store, as a store of its own.
+struct Forked(Box<dyn clyote_core::execution::ObjectPort + Send>);
+
+impl clyote_core::execution::ObjectPort for Forked {
+    fn put(
+        &mut self,
+        path: &str,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<u64, clyote_core::execution::ExecutionError> {
+        self.0.put(path, bytes, timeout)
     }
 }
 

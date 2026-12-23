@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Tested against MySQL 8.4. |
 | Stability | Stable |
-| Cargo feature | `mysql` |
+| Cargo feature | `mysql` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. By the primary key, in the database, inside one InnoDB transaction (hidden columns `_clyote_key` and `_clyote_cursor_rank`). |
@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `mysql` job of the Gate, against a MySQL 8.4 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `host`, `database`, `user`, `password_secret` |
 | Against a live service | Run against a real MySQL 8.4 server in this repository's tests. Not run against a managed service. |
 
@@ -28,7 +28,7 @@ in what happens around the transaction, never in what is inside it; [What MySQL 
 lists each difference. [Delivery guarantees](../delivery-guarantees.md) says what a commit
 makes visible for every destination.
 
-Build the command line with the `mysql` Cargo feature. A build without it rejects `type: mysql`
+The `clyote` executable holds the `mysql` Cargo feature by default. A build without it rejects `type: mysql`
 with `CLY-TYPE-NOT-COMPILED` naming the feature. The feature adds the MySQL source as well as the
 writer. See [Build features](../../operations/build-features.md).
 
@@ -88,7 +88,7 @@ and find the control table intact. Names over 64 characters are refused with
 `CLY-MYSQL-DESTINATION-TABLE-NAME-INVALID` rather than truncated, and a stream whose table would
 be named `clyote_control_objects`, or like another stream's table, with
 `CLY-MYSQL-DESTINATION-TABLE-NAME-CONFLICT`. Column names starting with `_clyote_` and the name
-`_clyote_record_json` are reserved, except the `_clyote_enrich_*` row columns of a Clyote Enrich stage.
+`_clyote_record_json` are reserved, except the `_clyote_enrich_*` row columns of a `clyote enrich` stage.
 
 ## Types
 
@@ -224,7 +224,7 @@ failed, so it does not depend on the server's speed.
 one InnoDB transaction that replaces or adds the window's rows and records the repair's progress in the
 `clyote_control_objects` row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations)
 for what each `--dedup` does and what a failure leaves behind. The account needs `DELETE` on the stream's table besides
-the privileges above. Repair ran end to end against a disposable local MySQL 8.4 server in this repository's tests (a window, repetition, each `--dedup`, a failure, `repair abandon`, a killed process and a lost connection, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `mysql` job; [evidence](../repair.md#evidence-per-destination)).
+the privileges above. Repair ran end to end against a disposable local MySQL 8.4 server in this repository's tests (a window, repetition, each `--dedup`, a failure, `repair --abandon`, a killed process and a lost connection, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `mysql` job; [evidence](../repair.md#evidence-per-destination)).
 
 ## Schema evolution
 

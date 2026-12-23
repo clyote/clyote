@@ -47,7 +47,7 @@ Scenarios (each recorded in `OUTPUT_DIR/evidence.json`; `complete: true` only if
 | Scenario | Proves |
 | --- | --- |
 | `gcs-publish-and-reuse` | a published run is reused for the same `--idempotency-key`; no new source request |
-| `gcs-status-after-publication` | `clyote status` reads the published run |
+| `gcs-status-after-publication` | `clyote show run` reads the published run |
 | `gcs-concurrent-conflict` | a second run on a pipeline with an active run is refused (`pipeline_active`) |
 | `bigquery-publish-and-reuse` | rows land once; reuse adds none |
 | `bigquery-foreign-table-refused` | after removing the `clyote-pipeline` label, a run fails with `CLY-BIGQUERY-TABLE-NOT-OWNED` and rows are unchanged |
@@ -86,13 +86,13 @@ with `not-run` scenarios when the run stops early.
 authorized. The scenario bodies, the exact `bq`/`gcloud` output parsing, the
 `bq update --clear_label` step, concurrency timing (8 s source delay) and the
 error-code strings are unvalidated against a provider. The ownership check in
-`destinations/bigquery/src/bigquery_planner/table.rs` is not a confirmed bug; it still needs this
+`providers/gcp/bigquery/src/bigquery_planner/table.rs` is not a confirmed bug; it still needs this
 live run. Record the first live result in `evidence.json` before treating the
 release as provider-validated.
 
 ## Host-safe and hosted-only gates
 
-Local Docker, Colima and Lima remain off. `dev/scripts/check-host.sh` runs the Rust tooling tests and strict lint using fake provider commands and bounded loopback processes; it never provisions a container or server. It is also the CI tooling-test entrypoint. Full `cargo test --workspace --locked --features clyote/duckdb`, `dev/scripts/check-features.sh`, corpus fixtures and the Postman replay use host processes, with their documented native dependencies and serialized execution when run in a shared checkout. Ignored provider/database/cgroup checks do not become passes through those commands.
+Local Docker, Colima and Lima remain off. `dev/scripts/check-host.sh` runs the Rust tooling tests and strict lint using fake provider commands and bounded loopback processes; it never provisions a container or server. It is also the CI tooling-test entrypoint. Full `cargo test --workspace --locked --features clyote-extract/duckdb`, `dev/scripts/check-features.sh`, corpus fixtures and the Postman replay use host processes, with their documented native dependencies and serialized execution when run in a shared checkout. Ignored provider/database/cgroup checks do not become passes through those commands.
 
 `dev/scripts/test-postgres-local.sh --external` requires both `CLYOTE_TEST_POSTGRES_DISPOSABLE=1` and a decimal `CLYOTE_TEST_POSTGRES_PORT` in 1..65535. The Rust tests fix the host to `127.0.0.1` and use only their disposable `clyote_test` fixture. This mode performs no Docker calls and never starts a server. Do not point it at a non-disposable local database: the tests create/drop fixture tables. No host-native PostgreSQL binary was available in the resumed inventory, so no local server was installed or started. The `postgres` CI job supplies a fresh PostgreSQL 17 service with an automatically assigned port and runs the same exact counted checks through `--external`: five of the PostgreSQL source, then 22 of the PostgreSQL destination adapter and 2 of the binary writing to it, each one ignored test run alone. `--local-podman` starts a disposable `postgres:17` in rootless Podman (512 MiB, a free loopback port, a password generated for the run and passed by name) and runs the destination and binary checks only; it is the way to run them on a developer machine.
 
@@ -112,4 +112,4 @@ Official runner references: [managed Linux/ARM labels](https://docs.github.com/e
 
 The feature gate checks the cloud-free `local` tree. Source wiring and fake-Cargo checks are not an observed feature-matrix pass; the actual expanded matrix result must be retained after release. Ordinary nonignored partition-routing targets run through the unfiltered workspace job once they are registered; an ignored stand-in/provider qualification still requires its own explicit entrypoint, supplied by a maintainer.
 
-The `gate` job runs the output-format target `cargo test --locked -p clyote-formats --test date_partition_routing` separately, retaining its generated objects and log under `target/ci/date-partition-routing`. Both that target and historical `date_partitioning` fixtures remain ordinary nonignored workspace tests. This separates routing through actual formats from contract-only evidence; it establishes no external-reader partition-pruning or provider guarantee.
+The `gate-tools` job runs the output-format target `cargo test --locked -p clyote-formats --test date_partition_routing` separately, retaining its generated objects and log under `target/ci/date-partition-routing`. Both that target and historical `date_partitioning` fixtures remain ordinary nonignored workspace tests. This separates routing through actual formats from contract-only evidence; it establishes no external-reader partition-pruning or provider guarantee.

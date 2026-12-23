@@ -1,6 +1,7 @@
 # Example Dagster multi-asset: one `clyote run` commits every selected stream of a pipeline, so one
 # asset per stream is materialized from the `outputs` of its JSON result.
-# This is an example only and has not been run in CI or against a Dagster deployment.
+# This is an example only. The hosted job `dagster` materializes it against a fake `clyote`. It has not
+# run against the real binary or in a Dagster deployment.
 #
 # Model: the asset is NOT partitioned. `clyote run` reads from the committed cursor to now, so a
 # Dagster partition would not select data (see "Keys and retries" in
@@ -13,15 +14,15 @@
 # The `stream` field of an output is matched to the asset names as written; check its exact
 # spelling against a real result (not verified here).
 #
-# Statements about Dagster are unverified (written from memory, not checked against a pinned
-# version): `multi_asset`, `AssetSpec` and `MaterializeResult(asset_key=...)`.
+# The job shows that `multi_asset`, `AssetSpec` and `MaterializeResult(asset_key=...)` work as used
+# here with the pinned Dagster version.
 #
 # Needs: copy deploy/orchestrators/lib/clyote_result.py beside this file. It uses the same key
 # policy and subprocess handling as clyote_asset.py.
 
 # No `from __future__ import annotations` here on purpose: Dagster reads the `config` or resource
 # annotation of the step function when it decorates it, and a postponed annotation is a string that
-# Dagster 1.9 cannot resolve (DagsterInvalidConfigDefinitionError).
+# Dagster cannot resolve (checked with 1.9 and 1.13).
 
 import os
 import signal
@@ -54,8 +55,8 @@ class ClyotePipelineConfig(Config):
     retry_policy=RetryPolicy(max_retries=2, delay=60),
 )
 def clyote_streams(context: AssetExecutionContext, config: ClyotePipelineConfig):
-    key = next_idempotency_key(f"dagster-{context.run_id}", context.retry_number)
-    cmd = [config.clyote_bin, "run", "--pipeline", config.pipeline_path, "--idempotency-key", key, "--json"]
+    key = next_idempotency_key(f"dagster-{context.run.run_id}", context.retry_number)
+    cmd = [config.clyote_bin, "run", config.pipeline_path, "--idempotency-key", key, "--json"]
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=os.environ.copy()
     )

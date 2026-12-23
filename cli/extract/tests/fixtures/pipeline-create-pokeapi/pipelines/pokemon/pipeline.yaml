@@ -1,8 +1,18 @@
 # yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json
 api_version: clyote/v1
 kind: pipeline
-destination: {"config":{"bucket":"example-bucket","format":"parquet"},"manifest":"gcs"}
-id: "pokemon"
-output: {"write_mode":"append"}
-source: {"manifest":"pokeapi"}
-streams: [{"name":"pokemon","sync_mode":"full_refresh"}]
+id: pokemon
+
+extract:
+  source:
+    manifest: pokeapi
+  destination:
+    manifest: gcs
+    config:
+      bucket: example-bucket
+      format: parquet
+  streams:
+    - name: pokemon
+      sync_mode: full_refresh
+  output:
+    write_mode: overwrite

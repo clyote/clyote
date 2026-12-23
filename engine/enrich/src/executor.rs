@@ -317,6 +317,10 @@ pub struct Checkpoint {
     pub items_total: u64,
     pub provider_calls: u64,
     pub cost_usd: f64,
+    /// `rate.requests_per_minute` has made a call wait since the last checkpoint.
+    pub held_by_requests: bool,
+    /// `rate.tokens_per_minute` has made a call wait since the last checkpoint.
+    pub held_by_tokens: bool,
 }
 
 /// The ports and the cancel flag of one run.
@@ -840,6 +844,8 @@ impl Shared<'_, '_> {
             items_total: self.items.len() as u64,
             provider_calls: state.stats.provider_calls,
             cost_usd: state.stats.cost_usd,
+            held_by_requests: self.rpm.take_held(),
+            held_by_tokens: self.tpm.take_held(),
         };
         if let Err(message) = (state.checkpoint)(&report) {
             state.stop(StopReason::Checkpoint(message));

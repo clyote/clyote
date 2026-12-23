@@ -287,7 +287,7 @@ fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocument
         diag(
             "CLY-FILES-SOURCE-INVALID",
             "",
-            "Source document must be an object.",
+            "Manifest must be an object.",
         )
     })?;
     reject_unknown(
@@ -912,8 +912,8 @@ fn arrow_schema_to_json_schema(schema: &arrow::datatypes::SchemaRef) -> Value {
     obj
 }
 
-/// Hands one Arrow batch to the sink via `typed_page` when supported (Clyote Transform/Clyote Enrich), or converts
-/// each row into JSON records for standard Clyote sinks (`clyote run`, `read`, `dry-run`, etc.).
+/// Hands one Arrow batch to the sink via `typed_page` when supported (`clyote-transform`/`clyote enrich`), or converts
+/// each row into JSON records for standard Clyote sinks (`clyote run`, `read`, `sample`, etc.).
 fn emit_batch(
     sink: &mut dyn clyote_core::execution::RecordSink,
     index: usize,
@@ -954,7 +954,7 @@ pub(crate) fn reject_unknown(
         Some(key) => Err(diag(
             "CLY-FILES-FIELD-UNKNOWN",
             format!("{path}/{key}"),
-            "Source document has a field that a files source does not accept.",
+            "Manifest has a field that a files source does not accept.",
         )),
         None => Ok(()),
     }

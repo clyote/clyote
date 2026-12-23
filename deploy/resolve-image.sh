@@ -3,10 +3,9 @@
 # made, and print one digest-pinned reference. Example only, not run: nothing in this repository
 # has run it against a registry.
 #
-#   deploy/resolve-image.sh [--ops] [--mirror <registry/path>] <version>
+#   deploy/resolve-image.sh [--mirror <registry/path>] <version>
 #
 #   <version>   the release version without the leading `v`, for example 0.1.9.
-#   --ops       resolve the `<version>-ops` image (entrypoint `clyote-ops`) instead of the runtime image.
 #   --mirror    copy the verified image, by digest, to <registry/path> (for example an Artifact Registry
 #               repository, which Cloud Run reads and ghcr.io it does not) and print the mirror reference.
 #               The signature is verified on the source before the copy. The copy keeps the digest, but the
@@ -18,7 +17,8 @@
 #                             that value in lower case on ghcr.io. The image name is pinned in release.yml and
 #                             does not follow the name of the source repository.
 #   CLYOTE_SOURCE_REPOSITORY  the GitHub repository whose release workflow signed the image, `<owner>/<name>` as
-#                             GitHub writes it. Default clyote/clyote-cli. The signature identity is built from it.
+#                             GitHub writes it. Default clyote/clyote. The signature identity is built from it.
+#                             Release 0.2.0 was signed under the former name: set clyote/clyote-cli for it.
 #   DOCKER                   the docker command (needs `buildx imagetools`); default `docker`.
 #   COSIGN                   the cosign command; default `cosign`.
 #
@@ -32,19 +32,14 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: resolve-image.sh [--ops] [--mirror <registry/path>] <version>" >&2
+  echo "usage: resolve-image.sh [--mirror <registry/path>] <version>" >&2
   exit 2
 }
 
-suffix=""
 mirror=""
 version=""
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --ops)
-      suffix="-ops"
-      shift
-      ;;
     --mirror)
       [[ $# -ge 2 && -n $2 ]] || usage
       mirror=$2
@@ -77,7 +72,7 @@ if [[ ! $repository =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
   echo "resolve-image: CLYOTE_IMAGE_REPOSITORY must look like <owner>/<name>" >&2
   exit 2
 fi
-source_repository=${CLYOTE_SOURCE_REPOSITORY:-clyote/clyote-cli}
+source_repository=${CLYOTE_SOURCE_REPOSITORY:-clyote/clyote}
 if [[ ! $source_repository =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
   echo "resolve-image: CLYOTE_SOURCE_REPOSITORY must look like <owner>/<name>" >&2
   exit 2
@@ -86,7 +81,7 @@ docker=${DOCKER:-docker}
 cosign=${COSIGN:-cosign}
 
 image="ghcr.io/${repository,,}"
-tag="${version}${suffix}"
+tag="${version}"
 
 echo "resolve-image: resolving ${image}:${tag}" >&2
 digest=$("$docker" buildx imagetools inspect "${image}:${tag}" --format '{{json .Manifest.Digest}}')

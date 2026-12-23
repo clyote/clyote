@@ -542,6 +542,7 @@ impl Bundle {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("pipelines")).unwrap();
         std::fs::create_dir_all(root.join("manifests/grpc-feed")).unwrap();
+        assert!(EXAMPLE.contains("https://feed.example.com:443"));
         let mut manifest = EXAMPLE.replace(
             "https://feed.example.com:443",
             &format!("http://127.0.0.1:{port}"),
@@ -651,7 +652,7 @@ streams:
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
             .current_dir(self.root.join("pipelines"))
             .args(args)
@@ -899,9 +900,11 @@ fn changing_a_grpc_position_field_warns_and_does_not_stop_the_stream() {
 
     let path = bundle.root.join("manifests/grpc-feed/manifest.yaml");
     let manifest = std::fs::read_to_string(&path).unwrap();
+    let position = "field:\n          - seq\n";
+    assert!(manifest.contains(position), "{manifest}");
     std::fs::write(
         &path,
-        manifest.replace("field: [seq]", "field: [readings, '0', value]"),
+        manifest.replace(position, "field: [readings, '0', value]\n"),
     )
     .unwrap();
     // A changed cursor is not drift and never stops the stream: the run warns, and goes on from

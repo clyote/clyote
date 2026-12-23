@@ -1,12 +1,13 @@
-//! The tools: one per command the server offers. A tool checks its arguments, keeps every path
-//! inside the working directory, runs `clyote` with the command's own flags, or Clyote Transform or Clyote Enrich for
-//! the two companion tools, and hands back what the command printed. No tool extracts, validates or
-//! writes by itself.
+//! The tools: one for each command the server offers, named with the command's words. A verb has
+//! one tool: `run`, `validate`, `sample` and `status` cover the stages of a Pipeline too. A tool
+//! checks its arguments, keeps every path inside the working directory, runs the command with its
+//! own flags and hands back what it printed. No tool extracts, validates or writes by itself.
 use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
+use clyote_runtime::companion::{Located, LocationSource};
 use serde_json::{Map, Value, json};
 
 use crate::audit::{self, Audit, Call};
@@ -18,14 +19,28 @@ use crate::redact::Mask;
 use crate::report::{Shape, output_codes, report};
 
 mod catalog;
+mod export;
+mod help;
+mod maintenance;
 mod manifest;
 mod output;
+mod query;
 mod refusal;
+mod run;
+mod summary;
 pub(crate) use catalog::TOOLS;
 use catalog::path_flag;
-use manifest::{manifest_create, manifest_import};
+use maintenance::{
+    command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_migrate,
+    ops_repartition, repair,
+};
+use manifest::manifest_with_report;
+pub(crate) use output::catalog as output_schema_catalog;
 pub(crate) use output::offered as output_schemas_offered;
 use refusal::{Dispatched, NOT_REFUSED, UNKNOWN_TOOL, refuse};
+use run::{approved_enrich, reset_state, run, taxonomy_propose};
+pub(crate) use summary::LEADING;
+use summary::{DETAILS, EnrichStages, summarize};
 
 pub(crate) const EFFECTS_DISABLED: &str = "CLY-MCP-EFFECTS-DISABLED";
 // Known feature-gated commands are offered only if the installed binary reports them available.
@@ -36,12 +51,7 @@ type FeatureCommand = (
     &'static str,
 );
 pub(crate) const FEATURE_COMMANDS: &[FeatureCommand] = &[
-    (
-        "iceberg_maintain",
-        &["iceberg", "maintain"],
-        None,
-        "iceberg",
-    ),
+    ("ops_iceberg", &["iceberg"], Some(Companion::Ops), "iceberg"),
     (
         "ops_attachments_sync",
         &["attachments", "sync"],
@@ -58,11 +68,12 @@ pub(crate) struct Server {
     /// `--allow-effects`: the tools that write are offered.
     pub(crate) allow_effects: bool,
     /// The `clyote` executable.
-    pub(crate) clyote: PathBuf,
-    /// The Clyote Transform and Clyote Enrich executables found at start-up. A companion that was not found has none.
+    pub(crate) clyote: Located,
+    /// The `clyote-transform`, `clyote enrich` and clyote ops found at start-up. A companion that was not
+    /// found has none.
     pub(crate) companions: Executables,
     pub(crate) feature_commands: std::collections::BTreeSet<&'static str>,
-    /// The whole environment of a child: the same for `clyote`, Clyote Transform and Clyote Enrich.
+    /// The whole environment of a child: the same for `clyote`, `clyote-transform` and `clyote enrich`.
     pub(crate) environment: Vec<(OsString, OsString)>,
     pub(crate) mask: Mask,
     pub(crate) running: Arc<Running>,
@@ -115,6 +126,9 @@ pub(crate) enum Kind {
     Bundle,
     /// A serve project and all its listed Pipelines.
     ServeProject,
+    /// A positional value that is a name or a file, as the command takes it. A file is confined
+    /// like a [`Kind::Path`].
+    NameOrFile,
     /// A repeatable CLI flag; secret flags accept references only.
     TextList {
         secrets: bool,
@@ -129,6 +143,11 @@ pub(crate) enum Kind {
     Text,
     /// A list of 1 to `max` texts: an option that may be given several times.
     Texts {
+        max: usize,
+    },
+    /// A list of 1 to `max` Pipelines, each its id or its file: each is checked like the
+    /// [`Kind::Pipeline`] of the call.
+    Pipelines {
         max: usize,
     },
     Integer {
@@ -180,6 +199,13 @@ pub(crate) struct Tool {
     call: fn(&Server, &Arguments<'_>, &Value, &Admitted) -> Result<Reply, Stop>,
 }
 
+/// Whether a `run` call with these arguments may spend: `with_enrich`, or the enrich step, which
+/// is the same request for the enrich stages and nothing else.
+pub(crate) fn run_spends<'a>(argument: impl Fn(&str) -> Option<&'a Value>) -> bool {
+    argument("with_enrich") == Some(&Value::Bool(true))
+        || argument("step").and_then(Value::as_str) == Some("enrich")
+}
+
 impl Tool {
     pub(crate) fn class_for(&self, arguments: &Map<String, Value>) -> Class {
         let enabled = |name| arguments.get(name) == Some(&Value::Bool(true));
@@ -188,20 +214,46 @@ impl Tool {
             scope: None,
         };
         match self.name {
-            "transform_develop" if arguments.contains_key("output") => {
-                Class::Writes("writes_files")
+            _ if self.read_form().is_some_and(enabled) => Class::Read,
+            "create_manifest" if enabled("from_registry") => Class::Writes("writes_files"),
+            "run" if run_spends(|name| arguments.get(name)) => Class::Spends,
+            "repair" if arguments.contains_key("abandon") => deletes("repair_abandon"),
+            "repair" if catalog::replaces_rows(arguments) => catalog::REPAIR_REPLACE,
+            // The command asks before every repair that writes.
+            "repair" => Class::Deletes {
+                effect: "repair",
+                scope: Some("stream"),
+            },
+            "ops_clean" if enabled("delete") && enabled("cache") => deletes("cache_prune"),
+            "ops_clean" if enabled("delete") => deletes("gc"),
+            // Opening a local cache can create its store.
+            "ops_clean" if enabled("cache") => Class::Writes("writes_destination"),
+            "ops_repartition" if arguments.contains_key("from_plan") => {
+                deletes("repartition_apply")
             }
-            "ops_gc" if enabled("delete") => deletes("gc"),
-            // A dry run reads the control store and changes nothing, so it needs no `confirm`.
-            "ops_migrate" if enabled("dry_run") => Class::Read,
             "ops_flat_parts" if enabled("prune") => deletes("flat_parts"),
-            "ops_history_index" if enabled("remove") || enabled("apply") => {
+            "ops_history_index" if enabled("plan") => Class::Read,
+            "ops_history_index" if enabled("remove") || enabled("collect") => {
                 deletes("history_index")
             }
-            "ops_history_index" if enabled("collect") => Class::Read,
-            "enrich_cache_prune" if enabled("delete") => deletes("cache_prune"),
-            "repair_run" if catalog::replaces_rows(arguments) => catalog::REPAIR_REPLACE,
             _ => self.class,
+        }
+    }
+
+    /// The boolean argument that makes a call of a tool with an effect write nothing. A server
+    /// without `--allow-effects` offers such a tool with that argument required to be true.
+    fn read_form(&self) -> Option<&'static str> {
+        match self.name {
+            "create_pipeline"
+            | "create_manifest"
+            | "create_stage"
+            | "run"
+            | "repair"
+            | "reset_state"
+            | "ops_iceberg"
+            | "ops_migrate"
+            | "enrich_taxonomy_propose" => Some("plan"),
+            _ => None,
         }
     }
 
@@ -282,6 +334,7 @@ impl<'a> Arguments<'a> {
                 | Kind::OutputPath
                 | Kind::Bundle
                 | Kind::ServeProject
+                | Kind::NameOrFile
                 | Kind::Pipeline(_)
                 | Kind::Text => match value.as_str() {
                     Some(text) if !text.is_empty() && !text.contains('\0') => {}
@@ -292,7 +345,7 @@ impl<'a> Arguments<'a> {
                         ));
                     }
                 },
-                Kind::Texts { max } => {
+                Kind::Texts { max } | Kind::Pipelines { max } => {
                     let valid = value.as_array().is_some_and(|items| {
                         (1..=max).contains(&items.len())
                             && items.iter().all(|item| {
@@ -326,11 +379,79 @@ impl<'a> Arguments<'a> {
                 }
             }
         }
+        // The published manifest is taken as it is.
+        if tool.name == "create_manifest" && arguments.contains_key("from_registry") {
+            for other in [
+                "stream",
+                "records_path",
+                "primary_key",
+                "param",
+                "header",
+                "auth",
+                "auth_header",
+                "auth_param",
+                "documentation",
+            ] {
+                if arguments.contains_key(other) {
+                    return Err(invalid(other, "Not with `from_registry`.".into()));
+                }
+            }
+        }
+        // What a command takes only beside another argument.
+        let needs: &[(&str, &str)] = match tool.name {
+            "sample" => &[
+                ("state", "all"),
+                ("max_returned_records", "all"),
+                ("input", "stage"),
+            ],
+            "create_manifest" => &[("force", "from_registry")],
+            // A Pipeline has its own values.
+            "detect_pagination" | "infer_schema" => {
+                &[("source_value", "manifest"), ("source_secret", "manifest")]
+            }
+            "run" => &[("backfill", "stage")],
+            "ops_clean" => &[("keep", "cache"), ("retention_days", "cache")],
+            // `--from-plan` takes what the plan file says.
+            "ops_repartition" => &[("stream", "out"), ("timeout_seconds", "out")],
+            _ => &[],
+        };
+        for (argument, other) in needs {
+            if arguments.contains_key(*argument)
+                && matches!(arguments.get(*other), None | Some(Value::Bool(false)))
+            {
+                return Err(invalid(argument, format!("Give it with `{other}`.")));
+            }
+        }
+        // A stage reads rows already committed, or its input file: as the command, it takes neither
+        // the pages nor the whole read of the source.
+        if tool.name == "sample" && arguments.contains_key("stage") {
+            for other in ["pages", "all"] {
+                if !matches!(arguments.get(other), None | Some(Value::Bool(false))) {
+                    return Err(invalid(other, "Not with `stage`.".into()));
+                }
+            }
+        }
+        // Without `confirm` the call is answered with the plan, which spends nothing.
+        if tool.name == "run"
+            && run_spends(|name| arguments.get(name))
+            && arguments.get("plan") != Some(&Value::Bool(true))
+            && arguments.contains_key("confirm")
+            && !arguments.contains_key("max_runs")
+        {
+            return Err(invalid(
+                "max_runs",
+                "Required with `with_enrich` or `step: enrich`: the number of runs that may spend is given, never assumed.".into(),
+            ));
+        }
+        if tool.name == "ops_clean" && arguments.get("cache") == Some(&Value::Bool(true)) {
+            for name in ["files", "timeout_seconds"] {
+                if arguments.contains_key(name) {
+                    return Err(invalid(name, "Not taken with `cache`.".to_owned()));
+                }
+            }
+        }
         if tool.name == "ops_history_index" {
             let enabled = |name| arguments.get(name) == Some(&Value::Bool(true));
-            if enabled("apply") && !enabled("collect") {
-                return Err(invalid("apply", "Apply requires collect.".to_owned()));
-            }
             if enabled("remove") && enabled("collect") {
                 return Err(invalid(
                     "remove",
@@ -338,11 +459,17 @@ impl<'a> Arguments<'a> {
                 ));
             }
         }
+        // Beside a document, `url` is not a second source: it replaces the document's servers.
+        let replaces = |name: &str| {
+            tool.name == "create_manifest"
+                && name == "url"
+                && arguments.contains_key("from_openapi")
+        };
         if let Some(first) = tool.one_of.first() {
             let given = tool
                 .one_of
                 .iter()
-                .filter(|name| arguments.contains_key(**name))
+                .filter(|name| arguments.contains_key(**name) && !replaces(name))
                 .count();
             if given != 1 {
                 let names: Vec<String> =
@@ -405,12 +532,13 @@ fn input_schema(tool: &Tool) -> Value {
             | Kind::OutputPath
             | Kind::Bundle
             | Kind::ServeProject
+            | Kind::NameOrFile
             | Kind::Pipeline(_)
             | Kind::Text
             | Kind::Confirm => {
                 json!({"type": "string", "minLength": 1})
             }
-            Kind::Texts { max } => json!({
+            Kind::Texts { max } | Kind::Pipelines { max } => json!({
                 "type": "array",
                 "minItems": 1,
                 "maxItems": max,
@@ -434,7 +562,13 @@ fn input_schema(tool: &Tool) -> Value {
         "additionalProperties": false,
     });
     if !tool.one_of.is_empty() {
-        schema["oneOf"] = tool
+        // `create_manifest` takes `url` beside `from_openapi`, so a call may match two of them.
+        let among = if tool.name == "create_manifest" {
+            "anyOf"
+        } else {
+            "oneOf"
+        };
+        schema[among] = tool
             .one_of
             .iter()
             .map(|name| json!({"required": [name]}))
@@ -450,28 +584,54 @@ fn input_schema(tool: &Tool) -> Value {
 pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
     let tools: Vec<Value> = TOOLS
         .iter()
-        .filter(|tool| server.allow_effects || !tool.class.has_effect())
+        .filter(|tool| {
+            server.allow_effects || !tool.class.has_effect() || tool.read_form().is_some()
+        })
         .filter(|tool| missing_feature(server, tool).is_none())
         .filter(|tool| {
             tool.companion
                 .is_none_or(|companion| server.companions.get(companion).is_some())
         })
         .map(|tool| {
+            let mut schema = input_schema(tool);
+            // `create_manifest` writes with `from_registry`.
+            let mut reads = !tool.class.has_effect()
+                && !(server.allow_effects && tool.name == "create_manifest");
+            // A server without effects deletes nothing, whatever a tool can do with them.
+            let destructive = server.allow_effects
+                && (tool.class.is_destructive() || tool.accepts_conditional_confirmation());
+            // Without effects, a tool that has a form that writes nothing is offered in that form.
+            if !server.allow_effects
+                && !reads
+                && let Some(only) = tool.read_form()
+            {
+                schema["properties"][only]["const"] = Value::Bool(true);
+                if let Some(required) = schema["required"].as_array_mut() {
+                    required.push(Value::from(only));
+                }
+                reads = true;
+            }
             let mut listed = json!({
                 "name": tool.name,
-                "title": tool.title,
                 "description": tool.description,
-                "inputSchema": input_schema(tool),
+                "inputSchema": schema,
                 "annotations": {
-                    "title": tool.title,
-                    "readOnlyHint": !tool.class.has_effect(),
-                    "destructiveHint": tool.class.is_destructive() || tool.accepts_conditional_confirmation(),
-                    "idempotentHint": !tool.class.has_effect(),
+                    "readOnlyHint": reads,
+                    "destructiveHint": destructive,
+                    "idempotentHint": reads,
                     "openWorldHint": tool.network,
                 },
             });
+            if !tool.title.is_empty() {
+                listed["title"] = Value::from(tool.title);
+            }
+            // What every result has. The full shape of each tool is a resource.
             if output_schemas {
-                listed["outputSchema"] = output::schema(tool.name);
+                listed["outputSchema"] = json!({
+                    "type": "object",
+                    "properties": {"status": {"type": "string"}},
+                    "required": ["status"],
+                });
             }
             listed
         })
@@ -480,14 +640,16 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
 }
 
 fn refused(refusal: Refusal) -> Reply {
+    let mut diagnostic = json!({
+        "code": refusal.code,
+        "path": refusal.path,
+        "message": refusal.message,
+    });
+    if let Some(hint) = refusal.hint {
+        diagnostic["hint"] = Value::from(hint);
+    }
     Reply {
-        body: json!({
-            "diagnostics": [{
-                "code": refusal.code,
-                "path": refusal.path,
-                "message": refusal.message,
-            }]
-        }),
+        body: json!({"diagnostics": [diagnostic]}),
         is_error: true,
     }
 }
@@ -518,17 +680,19 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
     );
     // A call with an effect is recorded before it runs, and does not run when that fails.
     let Ok(intent) = audit::begin(server, &call) else {
-        let (called, label) = refuse(audit::failure());
+        let (mut called, label) = refuse(audit::failure());
+        described(server, tool, arguments, &mut called);
         operation.finish_with(
             "failed",
             &[("tool.name", tool_name), ("refusal.code", label)],
         );
         return called;
     };
-    let (called, refusal) = match malformed {
+    let (mut called, refusal) = match malformed {
         Some(reason) => (Called::Invalid(reason), ARGUMENT_INVALID),
         None => dispatch(server, name, arguments, id),
     };
+    described(server, tool, arguments, &mut called);
     operation.finish_with(
         match &called {
             Called::Reply(reply) if !reply.is_error => "succeeded",
@@ -547,6 +711,36 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         audit.record(&server.mask, &call, &called, intent.as_deref());
     }
     called
+}
+
+/// Lead a reply with what the agent needs to decide.
+fn described(
+    server: &Server,
+    tool: Option<&Tool>,
+    arguments: &Map<String, Value>,
+    called: &mut Called,
+) {
+    if let (Some(tool), Called::Reply(reply)) = (tool, called) {
+        let detailed = tool
+            .properties
+            .iter()
+            .any(|property| property.name == DETAILS);
+        let enrich = if reply.is_error {
+            EnrichStages::default()
+        } else {
+            let root = server.workdir.root();
+            EnrichStages::of(tool.name, root, arguments, run::approved_pin(server))
+        };
+        summarize(
+            tool.name,
+            detailed,
+            server.allow_effects,
+            arguments,
+            &enrich,
+            reply,
+        );
+        summary::status_for_the_person(server.workdir.root(), arguments, reply);
+    }
 }
 
 fn missing_feature(server: &Server, tool: &Tool) -> Option<&'static str> {
@@ -574,11 +768,15 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
     }
     let class = tool.class_for(arguments);
     if class.has_effect() && !server.allow_effects {
+        let otherwise = tool
+            .read_form()
+            .map(|argument| format!(" With `{argument}`: true it writes nothing."))
+            .unwrap_or_default();
         return refuse(Refusal::new(
             EFFECTS_DISABLED,
             "",
             format!(
-                "`{name}` has an effect, and this server offers only the tools that read and validate. A person can start clyote-mcp with --allow-effects to offer it."
+                "`{name}` has an effect, and this server offers only what reads and validates. A person can start clyote mcp with --allow-effects to offer it.{otherwise}"
             ),
         ));
     }
@@ -592,8 +790,8 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
             companion::UNAVAILABLE,
             "",
             format!(
-                "`{name}` runs {}, and this server was started without it. {}",
-                companion.name(),
+                "`{name}` runs the {} executable, and this server was started without it. {}",
+                companion.shown(),
                 companion::install_hint(companion)
             ),
         ));
@@ -660,10 +858,10 @@ impl ChildEnvironment {
 /// Run an installed binary in the working directory with only the environment for its command.
 pub(crate) fn command_for(
     server: &Server,
-    program: &Path,
+    program: &Located,
     environment: ChildEnvironment,
 ) -> Command {
-    let mut command = Command::new(program);
+    let mut command = program.command();
     command.current_dir(server.workdir.root()).env_clear().envs(
         server
             .environment
@@ -734,7 +932,13 @@ fn companion_run(
             companion::install_hint(companion),
         )));
     };
-    let mut command = command_for(server, program, ChildEnvironment::Companion);
+    // A call that spends gets what the operator named for the server, as `run` does: the key of the
+    // model is one of those variables.
+    let environment = match pin {
+        Some(_) => ChildEnvironment::Clyote,
+        None => ChildEnvironment::Companion,
+    };
+    let mut command = command_for(server, program, environment);
     if let Some(pin) = pin {
         command.env(clyote_core::product::env::PIPELINE_CONFIG_SHA256, pin);
     }
@@ -745,7 +949,7 @@ fn companion_run(
         command,
         argv,
         companion::UNAVAILABLE,
-        &format!("The {} executable", companion.name()),
+        &format!("The {} executable", companion.shown()),
     )
 }
 
@@ -753,24 +957,35 @@ fn words(words: &[&str]) -> Vec<OsString> {
     words.iter().map(OsString::from).collect()
 }
 
-fn validate(
+/// Name to a child the stage tools that are files of their own; one built into this executable is
+/// built into the child too.
+fn name_stage_tools(server: &Server, command: &mut Command) {
+    for (companion, variable) in [
+        (
+            Companion::Transform,
+            clyote_core::product::env::TRANSFORM_BIN,
+        ),
+        (Companion::Enrich, clyote_core::product::env::ENRICH_BIN),
+    ] {
+        if let Some(found) = server.companions.get(companion)
+            && !matches!(found.source, LocationSource::Own(_))
+        {
+            command.env(variable, &found.path);
+        }
+    }
+}
+
+/// Runs `clyote` with the environment of `environment`.
+fn clyote_with(
     server: &Server,
-    _: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["validate", "--json"]);
-    let project = admitted.path("serve_project");
-    if project.as_os_str().is_empty() {
-        argv.push(path_flag("--pipeline", admitted.pipeline()));
-    } else {
-        argv.push(path_flag("--serve-project", project));
-    }
-    let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
-    if let Some(transform) = server.companions.get(Companion::Transform) {
-        command.env(clyote_core::product::env::TRANSFORM_BIN, transform);
-    }
-    let captured = spawn(
+    environment: ChildEnvironment,
+    argv: Vec<OsString>,
+) -> Result<Captured, Stop> {
+    let mut command = command_for(server, &server.clyote, environment);
+    name_stage_tools(server, &mut command);
+    spawn(
         server,
         id,
         admitted,
@@ -778,7 +993,34 @@ fn validate(
         argv,
         CLYOTE_UNAVAILABLE,
         "The clyote executable",
-    )?;
+    )
+}
+
+/// The environment of a command that reads one stage when `stage` is given, and `otherwise`
+/// without it: a stage is read with what its tool needs and no credential of a source.
+fn stage_environment(arguments: &Arguments<'_>, otherwise: ChildEnvironment) -> ChildEnvironment {
+    if arguments.text("stage").is_some() {
+        ChildEnvironment::Companion
+    } else {
+        otherwise
+    }
+}
+
+fn validate(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["validate", "--json"]);
+    arguments.flag("stage", "--stage", &mut argv);
+    let project = admitted.path("serve_project");
+    if project.as_os_str().is_empty() {
+        name_pipeline(&mut argv, admitted);
+    } else {
+        argv.push(project.into());
+    }
+    let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
     Ok(report(captured, Shape::Json))
 }
 
@@ -803,74 +1045,120 @@ fn explain(_: &Server, arguments: &Arguments<'_>, _: &Value, _: &Admitted) -> Re
     })
 }
 
-/// A command that takes `--pipeline <path> --json` and reads from the source.
+/// Ends `argv` with the Pipeline of the call, by position, as every command takes it.
+pub(super) fn name_pipeline(argv: &mut Vec<OsString>, admitted: &Admitted) {
+    argv.push("--".into());
+    argv.push(admitted.pipeline().into());
+}
+
+/// A command that takes `--json` and the Pipeline, and reads from the source.
 fn source_command(
     server: &Server,
     id: &Value,
     admitted: &Admitted,
-    command: &str,
+    command: &[&str],
     extra: Vec<OsString>,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&[command, "--json", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
+    let mut argv = words(command);
+    argv.push("--json".into());
     argv.extend(extra);
+    name_pipeline(&mut argv, admitted);
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
 }
 
-fn discover(
+fn list_streams(
     server: &Server,
     _: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    source_command(server, id, admitted, "discover", Vec::new())
+    source_command(server, id, admitted, &["list", "streams"], Vec::new())
 }
 
-fn dry_run(
+fn sample(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    if arguments.value("all") == Some(&Value::Bool(true)) {
+        let mut argv = words(&["sample", "--all"]);
+        let state = admitted.path("state");
+        if !state.as_os_str().is_empty() {
+            argv.push(path_flag("--state", state));
+        }
+        name_pipeline(&mut argv, admitted);
+        let returned = arguments.number("max_returned_records").unwrap_or(50) as usize;
+        return Ok(report(
+            clyote(server, id, admitted, argv)?,
+            Shape::Records { returned },
+        ));
+    }
+    if arguments
+        .text("stage")
+        .is_some_and(|stage| is_enrich_stage(admitted.pipeline(), stage))
+    {
+        return Err(Refusal::new(
+            ARGUMENT_INVALID,
+            &pointer("stage"),
+            "A sample of an enrich stage would call its model, which costs money, so there is none.",
+        )
+        .with_hint(
+            "Call run with `stage`, `with_enrich` and no `confirm`: it answers with what the stage would call and cost.",
+        )
+        .into());
+    }
+    let mut argv = words(&["sample", "--json"]);
+    for name in ["pages", "show", "stage"] {
+        arguments.flag(name, &format!("--{name}"), &mut argv);
+    }
+    let input = admitted.path("input");
+    if !input.as_os_str().is_empty() {
+        argv.push(path_flag("--input", input));
+    }
+    name_pipeline(&mut argv, admitted);
+    let environment = stage_environment(arguments, ChildEnvironment::Clyote);
+    let captured = clyote_with(server, id, admitted, environment, argv)?;
+    let mut reply = report(captured, Shape::Json);
+    if arguments.value("stage").is_some() {
+        export::drop_sample_control_columns(&mut reply.body);
+    }
+    Ok(reply)
+}
+
+fn is_enrich_stage(pipeline: &Path, stage: &str) -> bool {
+    clyote_core::read_document_value(pipeline, "pipeline").is_ok_and(|document| {
+        clyote_core::transform::stages(&document, clyote_core::transform::Tool::Enrich)
+            .iter()
+            .any(|entry| entry.id == stage)
+    })
+}
+
+fn check(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut extra = Vec::new();
-    arguments.flag("sample_pages", "--sample-pages", &mut extra);
-    source_command(server, id, admitted, "dry-run", extra)
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut extra);
+    // The destination check asks the store for write access with the server's credentials, so a
+    // read-only server reaches the source alone.
+    if !server.allow_effects {
+        extra.push("--only=source".into());
+    }
+    source_command(server, id, admitted, &["check"], extra)
 }
 
-fn check(
-    server: &Server,
-    _: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    source_command(server, id, admitted, "check", Vec::new())
-}
-
-fn read(
+fn create_pipeline(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["read", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
-    let returned = arguments.number("max_returned_records").unwrap_or(50) as usize;
-    Ok(report(
-        clyote(server, id, admitted, argv)?,
-        Shape::Records { returned },
-    ))
-}
-
-fn pipeline_create(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["pipeline", "create", "--json", "--yes"]);
+    let mut argv = words(&["create", "pipeline", "--json", "--yes"]);
     argv.push(path_flag("--dir", admitted.path("dir")));
     for name in [
-        "pipeline",
         "source",
         "destination",
         "source_value",
@@ -878,15 +1166,25 @@ fn pipeline_create(
         "destination_value",
         "destination_secret",
         "stream",
+        "cursor",
         "mode",
         "write_mode",
         "force",
+        "plan",
     ] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
+    // The name is the command's NAME: after `--`, a text that starts with a dash is never a flag.
+    if let Some(name) = arguments.text("name") {
+        argv.push("--".into());
+        argv.push(name.into());
+    }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
-    for variable in ["TMPDIR", "TMP", "TEMP"] {
-        command.env(variable, admitted.path("dir"));
+    // A plan writes nothing in the bundle, its scratch files included.
+    if arguments.value("plan") != Some(&Value::Bool(true)) {
+        for variable in ["TMPDIR", "TMP", "TEMP"] {
+            command.env(variable, admitted.path("dir"));
+        }
     }
     let captured = spawn(
         server,
@@ -900,35 +1198,123 @@ fn pipeline_create(
     Ok(command_report(captured))
 }
 
-fn source_describe(
+/// `clyote create manifest`. From a URL or an OpenAPI document it takes `--plan`, so the manifest
+/// comes back on standard output and nothing is written; from the published ones it writes into
+/// the bundle.
+fn create_manifest(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["source", "describe"]);
-    // The id is a positional value: after `--`, a text that starts with a dash is never a flag.
-    argv.push("--json".into());
+    let mut argv = words(&["create", "manifest"]);
+    let registry = arguments.value("from_registry") == Some(&Value::Bool(true));
+    if registry {
+        argv.extend(words(&["--json", "--from-registry"]));
+        argv.push(path_flag("--dir", admitted.path("dir")));
+        arguments.flag("force", "--force", &mut argv);
+        arguments.flag("plan", "--plan", &mut argv);
+    } else {
+        // `--plan` prints the manifest and writes nothing: the agent saves it. `--offline`: a
+        // person sees the hosts of the draft before anything is sent to them.
+        argv.extend(words(&["--plan", "--offline", "--report-json"]));
+        let openapi = admitted.path("from_openapi");
+        if !openapi.as_os_str().is_empty() {
+            argv.push(path_flag("--from-openapi", openapi));
+        }
+        for name in [
+            "url",
+            "stream",
+            "records_path",
+            "primary_key",
+            "param",
+            "header",
+            "auth",
+            "auth_header",
+            "auth_param",
+            "documentation",
+        ] {
+            arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+        }
+    }
+    // The name is a positional value: after `--`, a text that starts with a dash is never a flag.
+    argv.push("--".into());
+    argv.push(arguments.required_text("name").into());
+    let captured = clyote(server, id, admitted, argv)?;
+    Ok(if registry {
+        command_report(captured)
+    } else {
+        manifest_with_report(captured)
+    })
+}
+
+fn show_pipeline(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["show", "pipeline", "--json"]);
+    arguments.flag("stage", "--stage", &mut argv);
+    argv.push("--".into());
+    argv.push(admitted.pipeline().into());
+    let environment = stage_environment(arguments, ChildEnvironment::Probe);
+    let captured = clyote_with(server, id, admitted, environment, argv)?;
+    Ok(report(captured, Shape::Json))
+}
+
+fn show_manifest(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["show", "manifest", "--json"]);
     argv.push(path_flag("--dir", admitted.path("dir")));
     argv.push("--".into());
-    argv.push(arguments.required_text("id").into());
+    let file = admitted.path("name");
+    if file.as_os_str().is_empty() {
+        argv.push(arguments.required_text("name").into());
+    } else {
+        argv.push(file.into());
+    }
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
 }
 
-/// `clyote manifest <helper> --pipeline <pipeline>`, without `--write`
-/// and without `--output`: the manifest comes back on standard output.
+/// A command that completes a manifest, `clyote <words> --plan`, of a Pipeline or of a manifest
+/// named alone: with `--plan` it writes nothing and the manifest comes back on standard output.
 fn manifest_helper(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
-    helper: &str,
+    command: &[&str],
     flags: &[(&str, &str)],
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["manifest", helper, "--pipeline"]);
-    argv.push(admitted.pipeline().into());
-    for (name, flag) in flags {
+    let mut argv = words(command);
+    argv.push("--plan".into());
+    let manifest = admitted.path("manifest");
+    if manifest.as_os_str().is_empty() {
+        argv.push("--pipeline".into());
+        argv.push(admitted.pipeline().into());
+    } else {
+        // A manifest named alone gets the values of this call and no other. The directory of the
+        // project is the file itself, which holds no Pipeline whose secrets could be taken.
+        argv.push(path_flag("--dir", manifest));
+    }
+    for (name, flag) in [
+        ("source_value", "--source-value"),
+        ("source_secret", "--source-secret"),
+        ("force", "--force"),
+    ]
+    .iter()
+    .chain(flags)
+    {
         arguments.flag(name, flag, &mut argv);
+    }
+    if !manifest.as_os_str().is_empty() {
+        argv.push("--".into());
+        argv.push(manifest.into());
     }
     Ok(report(
         clyote(server, id, admitted, argv)?,
@@ -936,7 +1322,7 @@ fn manifest_helper(
     ))
 }
 
-fn manifest_infer_schema(
+fn infer_schema(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
@@ -947,7 +1333,7 @@ fn manifest_infer_schema(
         arguments,
         id,
         admitted,
-        "infer-schema",
+        &["infer", "schema"],
         &[
             ("stream", "--stream"),
             ("max_pages", "--max-pages"),
@@ -956,7 +1342,7 @@ fn manifest_infer_schema(
     )
 }
 
-fn manifest_detect_pagination(
+fn detect_pagination(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
@@ -967,233 +1353,114 @@ fn manifest_detect_pagination(
         arguments,
         id,
         admitted,
-        "detect-pagination",
+        &["detect", "pagination"],
         &[("stream", "--stream"), ("max_requests", "--max-requests")],
     )
 }
 
-/// `clyote status` of one run, through a Pipeline document (`gcs`, `bigquery`, or `duckdb`).
+/// What reads the commit pointer of a destination: the environment has the credentials of the
+/// cloud and none of a source.
+fn pointer_command(
+    server: &Server,
+    id: &Value,
+    admitted: &Admitted,
+    argv: Vec<OsString>,
+) -> Result<Reply, Stop> {
+    let environment = ChildEnvironment::Status { cloud: true };
+    let captured = clyote_with(server, id, admitted, environment, argv)?;
+    Ok(report(captured, Shape::Json))
+}
+
 fn status(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["status", "--json", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
-    arguments.flag("run_id", "--run-id", &mut argv);
-    arguments.flag("limit", "--limit", &mut argv);
-    let command = command_for(
-        server,
-        &server.clyote,
-        ChildEnvironment::Status { cloud: true },
-    );
-    let captured = spawn(
-        server,
-        id,
-        admitted,
-        command,
-        argv,
-        CLYOTE_UNAVAILABLE,
-        "The clyote executable",
-    )?;
+    let mut argv = words(&["status", "--json"]);
+    arguments.flag("stage", "--stage", &mut argv);
+    name_pipeline(&mut argv, admitted);
+    let environment = stage_environment(arguments, ChildEnvironment::Status { cloud: true });
+    let captured = clyote_with(server, id, admitted, environment, argv)?;
     Ok(report(captured, Shape::Json))
 }
 
-/// `clyote state show` of one Pipeline: the committed state of its streams, with every cursor
-/// value left out (`--redact-cursors` is always given), through the same read-only environment
-/// as `status`.
-fn state_show(
+fn list_runs(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["list", "runs", "--json"]);
+    arguments.flag("limit", "--limit", &mut argv);
+    name_pipeline(&mut argv, admitted);
+    pointer_command(server, id, admitted, argv)
+}
+
+fn show_run(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["show", "run", "--json"]);
+    let pipeline = admitted.pipeline();
+    if !pipeline.as_os_str().is_empty() {
+        argv.push(path_flag("--pipeline", pipeline));
+    }
+    argv.push("--".into());
+    let file = admitted.path("run");
+    if file.as_os_str().is_empty() {
+        argv.push(arguments.required_text("run").into());
+    } else {
+        argv.push(file.into());
+    }
+    pointer_command(server, id, admitted, argv)
+}
+
+/// `clyote show state` of one Pipeline: the committed state of its streams, with every cursor
+/// value left out (`--redact-cursors` is always given).
+fn show_state(
     server: &Server,
     _arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["state", "show", "--json", "--redact-cursors", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
-    let command = command_for(
-        server,
-        &server.clyote,
-        ChildEnvironment::Status { cloud: true },
-    );
-    let captured = spawn(
-        server,
-        id,
-        admitted,
-        command,
-        argv,
-        CLYOTE_UNAVAILABLE,
-        "The clyote executable",
-    )?;
-    Ok(report(captured, Shape::Json))
+    let mut argv = words(&["show", "state", "--json", "--redact-cursors"]);
+    name_pipeline(&mut argv, admitted);
+    pointer_command(server, id, admitted, argv)
 }
 
-fn run(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    // `--quiet` keeps the progress events of the run out of the result; errors still come.
-    let mut argv = words(&["run", "--json", "--quiet", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
-    arguments.flag("max_runs", "--max-runs", &mut argv);
-    arguments.flag("idempotency_key", "--idempotency-key", &mut argv);
-    Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
-}
-
-/// `clyote state reset` of one stream. The command asks for the stream twice; the guard has
-/// already checked `confirm`, so the stream is repeated here for the command's own check.
-fn state_reset(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["state", "reset", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
-    arguments.flag("stream", "--stream-key", &mut argv);
-    arguments.flag("stream", "--confirm", &mut argv);
-    Ok(report(
-        clyote(server, id, admitted, argv)?,
-        Shape::Text("output"),
-    ))
-}
-
-/// `clyote-transform run` of the `transform` block of a Pipeline. Clyote Transform reads a `view` or `files` source and
-/// writes a `gcs` or `local` destination; the pipeline's documents are confined as for a companion.
-fn transform_run(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = words(&["run", "--json", "--quiet", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
-    arguments.flag("stage", "--stage", &mut argv);
-    arguments.flag("max_runs", "--max-runs", &mut argv);
-    arguments.flag("idempotency_key", "--idempotency-key", &mut argv);
-    Ok(report(
-        companion_run(server, id, admitted, Companion::Transform, argv, None)?,
-        Shape::Json,
-    ))
-}
-
-/// `clyote-enrich run` of the `enrich` block of a Pipeline. The operator must have approved the
-/// Pipeline's digest and the model endpoint must be allowed before Clyote Enrich starts: see
-/// [`check_enrich_pipeline`]. The token limits are Clyote Enrich's own, for every caller.
-fn enrich_run(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let path = admitted.pipeline();
-    let pinned = approved_enrich(server, path)?;
-    let mut argv = words(&["run", "--json", "--quiet", "--pipeline"]);
-    argv.push(path.into());
-    arguments.flag("stage", "--stage", &mut argv);
-    arguments.flag("max_runs", "--max-runs", &mut argv);
-    arguments.flag("idempotency_key", "--idempotency-key", &mut argv);
-    arguments.flag("backfill", "--backfill", &mut argv);
-    Ok(report(
-        companion_run(server, id, admitted, Companion::Enrich, argv, Some(&pinned))?,
-        Shape::Json,
-    ))
-}
-
-fn approved_enrich(server: &Server, path: &Path) -> Result<String, Stop> {
-    let pin = server.environment.iter().find_map(|(name, value)| {
-        (name == clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256)
-            .then_some(value)
-            .and_then(|value| value.to_str())
-    });
-    check_enrich_pipeline(path, &pointer("pipeline"), pin)
-}
-
-fn command_report(captured: Captured) -> Reply {
-    let mut reply = report(captured, Shape::Json);
-    let known = |code: &str| {
-        clyote_core::product::diagnostic::has_prefix(code)
-            && clyote_core::diagnostic_registry::lookup(code).is_some()
-    };
-    // The code of a failure is on standard error as a diagnostic, or in the error object of
-    // standard output, which the tool returns as `output` (CHANGELOG 0.1.0-rc.3, Breaking).
-    let on_stderr = reply.body["diagnostics"].as_array().is_some_and(|items| {
-        items
-            .iter()
-            .any(|item| item["code"].as_str().is_some_and(known))
-    });
-    if reply.is_error && !on_stderr && !output_codes(&reply.body).into_iter().any(known) {
-        let diagnostic = json!({
-            "code": "CLY-MCP-COMMAND-FAILED",
-            "message": "The command failed. Read its output and messages for details.",
-        });
-        if let Some(items) = reply.body["diagnostics"].as_array_mut() {
-            items.push(diagnostic);
-        } else {
-            reply.body["diagnostics"] = json!([diagnostic]);
-        }
-    }
-    reply
-}
-
-/// Check the budget and the operator-approved digest against the same Pipeline bytes.
-fn check_enrich_pipeline(path: &Path, argument: &str, pin: Option<&str>) -> Result<String, Stop> {
-    use std::io::Read;
-
-    let invalid = || {
-        Refusal::new(
-            ARGUMENT_INVALID,
-            argument,
-            "The Clyote Enrich Pipeline document cannot be read or parsed.",
-        )
-    };
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(16 * 1024 * 1024 + 1).read_to_end(&mut bytes))
-        .map_err(|_| invalid())?;
-    let document = clyote_core::transform::pipeline_document(&bytes).ok_or_else(invalid)?;
-    companion::check_enrich(&document, argument)?;
-    let digest = clyote_core::digest::sha256_hex(&bytes);
-    if !pin.is_some_and(|pin| pin.eq_ignore_ascii_case(&digest)) {
-        return Err(Refusal::new(
-            ARGUMENT_INVALID,
-            argument,
-            "The Clyote Enrich Pipeline must match the operator-approved CLYOTE_ENRICH_MCP_PIPELINE_SHA256 digest. The Pipeline sets the model pricing used to estimate spend.",
-        ).into());
-    }
-    Ok(digest)
-}
-
-/// The options of `pipeline add`, as the arguments of the tool name them: the name without `--`
+/// The options of `create stage`, as the arguments of the tool name them: the name without `--`
 /// and with `_` for `-`.
-const PIPELINE_ADD_OPTIONS: &[&str] = &[
-    "with",
-    "transform_stage",
+const STAGE_OPTIONS: &[&str] = &[
+    "kind",
     "transform_input",
     "transform_table",
     "transform_key",
-    "enrich_stage",
     "enrich_stream",
     "enrich_input",
     "enrich_taxonomy",
     "enrich_operation",
     "enrich_table",
     "enrich_key",
+    "enrich_provider",
+    "enrich_endpoint",
     "enrich_model",
+    "enrich_api_key_secret",
     "enrich_max_tokens",
     "enrich_period",
     "enrich_max_input_tokens_per_item",
     "enrich_max_output_tokens_per_item",
     "enrich_pricing",
+    "plan",
 ];
 
-/// `clyote pipeline add`: one stage inserted into a Pipeline document of the working
-/// directory. The command writes only that document and, for a Clyote Transform stage, starter SQL files
-/// named after its tables beside it. The taxonomy file it reads is confined here, because the
-/// command resolves it from the Pipeline's directory.
-fn pipeline_add(
+/// `clyote create stage`: one stage inserted into a Pipeline document of the working
+/// directory. The command writes only that document and, for a `transform` stage, starter SQL
+/// files named after its tables beside it. The taxonomy file it reads is confined here, because
+/// the command resolves it from the Pipeline's directory.
+fn create_stage(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
@@ -1206,10 +1473,19 @@ fn pipeline_add(
             .workdir
             .inside(directory, taxonomy, &pointer("enrich_taxonomy"))?;
     }
-    let mut argv = words(&["--json", "pipeline", "add", "--pipeline"]);
+    let mut argv = words(&["create", "stage", "--json", "--pipeline"]);
     argv.push(path.into());
-    for name in PIPELINE_ADD_OPTIONS {
-        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+    for name in STAGE_OPTIONS {
+        // The stream a stage reads is `--stream` for both kinds of stage.
+        let flag = match *name {
+            "enrich_stream" | "transform_input" => "--stream".to_owned(),
+            other => format!("--{}", other.replace('_', "-")),
+        };
+        arguments.flag(name, &flag, &mut argv);
+    }
+    if let Some(name) = arguments.text("name") {
+        argv.push("--".into());
+        argv.push(name.into());
     }
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
 }
@@ -1218,18 +1494,54 @@ fn pipeline_add(
 mod tests {
     use super::manifest::manifest_with_report;
     use super::refusal::{REFUSAL_CODES, REFUSED_OTHER, refusal_label};
+    use super::run::check_enrich_pipeline;
     use super::*;
 
     #[test]
     fn a_span_names_the_effective_effect_of_a_conditional_tool() {
         let tool = |name| TOOLS.iter().find(|tool| tool.name == name);
         let arguments = |value: Value| value.as_object().unwrap().clone();
-        assert_eq!(span_effect(tool("ops_gc"), &arguments(json!({}))), "none");
         assert_eq!(
-            span_effect(tool("ops_gc"), &arguments(json!({"delete": true}))),
+            span_effect(tool("ops_clean"), &arguments(json!({}))),
+            "none"
+        );
+        assert_eq!(
+            span_effect(tool("ops_clean"), &arguments(json!({"delete": true}))),
             "gc"
         );
+        assert_eq!(
+            span_effect(
+                tool("ops_clean"),
+                &arguments(json!({"delete": true, "cache": true}))
+            ),
+            "cache_prune"
+        );
         assert_eq!(span_effect(None, &arguments(json!({}))), "unknown");
+    }
+
+    #[test]
+    fn a_manifest_from_a_document_takes_what_differs_and_one_from_the_registry_takes_nothing() {
+        let tool = TOOLS
+            .iter()
+            .find(|tool| tool.name == "create_manifest")
+            .unwrap();
+        let checked = |value: Value| {
+            Arguments::checked(tool, value.as_object().unwrap())
+                .map(|_| ())
+                .map_err(|refusal| refusal.message)
+        };
+        let document = json!({"name": "a", "from_openapi": "o.json", "url": "https://a.example/",
+            "stream": ["orders"], "records_path": ["orders=data"], "primary_key": ["orders=id"],
+            "auth": "bearer"});
+        assert_eq!(checked(document), Ok(()));
+        for refused in [
+            json!({"name": "a", "url": "https://a.example/", "from_registry": true}),
+            json!({"name": "a", "from_openapi": "o.json", "from_registry": true}),
+            json!({"name": "a", "from_registry": true, "stream": ["orders"]}),
+            json!({"name": "a"}),
+        ] {
+            assert!(checked(refused.clone()).is_err(), "{refused}");
+        }
     }
 
     #[test]
@@ -1270,6 +1582,20 @@ mod tests {
             stderr_cut: false,
             timed_out: false,
         }
+    }
+
+    #[test]
+    fn a_refusal_without_a_code_keeps_its_words() {
+        let reply = command_report(captured(
+            2,
+            "",
+            r#"{"error":"refused","message":"these pipelines are not named: b. Add --keep b."}"#,
+        ));
+        assert!(reply.is_error);
+        assert_eq!(
+            reply.body["diagnostics"][0]["message"],
+            "these pipelines are not named: b. Add --keep b. Here: name them in the input `keep`."
+        );
     }
 
     #[test]
@@ -1391,7 +1717,7 @@ mod tests {
 
     #[test]
     fn arguments_are_checked_for_presence_type_and_range() {
-        let tool = TOOLS.iter().find(|tool| tool.name == "dry_run").unwrap();
+        let tool = TOOLS.iter().find(|tool| tool.name == "sample").unwrap();
         let check = |value: Value| {
             let arguments = value.as_object().unwrap().clone();
             Arguments::checked(tool, &arguments)
@@ -1399,10 +1725,7 @@ mod tests {
                 .map_err(|refusal| refusal.path)
         };
         assert_eq!(check(json!({"pipeline": "c.yaml"})), Ok(()));
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "sample_pages": 10})),
-            Ok(())
-        );
+        assert_eq!(check(json!({"pipeline": "c.yaml", "pages": 10})), Ok(()));
         assert_eq!(check(json!({})), Err("/arguments/pipeline".to_owned()));
         assert_eq!(
             check(json!({"pipeline": 7})),
@@ -1410,8 +1733,8 @@ mod tests {
         );
         for pages in [json!(0), json!(11), json!("2"), json!(-1), json!(1.5)] {
             assert_eq!(
-                check(json!({"pipeline": "c.yaml", "sample_pages": pages})),
-                Err("/arguments/sample_pages".to_owned())
+                check(json!({"pipeline": "c.yaml", "pages": pages})),
+                Err("/arguments/pages".to_owned())
             );
         }
     }
@@ -1434,6 +1757,18 @@ mod tests {
     /// that has a tool or that no tree lists.
     const EXCLUDED: &[(&str, &str)] = &[
         (
+            "clyote remove pipeline",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote remove manifest",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote remove stage",
+            "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
             "clyote completions",
             "Shell setup is performed outside MCP.",
         ),
@@ -1442,52 +1777,40 @@ mod tests {
             "This is a long-lived HTTP service with its own clients.",
         ),
         (
-            "clyote serve-token-digest",
+            "clyote serve token-digest",
             "This is an offline helper that reads a token from standard input, and the token must not pass through the agent.",
         ),
         (
-            "clyote transform",
-            "It starts the clyote-transform executable, and the transform_ tools below run its commands.",
-        ),
-        (
             "clyote enrich",
-            "It starts the clyote-enrich executable, and the enrich_ tools below run its commands.",
+            "It starts the `clyote enrich` commands, and the enrich_ tools below run them.",
         ),
         (
             "clyote ops",
-            "It starts the clyote-ops executable, and the ops_ tools below run its commands.",
+            "It starts the `clyote ops` commands, and the ops_ tools below run them.",
         ),
         (
             "clyote mcp",
             "It starts this server, which no tool can start.",
         ),
         (
-            "clyote-transform serve",
-            "This is a long-lived service triggered by upstream commits.",
-        ),
-        (
-            "clyote-transform completions",
+            "clyote transform completions",
             "Shell setup is performed outside MCP.",
         ),
         (
-            "clyote-enrich eval",
+            "clyote transform help",
+            "It is the help of a command that `clyote` covers with its own verbs.",
+        ),
+        (
+            "clyote enrich eval",
             "It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell.",
         ),
         (
-            "clyote-enrich ledger release",
+            "clyote enrich ledger release",
             "The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell.",
-        ),
-        (
-            "clyote-enrich completions",
-            "Shell setup is performed outside MCP.",
-        ),
-        (
-            "clyote-ops completions",
-            "Shell setup is performed outside MCP.",
         ),
     ];
 
-    /// The leaf commands of `clyote`, `clyote-transform`, `clyote-enrich` and `clyote-ops` against
+    /// The leaf commands of `clyote`, `clyote-transform`, `clyote enrich` and `clyote ops` against
     /// the catalog and the table of `docs/operations/mcp.md`, in both directions.
     ///
     /// The binaries are crates of their own with no library, so the server cannot call their
@@ -1495,7 +1818,7 @@ mod tests {
     /// test compares its real `help --json` (the walk of its clap tree, hidden commands left out)
     /// with its golden, so a command added to a tree changes the golden, and the golden then
     /// reaches this test. The chain is a gap in a build that turns off the golden comparison
-    /// (`clyote`: `iceberg-rest`; `clyote-ops`: `gcs` with `http`).
+    /// (`clyote`: `iceberg-rest`; `clyote ops`: `gcs` with `http`).
     #[test]
     fn every_golden_command_has_one_tool_or_an_exclusion() {
         let trees = [
@@ -1539,9 +1862,9 @@ mod tests {
                 let verb = path.join("_").replace('-', "_");
                 let (prefix, companion) = match binary {
                     "clyote" => ("", None),
-                    "clyote-transform" => ("transform_", Some(Companion::Transform)),
-                    "clyote-enrich" => ("enrich_", Some(Companion::Enrich)),
-                    "clyote-ops" => ("ops_", Some(Companion::Ops)),
+                    "clyote transform" => ("transform_", Some(Companion::Transform)),
+                    "clyote enrich" => ("enrich_", Some(Companion::Enrich)),
+                    "clyote ops" => ("ops_", Some(Companion::Ops)),
                     _ => panic!("unexpected binary {binary}"),
                 };
                 let expected = format!("{prefix}{verb}");
@@ -1594,8 +1917,222 @@ mod tests {
         );
     }
 
+    /// The words one call gave an executable, against the `help --json` tree of its binary: what is
+    /// wrong with them, one line each.
+    #[cfg(unix)]
+    fn refused_by_the_tree(tree: &Value, words: &[&str]) -> Vec<String> {
+        let path_of = |command: &Value| -> Vec<String> {
+            let path = command["path"].as_array().unwrap().iter();
+            path.map(|word| word.as_str().unwrap().to_owned()).collect()
+        };
+        let commands = tree["commands"].as_array().unwrap().iter();
+        let Some((path, command)) = commands
+            .map(|command| (path_of(command), command))
+            .filter(|(path, _)| words.len() >= path.len() && path[..] == words[..path.len()])
+            .max_by_key(|(path, _)| path.len())
+        else {
+            return vec![format!("no command of the tree starts {words:?}")];
+        };
+        let name = path.join(" ");
+        let arguments: Vec<&Value> = (command["arguments"].as_array().unwrap().iter())
+            .chain(tree["global_arguments"].as_array().unwrap())
+            .collect();
+        let mut wrong = Vec::new();
+        let mut positionals = 0;
+        let mut only_positionals = false;
+        let mut rest = words[path.len()..].iter();
+        while let Some(word) = rest.next() {
+            if !only_positionals && *word == "--" {
+                only_positionals = true;
+            } else if !only_positionals && word.starts_with("--") {
+                let (option, joined) = match word.split_once('=') {
+                    Some((option, _)) => (option, true),
+                    None => (*word, false),
+                };
+                let declared = arguments.iter().find(|a| a["long"] == option);
+                let Some(declared) = declared else {
+                    wrong.push(format!("`{name}` has no {option}"));
+                    continue;
+                };
+                let boolean = declared["value_type"] == "boolean";
+                if declared["deprecated"] == true {
+                    wrong.push(format!(
+                        "{option} of `{name}` is deprecated: send the position"
+                    ));
+                }
+                if boolean && joined {
+                    wrong.push(format!("{option} of `{name}` takes no value"));
+                } else if !boolean && !joined && rest.next().is_none() {
+                    wrong.push(format!("{option} of `{name}` needs a value"));
+                }
+            } else {
+                positionals += 1;
+            }
+        }
+        let taken: Vec<&&Value> = (arguments.iter())
+            .filter(|a| a["positional"].is_string())
+            .collect();
+        if positionals > taken.len() && !taken.iter().any(|a| a["repeatable"] == true) {
+            wrong.push(format!(
+                "`{name}` takes {} positional values, not {positionals}: {words:?}",
+                taken.len()
+            ));
+        }
+        wrong
+    }
+
+    /// A tool names its command's options itself, and a name the command does not have fails only
+    /// when the tool is called. Every tool is called with every argument, without each one, and
+    /// with each boolean alone. `/bin/sh` stands for the executables and writes down what it was
+    /// given, which is held against the goldens of the command trees: no `clyote` is started.
+    #[cfg(unix)]
     #[test]
-    fn ops_migrate_is_destructive_unless_it_is_a_dry_run() {
+    fn every_option_a_tool_sends_is_one_its_command_takes() {
+        let tree = |golden: &str| -> Value { serde_json::from_str(golden).unwrap() };
+        let clyote = tree(include_str!(
+            "../../extract/tests/fixtures/help/clyote-help.golden.json"
+        ));
+        let transform = tree(include_str!(
+            "../../transform/tests/fixtures/help/transform-help.golden.json"
+        ));
+        let enrich = tree(include_str!(
+            "../../enrich/tests/fixtures/help/enrich-help.golden.json"
+        ));
+        let ops = tree(include_str!(
+            "../../ops/tests/fixtures/help/clyote-ops-help.golden.json"
+        ));
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-words-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("work/pipelines")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let work = dir.join("work");
+        let log = dir.join("words.log");
+        let script = format!(
+            "{{ printf '%s\\n' \"$0\" \"$@\"; echo --end--; }} >> '{}'\n",
+            log.display()
+        );
+        for golden in [&clyote, &transform, &enrich, &ops] {
+            for command in golden["commands"].as_array().unwrap() {
+                let first = command["path"][0].as_str().unwrap();
+                std::fs::write(work.join(first), &script).unwrap();
+            }
+        }
+        let pipeline = work.join("pipelines/c.yaml");
+        std::fs::write(&pipeline, "kind: pipeline\nid: c\nsource:\n  manifest: s\n").unwrap();
+        let file = work.join("file");
+        // A path an argument names beside the Pipeline, such as a taxonomy.
+        std::fs::write(work.join("pipelines/x"), "").unwrap();
+        let pin = clyote_core::digest::sha256_hex(std::fs::read(&pipeline).unwrap());
+        let mut server = Server {
+            workdir: Workdir::open(&work).unwrap(),
+            allow_effects: false,
+            clyote: crate::companion::beside("/bin/sh"),
+            companions: Executables::default(),
+            feature_commands: Default::default(),
+            environment: vec![(
+                clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256.into(),
+                pin.into(),
+            )],
+            mask: Mask::new(&[]),
+            running: Default::default(),
+            policy: crate::guard::Policy::open(),
+            audit: None,
+        };
+        for companion in [Companion::Transform, Companion::Enrich, Companion::Ops] {
+            let located = crate::companion::beside("/bin/sh");
+            server.companions.set(companion, located);
+        }
+
+        let mut wrong = std::collections::BTreeSet::new();
+        // `help` passes the words it is asked about, and `explain` starts nothing.
+        for tool in TOOLS
+            .iter()
+            .filter(|tool| !matches!(tool.name, "help" | "explain"))
+        {
+            let full: Map<String, Value> = (tool.properties.iter())
+                .map(|property| {
+                    let value = match property.kind {
+                        Kind::Boolean => json!(true),
+                        Kind::Integer { min, .. } => json!(min),
+                        Kind::Choice(choices) => json!(choices[0]),
+                        Kind::TextList { secrets: true } => json!(["a=env:A"]),
+                        Kind::TextList { .. } | Kind::Texts { .. } | Kind::Pipelines { .. } => {
+                            json!(["a=b"])
+                        }
+                        _ => json!("x"),
+                    };
+                    (property.name.to_owned(), value)
+                })
+                .collect();
+            let booleans: Vec<&str> = (tool.properties.iter())
+                .filter(|property| matches!(property.kind, Kind::Boolean))
+                .map(|property| property.name)
+                .collect();
+            let mut bare = full.clone();
+            bare.retain(|name, _| !booleans.contains(&name.as_str()));
+            let mut calls = vec![full.clone(), bare.clone()];
+            for property in tool.properties {
+                let mut without = full.clone();
+                without.remove(property.name);
+                calls.push(without);
+            }
+            for name in &booleans {
+                let mut one = bare.clone();
+                one.insert((*name).to_owned(), json!(true));
+                calls.push(one);
+            }
+            let golden = match tool.companion {
+                None => &clyote,
+                Some(Companion::Transform) => &transform,
+                Some(Companion::Enrich) => &enrich,
+                Some(Companion::Ops) => &ops,
+            };
+            let _ = std::fs::remove_file(&log);
+            for (index, given) in calls.iter().enumerate() {
+                let mut pipelines = Vec::new();
+                let mut paths = Vec::new();
+                let mut kept = Vec::new();
+                for property in tool.properties {
+                    if !given.contains_key(property.name) {
+                        continue;
+                    }
+                    match property.kind {
+                        // What `Use` asks of a document is judged elsewhere: `Read` asks least,
+                        // and the call only has to pass the last look before its child starts.
+                        Kind::Pipeline(_) => {
+                            pipelines.push((pipeline.clone(), Use::Read));
+                            paths.push((property.name, pipeline.clone()));
+                        }
+                        Kind::Path
+                        | Kind::OutputPath
+                        | Kind::Bundle
+                        | Kind::ServeProject
+                        | Kind::NameOrFile => paths.push((property.name, file.clone())),
+                        Kind::Pipelines { .. } => kept.push(pipeline.clone()),
+                        _ => {}
+                    }
+                }
+                let admitted = crate::guard::Admitted::for_test(pipelines, paths, kept);
+                let _ = (tool.call)(&server, &Arguments(given), &json!(1), &admitted);
+                // The first call has every argument.
+                if index == 0 && !log.exists() {
+                    wrong.insert(format!("{}: started no command", tool.name));
+                }
+            }
+            let said = std::fs::read_to_string(&log).unwrap_or_default();
+            for call in said.split("--end--\n").filter(|call| !call.is_empty()) {
+                let words: Vec<&str> = call.lines().collect();
+                for line in refused_by_the_tree(golden, &words) {
+                    wrong.insert(format!("{}: {line}", tool.name));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ops_migrate_is_destructive_unless_it_is_a_plan() {
         let tool = TOOLS
             .iter()
             .find(|tool| tool.name == "ops_migrate")
@@ -1605,26 +2142,26 @@ mod tests {
         let arguments = |value: Value| value.as_object().unwrap().clone();
         for destructive in [
             json!({}),
-            json!({"dry_run": false}),
-            // Only the boolean `true` is a dry run; the argument check refuses the text.
-            json!({"dry_run": "true"}),
+            json!({"plan": false}),
+            // Only the boolean `true` is a plan; the argument check refuses the text.
+            json!({"plan": "true"}),
         ] {
             let class = tool.class_for(&arguments(destructive));
             assert!(class.is_destructive());
             assert_eq!(class.effect(), "migrate");
         }
-        let dry = arguments(json!({"dry_run": true}));
-        assert!(!tool.class_for(&dry).has_effect());
-        assert_eq!(span_effect(Some(tool), &dry), "none");
+        let planned = arguments(json!({"plan": true}));
+        assert!(!tool.class_for(&planned).has_effect());
+        assert_eq!(span_effect(Some(tool), &planned), "none");
         assert_eq!(span_effect(Some(tool), &arguments(json!({}))), "migrate");
 
         let schema = input_schema(tool);
         assert_eq!(schema["required"], json!(["pipeline"]));
         assert_eq!(schema["properties"].as_object().unwrap().len(), 4);
-        for name in ["pipeline", "dry_run", "timeout_seconds", "confirm"] {
+        for name in ["pipeline", "plan", "timeout_seconds", "confirm"] {
             assert!(schema["properties"].get(name).is_some(), "{name}");
         }
-        assert_eq!(schema["properties"]["dry_run"]["type"], "boolean");
+        assert_eq!(schema["properties"]["plan"]["type"], "boolean");
         assert_eq!(schema["properties"]["timeout_seconds"]["minimum"], 1);
         assert_eq!(schema["properties"]["timeout_seconds"]["maximum"], 900);
 
@@ -1636,7 +2173,7 @@ mod tests {
         };
         assert_eq!(check(json!({"pipeline": "c.yaml"})), Ok(()));
         assert_eq!(
-            check(json!({"pipeline": "c.yaml", "dry_run": true, "timeout_seconds": 900})),
+            check(json!({"pipeline": "c.yaml", "plan": true, "timeout_seconds": 900})),
             Ok(())
         );
         assert_eq!(
@@ -1645,8 +2182,8 @@ mod tests {
         );
         assert_eq!(check(json!({})), Err("/arguments/pipeline".to_owned()));
         assert_eq!(
-            check(json!({"pipeline": "c.yaml", "dry_run": "yes"})),
-            Err("/arguments/dry_run".to_owned())
+            check(json!({"pipeline": "c.yaml", "plan": "yes"})),
+            Err("/arguments/plan".to_owned())
         );
         for seconds in [json!(0), json!(901), json!("5"), json!(-1), json!(1.5)] {
             assert_eq!(
@@ -1692,36 +2229,182 @@ mod tests {
     }
 
     #[test]
-    fn status_takes_a_pipeline_with_a_run_id_or_a_limit_only() {
-        let tool = TOOLS.iter().find(|tool| tool.name == "status").unwrap();
+    fn status_and_list_runs_take_a_pipeline_and_no_run_id() {
+        let status = TOOLS.iter().find(|tool| tool.name == "status").unwrap();
         for valid in [
-            json!({"pipeline": "c.yaml", "run_id": "r"}),
             json!({"pipeline": "c.yaml"}),
-            json!({"pipeline": "c.yaml", "limit": 20}),
+            json!({"pipeline": "c.yaml", "stage": "clean"}),
         ] {
-            assert!(Arguments::checked(tool, valid.as_object().unwrap()).is_ok());
+            assert!(Arguments::checked(status, valid.as_object().unwrap()).is_ok());
         }
-        for rejected in [
-            json!({"run_id": "r"}),
-            json!({"pipeline": "c.yaml", "limit": 0}),
-            json!({"pipeline": "c.yaml", "limit": 101}),
-            json!({"pipeline_id": "c", "run_id": "r", "pipeline": "c.yaml"}),
-            json!({"run_id": "r", "database": "d.duckdb"}),
+        let runs = TOOLS.iter().find(|tool| tool.name == "list_runs").unwrap();
+        assert!(
+            Arguments::checked(
+                runs,
+                json!({"pipeline": "c.yaml", "limit": 20})
+                    .as_object()
+                    .unwrap()
+            )
+            .is_ok()
+        );
+        for (tool, rejected) in [
+            (status, json!({"pipeline": "c.yaml", "run_id": "r"})),
+            (status, json!({})),
+            (runs, json!({"pipeline": "c.yaml", "limit": 0})),
+            (runs, json!({"pipeline": "c.yaml", "limit": 101})),
         ] {
             let err = Arguments::checked(tool, rejected.as_object().unwrap())
                 .err()
                 .unwrap();
             assert_eq!(err.code, ARGUMENT_INVALID, "{rejected}");
         }
-        let schema = input_schema(tool);
-        assert!(schema.get("oneOf").is_none());
-        assert_eq!(schema["required"], json!(["pipeline"]));
-        assert_eq!(schema["properties"]["limit"]["maximum"], 100);
+        assert_eq!(input_schema(runs)["properties"]["limit"]["maximum"], 100);
+    }
+
+    /// What a command takes only beside another argument is refused without it, and a run that
+    /// may spend says how many runs.
+    #[test]
+    fn an_argument_that_needs_another_is_refused_alone() {
+        let check = |name: &str, value: Value| {
+            let tool = TOOLS.iter().find(|tool| tool.name == name).unwrap();
+            Arguments::checked(tool, value.as_object().unwrap())
+                .map(|_| ())
+                .map_err(|refusal| refusal.path)
+        };
+        for (name, alone, path) in [
+            ("sample", json!({"pipeline": "c", "state": "s"}), "state"),
+            (
+                "sample",
+                json!({"pipeline": "c", "all": false, "max_returned_records": 1}),
+                "max_returned_records",
+            ),
+            ("sample", json!({"pipeline": "c", "input": "i"}), "input"),
+            (
+                "create_manifest",
+                json!({"name": "a", "url": "https://a.test", "force": true}),
+                "force",
+            ),
+            ("run", json!({"pipeline": "c", "backfill": "a"}), "backfill"),
+            (
+                "sample",
+                json!({"pipeline": "c", "stage": "t", "pages": 2}),
+                "pages",
+            ),
+            (
+                "sample",
+                json!({"pipeline": "c", "stage": "t", "all": true}),
+                "all",
+            ),
+            (
+                "infer_schema",
+                json!({"pipeline": "c", "source_secret": ["t=env:T"]}),
+                "source_secret",
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "with_enrich": true, "confirm": "c:enrich"}),
+                "max_runs",
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "step": "enrich", "confirm": "c:enrich"}),
+                "max_runs",
+            ),
+        ] {
+            assert_eq!(
+                check(name, alone),
+                Err(format!("/arguments/{path}")),
+                "{name}"
+            );
+        }
+        for (name, given) in [
+            (
+                "sample",
+                json!({"pipeline": "c", "all": true, "state": "s"}),
+            ),
+            (
+                "sample",
+                json!({"pipeline": "c", "stage": "t", "input": "i"}),
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "with_enrich": true, "plan": true}),
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "with_enrich": true, "max_runs": 1}),
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "step": "enrich", "plan": true}),
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "step": "enrich", "max_runs": 1}),
+            ),
+        ] {
+            assert_eq!(check(name, given), Ok(()), "{name}");
+        }
+    }
+
+    /// One verb has one tool, so the class is that of the call: the form that writes nothing
+    /// reads, and only `with_enrich` and the enrich step spend.
+    #[test]
+    fn the_class_of_a_verb_follows_its_arguments() {
+        let effect = |name: &str, value: Value| {
+            let tool = TOOLS.iter().find(|tool| tool.name == name).unwrap();
+            tool.class_for(value.as_object().unwrap()).effect()
+        };
+        for (name, arguments, expected) in [
+            ("run", json!({}), "writes_destination"),
+            ("run", json!({"with_enrich": true}), "spends"),
+            ("run", json!({"with_enrich": true, "plan": true}), "none"),
+            ("run", json!({"step": "enrich"}), "spends"),
+            ("run", json!({"step": "enrich", "plan": true}), "none"),
+            ("run", json!({"step": "extract"}), "writes_destination"),
+            ("run", json!({"step": "transform"}), "writes_destination"),
+            ("run", json!({"plan": "true"}), "writes_destination"),
+            ("repair", json!({"dedup": "skip_existing"}), "repair"),
+            ("repair", json!({}), "repair_replace"),
+            ("repair", json!({"plan": true}), "none"),
+            ("repair", json!({"abandon": "r"}), "repair_abandon"),
+            ("repair", json!({"abandon": "r", "plan": true}), "none"),
+            ("ops_iceberg", json!({"plan": true}), "none"),
+            ("ops_clean", json!({}), "none"),
+            ("ops_clean", json!({"cache": true}), "writes_destination"),
+            ("ops_repartition", json!({"out": "p.json"}), "writes_files"),
+            (
+                "ops_repartition",
+                json!({"from_plan": "p.json"}),
+                "repartition_apply",
+            ),
+            ("reset_state", json!({}), "state_reset"),
+            ("reset_state", json!({"plan": true}), "none"),
+            ("create_manifest", json!({}), "none"),
+            (
+                "create_manifest",
+                json!({"from_registry": true}),
+                "writes_files",
+            ),
+            (
+                "create_manifest",
+                json!({"from_registry": true, "plan": true}),
+                "none",
+            ),
+            ("create_pipeline", json!({}), "writes_files"),
+            ("create_pipeline", json!({"plan": true}), "none"),
+        ] {
+            assert_eq!(
+                effect(name, arguments.clone()),
+                expected,
+                "{name} {arguments}"
+            );
+        }
     }
 
     #[test]
-    fn state_show_takes_a_pipeline_only_and_reads() {
-        let tool = TOOLS.iter().find(|tool| tool.name == "state_show").unwrap();
+    fn show_state_takes_a_pipeline_only_and_reads() {
+        let tool = TOOLS.iter().find(|tool| tool.name == "show_state").unwrap();
         assert!(!tool.class.has_effect());
         let schema = input_schema(tool);
         assert_eq!(schema["required"], json!(["pipeline"]));
@@ -1738,44 +2421,50 @@ mod tests {
     }
 
     #[test]
-    fn pipeline_add_writes_files_and_gives_a_repeated_option_once_for_each_item() {
+    fn create_stage_writes_files_and_gives_a_repeated_option_once_for_each_item() {
         let tool = TOOLS
             .iter()
-            .find(|tool| tool.name == "pipeline_add")
+            .find(|tool| tool.name == "create_stage")
             .unwrap();
         assert_eq!(tool.class.effect(), "writes_files");
         assert!(tool.class.has_effect() && !tool.network);
+        // With `plan` the call writes nothing, so it needs no permission to.
+        let planned = json!({"plan": true});
+        let planned = planned.as_object().unwrap();
+        assert!(!tool.class_for(planned).has_effect());
+        assert!(tool.class_for(&Map::new()).has_effect());
+        let mut argv = Vec::new();
+        Arguments(planned).flag("plan", "--plan", &mut argv);
+        assert_eq!(argv, ["--plan"]);
         let schema = input_schema(tool);
-        assert_eq!(schema["required"], json!(["pipeline", "with"]));
+        assert_eq!(schema["required"], json!(["pipeline", "kind"]));
         assert_eq!(schema["properties"]["transform_input"]["type"], "array");
-        // Every option of the command but `--pipeline` is an argument of the same name.
-        for name in PIPELINE_ADD_OPTIONS {
+        // Every option of the command but `--pipeline` is an argument of the same name, beside
+        // the stage's `name`.
+        for name in STAGE_OPTIONS {
             assert!(schema["properties"].get(*name).is_some(), "{name}");
         }
         assert_eq!(
             schema["properties"].as_object().unwrap().len(),
-            PIPELINE_ADD_OPTIONS.len() + 1
+            STAGE_OPTIONS.len() + 2
         );
         let given = json!({
             "pipeline": "c.yaml",
-            "with": "transform",
+            "kind": "transform",
             "transform_input": ["items", "other:orders=other_orders"],
         });
         let arguments = Arguments::checked(tool, given.as_object().unwrap())
             .ok()
             .unwrap();
         let mut argv = Vec::new();
-        arguments.flag("transform_input", "--transform-input", &mut argv);
+        arguments.flag("transform_input", "--stream", &mut argv);
         assert_eq!(
             argv,
-            [
-                "--transform-input=items",
-                "--transform-input=other:orders=other_orders"
-            ]
+            ["--stream=items", "--stream=other:orders=other_orders"]
         );
         for wrong in [json!("items"), json!([]), json!([""]), json!([1])] {
             let given =
-                json!({"pipeline": "c.yaml", "with": "transform", "transform_input": wrong});
+                json!({"pipeline": "c.yaml", "kind": "transform", "transform_input": wrong});
             assert!(
                 Arguments::checked(tool, given.as_object().unwrap()).is_err(),
                 "{wrong}"
@@ -1783,21 +2472,365 @@ mod tests {
         }
     }
 
+    /// Whatever makes a call delete or reset, the tool takes `confirm`, and only the exact text
+    /// passes.
     #[test]
-    fn enrich_run_has_no_default_that_spends() {
-        let tool = TOOLS.iter().find(|tool| tool.name == "enrich_run").unwrap();
-        let schema = input_schema(tool);
-        assert_eq!(schema["required"], json!(["pipeline", "max_runs"]));
-        assert!(schema["properties"]["max_runs"].get("default").is_none());
-        assert!(
-            tool.description
-                .contains("No argument has a default that spends")
+    fn every_call_that_deletes_needs_the_typed_confirmation() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-confirm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pipeline = dir.join("pipeline.yaml");
+        std::fs::write(&pipeline, "id: orders\n").unwrap();
+        let mut seen = 0;
+        for tool in TOOLS {
+            let flags = tool
+                .properties
+                .iter()
+                .filter(|property| matches!(property.kind, Kind::Boolean))
+                .map(|property| Some(property.name));
+            for flag in std::iter::once(None).chain(flags) {
+                let mut arguments = Map::new();
+                if let Some(flag) = flag {
+                    arguments.insert(flag.to_owned(), json!(true));
+                }
+                let Class::Deletes { effect, scope } = tool.class_for(&arguments) else {
+                    continue;
+                };
+                seen += 1;
+                assert!(
+                    tool.properties
+                        .iter()
+                        .any(|property| property.name == "confirm"),
+                    "{}",
+                    tool.name
+                );
+                let mut expected = format!("orders:{effect}");
+                if let Some(scope) = scope {
+                    arguments.insert(scope.to_owned(), json!("items"));
+                    expected.push_str(":items");
+                }
+                let wrong = [
+                    None,
+                    Some(json!(true)),
+                    Some(json!("orders")),
+                    Some(json!(format!("other:{effect}"))),
+                    Some(json!(format!("{expected} "))),
+                ];
+                for wrong in wrong {
+                    let mut given = arguments.clone();
+                    if let Some(wrong) = wrong {
+                        given.insert("confirm".to_owned(), wrong);
+                    }
+                    let refusal =
+                        crate::guard::confirmed(&pipeline, &Arguments(&given), effect, scope)
+                            .unwrap_err();
+                    assert_eq!(
+                        refusal.code,
+                        crate::guard::CONFIRM_REQUIRED,
+                        "{}",
+                        tool.name
+                    );
+                }
+                arguments.insert("confirm".to_owned(), json!(expected));
+                assert!(
+                    crate::guard::confirmed(&pipeline, &Arguments(&arguments), effect, scope)
+                        .is_ok(),
+                    "{}",
+                    tool.name
+                );
+            }
+        }
+        assert!(seen > 3, "{seen}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every tool that can delete or rewrite, with every set of its switches. Without the typed
+    /// confirmation a form that does either starts no command, and no other form says `--yes`.
+    /// With it, the command of each of them is reached, so the walk is known to get that far.
+    #[cfg(unix)]
+    #[test]
+    fn a_call_without_the_typed_confirmation_never_says_yes() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-consent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        std::fs::write(
+            dir.join("pipeline.yaml"),
+            "api_version: clyote/v1\nkind: pipeline\nid: orders\ndestination:\n  manifest: local\n  config:\n    path: data\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("input.json"), "{}").unwrap();
+        // `/bin/sh` stands for every executable: it runs the file that the first word of a command
+        // names in the working directory, which records the words it got.
+        let log = dir.join("words.log");
+        for word in [
+            "cache",
+            "clean",
+            "detect",
+            "flat-parts",
+            "gc",
+            "history",
+            "iceberg",
+            "migrate",
+            "repair",
+            "repartition",
+            "reset",
+            "run",
+            "taxonomy",
+        ] {
+            let script = format!("echo \"$0 $*\" >> '{}'\n", log.display());
+            std::fs::write(dir.join(word), script).unwrap();
+        }
+        let shell = || crate::companion::beside("/bin/sh");
+        let mut companions = Executables::default();
+        for companion in Companion::ALL {
+            companions.set(companion, shell());
+        }
+        let server = Server {
+            workdir: Workdir::open(&dir).unwrap(),
+            allow_effects: true,
+            clyote: shell(),
+            companions,
+            feature_commands: FEATURE_COMMANDS.iter().map(|entry| entry.0).collect(),
+            environment: Vec::new(),
+            mask: Mask::new(&[]),
+            running: Default::default(),
+            policy: crate::guard::Policy::new(Vec::new(), Vec::new(), usize::MAX),
+            audit: None,
+        };
+        // The words of the command a call starts, empty when it starts none.
+        let started = |tool: &Tool, arguments: &Map<String, Value>| {
+            let _ = std::fs::remove_file(&log);
+            let (_, label) = dispatch(&server, tool.name, arguments, &json!(1));
+            let words = std::fs::read_to_string(&log).unwrap_or_default();
+            (words, label)
+        };
+        // The forms a verb takes beside its required arguments and its switches.
+        let more = |tool: &Tool| -> Vec<Value> {
+            match tool.name {
+                "repair" => vec![
+                    json!({}),
+                    json!({"dedup": "skip_existing"}),
+                    json!({"abandon": "r1"}),
+                ],
+                "ops_repartition" => vec![
+                    json!({"out": "out.json"}),
+                    json!({"from_plan": "input.json"}),
+                ],
+                _ => vec![json!({})],
+            }
+        };
+        let mut walked = 0;
+        for tool in TOOLS {
+            let switches: Vec<&str> = tool
+                .properties
+                .iter()
+                .filter(|property| matches!(property.kind, Kind::Boolean))
+                .map(|property| property.name)
+                .collect();
+            let forms: Vec<Map<String, Value>> = more(tool)
+                .iter()
+                .flat_map(|extra| (0..1u32 << switches.len()).map(move |set| (extra, set)))
+                .map(|(extra, set)| {
+                    let mut form = extra.as_object().cloned().unwrap_or_default();
+                    for property in tool.properties {
+                        // A plan file says its own streams, so `--stream` is not given with it.
+                        let stream = property.name == "stream" && !form.contains_key("from_plan");
+                        if !property.required && !stream {
+                            continue;
+                        }
+                        let value = match property.kind {
+                            Kind::Pipeline(_) => json!("pipeline.yaml"),
+                            Kind::Path => json!("input.json"),
+                            Kind::OutputPath => json!("out.json"),
+                            Kind::Text => json!("items"),
+                            Kind::Integer { min, .. } => json!(min),
+                            Kind::Choice(choices) => json!(choices[0]),
+                            _ => continue,
+                        };
+                        form.insert(property.name.to_owned(), value);
+                    }
+                    for (bit, switch) in switches.iter().enumerate() {
+                        if set & (1 << bit) != 0 {
+                            form.insert((*switch).to_owned(), json!(true));
+                        }
+                    }
+                    form
+                })
+                .collect();
+            if !forms
+                .iter()
+                .any(|form| tool.class_for(form).is_destructive())
+            {
+                continue;
+            }
+            walked += 1;
+            let mut reached = false;
+            for form in &forms {
+                let class = tool.class_for(form);
+                for confirm in [None, Some(json!(true)), Some(json!("orders"))] {
+                    let mut given = form.clone();
+                    if let Some(confirm) = confirm {
+                        given.insert("confirm".to_owned(), confirm);
+                    }
+                    let (words, _) = started(tool, &given);
+                    let said: Vec<&str> = words.split_whitespace().collect();
+                    assert!(
+                        !said.contains(&"--yes") && !said.contains(&"--delete"),
+                        "{} {given:?}: {words}",
+                        tool.name
+                    );
+                    if class.is_destructive() {
+                        assert!(words.is_empty(), "{} {given:?}: {words}", tool.name);
+                    }
+                    // A command that removes unless told otherwise is told to only look.
+                    let asks = ["reset", "clean", "migrate", "iceberg"];
+                    if said
+                        .first()
+                        .is_some_and(|script| asks.iter().any(|word| script.ends_with(word)))
+                    {
+                        assert!(said.contains(&"--plan"), "{} {given:?}: {words}", tool.name);
+                    }
+                }
+                if let Class::Deletes { effect, scope } = class {
+                    let mut given = form.clone();
+                    let mut confirm = format!("orders:{effect}");
+                    if let Some(scope) = scope {
+                        confirm.push(':');
+                        confirm.push_str(given[scope].as_str().unwrap());
+                    }
+                    given.insert("confirm".to_owned(), json!(confirm));
+                    let (words, label) = started(tool, &given);
+                    reached |= !words.is_empty();
+                    assert!(
+                        !words.is_empty() || label != NOT_REFUSED,
+                        "{} {given:?} started nothing and said nothing",
+                        tool.name
+                    );
+                }
+            }
+            assert!(
+                reached,
+                "{}: no confirmed form started its command",
+                tool.name
+            );
+        }
+        assert!(walked >= 8, "{walked}");
+
+        // What spends: without the typed confirmation, the command is told to only plan.
+        let run = TOOLS.iter().find(|tool| tool.name == "run").unwrap();
+        // `with_enrich` and `step: enrich` ask the same thing, so both are confirmed alike.
+        for spending in [
+            json!({"pipeline": "pipeline.yaml", "with_enrich": true}),
+            json!({"pipeline": "pipeline.yaml", "step": "enrich"}),
+        ] {
+            for confirm in [None, Some("orders"), Some("orders:enrich ")] {
+                let mut given = spending.clone();
+                if let Some(confirm) = confirm {
+                    given["confirm"] = json!(confirm);
+                    given["max_runs"] = json!(1);
+                }
+                let (words, _) = started(run, given.as_object().unwrap());
+                let said: Vec<&str> = words.split_whitespace().collect();
+                assert!(said.contains(&"--with-enrich"), "{given}: {words}");
+                assert!(said.contains(&"--plan"), "{given}: {words}");
+                assert!(!said.contains(&"--yes"), "{given}: {words}");
+                assert!(!words.contains("--max-runs"), "{given}: {words}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A manifest file that shares its id with the manifest of a project never gets the secrets of
+    /// that project's Pipeline through this server: named alone, it gets the values of the call.
+    #[cfg(unix)]
+    #[test]
+    fn a_manifest_named_alone_takes_the_secrets_of_no_pipeline() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-manifest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("outside")).unwrap();
+        std::fs::create_dir_all(dir.join("work/pipelines/shop")).unwrap();
+        std::fs::create_dir_all(dir.join("work/manifests/shop")).unwrap();
+        std::fs::create_dir_all(dir.join("work/downloads")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let work = dir.join("work");
+        let manifest = "api_version: clyote/v1\nkind: manifest\nid: shop\nversion: 1.0.0\n";
+        std::fs::write(work.join("manifests/shop/manifest.yaml"), manifest).unwrap();
+        std::fs::write(work.join("downloads/shop.yaml"), manifest).unwrap();
+        std::fs::write(dir.join("outside/shop.yaml"), manifest).unwrap();
+        std::fs::write(
+            work.join("pipelines/shop/pipeline.yaml"),
+            "api_version: clyote/v1\nkind: pipeline\nid: shop\nsource:\n  manifest: shop\n  secrets:\n    token: env:SHOP_TOKEN\n",
+        )
+        .unwrap();
+        let log = dir.join("words.log");
+        let script = format!("echo \"$0 $*\" >> '{}'\n", log.display());
+        std::fs::write(work.join("detect"), script).unwrap();
+        let mut server = Server {
+            workdir: Workdir::open(&work).unwrap(),
+            allow_effects: false,
+            clyote: crate::companion::beside("/bin/sh"),
+            companions: Executables::default(),
+            feature_commands: Default::default(),
+            environment: Vec::new(),
+            mask: Mask::new(&[]),
+            running: Default::default(),
+            policy: crate::guard::Policy::open(),
+            audit: None,
+        };
+        let started = |server: &Server, arguments: Value| {
+            let _ = std::fs::remove_file(&log);
+            let arguments = arguments.as_object().unwrap().clone();
+            let (_, label) = dispatch(server, "detect_pagination", &arguments, &json!(1));
+            (std::fs::read_to_string(&log).unwrap_or_default(), label)
+        };
+        for (named, file) in [
+            ("downloads/shop.yaml", "downloads/shop.yaml"),
+            ("shop", "manifests/shop/manifest.yaml"),
+        ] {
+            let (words, _) = started(&server, json!({"manifest": named}));
+            let file = work.join(file);
+            assert!(
+                words.contains(&format!("--dir={}", file.display())),
+                "{words}"
+            );
+            assert!(
+                words
+                    .trim_end()
+                    .ends_with(&format!("-- {}", file.display())),
+                "{words}"
+            );
+            assert!(
+                !words.contains("--pipeline") && !words.contains("SHOP_TOKEN"),
+                "{words}"
+            );
+        }
+        let (words, label) = started(&server, json!({"manifest": "../outside/shop.yaml"}));
+        assert!(words.is_empty(), "{words}");
+        assert_eq!(label, crate::confine::PATH_OUTSIDE);
+        // A server that allows its listed Pipelines alone reads no manifest beside them.
+        server.policy = crate::guard::Policy::new(
+            vec![work.join("pipelines/shop/pipeline.yaml")],
+            Vec::new(),
+            1,
         );
-        let transform = TOOLS
-            .iter()
-            .find(|tool| tool.name == "transform_run")
-            .unwrap();
-        assert_eq!(input_schema(transform)["required"], json!(["pipeline"]));
+        let (words, label) = started(&server, json!({"manifest": "downloads/shop.yaml"}));
+        assert!(words.is_empty(), "{words}");
+        assert_eq!(label, crate::guard::NOT_ALLOWED);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_argument_of_run_spends_by_default() {
+        let tool = TOOLS.iter().find(|tool| tool.name == "run").unwrap();
+        let schema = input_schema(tool);
+        assert_eq!(schema["required"], json!(["pipeline"]));
+        for name in ["with_enrich", "max_runs"] {
+            assert!(
+                schema["properties"][name].get("default").is_none(),
+                "{name}"
+            );
+        }
+        assert!(tool.description.contains("only with `with_enrich`"));
     }
 
     #[test]
@@ -1822,7 +2855,7 @@ mod tests {
         let pin = clyote_core::digest::sha256_hex(std::fs::read(&capped).unwrap());
         assert!(check_enrich_pipeline(&capped, "/a", Some(&pin)).is_ok());
         assert!(check_enrich_pipeline(&capped, "/a", None).is_err());
-        // Clyote Enrich, not this server, refuses a block with no token total.
+        // `clyote enrich`, not this server, refuses a block with no token total.
         let uncapped_pin = clyote_core::digest::sha256_hex(std::fs::read(&uncapped).unwrap());
         assert!(check_enrich_pipeline(&uncapped, "/a", Some(&uncapped_pin)).is_ok());
         assert!(check_enrich_pipeline(&broken, "/a", Some(&pin)).is_err());
@@ -1834,11 +2867,51 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn a_stage_that_is_not_there_is_said_whatever_the_source_is() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-nostage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("manifests/m")).unwrap();
+        std::fs::create_dir_all(dir.join("pipelines")).unwrap();
+        std::fs::write(
+            dir.join("manifests/m/manifest.yaml"),
+            "api_version: clyote/v1\nkind: manifest\nid: m\n",
+        )
+        .unwrap();
+        let pipeline = "kind: pipeline\nid: c\nsource:\n  manifest: m\ndestination:\n  manifest: local\n  config:\n    path: data\n";
+        std::fs::write(dir.join("pipelines/bare.yaml"), pipeline).unwrap();
+        std::fs::write(
+            dir.join("pipelines/staged.yaml"),
+            format!("{pipeline}transform:\n  counted: {{}}\n"),
+        )
+        .unwrap();
+        let mut server = plain_server();
+        server.workdir = Workdir::open(&dir).unwrap();
+        server.allow_effects = true;
+        for name in ["run", "sample", "status", "validate"] {
+            for (file, said) in [
+                ("pipelines/bare.yaml", "it holds no stage"),
+                ("pipelines/staged.yaml", "Its stages: `counted`"),
+            ] {
+                let arguments = json!({"pipeline": file, "stage": "nothing"});
+                let (called, label) =
+                    dispatch(&server, name, arguments.as_object().unwrap(), &json!(1));
+                let Called::Reply(reply) = called else {
+                    panic!("a refusal is a reply")
+                };
+                assert_eq!(label, ARGUMENT_INVALID, "{name} {file}: {}", reply.body);
+                let message = reply.body["diagnostics"][0]["message"].as_str().unwrap();
+                assert!(message.contains(said), "{name} {file}: {message}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn plain_server() -> Server {
         Server {
             workdir: Workdir::open(&std::env::temp_dir()).unwrap(),
             allow_effects: false,
-            clyote: "/nonexistent/clyote".into(),
+            clyote: crate::companion::beside("/nonexistent/clyote"),
             companions: Executables::default(),
             feature_commands: Default::default(),
             environment: Vec::new(),
@@ -1889,12 +2962,12 @@ mod tests {
     }
 
     #[test]
-    fn the_state_reset_text_names_every_destination_type_its_guard_admits() {
-        // The guard of `state_reset` is `Use::Destination`: it takes no type out, so a `local`
+    fn the_reset_state_text_names_every_destination_type_its_guard_admits() {
+        // The guard of `reset_state` is `Use::Destination`: it takes no type out, so a `local`
         // store is admitted, and the text says so beside `gcs` and `bigquery`.
         let tool = TOOLS
             .iter()
-            .find(|tool| tool.name == "state_reset")
+            .find(|tool| tool.name == "reset_state")
             .expect("the tool is in the catalog");
         for name in ["`gcs`", "`local`", "`bigquery`"] {
             assert!(tool.description.contains(name), "{name}");

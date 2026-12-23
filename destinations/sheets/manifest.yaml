@@ -5,7 +5,9 @@ destination_type: sheets
 stability: experimental
 dual_source: true
 cdc_supported: false
-write_modes: ["append", "overwrite"]
+write_modes:
+  - append
+  - overwrite
 formats: []
 schema_drift:
   typed_columns: false
@@ -15,7 +17,8 @@ schema_drift:
 config_schema:
   type: object
   additionalProperties: false
-  required: ["spreadsheet_id"]
+  required:
+    - spreadsheet_id
   properties:
     spreadsheet_id:
       type: string
@@ -39,7 +42,8 @@ config_schema:
       description: Optional OAuth bearer token secret reference; defaults to Google ADC.
     control:
       type: object
-      required: ["type"]
+      required:
+        - type
       additionalProperties: false
       properties:
         type:

@@ -107,6 +107,17 @@ fn shared_certificate() -> &'static FixtureCertificate {
     })
 }
 
+/// The command of an operation these tests name by what it does. `check` reads the source alone:
+/// the stand-in destination of the composed Pipeline is no part of these tests.
+fn command_words(operation: &str) -> &'static [&'static str] {
+    match operation {
+        "check" => &["check", "--only=source"],
+        "discover" => &["list", "streams"],
+        "read" => &["sample", "--all"],
+        other => panic!("no command for the operation {other}"),
+    }
+}
+
 struct Fixture {
     dir: PathBuf,
     url: String,
@@ -319,8 +330,8 @@ impl Fixture {
         self.custom_command(retry, path, max_retries, operation, None, &[])
     }
 
-    /// `check`, `discover` or `read` over a native manifest of the stream `items` at this
-    /// fixture. `retry` is the native retry block of the stream, `auth` the manifest's
+    /// `check`, `discover` or `read` (see [`command_words`]) over a native manifest of the stream
+    /// `items` at this fixture. `retry` is the native retry block of the stream, `auth` the manifest's
     /// authentication, and `args` the limit flags a pipeline carries as `limits`.
     #[allow(clippy::too_many_arguments)]
     fn custom_command(
@@ -440,10 +451,12 @@ impl Fixture {
             .unwrap(),
         )
         .unwrap();
-        let mut command_args: Vec<String> = Vec::new();
+        let mut command_args: Vec<String> = command_words(operation)
+            .iter()
+            .map(|word| (*word).to_owned())
+            .collect();
 
         command_args.extend([
-            operation.to_owned(),
             "--pipeline".to_owned(),
             self.dir
                 .join("pipeline.json")
@@ -459,7 +472,7 @@ impl Fixture {
             self.dir.join("source.json").to_string_lossy().into_owned(),
         ]);
         command_args.extend(extra_args);
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
             .args(document_args::expand(&command_args))
             .env("CLYOTE_TEST_CA_CERT", self.dir.join("ca.pem"));
@@ -504,7 +517,7 @@ impl Fixture {
             std::fs::write(self.dir.join(name), serde_json::to_vec(&document).unwrap()).unwrap();
         }
         bounded_output(
-            Command::new(env!("CARGO_BIN_EXE_clyote"))
+            Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
                 .args(document_args::expand(&[
                     "run".to_owned(),
                     "--source".to_owned(),
@@ -865,17 +878,30 @@ fn filters_and_composites_choose_the_pinned_actions() {
     );
     assert_eq!(fixture.attempts(), 1);
 
+    // The first handler whose rule matches decides.
     let fixture = Fixture::new(vec![Reply::error(429), Reply::new(200, RECORDS)]);
-    let composite = json!({"handlers": [rule(429, "FAIL"), rule(429, "RETRY")]});
+    let composite = json!({"handlers": [rule(429, "RETRY"), rule(429, "FAIL")]});
     success(
-        &fixture.read(Some(composite.clone()), json!(["items"]), 1),
+        &fixture.read(Some(composite), json!(["items"]), 1),
         vec![json!({"id":7})],
     );
     assert_eq!(fixture.attempts(), 2);
 
-    // Retry count belongs to the first child, even when a later child chooses RETRY.
     let fixture = Fixture::new(vec![Reply::error(429), Reply::new(200, RECORDS)]);
-    let mut composite = composite;
+    let composite = json!({"handlers": [rule(429, "FAIL"), rule(429, "RETRY")]});
+    http_failure(
+        &fixture.read(Some(composite), json!(["items"]), 1),
+        429,
+        "transient_error",
+        "FAIL",
+        1,
+        false,
+    );
+    assert_eq!(fixture.attempts(), 1);
+
+    // Retry count belongs to the first handler, even when a later one matches.
+    let fixture = Fixture::new(vec![Reply::error(429), Reply::new(200, RECORDS)]);
+    let mut composite = json!({"handlers": [rule(503, "RETRY"), rule(429, "RETRY")]});
     composite["handlers"][0]["max_attempts"] = json!(1);
     composite["handlers"][1]["max_attempts"] = json!(6);
     http_failure(

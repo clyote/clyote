@@ -42,6 +42,7 @@
       },
       "mode": "online",
       "model": {
+        "host": "us-central1-aiplatform.googleapis.com",
         "location": "us-central1",
         "name": "gemini-2.5-flash",
         "pricing": {
@@ -370,8 +371,11 @@
           },
           "table": "memo_enrichment"
         }
+      ],
+      "sends": [
+        "the audio file"
       ]
     }
   ],
-  "tool": "clyote-enrich"
+  "tool": "clyote enrich"
 }

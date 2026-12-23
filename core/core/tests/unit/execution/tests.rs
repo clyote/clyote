@@ -20,6 +20,8 @@ mod control_metadata;
 mod count_pagination_items;
 #[path = "tests/cursor_ceiling.rs"]
 mod cursor_ceiling;
+#[path = "tests/cursor_values.rs"]
+mod cursor_values;
 #[path = "tests/freshness.rs"]
 mod freshness;
 #[path = "tests/hidden_parent_reuse.rs"]
@@ -42,6 +44,8 @@ mod page_size_reduction;
 pub(super) mod parallel_capacity;
 #[path = "tests/parallel_delivery.rs"]
 mod parallel_delivery;
+#[path = "tests/parallel_report.rs"]
+mod parallel_report;
 #[path = "tests/parent_rows.rs"]
 mod parent_rows;
 #[path = "tests/partition_composition_selection.rs"]
@@ -3812,6 +3816,98 @@ fn a_record_filter_that_is_not_a_boolean_keeps_the_record_unless_it_is_empty_or_
     );
 }
 
+/// A `FieldAdd` of `path` that copies the record's `c`, or a null.
+fn added_c(path: Value, value_type: Option<&str>) -> Value {
+    let mut field =
+        json!({"type":"FieldSpec","path":path,"value":"{{ record.c if record.c else none }}"});
+    if let Some(value_type) = value_type {
+        field["value_type"] = value_type.into();
+    }
+    field
+}
+
+#[test]
+fn an_added_null_is_null_whatever_the_value_type() {
+    let (mut source, pipeline) = documents();
+    source["streams"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("schema_source");
+    let fields =
+        ["string", "integer", "number", "boolean"].map(|kind| added_c(json!([kind]), Some(kind)));
+    source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":fields}]);
+    let plan = compile(&source, &pipeline).unwrap();
+    let mut http = Http::new(vec![(200, json!({"items":[{"id":1,"c":null}]}))]);
+    let (result, sink) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+    result.unwrap();
+    assert_eq!(
+        sink.pages,
+        vec![(
+            0,
+            vec![
+                json!({"id":1,"c":null,"string":null,"integer":null,"number":null,"boolean":null})
+            ]
+        )]
+    );
+}
+
+#[test]
+fn an_untyped_added_text_stays_text_in_a_column_that_takes_only_text() {
+    let (mut source, pipeline) = documents();
+    source["streams"][0]["schema_source"]["schema"] = json!({"type":"object","properties":{
+        "text":{"type":["string","null"]},
+        "number":{"type":["number","null"]},
+        "either":{"type":["string","integer"]},
+        "nested":{"type":"object","properties":{"code":{"type":"string"}}}
+    }});
+    let fields = [
+        json!(["text"]),
+        json!(["number"]),
+        json!(["either"]),
+        json!(["nested", "code"]),
+        json!(["undeclared"]),
+    ]
+    .map(|path| added_c(path, None));
+    source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":fields}]);
+    let plan = compile(&source, &pipeline).unwrap();
+    let mut http = Http::new(vec![(
+        200,
+        json!({"items":[{"c":"123"},{"c":"true"},{"c":"null"}]}),
+    )]);
+    let (result, sink) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+    result.unwrap();
+    assert_eq!(
+        sink.pages[0].1,
+        vec![
+            json!({"c":"123","text":"123","number":123,"either":123,"nested":{"code":"123"},"undeclared":123}),
+            json!({"c":"true","text":"true","number":true,"either":"true","nested":{"code":"true"},"undeclared":true}),
+            json!({"c":"null","text":"null","number":null,"either":"null","nested":{"code":"null"},"undeclared":null}),
+        ]
+    );
+}
+
+/// The destination's column decides where it maps the records, over what the stream declares.
+#[test]
+fn the_destination_column_decides_whether_an_added_text_is_kept() {
+    let (mut source, pipeline) = documents();
+    source["streams"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("schema_source");
+    source["streams"][0]["transformations"] =
+        json!([{"type":"FieldAdd","fields":[added_c(json!(["text"]), None)]}]);
+    let mapper = crate::mapping::Mapper::compile(
+        &json!({"type":"object","properties":{"text":{"type":"string"}}}),
+        "parquet",
+    )
+    .unwrap();
+    let plan = super::compile_with_mapper(&source, &pipeline, Some(mapper), None).unwrap();
+    let mut http = Http::new(vec![(200, json!({"items":[{"c":"1.0"}]}))]);
+    let (result, sink) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+    result.unwrap();
+    assert_eq!(sink.pages[0].1[0]["text"], "1.0");
+}
+
 #[test]
 fn record_filter_runs_before_transformations_and_unsupported_templates_fail_offline() {
     let (mut source, pipeline) = documents();
@@ -7162,7 +7258,7 @@ fn explicit_success_filters_admit_the_matching_response() {
 }
 
 #[test]
-fn composite_error_handlers_continue_after_a_child_fail() {
+fn composite_error_handlers_stop_at_the_first_matching_rule() {
     let (mut s, c) = documents();
     s["streams"][0]["reader"]["request"]["error_rules"] = json!({
         "type":"ErrorRuleChain",
@@ -7174,8 +7270,9 @@ fn composite_error_handlers_continue_after_a_child_fail() {
     let plan = compile(&s, &c).unwrap();
     let mut http = Http::new(vec![(429, json!({})), (200, json!({"items":[{"id":1}]}))]);
     let (result, _) = run(&plan, &mut http, Mode::Extract, &Limits::default());
-    assert_eq!(result.unwrap().report.records, 1);
-    assert_eq!(http.requests.len(), 2);
+    // The first handler says FAIL, so the RETRY of the second is never reached.
+    assert!(result.is_err());
+    assert_eq!(http.requests.len(), 1);
 }
 
 #[test]
@@ -7404,6 +7501,18 @@ impl CompletingRecordSink for PairRunSink {
     }
 }
 
+struct UnfitRowsSink;
+impl RecordSink for UnfitRowsSink {
+    fn page(&mut self, _: usize, _: &[Value]) -> Result<()> {
+        Ok(())
+    }
+}
+impl CompletingRecordSink for UnfitRowsSink {
+    fn finish(self) -> Result<Vec<crate::commit::ObjectRef>> {
+        Err(ExecutionError::OutputRowsInvalid)
+    }
+}
+
 struct FamilyCommitAdapter;
 
 impl crate::sources::SourceAdapter for FamilyCommitAdapter {
@@ -7447,7 +7556,11 @@ impl crate::sources::SourceAdapter for FamilyCommitAdapter {
         outcome.set_cursor_candidate(
             stream_index,
             crate::commit::CursorStateKind::Datetime,
-            json!("2026-10-04T00:00:00Z"),
+            context
+                .config
+                .get("test_cursor")
+                .cloned()
+                .unwrap_or_else(|| json!("2026-10-04T00:00:00Z")),
         )?;
         Ok(outcome)
     }
@@ -7768,6 +7881,90 @@ fn family_neutral_source_plan_uses_the_shared_fenced_commit_and_cursor_path() {
             .unwrap();
     assert_eq!(after_destination_failure.streams, previous_streams);
     assert_eq!(after_destination_failure.cursor_states, previous_cursors);
+
+    // Rows that do not fit their table keep their own code when the finish finds them, so the
+    // result says that no repeat can pass.
+    let unfit = plan.execute_and_commit_selected_streams(
+        &mut control,
+        "test",
+        "family-unfit-rows-run".into(),
+        "family-unfit-rows-attempt".into(),
+        "fixture-worker",
+        crate::commit::LeasePolicy::new(
+            Duration::from_secs(60),
+            Duration::from_secs(5),
+            Duration::from_secs(1),
+            Duration::from_secs(30),
+            Duration::from_secs(5),
+        )
+        .unwrap(),
+        &NeverCancelled,
+        &mut http,
+        &mut Secrets::default(),
+        &mut Time::default(),
+        UnfitRowsSink,
+        &Limits::default(),
+        &BTreeMap::new(),
+    );
+    assert!(matches!(
+        unfit,
+        Err(crate::execution::CommittedExecutionError::Execution(
+            ExecutionError::OutputRowsInvalid
+        ))
+    ));
+    let after_unfit: crate::commit::CommitPointer =
+        serde_json::from_slice(&control.objects["pipelines/test/commit-pointer.json"].bytes)
+            .unwrap();
+    assert_eq!(after_unfit.cursor_states, previous_cursors);
+    let unfit_outcome: crate::commit::TerminalOutcome = serde_json::from_slice(
+        &control.objects[&after_unfit.terminal_outcomes.last().unwrap().path].bytes,
+    )
+    .unwrap();
+    assert_eq!(
+        unfit_outcome.safe_error_code.as_deref(),
+        Some(crate::execution::CODE_OUTPUT_ROWS_INVALID)
+    );
+
+    // A run told to read from somewhere else moves the cursor to where its own read ended, also
+    // when that is behind the committed one: the next run continues from there.
+    plan.read_from(Some(BTreeMap::new()));
+    plan.config
+        .insert("test_cursor".into(), json!("2026-02-01T00:00:00Z"));
+    plan.execute_and_commit_selected_streams(
+        &mut control,
+        "test",
+        "family-read-from-run".into(),
+        "family-read-from-attempt".into(),
+        "fixture-worker",
+        crate::commit::LeasePolicy::new(
+            Duration::from_secs(60),
+            Duration::from_secs(5),
+            Duration::from_secs(1),
+            Duration::from_secs(30),
+            Duration::from_secs(5),
+        )
+        .unwrap(),
+        &NeverCancelled,
+        &mut http,
+        &mut Secrets::default(),
+        &mut Time::default(),
+        PairRunSink {
+            run_id: "family-read-from-run".into(),
+            attempt_id: "family-read-from-attempt".into(),
+            records: Vec::new(),
+            fail_finish: false,
+        },
+        &Limits::default(),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let after_read_from: crate::commit::CommitPointer =
+        serde_json::from_slice(&control.objects["pipelines/test/commit-pointer.json"].bytes)
+            .unwrap();
+    assert_eq!(
+        after_read_from.cursor_states.values().next().unwrap().value,
+        "2026-02-01T00:00:00Z"
+    );
 }
 
 #[test]
@@ -10368,11 +10565,11 @@ fn a_record_without_a_cursor_value_is_emitted_and_does_not_move_the_state() {
         "datetime_format":"%Y-%m-%d", "start_datetime":"2026-09-01"
     });
     let plan = compile(&source, &pipeline).unwrap();
-    // The record is synced, and the state comes from the records that
-    // carry a cursor value (here, none).
+    // The record is synced, and the state comes from the records that carry a cursor value (here,
+    // one). A page with none and a value in another form fails: see `tests/cursor_values.rs`.
     let mut http = Http::new(vec![(
         200,
-        json!({"items":[{"id":1},{"id":2,"date":null},{"id":3,"date":"not a date"}]}),
+        json!({"items":[{"id":1},{"id":2,"date":null},{"id":3,"date":"not a date"},{"id":4,"date":"2026-09-02"}]}),
     )]);
     let mut sink = Sink::default();
     let outcome = plan
@@ -10395,8 +10592,8 @@ fn a_record_without_a_cursor_value_is_emitted_and_does_not_move_the_state() {
         .iter()
         .flat_map(|(_, records)| records.iter().map(|record| record["id"].as_i64().unwrap()))
         .collect::<Vec<_>>();
-    assert_eq!(ids, [1, 2, 3]);
-    assert!(!outcome.next_cursor_states.contains_key(&0));
+    assert_eq!(ids, [1, 2, 3, 4]);
+    assert_eq!(outcome.next_cursor_states[&0], json!("2026-09-02"));
 }
 
 #[test]
@@ -10413,7 +10610,7 @@ fn unsupported_min_max_datetime_formats_reject_during_compilation() {
     ));
 }
 #[test]
-fn dry_run_sampling_and_check_never_call_sink() {
+fn a_sample_hands_its_records_over_to_be_shown_and_a_check_calls_no_sink() {
     let (mut s, c) = documents();
     s["streams"][0]["reader"]["paging_rule"] = paginator("PageNumberPaging");
     let plan = compile(&s, &c).unwrap();
@@ -10422,7 +10619,20 @@ fn dry_run_sampling_and_check_never_call_sink() {
         let (result, sink) = run(&plan, &mut http, mode, &Limits::default());
         let report = result.unwrap().report;
         assert_eq!(http.requests.len(), 1);
-        assert!(sink.pages.is_empty());
+        // Only `sample` runs in sample mode, with a sink that keeps the rows to print.
+        let handed = sink
+            .pages
+            .iter()
+            .map(|(_, records)| records.len())
+            .sum::<usize>();
+        assert_eq!(
+            handed,
+            if matches!(mode, Mode::Sample { .. }) {
+                2
+            } else {
+                0
+            }
+        );
         assert_eq!(
             report.incomplete_sampling,
             matches!(mode, Mode::Sample { .. })
@@ -10433,6 +10643,45 @@ fn dry_run_sampling_and_check_never_call_sink() {
         );
     }
 }
+#[test]
+fn a_sample_reads_its_pages_of_each_stream_within_the_limits_of_the_run() {
+    let (mut source, _) = documents();
+    source["streams"]
+        .as_array_mut()
+        .unwrap()
+        .push(stream("other"));
+    source["check"]["stream_names"] = json!(["items", "other"]);
+    for index in 0..2 {
+        source["streams"][index]["reader"]["paging_rule"] = paginator("PageNumberPaging");
+    }
+    let pipeline = json!({"id":"test","streams":[
+        {"name":"items","sync_mode":"full_refresh"},
+        {"name":"other","sync_mode":"full_refresh"}
+    ]});
+    let plan = compile(&source, &pipeline).unwrap();
+    // Each page is full, so each stream has more to read after the one the sample takes.
+    let full = || (200, json!({"items":[{"id":1},{"id":2}]}));
+    let mode = Mode::Sample { pages: 1 };
+    let mut http = Http::new(vec![full(), full()]);
+    let (result, _) = run(&plan, &mut http, mode, &Limits::default());
+    let report = result.unwrap().report;
+    assert_eq!((report.requests, report.pages, report.records), (2, 2, 4));
+    assert_eq!(report.sampled_streams, [0, 1].into());
+    assert!(report.incomplete_sampling);
+    assert!(http.requests[0].url.contains("/items"));
+    assert!(http.requests[1].url.contains("/other"));
+
+    // `max_requests` bounds the sample as a whole, not each stream of it.
+    let limits = Limits {
+        requests: 1,
+        ..Limits::default()
+    };
+    let mut http = Http::new(vec![full(), full()]);
+    let (result, _) = run(&plan, &mut http, mode, &limits);
+    assert!(matches!(result, Err(ExecutionError::Budget)));
+    assert_eq!(http.requests.len(), 1);
+}
+
 #[test]
 fn budget_exhaustion_and_invalid_pages_never_admit_partial_page() {
     let (mut s, c) = documents();

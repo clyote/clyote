@@ -45,10 +45,18 @@ impl DestinationRuntime for S3Runtime {
         let document: Value =
             serde_json::from_slice(&loaded.destination_bytes).map_err(|_| invalid())?;
         let config = S3DestinationConfig::parse(&document).map_err(|_| invalid())?;
+        // Parts written at once (`write_parallelism`) each take a client of their own.
+        let writers = (config.clone(), destination.bucket.clone());
         let objects = ObjectStore::new(
             destination.bucket.clone(),
             client(&config, &destination.bucket, step::CLIENT_DATA)?,
-        );
+        )
+        .with_writers(move || {
+            let (config, bucket) = &writers;
+            config
+                .build_client(bucket, clyote_http::current_egress_policy)
+                .ok()
+        });
         // The snapshot's manifests are written to, and read back from, the destination's own bucket
         // with the same client settings as the run. The store is opened before the commit, so a
         // client that cannot be built refuses the run and never leaves a committed run unpublished.

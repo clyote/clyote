@@ -67,7 +67,7 @@ impl ObjectStoreRegistry for NoObjectStores {
     }
 }
 
-/// The most bytes of an engine planning message that leave Clyote Transform.
+/// The most bytes of an engine planning message that leave `clyote-transform`.
 pub(crate) const MAX_MESSAGE_BYTES: usize = 512;
 
 /// What one query may take.

@@ -24,7 +24,11 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    page_size: { type: integer, minimum: 1, maximum: 1000, default: 200 }
+    page_size:
+      type: integer
+      minimum: 1
+      maximum: 1000
+      default: 200
 base_url: https://pokeapi.co/api/v2/
 auth:
   type: none
@@ -32,7 +36,8 @@ streams:
   - name: pokemon
     path: pokemon
     method: GET
-    records_path: [results]
+    records_path:
+      - results
     pagination:
       type: offset
       page_size: "{{ config.page_size }}"
@@ -41,9 +46,14 @@ streams:
     schema:
       type: object
       properties:
-        name: { type: string }
-        url: { type: string, format: uri }
-      required: [name, url]
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+      required:
+        - name
+        - url
 ```
 
 ### 2. Fixed-Window Incremental (Date Cursor)
@@ -56,9 +66,15 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    start_date: { type: string, format: date }
-    end_date: { type: string, format: date }
-  required: [start_date, end_date]
+    start_date:
+      type: string
+      format: date
+    end_date:
+      type: string
+      format: date
+  required:
+    - start_date
+    - end_date
 base_url: https://api.nasa.gov/
 auth:
   type: none
@@ -66,7 +82,8 @@ streams:
   - name: nasa_apod
     path: planetary/apod
     method: GET
-    primary_key: [date]
+    primary_key:
+      - date
     records_path: []
     incremental:
       cursor_field: date
@@ -81,13 +98,25 @@ streams:
     schema:
       type: object
       properties:
-        date: { type: string, format: date }
-        title: { type: string }
-        url: { type: string }
-      required: [date, title]
+        date:
+          type: string
+          format: date
+        title:
+          type: string
+        url:
+          type: string
+      required:
+        - date
+        - title
 ```
 
-A datetime cursor ends its window at the run clock. To end it earlier, so records the API has not indexed yet are read by the next run, set `end` to the clock minus a span: `end: "{{ now_utc() - duration('PT10M') }}"`.
+A datetime cursor ends its window at the instant the run started, however long the run takes. To end it earlier, so records the API has not indexed yet are read by the next run, set `end` to the clock minus a span: `end: "{{ now_utc() - duration('PT10M') }}"`. A record dated while the run reads is delivered, and the saved cursor still stops at the start of the run. The next run therefore reads that record again: with `append` it is written twice, and with `append_deduped` once.
+
+`step` splits the time to read into windows. A window ends one `granularity` before the next one starts, so that an API that includes both ends does not send a record twice. When the records hold a finer time than that (`granularity: PT1S` and records with milliseconds), a record between the two instants is never read. Set `granularity: PT0S` for such an API: each window then ends where the next one starts. A run that meets such a record warns. `step` needs `end_param`, or a template in the stream's request that reads `stream_interval.end_time`: without either, each window would ask for everything after its start, and the manifest is refused.
+
+`format` is how the cursor is written in a request, and `read_formats` how it is read from a record. When `format` is coarser than the records (a day, for records with a time), the next run asks for the last day again and gets the rows it already has. With `append` they are written again. Use `write_mode: append_deduped`, or `is_client_side_incremental: true`, which leaves out what is not newer than the saved cursor. `validate` and `run` warn about it.
+
+A record whose cursor is missing, null or in a form that `read_formats` does not name is delivered and does not move the cursor, and the run says how many there were. When a page holds two or more values in such a form and none that can be read, or the whole read of the stream finds none, the run stops with `CLY-EXECUTION-CURSOR-UNREADABLE`.
 
 ### 3. OAuth2 + Parent-Child `resolve`
 ```yaml
@@ -95,6 +124,18 @@ api_version: clyote/v1
 kind: manifest
 id: surveys-api
 version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    client_id:
+      type: string
+    client_secret:
+      type: string
+      secret: true
+  required:
+    - client_id
+    - client_secret
 base_url: https://api.example.com/v2/
 auth:
   type: oauth2_client_credentials
@@ -108,13 +149,17 @@ streams:
   - name: surveys
     path: surveys
     method: GET
-    primary_key: [id]
-    records_path: [items]
+    primary_key:
+      - id
+    records_path:
+      - items
   - name: messages
     path: "surveys/{{ stream_partition.survey_id }}/messages"
     method: GET
-    primary_key: [id]
-    records_path: [messages]
+    primary_key:
+      - id
+    records_path:
+      - messages
     partitions:
       resolve:
         parent_stream: surveys
@@ -158,22 +203,44 @@ base_url: https://api.example.invalid/
 streams:
   - name: snapshots
     job:
-      create: {path: snapshots, method: POST}
+      create:
+        path: snapshots
+        method: POST
       poll:
-        request: {path: "snapshots/{{ creation_response.id }}"}
-        status_path: [status]
-        statuses: {running: [QUEUED], completed: [READY], failed: [ERROR], timeout: [EXPIRED]}
+        request:
+          path: "snapshots/{{ creation_response.id }}"
+        status_path:
+          - status
+        statuses:
+          running:
+            - QUEUED
+          completed:
+            - READY
+          failed:
+            - ERROR
+          timeout:
+            - EXPIRED
         timeout_minutes: 15
-      target_path: [result_id]
+      target_path:
+        - result_id
       download:
         request:
           base_url: https://api.example.invalid/
           path: "results/{{ download_target }}"
-        records_path: [items]
+        records_path:
+          - items
         decoder: json
-        pagination: {type: cursor, cursor_path: [next], param: cursor}
-      abort: {path: "snapshots/{{ creation_response.id }}/abort", method: POST}
-      delete: {path: "snapshots/{{ creation_response.id }}/delete", method: POST}
+        pagination:
+          type: cursor
+          cursor_path:
+            - next
+          param: cursor
+      abort:
+        path: "snapshots/{{ creation_response.id }}/abort"
+        method: POST
+      delete:
+        path: "snapshots/{{ creation_response.id }}/delete"
+        method: POST
 ```
 
 ### 5. File Landing
@@ -194,9 +261,12 @@ base_url: https://api.example.invalid/
 streams:
   - name: artifacts
     path: artifacts
-    records_path: [items]
+    records_path:
+      - items
     files:
-      url_path: [file, url]
+      url_path:
+        - file
+        - url
       filename: "{{ record.id }}.bin"
 ```
 
@@ -261,7 +331,8 @@ schemas:
   Item:
     type: object
     properties:
-      id: { type: string }
+      id:
+        type: string
 streams:
   - name: items
     path: items
@@ -292,7 +363,9 @@ streams:
       start: "2026-01-01T00:00:00Z"
       is_data_feed: true
     partitions:
-      values: [us, eu]
+      values:
+        - us
+        - eu
       param: region
       inject_into: header
     transformations:
@@ -305,10 +378,12 @@ streams:
         - secret.token
 ```
 
+A value of `add_fields` without a `value_type` takes the type it reads as: the text `123` becomes a number, `true` a boolean and `null` a null. When the column of the field takes text and not that type (`type: string`, nullable or not), the text is kept as it is. The column is the one the schema of the destination declares (the stream's `schema`, unless the Pipeline gives another); for a database or a warehouse, which converts the records itself, the stream's `schema` decides. A field that no schema declares is read as before. With a `value_type`, the value is converted to that type and a value it cannot be converted to stops the run. A null stays null, with or without a `value_type`.
+
 `partitions.values` is a list written in the manifest, or a template over the config that renders to a list of strings or numbers, for example `values: "{{ config.queue_ids }}"` with `queue_ids` declared as an array in `config_schema`. The list then stays in the Pipeline and the manifest stays reusable. A list with no value is refused, as is a value that is neither a string nor a number: a stream never reads zero partitions in silence. A list has at most 10,000 values. `group_size` and `deduplicate` work with either form.
 
 ### 9. Retry Rules and Backoff Strategies
-`retry` describes one handler: `max_attempts`, an ordered `backoff` list (the first strategy that yields a wait decides), and `rules`, which are matched in order against each response. An optional `max_total_wait_seconds` (1 to 3600) sets the run's budget for waiting between retries when the Pipeline's `limits.max_retry_delay_seconds` does not: the budget is the larger of that value and the engine's 30 seconds, and the run deadline still bounds every wait. Leave it out and the 30 seconds stand. Each backoff item has one key: `constant`, `exponential`, `from_header`, `until_header` or `from_response`. A rule `action` is `success`, `fail`, `retry`, `ignore`, `rate_limited`, `refresh_token_then_retry`, `reset_pagination`, `reduce_page_size` or `split_request_window`. `retry.handlers` replaces the four keys with a list of such handlers, tried in order; with several handlers the largest `max_total_wait_seconds` serves all of them.
+`retry` describes one handler: `max_attempts`, an ordered `backoff` list (the first strategy that yields a wait decides), and `rules`, which are matched in order against each response. An optional `max_total_wait_seconds` (1 to 3600) sets the run's budget for waiting between retries when the Pipeline's `limits.max_retry_delay_seconds` does not: the budget is the larger of that value and the engine's 30 seconds, and the run deadline still bounds every wait. Leave it out and the 30 seconds stand. Each backoff item has one key: `constant`, `exponential`, `from_header`, `until_header` or `from_response`. A rule `action` is `success`, `fail`, `retry`, `ignore`, `rate_limited`, `refresh_token_then_retry`, `reset_pagination`, `reduce_page_size` or `split_request_window`. `retry.handlers` replaces the four keys with a list of such handlers. The first rule that matches a response decides what happens to it, in the order the handlers and their rules are written, and the wait before a retry follows the `backoff` of that rule's handler alone. A response no rule matches, and a request that got no answer, follow the first handler without `rules`, or else the first handler. With several handlers, the `max_attempts` of the first one and the largest `max_total_wait_seconds` serve all of them.
 
 `timeout_seconds` (1 to 300) bounds one attempt of a request, from the first byte sent to the last byte read; `timeout` bounds it in three parts: `connect_seconds` (the connection, 10 by default), `read_seconds` (the wait for the server's next bytes, none by default, so only the total applies) and `total_seconds` (one whole attempt; 300 is the default and the ceiling, and an attempt never outlasts what remains of the run). Give one of the two keys, never both. Both are defaults at the top of the document, inherited by every stream and by the `create` and `poll` requests of a job, and a stream (or job request) that gives either key replaces the top-level one. A timed-out attempt counts as no response and is retried like any other. `timeout` does not apply to the download of a file a `files` block names, which has its own limits.
 ```yaml
@@ -332,9 +407,12 @@ retry:
         factor: 2
   rules:
     - action: retry
-      http_codes: [429, 503]
+      http_codes:
+        - 429
+        - 503
     - action: ignore
-      http_codes: [404]
+      http_codes:
+        - 404
 streams:
   - name: records
     path: records
@@ -357,7 +435,8 @@ Five details of the retry block that a reader tends to get wrong:
           delay_seconds: 10
     rules:
       - action: retry
-        http_codes: [202]
+        http_codes:
+          - 202
   ```
 
   The rule applies to every request that reads the retry block: a stream, a child stream's partition, a parent read for its children, and the `poll` and download requests of a job. A file a `files` block names has its own policy, which already waits and asks again on a `202`. The body of a retried `2xx` is never read as a page. When the attempts or the retry budget run out, the request fails as a transient error (`transient_error`, status `202`, `retry_exhausted`), the same as a `503` that never recovered, so the next attempt may continue the saved pages. Only `ignore` is not honoured on a `2xx`: an ignored `2xx` is still read as a page.
@@ -369,10 +448,30 @@ api_version: clyote/v1
 kind: manifest
 id: multi-auth-api
 version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    auth_mode:
+      type: string
+    jwt_secret:
+      type: string
+      secret: true
+    username:
+      type: string
+    password:
+      type: string
+      secret: true
+  required:
+    - auth_mode
+    - jwt_secret
+    - username
+    - password
 base_url: https://api.example.com/v1/
 auth:
   type: selective
-  selection_path: [auth_mode]
+  selection_path:
+    - auth_mode
   authenticators:
     jwt:
       type: jwt
@@ -401,8 +500,12 @@ streams:
     path: contacts
     method: GET
     query_properties:
-      properties: [id, name, email]
-      always_include: [id]
+      properties:
+        - id
+        - name
+        - email
+      always_include:
+        - id
       chunking:
         limit_type: property_count
         limit: 2
@@ -415,10 +518,19 @@ api_version: clyote/v1
 kind: manifest
 id: dynamic-api
 version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    enable_users:
+      type: boolean
+  required:
+    - enable_users
 base_url: https://api.example.com/v1/
 stream_groups:
   - name: exclusive
-    streams: [users]
+    streams:
+      - users
 streams:
   - name: users
     when: "{{ config.enable_users }}"
@@ -428,8 +540,10 @@ streams:
       from_endpoint:
         path: schema/users
         method: GET
-        key_path: [name]
-        type_path: [type]
+        key_path:
+          - name
+        type_path:
+          - type
         types_map:
           varchar: string
 ```
@@ -441,6 +555,14 @@ api_version: clyote/v1
 kind: manifest
 id: session-api
 version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    user:
+      type: string
+  required:
+    - user
 base_url: https://api.example.com/v1/
 auth:
   type: session_token
@@ -450,7 +572,8 @@ auth:
     method: POST
     body:
       user: "{{ config.user }}"
-  session_token_path: [token]
+  session_token_path:
+    - token
   expiration_duration: PT1H
   inject:
     header: X-Session
@@ -490,7 +613,8 @@ base_url: https://api.example.invalid/
 streams:
   - name: artifacts
     path: artifacts
-    records_path: [items]
+    records_path:
+      - items
     files:
       request:
         url: "https://media.example.invalid/files/{{ record.id }}"
@@ -526,16 +650,28 @@ api_version: clyote/v1
 kind: manifest
 id: artifact-api
 version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    api_token:
+      type: string
+      secret: true
+  required:
+    - api_token
 base_url: https://api.example.invalid/
 streams:
   - name: artifacts
     path: artifacts
-    records_path: [items]
+    records_path:
+      - items
     auth:
       type: bearer
       token: "{{ config.api_token }}"
     files:
-      url_path: [file, url]
+      url_path:
+        - file
+        - url
       filename: "{{ record.id }}.bin"
       auth: inherit
 ```
@@ -573,22 +709,34 @@ dynamic_streams:
     instances:
       request:
         path: boards
-        records_path: [boards]
+        records_path:
+          - boards
     template:
       name: "cards_{{ instance.slug }}"
       path: "boards/{{ instance.id }}/cards"
-      records_path: [cards]
-      primary_key: [id]
+      records_path:
+        - cards
+      primary_key:
+        - id
       schema:
         type: object
         properties:
-          id: {type: integer}
-          title: {type: string}
+          id:
+            type: integer
+          title:
+            type: string
 streams:
   - name: boards
     path: boards
-    records_path: [boards]
-    schema: {type: object, properties: {id: {type: string}, slug: {type: string}}}
+    records_path:
+      - boards
+    schema:
+      type: object
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
 ```
 
 The manifest above is `cli/extract/tests/fixtures/http-manifest-features/dynamic-streams.yaml`; `cli/extract/tests/http_manifest_features.rs` runs it against a local server. A manifest with `dynamic_streams` may have no `streams`.
@@ -617,9 +765,15 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    token_a: {type: string, secret: true}
-    token_b: {type: string, secret: true}
-    token_c: {type: string, secret: true}
+    token_a:
+      type: string
+      secret: true
+    token_b:
+      type: string
+      secret: true
+    token_c:
+      type: string
+      secret: true
 auth:
   type: token_pool
   credentials:
@@ -633,9 +787,18 @@ api_budget:
 streams:
   - name: items
     path: items
-    records_path: [data]
-    pagination: {type: cursor, cursor_path: [next], param: cursor}
-    schema: {type: object, properties: {id: {type: integer}}}
+    records_path:
+      - data
+    pagination:
+      type: cursor
+      cursor_path:
+        - next
+      param: cursor
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
 ```
 
 The Pipeline maps each key: `secrets: {token_a: env:POOL_A, token_b: env:POOL_B, token_c: env:POOL_C}`. The manifest is `token-pool.yaml` in the fixtures directory named above.
@@ -650,19 +813,24 @@ The Pipeline maps each key: `secrets: {token_a: env:POOL_A, token_b: env:POOL_B,
 - `remap`: `field` and `values`, a map from the old value to the new one, or a template that yields such a map. A value the map does not name stays as it is.
 - `remove_fields`: dotted paths to take out.
 
-A key renamed for compatibility is an `add_fields` that reads the old key when the new one is missing, and a `remove_fields` of the old one; a default is an `add_fields` that runs when the key is missing. A rule never reads a secret, and a secret reference is not part of the normalized config. `clyote inspect --file <pipeline>` prints the normalized config (every value its schema marks secret as `[redacted]`) and the names of the Pipeline's secret references.
+A key renamed for compatibility is an `add_fields` that reads the old key when the new one is missing, and a `remove_fields` of the old one; a default is an `add_fields` that runs when the key is missing. A rule never reads a secret, and a secret reference is not part of the normalized config. `clyote show pipeline <pipeline>` prints the normalized config (every value its schema marks secret as `[redacted]`) and the names of the Pipeline's secret references.
 
 ```yaml
 config_normalization:
   - add_fields:
       organization: "{{ config.get('org') }}"
     when: "{{ config.get('organization') is none and config.get('org') is not none }}"
-  - remove_fields: [org]
+  - remove_fields:
+      - org
   - remap:
       field: region
-      values: {europe: eu, america: us}
+      values:
+        europe: eu
+        america: us
   - add_fields:
-      page_size: {value: "{{ 50 }}", value_type: integer}
+      page_size:
+        value: "{{ 50 }}"
+        value_type: integer
     when: "{{ config.get('page_size') is none }}"
 ```
 
@@ -688,7 +856,8 @@ streams:
     method: GET
     streaming:
       form: event_stream
-      records_path: [readings]
+      records_path:
+        - readings
       position:
         event_id: true
         send_as: header
@@ -706,9 +875,13 @@ streams:
     schema:
       type: object
       properties:
-        sensor: { type: string }
-        value: { type: number }
-      required: [sensor, value]
+        sensor:
+          type: string
+        value:
+          type: number
+      required:
+        - sensor
+        - value
 ```
 
 ## Parent streams and further keys
@@ -764,9 +937,10 @@ partitions:
 
 ### The cursor ceiling (`incremental.beyond`)
 
-A datetime cursor does not move past its ceiling, the earlier of `incremental.end` (the run's clock
-when it is not set) and the run's clock, so a record dated far in the future cannot make later runs
-skip real data. `beyond` says what a record dated after the ceiling does:
+A datetime cursor does not move past the earlier of `incremental.end` and the instant the run
+started, so a record dated far in the future cannot make later runs skip real data. `beyond` says
+what happens to a record dated after its ceiling, which is the earlier of `incremental.end` and the
+clock when the page arrives, so a record dated while the run reads is not one of them:
 
 | Value | What happens |
 | --- | --- |
@@ -802,7 +976,11 @@ path of the key.
 
 ```yaml
 partitions:
-  resolve: { parent_stream: items, parent_key: id, param: ids, inject_into: request_parameter }
+  resolve:
+    parent_stream: items
+    parent_key: id
+    param: ids
+    inject_into: request_parameter
   group_size: 100
   deduplicate: true
 ```
@@ -863,7 +1041,11 @@ Limits of the partial commit in 0.1.8:
 
 ```yaml
 partitions:
-  resolve: { parent_stream: items, parent_key: id, param: item_id, inject_into: path }
+  resolve:
+    parent_stream: items
+    parent_key: id
+    param: item_id
+    inject_into: path
   concurrency: 4
 ```
 
@@ -909,8 +1091,14 @@ streams:
       descriptor: feed.pb
       message: feed.v1.Feed
       carry:
-        - {from: [header, taken_at], into: [entity], as: snapshot_time}
-    records_path: [entity]
+        - from:
+            - header
+            - taken_at
+          into:
+            - entity
+          as: snapshot_time
+    records_path:
+      - entity
 ```
 
 - `descriptor` is the path, beside the manifest, of a serialized `FileDescriptorSet`, as
@@ -1005,16 +1193,25 @@ streams:
     decoder:
       type: xml
       namespaces: strip
-    records_path: [Envelope, Body, ListItemsResponse, Item]
+    records_path:
+      - Envelope
+      - Body
+      - ListItemsResponse
+      - Item
     transformations:
       keys:
-        replace: {old: "@", new: ""}
-    primary_key: [id]
+        replace:
+          old: "@"
+          new: ""
+    primary_key:
+      - id
     schema:
       type: object
       properties:
-        id: { type: string }
-        Name: { type: string }
+        id:
+          type: string
+        Name:
+          type: string
 ```
 
 For this response, `records_path` selects the two `Item` elements, `{"@id": "1", "Name": "first"}`
@@ -1066,12 +1263,16 @@ streams:
       params:
         limit: 100
       id: 1
-    records_path: [result, items]
-    primary_key: [id]
+    records_path:
+      - result
+      - items
+    primary_key:
+      - id
     schema:
       type: object
       properties:
-        id: { type: string }
+        id:
+          type: string
 ```
 
 - The body needs `method` (a string) and `id` (a string or a number). One without them, a body that
@@ -1148,11 +1349,16 @@ pagination:
   a bad response; build the token with an `expression` that writes the composite value as text.
   A token longer than 16 KiB stops the run with `CLY-RUN-BUDGET`, and a token seen twice in one
   read stops it with `CLY-EXECUTION-PAGE-TOKEN-REPEATED`.
+- `start_cursor` is the cursor the first request sends, for an API that expects one from the
+  start: `pagination: {type: cursor, cursor_path: [next], param: cursor, start_cursor: "*"}`. It is
+  sent as written, goes where `param` goes, and needs `type: cursor`. An API that hands it back as
+  the next cursor stops the read with `CLY-EXECUTION-PAGE-TOKEN-REPEATED`.
 - A response header that appears more than once reaches `headers` joined with `, `, in the order it
   arrived. A header whose own values hold a comma (a date, a quoted string) cannot be told from
   two values; `Link` is parsed as a list and keeps each `rel`.
-- `clyote manifest detect-pagination` suggests a pagination from a sample of the API's responses.
-  It is a heuristic: read what it proposes and run a `dry-run` before relying on it.
+- `clyote detect pagination` suggests a pagination from a sample of the API's responses, and
+  `clyote create manifest` does the same when it reads the API.
+  It is a heuristic: read what it proposes and run a `sample` before relying on it.
 
 ### Rotating refresh tokens
 
@@ -1170,9 +1376,14 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    client_id: {type: string}
-    client_secret: {type: string, secret: true}
-    refresh_token: {type: string, secret: true}
+    client_id:
+      type: string
+    client_secret:
+      type: string
+      secret: true
+    refresh_token:
+      type: string
+      secret: true
 auth:
   type: oauth2_refresh_token
   token_url: https://auth.example.test/oauth/token
@@ -1183,8 +1394,13 @@ auth:
 streams:
   - name: items
     path: items
-    records_path: [data]
-    schema: {type: object, properties: {id: {type: integer}}}
+    records_path:
+      - data
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
 ```
 
 ### Signed requests
@@ -1217,7 +1433,9 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    signing_secret: {type: string, secret: true}
+    signing_secret:
+      type: string
+      secret: true
 auth:
   type: hmac
   secret: "{{ config.signing_secret }}"
@@ -1229,8 +1447,13 @@ auth:
 streams:
   - name: items
     path: items
-    records_path: [data]
-    schema: {type: object, properties: {id: {type: integer}}}
+    records_path:
+      - data
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
 ```
 
 ```yaml
@@ -1243,9 +1466,14 @@ config_schema:
   type: object
   additionalProperties: false
   properties:
-    access_key_id: {type: string}
-    secret_access_key: {type: string, secret: true}
-    session_token: {type: string, secret: true}
+    access_key_id:
+      type: string
+    secret_access_key:
+      type: string
+      secret: true
+    session_token:
+      type: string
+      secret: true
 auth:
   type: sigv4
   access_key_id: "{{ config.access_key_id }}"
@@ -1256,8 +1484,13 @@ auth:
 streams:
   - name: items
     path: items
-    records_path: [data]
-    schema: {type: object, properties: {id: {type: integer}}}
+    records_path:
+      - data
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
 ```
 
 ### Pagination in the request body
@@ -1292,8 +1525,10 @@ streams:
   - name: items
     path: items/query
     method: POST
-    primary_key: [id]
-    records_path: [entities]
+    primary_key:
+      - id
+    records_path:
+      - entities
     body:
       paging:
         sortOrder: asc
@@ -1301,17 +1536,23 @@ streams:
         status: open
     pagination:
       type: page_number
-      page_param: [paging, pageNumber]
+      page_param:
+        - paging
+        - pageNumber
       start_page: 1
       page_size: 100
-      limit_param: [paging, pageSize]
+      limit_param:
+        - paging
+        - pageSize
       inject_into: body_json
       limit_inject_into: body_json
     schema:
       type: object
       properties:
-        id: { type: string }
-      required: [id]
+        id:
+          type: string
+      required:
+        - id
 ```
 
 ### Quality checks on a stream
@@ -1319,7 +1560,7 @@ streams:
 A stream can declare `quality` checks as the default of every pipeline that selects it (a check the
 pipeline declares replaces the default of the same name). `valid_records` judges the stream's records
 against its declared `schema`: a record is invalid when it does not match the schema, or when the
-mapper wrote one of its values as null because its JSON type is not the column's. The short form
+mapper wrote one of its values as null because its column cannot hold it. The short form
 `valid_records: {}` allows no invalid record (`max_invalid_ratio` 0, `on_fail: fail`); the extended
 form sets a ratio from 0 to 1 and what a failure does. Without the key the run still succeeds, and the
 counts of the run's `schema_validation`, the `clyote_schema_validation` event and the metrics show the
@@ -1336,17 +1577,21 @@ auth:
 streams:
   - name: orders
     path: orders
-    primary_key: [id]
+    primary_key:
+      - id
     quality:
       valid_records: {}
     schema:
       type: object
       properties:
-        id: { type: string }
-        amount: { type: number }
+        id:
+          type: string
+        amount:
+          type: number
   - name: events
     path: events
-    primary_key: [id]
+    primary_key:
+      - id
     quality:
       valid_records:
         max_invalid_ratio: 0.01
@@ -1354,6 +1599,8 @@ streams:
     schema:
       type: object
       properties:
-        id: { type: string }
-        count: { type: integer }
+        id:
+          type: string
+        count:
+          type: integer
 ```

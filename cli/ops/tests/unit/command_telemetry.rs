@@ -1,4 +1,4 @@
-//! The telemetry table of `clyote-ops`: every visible command is covered once, by the wrapper, by
+//! The telemetry table of `clyote ops`: every visible command is covered once, by the wrapper, by
 //! its own span, or by none, and the wrapper names the command it observes.
 use std::ffi::OsString;
 
@@ -21,10 +21,19 @@ fn observed_as(operation: &'static str) -> CommandTelemetry {
     }
 }
 
+/// The commands `help` hides: `export` runs for `clyote export`, and `clyote` lists `completions`
+/// and `help` once.
+const HIDDEN: &[&str] = &["export", "completions", "help"];
+
 #[test]
 fn every_visible_command_has_exactly_one_telemetry_entry() {
-    verify_table("clyote-ops", COMMAND_ANNOTATIONS, COMMAND_TELEMETRY)
-        .unwrap_or_else(|errors| panic!("clyote-ops telemetry drifted:\n{}", errors.join("\n")));
+    let visible: Vec<_> = COMMAND_TELEMETRY
+        .iter()
+        .filter(|(path, _)| !HIDDEN.contains(&path[0]))
+        .copied()
+        .collect();
+    verify_table("clyote-ops", COMMAND_ANNOTATIONS, &visible)
+        .unwrap_or_else(|errors| panic!("clyote ops telemetry drifted:\n{}", errors.join("\n")));
 }
 
 #[test]
@@ -33,13 +42,13 @@ fn the_commands_that_had_a_span_keep_it_and_three_are_newly_observed() {
         paths_where(COMMAND_TELEMETRY, |telemetry| *telemetry
             == CommandTelemetry::Own),
         [
+            "clean",
             "export",
-            "gc",
             "history audit",
             "history index",
+            "iceberg",
             "migrate",
-            "repartition apply",
-            "repartition plan"
+            "repartition"
         ]
     );
     assert_eq!(
@@ -83,7 +92,7 @@ fn the_wrapper_observes_the_command_clap_selects() {
     );
     // The commands that had a span are left to it, so they are counted once.
     for words in [
-        &["clyote-ops", "gc"][..],
+        &["clyote-ops", "clean"][..],
         &["clyote-ops", "migrate", "--pipeline", "p.yaml"],
         &["clyote-ops", "history", "audit", "--pipeline", "p.yaml"],
     ] {
@@ -111,11 +120,12 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
         );
     }
     // The commands that had a span keep it, in the dispatch.
-    let main = include_str!("../../src/main.rs");
+    let main = include_str!("../../src/lib.rs");
     for operation in [
         "clyote-ops.export",
-        "clyote-ops.gc",
+        "clyote-ops.clean",
         "clyote-ops.history",
+        "clyote-ops.iceberg",
         "clyote-ops.migrate",
         "clyote-ops.repartition",
     ] {
@@ -124,4 +134,27 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
             "{operation}"
         );
     }
+}
+
+/// The grammar of `clyote` is proven on the golden of this surface, so the golden lists the
+/// commands the parser shows, whatever the features of the build.
+#[test]
+fn the_golden_lists_the_commands_the_parser_shows() {
+    let tree = clyote_runtime::help::verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
+        .unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
+    let golden: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/help/clyote-ops-help.golden.json"))
+            .expect("the golden parses");
+    let listed: Vec<Vec<String>> = golden["commands"]
+        .as_array()
+        .expect("commands")
+        .iter()
+        .map(|command| serde_json::from_value(command["path"].clone()).expect("a path"))
+        .collect();
+    let shown: Vec<Vec<String>> = tree
+        .commands
+        .into_iter()
+        .map(|command| command.path)
+        .collect();
+    assert_eq!(shown, listed);
 }

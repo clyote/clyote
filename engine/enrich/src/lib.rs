@@ -1,6 +1,6 @@
-//! Clyote Enrich's enrichment contract.
+//! `clyote enrich`'s enrichment contract.
 //!
-//! Clyote Enrich is to enrichment what Clyote Transform is to transform. A Pipeline document with an `enrich` stage
+//! `clyote enrich` is to enrichment what `clyote-transform` is to transform. A Pipeline document with an `enrich` stage
 //! says which operations (transcription, summary, sentiment, classification) run over each input row
 //! and which columns the output tables hold. This library holds the part that needs no file, no
 //! network and no store:
@@ -48,15 +48,16 @@ pub mod stats;
 mod taxonomy;
 mod yaml;
 
+pub use allow::sent_columns;
 pub use analysis::{
     FIELD_SCOPE, PendingUnit, PlannedUnit, PruneEntry, PrunePlan, analysis_units, answer_entries,
     field_key, prune_plan, requested_units, resolve_instructions, values_of,
 };
 pub use block::{
-    Analysis, AudioConfig, AudioPick, BatchConfig, BudgetConfig, Builtin, Classification, Drift,
-    EnrichBlock, Group, Instructions, LimitsConfig, Mode, ModelConfig, Operation, OperationKind,
-    OutputSpec, Period, Pricing, Propose, Provider, RateConfig, Recency, SkipConfig, Source,
-    TaxonomyRef, Unit, VersionChange,
+    Analysis, AudioConfig, AudioPick, BatchConfig, BudgetConfig, Builtin, Capability,
+    Classification, Drift, EnrichBlock, Group, Instructions, LimitsConfig, Mode, ModelConfig,
+    Operation, OperationKind, OutputSpec, Period, Pricing, Propose, Provider, RateConfig, Recency,
+    SkipConfig, Source, TaxonomyRef, Unit, VersionChange,
 };
 pub use budget::{GlobalError, GlobalTokens, Level, LimitReached, Meter, MeterStop, SpendRecorder};
 pub use cache::{
@@ -75,6 +76,7 @@ pub use digest::{
     operation_digest, output_digest,
 };
 pub use endpoint::is_acceptable as is_acceptable_model_endpoint;
+pub use endpoint::is_chat_base;
 pub use enrich::parse as parse_enrich;
 pub use executor::{
     AudioInput, Checkpoint, DEFAULT_BREAKER_THRESHOLD, DEFAULT_MAX_OUTPUT_TOKENS, EnrichedRow,
@@ -92,8 +94,8 @@ pub use model::{
 };
 pub use prompt::{ItemError, OTHER_LABEL, PlannedOperation, to_provider_schema};
 pub use propose::{
-    Candidate, DEFAULT_CHUNK_TOKENS, Draft, MAX_TEXT_CHARS, MIN_CHUNK_TOKENS, ProposeRequest,
-    Reason, Sample, draft_path, propose, sample,
+    Candidate, DEFAULT_CHUNK_TOKENS, Draft, MAX_TEXT_CHARS, MIN_CHUNK_TOKENS, ProposeEstimate,
+    ProposeRequest, Reason, Sample, draft_path, estimate_proposal, propose, sample,
 };
 pub use rate::{Aimd, Permit, TokenBucket};
 pub use schema::check_stream_schemas;

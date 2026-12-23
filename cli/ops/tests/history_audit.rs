@@ -1,5 +1,5 @@
 #![cfg(feature = "duckdb")]
-//! Run the built `clyote-ops` binary against a real local database.
+//! Run the built `clyote ops` binary against a real local database.
 
 use clyote_core::commit::{
     ARCHIVE_SCHEMA_VERSION, ArchiveRef, ArchiveSegment, CasResult, CommitControlPort,

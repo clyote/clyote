@@ -10,5 +10,5 @@ mod vocabulary;
 #[test]
 fn help_of_every_command_uses_the_glossary() {
     let violations = vocabulary::help_violations(Path::new(env!("CARGO_BIN_EXE_clyote-transform")));
-    vocabulary::assert_none("The help of `clyote-transform`", &violations);
+    vocabulary::assert_none("The help of `clyote transform`", &violations);
 }

@@ -9,6 +9,10 @@ pub const MAX_OBJECT_BYTES: usize = 64 * 1024 * 1024;
 /// The most rows one committed object may decode to. A reader lowers it with its run's own limit.
 pub const MAX_OBJECT_RECORDS: usize = 1_000_000;
 
+/// The most memory that decoding one committed object may retain when a stage or a query reads it
+/// as input. A reader lowers it with its own memory share.
+pub const MAX_OBJECT_DECODE_MEMORY_BYTES: usize = 512 * 1024 * 1024;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitError {
     HistoryRead(super::HistoryReadDiagnostic),

@@ -1,0 +1,17 @@
+version: 2
+models:
+  - name: stg_pokemon
+    columns:
+      - name: name
+        data_tests:
+          - unique
+          - not_null
+  - name: pokemon_by_first_letter
+    columns:
+      - name: first_letter
+        data_tests:
+          - unique
+          - not_null
+      - name: pokemon
+        data_tests:
+          - not_null

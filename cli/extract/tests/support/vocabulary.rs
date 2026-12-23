@@ -1,7 +1,7 @@
 //! The vocabulary rule of `docs/reference/glossary.md`, as code. The `vocabulary` test of each
 //! command-line crate includes this file by path: a test can run only the binary of its own
-//! package, so `clyote`, `clyote-transform`, `clyote-enrich` and `clyote-ops` each check their own help with the
-//! one list below.
+//! package, so `clyote-extract` (the extract-and-load commands of `clyote`), `clyote-transform`,
+//! `clyote enrich`, `clyote ops` and `clyote mcp` each check their own help with the one list below.
 //!
 //! The list holds the terms of the glossary's "Do not use" column that a program can tell apart
 //! from ordinary English. Words that are also everyday words (`project`, `configuration`, `spec`,
@@ -118,9 +118,11 @@ pub fn restricted_name(name: &str, text: &str, allowed: impl Fn(&str) -> bool) -
         .collect()
 }
 
-/// The words of `clyote` that hand the process to another executable: `clyote <word> --help` prints
+/// The words of extract and load that hand the process to another executable: `<word> --help` prints
 /// that executable's help, so this walk does not enter them.
 const FORWARDING_WORDS: [&str; 4] = ["transform", "enrich", "ops", "mcp"];
+/// The executables that list those words: the product binary and the extractor alone.
+const FORWARDERS: [&str; 2] = ["clyote", "clyote-extract"];
 
 /// The help of `binary` and of every subcommand below it: `(command line, help text)`.
 pub fn help_pages(binary: &Path) -> Vec<(String, String)> {
@@ -144,9 +146,9 @@ pub fn help_pages(binary: &Path) -> Vec<(String, String)> {
         );
         let text = String::from_utf8(output.stdout).expect("help is UTF-8");
         for subcommand in subcommands(&text) {
-            // `clyote transform --help` is the help of another executable, which its own vocabulary
+            // `clyote-transform --help` is the help of another executable, which its own vocabulary
             // test reads; the line that lists the word in `clyote --help` is checked here.
-            if name == "clyote"
+            if FORWARDERS.contains(&name.as_str())
                 && path.is_empty()
                 && FORWARDING_WORDS.contains(&subcommand.as_str())
             {
@@ -164,16 +166,33 @@ pub fn help_pages(binary: &Path) -> Vec<(String, String)> {
     pages
 }
 
-/// The subcommand names a clap help page lists under `Commands:`.
+/// The headings a help page lists commands under: clap's, and the groups of `clyote --help`.
+const COMMAND_HEADINGS: &[&str] = &[
+    "Commands:",
+    "Start:",
+    "Check:",
+    "Run:",
+    "Look:",
+    "Operate:",
+    "Agents:",
+    "More:",
+];
+
+/// The subcommand names a help page lists.
 fn subcommands(help: &str) -> Vec<String> {
-    help.lines()
-        .skip_while(|line| *line != "Commands:")
-        .skip(1)
-        .take_while(|line| line.starts_with("  "))
-        .filter_map(|line| line.split_whitespace().next())
-        .filter(|name| *name != "help")
-        .map(str::to_owned)
-        .collect()
+    let mut listing = false;
+    let mut names = Vec::new();
+    for line in help.lines() {
+        if !line.starts_with("  ") {
+            listing = COMMAND_HEADINGS.contains(&line);
+        } else if listing
+            && let Some(name) = line.split_whitespace().next()
+            && name != "help"
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names
 }
 
 /// Every violation in the help of `binary`. The restricted name may not appear.

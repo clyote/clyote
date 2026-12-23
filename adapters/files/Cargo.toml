@@ -3,15 +3,15 @@ name = "clyote-files"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
-publish = false
 description = "The `files` source family: reads Parquet, CSV, JSON/JSONL, Avro, ORC and Excel (.xlsx) objects under local or object-storage prefixes."
 
 # The `files` source family. It names no cloud storage provider: the composition root opens each
 # remote bucket through `clyote_core::sources::SourceObjectStore`, and local `file://` directories
 # use the built-in confined directory store.
 [dependencies]
-clyote-core = { path = "../../core/core" }
+clyote-core = { path = "../../core/core", version = "=0.3.0" }
 serde_json.workspace = true
 hex.workspace = true
 base64.workspace = true

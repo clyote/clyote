@@ -15,17 +15,17 @@
 | Schema drift | No. The destination keeps no typed columns to change. |
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status` and `state reset`: only with a `control` location. `gc`: no. `repartition`: no. |
+| Operations | `status` and `reset state`: only with a `control` location. `ops clean`: no. `repartition`: no. |
 | Required settings | `project`, `topic` |
 | Against a live service | Tested against a loopback server. Not run against the live service. |
 
 
 > [!NOTE]
-> **Experimental.** The Google Cloud Pub/Sub destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The Google Cloud Pub/Sub destination is experimental: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change in a later release.
 >
 > This destination was written against the published Pub/Sub REST reference. Its tests use a recording transport, and it has not been run against the live service.
 
-The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes each extracted record as one message to one topic. The message data is the lossless JSON text of the record. The message attributes carry the control values of the [output contract](../output-contract.md) (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id`, `_clyote_metadata_json`) and the stream in `clyote_stream`.
+The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes each extracted record as one message to one topic. The message data is the lossless JSON text of the record. The message attributes carry the control values of the [output contract](../output-contract.md) (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id`, `_clyote_metadata_json`) and the stream in `clyote_stream` (its name, or `namespace/name`).
 
 ## Configuration
 
@@ -59,22 +59,24 @@ The control location is an object store or a directory of another destination ty
 api_version: clyote/v1
 kind: pipeline
 id: orders-events
-source:
-  manifest: orders-api
-destination:
-  manifest: pubsub
-  config:
-    project: acme-gcp
-    topic: raw-events
-    control:
-      type: gcs
-      bucket: acme-clyote-control
-      prefix: pubsub/raw-events
-streams:
-  - name: orders
-    sync_mode: incremental
-output:
-  write_mode: append
+
+extract:
+  source:
+    manifest: orders-api
+  destination:
+    manifest: pubsub
+    config:
+      project: acme-gcp
+      topic: raw-events
+      control:
+        type: gcs
+        bucket: acme-clyote-control
+        prefix: pubsub/raw-events
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    write_mode: append
 ```
 
 The publication has the time the lease leaves, and no more: before each batch the run checks its cancellation and the time left, publishes no further batch once the run is cancelled or that time is spent, and cuts the timeout of each request to the time left. A spent budget ends the run with `destination_write_failed`, and a cancel ends it as cancelled. The batches already published stay in the topic and the cursor stays where it was, so a retry publishes them again.

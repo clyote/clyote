@@ -5,7 +5,7 @@
 api_version: clyote/v1
 kind: manifest
 id: pokeapi
-version: 0.1.0
+version: 0.1.1
 config_schema:
   type: object
   additionalProperties: false
@@ -23,7 +23,8 @@ streams:
   - name: pokemon
     path: pokemon
     method: GET
-    records_path: [results]
+    records_path:
+      - results
     pagination:
       type: offset
       page_size: "{{ config.page_size }}"
@@ -32,6 +33,11 @@ streams:
     schema:
       type: object
       properties:
-        name: {type: string}
-        url: {type: string, format: uri}
-      required: [name, url]
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+      required:
+        - name
+        - url

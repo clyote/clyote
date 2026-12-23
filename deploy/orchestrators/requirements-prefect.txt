@@ -1,0 +1,2 @@
+# Prefect for the example flow checks (job `prefect`). Version checked against PyPI on 2026-12-22.
+prefect==3.9.8

@@ -1,0 +1,259 @@
+//! The `clyote` executable, run: each command surface in the one binary, by its word.
+
+#[path = "documentation_commands.rs"]
+mod documentation_commands;
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+#[cfg(all(feature = "transform", feature = "enrich"))]
+#[path = "stages.rs"]
+mod stages;
+
+// The database sources, read through the binary and read back with `export`.
+#[cfg(all(
+    feature = "localfs",
+    feature = "ops",
+    any(
+        feature = "mysql",
+        feature = "mssql",
+        all(feature = "postgres", feature = "transform")
+    )
+))]
+#[path = "database_sources.rs"]
+mod database_sources;
+
+const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Every variable that could name another executable for a surface.
+const OVERRIDES: [&str; 5] = [
+    "CLYOTE_BIN",
+    "CLYOTE_OPS_BIN",
+    "CLYOTE_MCP_BIN",
+    "CLYOTE_TRANSFORM_BIN",
+    "CLYOTE_ENRICH_BIN",
+];
+
+fn run(program: &Path, args: &[&str], environment: &[(&str, &str)]) -> Output {
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::null());
+    for name in OVERRIDES {
+        command.env_remove(name);
+    }
+    command.envs(environment.iter().copied());
+    command.output().expect("the binary starts")
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// A directory of its own under the target directory, on the same file system as the binary.
+fn scratch(name: &str) -> PathBuf {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("dispatch-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a scratch directory");
+    directory
+}
+
+/// The surfaces this build holds, each by its word.
+fn held() -> Vec<&'static str> {
+    [
+        ("transform", cfg!(feature = "transform")),
+        ("enrich", cfg!(feature = "enrich")),
+        ("ops", cfg!(feature = "ops")),
+        ("mcp", cfg!(feature = "mcp")),
+    ]
+    .into_iter()
+    .filter_map(|(word, held)| held.then_some(word))
+    .collect()
+}
+
+/// A binary that no other executable is beside: the same file under `name`, linked, not copied.
+fn alone(directory: &Path, name: &str) -> PathBuf {
+    let path = directory.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    std::fs::hard_link(BINARY, &path).expect("a hard link to the binary");
+    path
+}
+
+#[test]
+fn each_word_runs_its_surface_with_no_other_executable_beside() {
+    let directory = scratch("words");
+    let clyote = alone(&directory, "clyote");
+    assert_eq!(
+        text(&run(&clyote, &["--version"], &[]).stdout),
+        format!("clyote {VERSION}\n")
+    );
+    // `transform` is not a word a person types: it answers with the new command.
+    for word in held().into_iter().filter(|word| *word != "transform") {
+        let output = run(&clyote, &[word, "--version"], &[]);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{word}: {}",
+            text(&output.stderr)
+        );
+        assert_eq!(
+            text(&output.stdout),
+            format!("clyote {word} {VERSION}\n"),
+            "{word}"
+        );
+        // A usage refusal names the command as it is typed, not the file that was started.
+        let refused = run(&clyote, &[word, "--no-such-flag"], &[]);
+        assert_eq!(refused.status.code(), Some(64), "{word}");
+        assert!(
+            text(&refused.stderr).contains(&format!("Run 'clyote {word} help'")),
+            "{word}: {}",
+            text(&refused.stderr)
+        );
+    }
+}
+
+#[test]
+fn a_file_named_after_a_surface_is_still_the_whole_command() {
+    let directory = scratch("names");
+    let renamed = alone(&directory, "clyote-ops");
+    let output = run(&renamed, &["--version"], &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), format!("clyote {VERSION}\n"));
+}
+
+#[test]
+fn an_old_command_name_answers_with_the_new_one() {
+    let directory = scratch("renamed");
+    let clyote = alone(&directory, "clyote");
+    for (line, expected) in [
+        (
+            &["pipeline", "create"][..],
+            "`pipeline create` is now `create pipeline`",
+        ),
+        (&["ops", "export"][..], "`ops export` is now `export`"),
+    ] {
+        let output = run(&clyote, line, &[]);
+        assert_eq!(output.status.code(), Some(64), "{line:?}");
+        assert!(
+            text(&output.stderr).contains(expected),
+            "{}",
+            text(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn a_variable_still_names_another_executable_for_a_word() {
+    let directory = scratch("override");
+    let clyote = alone(&directory, "clyote");
+    let absent = directory.join("absent-ops");
+    let output = run(
+        &clyote,
+        &["ops", "help"],
+        &[("CLYOTE_OPS_BIN", &absent.display().to_string())],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        text(&output.stderr).starts_with("CLY-COMPANION-NOT-FOUND: CLYOTE_OPS_BIN names"),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+// Only a build that holds every surface has no companion to speak of.
+#[cfg(all(feature = "transform", feature = "enrich"))]
+#[test]
+fn help_lists_one_command_tree_with_no_companion_section() {
+    let directory = scratch("help");
+    let clyote = alone(&directory, "clyote");
+    let output = run(&clyote, &["help"], &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let printed = text(&output.stdout);
+    assert!(!printed.contains("Companion tools"), "{printed}");
+    for word in ["create", "run", "enrich", "ops", "mcp"] {
+        assert!(
+            printed
+                .lines()
+                .any(|line| line.split_whitespace().next() == Some(word)),
+            "{word}:\n{printed}"
+        );
+    }
+}
+
+/// The server runs `clyote` as a child, the file it is itself: it needs no other executable.
+#[cfg(feature = "mcp")]
+#[test]
+fn the_mcp_server_finds_every_command_in_its_own_executable() {
+    let directory = scratch("mcp");
+    let clyote = alone(&directory, "clyote");
+    let workdir = directory.join("work");
+    std::fs::create_dir(&workdir).expect("a working directory");
+    let output = run(
+        &clyote,
+        &["mcp", "--workdir", &workdir.display().to_string()],
+        &[],
+    );
+    // The client's end of input ends the server.
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let line = text(&output.stderr);
+    assert!(line.contains("; clyote built in;"), "{line}");
+    // The transform stages have no command a person types, so the line does not name one.
+    for (part, held) in [
+        ("transform stage", cfg!(feature = "transform")),
+        ("clyote enrich", cfg!(feature = "enrich")),
+        ("clyote ops", cfg!(feature = "ops")),
+    ] {
+        let expected = if held { "built in" } else { "not found" };
+        assert!(line.contains(&format!("; {part} {expected};")), "{line}");
+    }
+}
+
+/// `help --json` is the complete list: the commands of each surface the binary holds are in it,
+/// under the surface's word, and not only the forwarding command.
+#[cfg(all(feature = "transform", feature = "enrich", feature = "ops"))]
+#[test]
+fn help_json_lists_the_commands_of_every_surface() {
+    let directory = scratch("help-json");
+    let clyote = alone(&directory, "clyote");
+    let output = run(&clyote, &["help", "--json"], &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let tree: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    let commands: Vec<(String, bool)> = tree["commands"]
+        .as_array()
+        .expect("commands")
+        .iter()
+        .map(|entry| {
+            let words: Vec<&str> = entry["path"]
+                .as_array()
+                .expect("path")
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .collect();
+            (words.join(" "), entry["experimental"] == true)
+        })
+        .collect();
+    for (command, experimental) in [
+        ("run", false),
+        ("serve token-digest", false),
+        ("export", false),
+        ("enrich eval", true),
+        ("ops clean", false),
+        ("ops iceberg", false),
+    ] {
+        assert!(
+            commands.contains(&(command.to_owned(), experimental)),
+            "{command}: {commands:?}"
+        );
+    }
+
+    assert!(
+        !commands
+            .iter()
+            .any(|(command, _)| command.starts_with("transform") || command == "enrich run"),
+        "{commands:?}"
+    );
+
+    let one = run(&clyote, &["help", "ops", "clean", "--json"], &[]);
+    assert_eq!(one.status.code(), Some(0), "{}", text(&one.stderr));
+    let one: serde_json::Value = serde_json::from_slice(&one.stdout).expect("JSON");
+    assert_eq!(one["commands"].as_array().expect("commands").len(), 1);
+}

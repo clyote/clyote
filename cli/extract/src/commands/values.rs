@@ -1,5 +1,5 @@
-//! What a manifest's `config_schema` asks a Pipeline to fill, as `source describe` and
-//! `destination describe` print it and as `pipeline create` reads it. One reading of the schema
+//! What a manifest's `config_schema` asks a Pipeline to fill, as `show manifest` and
+//! `show destination` print it and as `create pipeline` reads it. One reading of the schema
 //! serves both, so the flags the describe output names are the flags the creation command takes.
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -41,7 +41,8 @@ impl Role {
 pub(crate) struct ValueDescription {
     /// The property name, dotted for a nested property.
     pub(crate) name: String,
-    /// The JSON pointer the diagnostics use for the value in the Pipeline.
+    /// The JSON pointer of the value in the Pipeline as `create pipeline` writes it, under
+    /// `extract`.
     pub(crate) path: String,
     pub(crate) kind: String,
     pub(crate) required: bool,
@@ -51,6 +52,10 @@ pub(crate) struct ValueDescription {
     pub(crate) rules: Map<String, Value>,
     pub(crate) description: Option<String>,
     pub(crate) flag: String,
+    /// The schema's `title`: a few words a question adds to the name.
+    pub(crate) title: Option<String>,
+    /// The first of the schema's `examples`: what `create pipeline` suggests for a destination.
+    pub(crate) suggestion: Option<Value>,
 }
 
 impl ValueDescription {
@@ -158,9 +163,9 @@ fn describe_leaf(
     role: Role,
 ) -> ValueDescription {
     let path = if secret {
-        format!("/{}/secrets/{}", role.as_str(), escape(dotted))
+        format!("/extract/{}/secrets/{}", role.as_str(), escape(dotted))
     } else {
-        let mut path = format!("/{}/config", role.as_str());
+        let mut path = format!("/extract/{}/config", role.as_str());
         for segment in segments {
             path.push('/');
             path.push_str(&escape(segment));
@@ -204,6 +209,15 @@ fn describe_leaf(
             .and_then(Value::as_str)
             .map(str::to_owned),
         flag,
+        title: schema
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        suggestion: schema
+            .get("examples")
+            .and_then(|examples| examples.get(0))
+            .filter(|_| !secret)
+            .cloned(),
     }
 }
 

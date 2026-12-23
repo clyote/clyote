@@ -231,11 +231,22 @@ fn a_failure_names_whether_running_again_can_end_differently() {
     // retryable, as every failed run was before the class existed.
     for (code, class) in [
         ("configuration_invalid", "input"),
+        (ExecutionError::OutputRowsInvalid.code(), "input"),
         ("CLY-MANIFEST-INVALID", "input"),
         ("CLY-EXECUTION-SECRET", "config"),
         ("storage_failed", "transient"),
         ("deadline_exceeded", "transient"),
         ("execution_failed", "unknown"),
+        ("CLY-EXECUTION-EGRESS-REFUSED", "config"),
+        ("CLY-TRANSFORM-LIMIT-EXCEEDED", "config"),
+        ("CLY-TRANSFORM-SQL-INVALID", "input"),
+        ("CLY-TRANSFORM-PRIMARY-KEY-NULL", "input"),
+        ("CLY-TRANSFORM-DEADLINE-EXCEEDED", "transient"),
+        ("CLY-TRANSFORM-ENGINE-FAILED", "unknown"),
+        ("CLY-TRANSFORM-REPLACE-INCOMPLETE", "input"),
+        ("CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED", "input"),
+        // As an extraction stores it: the source may answer with rows the next time.
+        ("empty_overwrite_rejected", "unknown"),
     ] {
         assert_eq!(retry_class(None, Some(code)), class, "{code}");
     }

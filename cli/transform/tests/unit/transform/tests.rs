@@ -7,7 +7,7 @@ use std::sync::Arc;
 use arrow::array::{Array, BooleanArray, Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 
-use super::{LIMITS, TargetKind, run_outputs_with_limits};
+use super::{LIMITS, TargetKind, capture_details, run_outputs_with_limits, take_details};
 
 /// The Iceberg stage: the destination tables carry field IDs, which these tests check.
 fn run_outputs(
@@ -28,7 +28,7 @@ const REFUSED_NAMES: &[&str] = &[
     "", "A", "Surveys", "1a", "-", "a-b", "a b", "a.b", "a/b", " a", "a\n", "é",
 ];
 
-/// Whether Clyote Transform takes `name` as an input relation. Only its request check refuses a name, so a name that
+/// Whether `clyote-transform` takes `name` as an input relation. Only its request check refuses a name, so a name that
 /// passes it runs the query, which reads no relation and completes.
 fn transform_takes_relation(name: &str) -> bool {
     let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, true)]));
@@ -40,7 +40,7 @@ fn transform_takes_relation(name: &str) -> bool {
         {
             false
         }
-        Err(error) => panic!("clyote-transform refused {name:?} for another reason: {error:?}"),
+        Err(error) => panic!("clyote transform refused {name:?} for another reason: {error:?}"),
     }
 }
 
@@ -57,8 +57,8 @@ fn core_takes_stream_name(name: &str) -> bool {
     }
 }
 
-/// Clyote Transform and the core's check of a transform stage agree on relation names: both take a lower-case identifier. The core
-/// also caps a name at 64 bytes, so every name the core takes, Clyote Transform takes too.
+/// `clyote-transform` and the core's check of a transform stage agree on relation names: both take a lower-case identifier. The core
+/// also caps a name at 64 bytes, so every name the core takes, `clyote-transform` takes too.
 #[test]
 fn transform_and_the_core_agree_on_relation_names() {
     for name in ACCEPTED_NAMES {
@@ -76,12 +76,12 @@ fn transform_and_the_core_agree_on_relation_names() {
     let longest = "a".repeat(64);
     assert!(
         transform_takes_relation(&longest) && core_takes_stream_name(&longest),
-        "64 bytes is the core's limit, and Clyote Transform takes it"
+        "64 bytes is the core's limit, and `clyote transform` takes it"
     );
     let too_long = "a".repeat(65);
     assert!(
         transform_takes_relation(&too_long) && !core_takes_stream_name(&too_long),
-        "the core refuses 65 bytes, and Clyote Transform has no length limit"
+        "the core refuses 65 bytes, and `clyote transform` has no length limit"
     );
 }
 
@@ -348,16 +348,26 @@ fn a_column_the_output_lacks_and_one_it_does_not_declare_are_schema_mismatches()
 }
 
 #[test]
-fn a_non_null_column_that_the_output_leaves_nullable_is_a_schema_mismatch() {
+fn a_required_column_is_refused_for_a_null_value_and_names_the_column() {
     // `primary_type` is null for Smeargle, so the output is nullable; the table requires a value.
     let strict = target(&[
         ("pokemon_id", DataType::Int64, true, Some(1)),
         ("primary_type", DataType::Utf8, false, Some(2)),
         ("source_raw_id", DataType::Utf8, true, Some(3)),
     ]);
-    let (sql, targets) = one("pokemon_primary_type", PRIMARY_TYPE_SQL, strict);
+    let (sql, targets) = one("pokemon_primary_type", PRIMARY_TYPE_SQL, strict.clone());
+    capture_details();
     let (code, _) = code_of(run_outputs(&sql, &pokemon(), &targets));
     assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
+    let details = take_details().join("\n");
+    assert!(
+        details.contains("column `primary_type` is required, and 1 row holds a null there"),
+        "{details}"
+    );
+    // The same query is taken while no value of it is null.
+    let filled = format!("SELECT * FROM ({PRIMARY_TYPE_SQL}) WHERE primary_type IS NOT NULL");
+    let (sql, targets) = one("pokemon_primary_type", &filled, strict);
+    run_outputs(&sql, &pokemon(), &targets).expect("no value is null");
 }
 
 #[test]
@@ -455,6 +465,42 @@ fn one_refused_output_leaves_no_output_at_all() {
     let (code, path) = code_of(result);
     assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
     assert_eq!(path, "/transform/outputs/pokemon_primary_type");
+}
+
+/// Every batch is counted, the line holds no value of a row, and the SQL it prints finds the rows:
+/// also when the output's SQL ends with a semicolon.
+#[test]
+fn a_null_in_a_required_column_is_counted_and_found_without_a_value_of_the_row() {
+    let mut inputs = pokemon();
+    let second = raw(&[("raw-9", 9, "ditto", r#"{"id":9,"name":"ditto","types":[]}"#)]);
+    inputs
+        .get_mut("pokemon")
+        .expect("the stream")
+        .extend(second["pokemon"].clone());
+    let strict = target(&[
+        ("pokemon_id", DataType::Int64, true, Some(1)),
+        ("primary_type", DataType::Utf8, false, Some(2)),
+        ("source_raw_id", DataType::Utf8, true, Some(3)),
+    ]);
+    let sql = format!("{};\n", PRIMARY_TYPE_SQL.trim_end().trim_end_matches(';'));
+    let (outputs, targets) = one("pokemon_primary_type", &sql, strict);
+    capture_details();
+    let (code, _) = code_of(run_outputs(&outputs, &inputs, &targets));
+    assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
+    let details = take_details().join("\n");
+    assert!(
+        details.contains("column `primary_type` is required, and 2 rows hold a null there"),
+        "{details}"
+    );
+    for value in ["raw-3", "raw-9", "smeargle", "ditto"] {
+        assert!(!details.contains(value), "{details}");
+    }
+    let (_, find) = details
+        .split_once(":\n")
+        .expect("the SQL follows the sentence");
+    let found = clyote_transform::run(&inputs, &[("found", find)], &LIMITS).expect("the SQL runs");
+    let rows: usize = found["found"].iter().map(RecordBatch::num_rows).sum();
+    assert_eq!(rows, 2, "{find}");
 }
 
 #[test]
@@ -643,7 +689,8 @@ fn file_metadata_columns_can_pass_through_a_transform() {
             &format!("SELECT 'fixture' AS {column} FROM pokemon"),
             target(&[(column, DataType::Utf8, false, Some(1))]),
         );
-        run_outputs(&sql, &pokemon(), &targets).expect("file metadata is carried to Clyote Enrich");
+        run_outputs(&sql, &pokemon(), &targets)
+            .expect("file metadata is carried to `clyote enrich`");
     }
     for column in [
         "_clyote_file_unknown",
@@ -683,4 +730,25 @@ fn a_cancelled_flag_stops_the_stage_with_the_cancelled_stop() {
         cancel,
     );
     assert!(matches!(stopped, Err(super::Stop::Cancelled)));
+}
+
+#[test]
+fn a_held_sql_file_is_read_inside_the_pipeline_folder_only() {
+    let folder = std::env::temp_dir().join(format!("clyote-held-sql-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("pipeline")).unwrap();
+    let inside = folder.join("pipeline/sql/items.sql");
+    let outside = folder.join("items.sql");
+    let _held = clyote_core::candidate::hold([
+        (inside.clone(), b"select 1".to_vec()),
+        (outside.clone(), b"select 2".to_vec()),
+    ]);
+
+    let dir = folder.join("pipeline");
+    assert_eq!(
+        super::run::read_sql(&dir, &inside).as_deref(),
+        Some("select 1")
+    );
+    assert_eq!(super::run::read_sql(&dir, &outside), None);
+    assert!(!dir.join("sql").exists());
+    std::fs::remove_dir_all(&folder).unwrap();
 }

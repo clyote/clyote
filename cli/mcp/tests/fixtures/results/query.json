@@ -1,0 +1,9 @@
+{
+  "exit_code": 0,
+  "columns": ["status", "n"],
+  "records": [
+    {"status": "open", "n": 2},
+    {"status": "shipped", "n": 1}
+  ],
+  "rows_total": 2
+}

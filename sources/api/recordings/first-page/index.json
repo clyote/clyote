@@ -1,6 +1,6 @@
 {
   "format": "clyote-recording/v1",
-  "command": "dry-run",
+  "command": "sample",
   "sample_pages": 1,
   "note": "Written by hand from the public documentation of the API; no request was observed. Unverified until recorded against the live source with --record.",
   "exchanges": [

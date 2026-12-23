@@ -4,7 +4,7 @@
 //! The GCS, local directory, Amazon S3 and Azure Blob Storage runtimes live here, not in their
 //! adapter crates: they share the run path of `clyote-runtime`, and that crate reaches the GCS and
 //! local adapters, so an adapter holding its runtime would close a dependency cycle. A binary
-//! (`clyote`, `clyote-transform`, `clyote-enrich`) calls [`register`] and lists no destination itself.
+//! (`clyote`, `clyote-transform`, `clyote enrich`) calls [`register`] and lists no destination itself.
 #[cfg(feature = "azure")]
 mod azure;
 pub mod devnull;
@@ -32,7 +32,7 @@ pub use s3::S3Runtime;
 /// reference syntaxes every build needs, each destination type its features compile in with its
 /// contract and its runtime, and every other type as not compiled (naming the feature) or not
 /// available in this release. A binary lists no destination itself, so a destination added here
-/// reaches `clyote`, `clyote-transform` and `clyote-enrich` together. Idempotent.
+/// reaches `clyote`, `clyote-transform` and `clyote enrich` together. Idempotent.
 ///
 /// # Errors
 /// The stable message of the registration the core rejected.
@@ -126,6 +126,8 @@ pub fn register() -> Result<(), &'static str> {
     #[cfg(not(feature = "duckdb"))]
     clyote_runtime::composition::register_uncompiled_destination("duckdb", "duckdb")
         .map_err(|_| "DuckDB unavailable-adapter registration rejected")?;
+    #[cfg(feature = "postgres")]
+    clyote_postgres::register().map_err(|_| "PostgreSQL source registration rejected")?;
     #[cfg(feature = "postgres-destination")]
     clyote_postgres::destination::register_destination()
         .map_err(|_| "PostgreSQL destination registration rejected")?;
@@ -172,6 +174,10 @@ pub fn register() -> Result<(), &'static str> {
         .map_err(|_| "Redshift unavailable-adapter registration rejected")?;
     Ok(())
 }
+
+/// Whether this build reads the `files` source. Transform, enrich and ops link it, so a binary that
+/// holds one of them reads it with its own `files` feature off.
+pub const READS_FILES: bool = cfg!(feature = "files");
 
 /// The URI schemes a `files` source reads in this build: a local directory always, and a store
 /// when the feature of its destination is on (`gs` with `cloud-control`, `s3`, and `az` with
@@ -347,7 +353,7 @@ mod store_tests {
     }
 }
 
-/// What a tool that reads and writes beside a run (`clyote-transform`, `clyote-enrich`) gets from each destination
+/// What a tool that reads and writes beside a run (`clyote-transform`, `clyote enrich`) gets from each destination
 /// kind: an object store opens a store for it, and every other kind refuses it, by its port.
 #[cfg(test)]
 mod tool_store_tests {

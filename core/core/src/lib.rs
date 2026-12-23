@@ -15,9 +15,11 @@
 pub mod adapters;
 pub mod attachments;
 pub mod authoring;
+pub mod candidate;
 mod clyote_template;
 pub mod commit;
 mod components;
+pub mod cursor_notes;
 pub mod date_partitioning;
 pub mod dedup;
 pub mod destinations;
@@ -47,10 +49,12 @@ mod load;
 pub mod maintenance;
 mod manifest;
 pub mod mapping;
+pub mod more_pages;
 pub mod native_manifest;
 pub mod object_failure;
 pub mod output_contract;
 mod overlay;
+pub mod parallel;
 mod partial;
 pub mod partition_retry;
 pub mod postgres_contract;
@@ -99,12 +103,13 @@ pub use load::{
     load_source_read_with_ports, load_stage, read_pipeline_limits, read_pipeline_source,
     read_stage_limits, resolve_pipeline_blocks,
 };
+pub use load::{StageInput, stage_inputs};
 pub use partial::{IgnoredCause, IgnoredKind, IgnoredStream, IgnoredStreams};
 pub use secret_paths::spec_secret_paths;
 
 pub(crate) use components::SUPPORTED_COMPONENTS;
 pub use diagnostics::{
-    EXPLAIN_COMMAND, diagnostic, explain_line as diagnostic_explain_line,
+    EXPLAIN_COMMAND, diagnostic, dynamic_message, explain_line as diagnostic_explain_line,
     hint_lines as diagnostic_hint_lines, stderr_text as diagnostic_stderr_text,
     stderr_text_of_lines as diagnostic_stderr_text_of_lines, text_line as diagnostic_text_line,
 };

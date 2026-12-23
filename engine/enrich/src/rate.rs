@@ -1,7 +1,8 @@
 //! Rate control: token buckets for requests and tokens per minute, and the concurrency limit that
 //! halves on a 429 and recovers on success (AIMD).
-//! Each output-table execution creates its own buckets in the Clyote Enrich process.
+//! Each output-table execution creates its own buckets in the `clyote enrich` process.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -25,6 +26,8 @@ pub struct TokenBucket {
     capacity: f64,
     per_second: f64,
     state: Mutex<BucketState>,
+    /// A caller has had to wait since [`TokenBucket::take_held`] was last asked.
+    held: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -44,6 +47,7 @@ impl TokenBucket {
                 available: capacity,
                 updated: now,
             }),
+            held: AtomicBool::new(false),
         }
     }
 
@@ -70,9 +74,17 @@ impl TokenBucket {
             };
             match wait {
                 None => return cost as u64,
-                Some(seconds) => clock.sleep(Duration::from_secs_f64(seconds)),
+                Some(seconds) => {
+                    self.held.store(true, Ordering::Relaxed);
+                    clock.sleep(Duration::from_secs_f64(seconds));
+                }
             }
         }
+    }
+
+    /// Whether the bucket has made a caller wait since this was last asked.
+    pub fn take_held(&self) -> bool {
+        self.held.swap(false, Ordering::Relaxed)
     }
 
     /// Corrects a charge once the real cost is known: `delta` is the real cost minus the charge.

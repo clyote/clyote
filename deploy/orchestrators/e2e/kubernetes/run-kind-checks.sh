@@ -11,8 +11,8 @@
 #      (`pipeline_active`) and starts nothing;
 #   3. the Deployment becomes available and its serve process commits at least one run on its own timer.
 # The source is a static file served from this host with a delay, so the first Job is still reading
-# when the second starts. Needs docker, kind, kubectl and python3 (all on a hosted ubuntu-24.04 runner,
-# unverified). It deletes its cluster on exit.
+# when the second starts. Needs docker, kind, kubectl and python3 (all on a hosted ubuntu-24.04 runner).
+# It deletes its cluster on exit.
 set -euo pipefail
 
 binary=${1:?usage: run-kind-checks.sh <clyote binary>}

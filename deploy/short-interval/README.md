@@ -1,6 +1,6 @@
 # Pulling every 20 seconds
 
-Examples for a Pipeline that pulls a source every 20 seconds, using the [gtfs-realtime source](../../sources/gtfs-realtime/README.md). A GTFS Realtime feed is a snapshot the publisher replaces every few seconds, so Clyote pulls it at short intervals. None of these files was run: they are examples, not tested in CI.
+Examples for a Pipeline that pulls a source every 20 seconds, using the [gtfs-realtime source](../../sources/gtfs-realtime/README.md). A GTFS Realtime feed is a snapshot the publisher replaces every few seconds, so Clyote pulls it at short intervals. They are examples. A hosted job runs `kubernetes-deployment.yaml` with `serve.yaml` on a kind cluster, with a test image and a test Pipeline. No job runs the other files.
 
 The cadence is `interval_seconds: 20` next to `schedule: "* * * * *"` in the Pipeline document ([`pipelines/transit-feeds/pipeline.yaml`](pipelines/transit-feeds/pipeline.yaml)). The value must divide the period of the schedule (20 divides 60) and starts at most 60 runs per period. See [cadences under one minute](../../docs/operations/cloud-run-scheduling.md#cadences-under-one-minute-with-interval_seconds).
 
@@ -12,7 +12,7 @@ The cadence is `interval_seconds: 20` next to `schedule: "* * * * *"` in the Pip
 | systemd timer, one `clyote run` per pull | `clyote-pull.service`, `clyote-pull.timer` | A new `clyote run` process every 20 seconds | The host already runs systemd and a serve process is not wanted. Each pull pays a process start, the source's TLS handshake and the control-store reads of a run. |
 | Loop container, one `clyote run` per pull | `pull-loop.sh` | A shell loop that starts `clyote run` every 20 seconds | A Deployment is wanted and the serve project is not. A Kubernetes CronJob cannot fire more than once a minute. |
 
-A local timer that triggers a long-lived serve process covers nothing the serve project does not already do. With `clyote serve --pipeline` (one Pipeline) each `POST /run` starts a `clyote run` child process, so a timer plus `curl` costs the same as the one-shot form, and the in-process interval loop of that mode answers only a Cloud Scheduler request. With `--serve-project` the process holds a timer for each listed Pipeline, so the timer is the serve process itself.
+A local timer that triggers a long-lived serve process covers nothing the serve project does not already do. With `clyote serve NAME` (one Pipeline) each `POST /run` starts a `clyote run` child process, so a timer plus `curl` costs the same as the one-shot form, and the in-process interval loop of that mode answers only a Cloud Scheduler request. With `--serve-project` the process holds a timer for each listed Pipeline, so the timer is the serve process itself.
 
 ## Layout
 
@@ -27,9 +27,9 @@ The files assume the bundle layout `pipelines/` beside `manifests/`:
   manifests/gtfs-realtime/gtfs-realtime.pb
 ```
 
-`clyote source pull gtfs-realtime --dir /etc/clyote` writes `manifests/gtfs-realtime/manifest.yaml` and `gtfs-realtime.pb` together, each checked against the index; or copy both from `sources/gtfs-realtime/<version>/`. The `clyote` binary needs the `protobuf` Cargo feature to read the feeds (`cargo build -p clyote --features protobuf`); a build without it loads the Pipeline and fails the read with `CLY-EXECUTION-UNSUPPORTED`.
+`clyote create manifest gtfs-realtime --from-registry --dir /etc/clyote` writes `manifests/gtfs-realtime/manifest.yaml` and `gtfs-realtime.pb` together, each checked against the index; or copy both from `sources/gtfs-realtime/<version>/`. The `clyote` binary needs the `protobuf` Cargo feature to read the feeds (`cargo build -p clyote --features protobuf`); a build without it loads the Pipeline and fails the read with `CLY-EXECUTION-UNSUPPORTED`.
 
-`clyote validate --serve-project serve.yaml` checks the serve project offline; `clyote validate --pipeline pipelines/transit-feeds/pipeline.yaml` checks the Pipeline.
+`clyote validate serve.yaml` checks the serve project offline; `clyote validate pipelines/transit-feeds/pipeline.yaml` checks the Pipeline.
 
 ## What a pull that finds nothing new costs
 

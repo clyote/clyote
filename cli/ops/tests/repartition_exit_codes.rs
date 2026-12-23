@@ -18,10 +18,10 @@ fn rows() -> Vec<Row> {
         Row {
             args: &[
                 "repartition",
-                "plan",
                 "--pipeline",
                 "missing.yaml",
                 "--plan",
+                "--out",
                 "p.json",
                 "--json",
             ],
@@ -32,10 +32,10 @@ fn rows() -> Vec<Row> {
         Row {
             args: &[
                 "repartition",
-                "plan",
                 "--pipeline",
                 "missing.yaml",
                 "--plan",
+                "--out",
                 "p.json",
             ],
             code: 2,
@@ -45,10 +45,10 @@ fn rows() -> Vec<Row> {
         Row {
             args: &[
                 "repartition",
-                "plan",
                 "--pipeline",
                 "missing.yaml",
                 "--plan",
+                "--out",
                 "p.json",
                 "--max-objects",
                 "0",
@@ -61,10 +61,10 @@ fn rows() -> Vec<Row> {
         Row {
             args: &[
                 "repartition",
-                "plan",
                 "--pipeline",
                 "missing.yaml",
                 "--plan",
+                "--out",
                 "p.json",
                 "--timeout-seconds",
                 "19",
@@ -74,13 +74,13 @@ fn rows() -> Vec<Row> {
             stderr: "Repartition failed: repartition_limits_invalid\n",
         },
         Row {
-            args: &["repartition", "apply", "--plan", "missing.json", "--json"],
+            args: &["repartition", "--from-plan", "missing.json", "--json"],
             code: 2,
             stdout: "{\"code\":\"repartition_plan_read_failed\",\"hint\":\"Check the plan path and read permissions.\"}\n",
             stderr: "Repartition failed: repartition_plan_read_failed\n",
         },
         Row {
-            args: &["repartition", "apply", "--plan", "missing.json"],
+            args: &["repartition", "--from-plan", "missing.json"],
             code: 2,
             stdout: "",
             stderr: "Repartition failed: repartition_plan_read_failed\n",
@@ -104,7 +104,7 @@ fn run_in(name: &str, args: &[&str], files: &[(&str, &str)]) -> Output {
         .current_dir(&dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run clyote-ops");
+        .expect("run clyote ops");
     let _ = std::fs::remove_dir_all(&dir);
     output
 }
@@ -157,8 +157,8 @@ fn every_repartition_refusal_keeps_its_exit_code_and_output() {
 
 #[test]
 fn a_malformed_repartition_plan_file_keeps_its_exit_code_and_output() {
-    // A plan file that is not strict JSON stops `apply` before any configuration or cloud call.
-    let args: &[&str] = &["repartition", "apply", "--plan", "plan.json", "--json"];
+    // A plan file that is not strict JSON stops `--from-plan` before any configuration or cloud call.
+    let args: &[&str] = &["repartition", "--from-plan", "plan.json", "--json"];
     let output = run_in("plan-malformed", args, &[("plan.json", "{")]);
     let mut mismatches = Vec::new();
     compare(
@@ -166,7 +166,7 @@ fn a_malformed_repartition_plan_file_keeps_its_exit_code_and_output() {
         args,
         &output,
         2,
-        "{\"code\":\"repartition_plan_invalid\",\"hint\":\"Generate a fresh plan with clyote-ops repartition plan.\"}\n",
+        "{\"code\":\"repartition_plan_invalid\",\"hint\":\"Generate a fresh plan with clyote ops repartition --plan --out FILE.\"}\n",
         "Repartition failed: repartition_plan_invalid\n",
     );
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));

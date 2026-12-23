@@ -1,4 +1,4 @@
-//! The telemetry table of `clyote-enrich`: every visible command is covered once, by the wrapper,
+//! The telemetry table of `clyote enrich`: every visible command is covered once, by the wrapper,
 //! by its own span, or by none, and the wrapper names the command it observes.
 use std::ffi::OsString;
 
@@ -7,7 +7,7 @@ use clyote_runtime::telemetry::{
     CommandTelemetry, invoked_path, paths_where, telemetry_of, verify_table,
 };
 
-use crate::{COMMAND_ANNOTATIONS, COMMAND_TELEMETRY, Cli};
+use super::{COMMAND_ANNOTATIONS, COMMAND_TELEMETRY, Cli, INTERNAL};
 
 fn selected(words: &[&str]) -> Option<&'static CommandTelemetry> {
     let args: Vec<OsString> = words.iter().map(OsString::from).collect();
@@ -23,8 +23,13 @@ fn observed_as(operation: &'static str, start_failure_class: &'static str) -> Co
 
 #[test]
 fn every_visible_command_has_exactly_one_telemetry_entry() {
-    verify_table("enrich", COMMAND_ANNOTATIONS, COMMAND_TELEMETRY)
-        .unwrap_or_else(|errors| panic!("clyote-enrich telemetry drifted:\n{}", errors.join("\n")));
+    let visible: Vec<_> = COMMAND_TELEMETRY
+        .iter()
+        .filter(|(path, _)| !INTERNAL.contains(&path[0]))
+        .copied()
+        .collect();
+    verify_table("enrich", COMMAND_ANNOTATIONS, &visible)
+        .unwrap_or_else(|errors| panic!("clyote enrich telemetry drifted:\n{}", errors.join("\n")));
 }
 
 #[test]
@@ -45,7 +50,6 @@ fn only_run_plan_and_eval_keep_their_own_span_and_two_commands_only_print() {
             CommandTelemetry::Observed { .. }
         )),
         [
-            "cache prune",
             "describe",
             "ledger release",
             "status",
@@ -72,10 +76,6 @@ fn the_wrapper_observes_the_command_clap_selects() {
     assert_eq!(
         selected(&["clyote-enrich", "status", "--pipeline", "p.yaml"]),
         Some(&observed_as("enrich.status", "other"))
-    );
-    assert_eq!(
-        selected(&["clyote-enrich", "cache", "prune", "--pipeline", "p.yaml"]),
-        Some(&observed_as("enrich.cache.prune", "other"))
     );
     assert_eq!(
         selected(&["clyote-enrich", "ledger", "release", "--entry", "e1"]),
@@ -126,11 +126,39 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
         );
     }
     // `run`, `plan` and `eval` keep theirs, in the dispatch.
-    let main = include_str!("../../src/main.rs");
-    for operation in ["enrich.run", "enrich.plan", "enrich.eval"] {
+    let main = include_str!("../../src/app.rs");
+    for operation in [
+        "enrich.run",
+        "enrich.plan",
+        "enrich.eval",
+        "enrich.cache.prune",
+    ] {
         assert!(
             main.contains(&format!("telemetry::command(\"{operation}\"")),
             "{operation}"
         );
     }
+}
+
+/// The grammar of `clyote` is proven on the golden of this surface, so the golden lists the
+/// commands the parser shows, whatever the features of the build.
+#[test]
+fn the_golden_lists_the_commands_the_parser_shows() {
+    let tree = clyote_runtime::help::verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
+        .unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
+    let golden: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/help/enrich-help.golden.json"))
+            .expect("the golden parses");
+    let listed: Vec<Vec<String>> = golden["commands"]
+        .as_array()
+        .expect("commands")
+        .iter()
+        .map(|command| serde_json::from_value(command["path"].clone()).expect("a path"))
+        .collect();
+    let shown: Vec<Vec<String>> = tree
+        .commands
+        .into_iter()
+        .map(|command| command.path)
+        .collect();
+    assert_eq!(shown, listed);
 }

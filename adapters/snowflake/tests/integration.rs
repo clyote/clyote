@@ -1261,7 +1261,11 @@ fn conforms_to_output_contract() {
                 table
                     .columns
                     .iter()
-                    .map(|(name, _)| (name.clone(), normalized_cell(name, &row[name]))),
+                    // A null is not sent: the row then has no cell for the column.
+                    .map(|(name, _)| {
+                        let cell = row.get(name).unwrap_or(&Value::Null);
+                        (name.clone(), normalized_cell(name, cell))
+                    }),
             )
         })
         .collect();
@@ -3063,7 +3067,7 @@ fn snowflake_live_account_round_trip() {
 
 const RENAMES: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
 
-/// `rename_contract_columns` over the tables `names`, as `clyote-ops migrate` asks for them.
+/// `rename_contract_columns` over the tables `names`, as `clyote ops migrate` asks for them.
 fn migrate(
     world: &World,
     loaded: &clyote_core::ValidatedConfiguration,

@@ -9,13 +9,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use clyote_core::commit::CursorStateKind;
+use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
-    SourceStreamDefinition,
+    SourceStreamDefinition, TableSample,
 };
 use postgres::Client;
 use serde_json::{Map, Value, json};
@@ -25,6 +25,8 @@ use decoding::{
     format_lsn, parse_commit_timestamp, parse_lsn_u64, parse_test_decoding_change,
     strip_table_prefix, truncate_change,
 };
+mod relation;
+pub(crate) use relation::{require_captured_table, warn_of_left_out_values};
 
 const PAGE_ROWS: usize = 512;
 
@@ -107,6 +109,16 @@ pub(crate) fn compile_dynamic_document(
                 ));
             }
         };
+        // Change capture reads the log, whatever cursor the stream names for a table read.
+        let by_time = !cdc_enabled
+            && clyote_core::execution::entry_cursor_is_datetime(entry).ok_or_else(|| {
+                clyote_core::diagnostic(
+                    "CLY-POSTGRES-CURSOR-KIND-INVALID",
+                    "pipeline",
+                    format!("{path}/cursor_kind"),
+                    "cursor_kind must be `datetime` or `incrementing`, beside a cursor_field.",
+                )
+            })?;
         let (cursor_field, cursor_kind, supported_sync_modes) = if cdc_enabled {
             (
                 Some(CDC_CURSOR_COLUMN.to_owned()),
@@ -124,7 +136,11 @@ pub(crate) fn compile_dynamic_document(
             }
             (
                 Some(cf.to_owned()),
-                Some(SourceCursorKind::Incrementing),
+                Some(if by_time {
+                    SourceCursorKind::Datetime
+                } else {
+                    SourceCursorKind::Incrementing
+                }),
                 vec![SyncMode::FullRefresh, SyncMode::Incremental],
             )
         } else {
@@ -176,7 +192,13 @@ pub(crate) fn compile_dynamic_document(
             "table": table,
             "primary_key": primary_key.into_iter().flatten().collect::<Vec<_>>(),
             "cursor_field": cursor_field,
-            "cursor_kind": if cdc_enabled { "sync_token" } else { "incrementing" },
+            "cursor_kind": if cdc_enabled {
+                "sync_token"
+            } else if by_time {
+                "datetime"
+            } else {
+                "incrementing"
+            },
             "json_schema": { "type": "object" },
         }));
     }
@@ -658,7 +680,7 @@ impl Emitter<'_, '_> {
         if self.batch.is_empty() {
             return Ok(());
         }
-        if self.budget.pages >= self.context.limits.pages {
+        if self.budget.pages >= TableSample::run_pages(self.context.mode, self.context.limits) {
             return Err(ExecutionError::Budget);
         }
         let emitted = self.batch.len();
@@ -691,35 +713,66 @@ pub(crate) fn execute_cdc(
         return Err(ExecutionError::Configuration);
     }
     let selected_streams = context.selected_streams.clone();
-    let tokens = selected_streams
+    // Only an incremental stream of a run that keeps positions has one. A full refresh, a sample
+    // and a read take the table as it is: they read and propose no position, and by themselves
+    // they create no slot, which would retain the log for nobody.
+    let tracked: Vec<bool> = selected_streams
         .iter()
         .map(|selected| {
+            context.allow_incremental && selected.source_mode == SourceSyncMode::Incremental
+        })
+        .collect();
+    let any_tracked = tracked.contains(&true);
+    let tokens = selected_streams
+        .iter()
+        .zip(&tracked)
+        .map(|(selected, tracked)| {
             context
                 .committed_cursor_states
                 .get(&selected.source_index)
+                .filter(|_| *tracked)
                 .map(|state| CdcToken::parse(state, slot_name))
                 .transpose()
         })
         .collect::<Result<Vec<_>, _>>()?;
+    // Before the slot is created and before anything is read: a relation whose changes the log
+    // does not name after it would lose them with a successful run.
+    for selected in &selected_streams {
+        if selected.source_mode == SourceSyncMode::Incremental {
+            let (schema, table) = stream_table(plan, selected.source_index)?;
+            require_captured_table(session, schema, table)?;
+        }
+    }
 
-    let mut confirmed = match slot_state(session, slot_name)? {
+    let slot = if any_tracked {
+        slot_state(session, slot_name)?
+    } else {
+        None
+    };
+    let mut confirmed = match slot {
         Some(confirmed) => confirmed,
         // A committed position names changes only this slot retained. Creating a fresh slot
         // here would start after them, so the run stops instead.
         None if tokens.iter().any(Option::is_some) => {
             return Err(ExecutionError::SourceCursorInvalid);
         }
-        None => {
+        None if any_tracked => {
             session.rows(SLOT_CREATE_SQL, &[slot_name])?;
             slot_state(session, slot_name)?.ok_or(ExecutionError::Response)?
         }
+        // Nothing is read from a slot, so there is no position to start from.
+        None => 0,
     };
     // The slot moved past a committed position (it was advanced or recreated by something
     // else): the changes between the two are gone, and reading on would skip them silently.
     if tokens.iter().flatten().any(|token| token.lsn < confirmed) {
         return Err(ExecutionError::SourceCursorInvalid);
     }
-    if tokens.iter().all(Option::is_some)
+    // Every stream that keeps a position has one: the slot may move to the lowest of them.
+    if tracked
+        .iter()
+        .zip(&tokens)
+        .all(|(tracked, token)| !tracked || token.is_some())
         && let Some(minimum) = tokens.iter().flatten().map(|token| token.lsn).min()
         && minimum > confirmed
     {
@@ -741,20 +794,14 @@ pub(crate) fn execute_cdc(
         batch: Vec::with_capacity(PAGE_ROWS),
     };
     let mut pending_changes: Option<Vec<WalRow>> = None;
-    let mut marker: Option<u64> = None;
+    // Without a slot the snapshot waits for no older transaction: nothing reads on from it.
+    let mut marker: Option<u64> = (!any_tracked).then_some(0);
 
-    for (selected, token) in selected_streams.iter().zip(tokens) {
+    for ((selected, token), tracked) in selected_streams.iter().zip(tokens).zip(tracked) {
         let query = plan
             .get(selected.source_index)
             .ok_or(ExecutionError::Configuration)?;
-        let schema = query["schema"]
-            .as_str()
-            .filter(|s| valid_identifier(s))
-            .ok_or(ExecutionError::Configuration)?;
-        let table = query["table"]
-            .as_str()
-            .filter(|s| valid_identifier(s))
-            .ok_or(ExecutionError::Configuration)?;
+        let (schema, table) = stream_table(plan, selected.source_index)?;
 
         let columns = clyote_core::sources::columns::from_plan(query)?;
         let next = if let Some(token) = token {
@@ -796,13 +843,32 @@ pub(crate) fn execute_cdc(
             )?
         };
         emitter.flush(selected.source_index)?;
-        emitter.outcome.set_cursor_candidate(
-            selected.source_index,
-            CursorStateKind::SyncToken,
-            next.state(slot_name),
-        )?;
+        if tracked {
+            emitter.outcome.set_cursor_candidate(
+                selected.source_index,
+                CursorStateKind::SyncToken,
+                next.state(slot_name),
+            )?;
+        }
     }
     Ok(())
+}
+
+/// The schema and the table of one selected stream.
+pub(crate) fn stream_table(
+    plan: &[Value],
+    source_index: usize,
+) -> Result<(&str, &str), ExecutionError> {
+    let query = plan
+        .get(source_index)
+        .ok_or(ExecutionError::Configuration)?;
+    let name = |key: &str| {
+        query[key]
+            .as_str()
+            .filter(|name| valid_identifier(name))
+            .ok_or(ExecutionError::Configuration)
+    };
+    Ok((name("schema")?, name("table")?))
 }
 
 fn first_text(rows: &[Vec<Option<String>>], column: usize) -> Option<&str> {
@@ -870,6 +936,9 @@ fn read_changes(
 ) -> Result<CdcToken, ExecutionError> {
     let mut position = token.lsn;
     let mut changes: Vec<&str> = Vec::new();
+    // The changes delivered without a value the server did not write again, and its columns.
+    let mut incomplete = 0_usize;
+    let mut incomplete_columns = BTreeSet::new();
     for row in wal {
         if row.data.starts_with("BEGIN") {
             changes.clear();
@@ -883,21 +952,22 @@ fn read_changes(
                 if !in_snapshot {
                     let commit_lsn = format_lsn(row.lsn);
                     let committed_at = parse_commit_timestamp(&row.data);
-                    let records: Vec<Value> = changes
+                    let (records, left_out): (Vec<Value>, Vec<Vec<String>>) = changes
                         .drain(..)
                         .filter_map(|change| {
                             parse_test_decoding_change(change, &commit_lsn, committed_at.as_deref())
                         })
-                        .map(|mut record| {
+                        .map(|(mut record, mut left_out)| {
                             // The decoded row image carries every column: the ones the pipeline
                             // does not list arrive and are dropped here, never delivered.
                             if let (Some(columns), Some(object)) = (columns, record.as_object_mut())
                             {
                                 clyote_core::sources::columns::retain_record(object, columns);
+                                left_out.retain(|name| columns.contains(name));
                             }
-                            record
+                            (record, left_out)
                         })
-                        .collect();
+                        .unzip();
                     if !emitter.fits(&records)? {
                         if emitter.untouched() {
                             return Err(ExecutionError::Budget);
@@ -906,6 +976,10 @@ fn read_changes(
                     }
                     for record in records {
                         emitter.push(source_index, record, committed_at.as_deref())?;
+                    }
+                    for names in left_out.into_iter().filter(|names| !names.is_empty()) {
+                        incomplete += 1;
+                        incomplete_columns.extend(names);
                     }
                 }
                 position = position.max(row.lsn);
@@ -916,6 +990,9 @@ fn read_changes(
         {
             changes.push(change);
         }
+    }
+    if incomplete > 0 {
+        relation::warn_of_incomplete_changes(schema, table, incomplete, &incomplete_columns);
     }
     Ok(CdcToken {
         lsn: position,
@@ -970,7 +1047,11 @@ fn read_snapshot(
         crate::quote_identifier(table)
     );
     // A listed stream selects only its columns in the snapshot; its change records are narrowed
-    // after decoding (see `read_changes`).
+    // after decoding (see `read_changes`). A sample asks for no more rows than it takes.
+    let mut sample = TableSample::of(emitter.context.mode, emitter.context.limits);
+    let limit = sample
+        .row_limit()
+        .map_or_else(String::new, |rows| format!(" LIMIT {rows}"));
     let sql = match columns {
         None => format!("SELECT row_to_json(t)::text FROM {table_sql} AS t"),
         Some(columns) => format!(
@@ -978,10 +1059,14 @@ fn read_snapshot(
             clyote_core::sources::columns::select_list(Some(columns), &crate::quote_identifier)
         ),
     };
-    let rows = session.rows(&sql, &[])?;
+    let rows = session.rows(&format!("{sql}{limit}"), &[])?;
     session.run("COMMIT")?;
     let snapshot_lsn = format_lsn(confirmed);
     for row in rows {
+        if sample.full() {
+            emitter.outcome.report.incomplete_sampling = true;
+            break;
+        }
         let raw = row
             .into_iter()
             .next()
@@ -993,7 +1078,11 @@ fn read_snapshot(
             object.insert(CDC_CURSOR_COLUMN.to_owned(), json!(snapshot_lsn));
             object.insert(CDC_DELETED_AT_COLUMN.to_owned(), Value::Null);
         }
+        let pages = emitter.budget.pages;
         emitter.push(source_index, record, None)?;
+        if emitter.budget.pages > pages {
+            sample.page_sent();
+        }
     }
     Ok(CdcToken {
         lsn: confirmed,
@@ -1011,6 +1100,28 @@ mod tests {
     };
     use std::collections::VecDeque;
     use std::time::Duration;
+
+    #[test]
+    fn a_dynamic_stream_reads_by_the_kind_of_cursor_it_names() {
+        let entry = json!({"name":"orders","sync_mode":"incremental","cursor_field":"updated_at","cursor_kind":"datetime"});
+        let plan = compile_dynamic_document(&json!({"streams":[entry]}), false).unwrap();
+        assert_eq!(
+            plan.streams[0].cursor_kind,
+            Some(SourceCursorKind::Datetime)
+        );
+        assert_eq!(plan.adapter_plan["queries"][0]["cursor_kind"], "datetime");
+        // Change capture reads the log, whatever the stream says about a column.
+        let captured = compile_dynamic_document(&json!({"streams":[entry]}), true).unwrap();
+        assert_eq!(
+            captured.streams[0].cursor_kind,
+            Some(SourceCursorKind::SyncToken)
+        );
+        let alone = json!({"streams":[{"name":"orders","cursor_kind":"datetime"}]});
+        assert_eq!(
+            compile_dynamic_document(&alone, false).unwrap_err().code,
+            "CLY-POSTGRES-CURSOR-KIND-INVALID"
+        );
+    }
 
     struct FixedClock;
     impl Clock for FixedClock {
@@ -1067,12 +1178,16 @@ mod tests {
     struct ScriptedSession {
         log: Vec<String>,
         answers: VecDeque<Vec<Vec<Option<String>>>>,
+        /// Answers to the question about a stream's relation. Without one the stream is an
+        /// ordinary logged table and the question is left out of the log.
+        relations: VecDeque<Vec<Vec<Option<String>>>>,
     }
 
     impl ScriptedSession {
         fn answering(answers: &[&[&[&str]]]) -> Self {
             Self {
                 log: Vec::new(),
+                relations: VecDeque::new(),
                 answers: answers
                     .iter()
                     .map(|rows| {
@@ -1091,6 +1206,14 @@ mod tests {
             sql: &str,
             params: &[&str],
         ) -> Result<Vec<Vec<Option<String>>>, ExecutionError> {
+            if sql == relation::RELATION_SQL {
+                let Some(answer) = self.relations.pop_front() else {
+                    let ordinary = ["r", "p", "false", "d"].map(|cell| Some(cell.to_owned()));
+                    return Ok(vec![ordinary.to_vec()]);
+                };
+                self.log.push(format!("relation {}", params.join(".")));
+                return Ok(answer);
+            }
             self.log.push(if params.is_empty() {
                 sql.to_owned()
             } else {
@@ -1147,6 +1270,21 @@ mod tests {
         BTreeMap<usize, Vec<Value>>,
         ExecutionOutcome,
     ) {
+        run_cdc_in(Mode::Extract, session, streams, committed, limits)
+    }
+
+    /// [`run_cdc_with_limits`] in `mode`; only a run keeps positions.
+    fn run_cdc_in(
+        mode: Mode,
+        session: &mut ScriptedSession,
+        streams: &[usize],
+        committed: BTreeMap<usize, Value>,
+        limits: Limits,
+    ) -> (
+        Result<(), ExecutionError>,
+        BTreeMap<usize, Vec<Value>>,
+        ExecutionOutcome,
+    ) {
         let plan = [
             json!({ "schema": "public", "table": "orders" }),
             json!({ "schema": "public", "table": "items" }),
@@ -1169,8 +1307,8 @@ mod tests {
             adapter_plan: None,
             committed_cursor_states: committed,
             limits: &limits,
-            mode: Mode::Extract,
-            allow_incremental: true,
+            mode,
+            allow_incremental: matches!(mode, Mode::Extract),
             pins: &BTreeMap::new(),
             http: &mut NoHttp,
             secrets: &mut FixedSecret(String::new()),
@@ -1181,6 +1319,37 @@ mod tests {
         };
         let result = execute_cdc(session, &mut context, &plan, SLOT, &mut outcome);
         (result, sink.0, outcome)
+    }
+
+    #[test]
+    fn a_sample_takes_its_page_of_each_captured_table_and_succeeds() {
+        let state = || vec![vec![Some("10:10:".to_owned()), Some("0/200".to_owned())]];
+        let table = |rows: usize| -> Vec<Vec<Option<String>>> {
+            (0..rows)
+                .map(|id| vec![Some(format!(r#"{{"id":{id}}}"#))])
+                .collect()
+        };
+        for (rows, incomplete) in [(600, true), (512, false)] {
+            let mut session = ScriptedSession::answering(&[]);
+            session.answers = VecDeque::from([state(), table(rows), state(), table(rows)]);
+            let (result, records, outcome) = run_cdc_in(
+                Mode::Sample { pages: 1 },
+                &mut session,
+                &[0, 1],
+                BTreeMap::new(),
+                Limits::default(),
+            );
+            result.expect("sample");
+            assert_eq!((records[&0].len(), records[&1].len()), (512, 512));
+            assert_eq!(outcome.report.pages, 2);
+            assert_eq!(outcome.report.incomplete_sampling, incomplete);
+            assert!(outcome.next_cursor_states.is_empty());
+            for name in ["orders", "items"] {
+                let select =
+                    format!(r#"SELECT row_to_json(t)::text FROM "public"."{name}" AS t LIMIT 513"#);
+                assert!(session.log.contains(&select), "{:?}", session.log);
+            }
+        }
     }
 
     #[test]
@@ -1232,7 +1401,7 @@ mod tests {
         assert_eq!(records[1][CDC_CURSOR_COLUMN], json!("0/180"));
         assert_eq!(
             records[1]["_clyote_cdc_deleted_at"],
-            json!("2026-06-01 10:00:02+00")
+            json!("2026-06-01T10:00:02+00:00")
         );
         // The position is the last whole transaction, not the trailing one without a COMMIT,
         // and the snapshot stays in the token until the position passes its bound.
@@ -1356,6 +1525,51 @@ mod tests {
                 .code,
             "CLY-POSTGRES-CONFIG-INVALID"
         );
+    }
+
+    #[test]
+    fn a_full_refresh_reads_the_table_and_holds_no_slot_and_no_position() {
+        let mut session =
+            ScriptedSession::answering(&[&[&["31:31:", "0/500"]], &[&[r#"{"id":1}"#]]]);
+        let limits = Limits::default();
+        let mut sink = CollectSink::default();
+        let mut outcome = ExecutionOutcome::new();
+        let mut context = SourceRunContext {
+            config: &Map::new(),
+            secret_references: &BTreeMap::new(),
+            selected_streams: vec![SelectedStreamDescriptor {
+                source_index: 0,
+                stream_key: "[\"public\",\"orders\"]".into(),
+                source_mode: SourceSyncMode::FullRefresh,
+                primary_key_paths: Vec::new(),
+                cursor_field: Some(CDC_CURSOR_COLUMN.into()),
+            }],
+            adapter_plan: None,
+            committed_cursor_states: BTreeMap::new(),
+            limits: &limits,
+            mode: Mode::Extract,
+            allow_incremental: true,
+            pins: &BTreeMap::new(),
+            http: &mut NoHttp,
+            secrets: &mut FixedSecret(String::new()),
+            clock: &mut FixedClock,
+            sink: &mut sink,
+            lease_supervisor: None,
+            cancellation: None,
+        };
+        let plan = [json!({ "schema": "public", "table": "orders" })];
+        execute_cdc(&mut session, &mut context, &plan, SLOT, &mut outcome).unwrap();
+        assert_eq!(
+            session.log,
+            [
+                SNAPSHOT_BEGIN_SQL.to_owned(),
+                SNAPSHOT_STATE_SQL.to_owned(),
+                r#"SELECT row_to_json(t)::text FROM "public"."orders" AS t"#.to_owned(),
+                "COMMIT".to_owned(),
+            ]
+        );
+        assert_eq!(sink.0[&0].len(), 1);
+        assert!(outcome.next_cursor_states.is_empty());
     }
 
     #[test]
@@ -1610,7 +1824,9 @@ mod tests {
             None
         );
         assert_eq!(strip_table_prefix(line, "public", "items"), None);
-        let marker = parse_test_decoding_change("TRUNCATE: (no-flags)", "0/16B3748", None).unwrap();
+        let marker = parse_test_decoding_change("TRUNCATE: (no-flags)", "0/16B3748", None)
+            .unwrap()
+            .0;
         assert_eq!(
             marker,
             json!({
@@ -1698,7 +1914,7 @@ mod tests {
             "0/16B3748",
             None,
         )
-        .unwrap();
+        .unwrap().0;
         assert_eq!(ins["id"], json!(42));
         assert_eq!(ins["name"], json!("Alice O'Brien"));
         assert_eq!(ins["active"], json!(true));
@@ -1712,10 +1928,216 @@ mod tests {
             "0/16B3900",
             Some("2026-06-01T12:00:00Z"),
         )
-        .unwrap();
+        .unwrap()
+        .0;
         assert_eq!(del["id"], json!(42));
         assert_eq!(del["_clyote_cdc_op"], json!("d"));
         assert_eq!(del["_clyote_cdc_deleted_at"], json!("2026-06-01T12:00:00Z"));
+    }
+
+    #[test]
+    fn a_change_line_reads_as_the_table_does() {
+        let record = parse_test_decoding_change(
+            "INSERT: \"UserId\"[integer]:7 \"a \"\"b\"[text]:'x' tags[integer[]]:'{1,2}' \
+             at[timestamp with time zone]:'2026-01-02 03:04:05.5+00' \
+             local[timestamp without time zone]:'2026-01-02 03:04:05' \
+             note[text]:'unchanged-toast-datum'",
+            "0/1",
+            None,
+        )
+        .unwrap()
+        .0;
+        assert_eq!(record["UserId"], json!(7));
+        assert_eq!(record["a \"b"], json!("x"));
+        // The columns after an array are read too.
+        assert_eq!(record["tags"], json!("{1,2}"));
+        assert_eq!(record["at"], json!("2026-01-02T03:04:05.5+00:00"));
+        assert_eq!(record["local"], json!("2026-01-02T03:04:05"));
+        // A quoted text is a value, whatever it says.
+        assert_eq!(record["note"], json!("unchanged-toast-datum"));
+    }
+
+    fn refusal_of(result: Result<impl std::fmt::Debug, ExecutionError>) -> String {
+        let Err(ExecutionError::SourceRefused(refusal)) = result else {
+            panic!("not refused: {result:?}");
+        };
+        assert_eq!(refusal.code, "CLY-POSTGRES-CDC-RELATION-UNSUPPORTED");
+        refusal.detail
+    }
+
+    #[test]
+    fn a_partitioned_table_is_refused_before_the_slot_and_names_its_partitions() {
+        let mut session = ScriptedSession::answering(&[&[
+            &["public", "orders_2022"],
+            &["public", "orders_2023"],
+            &["public", "orders_2024"],
+            &["public", "orders_2025"],
+            &["public", "orders_2026"],
+        ]]);
+        session.relations = ScriptedSession::answering(&[&[&["p", "p", "true", "d"]]]).answers;
+        let (result, records, outcome) = run_cdc(&mut session, &[0], BTreeMap::new());
+        let detail = refusal_of(result);
+        assert!(
+            detail.contains("table public.orders is partitioned"),
+            "{detail}"
+        );
+        assert!(
+            detail
+                .contains("public.orders_2022, public.orders_2023, public.orders_2024 and 2 more."),
+            "{detail}"
+        );
+        // No slot, no snapshot, no position.
+        assert_eq!(
+            session.log,
+            [
+                "relation public.orders".to_owned(),
+                format!("{} <- \"public\".\"orders\"", relation::PARTITIONS_SQL),
+            ]
+        );
+        assert!(records.is_empty());
+        assert!(outcome.next_cursor_states.is_empty());
+    }
+
+    #[test]
+    fn a_later_read_of_a_relation_the_log_does_not_follow_reads_no_change() {
+        for (relation, words) in [
+            (&[][..], "does not exist"),
+            (&["v", "p", "false", "d"][..], "is a view"),
+            (&["m", "p", "false", "d"][..], "is a materialized view"),
+            (&["f", "p", "false", "d"][..], "is a foreign table"),
+            (&["r", "u", "false", "d"][..], "is unlogged"),
+            (&["r", "t", "false", "d"][..], "is not a permanent table"),
+        ] {
+            let rows: &[&[&str]] = if relation.is_empty() {
+                &[]
+            } else {
+                &[relation]
+            };
+            let mut session = ScriptedSession::answering(&[]);
+            session.relations = ScriptedSession::answering(&[rows]).answers;
+            let committed = BTreeMap::from([(0, token("0/100", None))]);
+            let (result, records, _) = run_cdc(&mut session, &[0], committed);
+            let detail = refusal_of(result);
+            assert!(detail.contains(words), "{detail}");
+            assert_eq!(session.log, ["relation public.orders"]);
+            assert!(records.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_parent_of_inheritance_is_refused_and_an_ordinary_table_tells_its_replica_identity() {
+        let mut session = ScriptedSession::answering(&[&[&["public", "orders_old"]]]);
+        session.relations = ScriptedSession::answering(&[&[&["r", "p", "true", "d"]]]).answers;
+        let detail = refusal_of(require_captured_table(&mut session, "public", "orders"));
+        assert!(
+            detail.ends_with("Use its child tables as the streams: public.orders_old."),
+            "{detail}"
+        );
+        for (identity, full) in [("d", false), ("f", true)] {
+            let mut session = ScriptedSession::answering(&[]);
+            session.relations =
+                ScriptedSession::answering(&[&[&["r", "p", "false", identity]]]).answers;
+            assert_eq!(
+                require_captured_table(&mut session, "public", "orders"),
+                Ok(full)
+            );
+        }
+    }
+
+    #[test]
+    fn the_words_of_the_log_inside_a_value_do_not_cut_an_update() {
+        let read = |line: &str| parse_test_decoding_change(line, "0/1", None).unwrap().0;
+        let record = read("UPDATE: id[integer]:1 body[text]:'log: new-tuple: x'");
+        assert_eq!(record["id"], json!(1));
+        assert_eq!(record["body"], json!("log: new-tuple: x"));
+
+        // With an old row, the words in its values and in a quoted name are not the mark.
+        let record = read(
+            "UPDATE: old-key: id[integer]:1 \"new-tuple: \"[text]:'n' \
+             body[text]:'it''s new-tuple: id[integer]:9' \
+             new-tuple: id[integer]:2 body[text]:'old-key: y'",
+        );
+        assert_eq!(record["id"], json!(2));
+        assert_eq!(record["body"], json!("old-key: y"));
+        assert_eq!(record["new-tuple: "], json!("n"));
+    }
+
+    #[test]
+    fn a_numeric_of_a_change_keeps_its_digits() {
+        let record = parse_test_decoding_change(
+            "INSERT: long[numeric]:123456789012345678.0123456789 cents[numeric]:-0.10 \
+             not[numeric]:NaN up[numeric]:Infinity",
+            "0/1",
+            None,
+        )
+        .unwrap()
+        .0;
+        assert_eq!(record["long"].to_string(), "123456789012345678.0123456789");
+        assert_eq!(record["cents"].to_string(), "-0.10");
+        // Not numbers of JSON: text, as a table read gives them.
+        assert_eq!(record["not"], json!("NaN"));
+        assert_eq!(record["up"], json!("Infinity"));
+    }
+
+    #[test]
+    fn a_large_value_an_update_left_alone_comes_from_the_old_row_or_is_absent() {
+        let new = "new-tuple: id[integer]:1 body[text]:unchanged-toast-datum";
+        let full = format!("UPDATE: old-key: id[integer]:1 body[text]:'long' {new}");
+        let record = parse_test_decoding_change(&full, "0/1", None).unwrap().0;
+        assert_eq!(record["body"], json!("long"));
+        let keyed = "UPDATE: id[integer]:1 body[text]:unchanged-toast-datum";
+        let (record, left_out) = parse_test_decoding_change(keyed, "0/1", None).unwrap();
+        assert!(!record.as_object().unwrap().contains_key("body"));
+        assert_eq!(left_out, ["body"]);
+        let (_, left_out) = parse_test_decoding_change(&full, "0/1", None).unwrap();
+        assert!(left_out.is_empty());
+    }
+
+    #[test]
+    fn a_run_says_once_how_many_changes_arrived_without_a_value() {
+        let update = |id: u8| {
+            format!(
+                "table public.orders: UPDATE: id[integer]:{id} body[text]:unchanged-toast-datum"
+            )
+        };
+        let (first, second) = (update(1), update(2));
+        let mut session = ScriptedSession::answering(&[
+            &[&["test_decoding", "true", "0/100"]],
+            &[
+                &["0/110", "11", "BEGIN 11"],
+                &["0/110", "11", &first],
+                &["0/110", "11", &second],
+                &["0/120", "11", "COMMIT 11"],
+            ],
+        ]);
+        let _ = clyote_core::sources::warnings::take();
+        let committed = BTreeMap::from([(0, token("0/100", None))]);
+        let (result, records, _) = run_cdc(&mut session, &[0], committed);
+        result.unwrap();
+        assert_eq!(records[&0].len(), 2);
+        let warnings = clyote_core::sources::warnings::take();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].starts_with(
+                "PostgreSQL capture of public.orders: 2 change(s) arrived without a value of column(s) body"
+            ),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn a_check_names_the_columns_a_change_can_leave_out_and_the_remedy() {
+        let _ = clyote_core::sources::warnings::take();
+        let columns: &[&[&str]] = &[&["name"], &["body"], &["doc"], &["notes"], &["tags"]];
+        let mut session = ScriptedSession::answering(&[columns, &[]]);
+        warn_of_left_out_values(&mut session, "public", "orders", None).unwrap();
+        let warnings = clyote_core::sources::warnings::take();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("column(s) name, body, doc and 2 more"));
+        assert!(warnings[0].contains(r#"ALTER TABLE "public"."orders" REPLICA IDENTITY FULL"#));
+        // A table with no such column is not warned about.
+        warn_of_left_out_values(&mut session, "public", "orders", None).unwrap();
+        assert!(clyote_core::sources::warnings::take().is_empty());
     }
 
     #[test]

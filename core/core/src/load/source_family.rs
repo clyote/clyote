@@ -208,6 +208,7 @@ pub(super) fn load_registered_source(
             resolver_report: execution::ExecutionReport::default(),
             resolver_elapsed: Duration::ZERO,
             normalized_config: Value::Null,
+            file_sha256: None,
             pipeline_dir: Some(
                 pipeline_path
                     .parent()
@@ -215,6 +216,7 @@ pub(super) fn load_registered_source(
                     .unwrap_or_else(|| Path::new("."))
                     .to_path_buf(),
             ),
+            write_parallelism: 1,
         });
     }
     let destination_bytes = read_destination()?;
@@ -259,7 +261,7 @@ pub(super) fn load_registered_source(
             "CLY-PIPELINE-DESTINATION-MISMATCH",
             "destination",
             "/type",
-            "Selected destination type does not match the type of the destination document.",
+            "Selected destination type does not match the type of the destination block.",
         )]));
     }
     inspect_inline_secrets(&destination, "destination", "", &mut errors);
@@ -593,6 +595,7 @@ pub(super) fn load_registered_source(
         resolver_report: execution::ExecutionReport::default(),
         resolver_elapsed: Duration::ZERO,
         normalized_config: Value::Null,
+        file_sha256: None,
         pipeline_dir: Some(
             pipeline_path
                 .parent()
@@ -600,6 +603,7 @@ pub(super) fn load_registered_source(
                 .unwrap_or_else(|| Path::new("."))
                 .to_path_buf(),
         ),
+        write_parallelism: 1,
     })
 }
 

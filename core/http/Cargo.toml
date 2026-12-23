@@ -1,11 +1,12 @@
 [package]
 name = "clyote-http"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 autotests = false
 rust-version.workspace = true
+description = "The HTTPS transport of Clyote."
 
 [features]
 default = []
@@ -32,7 +33,7 @@ grpc = [
 ]
 
 [dependencies]
-clyote-core = { path = "../core" }
+clyote-core = { path = "../core", version = "=0.3.0" }
 reqwest.workspace = true
 rustls.workspace = true
 rustls-native-certs = "0.8"

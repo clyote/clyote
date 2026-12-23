@@ -37,7 +37,8 @@ streams:
     method: GET
     streaming:
       form: event_stream
-      records_path: [readings]
+      records_path:
+        - readings
       position:
         event_id: true
         send_as: header
@@ -56,10 +57,15 @@ streams:
     schema:
       type: object
       properties:
-        sensor: {type: string}
-        value: {type: number}
-        at: {type: string}
-      required: [sensor, value]
+        sensor:
+          type: string
+        value:
+          type: number
+        at:
+          type: string
+      required:
+        - sensor
+        - value
 ```
 
 ### Fields, defaults, and hard ranges
@@ -102,7 +108,7 @@ Clyote's commit path remains batch-oriented. A streaming session cuts incoming e
 
 * **`clyote run`** chains micro-batch runs over one open streaming session until `max_duration_seconds` elapses (committing the open batch cleanly), the server ends the stream (HTTP `204` on `event_stream`, or a clean close when `on_close: finish`), or a termination signal arrives.
 * **Signals (`SIGTERM` / `SIGINT`)** cancel the active run cleanly and discard the uncommitted open batch without advancing the cursor; earlier committed batches stay durable, and the next run resumes from the last committed position.
-* **`clyote read`, `dry-run`, and `check`** open the connection, take one bounded batch (capped at 5 seconds), and close it without committing state. A `webhook` stream opens no listener there and reads an empty stream.
+* **`clyote sample --all`, `sample`, and `check`** open the connection, take one bounded batch (capped at 5 seconds), and close it without committing state. A `webhook` stream opens no listener there and reads an empty stream.
 * **`clyote serve`** requires no special streaming daemon mode: each scheduled interval starts `clyote run` again from the committed position after the previous session reaches `max_duration_seconds` or ends. A `webhook` connection is the exception: `clyote serve --webhook-port <port>` keeps one `clyote run` up so that the listener is always there, and starts it again when it ends (see [Webhook streams](reference/streaming-webhooks.md#under-clyote-serve)).
 
 ### Record caps and whole events
@@ -143,7 +149,7 @@ What the tests prove, through `clyote run` and a local destination:
 - **Schema drift as in a batch run.** A new field is applied and reported with `CLY-SCHEMA-DRIFT-ADDITIVE`, a type change that loses data is refused with `CLY-SCHEMA-DRIFT-BREAKING` before anything is committed, and the stream goes on when the schema is declared again (`an_event_stream_follows_the_schema_drift_policy_of_a_batch_run`). Proven for `event_stream` only; the other forms share the code path, and no test of their own changes a schema. With `--json`, a run that chained several micro-batch runs prints one result for the last of them, so a change that an earlier run of the chain applied is reported in the text form of the result and not in the JSON.
 - **Telemetry.** The `clyote.streaming.batch` span and the metrics `clyote.streaming.batches`, `clyote.streaming.batch.records`, `clyote.streaming.batch.window.duration`, `clyote.streaming.batch.commit.lag` and `clyote.streaming.reconnects` reach an OTLP collector from a run (`the_batch_span_and_the_streaming_metrics_are_exported_through_a_run`). The webhook listener's counters are log events only.
 - **`clyote serve --webhook-port`.** Three tests run the supervisor end to end against a local test client: `serve_hosts_the_listener_commits_before_answering_and_stops_on_sigterm`, `serve_refuses_a_webhook_port_that_changes_and_a_second_run_slot` and `serve_stops_instead_of_restarting_a_listener_run_that_cannot_start`.
-- **Crash between staging and commit.** Two tests kill a `clyote run` with `SIGKILL` after it staged the second batch and before it committed it: `full_a_kill_between_staging_and_commit_leaves_no_committed_row_missing` and `full_a_kill_between_staging_and_commit_converges_under_deduplication`, in `streaming_source_run.rs`. They check that the first batch and its position are durable, that a restart reads on from the committed position, that no committed row is missing, that a row may arrive again only from the batch that was not committed, and that the staged part is collected afterwards. They are `#[ignore]`d because each waits for the 90 second lease of the killed run, about 100 seconds each, so the Gate does not run them. The job `full-profile` of the manual workflow `full-sweep.yml` runs both side by side (`cargo test -p clyote --test streaming_source_run -- --ignored full_a_kill`) and fails unless exactly two tests ran; run it before a release, or run the same command by hand. No pull request runs them: a change that breaks the delivery guarantee of a streaming run between staging and commit shows only in the sweep.
+- **Crash between staging and commit.** Two tests kill a `clyote run` with `SIGKILL` after it staged the second batch and before it committed it: `full_a_kill_between_staging_and_commit_leaves_no_committed_row_missing` and `full_a_kill_between_staging_and_commit_converges_under_deduplication`, in `streaming_source_run.rs`. They check that the first batch and its position are durable, that a restart reads on from the committed position, that no committed row is missing, that a row may arrive again only from the batch that was not committed, and that the staged part is collected afterwards. They are `#[ignore]`d because each waits for the 90 second lease of the killed run, about 100 seconds each, so the Gate does not run them. The job `full-profile` of the manual workflow `full-sweep.yml` runs both side by side (`cargo test -p clyote-extract --test streaming_source_run -- --ignored full_a_kill`) and fails unless exactly two tests ran; run it before a release, or run the same command by hand. No pull request runs them: a change that breaks the delivery guarantee of a streaming run between staging and commit shows only in the sweep.
 
 What is not proven:
 

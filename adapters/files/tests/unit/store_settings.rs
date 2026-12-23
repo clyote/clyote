@@ -196,10 +196,11 @@ fn the_opener_is_given_the_pipelines_config_and_the_secret_it_named() {
             secret: Some("account-key".to_owned()),
         }]
     );
-    // The version of the secret is recorded with the run, under its reference.
+    // The version of the secret is recorded with the run, under the field that named it: a run
+    // records nothing under a reference, whose characters no pin key takes.
     assert_eq!(
         outcome.secret_pins,
-        BTreeMap::from([("env:ACCOUNT_KEY".to_owned(), "v7".to_owned())])
+        BTreeMap::from([("secret".to_owned(), "v7".to_owned())])
     );
 }
 

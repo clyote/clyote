@@ -1,4 +1,4 @@
-//! `clyote-enrich validate`: the offline check of an enrich pipeline. The tests run the real `clyote-enrich`
+//! `clyote enrich validate`: the offline check of an enrich pipeline. The tests run the real `clyote enrich`
 //! binary over a copy of the example project (`cli/enrich/examples/herbarium-memos`) and read its exit
 //! code, its standard output and its standard error.
 
@@ -61,7 +61,7 @@ impl Project {
             .current_dir(&self.dir)
             .stdin(Stdio::null())
             .output()
-            .expect("run clyote-enrich")
+            .expect("run clyote enrich")
     }
 
     fn validate_json(&self) -> Output {
@@ -209,7 +209,10 @@ fn a_valid_pipeline_prints_a_summary_without_json() {
 fn describe_prints_the_complete_table_schema_and_skips_the_schema_check() {
     let project = Project::new("describe-schema");
     // A stage whose table schema would fail the check still describes the schema to copy.
-    project.edit("          required: [survey_id, memo_id, _clyote_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]\n", "          required: [survey_id]\n");
+    project.edit(
+        "          required:\n            - survey_id\n            - memo_id\n            - _clyote_enrich_status\n            - visit_reason_taxonomy_version\n            - growth_topic_taxonomy_version\n",
+        "          required: [survey_id]\n",
+    );
     assert_eq!(project.validate_json().status.code(), Some(2));
     let output = project.enrich(&["describe", "--json", "--table", "memo_enrichment"]);
     let description = succeeded(&output);
@@ -260,8 +263,8 @@ fn a_failure_prints_the_diagnostics_as_text_without_json() {
 fn a_classification_that_lacks_its_taxonomy_version_column_fails() {
     let project = Project::new("required");
     project.edit(
-        "required: [survey_id, memo_id, _clyote_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]",
-        "required: [survey_id, memo_id, _clyote_enrich_status, growth_topic_taxonomy_version]",
+        "            - visit_reason_taxonomy_version\n            - growth_topic_taxonomy_version\n",
+        "            - growth_topic_taxonomy_version\n",
     );
     let findings = failure(&project.validate_json());
     assert_eq!(codes(&findings), ["ENR-REQUIRED-COLUMN-MISSING"]);
@@ -328,6 +331,7 @@ fn a_prompt_that_is_not_a_template_fails() {
 fn a_taxonomy_file_that_is_a_draft_is_refused() {
     let project = Project::new("taxonomy-draft");
     let text = project.read("taxonomies/growth-topic.yaml");
+    assert!(text.contains("status: approved"), "{text}");
     project.write(
         "taxonomies/growth-topic.yaml",
         &text.replace("status: approved", "status: draft"),
@@ -341,6 +345,7 @@ fn a_taxonomy_file_that_is_a_draft_is_refused() {
 fn an_invalid_taxonomy_file_fails_with_the_taxonomy_pointer() {
     let project = Project::new("taxonomy-invalid");
     let text = project.read("taxonomies/growth-topic.yaml");
+    assert!(text.contains("id: opening_hours"), "{text}");
     project.write(
         "taxonomies/growth-topic.yaml",
         &text.replace("id: opening_hours", "id: other"),
@@ -378,7 +383,7 @@ fn validation_takes_no_network_and_no_store() {
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
         .stdin(Stdio::null())
         .output()
-        .expect("run clyote-enrich");
+        .expect("run clyote enrich");
     succeeded(&output);
 }
 
@@ -400,7 +405,7 @@ fn memo_skip_example_with_files_source_validates() {
         .current_dir(&project.dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run clyote-enrich");
+        .expect("run clyote enrich");
     let report = succeeded(&output);
     assert_eq!(report["source_type"], "files");
     assert!(report.get("warnings").is_none(), "{report}");
@@ -421,7 +426,7 @@ fn the_population_examples_validate_with_their_lists_recency_media_floor_and_run
             .current_dir(&project.dir)
             .stdin(Stdio::null())
             .output()
-            .expect("run clyote-enrich");
+            .expect("run clyote enrich");
         let report = succeeded(&output);
         assert_eq!(report["source_type"], adapter, "{file}: {report}");
         assert!(report.get("warnings").is_none(), "{file}: {report}");

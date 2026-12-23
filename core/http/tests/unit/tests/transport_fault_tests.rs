@@ -75,12 +75,12 @@ fn h14_the_egress_policy_refuses_loopback_private_and_metadata_destinations_befo
         "https://192.168.1.10/internal",
         "https://169.254.169.254/latest/meta-data",
     ] {
-        assert_eq!(
-            client
-                .send(&get(url.into()), 64, Duration::from_secs(5))
-                .err(),
-            Some(ExecutionError::UnsafeRequest),
-            "{url}"
+        let refused = client
+            .send(&get(url.into()), 64, Duration::from_secs(5))
+            .err();
+        assert!(
+            matches!(refused, Some(ExecutionError::EgressRefused(_))),
+            "{url}: {refused:?}"
         );
     }
 }

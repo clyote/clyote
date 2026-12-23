@@ -6,7 +6,7 @@
 //! against the `config_schema` of its destination type, which every build can read.
 //! `cli/extract/tests/documentation_blocks.rs` runs `clyote validate` over each Pipeline block, on
 //! the features the build has, and `cli/transform/tests/documentation_blocks.rs` checks the bundle of
-//! the Clyote Transform page.
+//! the `clyote-transform` page.
 mod common;
 
 use serde_json::Value;
@@ -116,8 +116,13 @@ fn the_destination_blocks_the_pages_show_fit_the_destination_types() {
     let root = repo_root();
     let mut checked = 0;
     for (page, line, pipeline) in documents_of_kind("pipeline") {
-        let destination = &pipeline["destination"];
-        let id = destination["manifest"].as_str().unwrap();
+        // The destination is in the `extract` block, or at the top of a file without one.
+        let destination = pipeline
+            .pointer("/extract/destination")
+            .unwrap_or(&pipeline["destination"]);
+        let id = destination["manifest"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{page}:{line} shows no destination"));
         let path = root.join("destinations").join(id).join("manifest.yaml");
         let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
             panic!("{page}:{line} names {id}: {}: {error}", path.display())

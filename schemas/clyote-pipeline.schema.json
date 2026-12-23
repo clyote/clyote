@@ -1,14 +1,25 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Clyote Pipeline document",
-  "description": "One pipeline: the source it reads, the streams it selects, the destination it writes and what the destination writes for them. Declares kind: pipeline. The source block names a manifest of the bundle by id and holds its config, secrets and network rules; the destination block names a destination compiled into the binary by id and holds its values. Both blocks are checked against the config_schema of the manifest they name. This schema checks shape only; clyote validate stays authoritative for manifests, stream declarations and secrets.",
+  "description": "One pipeline: under extract, the source it reads, the streams it selects, the destination it writes and what the destination writes for them; beside it, the stages and the schedule. Declares kind: pipeline. The source block names a manifest of the bundle by id and holds its config, secrets and network rules; the destination block names a destination compiled into the binary by id and holds its values. Both blocks are checked against the config_schema of the manifest they name. The keys of extract are still read at the top level, the older form. This schema checks shape only; clyote validate stays authoritative for manifests, stream declarations and secrets.",
   "type": "object",
   "required": [
     "api_version",
     "kind",
-    "id",
-    "source",
-    "streams"
+    "id"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "extract"
+      ]
+    },
+    {
+      "required": [
+        "source",
+        "streams"
+      ]
+    }
   ],
   "additionalProperties": false,
   "properties": {
@@ -25,15 +36,196 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{1,128}$"
     },
+    "extract": {
+      "description": "What the pipeline extracts: the source it reads, the destination it writes, the streams it selects and what it writes for them, and the limits of that run. A file that has this block writes none of its keys at the top level.",
+      "type": "object",
+      "required": [
+        "source",
+        "streams"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "The source this pipeline reads: a manifest of the bundle, named by id, with its config, its secrets and the network rules of its requests.",
+          "type": "object",
+          "required": [
+            "manifest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "manifest": {
+              "$ref": "#/properties/source/properties/manifest"
+            },
+            "config": {
+              "$ref": "#/properties/source/properties/config"
+            },
+            "secrets": {
+              "$ref": "#/properties/source/properties/secrets"
+            },
+            "network": {
+              "$ref": "#/properties/source/properties/network"
+            },
+            "budget_group": {
+              "$ref": "#/properties/source/properties/budget_group"
+            }
+          }
+        },
+        "destination": {
+          "description": "The destination this pipeline writes: a destination compiled into the binary, named by id, with its values. A pipeline without this block can be read, discovered, checked and sampled; running it needs the block.",
+          "type": "object",
+          "required": [
+            "manifest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "manifest": {
+              "$ref": "#/properties/destination/properties/manifest"
+            },
+            "config": {
+              "$ref": "#/properties/destination/properties/config"
+            },
+            "secrets": {
+              "$ref": "#/properties/destination/properties/secrets"
+            }
+          }
+        },
+        "streams": {
+          "description": "The streams to read. Each must be declared in the manifest of the source. Between 1 and 256 entries.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/properties/streams/items"
+          }
+        },
+        "output": {
+          "description": "What this pipeline writes and where below the destination: the only place for prefix, table_prefix and raw_path.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "prefix": {
+              "$ref": "#/properties/output/properties/prefix"
+            },
+            "table_prefix": {
+              "$ref": "#/properties/output/properties/table_prefix"
+            },
+            "raw_path": {
+              "$ref": "#/properties/output/properties/raw_path"
+            },
+            "write_mode": {
+              "$ref": "#/properties/output/properties/write_mode"
+            },
+            "schema": {
+              "$ref": "#/properties/output/properties/schema"
+            },
+            "date_partitioning": {
+              "$ref": "#/properties/output/properties/date_partitioning"
+            },
+            "events": {
+              "$ref": "#/properties/output/properties/events"
+            },
+            "schema_drift": {
+              "$ref": "#/properties/output/properties/schema_drift"
+            }
+          }
+        },
+        "limits": {
+          "description": "Run limits for this pipeline. Each value is a whole number in the range shown, except soft_stop, a fraction; the loader refuses values outside it.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_requests": {
+              "$ref": "#/properties/limits/properties/max_requests"
+            },
+            "max_pages": {
+              "$ref": "#/properties/limits/properties/max_pages"
+            },
+            "max_records": {
+              "$ref": "#/properties/limits/properties/max_records"
+            },
+            "max_response_bytes": {
+              "$ref": "#/properties/limits/properties/max_response_bytes"
+            },
+            "max_total_bytes": {
+              "$ref": "#/properties/limits/properties/max_total_bytes"
+            },
+            "max_partitions": {
+              "$ref": "#/properties/limits/properties/max_partitions"
+            },
+            "max_retries": {
+              "$ref": "#/properties/limits/properties/max_retries"
+            },
+            "max_retry_delay_seconds": {
+              "$ref": "#/properties/limits/properties/max_retry_delay_seconds"
+            },
+            "deadline_seconds": {
+              "$ref": "#/properties/limits/properties/deadline_seconds"
+            },
+            "soft_stop": {
+              "$ref": "#/properties/limits/properties/soft_stop"
+            }
+          }
+        },
+        "resources": {
+          "description": "Batching resource limits for this pipeline. Process memory is set on the command line with --memory-limit-bytes, not in this block.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "batch_records": {
+              "$ref": "#/properties/resources/properties/batch_records"
+            },
+            "batch_bytes": {
+              "$ref": "#/properties/resources/properties/batch_bytes"
+            },
+            "record_bytes": {
+              "$ref": "#/properties/resources/properties/record_bytes"
+            },
+            "parent_cache_bytes": {
+              "$ref": "#/properties/resources/properties/parent_cache_bytes"
+            }
+          }
+        },
+        "commit_granularity": {
+          "description": "window commits each completed datetime window, and is the default for a single eligible incremental append stream on a destination with independent window commits. run commits once when the run succeeds and is the default for other pipelines.",
+          "enum": [
+            "run",
+            "window"
+          ]
+        },
+        "async_download_origins": {
+          "description": "Up to 16 origins, each https://host or https://host:port, that a credentialed asynchronous download may reach besides the manifest's own download origin.",
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string"
+          }
+        },
+        "source_identity": {
+          "description": "Optional non-secret label for the logical source or tenant this pipeline reads (1 to 128 ASCII letters, digits, dots, hyphens, underscores, or non-empty slash segments; never a reference to a secret). When set, it is hashed into the incremental cursor definition digest so changing it refuses old cursors.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^(?!/)(?!.*/$)(?!.*//)(?!.*(^|/)\\.\\.?(/|$))[A-Za-z0-9._/-]{1,128}$"
+        },
+        "parallel": {
+          "description": "Optional: up to this many requests to the source at once and this many files written to the destination at once, one total, never above the manifest's declared maximum. Without it, the manifest's concurrency decides the reads and files are written one at a time. clyote run --parallel wins over it. It changes how fast a run goes, not what it writes.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        }
+      }
+    },
     "source_identity": {
-      "description": "Optional non-secret label for the logical source or tenant this pipeline reads (1 to 128 ASCII letters, digits, dots, hyphens, underscores, or non-empty slash segments; never a reference to a secret). When set, it is hashed into the incremental cursor definition digest so changing it refuses old cursors.",
+      "description": "Optional non-secret label for the logical source or tenant this pipeline reads (1 to 128 ASCII letters, digits, dots, hyphens, underscores, or non-empty slash segments; never a reference to a secret). When set, it is hashed into the incremental cursor definition digest so changing it refuses old cursors. Deprecated at the top level: write it under extract.",
+      "deprecated": true,
       "type": "string",
       "minLength": 1,
       "maxLength": 128,
       "pattern": "^(?!/)(?!.*/$)(?!.*//)(?!.*(^|/)\\.\\.?(/|$))[A-Za-z0-9._/-]{1,128}$"
     },
     "source": {
-      "description": "The source this pipeline reads: a manifest of the bundle, named by id, with its config, its secrets and the network rules of its requests.",
+      "description": "The source this pipeline reads: a manifest of the bundle, named by id, with its config, its secrets and the network rules of its requests. Deprecated at the top level: write it under extract.",
+      "deprecated": true,
       "type": "object",
       "required": [
         "manifest"
@@ -101,7 +293,8 @@
       }
     },
     "destination": {
-      "description": "The destination this pipeline writes: a destination compiled into the binary, named by id, with its values. A pipeline without this block can be read, discovered, checked and dry-run; running it needs the block.",
+      "description": "The destination this pipeline writes: a destination compiled into the binary, named by id, with its values. A pipeline without this block can be read, discovered, checked and sampled; running it needs the block. Deprecated at the top level: write it under extract.",
+      "deprecated": true,
       "type": "object",
       "required": [
         "manifest"
@@ -109,12 +302,12 @@
       "additionalProperties": false,
       "properties": {
         "manifest": {
-          "description": "The id of the destination, as clyote destination list prints it.",
+          "description": "The id of the destination, as clyote list destinations prints it.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]{0,63}$"
         },
         "config": {
-          "description": "The values of the destination that are not secrets, under the names its config_schema declares. clyote destination describe prints them.",
+          "description": "The values of the destination that are not secrets, under the names its config_schema declares. clyote show destination prints them.",
           "type": "object",
           "propertyNames": {
             "not": {
@@ -162,7 +355,8 @@
       }
     },
     "streams": {
-      "description": "The streams to read. Each must be declared in the manifest of the source. Between 1 and 256 entries.",
+      "description": "The streams to read. Each must be declared in the manifest of the source. Between 1 and 256 entries. Deprecated at the top level: write it under extract.",
+      "deprecated": true,
       "type": "array",
       "minItems": 1,
       "maxItems": 256,
@@ -190,6 +384,31 @@
               "full_refresh",
               "incremental"
             ]
+          },
+          "cursor_field": {
+            "description": "Optional, database sources only (PostgreSQL, MySQL, SQL Server), for a manifest that declares no streams: the column an incremental stream reads from. It holds integers, or dates or times with cursor_kind: datetime. Change capture keeps its own position and ignores it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "cursor_kind": {
+            "description": "Optional, database sources only, for a manifest that declares no streams: what cursor_field holds. incrementing (the default) is an integer column. datetime is a date or time column.",
+            "enum": [
+              "incrementing",
+              "datetime"
+            ]
+          },
+          "primary_key": {
+            "description": "Optional, database sources only (PostgreSQL, MySQL, SQL Server), for a manifest that declares no streams: the key columns of the table. The deduped write modes need it, and these columns in output.schema.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
           },
           "raw_name": {
             "description": "Optional. The stream's folder below raw/<raw_path>/ (its data with layout: flat_parts, and its landed files below raw/<raw_path>/_files/). Default: the stream's name. The manifest's stream name does not change.",
@@ -481,7 +700,7 @@
                 }
               },
               "valid_records": {
-                "description": "The share of the commit unit's records that do not match the stream's declared schema, or had a value written as null because its JSON type is not the column's, stays at or below max_invalid_ratio. Counted from the schema validation of the run (the clyote_schema_validation event). The short form valid_records: {} allows no invalid record.",
+                "description": "The share of the commit unit's records that do not match the stream's declared schema, or had a value written as null because its column cannot hold it (another JSON type, or a text that is not the date or time of the column), stays at or below max_invalid_ratio. Counted from the schema validation of the run (the clyote_schema_validation event). The short form valid_records: {} allows no invalid record.",
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
@@ -544,7 +763,8 @@
       }
     },
     "output": {
-      "description": "What this pipeline writes and where below the destination: the only place for prefix, table_prefix and raw_path.",
+      "description": "What this pipeline writes and where below the destination: the only place for prefix, table_prefix and raw_path. Deprecated at the top level: write it under extract.",
+      "deprecated": true,
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -714,7 +934,8 @@
       }
     },
     "limits": {
-      "description": "Run limits for this pipeline. Each value is a whole number in the range shown, except soft_stop, a fraction; the loader refuses values outside it.",
+      "description": "Run limits for this pipeline. Each value is a whole number in the range shown, except soft_stop, a fraction; the loader refuses values outside it. Deprecated at the top level: write it under extract.",
+      "deprecated": true,
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -773,7 +994,8 @@
       }
     },
     "resources": {
-      "description": "Batching resource limits for this pipeline. Process memory is set on the command line with --memory-limit-bytes, not in this block.",
+      "description": "Batching resource limits for this pipeline. Process memory is set on the command line with --memory-limit-bytes, not in this block. Deprecated at the top level: write it under extract.",
+      "deprecated": true,
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -800,14 +1022,16 @@
       }
     },
     "commit_granularity": {
-      "description": "window commits each completed datetime window, and is the default for a single eligible incremental append stream on a destination with independent window commits. run commits once when the run succeeds and is the default for other pipelines.",
+      "description": "window commits each completed datetime window, and is the default for a single eligible incremental append stream on a destination with independent window commits. run commits once when the run succeeds and is the default for other pipelines. Deprecated at the top level: write it under extract.",
+      "deprecated": true,
       "enum": [
         "run",
         "window"
       ]
     },
     "async_download_origins": {
-      "description": "Up to 16 origins, each https://host or https://host:port, that a credentialed asynchronous download may reach besides the manifest's own download origin.",
+      "description": "Up to 16 origins, each https://host or https://host:port, that a credentialed asynchronous download may reach besides the manifest's own download origin. Deprecated at the top level: write it under extract.",
+      "deprecated": true,
       "type": "array",
       "maxItems": 16,
       "items": {
@@ -815,11 +1039,11 @@
       }
     },
     "enrich": {
-      "description": "Optional. The `enrich` stages of this Pipeline, a map from stage id to stage, each naming the stream it reads in input; `clyote run` ignores them and `clyote-enrich run --stage` runs one. The map is described by enrich.schema.json.",
+      "description": "Optional. The `enrich` stages of this Pipeline, a map from stage id to stage, each naming the stream it reads in input; `clyote run` runs them only with `--with-enrich`, and `clyote run --stage` runs one alone. The map is described by enrich.schema.json.",
       "$ref": "enrich.schema.json"
     },
     "transform": {
-      "description": "Optional. The `transform` stages of this Pipeline, a map from stage id to stage, each naming the streams it reads in inputs, and one SQL file (in sql, relative to this document) and one primary key (in primary_key) per output table. The map is described by transform-stage.schema.json; `clyote run` ignores the stages and `clyote-transform run --stage` runs one.",
+      "description": "Optional. The `transform` stages of this Pipeline, a map from stage id to stage, each naming the streams it reads in inputs, and one SQL file (in sql, relative to this document) and one primary key (in primary_key) per output table. The map is described by transform-stage.schema.json; `clyote run` extracts and then runs them, and `clyote run --stage` runs one alone.",
       "$ref": "transform-stage.schema.json"
     }
   }

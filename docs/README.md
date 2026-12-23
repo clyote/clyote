@@ -4,11 +4,13 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 ## Run
 
-- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a Clyote Transform stage over it, and `clyote-ops export`. The [CLI reference](reference/cli.md#clyote-pipeline-create) has the flags of `pipeline create`, and the [PokeAPI source manifest](../sources/pokeapi/0.1.0/manifest.yaml) is the manifest it uses.
+- [Install](operations/install.md): `install.sh`, the systems it covers and what to do on the others.
+- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `transform` stage over it, and `clyote export`. The [CLI reference](reference/cli.md#clyote-create-pipeline) has the flags of `create pipeline`, and the [PokeAPI source manifest](../sources/pokeapi/0.1.1/manifest.yaml) is the manifest it uses.
+- [Extract and transform example](examples/pokeapi-transform/README.md): a whole bundle that needs no account: the PokeAPI source, a local directory and a `transform` stage.
 - [Discover and select streams from the terminal](operations/stream-selection.md)
-- [Create a connector from documentation](operations/connector-from-documentation.md)
+- [Create a manifest from documentation](operations/create-a-manifest.md)
 - [Run status and Cloud Run logs](operations/run-status-and-logs.md)
-- [Clyote Transform](operations/transform.md) and [Clyote Enrich](operations/enrich.md): the companion tools that read what Clyote committed.
+- [Transform](operations/transform.md) and [enrich](operations/enrich.md) stages: they read what Clyote committed.
 - [Windows operator commands](reference/windows-ops.md) for native PowerShell.
 
 ## Deploy
@@ -20,10 +22,12 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Docker Compose](operations/docker-compose.md)
 - [Scheduling on AWS](operations/aws-scheduling.md) (documented from the contract, not run)
 - [Compute Engine VM runbook](reference/gce-vm-runbook.md) for scheduled runs with systemd.
-- [Orchestrators](operations/orchestrators.md): Airflow, Dagster, Prefect, Kestra, Argo, GitHub Actions and Google Workflows.
+- [Orchestrators](operations/orchestrators.md): Airflow, Dagster, Prefect, Kestra, Argo, GitHub Actions and Google Workflows, with one task for each step where it helps.
+- [dbt](operations/dbt.md): when to use a `transform` stage and when dbt, and how to run dbt after Clyote.
 - [Short intervals, streaming reads and chaining](operations/near-real-time.md)
 - [Build features](operations/build-features.md): build only the adapters a deployment uses.
 - [Memory sizing](operations/memory-sizing.md)
+- [Personal data](operations/personal-data.md): where the data goes, how to collect less of it, and what erasing one person takes today.
 - [Egress](operations/egress.md) and [mutual TLS](operations/mutual-tls.md)
 - [Coordinating rotating OAuth credentials](operations/oauth-rotation.md)
 - [Shared request budgets](operations/shared-request-budgets.md)
@@ -33,7 +37,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 - [Upgrading](operations/upgrading.md): what the rename to Clyote changed and what happens to a destination an earlier name wrote, then what each version from 0.1.0 to 0.1.11 asked of an operator, the contract version 3 migration and its limits, and what a rollback can and cannot do.
 - [Observability with OpenTelemetry](operations/observability.md)
-- [MCP server](operations/mcp.md) and [MCP client recipes](operations/mcp-clients.md)
+- [MCP server](operations/mcp.md) and [connect an AI client](operations/mcp-clients.md)
 - [Automatic maintenance](operations/automatic-maintenance.md) and the [commit pointer archive](operations/commit-pointer-archive.md)
 - [Repartitioning committed objects](operations/repartition.md)
 - [Recovering asynchronous source jobs](operations/async-source-jobs.md)
@@ -83,12 +87,12 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Date partitioning](architecture/date-partitioning.md) and [checkpointing partitioned streams](architecture/checkpoint-partitioned-streams-2026-11-23.md)
 - [Sub-minute pulls with `interval_seconds`](architecture/interval-loop-note.md) and [multi-pipeline hosting (`--serve-project`)](architecture/multi-pipeline-serve-2026-11-21.md)
 - [Event publication for `append_deduped` and mid-run resume](architecture/events-delta-and-resume-note.md) and [retrying unready child partitions (`partition_retry`)](architecture/survey-memos-retry-2026-11-21.md)
-- [The idle run](architecture/idle-run-note.md), [incremental append-deduped](architecture/incremental-append-deduped-2026-11-21.md), [the run index](architecture/run-index-note.md), [window bounds in identity](architecture/window-bounds-in-identity-2026-11-24.md), [conditional requests for a stream that polls](architecture/conditional-get-note.md), [BigQuery-readable raw layout](architecture/bigquery-readable-raw-layout-2026-11-20.md), [the Clyote Enrich analysis operation](architecture/enrich-analysis-operation-2026-11-21.md) and the [history repair design](architecture/repair-design-2026-12-05.md)
+- [The idle run](architecture/idle-run-note.md), [incremental append-deduped](architecture/incremental-append-deduped-2026-11-21.md), [the run index](architecture/run-index-note.md), [window bounds in identity](architecture/window-bounds-in-identity-2026-11-24.md), [conditional requests for a stream that polls](architecture/conditional-get-note.md), [BigQuery-readable raw layout](architecture/bigquery-readable-raw-layout-2026-11-20.md), [the `clyote enrich` analysis operation](architecture/enrich-analysis-operation-2026-11-21.md) and the [history repair design](architecture/repair-design-2026-12-05.md)
 
 ## Architecture Decision Records
 
 - [ADR-11-20-34](decisions/ADR-11-20-34-packaging-and-protocol.md): manifest scope, output evidence and multi-arch packaging
-- [ADR-24-6](decisions/ADR-24-6-transform-sql-engine.md): Apache DataFusion as Clyote Transform's SQL engine (**Accepted**)
+- [ADR-24-6](decisions/ADR-24-6-transform-sql-engine.md): Apache DataFusion as the SQL engine of transform stages (**Accepted**)
 - [ADR-34](decisions/ADR-34-platform-tiers.md): platform tiers
 - [ADR-36](decisions/ADR-36-native-compiler-and-layout.md): native manifest compiler seam and sources layout (**Accepted**)
 - [ADR-44-49](decisions/ADR-44-49-workspace-and-packaging.md): workspace and packaging (**Accepted**)

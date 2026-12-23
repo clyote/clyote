@@ -14,14 +14,14 @@
 //!
 //! - [`runtime`]: the commands that read, validate and run a Pipeline, and the state commands;
 //! - [`authoring`]: the manifest, source, destination and Pipeline commands;
-//! - [`repair`]: `repair plan`, `run`, `list` and `abandon`;
+//! - [`repair`]: `repair` and `list repairs`;
 //! - [`transform`], [`enrich`], [`ops`]: the companions;
 //! - [`help`]: the command tree that all four binaries print.
 //!
 //! Every shape keeps `additionalProperties` open and requires only what the command always prints,
 //! so a field a later release adds does not break a client that validates. The shapes name no
 //! format list of their own: a format is a plain string, because the product's list is the
-//! command's (`clyote-mcp` does not copy it).
+//! command's (`clyote mcp` does not copy it).
 //!
 //! The schema is offered only to a client that negotiated revision `2025-06-18` or a later one, the
 //! first that defines `outputSchema` and structured results; a client on an earlier revision gets the
@@ -68,6 +68,9 @@ pub(super) struct Success {
     properties: Vec<(&'static str, Value)>,
     /// The keys a success always carries.
     required: Vec<&'static str>,
+    /// The keys a success carries instead of `required` in the other form of the command, such as
+    /// `sample` with `all`. Empty: there is no other form.
+    alternative: Vec<&'static str>,
     /// The result is made by the server itself, with no `exit_code` (`explain`): the shape holds
     /// for every result that is not a refusal.
     local: bool,
@@ -78,6 +81,7 @@ pub(super) fn document(output: Value) -> Success {
     Success {
         properties: vec![("output", output)],
         required: vec!["output"],
+        alternative: Vec::new(),
         local: false,
     }
 }
@@ -88,11 +92,18 @@ pub(super) fn keys(properties: Vec<(&'static str, Value)>, required: &[&'static 
     Success {
         properties,
         required: required.to_vec(),
+        alternative: Vec::new(),
         local: false,
     }
 }
 
 impl Success {
+    /// The command has a second form, which carries `keys` in place of the required ones.
+    pub(super) fn or(mut self, keys: &[&'static str]) -> Self {
+        self.alternative = keys.to_vec();
+        self
+    }
+
     /// The result is the server's own: `explain` runs no command, so it has no `exit_code`.
     pub(super) fn local(mut self) -> Self {
         self.local = true;
@@ -104,6 +115,10 @@ impl Success {
 /// shape is in the `then` of the schema, where it holds only for a success.
 fn envelope(success: Option<Success>) -> Value {
     let mut properties = json!({
+        "status": {"type": "string", "enum": ["ok", "confirm_required", "busy", "failed", "refused", "timed_out"]},
+        "rows": {"type": "integer", "minimum": 0, "description": "The rows read or written."},
+        "cause": {"type": "object", "description": "The first diagnostic of a failure: `code`, `message`, `file`, `key` and `fix`."},
+        "next": {"type": "string", "description": "The step that usually comes next."},
         "exit_code": {
             "type": ["integer", "null"],
             "description": "The exit code of the command, `null` when it was stopped."
@@ -165,7 +180,12 @@ fn envelope(success: Option<Success>) -> Value {
         shaped.insert((*key).to_owned(), shape.clone());
     }
     let mut holds = json!({"properties": shaped});
-    if !success.required.is_empty() {
+    if !success.alternative.is_empty() {
+        holds["anyOf"] = json!([
+            {"required": success.required},
+            {"required": success.alternative},
+        ]);
+    } else if !success.required.is_empty() {
         holds["required"] = json!(success.required);
     }
     json!({
@@ -181,12 +201,17 @@ fn envelope(success: Option<Success>) -> Value {
     })
 }
 
+/// A document that has one of these shapes: a verb has one tool, and what it prints depends on
+/// what it was asked for.
+pub(super) fn any_of<const N: usize>(shapes: [Value; N]) -> Value {
+    json!({"anyOf": shapes.to_vec()})
+}
+
 /// What the result of tool `name` holds when its command succeeded.
 fn success(name: &str) -> Option<Success> {
     runtime::success(name)
         .or_else(|| authoring::success(name))
         .or_else(|| repair::success(name))
-        .or_else(|| transform::success(name))
         .or_else(|| enrich::success(name))
         .or_else(|| ops::success(name))
         .or_else(|| help::success(name))
@@ -195,6 +220,15 @@ fn success(name: &str) -> Option<Success> {
 /// The output schema of tool `name`.
 pub(crate) fn schema(name: &str) -> Value {
     envelope(success(name))
+}
+
+/// The full output schema of every tool: the resource a client reads for the shape of a result.
+pub(crate) fn catalog() -> String {
+    let tools: Map<String, Value> = super::TOOLS
+        .iter()
+        .map(|tool| (tool.name.to_owned(), schema(tool.name)))
+        .collect();
+    json!({ "tools": tools }).to_string()
 }
 
 #[cfg(test)]
@@ -243,7 +277,6 @@ mod tests {
             .iter()
             .chain(authoring::NAMES)
             .chain(repair::NAMES)
-            .chain(transform::NAMES)
             .chain(enrich::NAMES)
             .chain(ops::NAMES)
             .chain(help::NAMES)
@@ -255,7 +288,6 @@ mod tests {
             runtime::NAMES.len(),
             authoring::NAMES.len(),
             repair::NAMES.len(),
-            transform::NAMES.len(),
             enrich::NAMES.len(),
             ops::NAMES.len(),
             help::NAMES.len(),
@@ -334,10 +366,25 @@ mod tests {
         found
     }
 
+    /// A verb with two forms prints two documents: the second one has its recorded result in
+    /// `tests/fixtures/results/forms/<tool>.<form>.json`.
+    #[test]
+    fn the_other_form_of_a_verb_matches_its_schema() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/results/forms");
+        for (name, form) in [("ops_clean", "cache"), ("ops_repartition", "apply")] {
+            let text = std::fs::read_to_string(dir.join(format!("{name}.{form}.json")))
+                .expect("a recorded result");
+            let body: Value = serde_json::from_str(&text).expect("JSON");
+            let schema = schema(name);
+            let validator = jsonschema::validator_for(&schema).expect("a valid schema");
+            assert!(validator.is_valid(&body), "{name}, {form}: {body}");
+        }
+    }
+
     /// The tools whose only key of a success is absent when the command printed nothing: the
-    /// shape requires no key of them (an export with no record, a maintenance of no table, a
-    /// result written to a file).
-    const OPTIONAL_OUTPUT: &[&str] = &["ops_export", "iceberg_maintain", "transform_develop"];
+    /// shape requires no key of them (a maintenance of no table, a result written to a file).
+    const OPTIONAL_OUTPUT: &[&str] = &["ops_iceberg"];
 
     /// Every tool, the ones that real runs cannot reach (a service, a model, a build feature) among
     /// them, has a recorded success that its schema accepts, and the schema is not empty: a key it
@@ -363,7 +410,13 @@ mod tests {
             if name != "explain" {
                 assert_eq!(body["exit_code"], 0, "{name} records a success");
             }
-            let required: Vec<&str> = schema["then"]["required"]
+            let holds = &schema["then"];
+            let required = if holds["required"].is_array() {
+                &holds["required"]
+            } else {
+                &holds["anyOf"][0]["required"]
+            };
+            let required: Vec<&str> = required
                 .as_array()
                 .map(|keys| keys.iter().filter_map(Value::as_str).collect())
                 .unwrap_or_default();

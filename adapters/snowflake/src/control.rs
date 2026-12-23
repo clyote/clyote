@@ -338,7 +338,7 @@ fn invalid(path: &'static str) -> Diagnostic {
         "CLY-SNOWFLAKE-CONFIG",
         "destination",
         path,
-        "The Snowflake destination document is invalid: the account must be an account identifier (not a URL), the database and target schema must be identifiers, exactly one of the key pair (user, private_key_secret, public_key_fingerprint) or oauth_token_secret must be set, and the output schema must be an object schema.",
+        "The Snowflake destination block is invalid: the account must be an account identifier (not a URL), the database and target schema must be identifiers, exactly one of the key pair (user, private_key_secret, public_key_fingerprint) or oauth_token_secret must be set, and the output schema must be an object schema.",
     )
 }
 

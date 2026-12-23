@@ -27,8 +27,8 @@ pub fn read_pipeline_limits(pipeline: Option<&Path>) -> execution::PipelineLimit
 
 /// The limits a stage of `tool` runs within, read before loading as [`read_pipeline_limits`] is.
 ///
-/// A Clyote Transform stage gives its `limits` key and a Clyote Enrich stage none: the raw
-/// Pipeline's limits bound the extraction, never a stage (the run caps of a Clyote Enrich stage are in its
+/// A `transform` stage gives its `limits` key and a `clyote enrich` stage none: the raw
+/// Pipeline's limits bound the extraction, never a stage (the run caps of a `clyote enrich` stage are in its
 /// block). A Pipeline that holds no such stage gives its own `limits`.
 pub fn read_stage_limits(
     pipeline: Option<&Path>,
@@ -266,6 +266,8 @@ pub(super) fn finalize_validated_configuration(
         resolver_elapsed: Duration::ZERO,
         pipeline_dir: None,
         normalized_config: super::normalized::redacted_config(source, pipeline),
+        file_sha256: None,
+        write_parallelism: 1,
     })
 }
 

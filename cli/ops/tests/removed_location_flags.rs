@@ -1,4 +1,4 @@
-//! T27 (clyote-ops): removed location flags exit 64 (`EXIT_USAGE`), name `--pipeline` as the
+//! T27 (clyote ops): removed location flags exit 64 (`EXIT_USAGE`), name `--pipeline` as the
 //! replacement, and name the command's help path.
 use std::process::Command;
 
@@ -19,12 +19,12 @@ fn removed_location_flags_exit_64_with_replacement_and_help_path() {
                 "pipeline.yaml",
             ],
             "--pipeline-id",
-            "clyote-ops history audit --help",
+            "clyote ops history audit --help",
         ),
         (
             &["history", "audit", "--database", "state.duckdb"],
             "--database",
-            "clyote-ops history audit --help",
+            "clyote ops history audit --help",
         ),
         (
             &[
@@ -36,12 +36,12 @@ fn removed_location_flags_exit_64_with_replacement_and_help_path() {
                 "pipeline.yaml",
             ],
             "--pipeline-id",
-            "clyote-ops history index --help",
+            "clyote ops history index --help",
         ),
         (
             &["history", "index", "--database", "state.duckdb"],
             "--database",
-            "clyote-ops history index --help",
+            "clyote ops history index --help",
         ),
         (
             &[
@@ -61,12 +61,12 @@ fn removed_location_flags_exit_64_with_replacement_and_help_path() {
                 "parquet",
             ],
             "--pipeline-id",
-            "clyote-ops attachments inventory --help",
+            "clyote ops attachments inventory --help",
         ),
     ];
 
     for (args, flag, help_path) in cases {
-        let output = clyote_ops().args(*args).output().expect("clyote-ops runs");
+        let output = clyote_ops().args(*args).output().expect("clyote ops runs");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(
             output.status.code(),
@@ -78,8 +78,8 @@ fn removed_location_flags_exit_64_with_replacement_and_help_path() {
             "expected stderr to name removed flag {flag} for {args:?}; stderr:\n{stderr}"
         );
         assert!(
-            stderr.contains("--pipeline"),
-            "expected stderr to name replacement --pipeline for {args:?}; stderr:\n{stderr}"
+            stderr.contains("name the pipeline instead"),
+            "expected stderr to name the replacement for {args:?}; stderr:\n{stderr}"
         );
         assert!(
             stderr.contains(help_path),

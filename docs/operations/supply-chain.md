@@ -65,7 +65,7 @@ Raise a new advisory with the maintainers before changing a dependency to satisf
 Dependabot opens pull requests against `main` ([configuration](../../.github/dependabot.yml)):
 
 - Security updates, when an advisory names a fixed version.
-- Each week, one grouped update of `Cargo.lock` inside the version requirements the manifests already state (`versioning-strategy: lockfile-only`), one of the pinned GitHub Actions, and the digests and patch tags of the base images of `deploy/Dockerfile`.
+- Each week, one pull request for all of it together (a multi-ecosystem group): `Cargo.lock` inside the version requirements the manifests already state (`versioning-strategy: lockfile-only`), the pinned GitHub Actions, and the digests and patch tags of the base images of `deploy/Dockerfile`.
 
 A change of a version requirement in a `Cargo.toml` (a new minor of a `0.x` crate, a new major), a new Rust toolchain and a new Debian release are done by hand, in batches. Every change reaches `main` through a pull request that passes the required checks. A change to `Cargo.lock` is committed with the dependency change that causes it.
 
@@ -83,6 +83,8 @@ workflow before it checked anything:
 - `cargo deny check bans` treated every path dependency as a wildcard because
   the workspace crates were publishable. The 22 member crates without
   `publish = false` now carry it; `deny.toml` keeps `allow-wildcard-paths`.
+  The crates of the `clyote` command have since become publishable: their
+  dependencies on each other name the exact version, so they are no wildcard.
 
 The run then found 32 advisories. These were fixed by compatible lock-file
 updates and one API migration:
@@ -112,8 +114,8 @@ What remains is recorded with a reason and a review date in `deny.toml` and
   release upstream (RUSTSEC-2026-0542, -0543, -0555, -2024-0436).
 
 Result: `cargo audit` exits 0 and `cargo deny check` reports advisories, bans,
-licenses and sources all ok. Review the ignores again by 2026-12-26.
+licenses and sources all ok. Reviewed again on 2026-12-22: the four advisories of the last item still have no fixed release. Next review by 2027-01-21.
 
 Update of 2026-11-29: `zip` 6.0.0 is no longer in `Cargo.lock` (only 9.8.2 is), so its seven
 entries matched nothing and `cargo deny` warned `advisory-not-detected` for each. They were
-removed from `deny.toml` and `.cargo/audit.toml`. Five entries remain in each file.
+removed from `deny.toml` and `.cargo/audit.toml`. Four entries remain in each file.

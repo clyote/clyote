@@ -15,13 +15,13 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Experimental: only a statement-recording fake inside this repository has run it, never a Snowflake account. See [repair](../repair.md#repair-on-table-destinations). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `account`, `database` |
 | Against a live service | Written against the SQL API v2 description and tested against a statement-recording fake. Never run against a Snowflake account. |
 
 
 > [!NOTE]
-> **Experimental.** The Snowflake destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The Snowflake destination is experimental: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change in a later release.
 
 `type: snowflake` writes a run's records into tables of one Snowflake schema through the Snowflake
 SQL API v2 (`POST /api/v2/statements`) over HTTPS. There is no Snowflake driver and no C library.
@@ -64,24 +64,26 @@ the refusal is always on (see [What a run does](#what-a-run-does)).
 api_version: clyote/v1
 kind: pipeline
 id: snowflake-prod
-source:
-  manifest: orders-api
-destination:
-  manifest: snowflake
-  config:
-    account: myorg-myaccount
-    database: ANALYTICS
-    target_schema: PUBLIC
-    warehouse: COMPUTE_WH
-    user: CLYOTE_SVC
-    public_key_fingerprint: "<base64-sha256-spki-fingerprint>"
-  secrets:
-    private_key_secret: env:SNOWFLAKE_PRIVATE_KEY_PEM
-output:
-  write_mode: append
-streams:
-  - name: orders
-    sync_mode: full_refresh
+
+extract:
+  source:
+    manifest: orders-api
+  destination:
+    manifest: snowflake
+    config:
+      account: myorg-myaccount
+      database: ANALYTICS
+      target_schema: PUBLIC
+      warehouse: COMPUTE_WH
+      user: CLYOTE_SVC
+      public_key_fingerprint: "<base64-sha256-spki-fingerprint>"
+    secrets:
+      private_key_secret: env:SNOWFLAKE_PRIVATE_KEY_PEM
+  streams:
+    - name: orders
+      sync_mode: full_refresh
+  output:
+    write_mode: append
 ```
 
 The role needs `USAGE` on the database, the schema and the warehouse, `CREATE TABLE` on the
@@ -195,7 +197,7 @@ cover the statements and how a window is composed, and the run-level tests of `a
 drive a repair through the runtime against an in-memory stand-in for the SQL API (the order of a window's statements,
 the pointer fence, a lost answer, the re-run, the counts of the plan). They do not show how Snowflake answers the
 statements. It stays experimental until a repair runs end to end against a Snowflake account. No test through the
-binary covers a resume after a kill, `repair abandon` or the repair's telemetry on this destination. `--dedup replace`
+binary covers a resume after a kill, `repair --abandon` or the repair's telemetry on this destination. `--dedup replace`
 refuses a window bound the cursor column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`, as on the other table
 destinations; a `DATE` column holds midnights only); the refusal runs against the stand-in, not through the binary.
 
@@ -208,7 +210,7 @@ destinations; a `DATE` column holds midnights only); the refusal runs against th
 
 A cursor the source proposed is written by the publication transaction and by nothing else. It
 therefore advances exactly when the rows it covers were committed, and a run that failed leaves
-the cursor where it was: the next run reads that range again. `clyote state` and `clyote status`
+the cursor where it was: the next run reads that range again. `clyote show state` and `clyote status`
 read the same control table.
 
 ### When the answer to the publication is lost

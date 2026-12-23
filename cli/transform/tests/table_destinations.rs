@@ -1,4 +1,4 @@
-//! A Clyote Transform stage on a destination that keeps its rows in tables: the stage reads an origin in a
+//! A `transform` stage on a destination that keeps its rows in tables: the stage reads an origin in a
 //! local directory and its output is written by a run of the destination's runtime, in a table of
 //! its own. One test per destination kind, each behind the feature that compiles the kind in.
 #![cfg(any(
@@ -38,7 +38,7 @@ fn transform_run(dir: &Path, pipeline: &Path, key: &str) -> Output {
         .current_dir(dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run clyote-transform")
+        .expect("run clyote transform")
 }
 
 fn result(output: &Output) -> Value {

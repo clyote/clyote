@@ -1,4 +1,4 @@
-//! T41 (clyote-enrich half): `clyote-enrich describe` over the repository's example, golden text and `--json`.
+//! T41 (clyote enrich half): `clyote enrich describe` over the repository's example, golden text and `--json`.
 //!
 //! Set `UPDATE_GOLDEN=1` to rewrite the golden files after an intended change.
 
@@ -21,7 +21,7 @@ fn describe(args: &[&str]) -> (Option<i32>, String, String) {
         .env_remove("CLYOTE_TOKEN_LEDGER")
         .current_dir(example())
         .output()
-        .expect("run clyote-enrich describe");
+        .expect("run clyote enrich describe");
     (
         output.status.code(),
         String::from_utf8(output.stdout).expect("UTF-8"),
@@ -66,7 +66,7 @@ fn a_stage_that_is_not_in_the_pipeline_is_refused() {
     assert_eq!(stdout, "");
     assert_eq!(
         stderr,
-        "CLY-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /enrich (stage `nope`; the pipeline's stage is `herbarium-memos-enriched`)\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; describe prints the stage ids.\nRun `clyote explain CLY-STAGE-NOT-FOUND` for what this code means.\n"
+        "CLY-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /enrich (stage `nope`; the pipeline's stage is `herbarium-memos-enriched`)\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; clyote show pipeline prints the stage ids.\nRun `clyote explain CLY-STAGE-NOT-FOUND` for what this code means.\n"
     );
 }
 
@@ -112,14 +112,14 @@ fn with_usage_where(
     }
     let pipeline = dir.join("pipelines/herbarium-memos-enriched.yaml");
     let text = std::fs::read_to_string(&pipeline).expect("read the pipeline");
-    let example_destination = "destination:\n  manifest: gcs\n  config:\n    bucket: example-derived-bucket\n    format: parquet\n";
+    let example_destination = "  destination:\n    manifest: gcs\n    config:\n      bucket: example-derived-bucket\n      format: parquet\n";
     assert!(text.contains(example_destination), "{text}");
     std::fs::write(
         &pipeline,
         text.replace(
             example_destination,
             &format!(
-                "destination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+                "  destination:\n    manifest: local\n    config:\n      path: {}\n      format: parquet\n",
                 store.display()
             ),
         ),
@@ -137,7 +137,7 @@ fn with_usage_where(
         .env("CLYOTE_TOKEN_LEDGER", &ledger)
         .current_dir(&dir)
         .output()
-        .expect("run clyote-enrich describe");
+        .expect("run clyote enrich describe");
     let _ = std::fs::remove_dir_all(&dir);
     let normalize = |bytes: Vec<u8>| {
         String::from_utf8(bytes)

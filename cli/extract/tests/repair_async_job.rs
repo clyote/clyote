@@ -10,7 +10,7 @@
 //! (`stream_interval.start_time` and `stream_interval.end_time` in the creation request's body).
 //! The scenario:
 //! 1. A live run seeds six days of two rows each and sets the live cursor.
-//! 2. `repair plan` creates no job.
+//! 2. `repair --plan` creates no job.
 //! 3. A repair of one day with `--dedup replace` creates one job, with that day as its start and
 //!    end, and the day then holds exactly what the source returns; the other days and the live
 //!    cursor are untouched, and the same repair again creates no job.
@@ -604,9 +604,7 @@ streams:
       format: "%Y-%m-%d"
       start: "{{ config.start_date }}"
       end: "{{ config.end_date }}"
-      step: P1D
-      granularity: P1D
-    job:
+@STEP@    job:
       create:
         path: /exports
         method: POST
@@ -629,13 +627,22 @@ streams:
       required: [id, occurred_at, val]
 "#
         .replace("@BASE@", &source.base_url)
-        .replace("@BODY@", create_body);
+        .replace("@BODY@", create_body)
+        // A step needs the window's end: the body that reads none declares no step.
+        .replace(
+            "@STEP@",
+            if create_body == NO_WINDOW_BODY {
+                ""
+            } else {
+                "      step: P1D\n      granularity: P1D\n"
+            },
+        );
         fs::write(self.dir.join("manifests/exports/manifest.yaml"), manifest)
             .expect("write the manifest");
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
             .current_dir(&self.dir)
             .env_clear()
@@ -674,11 +681,11 @@ streams:
         self.exec(&["run", "--pipeline", PIPELINE_FILE, "--json"])
     }
 
-    /// `repair <verb>` of the stream over `[from, to)` in windows of one day, replacing the period.
-    fn repair(&self, verb: &str, from: &str, to: &str) -> (Option<i32>, Value, String) {
-        self.exec(&[
+    /// A repair of the stream over `[from, to)` in windows of one day, replacing the period; the
+    /// operation `plan` plans it and writes nothing.
+    fn repair(&self, operation: &str, from: &str, to: &str) -> (Option<i32>, Value, String) {
+        let mut args = vec![
             "repair",
-            verb,
             "--pipeline",
             PIPELINE_FILE,
             "--stream",
@@ -692,7 +699,13 @@ streams:
             "--step",
             "P1D",
             "--json",
-        ])
+        ];
+        args.push(if operation == "plan" {
+            "--plan"
+        } else {
+            "--yes"
+        });
+        self.exec(&args)
     }
 }
 

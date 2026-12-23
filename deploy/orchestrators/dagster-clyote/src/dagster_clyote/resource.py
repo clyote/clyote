@@ -10,9 +10,8 @@ The rules are the ones of docs/operations/orchestrators.md ("Keys and retries"):
 - A stop of the step sends SIGTERM to `clyote` and waits `termination_grace_seconds` before it kills,
   so the run can record `cancelled`.
 
-Statements about Dagster are unverified (written from memory, not checked against a pinned version):
-`ConfigurableResource` with plain methods, `Failure(allow_retries=...)`, and that an interrupted step
-raises inside the step function.
+The tests of this package use `ConfigurableResource` with plain methods and `Failure(allow_retries=False)`
+with the pinned Dagster version. That an interrupted step raises inside the step function is unverified.
 """
 
 import os
@@ -75,12 +74,12 @@ class ClyoteResource(ConfigurableResource):
         retry_number: int = 0,
         log: Optional[Callable[[str], None]] = None,
     ) -> ClyoteRun:
-        """Run `clyote run --pipeline <pipeline_path> --idempotency-key <key> --json` and classify it."""
+        """Run `clyote run <pipeline_path> --idempotency-key <key> --json` and classify it."""
         try:
             key = next_idempotency_key(f"dagster-{dagster_run_id}", retry_number)
         except ValueError as error:
             raise Failure(description=str(error), allow_retries=False) from error
-        command = [self.clyote_bin, "run", "--pipeline", pipeline_path, "--idempotency-key", key, "--json"]
+        command = [self.clyote_bin, "run", pipeline_path, "--idempotency-key", key, "--json"]
         attempts = max(1, self.busy_attempts)
         for attempt in range(attempts):
             returncode, stdout, stderr = self._spawn(command)
@@ -122,7 +121,7 @@ def raise_unless_succeeded(run: ClyoteRun) -> None:
         raise Failure(
             description=(
                 "The outcome is unknown (no result, a killed process, or `commit_outcome_unknown`). "
-                "Check `clyote status --run-id` before retrying."
+                "Check `clyote show run <run-id>` before retrying."
             ),
             metadata=metadata,
             allow_retries=False,

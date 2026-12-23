@@ -1,17 +1,15 @@
 name: Orchestrator examples
-# Checks the example files under deploy/orchestrators/ on a hosted runner. Jobs `classifier`, `airflow`
-# and `dagster`: the result classifier against its fixtures, the Airflow DAGs (import and rendered
-# keys) and the Dagster assets (load and materialize against a fake `clyote` that replays fixtures);
-# they run no Clyote binary. Jobs `binary`, `airflow-e2e`, `dagster-e2e` and `kubernetes`: one
+# Checks the example files under deploy/orchestrators/ on a hosted runner. Jobs `classifier`, `airflow`,
+# `dagster` and `prefect`: the result classifier against its fixtures, the Airflow DAGs (import, task order
+# and rendered keys), and the Dagster assets and Prefect flows against a fake `clyote` that replays
+# fixtures; they run no Clyote binary. Jobs `binary`, `airflow-e2e`, `dagster-e2e` and `kubernetes`: one
 # small-profile build of `clyote`, run by an Airflow DAG and by the Dagster example asset against a
 # loopback source and a `local` destination, and applied by the Kubernetes examples on a throwaway
-# kind cluster. None of them runs an orchestrator service, a cloud or a managed cluster. A change
-# to the Rust sources does not start this workflow by itself. The pinned versions in the requirements
-# files were written from memory: the first run of this workflow is their check, and the end-to-end
-# jobs were written without a run (see deploy/orchestrators/e2e/README.md). Job `deploy-helpers`: shellcheck
-# of deploy/resolve-image.sh and its checks against stub `docker` and `cosign` commands, and a parse of the
-# two stage examples (deploy/gcp/*-stages.yaml); it contacts no registry and applies nothing. It was written
-# without a run, and the shellcheck on the runner image is assumed, not checked.
+# kind cluster. Job `dbt`: a build with the default features, `clyote run`, `clyote export` and `dbt build`
+# on the dbt example. None of them runs an orchestrator service of a deployment, a cloud or a managed
+# cluster. A change to the Rust sources does not start this workflow by itself. Job `deploy-helpers`:
+# shellcheck of deploy/resolve-image.sh and its checks against stub `docker` and `cosign` commands, and a
+# parse of the two stage examples (deploy/gcp/*-stages.yaml); it contacts no registry and applies nothing.
 on:
   workflow_dispatch:
   pull_request:
@@ -24,6 +22,7 @@ on:
       - "deploy/tests/resolve-image-checks.sh"
       - "deploy/short-interval/kubernetes-deployment.yaml"
       - "docs/operations/orchestrators.md"
+      - "docs/operations/dbt.md"
       - ".github/workflows/orchestrators.yml"
   push:
     branches:
@@ -37,6 +36,7 @@ on:
       - "deploy/tests/resolve-image-checks.sh"
       - "deploy/short-interval/kubernetes-deployment.yaml"
       - "docs/operations/orchestrators.md"
+      - "docs/operations/dbt.md"
       - ".github/workflows/orchestrators.yml"
 defaults:
   run:
@@ -78,7 +78,7 @@ jobs:
           python_version="$("$RUNNER_TEMP/venv/bin/python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
           "$RUNNER_TEMP/venv/bin/pip" install \
             -r deploy/orchestrators/requirements-airflow.txt \
-            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-${python_version}.txt"
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-${python_version}.txt"
       - name: Import the DAGs and render their keys
         run: |
           "$RUNNER_TEMP/venv/bin/python" -m pytest deploy/orchestrators/tests/test_airflow_examples.py
@@ -98,6 +98,22 @@ jobs:
       - name: Test the unpublished example package against a fake clyote
         run: |
           "$RUNNER_TEMP/venv/bin/python" -m pytest deploy/orchestrators/dagster-clyote/tests
+
+  prefect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DO_NOT_TRACK: '1'
+      PREFECT_SERVER_ANALYTICS_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Prefect
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -r deploy/orchestrators/requirements-test.txt -r deploy/orchestrators/requirements-prefect.txt
+      - name: Run the flows against a fake clyote
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -m pytest deploy/orchestrators/tests/test_prefect_examples.py
 
   binary:
     # One build of `clyote` for the three jobs below: the `small` profile of docs/operations/build-features.md
@@ -144,8 +160,8 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           python_version="$("$RUNNER_TEMP/venv/bin/python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
-          "$RUNNER_TEMP/venv/bin/pip" install apache-airflow==2.10.5 \
-            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-${python_version}.txt"
+          "$RUNNER_TEMP/venv/bin/pip" install apache-airflow==3.4.1 \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-${python_version}.txt"
       - name: Run the DAG against the real binary
         run: |
           chmod +x "$RUNNER_TEMP/bin/clyote"
@@ -226,6 +242,33 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/clyote"
           deploy/orchestrators/e2e/kubernetes/run-kind-checks.sh "$RUNNER_TEMP/bin/clyote"
 
+  dbt:
+    # The dbt example on what the published executable writes. It builds the default features, which hold
+    # `export`, so it does not use the small binary of the job `binary`. Same settings otherwise.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_DEV_STRIP: symbols
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Build clyote with the default features
+        run: cargo build --locked -p clyote
+      - name: Install dbt
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -r deploy/orchestrators/requirements-test.txt -r deploy/orchestrators/requirements-dbt.txt
+      - name: Load, export and build, twice
+        run: |
+          export CLYOTE_E2E_BIN="$PWD/target/debug/clyote"
+          "$CLYOTE_E2E_BIN" --version
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -rA deploy/orchestrators/e2e/test_dbt_e2e.py
+
   deploy-helpers:
     # The image resolver and the scheduled-stage examples. No registry, no cluster, no cloud.
     runs-on: ubuntu-24.04
@@ -247,9 +290,15 @@ jobs:
           import sys
           import yaml
 
-          names = {"clyote-transform", "clyote-enrich"}
+          # The space before each colon leaves the path a word of its own, which the workflow
+          # policy test reads and checks for.
+          expected = {
+              "deploy/gcp/gke-cronjob-stages.yaml" : {"clyote-stage-transform", "clyote-stage-enrich"},
+              "deploy/gcp/cloud-run-job-stages.yaml" : {"clyote-extract", "clyote-transform", "clyote-enrich"},
+          }
           failed = False
           for path in sys.argv[1:]:
+              names = expected[path]
               with open(path, encoding="utf-8") as handle:
                   documents = [d for d in yaml.safe_load_all(handle) if d is not None]
               found = {d["metadata"]["name"] for d in documents}
@@ -262,9 +311,13 @@ jobs:
                       container = spec["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
                   else:
                       container = spec["template"]["spec"]["template"]["spec"]["containers"][0]
+                  # Without `command` the image's own entrypoint starts tini.
                   command = container.get("command")
-                  if command is None or command[:2] != ["/usr/bin/tini", "--"]:
+                  if command is not None and command[:2] != ["/usr/bin/tini", "--"]:
                       print(f"{path}: {document['metadata']['name']} does not start with tini")
+                      failed = True
+                  if container["args"][0] != "run":
+                      print(f"{path}: {document['metadata']['name']} does not run a Pipeline")
                       failed = True
           sys.exit(1 if failed else 0)
           PY

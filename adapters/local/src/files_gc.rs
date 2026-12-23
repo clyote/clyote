@@ -2,8 +2,9 @@
 //! `<root>/raw/<raw_path>/_files/<raw_name>/` that no committed row references, by the same rule
 //! as the Cloud Storage collector (`clyote_gcs::files_gc`), with the modification time as the age.
 //!
-//! A file is deleted only when no row of a committed part carries its `file://` path in
-//! `_clyote_file_path`, every reference check completed (a failure, the deadline or the
+//! A file is deleted only when no row of a committed part carries its path in
+//! `_clyote_file_path`, compared from below `raw/<raw_path>/_files/` so that a destination that was
+//! moved or mounted elsewhere keeps its files, every reference check completed (a failure, the deadline or the
 //! cancellation anywhere in the traversal ends the collection with nothing deleted), and its
 //! modification time is before `now - max(min_age, 7 days)`. The sink sets the modification time
 //! when it adopts a reused file, so a reuse makes the file young again. A temporary file a crash
@@ -19,6 +20,7 @@ use clyote_core::commit::{
     CommitError, HistoryReadContext, HistoryReadDiagnostic, strike_file_references,
 };
 use clyote_core::execution::CancellationPort;
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,7 +31,6 @@ pub const FILES_MIN_AGE_FLOOR: Duration =
     Duration::from_secs(clyote_core::maintenance::FILES_MIN_AGE_FLOOR_SECONDS);
 const FILES_DIRECTORY: &str = "_files";
 const RAW_DIRECTORY: &str = "raw";
-const FILE_URI_PREFIX: &str = "file://";
 /// The largest committed part the traversal reads.
 const MAX_PART_BYTES: usize = clyote_core::commit::MAX_OBJECT_BYTES;
 
@@ -86,11 +87,21 @@ pub struct LocalFilesGarbage {
     /// Unreferenced old files left because the deadline passed or the operation was cancelled.
     pub not_attempted: Vec<LocalFile>,
     pub stopped: Option<HistoryReadDiagnostic>,
+    /// Committed rows name files and not one of them is a file listed here, so this is not the
+    /// folder they were landed in: nothing is deleted or listed as unreferenced.
+    pub unmatched: bool,
 }
 
 /// The least age a landed file needs: `min_age`, and never less than [`FILES_MIN_AGE_FLOOR`].
 pub fn files_min_age(min_age: Duration) -> Duration {
     min_age.max(FILES_MIN_AGE_FLOOR)
+}
+
+/// What follows the files folder `marker` in a path or a `file://` URI: the part that stays the
+/// same when the destination moves.
+fn below_files<'a>(path: &'a str, marker: &str) -> Option<&'a str> {
+    let at = path.rfind(marker)?;
+    Some(&path[at + marker.len()..])
 }
 
 fn failure(_: std::io::Error) -> CommitError {
@@ -171,17 +182,38 @@ impl LocalObjectStore {
             listed: listed.len() as u64,
             ..LocalFilesGarbage::default()
         };
-        let key = |file: &LocalFile| file.path.display().to_string();
+        let marker = format!(
+            "/{RAW_DIRECTORY}/{}/{FILES_DIRECTORY}/",
+            target.raw_path.trim_matches('/')
+        );
+        let files_folder = root
+            .join(RAW_DIRECTORY)
+            .join(target.raw_path)
+            .join(FILES_DIRECTORY);
+        let key = |file: &LocalFile| {
+            file.path
+                .strip_prefix(&files_folder)
+                .unwrap_or(&file.path)
+                .display()
+                .to_string()
+        };
+        let here = listed.iter().map(key).collect::<HashSet<_>>();
         let mut candidates = listed
             .iter()
             .filter(|file| file.modified < cutoff)
             .map(key)
             .collect::<HashSet<_>>();
         let read_paths = options.read_paths;
-        let references = move |name: &str, bytes: &[u8]| -> Result<Vec<String>, ()> {
+        let (named, found_here) = (Cell::new(false), Cell::new(false));
+        let references = |name: &str, bytes: &[u8]| -> Result<Vec<String>, ()> {
             Ok(read_paths(name, bytes)?
                 .into_iter()
-                .filter_map(|path| path.strip_prefix(FILE_URI_PREFIX).map(str::to_owned))
+                .filter_map(|path| {
+                    named.set(true);
+                    let below = below_files(&path, &marker)?;
+                    found_here.set(found_here.get() || here.contains(below));
+                    Some(below.to_owned())
+                })
                 .collect())
         };
         let selected = |stream: &str| {
@@ -199,6 +231,12 @@ impl LocalObjectStore {
             &mut history,
         )?;
         if !known {
+            candidates.clear();
+        }
+        // The traversal stops early only once every candidate is struck, so with a candidate
+        // left every reference was seen.
+        if named.get() && !found_here.get() && !candidates.is_empty() {
+            report.unmatched = true;
             candidates.clear();
         }
         let mut pending = listed

@@ -2765,10 +2765,9 @@ impl<S: clyote_core::execution::CompletingRecordSink> clyote_core::execution::Co
 #[cfg(all(feature = "gcs", feature = "http"))]
 /// GCS dedup threads the stream's typed cursor through the
 /// committed run, so a newest-first API keeps its newest row and an untyped
-/// cursor fails validation. An unparseable cursor fails before publication
-/// with the prior view and cursor intact: in full refresh the ranking step
-/// inside compaction rejects it before anything is staged, and in
-/// incremental mode cursor observation rejects it before compaction runs.
+/// cursor fails validation. A cursor that is not a date of its column fails
+/// before publication with the prior view and cursor intact: the mapper refuses
+/// it by stream and field, so compaction never ranks it.
 #[test]
 fn gcs_dedup_keeps_the_highest_cursor_row_and_fails_closed_on_bad_cursors() {
     let source_text = r#"{"api_version":"clyote/v1","kind":"manifest","id":"run-source","version":"0.1.0","base_url":"https://example.invalid/","check":{"stream_names":["items"]},"streams":[{"name":"items","path":"items","records_path":["items"],"primary_key":["id"],"incremental":{"cursor_field":"date","format":"%Y-%m-%d","start":"2020-01-01"},"schema":{"type":"object","required":["id"],"properties":{"id":{"type":"integer"},"date":{"type":"string","format":"date"},"value":{"type":"string"}}}}]}"#;
@@ -2899,21 +2898,20 @@ fn gcs_dedup_keeps_the_highest_cursor_row_and_fails_closed_on_bad_cursors() {
             &Limits::default(),
             &Default::default(),
         );
-        assert_eq!(
-            outcome.err(),
-            Some(clyote_core::execution::CommittedExecutionError::Execution(
-                ExecutionError::Response
-            )),
-            "{write_mode}"
+        let failure = outcome.err();
+        assert!(
+            matches!(
+                &failure,
+                Some(clyote_core::execution::CommittedExecutionError::Execution(
+                    ExecutionError::Mapping(refusal),
+                )) if refusal.code() == "CLY-MAPPING-INCOMPATIBLE" && refusal.path() == "/date"
+            ),
+            "{write_mode} {sync_mode}: {failure:?}"
         );
-        // Mapping accepted the row (an incremental cursor skips a value it cannot read);
-        // compaction ranked it and failed with the ranking error (a writer
-        // failure would be `Sink`).
-        let compaction = compaction.borrow().clone();
         assert_eq!(
-            compaction,
-            Some(Err(ExecutionError::Response)),
-            "{write_mode} {sync_mode}: the ranking step rejects the cursor"
+            *compaction.borrow(),
+            None,
+            "{write_mode} {sync_mode}: the row is refused before compaction"
         );
         assert_eq!(
             store.objects.lock().unwrap().len(),
@@ -5947,5 +5945,91 @@ fn a_redelivered_pubsub_message_gets_the_stored_failure_and_is_acknowledged() {
         String::from_utf8_lossy(&answer_body).contains("run_already_failed"),
         "{}",
         String::from_utf8_lossy(&answer_body)
+    );
+}
+
+#[test]
+fn a_run_ends_with_its_rows_time_destination_and_next_command() {
+    let rows = BTreeMap::from([("items".to_owned(), 200), ("users".to_owned(), 1)]);
+    assert_eq!(
+        summary_lines(
+            &rows,
+            Duration::from_millis(3240),
+            ("local", "/data"),
+            Some("clyote status orders".to_owned()),
+        ),
+        [
+            "  items: 200 rows",
+            "  users: 1 row",
+            "Finished in 3.2 s. Destination: local /data.",
+            "Next: clyote status orders",
+        ]
+    );
+    assert_eq!(
+        summary_lines(&BTreeMap::new(), Duration::ZERO, ("devnull", ""), None),
+        ["Finished in 0.0 s. Destination: devnull."]
+    );
+}
+
+#[test]
+fn a_destination_inside_the_current_directory_is_named_from_it() {
+    let current = std::env::current_dir().unwrap();
+    let inside = current.join("pipelines").join("orders").join("data");
+    let lines = summary_lines(
+        &BTreeMap::new(),
+        Duration::ZERO,
+        ("local", &inside.display().to_string()),
+        None,
+    );
+    let relative = std::path::Path::new("pipelines")
+        .join("orders")
+        .join("data");
+    assert_eq!(
+        lines,
+        [format!(
+            "Finished in 0.0 s. Destination: local {}.",
+            relative.display()
+        )]
+    );
+    // Elsewhere, the directory itself and a bucket stay as they are.
+    for place in ["/elsewhere/data", "a-bucket"] {
+        assert_eq!(from_here(place, Some(std::path::Path::new("/work"))), place);
+    }
+    assert_eq!(
+        from_here("/work", Some(std::path::Path::new("/work"))),
+        "/work"
+    );
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn the_next_command_after_a_run_shows_the_rows_where_export_can_read_them() {
+    let path = std::path::Path::new("orders.yaml");
+    let summary = |kind: &str, rows: u64| Summary {
+        rows: BTreeMap::from([("items".to_owned(), rows)]),
+        elapsed: Duration::ZERO,
+        destination: (kind.to_owned(), "data".to_owned()),
+    };
+    assert_eq!(
+        next_command(path, summary("local", 3).readable()),
+        "clyote export orders.yaml --max-records 10"
+    );
+    assert_eq!(
+        next_command(path, summary("postgres", 3).readable()),
+        "clyote status orders.yaml"
+    );
+}
+
+#[test]
+fn a_refused_host_is_named_under_the_failure_of_a_run() {
+    let line = refused_host_line("CLY-EXECUTION-EGRESS-REFUSED", Some("10.0.0.5")).expect("a line");
+    assert!(
+        line.contains("10.0.0.5") && line.contains("network.allow_hosts"),
+        "{line}"
+    );
+    assert_eq!(refused_host_line("CLY-SOURCE-HTTP", Some("10.0.0.5")), None);
+    assert_eq!(
+        refused_host_line("CLY-EXECUTION-EGRESS-REFUSED", None),
+        None
     );
 }

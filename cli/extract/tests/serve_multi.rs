@@ -1,6 +1,6 @@
 #![allow(dead_code, unused_imports)]
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
-//! `clyote serve --serve-project` and `clyote validate --serve-project` as a user runs them: two
+//! `clyote serve --serve-project` and `clyote validate <serve project>` as a user runs them: two
 //! pipelines whose sources share one `budget_group`, a fake API on loopback and local
 //! destinations, no cloud. The runs execute inside the serve process, so the group's window holds
 //! across both pipelines.
@@ -201,7 +201,7 @@ fn project(workspace: &Workspace, names: &[&str], extra: &str) -> PathBuf {
 }
 
 fn clyote() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
@@ -211,7 +211,7 @@ fn clyote() -> Command {
 
 fn validate(project: &Path) -> Output {
     clyote()
-        .args(["validate", "--json", "--serve-project"])
+        .args(["validate", "--json"])
         .arg(project)
         .output()
         .unwrap()

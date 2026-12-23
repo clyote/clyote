@@ -1,26 +1,8 @@
-//! The results of the `clyote-transform` tools. Each shape is written from the serializer of its
-//! command in `cli/transform/src/`, and describes what the command prints when it succeeds.
-//!
-//! - `transform_run`: the run result of `core/runtime/src/result.rs` (`run_result_value_with`),
-//!   printed by `command.rs`;
-//! - `transform_validate`: `validate.rs` (`report_value`), after the report of `clyote validate`;
-//! - `transform_describe`: `describe.rs` (`describe_value`);
-//! - `transform_develop`: `develop.rs`. The tool gives the command no `--json`, and the command
-//!   prints a text table, or nothing when `output` names a Parquet file, so the result has
-//!   `output` as text, or no `output`.
+//! The shape of a `transform` stage in `show pipeline --stage`, written from the serializer of
+//! `cli/transform/src/describe.rs` (`describe_value`).
 use serde_json::{Value, json};
 
-use super::enrich::validation_report;
-use super::{Success, counter, document, keys, object};
-
-/// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
-#[cfg(test)]
-pub(super) const NAMES: &[&str] = &[
-    "transform_run",
-    "transform_validate",
-    "transform_describe",
-    "transform_develop",
-];
+use super::object;
 
 fn string() -> Value {
     json!({"type": "string"})
@@ -30,72 +12,8 @@ fn nullable_string() -> Value {
     json!({"type": ["string", "null"]})
 }
 
-/// What `clyote-transform run --json` prints when it exits `0`: the run of the stage. A run that
-/// found nothing new is `idle`, with no run record.
-fn run() -> Value {
-    let output = object(
-        json!({
-            "stream": string(),
-            "uri": string(),
-            "generation": counter(),
-            "sha256": string(),
-            "bytes": counter(),
-            "records": counter()
-        }),
-        &["stream", "uri", "generation", "sha256", "bytes", "records"],
-    );
-    let mut shape = object(
-        json!({
-            "run_id": string(),
-            "status": {"type": "string", "description": "`succeeded` for a run that exits `0`."},
-            "reused": {"type": "boolean", "description": "The result of an earlier run with the same idempotency key."},
-            "run_record": nullable_string(),
-            "outputs": {"type": "array", "items": output},
-            "error_code": nullable_string(),
-            "idempotency_key": string(),
-            "idle": {"type": "boolean", "description": "The run found nothing new and stored no record."},
-            "runs": counter(),
-            "windows_remaining": {"type": "boolean"}
-        }),
-        &[
-            "run_id",
-            "status",
-            "reused",
-            "run_record",
-            "outputs",
-            "error_code",
-        ],
-    );
-    shape["description"] =
-        json!("The result of the run: its id, its status and the record it left.");
-    shape
-}
-
-/// What `clyote-transform validate --json` prints: the report of the documents, the checks of each
-/// output's SQL under `transform`, and the `warnings` of a check that could only read the syntax.
-fn validate() -> Value {
-    validation_report(
-        json!({
-            "transform": object(
-                json!({
-                    "outputs": {"type": "array", "items": object(
-                        json!({
-                            "table": string(),
-                            "sql_check": {"type": "string", "description": "`plan` when the SQL was planned over the declared input columns, `syntax` when only its syntax and the relations it reads were checked."},
-                            "columns": {"type": "array", "items": string()}
-                        }),
-                        &["table", "sql_check"],
-                    )}
-                }),
-                &["outputs"],
-            )
-        }),
-        &["transform"],
-    )
-}
-
 /// What `clyote-transform describe --json` prints: `describe_value` in `describe.rs`.
-fn describe() -> Value {
+pub(super) fn describe() -> Value {
     let input = object(
         json!({
             "relation": string(),
@@ -138,25 +56,6 @@ fn describe() -> Value {
         }),
         &["schema_version", "tool", "stages"],
     );
-    shape["description"] = json!("What each Clyote Transform stage reads and writes.");
+    shape["description"] = json!("What each `transform` stage reads and writes.");
     shape
-}
-
-pub(super) fn success(name: &str) -> Option<Success> {
-    match name {
-        "transform_run" => Some(document(run())),
-        "transform_validate" => Some(document(validate())),
-        "transform_describe" => Some(document(describe())),
-        "transform_develop" => Some(keys(
-            vec![(
-                "output",
-                json!({
-                    "type": "string",
-                    "description": "The result table, as text. Absent when the result was written to the Parquet file of `output`."
-                }),
-            )],
-            &[],
-        )),
-        _ => None,
-    }
 }

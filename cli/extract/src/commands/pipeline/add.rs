@@ -1,11 +1,14 @@
-//! `clyote pipeline add`: one stage of Clyote Transform or Clyote Enrich added to a Pipeline file that exists.
+//! `clyote create stage`: one stage of `clyote-transform` or `clyote enrich` added to a Pipeline file that exists.
 //!
-//! The file is never reformatted: the stage's lines are inserted, the result is written to a temporary
-//! file beside the Pipeline, checked as `validate` checks it (the Pipeline itself, then the tool's
-//! own offline check as a child), and only then does it replace the file. Every refusal happens
-//! before the Pipeline file is touched.
+//! The file is never reformatted: the stage's lines are inserted and the result is checked as
+//! `validate` checks it (the Pipeline itself, then the tool's own offline check as a child) while it
+//! is held in memory. Only a stage that passes, without `--plan`, is written: the starter files,
+//! then the Pipeline through a temporary file beside it. A refusal and a plan write nothing.
+use super::create::quote;
 use super::insert::insert_stage;
-use super::{Built, Problem, StreamInfo, enrich_stage, print_problems, transform_stage};
+use super::{
+    Built, Problem, StageTable, StreamInfo, enrich_stage, print_problems, transform_stage,
+};
 use crate::commands::companion::{self, ToolValidation};
 use clyote_core::transform::{Tool, stages};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
@@ -17,31 +20,29 @@ use std::{
 };
 
 #[derive(clap::Args, Debug)]
-pub(super) struct AddArgs {
-    /// The Pipeline file to add the stage to.
+pub(crate) struct AddArgs {
+    /// The stage id. Default `<pipeline id>-transform` or `<pipeline id>-enrich`.
+    #[arg(value_name = "NAME")]
+    name: Option<String>,
+    /// The pipeline to add the stage to, by name or file; not needed when there is only one.
     #[arg(long)]
-    pipeline: PathBuf,
-    /// The tool of the stage: `transform` (SQL over the committed view) or `enrich` (model classification).
+    pipeline: Option<PathBuf>,
+    /// What the stage does: `transform` (SQL over the committed view) or `enrich` (model classification).
     #[arg(long, value_parser = ["transform", "enrich"])]
-    with: String,
-    /// The stage id. Default `<pipeline id>-transform`.
-    #[arg(long = "transform-stage", value_name = "ID")]
+    kind: String,
+    #[arg(skip)]
     transform_stage: Option<String>,
-    /// A stream the stage reads: STREAM, or PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation. Repeatable. Default every selected stream.
-    #[arg(long = "transform-input", value_name = "[PIPELINE:]STREAM[=AS]")]
-    transform_input: Vec<String>,
-    /// The output table of an input, TABLE=RELATION. Repeatable. Default one table named after each input.
+    /// What the stage reads: STREAM, or STAGE:TABLE for a table another stage of this file writes. For transform: repeatable, also PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation; default every selected stream. For enrich: one of them, needed when the Pipeline selects several streams.
+    #[arg(long = "stream", value_name = "STREAM")]
+    stream: Vec<String>,
+    /// The output table of an input, TABLE=RELATION. Repeatable. Default `<stream>_clean` for each stream it reads.
     #[arg(long = "transform-table", value_name = "NAME=RELATION")]
     transform_table: Vec<String>,
     /// The deduplication key of a table, TABLE=COLUMN[,COLUMN]. Default the stream's primary key.
     #[arg(long = "transform-key", value_name = "TABLE=COLUMNS")]
     transform_key: Vec<String>,
-    /// The stage id. Default `<pipeline id>-enrich`.
-    #[arg(long = "enrich-stage", value_name = "ID")]
+    #[arg(skip)]
     enrich_stage: Option<String>,
-    /// The stream the stage reads. Needed when the Pipeline selects several streams.
-    #[arg(long = "enrich-stream", value_name = "STREAM")]
-    enrich_stream: Option<String>,
     /// What the model reads: text:COLUMN, file, or files:CONTENT_TYPE_PREFIX.
     #[arg(long = "enrich-input", value_name = "INPUT")]
     enrich_input: Option<String>,
@@ -57,9 +58,18 @@ pub(super) struct AddArgs {
     /// The output table's key, COLUMN[,COLUMN]. Default the stream's primary key.
     #[arg(long = "enrich-key", value_name = "COLUMNS")]
     enrich_key: Option<String>,
-    /// The Vertex model, PROJECT/LOCATION/NAME.
-    #[arg(long = "enrich-model", value_name = "P/L/N")]
+    /// The model provider: vertex, the default, or chat_completions, any endpoint that takes the chat-completions request (experimental).
+    #[arg(long = "enrich-provider", value_parser = ["vertex", "chat_completions"])]
+    enrich_provider: Option<String>,
+    /// The base URL of a chat_completions endpoint: HTTPS, or HTTP on a loopback host with a port.
+    #[arg(long = "enrich-endpoint", value_name = "URL")]
+    enrich_endpoint: Option<String>,
+    /// The model: the name a chat_completions endpoint takes, or PROJECT/LOCATION/NAME for vertex.
+    #[arg(long = "enrich-model", value_name = "MODEL")]
     enrich_model: Option<String>,
+    /// The endpoint's key as a secret by reference, such as env:NAME, never the key itself.
+    #[arg(long = "enrich-api-key-secret", value_name = "REF")]
+    enrich_api_key_secret: Option<String>,
     /// The most tokens, input plus output, the stage may use.
     #[arg(long = "enrich-max-tokens", value_name = "N")]
     enrich_max_tokens: Option<u64>,
@@ -75,6 +85,9 @@ pub(super) struct AddArgs {
     /// Model prices for reporting, INPUT_TEXT,INPUT_AUDIO,OUTPUT, USD per million tokens.
     #[arg(long = "enrich-pricing", value_name = "PRICES")]
     enrich_pricing: Option<String>,
+    /// Check the stage and say what would be written, and write nothing.
+    #[arg(long)]
+    plan: bool,
 }
 
 /// What a successful run reports.
@@ -83,33 +96,75 @@ struct Done {
     stage: String,
     files: Vec<PathBuf>,
     warning: Option<String>,
+    /// The stage was written with `output.write_mode: overwrite`.
+    replaces_tables: bool,
+    /// With `--plan`: the lines that were not inserted into the Pipeline file.
+    planned: Option<String>,
 }
 
-pub(super) fn run(args: AddArgs, json: bool) -> ExitCode {
-    match add(&args) {
+pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
+    use clyote_runtime::pipeline_arg::{require, resolve_flag};
+    const COMMAND: &str = "create stage";
+    let pipeline = match resolve_flag(&mut args.pipeline, COMMAND, json)
+        .and_then(|()| require(args.pipeline.clone(), COMMAND))
+    {
+        Ok(path) => path,
+        Err(code) => return code,
+    };
+    if args.kind == "transform" {
+        args.transform_stage = args.name.take();
+    } else {
+        args.enrich_stage = args.name.take();
+    }
+    match add(&args, &pipeline) {
         Ok(done) => {
             if json {
+                let mut report = serde_json::json!({
+                    "schema_version": 1,
+                    "pipeline": done.pipeline,
+                    "stage": done.stage,
+                    "files": done.files,
+                    "warning": done.warning,
+                });
+                if let Some(lines) = &done.planned {
+                    report["plan"] = serde_json::json!(true);
+                    report["content"] = serde_json::json!(lines);
+                }
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "schema_version": 1,
-                        "pipeline": done.pipeline,
-                        "stage": done.stage,
-                        "files": done.files,
-                        "warning": done.warning,
-                    }))
-                    .expect("a result serializes")
+                    serde_json::to_string_pretty(&report).expect("a result serializes")
                 );
+            } else if let Some(lines) = &done.planned {
+                if let Some(warning) = &done.warning {
+                    eprintln!("warning: {warning}");
+                }
+                println!(
+                    "Nothing was written. Without --plan this adds stage {} to {}:\n{lines}",
+                    done.stage,
+                    done.pipeline.display()
+                );
+                for file in &done.files {
+                    println!("and writes {}", file.display());
+                }
+                if done.replaces_tables {
+                    println!("{REPLACED_TABLES}");
+                }
             } else {
                 if let Some(warning) = &done.warning {
                     eprintln!("warning: {warning}");
                 }
                 println!(
-                    "Added stage {} to {}. Next: review it, run `clyote validate --pipeline {}`, then commit.",
+                    "Added stage {} to {}.\n{}",
                     done.stage,
                     done.pipeline.display(),
-                    done.pipeline.display()
+                    next_step(&done)
                 );
+                if done.replaces_tables {
+                    println!("{REPLACED_TABLES}");
+                }
+                for line in crate::commands::stages::label_steps_of(&done.pipeline, &done.stage) {
+                    println!("{line}");
+                }
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -120,55 +175,192 @@ pub(super) fn run(args: AddArgs, json: bool) -> ExitCode {
     }
 }
 
-/// Removes what a failed run staged: the temporary Pipeline and the starter files it wrote.
+const REPLACED_TABLES: &str = "The stage's tables are replaced in each run.";
+
+/// The stage with `output.write_mode: overwrite`, after its other keys.
+fn replacing(mut built: Built) -> Built {
+    built.fields.push((
+        "output".to_owned(),
+        serde_json::json!({"write_mode": "overwrite"}),
+    ));
+    built.notes.push((
+        "output".to_owned(),
+        "Each run replaces the stage's tables with what the SQL gives.".to_owned(),
+    ));
+    built
+}
+
+/// What a person types for this Pipeline: its name when it is `pipelines/<name>/pipeline.yaml`
+/// here, else its file.
+fn pipeline_word(path: &Path) -> String {
+    let parts: Vec<&str> = path
+        .components()
+        .filter(|part| !matches!(part, std::path::Component::CurDir))
+        .filter_map(|part| part.as_os_str().to_str())
+        .collect();
+    match parts.as_slice() {
+        [folder, name, "pipeline.yaml"] if *folder == clyote_runtime::pipeline_arg::PIPELINES => {
+            quote(name)
+        }
+        _ => quote(&path.display().to_string()),
+    }
+}
+
+/// What to do with the stage that was added.
+fn next_step(done: &Done) -> String {
+    let cli = clyote_core::product::command::CLI;
+    let pipeline = pipeline_word(&done.pipeline);
+    let stage = &done.stage;
+    let directory = done.pipeline.parent().unwrap_or_else(|| Path::new(""));
+    let sql: Vec<String> = done
+        .files
+        .iter()
+        .map(|file| directory.join(file).display().to_string())
+        .collect();
+    if sql.is_empty() {
+        format!(
+            "Next: run `{cli} validate {pipeline}`, then `{cli} run {pipeline} --plan --stage {stage}` to see what it would call."
+        )
+    } else {
+        format!(
+            "Next: edit {}, then run `{cli} validate {pipeline}`. After a run, `{cli} sample {pipeline} --stage {stage}` shows what the stage gives.",
+            sql.join(" and ")
+        )
+    }
+}
+
+/// Removes what a failed write left: the temporary Pipeline, the starter files and the folders made
+/// for them.
 struct Cleanup(Vec<PathBuf>);
 
 impl Drop for Cleanup {
     fn drop(&mut self) {
-        for path in &self.0 {
-            let _ = std::fs::remove_file(path);
+        // The last made goes first: a folder is removed once its files are.
+        for path in self.0.iter().rev() {
+            if std::fs::remove_file(path).is_err() {
+                let _ = std::fs::remove_dir(path);
+            }
         }
     }
 }
 
-fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
-    let transform_flags = args.transform_stage.is_some()
-        || !args.transform_input.is_empty()
-        || !args.transform_table.is_empty()
-        || !args.transform_key.is_empty();
-    let enrich_flags = args.enrich_stage.is_some()
-        || args.enrich_stream.is_some()
-        || args.enrich_input.is_some()
-        || args.enrich_taxonomy.is_some()
-        || args.enrich_operation.is_some()
-        || args.enrich_table.is_some()
-        || args.enrich_key.is_some()
-        || args.enrich_model.is_some()
-        || args.enrich_max_tokens.is_some()
-        || args.enrich_period.is_some()
-        || args.enrich_max_input_tokens_per_item.is_some()
-        || args.enrich_max_output_tokens_per_item.is_some()
-        || args.enrich_pricing.is_some();
-    match (args.with.as_str(), transform_flags, enrich_flags) {
-        ("transform", _, true) => Err(Problem::refused(
-            "--with transform does not take --enrich-* flags",
-        )),
-        ("enrich", true, _) => Err(Problem::refused(
-            "--with enrich does not take --transform-* flags",
-        )),
-        _ => Ok(()),
-    }
+/// The lines `after` has that `before` had not, where the lines are inserted in one place.
+fn inserted_lines(before: &str, after: &str) -> String {
+    let before: Vec<&str> = before.lines().collect();
+    let after: Vec<&str> = after.lines().collect();
+    let head = before
+        .iter()
+        .zip(&after)
+        .take_while(|(old, new)| old == new)
+        .count();
+    let tail = before[head..]
+        .iter()
+        .rev()
+        .zip(after[head..].iter().rev())
+        .take_while(|(old, new)| old == new)
+        .count();
+    after[head..after.len() - tail].join("\n")
 }
 
+/// Refuses the options of the other kind, each by its name.
+fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
+    let (other, options) = if args.kind == "transform" {
+        let options = vec![
+            ("--enrich-input", args.enrich_input.is_some()),
+            ("--enrich-taxonomy", args.enrich_taxonomy.is_some()),
+            ("--enrich-operation", args.enrich_operation.is_some()),
+            ("--enrich-table", args.enrich_table.is_some()),
+            ("--enrich-key", args.enrich_key.is_some()),
+            ("--enrich-provider", args.enrich_provider.is_some()),
+            ("--enrich-endpoint", args.enrich_endpoint.is_some()),
+            ("--enrich-model", args.enrich_model.is_some()),
+            (
+                "--enrich-api-key-secret",
+                args.enrich_api_key_secret.is_some(),
+            ),
+            ("--enrich-max-tokens", args.enrich_max_tokens.is_some()),
+            ("--enrich-period", args.enrich_period.is_some()),
+            (
+                "--enrich-max-input-tokens-per-item",
+                args.enrich_max_input_tokens_per_item.is_some(),
+            ),
+            (
+                "--enrich-max-output-tokens-per-item",
+                args.enrich_max_output_tokens_per_item.is_some(),
+            ),
+            ("--enrich-pricing", args.enrich_pricing.is_some()),
+        ];
+        ("enrich", options)
+    } else {
+        let options = vec![
+            ("--transform-table", !args.transform_table.is_empty()),
+            ("--transform-key", !args.transform_key.is_empty()),
+        ];
+        ("transform", options)
+    };
+    let given: Vec<&str> = options
+        .into_iter()
+        .filter_map(|(name, given)| given.then_some(name))
+        .collect();
+    if given.is_empty() {
+        return Ok(());
+    }
+    let they = if given.len() == 1 {
+        "it is an option"
+    } else {
+        "they are options"
+    };
+    Err(Problem::refused(format!(
+        "--kind {} does not take {}: {they} of --kind {other}",
+        args.kind,
+        given.join(", ")
+    )))
+}
+
+/// The streams the Pipeline selects: a stage reads no other stream of the source.
 fn streams_of(loaded: &clyote_core::ValidatedConfiguration) -> Vec<StreamInfo> {
     loaded
         .plan
         .discover_streams()
         .into_iter()
+        // Only a selected stream has a sync mode.
+        .filter(|stream| stream.source_mode.is_some())
         .map(|stream| StreamInfo {
             name: stream.name,
             schema: stream.json_schema,
             primary_key: stream.primary_key,
+        })
+        .collect()
+}
+
+/// The tables the stages of the file write, with what each declares of them.
+fn stage_tables(pipeline: &Value) -> Vec<StageTable> {
+    [Tool::Transform, Tool::Enrich]
+        .into_iter()
+        .flat_map(|tool| stages(pipeline, tool))
+        .flat_map(|entry| {
+            let id = entry.id;
+            entry
+                .value
+                .get("outputs")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .map(move |(table, output)| StageTable {
+                    stage: id.to_owned(),
+                    table: table.clone(),
+                    schema: output
+                        .get("schema")
+                        .filter(|schema| schema.is_object())
+                        .cloned(),
+                    primary_key: output
+                        .get("primary_key")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|column| column.as_str().map(str::to_owned))
+                        .collect(),
+                })
         })
         .collect()
 }
@@ -178,21 +370,26 @@ fn build(
     pipeline_id: &str,
     directory: &Path,
     streams: &[StreamInfo],
-    schema: Option<&Value>,
+    stage_tables: Vec<StageTable>,
 ) -> Result<Built, Problem> {
     let selected: Vec<String> = streams.iter().map(|stream| stream.name.clone()).collect();
-    if args.with == "transform" {
+    if args.kind == "transform" {
         transform_stage::build(
             pipeline_id,
             streams,
             &selected,
             &transform_stage::Flags {
                 stage: args.transform_stage.clone(),
-                inputs: args.transform_input.clone(),
+                inputs: args.stream.clone(),
                 tables: args.transform_table.clone(),
                 keys: args.transform_key.clone(),
+                stage_tables,
             },
         )
+    } else if args.stream.len() > 1 {
+        Err(Problem::refused(
+            "--kind enrich reads one stream: give --stream once",
+        ))
     } else {
         enrich_stage::build(
             pipeline_id,
@@ -200,21 +397,24 @@ fn build(
             streams,
             &selected,
             &enrich_stage::Flags {
+                stage_tables,
                 stage: args.enrich_stage.clone(),
-                stream: args.enrich_stream.clone(),
+                stream: args.stream.first().cloned(),
                 input: args.enrich_input.clone(),
                 taxonomy: args.enrich_taxonomy.clone(),
                 operation: args.enrich_operation.clone(),
                 table: args.enrich_table.clone(),
                 key: args.enrich_key.clone(),
+                provider: args.enrich_provider.clone(),
+                endpoint: args.enrich_endpoint.clone(),
                 model: args.enrich_model.clone(),
+                api_key_secret: args.enrich_api_key_secret.clone(),
                 max_tokens: args.enrich_max_tokens,
                 period: args.enrich_period.clone(),
                 max_input_tokens_per_item: args.enrich_max_input_tokens_per_item,
                 max_output_tokens_per_item: args.enrich_max_output_tokens_per_item,
                 pricing: args.enrich_pricing.clone(),
             },
-            schema,
         )
     }
 }
@@ -223,46 +423,18 @@ fn io_problem(action: &str, path: &Path, error: &std::io::Error) -> Problem {
     Problem::refused(format!("cannot {action} {}: {error}", path.display()))
 }
 
-/// The tool's own offline check of the stage, as a child on the temporary Pipeline file.
-fn child_args(temporary: &Path, stage: &str) -> Vec<OsString> {
+/// The tool's own offline check of the stage, as a child on the Pipeline held with it.
+fn child_args(pipeline: &Path, stage: &str) -> Vec<OsString> {
     vec![
         "--pipeline".into(),
-        temporary.into(),
+        pipeline.into(),
         "--stage".into(),
         stage.into(),
     ]
 }
 
-/// The output schema Clyote Enrich computes for the stage's table, or why it could not be read.
-fn computed_schema(temporary: &Path, stage: &str, table: &str) -> Result<Option<Value>, Problem> {
-    let program = match companion::installed(&companion::ENRICH) {
-        Ok(located) => located.path,
-        Err(_) => return Ok(None),
-    };
-    let mut command = clyote_runtime::companion::companion_command(&program);
-    command
-        .arg("validate")
-        .args(child_args(temporary, stage))
-        .args(["--print-schema", table]);
-    let output = command
-        .output()
-        .map_err(|error| Problem::refused(format!("could not start enrich: {error}")))?;
-    if !output.status.success() {
-        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-        text.push_str(&String::from_utf8_lossy(&output.stderr));
-        return Err(Problem::refused(format!(
-            "clyote-enrich refused the stage: {}",
-            text.trim()
-        )));
-    }
-    serde_json::from_slice(&output.stdout)
-        .map(Some)
-        .map_err(|_| Problem::refused("clyote-enrich did not print a table schema"))
-}
-
-fn add(args: &AddArgs) -> Result<Done, Vec<Problem>> {
+fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     refuse_foreign_flags(args).map_err(|problem| vec![problem])?;
-    let path = &args.pipeline;
     let text =
         std::fs::read_to_string(path).map_err(|error| vec![io_problem("read", path, &error)])?;
     let value: Value = serde_saphyr::from_str(&text).map_err(|_| {
@@ -271,13 +443,13 @@ fn add(args: &AddArgs) -> Result<Done, Vec<Problem>> {
             path.display()
         ))]
     })?;
-    let tool = if args.with == "transform" {
+    let tool = if args.kind == "transform" {
         Tool::Transform
     } else {
         Tool::Enrich
     };
     // A key written in flow style is refused first: no check of what is there could make it extendable.
-    insert_stage(&text, tool.key(), "probe", &[])
+    insert_stage(&text, tool.key(), "probe", &[], &[])
         .map_err(|refused| vec![Problem::coded(refused.code, refused.message)])?;
     let loaded = clyote_core::load_pipeline(path, clyote_core::LoadScope::All, None)
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
@@ -288,8 +460,14 @@ fn add(args: &AddArgs) -> Result<Done, Vec<Problem>> {
         .to_path_buf();
     let streams = streams_of(&loaded);
 
-    let first = build(args, &loaded.pipeline_id, &directory, &streams, None)
-        .map_err(|problem| vec![problem])?;
+    let first = build(
+        args,
+        &loaded.pipeline_id,
+        &directory,
+        &streams,
+        stage_tables(&value),
+    )
+    .map_err(|problem| vec![problem])?;
     if !clyote_core::valid_document_id(&first.id) {
         return Err(vec![Problem::coded(
             "CLY-STAGE-ID-INVALID",
@@ -316,73 +494,54 @@ fn add(args: &AddArgs) -> Result<Done, Vec<Problem>> {
         let target = directory.join(relative);
         if target.exists() {
             return Err(vec![Problem::refused(format!(
-                "{} exists: `pipeline add` writes no file over another",
+                "{} exists: `create stage` writes no file over another",
                 target.display()
             ))]);
         }
     }
 
-    let mut cleanup = Cleanup(Vec::new());
-    let temporary = directory.join(format!(
-        ".{}.add-{}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("pipeline.yaml"),
-        std::process::id()
-    ));
-    cleanup.0.push(temporary.clone());
-    let mut written: Vec<PathBuf> = Vec::new();
-    for (relative, content) in &first.files {
-        let target = directory.join(relative);
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| vec![io_problem("create", parent, &error)])?;
-        }
-        std::fs::write(&target, content)
-            .map_err(|error| vec![io_problem("write", &target, &error)])?;
-        cleanup.0.push(target);
-        written.push(relative.clone());
-    }
+    // The starter files and the new Pipeline are held at their paths while they are checked.
+    let starters = clyote_core::candidate::hold(
+        first
+            .files
+            .iter()
+            .map(|(relative, content)| (directory.join(relative), content.clone().into_bytes())),
+    );
+    let written: Vec<PathBuf> = first
+        .files
+        .iter()
+        .map(|(relative, _)| relative.clone())
+        .collect();
+    let files = first.files.clone();
     let insert = |built: &Built| {
-        insert_stage(&text, tool.key(), &built.id, &built.fields)
+        insert_stage(&text, tool.key(), &built.id, &built.fields, &built.notes)
             .map_err(|refused| vec![Problem::coded(refused.code, refused.message)])
     };
+    let hold_pipeline = |inserted: &str| {
+        clyote_core::candidate::hold([(path.to_path_buf(), inserted.as_bytes().to_vec())])
+    };
     let mut inserted = insert(&first)?;
-    let mut warning = None;
-    let mut built = first;
-    if let Some(table) = built.table.clone() {
-        std::fs::write(&temporary, &inserted)
-            .map_err(|error| vec![io_problem("write", &temporary, &error)])?;
-        match computed_schema(&temporary, &built.id, &table).map_err(|problem| vec![problem])? {
-            Some(schema) => {
-                built = build(
-                    args,
-                    &loaded.pipeline_id,
-                    &directory,
-                    &streams,
-                    Some(&schema),
-                )
-                .map_err(|problem| vec![problem])?;
-                inserted = insert(&built)?;
-            }
-            None => {
-                warning = Some(
-                    "clyote-enrich is not installed: the output schema of the stage is the placeholder {type: object}; run `clyote-enrich validate --print-schema` and write the schema in".to_owned(),
-                );
-            }
+    // A transform stage replaces its tables when that is accepted. The check of the Pipeline
+    // decides, so the command never writes what `validate` refuses.
+    let mut replaces_tables = false;
+    if tool == Tool::Transform {
+        let candidate = insert(&replacing(first.clone()))?;
+        let _held = hold_pipeline(&candidate);
+        if clyote_core::load_pipeline(path, clyote_core::LoadScope::All, None).is_ok() {
+            inserted = candidate;
+            replaces_tables = true;
         }
     }
-    std::fs::write(&temporary, &inserted)
-        .map_err(|error| vec![io_problem("write", &temporary, &error)])?;
-
-    clyote_core::load_pipeline(&temporary, clyote_core::LoadScope::All, None)
+    let mut warning = None;
+    let held = hold_pipeline(&inserted);
+    clyote_core::load_pipeline(path, clyote_core::LoadScope::All, None)
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
     let companion_tool = if tool == Tool::Transform {
         &companion::TRANSFORM
     } else {
         &companion::ENRICH
     };
-    match companion::validate_quietly(companion_tool, &child_args(&temporary, &built.id)) {
+    match companion::validate_quietly(companion_tool, &child_args(path, &first.id)) {
         ToolValidation::Passed => {}
         ToolValidation::Skipped(reason) => {
             let skipped = format!(
@@ -401,13 +560,60 @@ fn add(args: &AddArgs) -> Result<Done, Vec<Problem>> {
             ))]);
         }
     }
+    drop((held, starters));
+    let planned = if args.plan {
+        Some(inserted_lines(&text, &inserted))
+    } else {
+        write(path, &directory, &files, &inserted)?;
+        None
+    };
+    Ok(Done {
+        pipeline: path.to_path_buf(),
+        stage: first.id,
+        files: written,
+        warning,
+        replaces_tables,
+        planned,
+    })
+}
+
+/// Writes the starter files, then replaces the Pipeline with `inserted`.
+fn write(
+    path: &Path,
+    directory: &Path,
+    files: &[(PathBuf, String)],
+    inserted: &str,
+) -> Result<(), Vec<Problem>> {
+    let mut cleanup = Cleanup(Vec::new());
+    let temporary = directory.join(format!(
+        ".{}.add-{}",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("pipeline.yaml"),
+        std::process::id()
+    ));
+    cleanup.0.push(temporary.clone());
+    for (relative, content) in files {
+        let target = directory.join(relative);
+        if let Some(parent) = target.parent() {
+            if !parent.exists() {
+                cleanup.0.push(parent.to_path_buf());
+            }
+            std::fs::create_dir_all(parent)
+                .map_err(|error| vec![io_problem("create", parent, &error)])?;
+        }
+        std::fs::write(&target, content)
+            .map_err(|error| vec![io_problem("write", &target, &error)])?;
+        cleanup.0.push(target);
+    }
+    std::fs::write(&temporary, inserted)
+        .map_err(|error| vec![io_problem("write", &temporary, &error)])?;
     std::fs::rename(&temporary, path).map_err(|error| vec![io_problem("replace", path, &error)])?;
     // The files and the new Pipeline stay: nothing is removed from here on.
     cleanup.0.clear();
-    Ok(Done {
-        pipeline: path.clone(),
-        stage: built.id,
-        files: written,
-        warning,
-    })
+    Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/pipeline/add/tests.rs"]
+mod tests;

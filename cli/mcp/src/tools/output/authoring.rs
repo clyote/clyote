@@ -4,24 +4,21 @@
 //! `pipeline/add.rs` and `manifest/`.
 use serde_json::{Value, json};
 
-use super::{Success, counter, document, keys, object};
+use super::{Success, any_of, counter, document, keys, object};
 
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
 pub(super) const NAMES: &[&str] = &[
-    "manifest_import",
-    "manifest_create",
-    "source_describe",
-    "manifest_infer_schema",
-    "manifest_detect_pagination",
-    "source_list",
-    "source_pull",
-    "destination_list",
-    "destination_describe",
-    "destination_check",
-    "pipeline_list",
-    "pipeline_create",
-    "pipeline_add",
+    "create_manifest",
+    "create_pipeline",
+    "create_stage",
+    "list_manifests",
+    "list_destinations",
+    "list_pipelines",
+    "show_manifest",
+    "show_destination",
+    "infer_schema",
+    "detect_pagination",
 ];
 
 fn text_or_null() -> Value {
@@ -33,7 +30,7 @@ fn text_list() -> Value {
 }
 
 /// One value a `config_schema` asks for (`values.rs`, `ValueDescription::to_json`), as
-/// `source describe` and `destination describe` list it.
+/// `show manifest` and `show destination` list it.
 fn value_description() -> Value {
     json!({
         "type": "array",
@@ -48,7 +45,7 @@ fn value_description() -> Value {
                 "default": {"description": "The declared default, `null` when there is none or the value is secret."},
                 "rules": {"type": "object", "description": "The bound keywords, as the manifest writes them."},
                 "description": text_or_null(),
-                "flag": {"type": "string", "description": "The `pipeline create` flag that gives the value."}
+                "flag": {"type": "string", "description": "The `create pipeline` flag that gives the value."}
             }),
             &["name", "path", "type", "required", "secret", "default", "rules", "description", "flag"],
         )
@@ -150,7 +147,8 @@ fn source_pull() -> Value {
             },
             "replaced": {"type": "boolean"},
             "previous_version": text_or_null(),
-            "unchanged": {"type": "boolean", "description": "The bundle already held these bytes: nothing was written."}
+            "unchanged": {"type": "boolean", "description": "The bundle already held these bytes: nothing was written."},
+            "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."}
         }),
         &[
             "schema_version",
@@ -249,8 +247,10 @@ fn pipeline_create() -> Value {
         json!({
             "schema_version": counter(),
             "pipeline": {"type": "string", "description": "The path of the new Pipeline document, relative to the bundle."},
-            "files": {"type": "array", "items": {"type": "string"}, "description": "The files written, relative to the bundle."},
-            "equivalent_command": {"type": ["string", "null"], "description": "The command line that gives the same result, when values were asked for."}
+            "files": {"type": "array", "items": {"type": "string"}, "description": "The files written, relative to the bundle; with `plan`, the ones that would be."},
+            "equivalent_command": {"type": ["string", "null"], "description": "The command line that gives the same result, when values were asked for."},
+            "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
+            "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."}
         }),
         &["schema_version", "pipeline", "files", "equivalent_command"],
     )
@@ -262,8 +262,10 @@ fn pipeline_add() -> Value {
             "schema_version": counter(),
             "pipeline": {"type": "string", "description": "The Pipeline document the stage was added to."},
             "stage": {"type": "string", "description": "The id of the new stage."},
-            "files": {"type": "array", "items": {"type": "string"}, "description": "The starter files written beside the Pipeline document."},
-            "warning": {"type": ["string", "null"]}
+            "files": {"type": "array", "items": {"type": "string"}, "description": "The starter files written beside the Pipeline document; with `plan`, the ones that would be."},
+            "warning": {"type": ["string", "null"]},
+            "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
+            "content": {"type": "string", "description": "With `plan`: the lines that would be added to the Pipeline document."}
         }),
         &["schema_version", "pipeline", "stage", "files", "warning"],
     )
@@ -275,49 +277,36 @@ fn manifest_text(description: &str) -> Value {
 
 pub(super) fn success(name: &str) -> Option<Success> {
     Some(match name {
-        "manifest_import" => keys(
-            vec![
-                (
-                    "manifest",
-                    manifest_text("The draft manifest, as YAML text. No file is written."),
-                ),
-                (
-                    "report",
-                    object(
-                        json!({
-                            "status": {"type": "string"},
-                            "id": {"type": "string"},
-                            "gaps": {"type": "integer", "minimum": 0, "description": "What the draft could not carry over; each gap is one of `messages`."}
-                        }),
-                        &["status", "id", "gaps"],
+        "create_manifest" => {
+            let mut success = keys(
+                vec![
+                    (
+                        "manifest",
+                        manifest_text(
+                            "The new manifest, as YAML text. No file is written. With `from_registry`, `output` says what was written instead.",
+                        ),
                     ),
-                ),
-            ],
-            &["manifest", "report"],
-        ),
-        "manifest_create" => keys(
-            vec![
-                (
-                    "manifest",
-                    manifest_text("The new manifest, as YAML text. No file is written."),
-                ),
-                (
-                    "report",
-                    object(
-                        json!({
-                            "status": {"type": "string"},
-                            "id": {"type": "string"},
-                            "streams": counter(),
-                            "auth": {"type": ["string", "null"], "description": "The authentication type of the manifest."},
-                            "secrets": {"type": "array", "items": {"type": "string"}, "description": "The config schema entries marked secret."}
-                        }),
-                        &["status", "id", "streams", "auth", "secrets"],
+                    (
+                        "report",
+                        object(
+                            json!({
+                                "status": {"type": "string"},
+                                "id": {"type": "string"},
+                                "streams": counter(),
+                                "auth": {"type": ["string", "null"], "description": "The authentication type of the manifest."},
+                                "secrets": {"type": "array", "items": {"type": "string"}, "description": "The config schema entries marked secret."},
+                                "gaps": {"type": "integer", "description": "With `from_openapi`: the number of things the document did not give, each a `# GAP:` line of the manifest. Such a report has no `streams`, `auth` or `secrets`."}
+                            }),
+                            &["status", "id"],
+                        ),
                     ),
-                ),
-            ],
-            &["manifest", "report"],
-        ),
-        "manifest_infer_schema" => keys(
+                ],
+                &["manifest", "report"],
+            );
+            success.properties.push(("output", source_pull()));
+            success.or(&["output"])
+        }
+        "infer_schema" => keys(
             vec![(
                 "manifest",
                 manifest_text(
@@ -326,7 +315,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
             )],
             &["manifest"],
         ),
-        "manifest_detect_pagination" => keys(
+        "detect_pagination" => keys(
             vec![(
                 "manifest",
                 manifest_text(
@@ -335,18 +324,13 @@ pub(super) fn success(name: &str) -> Option<Success> {
             )],
             &["manifest"],
         ),
-        "source_describe" => document(source_describe()),
-        "source_list" => document(source_list()),
-        "source_pull" => document(source_pull()),
-        "destination_list" => document(destination_list()),
-        "destination_describe" => document(destination_describe()),
-        "destination_check" => document(object(
-            json!({"status": {"const": "SUCCEEDED"}}),
-            &["status"],
-        )),
-        "pipeline_list" => document(pipeline_list()),
-        "pipeline_create" => document(pipeline_create()),
-        "pipeline_add" => document(pipeline_add()),
+        "show_manifest" => document(any_of([source_describe(), json!({"type": "object"})])),
+        "list_manifests" => document(source_list()),
+        "list_destinations" => document(destination_list()),
+        "show_destination" => document(any_of([destination_describe(), json!({"type": "object"})])),
+        "list_pipelines" => document(pipeline_list()),
+        "create_pipeline" => document(pipeline_create()),
+        "create_stage" => document(pipeline_add()),
         _ => return None,
     })
 }

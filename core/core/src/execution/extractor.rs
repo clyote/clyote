@@ -81,6 +81,23 @@ impl RecordExtractor {
         matches!(self, Self::Dpath { path, .. } if path.is_empty())
     }
 
+    /// Where the records are when they are inside a field of the response, so that the rest of
+    /// the response is about them: `None` for a response that is the record, or whose own values
+    /// are the records. Empty when several extractors read different fields.
+    pub(super) fn field_path(&self) -> Option<&[String]> {
+        match self {
+            Self::Dpath { path, .. } | Self::ObjectValues { path, .. } => {
+                let fixed = path.iter().position(|key| key == "*").unwrap_or(path.len());
+                (fixed > 0).then(|| &path[..fixed])
+            }
+            Self::Combined { extractors, .. } => extractors
+                .iter()
+                .all(|extractor| extractor.field_path().is_some())
+                .then_some(&[]),
+            Self::Mapped { inner, .. } => inner.field_path(),
+        }
+    }
+
     /// The path an ordinary JSON document is walked at to find this extractor's records, when
     /// the records can be read selectively: a static `Dpath`. A wildcard segment fans out across
     /// the document and a combined extractor reads it several ways, so those need it whole.

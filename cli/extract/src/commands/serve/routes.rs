@@ -76,7 +76,7 @@ pub(super) fn request_outcome(status: u16, body: &[u8]) -> &'static str {
     match status {
         200..=299 => "ok",
         400 => "invalid_request",
-        401 => "unauthorized",
+        401 | 403 => "unauthorized",
         404 => "not_found",
         408 => "timeout",
         502 => "run_failed",
@@ -486,9 +486,16 @@ async fn dispatch(
     if probe_only {
         return Reply::busy_because("connection_limit").closing();
     }
-    if let Some(auth) = &service.auth
-        && !auth.authorizes(&parts.headers)
-    {
+    let refused = match &service.auth {
+        Some(auth) => (!auth.authorizes(&parts.headers)).then(Reply::unauthorized),
+        // Without a token only the address says who calls, and a page open in a browser on this
+        // machine reaches it too. A browser names that page in `Origin`.
+        None => parts
+            .headers
+            .contains_key(header::ORIGIN)
+            .then(|| Reply::json(403, br#"{"code":"origin_refused"}"#.as_slice())),
+    };
+    if let Some(refused) = refused {
         if let Some(event) = limited_unauthorized_value(
             &UNAUTHORIZED_LOG,
             std::time::Instant::now(),
@@ -497,7 +504,7 @@ async fn dispatch(
         ) {
             log::emit(&event);
         }
-        return Reply::unauthorized();
+        return refused;
     }
     let status_request = get && (target == "/status" || target.starts_with("/status?"));
     let pool = if status_request {

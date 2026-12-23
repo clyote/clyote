@@ -1,4 +1,4 @@
-//! The documents the `clyote-ops` commands print, as the tools return them under `output`.
+//! The documents the `clyote ops` commands print, as the tools return them under `output`.
 //! Sources, all under `cli/ops/src/commands/`: `attachments.rs` (`InventoryReport`,
 //! `SyncReport`), `export.rs` (`export_to_jsonl`), `flat_parts.rs`, `gc.rs` and `gc/local.rs`,
 //! `history.rs` (`HistoryAuditReport`, `RunIndexReport` and `CollectReport` of
@@ -7,21 +7,20 @@
 use serde_json::{Value, json};
 
 use super::repair::{flag, instant, note, nullable_counter, nullable_text, props, text};
-use super::{Success, counter, document, keys, object};
+use super::{Success, any_of, counter, document, keys, object};
 
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
 pub(super) const NAMES: &[&str] = &[
+    "export",
     "ops_attachments_inventory",
     "ops_attachments_sync",
-    "ops_export",
     "ops_flat_parts",
-    "ops_gc",
+    "ops_clean",
     "ops_history_audit",
     "ops_history_index",
     "ops_migrate",
-    "ops_repartition_plan",
-    "ops_repartition_apply",
+    "ops_repartition",
 ];
 
 fn list_of(items: Value) -> Value {
@@ -55,7 +54,7 @@ fn provenance() -> Value {
     )
 }
 
-/// `clyote-ops attachments inventory`: `InventoryReport`.
+/// `clyote ops attachments inventory`: `InventoryReport`.
 fn inventory() -> Value {
     let item = object(
         props([
@@ -125,7 +124,7 @@ fn inventory() -> Value {
     )
 }
 
-/// `clyote-ops attachments sync`: `SyncReport`.
+/// `clyote ops attachments sync`: `SyncReport`.
 fn sync() -> Value {
     note(
         object(
@@ -162,16 +161,17 @@ fn sync() -> Value {
     )
 }
 
-/// `clyote-ops export --jsonl`: one record on each line of standard output. The tool returns a
-/// text of several lines as a string, one line as the record's object, and no line as no `output`.
+/// `clyote export --jsonl`: the rows the command printed, as an array, inside the size bound of
+/// the call.
 fn export() -> Value {
     json!({
-        "type": ["string", "object"],
-        "description": "The records as JSON Lines, one record on each line. A single record is its object, and no record leaves `output` out."
+        "type": "array",
+        "items": {"type": "object"},
+        "description": "The rows, one object each."
     })
 }
 
-/// `clyote-ops flat-parts`: the report of each stream.
+/// `clyote ops flat-parts`: the report of each stream.
 fn flat_parts() -> Value {
     let outcome = object(
         props([
@@ -245,7 +245,7 @@ fn stopped() -> Value {
     )
 }
 
-/// `clyote-ops gc`: the report of a Cloud Storage destination, or of a local one.
+/// `clyote ops clean`: the report of a Cloud Storage destination, or of a local one.
 fn gc() -> Value {
     let files = |items: Value| {
         object(
@@ -322,7 +322,7 @@ fn gc() -> Value {
     )
 }
 
-/// `clyote-ops history audit`: `HistoryAuditReport`.
+/// `clyote ops history audit`: `HistoryAuditReport`.
 fn history_audit() -> Value {
     note(
         object(
@@ -351,8 +351,8 @@ fn history_audit() -> Value {
     )
 }
 
-/// `clyote-ops history index`: `RunIndexReport` for a build or a removal, `CollectReport` with
-/// `collect`.
+/// `clyote ops history index`: `RunIndexReport` for a build or a removal, `CollectReport` with
+/// `collect`. With `plan`, either says what would be done, and `applied` is false.
 fn history_index() -> Value {
     note(
         object(
@@ -363,7 +363,7 @@ fn history_index() -> Value {
                     "status",
                     note(
                         text(),
-                        "Without `collect`: `indexed`, `current`, `not_archived`, `removed` or `not_indexed`.",
+                        "Without `collect`: `indexed`, `current`, `not_archived`, `removed` or `not_indexed`; with `plan`, what would be so.",
                     ),
                 ),
                 ("head_sequence", nullable_counter()),
@@ -372,7 +372,10 @@ fn history_index() -> Value {
                 ("elapsed_ms", counter()),
                 (
                     "applied",
-                    note(flag(), "With `collect`: whether objects were deleted."),
+                    note(
+                        flag(),
+                        "With `collect` or `plan`: whether anything was deleted or written.",
+                    ),
                 ),
                 ("reachable_objects", counter()),
                 ("reachable_bytes", counter()),
@@ -397,7 +400,7 @@ fn history_index() -> Value {
     )
 }
 
-/// `clyote-ops migrate`: `outcome_value`.
+/// `clyote ops migrate`: `outcome_value`.
 fn migrate() -> Value {
     let step = object(
         props([
@@ -497,11 +500,11 @@ fn migrate() -> Value {
                 "stages",
             ],
         ),
-        "What the migration did or, with `dry_run`, would do: the steps of the pipeline's own destination, then one report for each stage.",
+        "What the migration did or, with `plan`, would do: the steps of the pipeline's own destination, then one report for each stage.",
     )
 }
 
-/// `clyote-ops repartition plan`.
+/// `clyote ops repartition --plan`.
 fn repartition_plan() -> Value {
     note(
         object(
@@ -517,7 +520,7 @@ fn repartition_plan() -> Value {
     )
 }
 
-/// `clyote-ops repartition apply`.
+/// `clyote ops repartition --from-plan`.
 fn repartition_apply() -> Value {
     note(
         object(
@@ -537,14 +540,23 @@ pub(super) fn success(name: &str) -> Option<Success> {
     Some(match name {
         "ops_attachments_inventory" => document(inventory()),
         "ops_attachments_sync" => document(sync()),
-        "ops_export" => keys(vec![("output", export())], &[]),
+        "export" => keys(
+            vec![
+                ("records", export()),
+                ("rows_total", counter()),
+                (
+                    "not_reached",
+                    json!({"type": "array", "items": {"type": "string"}}),
+                ),
+            ],
+            &["records", "rows_total"],
+        ),
         "ops_flat_parts" => document(flat_parts()),
-        "ops_gc" => document(gc()),
+        "ops_clean" => document(any_of([gc(), super::enrich::cache_prune()])),
         "ops_history_audit" => document(history_audit()),
         "ops_history_index" => document(history_index()),
         "ops_migrate" => document(migrate()),
-        "ops_repartition_plan" => document(repartition_plan()),
-        "ops_repartition_apply" => document(repartition_apply()),
+        "ops_repartition" => document(any_of([repartition_plan(), repartition_apply()])),
         _ => return None,
     })
 }

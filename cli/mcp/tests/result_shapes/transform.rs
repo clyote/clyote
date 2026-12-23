@@ -1,10 +1,9 @@
-//! The tools of Clyote Transform: their real results against the output schemas the server
-//! lists, from a transform project over the local directory the bearer Pipeline of the stdio tests
-//! commits.
+//! `validate`, `show_pipeline` and `run` of a transform stage, and `query`, which runs as the
+//! transform program: their real results against the output schemas the server lists, from a
+//! transform project over the local directory the bearer Pipeline of the stdio tests commits.
+//! The tools are claimed by `runtime`.
 //!
-//! `transform_develop` is not here: it needs a table of the Pipeline to build its input from, and
-//! the tool prints a text table, not a document. Its recorded result is validated by the unit
-//! test of `src/tools/output.rs` (`cli/mcp/tests/fixtures/results/`).
+//! `sample` with `stage` is not here: it prints a text table, not a document.
 
 use serde_json::json;
 
@@ -12,13 +11,13 @@ use super::super::{
     BEARER_TOKEN, LOCAL_DESTINATION, MockSource, Session, companion_binary, install, scenario_dir,
     write_transform_project,
 };
-use super::Shapes;
+use super::{Shapes, runtime};
 
 /// The tools whose result a test of this file takes from the real command.
-pub(super) const CHECKED: &[&str] = &["transform_run", "transform_validate", "transform_describe"];
+pub(super) const CHECKED: &[&str] = &[];
 
 #[test]
-fn the_results_of_the_transform_tools_match_their_output_schemas() {
+fn the_results_of_a_transform_stage_match_their_output_schemas() {
     let dir = scenario_dir("shapes-transform");
     let work = dir.join("work");
     let source = MockSource::start();
@@ -37,6 +36,17 @@ fn the_results_of_the_transform_tools_match_their_output_schemas() {
     // directory, the table the transform project reads.
     let committed = session.call("run", json!({"pipeline": "pipelines/pipeline.yaml"}));
     assert_eq!(committed["isError"], false, "{committed}");
+    let counted = session.call(
+        "query",
+        json!({"pipeline": "pipelines/pipeline.yaml", "sql": "SELECT count(*) AS n FROM items"}),
+    );
+    let shapes = Shapes::of(&mut session);
+    shapes.assert_success(runtime::CHECKED, "query", &counted);
+    assert_eq!(
+        counted["structuredContent"]["records"],
+        json!([{"n": 25}]),
+        "{counted}"
+    );
     write_transform_project(
         &work,
         &work.join("pipelines/data"),
@@ -44,17 +54,14 @@ fn the_results_of_the_transform_tools_match_their_output_schemas() {
         "view",
         LOCAL_DESTINATION,
     );
-    let shapes = Shapes::of(&mut session);
-    let pipeline = json!({"pipeline": "pipelines/transform-pipeline.yaml"});
+    let stage = json!({"pipeline": "pipelines/transform-pipeline.yaml", "stage": "derived-items"});
 
-    let validated = session.call("transform_validate", pipeline.clone());
-    shapes.assert_success(CHECKED, "transform_validate", &validated);
-
-    let described = session.call("transform_describe", pipeline.clone());
-    shapes.assert_success(CHECKED, "transform_describe", &described);
-
-    let ran = session.call("transform_run", pipeline);
-    shapes.assert_success(CHECKED, "transform_run", &ran);
+    for tool in ["validate", "show_pipeline"] {
+        let result = session.call(tool, stage.clone());
+        shapes.assert_success(runtime::CHECKED, tool, &result);
+    }
+    let ran = session.call("run", stage);
+    shapes.assert_success(runtime::CHECKED, "run", &ran);
     assert_eq!(
         ran["structuredContent"]["output"]["status"], "succeeded",
         "{ran}"

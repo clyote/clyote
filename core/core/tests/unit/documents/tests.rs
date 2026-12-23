@@ -229,6 +229,58 @@ fn a_linked_document_is_refused_as_the_retired_form() {
             .map(|path| ("CLY-DOCUMENT-KIND-RETIRED", path))
             .collect();
         assert_eq!(found, expected);
-        assert!(errors[0].message.contains("clyote pipeline create"));
+        assert!(errors[0].message.contains("clyote create pipeline"));
+    }
+}
+
+#[test]
+fn an_extract_block_is_lifted_once() {
+    let written = json!({
+        "kind": "pipeline",
+        "id": "one",
+        "extract": {"source": {"manifest": "items-api"}, "streams": [{"name": "items"}]},
+    });
+    let mut document = written.clone();
+    assert!(matches!(lift_extract(&mut document), Ok(true)));
+    assert_eq!(
+        document,
+        json!({
+            "kind": "pipeline",
+            "id": "one",
+            "source": {"manifest": "items-api"},
+            "streams": [{"name": "items"}],
+        })
+    );
+    // A value already lifted is the older form, which is left as it is.
+    let lifted = document.clone();
+    assert!(matches!(lift_extract(&mut document), Ok(false)));
+    assert_eq!(document, lifted);
+    // So is a document of another kind.
+    let mut other = json!({"kind": "manifest", "extract": []});
+    assert!(matches!(lift_extract(&mut other), Ok(false)));
+    assert_eq!(other, json!({"kind": "manifest", "extract": []}));
+}
+
+#[test]
+fn a_pointer_into_a_lifted_key_is_shown_under_extract() {
+    for (path, shown) in [
+        (
+            "/source/config/page_size",
+            Some("/extract/source/config/page_size"),
+        ),
+        ("/streams", Some("/extract/streams")),
+        (
+            "/streams/0 stream `a` depends on b via c",
+            Some("/extract/streams/0 stream `a` depends on b via c"),
+        ),
+        ("/transform/clean/limits", None),
+        ("/extract/source", None),
+        ("", None),
+    ] {
+        assert_eq!(
+            authored_pointer(path, EXTRACT_FIELDS).as_deref(),
+            shown,
+            "{path}"
+        );
     }
 }

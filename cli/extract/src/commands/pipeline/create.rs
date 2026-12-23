@@ -1,12 +1,19 @@
-//! `clyote pipeline create`: write one Pipeline from flags and from what each manifest's
-//! `config_schema` says must be filled.
+//! `clyote create pipeline`: connect a source to a destination, from flags and from what each
+//! manifest's `config_schema` says must be filled. At a terminal it asks for what is missing
+//! (`guided`), and it writes the source's manifest first when the source is an OpenAPI document or
+//! the address of an API.
 //!
-//! Every refusal happens before a file is written: the files are staged in a scratch directory, the
-//! Pipeline is loaded from there as `validate` loads it, and only then are they installed.
-use super::install::{self, Stage};
+//! Every refusal happens before a file is written: the Pipeline is loaded as `validate` loads it
+//! while the files are held in memory at their paths, and only then are they installed. With
+//! `--plan` nothing is written.
+use super::install;
 use super::interactive::{Prompter, Terminal, ask_with_attempts};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
-use super::{Files, Problem, print_problems};
+use super::{Files, Problem, print_problems, yaml};
+mod database;
+mod guided;
+pub(crate) use guided::{split_url, stream_name_of};
+
 use crate::commands::{
     assets,
     source::{self, SourceManifest},
@@ -16,6 +23,7 @@ use clyote_core::{
     ValueRole,
     digest::{BodyDigest, sha256_hex},
     execution::valid_secret_reference,
+    product::binary::CLI,
     valid_document_id,
 };
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
@@ -29,15 +37,37 @@ use std::{
 const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwrite_deduped"];
 
 #[derive(clap::Args, Debug)]
-pub(super) struct CreateArgs {
+pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
-    #[arg(long)]
-    pipeline: String,
-    /// A manifest id `source list` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`.
-    #[arg(long)]
-    source: String,
-    /// A destination id `destination list` shows as available. Optional for a Pipeline used only
-    /// with `validate`, `read`, `discover`, `check` and `dry-run`.
+    #[arg(value_name = "NAME")]
+    name: Option<String>,
+    /// A manifest id `list manifests` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`.
+    #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
+    source: Option<String>,
+    /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.
+    #[arg(long = "from-openapi", value_name = "FILE|URL", conflicts_with = "url")]
+    from_openapi: Option<String>,
+    /// The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH:
+    /// the manifest is written first.
+    #[arg(long, value_name = "URL")]
+    url: Option<String>,
+    /// With --url: how the API authenticates a request. Default none.
+    #[arg(long, value_parser = ["none", "bearer", "api_key", "basic"])]
+    auth: Option<String>,
+    /// With `--auth api_key`: the header that carries the key.
+    #[arg(long = "auth-header", value_name = "HEADER")]
+    auth_header: Option<String>,
+    /// With `--auth api_key`: the query parameter that carries the key.
+    #[arg(long = "auth-param", value_name = "PARAMETER")]
+    auth_param: Option<String>,
+    /// With --url: a header every request sends, NAME=VALUE. Repeatable.
+    #[arg(long = "header", value_name = "NAME=VALUE")]
+    header: Vec<String>,
+    /// With --url: the field of the response that holds the records, when it is not found.
+    #[arg(long = "records-path", value_name = "FIELD[.FIELD]")]
+    records_path: Option<String>,
+    /// A destination id `list destinations` shows as available. Optional for a Pipeline that only
+    /// reads: `validate`, `check`, `sample` and `list streams`.
     #[arg(long)]
     destination: Option<String>,
     /// A non-secret value of the source, NAME=VALUE; NAME is dotted for a nested property. Repeatable.
@@ -52,16 +82,20 @@ pub(super) struct CreateArgs {
     /// A secret of the destination, given as a reference, NAME=REFERENCE. Repeatable.
     #[arg(long = "destination-secret", value_name = "NAME=REFERENCE")]
     destination_secret: Vec<String>,
-    /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable.
+    /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With --url, NAME=PATH also says
+    /// where the list is under it.
     #[arg(long = "stream", value_name = "NAME[:MODE]")]
     stream: Vec<String>,
     /// Select every static stream (also the default).
     #[arg(long, conflicts_with = "stream")]
     all: bool,
-    /// The sync mode of a selected stream that names none.
-    #[arg(long, default_value = "full_refresh", value_parser = ["full_refresh", "incremental"])]
-    mode: String,
-    /// How the destination takes the records; one of the destination's `write_modes`. Default append.
+    /// The sync mode of a selected stream that names none. Default full_refresh; incremental for files and with replication_method=cdc.
+    #[arg(long, value_parser = ["full_refresh", "incremental"])]
+    mode: Option<String>,
+    /// Read a database table by a column, only new or updated rows: NAME=COLUMN, with `:datetime` or `:incrementing` when the source cannot be read now. Repeatable.
+    #[arg(long = "cursor", value_name = "NAME=COLUMN")]
+    cursor: Vec<String>,
+    /// How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append.
     #[arg(long, value_parser = WRITE_MODES)]
     write_mode: Option<String>,
     /// The bundle: the directory that holds `manifests/` and `pipelines/`. No git command is run.
@@ -76,38 +110,61 @@ pub(super) struct CreateArgs {
     /// Never ask: a missing required value is an error.
     #[arg(long)]
     yes: bool,
+    /// Say what would be written, and write nothing.
+    #[arg(long)]
+    plan: bool,
 }
 
 /// What a successful run reports.
 struct Done {
+    name: String,
+    source: String,
+    destination: Option<String>,
+    dir: PathBuf,
     pipeline: String,
     files: Vec<String>,
     equivalent: Option<String>,
+    /// How the destination takes the records, when there is a destination.
+    write_mode: Option<String>,
+    /// The values taken from what the destination suggests, without a question.
+    suggested: Vec<String>,
+    /// The source reads only what changed: each change is a row.
+    changes: bool,
+    /// A table is read by a column: each run takes its new and updated rows.
+    by_column: bool,
+    /// What is left for a person to do in the files.
+    notes: Vec<String>,
+    /// With `--plan`: the Pipeline document that was not written.
+    planned: Option<String>,
 }
 
-pub(super) fn run(args: CreateArgs, json: bool) -> ExitCode {
+pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     let terminal = std::io::stdin().is_terminal();
     match create(args, &mut Terminal, terminal) {
         Ok(done) => {
             if json {
+                let mut report = serde_json::json!({
+                    "schema_version": 1,
+                    "pipeline": done.pipeline,
+                    "files": done.files,
+                    "equivalent_command": done.equivalent,
+                });
+                if let Some(document) = &done.planned {
+                    report["plan"] = json!(true);
+                    report["content"] = json!(document);
+                }
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "schema_version": 1,
-                        "pipeline": done.pipeline,
-                        "files": done.files,
-                        "equivalent_command": done.equivalent,
-                    }))
-                    .expect("a creation result serializes")
+                    serde_json::to_string_pretty(&report).expect("a creation result serializes")
                 );
             } else {
                 if let Some(command) = &done.equivalent {
                     println!("{command}");
                 }
-                println!(
-                    "Created {0}. Next: review the values and secret references, run `clyote validate --pipeline {0}`, then commit.",
-                    done.pipeline
-                );
+                match &done.planned {
+                    Some(document) => print!("{}", plan_summary(&done, document)),
+                    None => print!("{}", summary(&done)),
+                }
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -118,7 +175,92 @@ pub(super) fn run(args: CreateArgs, json: bool) -> ExitCode {
     }
 }
 
-const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate --pipeline pipelines/<id>/pipeline.yaml`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
+/// The files `--plan` would write, and the Pipeline among them.
+fn plan_summary(done: &Done, document: &str) -> String {
+    let place = if done.dir == Path::new(".") {
+        String::new()
+    } else {
+        format!(" in {}", done.dir.display())
+    };
+    let files: String = done
+        .files
+        .iter()
+        .map(|file| format!("  {file}\n"))
+        .collect();
+    format!(
+        "Nothing was written. Without --plan this writes{place}:\n{files}{}\n{}:\n{document}",
+        chosen_lines(done),
+        done.pipeline
+    )
+}
+
+/// What the command chose by itself, or was told, that a person should know: how rows are
+/// written, and which values were the destination's suggestion.
+fn chosen_lines(done: &Done) -> String {
+    let mut lines = String::new();
+    if let Some(mode) = &done.write_mode {
+        let effect = match mode.as_str() {
+            "overwrite" => ": each run replaces the rows",
+            "append" if done.changes => ": each change is a row",
+            "append" if done.by_column => ": each run adds the new and updated rows",
+            "append" => ": each run adds rows",
+            _ => "",
+        };
+        lines.push_str(&format!("Write mode {mode}{effect}\n"));
+    }
+    if !done.suggested.is_empty() {
+        lines.push_str(&format!(
+            "Taken from what the destination suggests: {}\n",
+            done.suggested.join(", ")
+        ));
+    }
+    for note in &done.notes {
+        lines.push_str(note);
+        lines.push('\n');
+    }
+    lines
+}
+
+/// Which file is which, and the commands that come next.
+fn summary(done: &Done) -> String {
+    let Done {
+        name,
+        source,
+        pipeline,
+        ..
+    } = done;
+    let manifest = format!("manifests/{source}/manifest.yaml");
+    let width = manifest.len().max(pipeline.len());
+    let joins = match &done.destination {
+        Some(destination) => format!("connects {source} to {destination}"),
+        None => format!("reads {source}; it has no destination yet"),
+    };
+    let place = if done.dir == Path::new(".") {
+        String::new()
+    } else {
+        format!(" in {}", done.dir.display())
+    };
+    let chosen = chosen_lines(done);
+    let mut text = format!(
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{chosen}Next{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
+    );
+    if done.destination.is_some() {
+        text.push_str(&format!("  {CLI} run {name}\n"));
+    }
+    text
+}
+
+const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
+
+/// The refusal of a source type this build lacks; `message` names its Cargo feature.
+fn type_not_compiled(message: String) -> Vec<Problem> {
+    vec![Problem::new(
+        clyote_core::adapters::ADAPTER_NOT_COMPILED,
+        "source",
+        "/extract/source",
+        message,
+    )]
+}
 
 fn refused(message: impl Into<String>) -> Vec<Problem> {
     vec![Problem::new(
@@ -242,14 +384,14 @@ fn read_flags(
                 problems.push(Problem::new(
                     "CLY-VALUE-INVALID",
                     "pipeline",
-                    format!("/{role_name}"),
+                    format!("/extract/{role_name}"),
                     format!("{flag} expects NAME=VALUE, and the text given has no name before an equals sign."),
                 ));
                 continue;
             };
             let known = descriptions.iter().find(|value| value.name == name);
             let pointer = format!(
-                "/{role_name}/{}/{}",
+                "/extract/{role_name}/{}/{}",
                 if secret_flag { "secrets" } else { "config" },
                 name.replace('.', "/")
             );
@@ -322,37 +464,69 @@ fn check_block(
     for diagnostic in
         clyote_core::check_values(manifest_id, schema, role_of, &block.config, &block.secrets)
     {
+        // The check names the block itself; the author writes it under `extract`.
+        let mut problem = Problem::of(&diagnostic);
+        problem.path = format!("/extract{}", problem.path);
         match diagnostic.code {
             "CLY-VALUE-REQUIRED" => {
-                if let Some(value) = descriptions
-                    .iter()
-                    .find(|value| value.path == diagnostic.path)
-                {
+                if let Some(value) = descriptions.iter().find(|value| value.path == problem.path) {
                     missing.push(value.clone());
                 } else {
-                    problems.push(Problem::of(&diagnostic));
+                    problems.push(problem);
                 }
             }
             // The flags never put a secret under `config`: the refusal was given above.
             "CLY-INLINE-SECRET" => {}
-            _ => problems.push(Problem::of(&diagnostic)),
+            _ => problems.push(problem),
         }
     }
     (problems, missing)
 }
 
 fn missing_problem(manifest_id: &str, value: &ValueDescription) -> Problem {
+    let allowed = choices(value).map_or_else(String::new, |found| format!(", one of {found}"));
     let mut problem = Problem::new(
         "CLY-VALUE-REQUIRED",
         "pipeline",
         value.path.clone(),
         format!(
-            "{} is required by the manifest {manifest_id}: give {}.",
+            "{} is required by the manifest {manifest_id}: give {}{allowed}.",
             value.name, value.flag
         ),
     );
     problem.value = Some(value.to_json());
     problem
+}
+
+/// What a destination suggests for a value it cannot do without.
+fn suggestion(role: Role, value: &ValueDescription) -> Option<&Value> {
+    value
+        .suggestion
+        .as_ref()
+        .filter(|_| role == Role::Destination && value.required && !value.secret)
+}
+
+/// The values `enum` allows, as one says them: `a, b or c`.
+fn choices(value: &ValueDescription) -> Option<String> {
+    let allowed: Vec<String> = value
+        .rules
+        .get("enum")?
+        .as_array()?
+        .iter()
+        .map(plain)
+        .collect();
+    match allowed.split_last() {
+        Some((last, [])) => Some(last.clone()),
+        Some((last, rest)) => Some(format!("{} or {last}", rest.join(", "))),
+        None => None,
+    }
+}
+
+/// A value without the quotes of a string.
+fn plain(value: &Value) -> String {
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_owned)
 }
 
 /// Ask for one value; a secret is asked as a reference.
@@ -361,27 +535,38 @@ fn ask_value(
     role: Role,
     value: &ValueDescription,
 ) -> Result<Option<Value>, String> {
+    let choices = choices(value);
     let what = if value.secret {
         "reference to the secret (env:NAME or projects/P/secrets/S/versions/V)"
     } else {
-        value.kind.as_str()
+        choices.as_deref().unwrap_or(&value.kind)
     };
     let need = if value.required {
         "required"
     } else {
         "optional, empty skips"
     };
-    let question = format!("{} {} ({what}; {need}):", role.as_str(), value.name);
+    let title = value
+        .title
+        .as_ref()
+        .map_or_else(String::new, |title| format!(", {title}"));
+    let suggested = suggestion(role, value);
+    let shown = suggested.map_or_else(String::new, |found| format!(" [{}]", plain(found)));
+    let question = format!(
+        "{} {}{title} ({what}; {need}){shown}:",
+        role.as_str(),
+        value.name
+    );
     let eof = format!(
         "input ended before {} was answered; give {}",
         value.name, value.flag
     );
     ask_with_attempts(prompter, &question, &eof, |answer| {
         if answer.is_empty() {
-            return if value.required {
-                Err(format!("{} is required", value.name))
-            } else {
-                Ok(None)
+            return match suggested {
+                Some(found) => Ok(Some(found.clone())),
+                None if value.required => Err(format!("{} is required", value.name)),
+                None => Ok(None),
             };
         }
         if value.secret {
@@ -391,9 +576,12 @@ fn ask_value(
                 Err("a secret is a reference, never the secret itself".to_owned())
             };
         }
-        typed(&value.kind, answer)
-            .map(Some)
-            .map_err(|expected| format!("expected {expected}"))
+        let given =
+            typed(&value.kind, answer).map_err(|expected| format!("expected {expected}"))?;
+        match value.rules.get("enum").and_then(Value::as_array) {
+            Some(allowed) if !allowed.contains(&given) => Err(format!("expected {what}")),
+            _ => Ok(Some(given)),
+        }
     })
 }
 
@@ -408,14 +596,6 @@ fn create(
     prompter: &mut dyn Prompter,
     terminal: bool,
 ) -> Result<Done, Vec<Problem>> {
-    if !valid_document_id(&args.pipeline) {
-        return Err(vec![Problem::new(
-            "CLY-PIPELINE-ID-INVALID",
-            "pipeline",
-            "/id",
-            "A Pipeline id starts with a lowercase letter, uses lowercase letters, digits, '-' or '_', and has at most 64 characters.",
-        )]);
-    }
     if args.interactive && !terminal {
         return Err(vec![Problem::new(
             "CLY-PIPELINE-INTERACTIVE-REFUSED",
@@ -423,6 +603,23 @@ fn create(
             "",
             "--interactive needs a terminal on stdin.",
         )]);
+    }
+    let asking = !args.yes && terminal;
+    let (id, mut asked) = guided::name(&args, prompter, asking)?;
+    if !valid_document_id(&id) {
+        return Err(vec![Problem::new(
+            "CLY-PIPELINE-ID-INVALID",
+            "pipeline",
+            "/id",
+            "A Pipeline id starts with a lowercase letter, uses lowercase letters, digits, '-' or '_', and has at most 64 characters.",
+        )]);
+    }
+    args.name = Some(id.clone());
+    // Refused before any question, as the installation would refuse it at the end.
+    if args.dir.join("pipelines").join(&id).exists() && !args.force {
+        return Err(refused(format!(
+            "pipeline {id} already exists; use --force to replace it"
+        )));
     }
     for (_, expected, bytes) in assets::CATALOG {
         if sha256_hex(bytes) != *expected {
@@ -432,27 +629,46 @@ fn create(
         }
     }
 
-    // The source: a manifest of the bundle, or a shipped one. A local manifest under a shipped id
-    // with other bytes would make the id mean two things, so it is refused until one is renamed.
-    let manifests = source::collect(&args.dir).map_err(refused)?;
+    // The source: a manifest of the bundle, a shipped one, or one drafted now. A local manifest
+    // under a shipped id that is no published version of it would make the id mean two things, so it
+    // is refused until one is renamed.
+    let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
+    asked |= chosen_at_terminal;
+    let (source_id, manifests) = match &origin {
+        guided::Origin::Manifest(source_id) => (
+            source_id.clone(),
+            source::collect(&args.dir).map_err(refused)?,
+        ),
+        drafted => {
+            let drafted = guided::draft(&mut args, &id, drafted, prompter, asking)?;
+            asked |= drafted.asked;
+            (id.clone(), vec![drafted.manifest])
+        }
+    };
+    args.source = Some(source_id.clone());
     let manifest: &SourceManifest = manifests
         .iter()
-        .find(|manifest| manifest.id == args.source)
+        .find(|manifest| manifest.id == source_id)
         .ok_or_else(|| {
-            vec![Problem::new(
-                "CLY-MANIFEST-NOT-FOUND",
-                "source",
-                "/source",
-                "No manifest has this id: run `clyote source list` to see the ids.",
-            )]
+            source::not_built(&source_id).map_or_else(
+                || {
+                    vec![Problem::new(
+                        "CLY-MANIFEST-NOT-FOUND",
+                        "source",
+                        "/extract/source",
+                        "No manifest has this id: run `clyote list manifests` to see the ids.",
+                    )]
+                },
+                type_not_compiled,
+            )
         })?;
     if manifest.shadows_shipped {
         return Err(vec![Problem::new(
             "CLY-MANIFEST-ID-AMBIGUOUS",
             "source",
-            "/source",
+            "/extract/source",
             format!(
-                "The id {} names a manifest under manifests/ whose bytes differ from the one this binary ships; rename one of them.",
+                "The id {} names a manifest under manifests/ that is no published version of the one this binary ships; rename one of them.",
                 manifest.id
             ),
         )]);
@@ -461,7 +677,7 @@ fn create(
         vec![Problem::new(
             "CLY-MANIFEST-INVALID",
             "source",
-            "/source",
+            "/extract/source",
             "The manifest is not a readable document.",
         )]
     })?;
@@ -469,9 +685,16 @@ fn create(
         return Err(vec![Problem::new(
             "CLY-MANIFEST-INVALID",
             "source",
-            "/source",
-            "A manifest with dynamic_streams is not supported by pipeline create: the streams it offers are known only by reading the API.",
+            "/extract/source",
+            "A manifest with dynamic_streams is not supported by create pipeline: the streams it offers are known only by reading the API.",
         )]);
+    }
+    let kind = document
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if let Some(message) = source::not_built(kind) {
+        return Err(type_not_compiled(message));
     }
     let source_schema = source::schema_of(&document).map_err(refused)?;
     let source_side = Resolved {
@@ -481,10 +704,11 @@ fn create(
     };
 
     // The destination, when one is named: a manifest of the compiled catalog this build can run.
-    let write_mode = args
-        .write_mode
-        .clone()
-        .unwrap_or_else(|| "append".to_owned());
+    if args.destination.is_none() && asking {
+        args.destination = guided::destination(prompter)?;
+        asked |= args.destination.is_some();
+    }
+    let mut replaces_rows = false;
     let destination_side = match &args.destination {
         None => None,
         Some(id) => {
@@ -492,8 +716,8 @@ fn create(
                 vec![Problem::new(
                     "CLY-MANIFEST-NOT-FOUND",
                     "destination",
-                    "/destination",
-                    "No destination has this id: run `clyote destination list` to see the ids.",
+                    "/extract/destination",
+                    "No destination has this id: run `clyote list destinations` to see the ids.",
                 )]
             })?;
             if !crate::commands::destination::availability(&entry.connector).0 {
@@ -505,7 +729,7 @@ fn create(
                 return Err(vec![Problem::new(
                     clyote_core::adapters::ADAPTER_NOT_COMPILED,
                     "destination",
-                    "/destination",
+                    "/extract/destination",
                     message,
                 )]);
             }
@@ -517,11 +741,15 @@ fn create(
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect();
-            if !modes.is_empty() && !modes.contains(&write_mode.as_str()) {
+            replaces_rows = modes.contains(&"overwrite");
+            if let Some(write_mode) = args.write_mode.as_deref()
+                && !modes.is_empty()
+                && !modes.contains(&write_mode)
+            {
                 return Err(vec![Problem::new(
                     "CLY-VALUE-INVALID",
                     "pipeline",
-                    "/output/write_mode",
+                    "/extract/output/write_mode",
                     format!(
                         "The destination {id} writes in {}, not {write_mode}.",
                         modes.join(", ")
@@ -546,14 +774,13 @@ fn create(
         return Err(vec![Problem::new(
             "CLY-VALUE-UNKNOWN",
             "pipeline",
-            "/destination",
+            "/extract/destination",
             "A destination value needs --destination: no destination is named.",
         )]);
     }
 
     // The values: parsed as each schema types them, refused as each schema allows, asked for on a
     // terminal when required ones are missing.
-    let asking = !args.yes && terminal;
     let mut problems = Vec::new();
     let mut source_block = read_flags(
         Role::Source,
@@ -579,13 +806,14 @@ fn create(
     if !problems.is_empty() {
         return Err(problems);
     }
-    let mut asked = false;
     let mut pending: Vec<(Role, &Resolved)> = vec![(Role::Source, &source_side)];
     pending.extend(
         destination_side
             .as_ref()
             .map(|side| (Role::Destination, side)),
     );
+    // What a destination suggested and nobody was there to confirm.
+    let mut suggested = Vec::new();
     for (role, side) in pending {
         let block = match role {
             Role::Source => &mut source_block,
@@ -606,6 +834,18 @@ fn create(
                 if let Some(given) = ask_value(prompter, role, value).map_err(refused)? {
                     block.put(value, given);
                     asked = true;
+                }
+            }
+        } else if !asking {
+            for value in wanted {
+                if let Some(found) = suggestion(role, value) {
+                    block.put(value, found.clone());
+                    suggested.push(format!(
+                        "{} {} = {}",
+                        role.as_str(),
+                        value.name,
+                        plain(found)
+                    ));
                 }
             }
         }
@@ -630,39 +870,54 @@ fn create(
     if !problems.is_empty() {
         return Err(problems);
     }
+    // Whole tables, new or updated rows, or changes: asked where no flag chose.
+    let mut ask_columns = false;
+    if asking
+        && !source_block.config.contains_key("replication_method")
+        && args.cursor.is_empty()
+        && database::reads_tables(kind)
+        && database::declared_streams(kind, &document).is_empty()
+    {
+        let offered = database::offers_changes(&source_side.schema);
+        match database::ask_reading(prompter, offered)? {
+            database::Reading::Tables => {}
+            database::Reading::New => {
+                ask_columns = true;
+                asked = true;
+            }
+            database::Reading::Changes => {
+                source_block
+                    .config
+                    .insert("replication_method".to_owned(), json!("cdc"));
+                asked = true;
+            }
+        }
+    }
+    let changes = database::reads_changes(&source_block.config);
 
-    // The staged tree: the manifest, the Pipeline, and the files a first Pipeline brings.
-    let stage = Stage::new(&args.dir).map_err(refused)?;
+    // The manifest, the Pipeline and the files a first Pipeline brings are checked while they are
+    // held at their paths: nothing is written before `publish`, and `--plan` writes nothing.
+    install::check_path(&args.dir, Path::new("")).map_err(refused)?;
     let manifest_relative = PathBuf::from(format!("manifests/{}/manifest.yaml", source_side.id));
-    let staged_manifest = stage.0.join(&manifest_relative);
-    std::fs::create_dir_all(staged_manifest.parent().expect("a manifest has a folder"))
-        .and_then(|()| std::fs::write(&staged_manifest, &manifest.bytes))
-        .map_err(|_| refused("the manifest could not be staged"))?;
+    let manifest_path = args.dir.join(&manifest_relative);
+    let held_manifest =
+        clyote_core::candidate::hold([(manifest_path.clone(), manifest.bytes.clone())]);
 
     // The streams of an HTTP manifest come from the manifest, read with the defaults the schema
     // gives so its templates render; the file itself repeats only the values the flags gave. A
-    // built-in source kind offers its streams only by reading the source, so its streams are the
-    // ones named with `--stream`.
-    let built_in = document.get("kind").and_then(Value::as_str) != Some("manifest");
+    // built-in source kind offers the streams its manifest declares; a database declares none, so
+    // its tables are the ones named with `--stream`, or chosen at a terminal from those it has.
+    let built_in = kind != "manifest";
     let (discovered, offered) = if !built_in {
-        let mut discovery = source_block.config.clone();
-        if let Some(properties) = source_side.schema["properties"].as_object() {
-            for (key, field) in properties {
-                let secret = source_side
-                    .descriptions
-                    .iter()
-                    .any(|value| value.secret && value.name.split('.').next() == Some(key));
-                if !secret && let Some(default) = field.get("default") {
-                    discovery
-                        .entry(key.clone())
-                        .or_insert_with(|| default.clone());
-                }
-            }
-        }
+        let discovery = with_schema_defaults(
+            &source_side.schema,
+            &source_side.descriptions,
+            &source_block.config,
+        );
         let loaded = clyote_core::load_source_execution(
-            &staged_manifest,
+            &manifest_path,
             json!({
-                "id": args.pipeline,
+                "id": id,
                 "streams": [],
                 "config": discovery,
                 "secrets": source_block.secrets,
@@ -674,31 +929,80 @@ fn create(
             vec![Problem::new(
                 "CLY-MANIFEST-INVALID",
                 "source",
-                "/source",
+                "/extract/source",
                 message,
             )]
         })?;
         (discovered, offered)
     } else {
-        (Vec::new(), named_streams(&args.stream)?)
+        let declared = database::declared_streams(kind, &document);
+        for request in &mut args.stream {
+            *request = database::with_namespace(kind, request);
+        }
+        if args.stream.is_empty() && declared.is_empty() && asking {
+            args.stream =
+                database::ask_tables(prompter, &source_side.id, &manifest.bytes, &source_block)?;
+            asked = true;
+        }
+        let offered = if args.stream.is_empty() && !declared.is_empty() {
+            declared
+        } else {
+            named_streams(&args.stream)?
+        };
+        (Vec::new(), offered)
     };
-    let chosen = if args.stream.is_empty() {
-        choose_all(&offered, &args.mode)
+    let default_mode = args
+        .mode
+        .as_deref()
+        .or_else(|| database::only_mode(kind))
+        .unwrap_or(if changes {
+            "incremental"
+        } else {
+            "full_refresh"
+        });
+    let mut chosen = if args.stream.is_empty() {
+        choose_all(&offered, default_mode)
     } else {
-        choose_named(&offered, &args.stream, &args.mode).map_err(|message| {
+        choose_named(&offered, &args.stream, default_mode).map_err(|message| {
             vec![Problem::new(
                 "CLY-PIPELINE-STREAM-INVALID",
                 "pipeline",
-                "/streams",
+                "/extract/streams",
                 message,
             )]
         })?
     };
+    let reads = database::Reads {
+        kind,
+        changes,
+        declared: !database::declared_streams(kind, &document).is_empty(),
+        requests: &args.stream,
+        mode: args.mode.as_deref(),
+        deduped: (args.write_mode.as_deref()).is_some_and(|mode| mode.ends_with("_deduped")),
+        ask_columns,
+    };
+    let read_plan = database::plan_reads(
+        &reads,
+        &mut chosen,
+        &mut args.cursor,
+        || database::read_catalog(&source_side.id, &manifest.bytes, &source_block),
+        prompter,
+    )?;
+    // A full refresh reads everything again: appending it would add every row once more each run.
+    let write_mode = args.write_mode.clone().unwrap_or_else(|| {
+        let full_refresh = chosen.iter().all(|item| item.mode == "full_refresh");
+        if replaces_rows && full_refresh {
+            "overwrite".to_owned()
+        } else {
+            "append".to_owned()
+        }
+    });
     // A stream is written with the schema its manifest declares, so the Pipeline repeats none; a
     // stream the manifest gives no schema is written as an open object, which the Pipeline has to say.
     let streams: Vec<Value> = chosen
         .iter()
-        .map(|item: &Chosen| {
+        .zip(&read_plan.tables)
+        .map(|(item, read): (&Chosen, _)| {
             let mut stream = json!({"name": item.stream.name, "sync_mode": item.mode});
             if let Some(namespace) = &item.stream.namespace {
                 stream["namespace"] = json!(namespace);
@@ -712,6 +1016,7 @@ fn create(
             if !built_in && declared.is_none_or(|found| found.json_schema.is_none()) {
                 stream["schema"] = json!({"type": "object"});
             }
+            read.write(&mut stream);
             stream
         })
         .collect();
@@ -726,27 +1031,29 @@ fn create(
         }
         value
     };
-    let mut pipeline = json!({
-        "id": args.pipeline,
+    let mut extract = json!({
         "source": block_of(&source_side.id, &source_block),
         "streams": streams,
     });
     if let Some(side) = &destination_side {
-        pipeline["destination"] = block_of(&side.id, &destination_block);
-        pipeline["output"] = json!({"write_mode": write_mode});
+        extract["destination"] = block_of(&side.id, &destination_block);
+        extract["output"] = json!({"write_mode": write_mode});
     } else if args.write_mode.is_some() {
-        pipeline["output"] = json!({"write_mode": write_mode});
+        extract["output"] = json!({"write_mode": write_mode});
     }
-    if built_in && pipeline.get("output").is_some() {
-        pipeline["output"]["schema"] = json!({"type": "object"});
+    if built_in && extract.get("output").is_some() {
+        extract["output"]["schema"] = json!({"type": "object"});
+        if !read_plan.key_columns.is_empty() {
+            extract["output"]["schema"]["properties"] = Value::Object(read_plan.key_columns);
+        }
     }
-    let pipeline_relative = format!("pipelines/{}/pipeline.yaml", args.pipeline);
+    let pipeline_relative = format!("pipelines/{id}/pipeline.yaml");
 
     let mut files = Files::new();
     files.insert(manifest_relative.clone(), manifest.bytes.clone());
     files.insert(
         PathBuf::from(&pipeline_relative),
-        render_pipeline(&pipeline).into_bytes(),
+        render_pipeline(&id, &extract).into_bytes(),
     );
     let mut digest = BodyDigest::new();
     for (name, bytes) in assets::SCHEMAS {
@@ -788,25 +1095,33 @@ fn create(
         )
         .into_bytes(),
     );
-    files.insert(
-        PathBuf::from(".gitattributes"),
-        b"* text=auto eol=lf\n".to_vec(),
+    // A project somebody already has keeps its own README.md and .gitattributes, and its
+    // .gitignore only gains lines.
+    let ignored = install::with_lines(
+        &std::fs::read(args.dir.join(".gitignore")).unwrap_or_default(),
+        &[
+            format!("{}/", clyote_core::product::PROJECT_DIRECTORY),
+            "pipelines/*/data/".to_owned(),
+        ],
     );
-    files.insert(
-        PathBuf::from(".gitignore"),
-        format!(
-            "{}/\npipelines/*/data/\n",
-            clyote_core::product::PROJECT_DIRECTORY
-        )
-        .into_bytes(),
+    files.insert(PathBuf::from(".gitignore"), ignored);
+    if !install::has_files_of_its_own(&args.dir) {
+        for (name, text) in [
+            (".gitattributes", "* text=auto eol=lf\n"),
+            ("README.md", README),
+        ] {
+            files.insert(PathBuf::from(name), text.as_bytes().to_vec());
+        }
+    }
+    install::preflight(&args.dir, &files, &[id.as_str()], args.force).map_err(refused)?;
+    let held = clyote_core::candidate::hold(
+        files
+            .iter()
+            .map(|(relative, bytes)| (args.dir.join(relative), bytes.clone())),
     );
-    files.insert(PathBuf::from("README.md"), README.as_bytes().to_vec());
-    install::preflight(&args.dir, &files, &[args.pipeline.as_str()], args.force)
-        .map_err(refused)?;
-    stage.write(&files).map_err(refused)?;
-    crate::commands::load_pipeline_for_source(Some(&stage.0.join(&pipeline_relative)))
-        .and_then(|loaded| crate::commands::check_transform(&loaded))
+    crate::commands::load_pipeline_for_source(Some(&args.dir.join(&pipeline_relative)))
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
+    drop((held, held_manifest));
     let mut written: Vec<String> = files
         .iter()
         .filter(|(relative, bytes)| {
@@ -815,14 +1130,118 @@ fn create(
         .map(|(relative, _)| relative.to_string_lossy().into_owned())
         .collect();
     written.sort();
-    install::publish(&args.dir, &files).map_err(refused)?;
-    args.write_mode = Some(write_mode);
+    let planned = if args.plan {
+        files
+            .get(Path::new(&pipeline_relative))
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+    } else {
+        install::publish(&args.dir, &files).map_err(refused)?;
+        None
+    };
     let equivalent = asked.then(|| equivalent_command(&args, &source_block, &destination_block));
+    let notes =
+        if manifest.path.is_none() && !database::declared_streams(kind, &document).is_empty() {
+            vec![format!(
+                "The streams in {} are an example: replace them with yours",
+                manifest_relative.display()
+            )]
+        } else {
+            Vec::new()
+        };
     Ok(Done {
+        name: id,
+        source: source_id,
+        destination: args.destination,
+        dir: args.dir,
         pipeline: pipeline_relative,
         files: written,
         equivalent,
+        write_mode: destination_side.as_ref().map(|_| write_mode),
+        suggested,
+        changes,
+        by_column: !args.cursor.is_empty(),
+        notes,
+        planned,
     })
+}
+
+/// The values the source is read with: those given, and the schema's default of every other value
+/// that is not a secret, so that the templates of the manifest render.
+fn with_schema_defaults(
+    schema: &Value,
+    descriptions: &[ValueDescription],
+    given: &Map<String, Value>,
+) -> Map<String, Value> {
+    let mut values = given.clone();
+    if let Some(properties) = schema["properties"].as_object() {
+        for (key, field) in properties {
+            let secret = descriptions
+                .iter()
+                .any(|value| value.secret && value.name.split('.').next() == Some(key));
+            if !secret && let Some(default) = field.get("default") {
+                values.entry(key.clone()).or_insert_with(|| default.clone());
+            }
+        }
+    }
+    values
+}
+
+/// The `config` and `secrets` of a source block.
+pub(crate) type SourceValues = (Map<String, Value>, Map<String, Value>);
+
+/// The `config` and `secrets` a manifest alone is read with, from `--source-value` and
+/// `--source-secret`: checked against its schema as a Pipeline's would be.
+pub(crate) fn source_values_of_flags(
+    manifest_id: &str,
+    document: &Value,
+    values: &[String],
+    secrets: &[String],
+) -> Result<SourceValues, Vec<Problem>> {
+    let (given, lacking) = source_flags(manifest_id, document, values, secrets)?;
+    if lacking.is_empty() {
+        Ok(given)
+    } else {
+        Err(lacking
+            .iter()
+            .map(|value| missing_problem(manifest_id, value))
+            .collect())
+    }
+}
+
+/// What the flags give of a manifest's source values, and the values it still asks for. `Err` says
+/// what is wrong with what was given, and then also names what is missing.
+pub(crate) fn source_flags(
+    manifest_id: &str,
+    document: &Value,
+    values: &[String],
+    secrets: &[String],
+) -> Result<(SourceValues, Vec<ValueDescription>), Vec<Problem>> {
+    let schema = source::schema_of(document).map_err(refused)?;
+    let descriptions = values_of(&schema, Role::Source);
+    let mut problems = Vec::new();
+    let block = read_flags(
+        Role::Source,
+        manifest_id,
+        &descriptions,
+        values,
+        secrets,
+        &mut problems,
+    );
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let (mut problems, lacking) =
+        check_block(Role::Source, manifest_id, &schema, &descriptions, &block);
+    if !problems.is_empty() {
+        problems.extend(
+            lacking
+                .iter()
+                .map(|value| missing_problem(manifest_id, value)),
+        );
+        return Err(problems);
+    }
+    let config = with_schema_defaults(&schema, &descriptions, &block.config);
+    Ok(((config, block.secrets), lacking))
 }
 
 /// The streams a built-in source kind offers: the ones named, each able to run in either mode.
@@ -831,7 +1250,7 @@ fn named_streams(requests: &[String]) -> Result<Vec<Offered>, Vec<Problem>> {
         return Err(vec![Problem::new(
             "CLY-PIPELINE-STREAM-INVALID",
             "pipeline",
-            "/streams",
+            "/extract/streams",
             "This source type lists its streams only by reading the source: name each one with --stream.",
         )]);
     }
@@ -883,19 +1302,21 @@ fn offered_streams(
         .collect()
 }
 
-/// One YAML document: the editor modeline for the Pipeline schema, the version line, the kind and
-/// the sorted fields. JSON values are YAML values too, and sorted keys give reproducible bytes.
-fn render_pipeline(fields: &Value) -> String {
+/// One YAML document a person can edit: the editor modeline for the Pipeline schema, the version
+/// line, the kind, the id and, after a blank line, the `extract` block, in block style and in one
+/// fixed order so the bytes are reproducible.
+pub(super) fn render_pipeline(id: &str, extract: &Value) -> String {
     let mut yaml = String::from(
         "# yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json\napi_version: clyote/v1\nkind: pipeline\n",
     );
-    for (key, value) in fields.as_object().expect("a Pipeline is an object") {
-        yaml.push_str(&format!("{key}: {value}\n"));
-    }
+    yaml::pipeline_lines(&json!({"id": id}), &mut yaml);
+    yaml.push('\n');
+    yaml::pipeline_lines(&json!({"extract": extract}), &mut yaml);
     yaml
 }
 
-fn quote(text: &str) -> String {
+/// `text` as one word of a shell command.
+pub(crate) fn quote(text: &str) -> String {
     if !text.is_empty()
         && text
             .chars()
@@ -926,9 +1347,12 @@ fn leaves(map: &Map<String, Value>, prefix: &str, out: &mut Vec<String>) {
 /// The flags command that gives the answers a terminal run collected, so the next run needs no terminal.
 fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) -> String {
     let mut parts = vec![
-        "clyote pipeline create".to_owned(),
-        format!("--pipeline {}", quote(&args.pipeline)),
-        format!("--source {}", quote(&args.source)),
+        "clyote create pipeline".to_owned(),
+        quote(args.name.as_deref().unwrap_or_default()),
+        format!(
+            "--source {}",
+            quote(args.source.as_deref().unwrap_or_default())
+        ),
     ];
     if let Some(id) = &args.destination {
         parts.push(format!("--destination {}", quote(id)));
@@ -954,12 +1378,13 @@ fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) ->
     for stream in &args.stream {
         parts.push(format!("--stream {}", quote(stream)));
     }
-    if args.mode != "full_refresh" {
-        parts.push(format!("--mode {}", args.mode));
+    if let Some(mode) = &args.mode {
+        parts.push(format!("--mode {mode}"));
     }
-    if let Some(mode) = &args.write_mode
-        && mode != "append"
-    {
+    for cursor in &args.cursor {
+        parts.push(format!("--cursor {}", quote(cursor)));
+    }
+    if let Some(mode) = &args.write_mode {
         parts.push(format!("--write-mode {mode}"));
     }
     if args.dir != Path::new(".") {

@@ -73,3 +73,23 @@ fn golden_semantic_sha256_is_fixed_for_both_key_orders() {
         ["a8ab90cdea717e9fc30ed266557629fb3bee604daa6702662f8267f62b7d4e35"; 2]
     );
 }
+
+/// A syntax error, a tab and a repeated key say where, and never what the document holds.
+#[test]
+fn yaml_that_does_not_parse_names_the_line_and_the_column_and_no_content() {
+    for (text, expected) in [
+        ("id: zebra\nname: \"zebra\n", "line "),
+        ("id: zebra\nsource:\n\tname: zebra\n", "line 3"),
+        ("id: zebra\nname: a\nid: other\n", "line 3"),
+    ] {
+        for found in [
+            parse_as_written(text.as_bytes(), "pipeline", Path::new("p.yaml")),
+            parse_config_yaml(text.as_bytes()),
+        ] {
+            let message = found.expect_err(text).message;
+            assert!(message.contains(expected), "{text:?}: {message}");
+            assert!(message.contains("column "), "{text:?}: {message}");
+            assert!(!message.contains("zebra"), "{text:?}: {message}");
+        }
+    }
+}

@@ -1,4 +1,4 @@
-//! `clyote-transform develop`: develop Clyote Transform SQL against a local Parquet file. One Parquet file in, one SQL
+//! `clyote-transform develop`: develop `clyote-transform` SQL against a local Parquet file. One Parquet file in, one SQL
 //! file, a printed table or a Parquet file out. It reads no pipeline and touches no cloud
 //! storage: `clyote-transform run` is the production command.
 
@@ -83,7 +83,7 @@ fn run_command(args: &DevelopArgs) -> Result<(), String> {
     }
 }
 
-fn read_parquet(path: &Path) -> Result<Vec<RecordBatch>, Box<dyn Error>> {
+pub(crate) fn read_parquet(path: &Path) -> Result<Vec<RecordBatch>, Box<dyn Error>> {
     let file = File::open(path)?;
     let reader = ParquetRecordBatchReaderBuilder::try_new(file)?.build()?;
     Ok(reader.collect::<Result<Vec<_>, _>>()?)

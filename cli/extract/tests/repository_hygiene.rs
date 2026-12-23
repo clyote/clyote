@@ -372,7 +372,7 @@ const HYGIENE_DIR: &str = "cli/extract/tests/hygiene/";
 const USER_MANIFESTS: &str = "sources/";
 const RULE_SENTENCE: &str = "Source code, tests, fixtures and examples carry no knowledge of a particular API, vendor or \
      business domain, and name data by what Clyote does with it (raw, derived, enriched), never by an \
-     architecture's layer names; tools are named clyote-transform and clyote-enrich.";
+     architecture's layer names; tools are named clyote transform and clyote enrich.";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Rule {
@@ -737,7 +737,7 @@ fn write_the_pending_list() {
     let mut text = String::from(
         "# Tracked files that still name a denied term (deny.txt). One path per line, a folder ends in `/`.\n\
          # A unit of the cleanup plan removes its entries; the test fails when an entry no longer offends.\n\
-         # The list is generated: `cargo test -p clyote --test integration repository_hygiene::write_the_pending_list -- --ignored`.\n",
+         # The list is generated: `cargo test -p clyote-extract --test integration repository_hygiene::write_the_pending_list -- --ignored`.\n",
     );
     let mut group = String::new();
     for (file, _) in &offenders {

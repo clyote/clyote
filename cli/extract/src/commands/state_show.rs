@@ -1,4 +1,4 @@
-//! `clyote state show`: the committed state of every stream of a pipeline, read from its commit
+//! `clyote show state`: the committed state of every stream of a pipeline, read from its commit
 //! pointer. It reads and writes nothing else, and it takes no lease.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
@@ -8,13 +8,14 @@ use super::status::{missing_pointer, open_read_only, print_failure, status_error
 #[derive(clap::Args)]
 pub(crate) struct ShowStateArgs {
     /// The Pipeline document whose destination holds the commit pointer.
-    #[arg(long)]
-    pipeline: PathBuf,
+    #[arg(long, hide = true)]
+    pub(crate) pipeline: Option<PathBuf>,
     /// Leave out the cursor values: show each cursor's kind, mode and partition count only.
     #[arg(long)]
     redact_cursors: bool,
+    /// Print the state as JSON.
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
 }
 
 pub(crate) fn show_state(args: ShowStateArgs) -> ExitCode {
@@ -23,7 +24,7 @@ pub(crate) fn show_state(args: ShowStateArgs) -> ExitCode {
         return print_failure(args.json, EXIT_NOT_STARTED, &value);
     }
     let cancellation = super::cancellation::HistoryCancellation;
-    let (exit_code, value) = match open_read_only(&args.pipeline) {
+    let (exit_code, value) = match open_read_only(args.pipeline.as_deref()) {
         Err(refusal) => refusal,
         Ok((loaded, mut control)) => {
             let location = control.location().to_owned();
@@ -161,7 +162,7 @@ fn state_lines(value: &serde_json::Value) -> Vec<String> {
     for stream in streams {
         lines.push(format!(
             "Stream {}",
-            stream["stream"].as_str().unwrap_or_default()
+            clyote_runtime::table::clean(stream["stream"].as_str().unwrap_or_default())
         ));
         match stream["last_commit"].as_object() {
             Some(commit) => lines.push(format!(
