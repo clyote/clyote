@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::pipeline_arg::{
-    PipelineName, Places, Selection, declared_kind, is_file_spelling, select,
+    PipelineName, Places, Selection, declared_kind, is_file_spelling, name_to_file, select,
 };
 
 use super::{
@@ -116,7 +116,10 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
         Some(ValidateKind::Project { file, .. }) => project_word(&file, json),
         None => match (args.name, args.pipeline) {
             (Some(name), _) => former(&name, json, args.stage.as_deref()),
-            (None, Some(path)) => Ok(validate(Some(&path), json, args.stage.as_deref())),
+            (None, Some(mut path)) => {
+                name_to_file(&Places::of_process(), &mut path);
+                Ok(validate(Some(&path), json, args.stage.as_deref()))
+            }
             // A stage belongs to one pipeline, so the only one there is is checked.
             (None, None) if args.stage.is_some() => {
                 pipeline_word(None, json, args.stage.as_deref())

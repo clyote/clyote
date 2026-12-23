@@ -57,7 +57,9 @@ impl PipelineName {
     /// [`apply`](Self::apply) for a command that reads more than pipelines: it says nothing about
     /// the kind of the document.
     pub fn select_into(&self, pipeline: &mut Option<PathBuf>, json: bool) -> Result<(), ExitCode> {
-        if pipeline.is_some() {
+        if let Some(given) = pipeline.as_mut() {
+            // The former `--pipeline` takes a name as the position does.
+            name_to_file(&Places::of_process(), given);
             return Ok(());
         }
         match select(&Places::of_process(), self.name.as_deref()) {
@@ -76,6 +78,17 @@ impl PipelineName {
             }
         }
         Ok(())
+    }
+}
+
+/// Turns `given` into the file of the pipeline it names; a file, or a text that is no name of one,
+/// stays as it is.
+pub fn name_to_file(places: &Places, given: &mut PathBuf) {
+    if let Some(text) = given.to_str()
+        && !is_file_spelling(&places.project, text)
+        && let Some(path) = places.pipelines().remove(text)
+    {
+        *given = path;
     }
 }
 

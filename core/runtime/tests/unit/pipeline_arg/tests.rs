@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{Places, Selection, required_message, select, shown_in};
+use super::{Places, Selection, name_to_file, required_message, select, shown_in};
 
 struct Scratch(PathBuf);
 
@@ -143,4 +143,19 @@ fn manifests_are_listed_and_a_missing_name_says_which_pipelines_there_are() {
         required_message(&places),
         "Name the pipeline: there are 22, as `clyote list pipelines` shows."
     );
+}
+
+#[test]
+fn a_name_given_to_the_former_option_becomes_its_file() {
+    let scratch = Scratch::new("former");
+    let path = scratch.write("project/pipelines/orders/pipeline.yaml");
+    let places = scratch.places();
+    let mut given = PathBuf::from("orders");
+    name_to_file(&places, &mut given);
+    assert_eq!(given, path);
+    for kept in ["ordres", "gs://bucket/pipeline.yaml", "pipelines/orders.yaml"] {
+        let mut given = PathBuf::from(kept);
+        name_to_file(&places, &mut given);
+        assert_eq!(given, PathBuf::from(kept));
+    }
 }
