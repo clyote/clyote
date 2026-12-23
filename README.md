@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-<p align="center"><strong>Describe the API. Load the data.</strong></p>
+<p align="center"><strong>Describe the source. Load the data.</strong></p>
 
 <p align="center">
   <a href="https://github.com/clyote/clyote/actions/workflows/gate.yml"><img src="https://img.shields.io/github/actions/workflow/status/clyote/clyote/gate.yml?branch=main&label=tests" alt="Tests on main"></a>
