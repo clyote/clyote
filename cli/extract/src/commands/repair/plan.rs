@@ -19,8 +19,8 @@ use clyote_runtime::result::{Console, Process};
 
 use super::report::{CountReport, PartitionsReport, PlanDisposition, PlanReport};
 use super::shared::{
-    READ_TIMEOUT, RunArguments, dedup_refusal_detail, open_failed, open_refusal_detail, open_store,
-    refuse, rfc, snapshot_pipeline,
+    READ_TIMEOUT, RunArguments, dedup_refusal_detail, name_stream_in_full, open_failed,
+    open_refusal_detail, open_store, refuse, rfc, snapshot_pipeline,
 };
 use super::{DedupArg, PipelineArgs};
 use crate::commands::open::{Open, Opened, open_pipeline};
@@ -83,6 +83,10 @@ fn execute(mut args: PlanArgs, console: &mut dyn Console) -> u8 {
             return clyote_runtime::exit::EXIT_NOT_STARTED;
         }
     };
+    let pipeline = args.target.pipeline.as_deref();
+    if let Err(exit) = name_stream_in_full(console, json, pipeline, &mut args.stream) {
+        return exit;
+    }
     let Opened {
         mut loaded,
         runtime,

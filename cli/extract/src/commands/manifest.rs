@@ -306,8 +306,16 @@ pub(super) fn locate_streams(
 pub(super) fn locate_stream(manifest: &Value, target: &str) -> Result<DeclaredStream, String> {
     let mut found = locate_streams(manifest, target)?;
     if found.len() > 1 {
+        let several = found
+            .iter()
+            .map(|(namespace, name, _)| match namespace {
+                Some(namespace) => format!("{namespace}/{name}"),
+                None => name.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         return Err(format!(
-            "CLY-MANIFEST-STREAM-AMBIGUOUS: stream '{target}' is declared in several namespaces; name one as NAMESPACE/NAME."
+            "CLY-MANIFEST-STREAM-AMBIGUOUS: stream '{target}' is declared in several namespaces; name one of: {several}."
         ));
     }
     Ok(found.remove(0))

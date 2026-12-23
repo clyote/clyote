@@ -57,6 +57,34 @@ pub(super) fn refuse(console: &mut dyn Console, json: bool, code: &str, detail: 
     EXIT_NOT_STARTED
 }
 
+/// Write `stream` in full when it is the bare name of the one selected stream that has it in a
+/// namespace, or refuse with the streams that share it.
+pub(super) fn name_stream_in_full(
+    console: &mut dyn Console,
+    json: bool,
+    pipeline: Option<&std::path::Path>,
+    stream: &mut String,
+) -> Result<(), u8> {
+    let Some(path) = pipeline else {
+        return Ok(());
+    };
+    match clyote_core::selected_stream_label(path, stream) {
+        Ok(label) => {
+            *stream = label;
+            Ok(())
+        }
+        Err(several) => Err(refuse(
+            console,
+            json,
+            clyote_core::execution::RepairRefusalCode::StreamNotSelected.code(),
+            &format!(
+                "more than one selected stream is named `{stream}`. Name one of: {}.",
+                several.join(", ")
+            ),
+        )),
+    }
+}
+
 /// Print why the load stopped and return `2`.
 pub(super) fn open_failed(console: &mut dyn Console, json: bool, failure: OpenFailure) -> u8 {
     match failure {

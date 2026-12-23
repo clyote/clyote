@@ -1371,7 +1371,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-STATE-IDENTITY-MISMATCH` | A stream's cursor meaning changed. The run went on from the stored value, or started the stream again, and removed nothing. A new source_identity refuses it. | The warning names the change. To cover the gap, run clyote repair --plan or set a lookback. To read it again, run clyote reset state, or restore the setting. |
 | `CLY-STATE-RESET-CONFIRMATION-REQUIRED` | reset state was not confirmed: --yes is missing and no stream name was typed back, so nothing was reset. | Pass --yes, or run it at a terminal and type the stream name. |
 | `CLY-STATE-RESET-SCOPE-INVALID` | reset state was given an empty pipeline name or --stream, so it has no stream to reset. | Name the Pipeline document and the one stream to reset. |
-| `CLY-STATE-RESET-STREAM-UNKNOWN` | reset state was given a stream the pipeline does not select and holds no state for, so nothing was reset. | Use one of the streams the message lists. clyote list streams shows the ones the pipeline has. |
+| `CLY-STATE-RESET-STREAM-UNKNOWN` | reset state was given a stream the pipeline does not select and holds no state for, or a name that streams of several namespaces share, so nothing was reset. | Use one of the streams the message lists. clyote list streams shows the ones the pipeline has. |
 
 ## status
 

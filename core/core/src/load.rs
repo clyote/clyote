@@ -52,7 +52,7 @@ use mapping_value::*;
 pub use pipeline_document::{
     LoadPorts, LoadScope, ResolvedPipelineBlocks, StageInput, load_pipeline,
     load_pipeline_for_source, load_pipeline_stream, load_pipeline_with_family, load_stage,
-    read_pipeline_source, resolve_pipeline_blocks, stage_inputs,
+    read_pipeline_source, resolve_pipeline_blocks, selected_stream_label, stage_inputs,
 };
 pub(crate) use schema_files::hydrate_json_file_schemas;
 use source_documents::{

@@ -277,9 +277,9 @@ pub use schema_docs::{
     record_output_schema, reset_adoption_allowed,
 };
 pub use validation::{
-    labelled_by_stream, manifest_inputs_complete, read_verified_record, secret_versions_are_safe,
-    stream_key, stream_key_of_label, stream_label, valid_digest, valid_identity, valid_segment,
-    valid_stream_key,
+    find_stream_key, labelled_by_stream, manifest_inputs_complete, read_verified_record,
+    secret_versions_are_safe, stream_key, stream_key_of_label, stream_label, valid_digest,
+    valid_identity, valid_segment, valid_stream_key,
 };
 pub use view::{
     CursorPreflight, VisibleStream, preflight_full_refresh, preflight_incremental,

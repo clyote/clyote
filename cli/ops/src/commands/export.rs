@@ -18,7 +18,7 @@ use std::time::Duration;
 #[cfg(any(feature = "local", feature = "gcs"))]
 use clyote_core::commit::{
     CommitControlPort, CommitError, MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS, ObjectRef, StreamView,
-    parse_pointer_object, pointer_path, read_schema_document, stream_key_of_label, stream_label,
+    find_stream_key, parse_pointer_object, pointer_path, read_schema_document, stream_label,
     valid_digest, valid_identity, view_objects,
 };
 use clyote_core::diagnostic_registry::with_hint;
@@ -402,27 +402,38 @@ fn export_from_store<S: CommitControlPort>(
 
     // With `--stage`, `--stream` has already chosen the pipelines.
     if let Some(requested) = args.stream.as_deref().filter(|_| args.stage.is_none()) {
-        let by_label = stream_key_of_label(requested);
-        let wanted = if committed.iter().any(|(_, key, _)| key == requested) {
-            requested.to_owned()
-        } else {
-            by_label
+        let keys = committed.iter().map(|(_, key, _)| key.as_str());
+        // The raw key of a commit record is accepted as it is.
+        let found = match committed.iter().find(|(_, key, _)| key == requested) {
+            Some((_, key, _)) => Ok(Some(key.clone())),
+            None => find_stream_key(requested, keys),
         };
-        if !committed.iter().any(|(_, key, _)| *key == wanted) {
-            let existing = committed
-                .iter()
-                .map(|(_, key, _)| stream_label(key))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let message = format!("Unknown stream '{requested}'. Committed streams: {existing}.");
-            return Err(emit_error(
-                args,
-                json,
-                EXIT_USAGE,
-                "export_stream_unknown",
-                Some(&message),
-            ));
-        }
+        let wanted = match found {
+            Ok(Some(key)) => key,
+            missed => {
+                let message = match missed {
+                    Err(several) => format!(
+                        "Several streams are named '{requested}'. Name one of: {}.",
+                        several.join(", ")
+                    ),
+                    Ok(_) => format!(
+                        "Unknown stream '{requested}'. Committed streams: {}.",
+                        committed
+                            .iter()
+                            .map(|(_, key, _)| stream_label(key))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                };
+                return Err(emit_error(
+                    args,
+                    json,
+                    EXIT_USAGE,
+                    "export_stream_unknown",
+                    Some(&message),
+                ));
+            }
+        };
         committed.retain(|(_, key, _)| *key == wanted);
     }
 
