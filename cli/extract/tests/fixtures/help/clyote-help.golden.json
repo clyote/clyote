@@ -418,13 +418,6 @@
           "help": "Replace the manifest when its file exists"
         },
         {
-          "long": "--report-json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Emit a JSON report to stderr, keeping stdout available for the YAML of `--plan`. A refusal is one JSON array of diagnostics, each with `code`, `document`, `path` and `message`"
-        },
-        {
           "long": "--from-openapi",
           "value_name": "FILE|URL",
           "value_type": "string",
@@ -527,10 +520,6 @@
         [
           "--from-registry",
           "--records-path"
-        ],
-        [
-          "--from-registry",
-          "--report-json"
         ],
         [
           "--from-registry",

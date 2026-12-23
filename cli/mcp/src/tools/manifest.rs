@@ -8,7 +8,7 @@ use super::*;
 use crate::child::STDOUT_CAP;
 use crate::report::leading_code;
 
-/// The reply of a command that prints a manifest and, with `--report-json`, one JSON object on
+/// The reply of a command that prints a manifest and, with `--json`, one JSON object on
 /// standard error: the manifest text, and that object as `report`. Any other structured event of
 /// standard error, such as a telemetry warning, stays under `events`.
 pub(super) fn manifest_with_report(captured: Captured) -> Reply {
@@ -101,7 +101,7 @@ pub(super) fn create_manifest(
         if !writes {
             argv.push("--plan".into());
         }
-        argv.extend(words(&["--offline", "--report-json"]));
+        argv.extend(words(&["--offline", "--json"]));
         if writes {
             argv.push(path_flag("--dir", admitted.path("dir")));
             arguments.flag("force", "--force", &mut argv);

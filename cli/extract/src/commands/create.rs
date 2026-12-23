@@ -83,7 +83,7 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
 
 fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     let ManifestArgs {
-        flags,
+        mut flags,
         from_openapi,
         from_registry,
         dir,
@@ -111,6 +111,10 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         }
         ExitCode::from(EXIT_USAGE)
     };
+    if flags.report_json {
+        eprintln!("`--report-json` is now `--json`; the old name goes away in a later release.");
+    }
+    flags.report_json |= json;
     if flags.id.is_none() && from_openapi.is_none() {
         return needs_name("");
     }

@@ -257,7 +257,7 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
             "https://docs.example.test/orders-api",
             "--out",
             MANIFEST,
-            "--report-json",
+            "--json",
         ],
     );
     let text = succeeded(&created, "create manifest");
@@ -428,7 +428,7 @@ fn a_refusal_writes_nothing_and_names_the_field() {
             "orders=orders",
             "--out",
             MANIFEST,
-            "--report-json",
+            "--json",
         ],
     );
     assert_eq!(refused.status.code(), Some(2), "{}", rendered(&refused));
@@ -459,7 +459,7 @@ fn a_refusal_writes_nothing_and_names_the_field() {
     );
     assert!(!workspace.path(MANIFEST).exists());
 
-    // Without --report-json the same refusals are text lines, and stdout stays empty.
+    // Without --json the same refusals are text lines, and stdout stays empty.
     let text = clyote(
         &workspace,
         &[

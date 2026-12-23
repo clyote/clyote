@@ -17,6 +17,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Changed
 
 - `clyote validate NAME` and `clyote validate FILE` still run and print one line with the new form. They go away in a later release.
+- `clyote create manifest --json` gives the JSON report that `--report-json` gave. `--report-json` still works and prints one line with the new name; it goes away in a later release.
 - Help names what a position takes: `[PIPELINE]`, `[MANIFEST]`, `[STAGE]` or `[DESTINATION]`, not `[NAME]`.
 - A command that needs a pipeline and finds several says so in one message, with their names.
 - Every command that reads the committed state of a pipeline that never ran, `status`, `list runs`, `show run`, `show state`, `list repairs`, `repair`, `reset state`, `export` and `ops clean`, says that nothing is committed and gives the `clyote run` command. The code is still `pipeline_not_found`.

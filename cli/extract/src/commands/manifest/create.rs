@@ -77,9 +77,9 @@ pub(crate) struct CreateArgs {
     /// Replace the manifest when its file exists.
     #[arg(long)]
     pub(crate) force: bool,
-    /// Emit a JSON report to stderr, keeping stdout available for the YAML of `--plan`. A refusal is
-    /// one JSON array of diagnostics, each with `code`, `document`, `path` and `message`.
-    #[arg(long)]
+    /// The name `--json` had here: the report on standard error, and a refusal as one JSON array
+    /// of diagnostics, each with `code`, `document`, `path` and `message`.
+    #[arg(long, hide = true)]
     pub(crate) report_json: bool,
 }
 
@@ -214,7 +214,7 @@ pub(crate) fn planned(target: &Path, force: bool) -> String {
     }
 }
 
-/// The refusals as `create manifest` prints them: one line each, or with `--report-json` one JSON
+/// The refusals as `create manifest` prints them: one line each, or with `--json` one JSON
 /// array.
 pub(super) fn render(problems: &[Problem], report_json: bool) -> String {
     if report_json {

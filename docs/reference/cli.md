@@ -423,7 +423,7 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   existing file is replaced only with `--force` (otherwise `CLY-MANIFEST-CREATE-FILE-EXISTS`, also when
   another process creates the file while the manifest is being written: the file appears complete or not
   at all). The name of a manifest this binary ships is refused with `CLY-MANIFEST-ID-AMBIGUOUS`, also
-  with `--force`. `--report-json` prints a JSON report on stderr; a refusal is a JSON array of diagnostics
+  with `--force`. `--json` prints a JSON report on stderr; a refusal is a JSON array of diagnostics
   there, each with `code`, `document`, `path` (a JSON Pointer into the manifest) and `message`, and
   `hint` when the registry has an action for the code, and the command exits 2 without writing. The codes
   are `CLY-MANIFEST-CREATE-ID-INVALID`, `-BASE-URL-INVALID`, `-STREAM-INVALID`, `-REQUEST-INVALID`,
@@ -457,7 +457,7 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
     finishes it, and the exit code is 0.
   - The file is written once. A target that exists without `--force` is refused before any request,
     and an interrupted read leaves no file in the bundle.
-  - `--quiet` leaves out the steps, not what failed or the last line. `--report-json` adds
+  - `--quiet` leaves out the steps, not what failed or the last line. The `--json` report has
     `looked_at`: for each stream read, `stream`, `records_path`, `pagination` (its type), `schema`
     (its number of properties) and `problems`. What was not found is `null`, and the list is empty
     when nothing was read.
