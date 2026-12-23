@@ -1685,6 +1685,7 @@ dependencies = [
  "chrono",
  "clyote-core",
  "hex",
+ "serde_json",
  "sha2 0.11.3",
 ]
 
