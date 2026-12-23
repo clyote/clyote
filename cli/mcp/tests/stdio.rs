@@ -2243,7 +2243,7 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
     let invoked = std::fs::read_to_string(dir.join("bin/clyote-invoked.txt")).unwrap();
     for word in [
         "run --json",
-        "--stage=derived-items",
+        "enrich-pipeline.yaml.enrich.derived-items",
         "--with-enrich",
         "--max-runs=3",
         "--backfill=summary",

@@ -793,11 +793,13 @@ fn spans_of(sources: &[Source], found: &mut Emitted) {
     .iter()
     .map(|pattern| Regex::new(pattern).expect("span table pattern"))
     .collect();
-    // The same table names an operation that another crate also uses by its constant in
-    // `product::telemetry`.
-    let by_constant =
-        Regex::new(r"\bobserved\(\s*clyote_core::product::telemetry::(?P<constant>[A-Z_0-9]+)\b")
-            .expect("span constant pattern");
+    // The same table names an operation by its constant in `product::telemetry` when another crate
+    // uses it too, or when the architecture test counts no more literals: inside `observed(..)`, or
+    // as the `operation` of an `Observed` entry with its own start-failure class.
+    let by_constant = Regex::new(
+        r"(?:\bobserved\(|\boperation:)\s*clyote_core::product::telemetry::(?P<constant>[A-Z_0-9]+)\b",
+    )
+    .expect("span constant pattern");
     let declared =
         Regex::new(r##"pub const (?P<constant>[A-Z_0-9]+): &str = "(?P<name>clyote\.[a-z_.]+)";"##)
             .expect("span constant declaration pattern");

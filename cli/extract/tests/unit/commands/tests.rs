@@ -315,6 +315,9 @@ fn retry_delay_flag_is_refused_for_all_four_commands() {
     }
     #[derive(clap::Parser)]
     struct Run {
+        /// `--all` conflicts with a named pipeline, so both are read as `run` reads them.
+        #[command(flatten)]
+        name: clyote_runtime::pipeline_arg::PipelineName,
         #[command(flatten)]
         args: RunArgs,
     }

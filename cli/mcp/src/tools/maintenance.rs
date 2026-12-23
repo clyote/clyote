@@ -125,9 +125,8 @@ pub(super) fn ops_repartition(
         argv.push("--plan".into());
         argv.push(path_flag("--out", out));
     }
-    arguments.flag("stream", "--stream", &mut argv);
     arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
-    name_pipeline(&mut argv, admitted);
+    name_part(&mut argv, arguments, admitted, &["stream"]);
     ops_run(server, id, admitted, argv)
 }
 
@@ -163,7 +162,6 @@ pub(super) fn repair(
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["repair", "--json"]);
     for name in [
-        "stream",
         "from",
         "to",
         "step",
@@ -180,7 +178,7 @@ pub(super) fn repair(
     argv.push(plan_or_yes(
         arguments.value("plan") == Some(&Value::Bool(true)),
     ));
-    name_pipeline(&mut argv, admitted);
+    name_part(&mut argv, arguments, admitted, &["stream"]);
     Ok(command_report(clyote(server, id, admitted, argv)?))
 }
 

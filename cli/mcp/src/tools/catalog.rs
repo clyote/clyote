@@ -53,7 +53,8 @@ macro_rules! command_tool {
                 let positional: &[&str] = &[$($positional),*];
                 for property in &[$($property),*] as &[Property] {
                     let name = property.name;
-                    if matches!(property.kind, Kind::Confirm) || positional.contains(&name) || name == DETAILS {
+                    // A stage or a stream is said in the position of the Pipeline.
+                    if matches!(property.kind, Kind::Confirm) || positional.contains(&name) || name == DETAILS || name == "stage" || name == "stream" {
                         continue;
                     }
                     let flag = format!("--{}", name.replace('_', "-"));
@@ -69,6 +70,11 @@ macro_rules! command_tool {
                     argv.push("--".into());
                     // A value that is a file is named by the path the guard resolved.
                     argv.extend(positional.iter().filter_map(|name| {
+                        if *name == "pipeline"
+                            && let Some(part) = part_words(arguments, admitted.pipeline(), &["stage", "stream"]).pop()
+                        {
+                            return Some(part);
+                        }
                         let file = admitted.path(name);
                         if file.as_os_str().is_empty() {
                             arguments.text(name).map(OsString::from)

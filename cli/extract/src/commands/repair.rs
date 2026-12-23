@@ -152,11 +152,12 @@ pub(crate) fn repair(args: RepairArgs) -> ExitCode {
     // `-s` and the position name the stream where clap cannot see it.
     if abandon.is_some() == stream.is_some() {
         let message = if abandon.is_some() {
-            "`--abandon` ends a repair by its ID: name the pipeline alone."
+            "`--abandon` ends a repair by its ID: name the pipeline alone.".to_owned()
         } else {
-            "`clyote repair` needs a stream: name it as PIPELINE.STREAM."
+            let cli = clyote_core::product::command::CLI;
+            format!("`{cli} repair` needs a stream: name it as PIPELINE.STREAM.")
         };
-        return Refused::Said(message.to_owned()).print(json);
+        return Refused::Said(message).print(json);
     }
     if let Some(id) = abandon {
         if !plan && let Err(exit) = consent::require(yes, &abandon_question(&id), "repair", json) {

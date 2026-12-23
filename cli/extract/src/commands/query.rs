@@ -78,7 +78,7 @@ fn after_select(args: &mut QueryArgs) -> Result<(), &'static str> {
         return Err("`-s` and the position both name the pipeline: give one.");
     }
     if args.sql.is_none() && args.file.is_none() {
-        return Err("`clyote query` needs one SELECT, after the pipeline or in `--file`.");
+        return Err("`query` needs one SELECT, after the pipeline or in `--file`.");
     }
     Ok(())
 }

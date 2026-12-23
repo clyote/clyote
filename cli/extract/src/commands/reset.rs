@@ -37,10 +37,12 @@ pub(crate) fn run(args: ResetArgs, json: bool) -> ExitCode {
                 args.stream = stream;
                 state::reset_state(args)
             }
-            None => Refused::Said(
-                "`clyote reset state` needs a stream: name it as PIPELINE.STREAM.".to_owned(),
-            )
-            .print(json),
+            None => {
+                let cli = clyote_core::product::command::CLI;
+                let message =
+                    format!("`{cli} reset state` needs a stream: name it as PIPELINE.STREAM.");
+                Refused::Said(message).print(json)
+            }
         },
         Err(code) => code,
     }

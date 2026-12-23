@@ -120,8 +120,10 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
                 (Some(target), _) => target,
                 (None, [one]) => one.clone(),
                 (None, _) => {
-                    let message = "`clyote remove pipeline` removes one pipeline: name one.";
-                    return Refused::Said(message.to_owned()).print(json);
+                    let cli = clyote_core::product::command::CLI;
+                    let message =
+                        format!("`{cli} remove pipeline` removes one pipeline: name one.");
+                    return Refused::Said(message).print(json);
                 }
             };
             (plan_pipeline(&dir, &target), consent)
