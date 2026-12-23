@@ -59,19 +59,25 @@ fn report_error(args: &ImportArgs, message: String) -> String {
 /// for what the document leaves out, unless `--offline`.
 fn import_openapi(args: &ImportArgs) -> Result<(), Refusal> {
     let flags = &args.flags;
-    let (id, bytes, gaps) = super::openapi::bootstrap_manifest(
+    let super::openapi::Draft {
+        id,
+        bytes,
+        mut gaps,
+        documented,
+    } = super::openapi::bootstrap_manifest(
         &args.input,
         flags.id.as_deref(),
         args.address.as_deref(),
         flags,
     )?;
-    for gap in &gaps {
-        eprintln!("openapi gap: {gap}");
-    }
     let yaml = String::from_utf8(bytes).map_err(|_| "the draft manifest is not text".to_owned())?;
     let target = super::create::target(&args.dir, flags.out.as_deref(), &id);
+    let api = Api {
+        documented,
+        ..args.api.clone()
+    };
     let looked = look::before_writing(
-        &args.api,
+        &api,
         &id,
         &yaml,
         &target,
@@ -79,7 +85,17 @@ fn import_openapi(args: &ImportArgs) -> Result<(), Refusal> {
         args.plan,
         flags.report_json,
     )
-    .map_err(Refusal::Flags)?;
+    .map(|looked| {
+        looked.map(|mut found| {
+            found.settle_pagination(&mut gaps);
+            found
+        })
+    });
+    // Said after the reading, which fills some of them.
+    for gap in &gaps {
+        eprintln!("openapi gap: {gap}");
+    }
+    let looked = looked.map_err(Refusal::Flags)?;
     let yaml = looked.as_ref().map_or(&yaml, |found| &found.yaml);
     super::create::deliver(&target, yaml, flags.force, args.plan).map_err(|undelivered| {
         match undelivered.problem(&target) {

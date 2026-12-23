@@ -103,6 +103,16 @@ struct Operation<'a> {
     shape: Option<(Vec<String>, Value)>,
 }
 
+/// A draft manifest made from an OpenAPI 3 document.
+pub(crate) struct Draft {
+    pub(crate) id: String,
+    pub(crate) bytes: Vec<u8>,
+    /// What the draft could not carry over.
+    pub(crate) gaps: Vec<String>,
+    /// The streams whose records path the document gave, each with whether it has a list there.
+    pub(crate) documented: BTreeMap<String, bool>,
+}
+
 /// A draft manifest from an OpenAPI 3 document, and what the draft could not carry over. `id` names
 /// the manifest; without it the id comes from the file name. `address` is where the document was
 /// read from, when it was not a file. What `flags` say wins over what the document says.
@@ -111,7 +121,7 @@ pub(crate) fn bootstrap_manifest(
     id: Option<&str>,
     address: Option<&str>,
     flags: &CreateArgs,
-) -> Result<(String, Vec<u8>, Vec<String>), Refusal> {
+) -> Result<Draft, Refusal> {
     let mut problems = Vec::new();
     let given = super::create::given(flags, &mut problems);
     if !problems.is_empty() {
@@ -259,6 +269,7 @@ pub(crate) fn bootstrap_manifest(
     if !problems.is_empty() {
         return Err(Refusal::Flags(problems));
     }
+    let mut documented = BTreeMap::new();
     for (stream, operation) in streams.iter_mut().zip(&written) {
         // A records path the flags gave is where the records are; the schema follows it.
         let hand: Option<Vec<String>> = stream.get("records_path").and_then(|fields| {
@@ -272,6 +283,10 @@ pub(crate) fn bootstrap_manifest(
             (Some(fields), _) => schema_at(&doc, operation, &fields, &mut gaps)?,
             (None, Some((fields, schema))) => {
                 stream.insert("records_path".into(), json!(fields));
+                let array = operation
+                    .response
+                    .is_some_and(|response| response["type"] == "array");
+                documented.insert(operation.name.clone(), array || !fields.is_empty());
                 schema.clone()
             }
             (None, None) => json!({"type": "object"}),
@@ -318,7 +333,12 @@ pub(crate) fn bootstrap_manifest(
         out.push_str(&format!("# GAP: {gap}\n"));
     }
     out.push_str(&body);
-    Ok((source_id, out.into_bytes(), gaps))
+    Ok(Draft {
+        id: source_id,
+        bytes: out.into_bytes(),
+        gaps,
+        documented,
+    })
 }
 
 /// The operations the manifest is written from: those `--stream` names, or every one whose records

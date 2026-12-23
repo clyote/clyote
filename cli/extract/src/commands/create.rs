@@ -122,6 +122,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         offline,
         source_value,
         source_secret,
+        ..Default::default()
     };
     let written = match from_openapi {
         Some(location) => {

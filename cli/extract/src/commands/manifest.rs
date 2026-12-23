@@ -2,7 +2,7 @@
 //! `infer schema`.
 pub(crate) mod create;
 pub(crate) mod detect_pagination;
-mod edit;
+pub(crate) mod edit;
 pub(crate) mod import;
 pub(crate) mod infer_schema;
 pub(crate) mod look;
