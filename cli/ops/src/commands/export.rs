@@ -295,12 +295,12 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         })?;
         let declared = super::declared_control(&loaded)
             .map_err(|code| emit_error(args, json, EXIT_NOT_STARTED, code, None))?;
-        let mut store = clyote_gcs::GcsObjectStore::new(
-            destination.bucket.clone(),
-            clyote_gcs_client::GoogleStorageClient::default(),
-        )
-        .in_prefix(&destination.prefix)
-        .with_declared_control(declared);
+        // The client a run uses, so that the export reaches the same endpoint and identity.
+        let client = clyote_runtime::composition::gcs_client()
+            .map_err(|code| emit_error(args, json, EXIT_NOT_STARTED, code, None))?;
+        let mut store = clyote_gcs::GcsObjectStore::new(destination.bucket.clone(), client)
+            .in_prefix(&destination.prefix)
+            .with_declared_control(declared);
         return export_from_store(&mut store, &loaded, &pipelines, destination, args, json);
     }
 
