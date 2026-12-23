@@ -248,6 +248,46 @@ fn statuses(result: &Value) -> Vec<(&str, &str)> {
         .collect()
 }
 
+/// The `find_rows` command of a run, run as it is printed, reads the row it names.
+#[test]
+fn the_command_that_finds_the_rows_of_a_nulled_value_reads_them() {
+    let row = |id: u64, note: Value| json!({"id": id, "name": "bulbasaur", "updated_at": format!("2026-06-0{id}T00:00:00Z"), "note": note});
+    let bundle = Bundle::answering(
+        "found",
+        "SELECT id, name FROM items",
+        "string",
+        "",
+        vec![json!([row(1, json!("many")), row(2, json!(3))])],
+    );
+    // A column that cannot hold the text the source sends for row 1.
+    let path = bundle.dir.join("manifests/items-api/manifest.yaml");
+    let manifest = std::fs::read_to_string(&path).expect("the manifest");
+    let declared = "        updated_at: {type: string}\n";
+    assert!(manifest.contains(declared), "{manifest}");
+    let added = format!("{declared}        note: {{type: integer}}\n");
+    std::fs::write(&path, manifest.replace(declared, &added)).expect("write");
+
+    let (code, result, stderr) = bundle.run("key-1", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    let field = &result["null_values"][r#"[null,"items"]"#]["fields"][0];
+    assert_eq!(field["field"], "note", "{result}");
+    let command = field["find_rows"].as_str().expect("a command");
+    let (pipeline, sql) = command
+        .strip_prefix("clyote query ")
+        .and_then(|rest| rest.strip_suffix('"'))
+        .and_then(|rest| rest.split_once(" \""))
+        .unwrap_or_else(|| panic!("not a query command: {command}"));
+
+    let (code, stdout, stderr) = bundle.typed(&["query", pipeline, sql]);
+    assert_eq!(code, Some(0), "{command}: {stdout} {stderr}");
+    let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    let found = answer["records"].as_array().expect("records");
+    assert_eq!(found.len(), 1, "{command}: {answer}");
+    assert_eq!(found[0]["id"], 1, "{answer}");
+    assert_eq!(found[0]["note"], Value::Null, "{answer}");
+    assert_eq!(found[0]["_clyote_raw_id"], field["raw_ids"][0], "{answer}");
+}
+
 /// A stage changed to `output.write_mode: overwrite` over tables it merged before, then run again
 /// with a row gone from its input: the row is gone from the stage's table.
 #[test]

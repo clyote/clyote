@@ -263,3 +263,47 @@ fn native_values_written_as_null_are_counted_and_published_by_field() {
     bridge.page(0, &[json!({"id":4,"amount":2})]).unwrap();
     assert!(plan.schema_validation().last().is_empty());
 }
+
+#[test]
+fn what_the_source_replaced_is_named_by_the_raw_id_of_the_mapped_row() {
+    use crate::execution::{NullReason, RowNulls};
+    let mut plan = plan(true, true);
+    let schema = json!({"type":"object","properties":{
+        "id":{"type":"integer"},
+        "amount":{"type":"number"},
+        "day":{"type":["string","null"],"format":"date"}
+    }});
+    plan.mapper = Some(Mapper::compile_with_metadata(&schema, "parquet").unwrap());
+    let mut rows = Rows::default();
+    let mut bridge = NativeMetadataSink::new(&plan, &mut rows, context(&plan));
+    // The source wrote `day` of row 1 and `amount` of row 2 as null before the page.
+    let amount = RowNulls::of(["amount".to_owned()], NullReason::OutOfRange);
+    let day = RowNulls::of(["day".to_owned()], NullReason::InvalidDate);
+    assert!(bridge.replaced_in_next_page(0, &[(1, day), (2, amount)]));
+    bridge
+        .page(
+            0,
+            &[
+                json!({"id":1,"amount":null}),
+                json!({"id":2,"day":null}),
+                json!({"id":3,"amount":null}),
+            ],
+        )
+        .unwrap();
+    // The next page has notes of its own, or none.
+    bridge.page(0, &[json!({"id":4,"amount":"bad"})]).unwrap();
+    let mut report = crate::execution::ExecutionReport::default();
+    bridge.report_nulled(&mut report);
+    let nulled = &report.nulled_values[&0];
+    let ids = |field: &str, reason: NullReason| {
+        nulled.reasons[&(field.to_owned(), reason)].raw_ids.clone()
+    };
+    let id = |row: usize| rows.0[row]["_clyote_raw_id"].as_str().unwrap().to_owned();
+    assert_eq!(ids("day", NullReason::InvalidDate), [id(1)]);
+    // The null the source wrote in the place of `amount` counts once, as replaced.
+    assert_eq!(ids("amount", NullReason::OutOfRange), [id(2)]);
+    assert_eq!(ids("amount", NullReason::TypeMismatch), [id(3)]);
+    assert_eq!(nulled.rows, 3);
+    // The first row came from the source with no `amount`: nothing was replaced there.
+    assert_eq!(nulled.null_in_source["amount"], 1);
+}

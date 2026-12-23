@@ -875,7 +875,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     }
                 }
                 let record = &record;
-                let (mapped, nulled_fields) = if let Some(context) = &context {
+                let (mapped, nulls) = if let Some(context) = &context {
                     mapper.map_record_with_context_as_sent(
                         index,
                         first_ordinal + offset,
@@ -895,7 +895,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     )
                 }
                 .map_err(ExecutionError::Mapping)?;
-                nulled.note_row(&nulled_fields);
+                if !nulls.is_empty() {
+                    let id = mapped
+                        .get(crate::output_contract::RAW_ID_COLUMN)
+                        .and_then(Value::as_str);
+                    nulled.note_row(id, &nulls);
+                }
                 Ok::<_, ExecutionError>(mapped)
             })
             .collect::<Result<Vec<Value>>>()?;

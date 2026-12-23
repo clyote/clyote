@@ -94,7 +94,13 @@ pub(crate) mod quality_sink;
 pub use quality_plan::quality_failure;
 mod repair_defaults;
 mod repair_range;
+mod replaced;
 pub use repair_defaults::{DEFAULT_REPAIR_STEP, RepairDefaults, RepairPartitions};
+pub use replaced::{
+    FieldNulls, MAX_IDS_PER_FIELD, MAX_PAIRS_LISTED, MAX_PAIRS_WITH_IDS, MAX_SOURCE_NULLS_LISTED,
+    NULLS_RECORD_VERSION, Named, NullReason, NullsRecord, Replaced, RowNulls, StreamNulls,
+    nulls_record_path,
+};
 mod request;
 pub use repair_range::{
     RangePosition, RecordVerdict, RepairDataCountError, RepairDisposition, RepairOptions,

@@ -371,6 +371,24 @@ pub trait RecordSink {
         Ok(false)
     }
 
+    /// What the source itself replaced by null in rows of the next page of this stream, by row
+    /// offset in that page: a date no calendar has, for one. A sink that keeps it, to name the
+    /// rows, answers `true`; otherwise the source counts it in its own report. A sink that wraps
+    /// another forwards this.
+    fn replaced_in_next_page(
+        &mut self,
+        _stream_index: usize,
+        _rows: &[(usize, super::RowNulls)],
+    ) -> bool {
+        false
+    }
+
+    /// What a destination that maps its own rows wrote as null since the last call, by source
+    /// index. A sink that wraps another forwards this.
+    fn take_replaced_values(&mut self) -> BTreeMap<usize, super::NulledValues> {
+        BTreeMap::new()
+    }
+
     fn destination_buffer_metrics(&self) -> DestinationBufferMetrics {
         DestinationBufferMetrics::default()
     }

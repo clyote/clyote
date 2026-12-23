@@ -4,8 +4,8 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::bigquery_planner::{
-    OutputMetadata, RecordError, SchemaError, WriteMode, map_output_record, output_schema,
-    project_schema, quote_identifier,
+    OutputMetadata, RecordError, SchemaError, WriteMode, map_output_record,
+    map_output_record_counted, output_schema, project_schema, quote_identifier,
 };
 
 /// The destination's write modes are the core `WriteMode`: the same variants and the same
@@ -214,6 +214,16 @@ impl DestinationConfig {
         key_fields: &[&str],
     ) -> Result<Value, RecordError> {
         map_output_record(&self.schema, record, metadata, key_fields)
+    }
+
+    /// [`Self::map_configured_record`], and what was written as null in the row.
+    pub fn map_configured_record_counted(
+        &self,
+        record: &Value,
+        metadata: &OutputMetadata,
+        key_fields: &[&str],
+    ) -> Result<(Value, clyote_core::execution::RowNulls), RecordError> {
+        map_output_record_counted(&self.schema, record, metadata, key_fields)
     }
 }
 

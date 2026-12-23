@@ -1,4 +1,5 @@
 use crate::digest::sha256_hex;
+use crate::execution::{NullReason, Replaced, RowNulls};
 use jsonschema::Validator;
 use serde_json::{Map, Value};
 use std::{collections::BTreeSet, sync::Arc};
@@ -813,9 +814,9 @@ impl Mapper {
             })
     }
 
-    /// The mapped record, and the names of the declared fields whose value was written as null
-    /// (see [`null_mistyped_values`](Self::null_mistyped_values)); the names are empty without a
-    /// lenient mapping.
+    /// The mapped record, and what was written as null in it (see
+    /// [`null_mistyped_values`](Self::null_mistyped_values)); nothing without a lenient
+    /// mapping.
     fn map_record_leniently(
         &self,
         stream_index: usize,
@@ -823,7 +824,7 @@ impl Mapper {
         record: &Value,
         generated: Map<String, Value>,
         lenient: Option<&[&str]>,
-    ) -> Result<(Value, Vec<String>), MappingError> {
+    ) -> Result<(Value, RowNulls), MappingError> {
         let source = record.as_object().ok_or_else(|| {
             MappingError::new("CLY-MAPPING-RECORD-INVALID", stream_index, record_index, "")
         })?;
@@ -890,7 +891,7 @@ impl Mapper {
             mapped.insert(name, value);
         }
         let mut mapped = Value::Object(mapped);
-        let nulled = lenient.map_or_else(Vec::new, |key_fields| {
+        let nulled = lenient.map_or_else(RowNulls::default, |key_fields| {
             self.null_mistyped_values(&mut mapped, key_fields)
         });
         if let Some(error) = self.validator.iter_errors(&mapped).next() {
@@ -962,14 +963,15 @@ impl Mapper {
     /// type is one, and so is a text that is not the date or time of its column. Only a whole
     /// top-level value is nulled, in an optional column outside `key_fields`, and only when a
     /// meta column records it; any other error (a constraint, a nested value, a required or key
-    /// column) still fails the record. Returns the names of the fields written as null, never a
-    /// value.
-    fn null_mistyped_values(&self, mapped: &mut Value, key_fields: &[&str]) -> Vec<String> {
+    /// column) still fails the record. Returns the fields written as null and why, never a value;
+    /// a value the source already held as null is told apart, because nothing was replaced.
+    fn null_mistyped_values(&self, mapped: &mut Value, key_fields: &[&str]) -> RowNulls {
+        let mut nulled = RowNulls::default();
         let Some(names) = &self.metadata_names else {
-            return Vec::new();
+            return nulled;
         };
         if self.validator.is_valid(mapped) && self.unreadable_temporals(mapped).next().is_none() {
-            return Vec::new();
+            return nulled;
         }
         let mut mistyped = self
             .validator
@@ -982,21 +984,33 @@ impl Mapper {
             })
             .filter_map(|error| top_level_field(&error.instance_path().to_string()))
             .collect::<std::collections::BTreeSet<_>>();
-        mistyped.extend(self.unreadable_temporals(mapped).map(str::to_owned));
+        let unreadable = self
+            .unreadable_temporals(mapped)
+            .map(str::to_owned)
+            .collect::<std::collections::BTreeSet<_>>();
+        mistyped.extend(unreadable.iter().cloned());
         let Some(object) = mapped.as_object_mut() else {
-            return Vec::new();
+            return nulled;
         };
         let mut changes = Vec::new();
-        let mut nulled = Vec::new();
         for name in mistyped {
             if !key_fields.contains(&name.as_str())
                 && self
                     .fields
                     .iter()
                     .any(|field| field.name == name && !field.required)
-                && object.remove(&name).is_some()
+                && let Some(removed) = object.remove(&name)
             {
-                nulled.push(name.clone());
+                if removed.is_null() {
+                    nulled.already_null.push(name.clone());
+                } else {
+                    let reason = if unreadable.contains(&name) {
+                        NullReason::InvalidDate
+                    } else {
+                        NullReason::TypeMismatch
+                    };
+                    nulled.replaced.push(Replaced::new(name.clone(), reason));
+                }
                 changes.push(
                     crate::output_contract::FieldChange {
                         field_name: name,

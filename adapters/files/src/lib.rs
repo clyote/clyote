@@ -40,7 +40,9 @@ use clyote_core::Diagnostic;
 use clyote_core::commit::{
     CommitError, CursorStateKind, MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS, StagedListing,
 };
-use clyote_core::execution::{ExecutionError, ExecutionOutcome, Limits, SyncMode};
+use clyote_core::execution::{
+    ExecutionError, ExecutionOutcome, ExecutionReport, Limits, RowNulls, SyncMode,
+};
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceObjectStore, SourceRunContext, SourceStreamDefinition,
@@ -781,6 +783,8 @@ fn execute_steps(
                 Err(_) => return Err(ExecutionError::Sink),
             };
             at.set(step::OBJECT_DECODE);
+            // Forget what an earlier decode on this thread left behind.
+            let _ = decode_tabular::take_replaced();
             let decoded = match &columns {
                 Some(declared) => {
                     decode::decode_declared_format(stream.format, bytes, declared, &options, budget)
@@ -822,6 +826,7 @@ fn execute_steps(
                 }
             };
             at.set(step::ROWS_EMIT);
+            let mut replaced = decode_tabular::take_replaced();
             if matches!(mode, clyote_core::execution::Mode::Discover) {
                 schema.get_or_insert(object_schema);
                 break;
@@ -831,7 +836,13 @@ fn execute_steps(
                 let _ = sink.typed_page(index, &RecordBatch::new_empty(object_schema.clone()))?;
             }
             for batch in &batches {
-                total_emitted = emit_batch(&mut sink, index, batch, limits.records, total_emitted)?;
+                total_emitted = emit_batch(
+                    (&mut sink, &mut outcome.report),
+                    index,
+                    (batch, &mut replaced),
+                    limits.records,
+                    total_emitted,
+                )?;
             }
             schema.get_or_insert(object_schema);
             read.insert(object_id(&object.path, object.generation));
@@ -933,9 +944,12 @@ fn arrow_schema_to_json_schema(schema: &arrow::datatypes::SchemaRef) -> Value {
 /// Hands one Arrow batch to the sink via `typed_page` when supported (`clyote-transform`/`clyote enrich`), or converts
 /// each row into JSON records for standard Clyote sinks (`clyote run`, `read`, `sample`, etc.).
 fn emit_batch(
-    sink: &mut dyn clyote_core::execution::RecordSink,
+    (sink, report): (
+        &mut dyn clyote_core::execution::RecordSink,
+        &mut ExecutionReport,
+    ),
     index: usize,
-    batch: &RecordBatch,
+    (batch, replaced): (&RecordBatch, &mut Vec<(usize, RowNulls)>),
     max_records: usize,
     already_emitted: usize,
 ) -> Result<usize, ExecutionError> {
@@ -948,6 +962,8 @@ fn emit_batch(
     }
     let records = decode_tabular::batch_to_json_records(batch)
         .map_err(|_| ExecutionError::SourceObjectIntegrity)?;
+    decode_tabular::note_unheld(batch, &records, replaced);
+    report.note_replaced(sink, index, replaced);
     sink.owned_page(index, records)?;
     Ok(next_total)
 }

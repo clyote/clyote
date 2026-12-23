@@ -320,8 +320,8 @@ impl Summary {
     }
 }
 
-/// Whether `export` reads what a destination of type `kind` holds.
-fn exports(kind: &str) -> bool {
+/// Whether `export` and `query` read what a destination of type `kind` holds.
+pub(super) fn exports(kind: &str) -> bool {
     [
         #[cfg(feature = "localfs")]
         clyote_local::LOCAL_DESTINATION_TYPE,
@@ -660,6 +660,12 @@ pub(super) fn extract(
         let is_reused = matches!(&result, Ok((_, true)));
         let quality = super::quality::last_report(&loaded, is_reused);
         let schema_validation = super::schema_validation::last(&loaded, is_reused);
+        let nulls = super::nulls::RunNulls::of(
+            &loaded,
+            &schema_validation,
+            args.shown_pipeline.as_deref().or(args.pipeline.as_deref()),
+            &run_id,
+        );
         let emitted_step_failure = result::is_failure_state(terminal_state).then(|| {
             step_failure
                 .clone()
@@ -802,6 +808,7 @@ pub(super) fn extract(
                             ResultNotes {
                                 quality: quality.as_ref(),
                                 schema_validation: &schema_validation,
+                                nulls: &nulls,
                                 schema_changes: &drift_applied,
                                 schema_undeclared: &undeclared_warnings,
                                 not_modified: &not_modified,
@@ -817,6 +824,9 @@ pub(super) fn extract(
                     super::insecure_transport::mark_result(&mut value, insecure);
                     super::quality::mark_result(&mut value, quality.as_ref());
                     super::schema_validation::mark_result(&mut value, &schema_validation);
+                    if manifest.status == clyote_core::commit::TerminalStatus::Succeeded {
+                        nulls.mark_result(&mut value);
+                    }
                     mark_not_modified(&mut value, &manifest, &not_modified);
                     mark_progress(&mut value, &manifest, progress.as_ref());
                     mark_warnings(&mut value, &page_warnings);
@@ -834,6 +844,7 @@ pub(super) fn extract(
                         ResultNotes {
                             quality: quality.as_ref(),
                             schema_validation: &schema_validation,
+                            nulls: &nulls,
                             schema_changes: &drift_applied,
                             schema_undeclared: &undeclared_warnings,
                             not_modified: &not_modified,
@@ -985,6 +996,8 @@ struct ResultNotes<'a> {
     quality: Option<&'a clyote_core::quality::QualityReport>,
     schema_validation:
         &'a std::collections::BTreeMap<String, clyote_core::execution::SchemaValidation>,
+    /// Which values were written as null, and how to find their rows.
+    nulls: &'a super::nulls::RunNulls,
     schema_changes: &'a [clyote_core::schema_drift::DriftDiagnostic],
     /// The fields the records carried that the schema does not declare, under `warn`.
     schema_undeclared: &'a [clyote_core::schema_drift::DriftDiagnostic],
@@ -1044,6 +1057,7 @@ fn print_run_result(
     let ResultNotes {
         quality,
         schema_validation,
+        nulls,
         schema_changes,
         schema_undeclared,
         not_modified,
@@ -1077,6 +1091,10 @@ fn print_run_result(
             super::insecure_transport::mark_result(value, insecure);
             super::quality::mark_result(value, quality);
             super::schema_validation::mark_result(value, schema_validation);
+            // The rows of a run that did not commit cannot be read.
+            if manifest.status == clyote_core::commit::TerminalStatus::Succeeded {
+                nulls.mark_result(value);
+            }
             mark_not_modified(value, manifest, not_modified);
             mark_progress(value, manifest, progress);
             mark_warnings(value, warnings);
@@ -1114,7 +1132,14 @@ fn print_run_result(
         super::quality::print_lines(console, report);
     }
     if !json {
-        super::schema_validation::print_lines(console, schema_validation);
+        let succeeded = manifest.status == clyote_core::commit::TerminalStatus::Succeeded;
+        super::schema_validation::print_lines(console, schema_validation, &|stream| {
+            if succeeded {
+                nulls.lines(stream)
+            } else {
+                Vec::new()
+            }
+        });
     }
 }
 

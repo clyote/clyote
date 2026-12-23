@@ -23,6 +23,7 @@ pub(crate) mod inspect;
 pub(crate) mod list;
 pub(crate) mod manifest;
 mod notify;
+pub(crate) mod nulls;
 pub(crate) mod open;
 mod parallel;
 pub(crate) mod pipeline;

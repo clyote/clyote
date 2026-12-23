@@ -12,8 +12,8 @@ use base64::Engine;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
-    CursorColumn, ExecutionError, ExecutionOutcome, Mode, SyncMode, check_cursor_column,
-    check_cursor_nulls, parse_cursor_time,
+    CursorColumn, ExecutionError, ExecutionOutcome, Mode, NullReason, RowNulls, SyncMode,
+    check_cursor_column, check_cursor_nulls, parse_cursor_time,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::row_filter;
@@ -924,6 +924,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         }
 
         let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
+        let mut nulls = Vec::new();
         let mut batch_bytes = 0usize;
         let mut max_cursor: Option<CursorValue> = None;
         let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
@@ -1000,6 +1001,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let emitted = batch.len();
                 context
                     .sink
+                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
+                context
+                    .sink
                     .owned_page(selected.source_index, std::mem::take(&mut batch))?;
                 outcome.report.records += emitted;
                 outcome.report.pages += 1;
@@ -1011,7 +1015,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     break;
                 }
             }
-            count_nulled(&mut outcome, selected.source_index, &nulled);
+            note_nulled(&mut nulls, batch.len(), nulled);
             batch.push(record);
             records_used += 1;
             total_bytes += record_bytes;
@@ -1024,6 +1028,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 }
                 check_control(&mut context)?;
                 let emitted = batch.len();
+                context
+                    .sink
+                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
                 context
                     .sink
                     .owned_page(selected.source_index, std::mem::take(&mut batch))?;
@@ -1042,6 +1049,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             }
             check_control(&mut context)?;
             let emitted = batch.len();
+            context
+                .sink
+                .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
             context.sink.owned_page(selected.source_index, batch)?;
             outcome.report.records += emitted;
             outcome.report.pages += 1;
@@ -1236,11 +1246,10 @@ pub(crate) fn row_to_json(row: &Row) -> (Value, Vec<String>) {
     (Value::Object(obj), nulled)
 }
 
-/// Counts in the run's report a delivered record with values written as null here.
-pub(crate) fn count_nulled(outcome: &mut ExecutionOutcome, source_index: usize, fields: &[String]) {
+/// Notes the values written as null here ([`row_to_json`]) in the row at `row` of the next page.
+pub(crate) fn note_nulled(nulls: &mut Vec<(usize, RowNulls)>, row: usize, fields: Vec<String>) {
     if !fields.is_empty() {
-        let nulled = outcome.report.nulled_values.entry(source_index);
-        nulled.or_default().note_row(fields);
+        nulls.push((row, RowNulls::of(fields, NullReason::InvalidDate)));
     }
 }
 

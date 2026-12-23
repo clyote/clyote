@@ -1,5 +1,6 @@
 //! Mapping source records and their metadata to BigQuery REST row values.
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use clyote_core::execution::{NullReason, Replaced, RowNulls};
 use clyote_core::mapping::RecordContext;
 use clyote_core::output_contract::{
     CONTROL_COLUMNS, Cell, ChangeType, ControlValues, FieldChange, PAYLOAD_COLUMN, ReasonType,
@@ -88,7 +89,7 @@ impl OutputMetadata {
 /// representation. INT64/NUMERIC values use decimal strings; JSON values stay
 /// native JSON objects/arrays; timestamp values normalize to UTC.
 pub fn map_record(schema: &Value, record: &Value) -> Result<Value, RecordError> {
-    map_record_with(schema, record, None).map(|(mapped, _)| mapped)
+    map_record_with(schema, record, None).map(|(mapped, ..)| mapped)
 }
 
 /// [`map_record`], or (`lenient`, with the stream's key fields) as many warehouse loaders write
@@ -99,7 +100,7 @@ fn map_record_with(
     schema: &Value,
     record: &Value,
     lenient: Option<&[&str]>,
-) -> Result<(Value, Vec<FieldChange>), RecordError> {
+) -> Result<(Value, Vec<FieldChange>, RowNulls), RecordError> {
     let object = schema
         .as_object()
         .ok_or_else(|| RecordError { path: "/".into() })?;
@@ -126,6 +127,7 @@ fn map_record_with(
     }
     let mut mapped = Map::new();
     let mut changes = Vec::new();
+    let mut nulls = RowNulls::default();
     for (name, property) in properties {
         let Some(value) = source.get(name) else {
             if required.contains(&name.as_str()) {
@@ -146,6 +148,12 @@ fn map_record_with(
                 if lenient.is_some_and(|keys| !keys.contains(&name.as_str()))
                     && !required.contains(&name.as_str()) =>
             {
+                if value.is_null() {
+                    nulls.already_null.push(name.clone());
+                } else {
+                    let reason = null_reason(kind, value);
+                    nulls.replaced.push(Replaced::new(name.clone(), reason));
+                }
                 changes.push(FieldChange {
                     field_name: name.clone(),
                     change_type: ChangeType::Nulled,
@@ -159,7 +167,17 @@ fn map_record_with(
             }
         }
     }
-    Ok((Value::Object(mapped), changes))
+    Ok((Value::Object(mapped), changes, nulls))
+}
+
+/// Why a value that is not null does not fit a column of `kind`.
+fn null_reason(kind: &str, value: &Value) -> NullReason {
+    match kind {
+        "DATE" | "TIME" | "DATETIME" | "TIMESTAMP" if value.is_string() => NullReason::InvalidDate,
+        "NUMERIC" if value.is_number() => NullReason::OutOfRange,
+        "INT64" if value.is_u64() => NullReason::OutOfRange,
+        _ => NullReason::TypeMismatch,
+    }
 }
 
 /// Add the columns of the output contract to a natively mapped record: an optional value its
@@ -173,7 +191,17 @@ pub fn map_output_record(
     metadata: &OutputMetadata,
     key_fields: &[&str],
 ) -> Result<Value, RecordError> {
-    let (mut mapped, changes) = map_record_with(source_schema, record, Some(key_fields))?;
+    map_output_record_counted(source_schema, record, metadata, key_fields).map(|(mapped, _)| mapped)
+}
+
+/// [`map_output_record`], and what was written as null in the row (never a value).
+pub fn map_output_record_counted(
+    source_schema: &Value,
+    record: &Value,
+    metadata: &OutputMetadata,
+    key_fields: &[&str],
+) -> Result<(Value, RowNulls), RecordError> {
+    let (mut mapped, changes, nulls) = map_record_with(source_schema, record, Some(key_fields))?;
     let row = mapped
         .as_object_mut()
         .expect("record mapper returns object");
@@ -216,7 +244,7 @@ pub fn map_output_record(
         };
         row.insert(column.name.to_owned(), value);
     }
-    Ok(mapped)
+    Ok((mapped, nulls))
 }
 
 fn map_value(kind: &str, nullable: bool, value: &Value) -> Result<Value, ()> {

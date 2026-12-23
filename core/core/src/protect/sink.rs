@@ -10,9 +10,9 @@ use crate::dedup::DeduplicationInput;
 use crate::execution::{
     AdmissionRefusal, BudgetRefusal, CommittedObject, CursorBeyondCeiling, DateCursor,
     DeduplicationProgress, DestinationBufferMetrics, DestinationFormat, ExecutionError,
-    FileSinkProvider, MemoryBudget, MemoryPermit, PartitionEvictions, ProtectFault, RecordSink,
-    RepairWindowCommit, RepairWindowCommitted, SchemaValidation, SecretPort,
-    SourceSchemaObservation,
+    ExecutionReport, FileSinkProvider, MemoryBudget, MemoryPermit, NulledValues,
+    PartitionEvictions, ProtectFault, RecordSink, RepairWindowCommit, RepairWindowCommitted,
+    RowNulls, SchemaValidation, SecretPort, SourceSchemaObservation,
 };
 use crate::output_contract::COLUMN_PREFIX;
 use crate::sources::RecordShape;
@@ -173,6 +173,19 @@ impl<'a> SourceSink<'a> {
             .map(|record| Ok(guard.clear(record)?.0.into_value()))
             .collect::<Result<Vec<_>>>()?;
         self.inner.owned_page(stream_index, records)
+    }
+
+    /// Say what the source replaced by null in rows of the next page it delivers, by row offset,
+    /// and empty `rows`. A run that commits keeps it to name those rows; where nothing does, as in
+    /// a sample, it is counted in the source's `report`. Protecting a page keeps its rows, so the
+    /// offsets stand.
+    pub fn note_replaced(
+        &mut self,
+        report: &mut ExecutionReport,
+        stream_index: usize,
+        rows: &mut Vec<(usize, RowNulls)>,
+    ) {
+        report.note_replaced(self, stream_index, rows);
     }
 
     /// A protected stream takes no typed page: its source hands its rows over as records.
@@ -378,6 +391,12 @@ impl RecordSink for SourceSink<'_> {
     }
     fn schema_validations(&mut self, validations: &BTreeMap<usize, SchemaValidation>) {
         self.inner.schema_validations(validations);
+    }
+    fn replaced_in_next_page(&mut self, stream_index: usize, rows: &[(usize, RowNulls)]) -> bool {
+        self.inner.replaced_in_next_page(stream_index, rows)
+    }
+    fn take_replaced_values(&mut self) -> BTreeMap<usize, NulledValues> {
+        self.inner.take_replaced_values()
     }
     fn partition_states_evicted(&mut self, stream_index: usize, count: usize) {
         self.inner.partition_states_evicted(stream_index, count);

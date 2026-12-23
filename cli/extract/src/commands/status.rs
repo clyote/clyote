@@ -86,16 +86,38 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
                     );
                     if code == EXIT_SUCCESS {
                         super::quality::add_to_status(&mut control, &loaded, &mut value);
+                        super::nulls::add_to_status(
+                            &mut control,
+                            &loaded,
+                            &shown_pipeline(args.pipeline.as_deref()),
+                            &mut value,
+                        );
                     }
                     (code, value)
                 }
-                None => runs_of_existing(
-                    &mut control,
-                    &location,
-                    &loaded.pipeline_id,
-                    args.limit as usize,
-                    &cancellation,
-                ),
+                None => {
+                    let (code, mut value) = runs_of_existing(
+                        &mut control,
+                        &location,
+                        &loaded.pipeline_id,
+                        args.limit as usize,
+                        &cancellation,
+                    );
+                    // `status` shows the newest run: with what it wrote as null. A longer list
+                    // stays one read for each run.
+                    if code == EXIT_SUCCESS
+                        && args.limit == 1
+                        && let Some(run) = value["runs"].get_mut(0)
+                    {
+                        super::nulls::add_to_status(
+                            &mut control,
+                            &loaded,
+                            &shown_pipeline(args.pipeline.as_deref()),
+                            run,
+                        );
+                    }
+                    (code, value)
+                }
             }
         }
     };
@@ -139,6 +161,13 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         }
     }
     ExitCode::from(EXIT_SUCCESS)
+}
+
+/// What a command that follows calls the Pipeline at `path`.
+fn shown_pipeline(path: Option<&std::path::Path>) -> String {
+    super::selected_pipeline(path)
+        .map(|path| super::run::status_argument(&path))
+        .unwrap_or_default()
 }
 
 /// The listing of a Pipeline that has no run of its own.
@@ -582,6 +611,9 @@ fn print_run(run_id: &str, value: &serde_json::Value) {
         println!("Outcome code: {code}");
     }
     for line in super::quality::status_lines(value) {
+        println!("{line}");
+    }
+    for line in super::nulls::status_lines(value) {
         println!("{line}");
     }
     if let Some(diagnostic) = value.get("http_error").and_then(|value| {

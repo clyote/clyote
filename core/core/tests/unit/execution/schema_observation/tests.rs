@@ -1,4 +1,11 @@
 use super::*;
+
+fn fields(names: &[&str]) -> RowNulls {
+    RowNulls::of(
+        names.iter().map(|&name| name.to_owned()),
+        NullReason::TypeMismatch,
+    )
+}
 #[test]
 fn source_schema_observations_reject_invalid_persisted_counters() {
     for value in [
@@ -25,7 +32,7 @@ fn a_validation_lists_the_twenty_fields_with_most_nulled_values_and_counts_the_r
     for number in 0..25_usize {
         // field 00 has 1 value, field 24 has 25: the five fields with fewest go to the rest.
         for _ in 0..=number {
-            nulled.note_row(&[format!("field_{number:02}")]);
+            nulled.note_row(None, &fields(&[&format!("field_{number:02}")]));
         }
     }
     let validation = SchemaValidation::of(
@@ -48,10 +55,10 @@ fn a_validation_lists_the_twenty_fields_with_most_nulled_values_and_counts_the_r
 #[test]
 fn a_row_counts_once_whatever_the_number_of_its_nulled_values() {
     let mut nulled = NulledValues::default();
-    nulled.note_row(&[]);
+    nulled.note_row(None, &fields(&[]));
     assert!(nulled.is_empty());
-    nulled.note_row(&["a".to_owned(), "b".to_owned()]);
-    nulled.note_row(&["a".to_owned()]);
+    nulled.note_row(None, &fields(&["a", "b"]));
+    nulled.note_row(None, &fields(&["a"]));
     assert_eq!(nulled.rows, 2);
     assert_eq!(nulled.by_field["a"], 2);
     assert_eq!(nulled.by_field["b"], 1);
@@ -71,8 +78,8 @@ fn the_invalid_records_never_count_one_record_twice_and_a_snapshot_gives_its_dif
         }),
         Some(&{
             let mut nulled = NulledValues::default();
-            nulled.note_row(&["amount".to_owned()]);
-            nulled.note_row(&["amount".to_owned()]);
+            nulled.note_row(None, &fields(&["amount"]));
+            nulled.note_row(None, &fields(&["amount"]));
             nulled
         }),
     );
@@ -115,4 +122,22 @@ fn the_slot_keeps_the_latest_snapshot_and_forgets_it_when_a_run_begins() {
     assert_eq!(copy.last()[&0].examined, 1, "the clones of a plan share it");
     copy.begin();
     assert!(slot.last().is_empty());
+}
+
+#[test]
+fn a_null_of_the_source_is_not_a_replaced_value_and_the_record_is_still_invalid() {
+    let mut nulled = NulledValues::default();
+    nulled.note_row(
+        None,
+        &RowNulls {
+            replaced: Vec::new(),
+            already_null: vec!["amount".to_owned()],
+        },
+    );
+    nulled.note_row(None, &fields(&["amount"]));
+    let validation = SchemaValidation::of(None, Some(&nulled));
+    assert_eq!(validation.rows_with_nulled_values, 1);
+    assert_eq!(validation.nulled_values(), 1);
+    // The `valid_records` check judges as before: both rows hold a null they may not.
+    assert_eq!(validation.invalid_records(), 2);
 }

@@ -261,6 +261,18 @@ impl RecordSink for QualitySink<'_> {
         self.inner.source_schema_observations(observations);
     }
 
+    fn replaced_in_next_page(
+        &mut self,
+        stream_index: usize,
+        rows: &[(usize, super::RowNulls)],
+    ) -> bool {
+        self.inner.replaced_in_next_page(stream_index, rows)
+    }
+
+    fn take_replaced_values(&mut self) -> BTreeMap<usize, super::NulledValues> {
+        self.inner.take_replaced_values()
+    }
+
     fn schema_validations(&mut self, validations: &BTreeMap<usize, super::SchemaValidation>) {
         self.run.schema_validations(validations);
         self.inner.schema_validations(validations);
