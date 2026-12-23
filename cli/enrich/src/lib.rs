@@ -36,6 +36,7 @@ mod output;
 pub mod plan;
 pub mod plans;
 mod progress;
+mod refused;
 pub mod run;
 pub mod spend;
 pub mod stats;

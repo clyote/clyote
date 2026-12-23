@@ -433,6 +433,14 @@ fn stop_diagnostic(stop: &StopReason, stage: &str) -> Diagnostic {
             "ENR-MODEL-AUTH-FAILED",
             "The model refused the credentials, so the evaluation stopped.",
         ),
+        StopReason::ModelNotFound(_) => (
+            "ENR-MODEL-NOT-FOUND",
+            "The server has no such model, so the evaluation stopped.",
+        ),
+        StopReason::RequestRejected(_) => (
+            "ENR-MODEL-REQUEST-REFUSED",
+            "The server refuses the model or the form of the request, so the evaluation stopped.",
+        ),
         StopReason::Cancelled
         | StopReason::Cache(_)
         | StopReason::Spend(_)
@@ -456,9 +464,11 @@ fn stop_diagnostic(stop: &StopReason, stage: &str) -> Diagnostic {
             reached.limit,
             reached.needed
         )),
-        StopReason::Ledger(detail) | StopReason::Cache(detail) | StopReason::Spend(detail) => {
-            diagnostic.with_detail(detail)
-        }
+        StopReason::Ledger(detail)
+        | StopReason::Cache(detail)
+        | StopReason::Spend(detail)
+        | StopReason::ModelNotFound(detail)
+        | StopReason::RequestRejected(detail) => diagnostic.with_detail(detail),
         _ => diagnostic,
     }
 }

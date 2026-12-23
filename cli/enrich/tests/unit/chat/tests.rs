@@ -127,6 +127,55 @@ fn unusable_answers_keep_their_charge_and_a_refused_key_stops() {
 }
 
 #[test]
+fn a_refused_request_is_told_apart_from_a_refused_text() {
+    use ModelErrorKind::{ModelNotFound, Permanent, RequestRejected};
+    for (status, body, kind) in [
+        (404, "{}", ModelNotFound),
+        (
+            400,
+            r#"{"error":{"code":"model_not_found"}}"#,
+            ModelNotFound,
+        ),
+        (
+            400,
+            r#"{"error":{"param":"response_format"}}"#,
+            RequestRejected,
+        ),
+        (
+            400,
+            r#"{"error":{"code":"unsupported_parameter","param":"max_tokens"}}"#,
+            RequestRejected,
+        ),
+        (
+            400,
+            r#"{"error":{"message":"\"example-model\" does not support chat"}}"#,
+            RequestRejected,
+        ),
+        (
+            400,
+            r#"{"error":{"code":"context_length_exceeded","param":"messages"}}"#,
+            Permanent,
+        ),
+        (
+            400,
+            r#"{"error":{"param":"max_tokens","message":"too large"}}"#,
+            Permanent,
+        ),
+        (400, "not json", Permanent),
+    ] {
+        let server = FakeVertex::start(vec![Reply {
+            status,
+            body: body.into(),
+            headers: Vec::new(),
+        }]);
+        let error = model(&server.endpoint, None)
+            .generate(&request())
+            .unwrap_err();
+        assert_eq!(error.kind, kind, "{status} {body}");
+    }
+}
+
+#[test]
 fn tokens_are_estimated_without_a_call_and_audio_is_refused() {
     let server = FakeVertex::start(Vec::new());
     let mut model = model(&server.endpoint, None);

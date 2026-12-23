@@ -21,7 +21,7 @@ use clyote_runtime::composition::LazySecrets;
 use reqwest::header::{AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
 use serde_json::{Value, json};
 
-use crate::vertex::{http_error, json_schema, response_validator};
+use crate::vertex::{error_body, http_error, json_schema, response_validator};
 
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 /// The bytes of one token in the local estimate. The request has no call that counts tokens.
@@ -134,8 +134,18 @@ impl ChatModel {
             .headers()
             .get(RETRY_AFTER)
             .and_then(|value| value.to_str().ok());
-        if let Some(error) = http_error(response.status().as_u16(), retry_after, SystemTime::now())
-        {
+        let status = response.status().as_u16();
+        if let Some(mut error) = http_error(status, retry_after, SystemTime::now()) {
+            match status {
+                // The address of the request is the same for every row.
+                404 => error.kind = ModelErrorKind::ModelNotFound,
+                400 => {
+                    if let Some(kind) = refusal_of_every_row(&error_body(&mut response)) {
+                        error.kind = kind;
+                    }
+                }
+                _ => {}
+            }
             return Err(error);
         }
         if response
@@ -157,6 +167,28 @@ impl ChatModel {
         }
         serde_json::from_slice(&bytes).map_err(|_| invalid())
     }
+}
+
+/// What a `400` says about every request, when it is not about one input: the model, or a field
+/// that each request holds with the same value. Read from the closed fields of the error object;
+/// the one message looked at is Ollama's, which has no code for a model that does not chat.
+/// Anything else is about the row, such as a text over the context length or a refused content.
+fn refusal_of_every_row(body: &[u8]) -> Option<ModelErrorKind> {
+    let body: Value = serde_json::from_slice(body).ok()?;
+    let error = &body["error"];
+    let code = error["code"].as_str().unwrap_or_default();
+    let param = error["param"].as_str().unwrap_or_default();
+    let message = error["message"].as_str().unwrap_or_default();
+    if code == "model_not_found" {
+        return Some(ModelErrorKind::ModelNotFound);
+    }
+    (matches!(param, "model" | "response_format" | "temperature" | "seed")
+        || matches!(
+            code,
+            "unsupported_parameter" | "unsupported_value" | "invalid_json_schema"
+        )
+        || message.ends_with("does not support chat"))
+    .then_some(ModelErrorKind::RequestRejected)
 }
 
 /// The text of the user message. An audio part cannot be sent.

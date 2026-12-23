@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-967 codes in 115 families.
+970 codes in 116 families.
 
 ## adapter
 
@@ -854,7 +854,9 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `ENR-MODEL-AUTH-FAILED` | The model refused the credentials (401 or 403), so the run stopped and committed nothing. | Grant the caller the Vertex AI user role in the project, then run again. |
+| `ENR-MODEL-AUTH-FAILED` | The model refused the credentials (401 or 403), so the run stopped and committed nothing. | Check model.api_key_secret, or grant the caller the Vertex AI user role in the project, then run again. |
+| `ENR-MODEL-NOT-FOUND` | The server has no model of this name (404), so the run stopped and committed nothing. | Fix enrich.<stage>.model.name or model.endpoint; with Ollama, `ollama pull <name>`. Then run again. |
+| `ENR-MODEL-REQUEST-REFUSED` | The server refuses the model or a field every request holds (400), so the run stopped and committed nothing. | Use a chat model that takes a JSON schema, then run again. |
 
 ## mssql
 
@@ -1226,6 +1228,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-RETRY-BACKOFF-REGEX-INVALID` | A backoff regex fails to compile within Clyote's limits, such as look-around, backreferences, or a pattern over 512 bytes. | Use a pattern of at most 512 bytes that the Rust regex engine compiles, without look-around or backreferences. |
 | `CLY-RETRY-BACKOFF-TEMPLATE-UNSUPPORTED` | A backoff template reads a clock, stream, secret or other disallowed value, or does not render to a usable value. | Limit the template to the inputs its backoff rule allows, and keep secret values out of it. |
 | `CLY-RETRY-BACKOFF-UNSUPPORTED` | A backoff rule uses a strategy, field or value that Clyote does not run. | Use one to eight supported strategies, with supported fields and values. |
+
+## rows
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `ENR-ROWS-ALL-FAILED` | Every row that was asked failed, so the run committed nothing and the tables stay as they were. | Read the message of the run, fix the cause and run again: the paid results are cached. |
 
 ## run
 

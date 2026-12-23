@@ -240,8 +240,19 @@ impl Shared<'_, '_> {
             if !self.record_charge(charge) {
                 return None;
             }
-            if error.kind == ModelErrorKind::Auth {
-                self.stop(StopReason::Auth);
+            // An answer that every other row would get too: no further call is made.
+            let every_row = match error.kind {
+                ModelErrorKind::Auth => Some(StopReason::Auth),
+                ModelErrorKind::ModelNotFound => {
+                    Some(StopReason::ModelNotFound(request.model.clone()))
+                }
+                ModelErrorKind::RequestRejected => {
+                    Some(StopReason::RequestRejected(request.model.clone()))
+                }
+                _ => None,
+            };
+            if let Some(stop) = every_row {
+                self.stop(stop);
                 return None;
             }
             if error.retryable() {

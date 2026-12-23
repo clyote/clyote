@@ -13,7 +13,7 @@
 //! lease from this one: a tick every [`TICK`] and when item completions signal progress. The stage converts
 //! each batch into Arrow before releasing its input rows and model results.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -40,6 +40,7 @@ use crate::models::ModelFactory;
 use crate::notice::{self, Concern, Stop};
 use crate::plans::{BATCH_ROWS, Skips, TablePlan, Window, WindowFilter, input_count, item_limit};
 use crate::progress::Progress;
+use crate::refused::{Failure, SharedFailure};
 use crate::spend::Journal;
 use clyote_core::destinations::DestinationStore;
 
@@ -59,6 +60,8 @@ pub struct Totals {
     /// Rows enriched.
     pub items: u64,
     pub items_skipped_too_large: u64,
+    /// Rows in which an operation failed: status `failed` or `partial`.
+    pub items_failed: u64,
     /// The retries of the model calls, by the reason of each.
     pub retries: RetryReasons,
     /// The stage sets no `model.pricing`, so `cost_usd` says nothing about what was paid.
@@ -235,6 +238,8 @@ pub struct EnrichProducer {
     global: Option<Arc<dyn GlobalTokens>>,
     /// Where a stop at a token total is reported.
     limit: SharedLimit,
+    /// Where a stage that the model's answers stopped says why.
+    failed: SharedFailure,
 }
 
 impl EnrichProducer {
@@ -263,7 +268,15 @@ impl EnrichProducer {
             progress: false,
             global: None,
             limit: SharedLimit::default(),
+            failed: SharedFailure::default(),
         }
+    }
+
+    /// Reports why the model's answers stopped the stage in `failed`.
+    #[must_use]
+    pub(crate) fn with_failure(mut self, failed: SharedFailure) -> Self {
+        self.failed = failed;
+        self
     }
 
     /// Counts every call against the installation's total, and reports a stop at any total in
@@ -481,6 +494,9 @@ impl EnrichProducer {
                 .collect();
             let mut visited = false;
             let mut all_retryable = true;
+            let mut answered = false;
+            let mut failed_rows = 0u64;
+            let mut codes = BTreeSet::new();
             let mut done_items = 0u64;
             let mut progress = self.progress.then(|| {
                 Progress::new(
@@ -528,8 +544,21 @@ impl EnrichProducer {
                             window_items.saturating_sub(done_items),
                         ));
                     }
+                    if let Some(found) = Failure::of_stop(&stop, self.block.model.provider) {
+                        self.failed.set(found);
+                    }
                     return Err(stopped(&stop));
                 }
+                let mut broken = 0u64;
+                for row in &outcome.rows {
+                    answered |= matches!(row.status(), "succeeded" | "partial");
+                    failed_rows += u64::from(row.status() == "failed");
+                    broken += u64::from(matches!(row.status(), "failed" | "partial"));
+                    if row.status() == "failed" {
+                        codes.extend(error_codes(row));
+                    }
+                }
+                self.totals.lock().items_failed += broken;
                 all_retryable &= outcome
                     .rows
                     .iter()
@@ -554,6 +583,21 @@ impl EnrichProducer {
                     "ENR-CIRCUIT-OPEN",
                     &format!("/enrich/outputs/{table}"),
                     "Every row of the window failed on a retryable error, so the run committed nothing. The paid results are cached.",
+                ));
+            }
+            // Rows that are all empty would take the place of what the table holds.
+            if failed_rows > 0 && !answered {
+                // A batch failure is recorded, and no window would ask for it again.
+                if let Some((stage, _)) = &self.batch {
+                    stage.forget_failures()?;
+                }
+                self.failed
+                    .set(Failure::of_rows(&table, failed_rows, &codes));
+                return Err(refuse(
+                    &self.pipeline,
+                    "ENR-ROWS-ALL-FAILED",
+                    &format!("/enrich/outputs/{table}"),
+                    "Every row that was asked failed, so the run committed nothing. The paid results are cached.",
                 ));
             }
             adopt_batch_spend(&mut self.totals.lock(), &mut stats, &unaccounted);
@@ -780,6 +824,8 @@ pub(crate) fn stopped(stop: &StopReason) -> ExecutionError {
         // The model failed too many calls in a row. The paid results are cached.
         StopReason::CircuitOpen => stop_with_code(reason, "ENR-CIRCUIT-OPEN"),
         StopReason::Auth => stop_with_code(reason, "ENR-MODEL-AUTH-FAILED"),
+        StopReason::ModelNotFound(_) => stop_with_code(reason, "ENR-MODEL-NOT-FOUND"),
+        StopReason::RequestRejected(_) => stop_with_code(reason, "ENR-MODEL-REQUEST-REFUSED"),
         // The run never pays for a result it cannot keep.
         StopReason::Cache(_) => stop_with_code(reason, "ENR-RESULT-CACHE-FAILED"),
         StopReason::Spend(_) => stop_with_code(reason, "ENR-SPEND-STORE-FAILED"),
@@ -860,6 +906,18 @@ fn retryable_errors(row: &EnrichedRow) -> Option<bool> {
                 .iter()
                 .all(|error| error["retryable"].as_bool() == Some(true)),
     )
+}
+
+/// The codes of the errors recorded on `row`; none when the list does not read.
+fn error_codes(row: &EnrichedRow) -> Vec<String> {
+    row.columns
+        .get("_clyote_enrich_errors_json")
+        .and_then(Value::as_str)
+        .and_then(|text| serde_json::from_str::<Vec<Value>>(text).ok())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|error| error["code"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// One output row per enriched row: each declared column from the enrichment when it holds it,

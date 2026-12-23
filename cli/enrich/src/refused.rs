@@ -1,0 +1,90 @@
+//! What a person is told when a stage commits nothing because of what the model answered: the
+//! registered code and one sentence that names the model and what to do. The words are Clyote's;
+//! none of the server's text is in them.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use clyote_enrich::{Provider, StopReason};
+
+/// Said at the end of each sentence: what the failure left behind.
+const KEPT: &str = "Nothing was committed: the tables stay as they were.";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Failure {
+    /// The registered code of the refusal.
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+}
+
+impl Failure {
+    /// The failure of a stop that says no row can succeed; `None` for every other stop.
+    pub(crate) fn of_stop(stop: &StopReason, provider: Provider) -> Option<Self> {
+        let chat = provider == Provider::ChatCompletions;
+        let (code, said) = match stop {
+            StopReason::ModelNotFound(model) => (
+                "ENR-MODEL-NOT-FOUND",
+                if chat {
+                    format!(
+                        "The model `{model}` is not on the server (404). With Ollama: `ollama pull {model}`. Otherwise check model.name and model.endpoint."
+                    )
+                } else {
+                    format!(
+                        "The model `{model}` was not found (404). Check model.name, model.project and model.location."
+                    )
+                },
+            ),
+            StopReason::RequestRejected(model) => (
+                "ENR-MODEL-REQUEST-REFUSED",
+                format!(
+                    "The server refuses every request to the model `{model}` (400): the model or a field of the request is not accepted. Use a chat model that takes a JSON schema."
+                ),
+            ),
+            StopReason::Auth => (
+                "ENR-MODEL-AUTH-FAILED",
+                if chat {
+                    "The server refused the key (401 or 403). Check model.api_key_secret and what the key may use.".to_owned()
+                } else {
+                    "The model refused the credentials (401 or 403). Grant the caller the Vertex AI user role in the project.".to_owned()
+                },
+            ),
+            _ => return None,
+        };
+        Some(Self {
+            code,
+            message: format!("{said} {KEPT}"),
+        })
+    }
+
+    /// Every row of `table` that was asked failed. `codes` are the codes its rows hold.
+    pub(crate) fn of_rows(table: &str, rows: u64, codes: &BTreeSet<String>) -> Self {
+        let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
+        Self {
+            code: "ENR-ROWS-ALL-FAILED",
+            message: format!(
+                "No row of `{table}` was answered: {rows} row(s) failed ({}). {KEPT} Fix the cause, then run again.",
+                codes.join(", ")
+            ),
+        }
+    }
+}
+
+/// Where a stage reports its failure, for the command to print.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SharedFailure(Arc<Mutex<Option<Failure>>>);
+
+impl SharedFailure {
+    pub(crate) fn set(&self, failure: Failure) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert(failure);
+    }
+
+    pub(crate) fn get(&self) -> Option<Failure> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}

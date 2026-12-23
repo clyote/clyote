@@ -152,7 +152,12 @@ pub enum ModelErrorKind {
     InvalidRequest,
     /// Credentials missing, or the provider answered 401 or 403. A run-level stop.
     Auth,
-    /// Any other non-retryable provider answer, such as 400.
+    /// The provider has no such model (404). No row can succeed. A run-level stop.
+    ModelNotFound,
+    /// The provider refuses the model or the form of the request, which every row shares. A
+    /// run-level stop.
+    RequestRejected,
+    /// Any other non-retryable provider answer, such as a 400 about one input.
     Permanent,
     /// 429. Retryable, with an optional `Retry-After`.
     RateLimited,
@@ -197,6 +202,8 @@ impl ModelError {
         match self.kind {
             ModelErrorKind::InvalidRequest => "invalid_request",
             ModelErrorKind::Auth => "auth",
+            ModelErrorKind::ModelNotFound => "model_not_found",
+            ModelErrorKind::RequestRejected => "request_rejected",
             ModelErrorKind::Permanent => "permanent",
             ModelErrorKind::RateLimited => "rate_limited",
             ModelErrorKind::Unavailable => "unavailable",

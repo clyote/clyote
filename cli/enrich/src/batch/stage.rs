@@ -176,6 +176,15 @@ impl BatchStage {
         }
     }
 
+    /// Forgets the calls recorded as failed, so that the next run asks for them again. For a window
+    /// that commits nothing because no row was answered.
+    ///
+    /// # Errors
+    /// The store's failure.
+    pub(crate) fn forget_failures(&self) -> Result<(), ExecutionError> {
+        self.store.forget_failures().map_err(store_failed)
+    }
+
     /// One step of the window `items` of `table`. `progress` renews the run's lease between jobs.
     ///
     /// # Errors

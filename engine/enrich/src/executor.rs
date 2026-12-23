@@ -150,6 +150,10 @@ pub enum StopReason {
     CircuitOpen,
     /// The provider refused the credentials.
     Auth,
+    /// The provider has no model of this name, so no row can succeed.
+    ModelNotFound(String),
+    /// The provider refuses this model or the form of the request, so no row can succeed.
+    RequestRejected(String),
     /// The result cache failed.
     Cache(String),
     /// The store that records billed usage failed.
@@ -169,6 +173,8 @@ impl StopReason {
             Self::Ledger(_) => "ledger_unreachable",
             Self::CircuitOpen => "circuit_open",
             Self::Auth => "auth_failed",
+            Self::ModelNotFound(_) => "model_not_found",
+            Self::RequestRejected(_) => "request_rejected",
             Self::Cache(_) => "cache_failed",
             Self::Spend(_) => "spend_failed",
             Self::Checkpoint(_) => "checkpoint_failed",

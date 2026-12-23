@@ -116,8 +116,8 @@ greatest `order_by` wins; `_clyote_enrich_enriched_at` by default). The origin c
   counted as `no_file`. `list` and `pick` go together, and with them the single-file columns (`path`, `sha256`,
   `content_type`, `size`, `status`) are not named. The cache key and the operation digest do not change: they come
   from the model and the operation, and the audio is keyed by its own SHA-256.
-- A row that fails is committed with `_clyote_enrich_status` `failed` or `partial` and the error in
-  `_clyote_enrich_errors_json`. That holds for an error a repeat cannot fix (a blocked answer, an unsupported file), and
+- A row that fails, when others of the window were answered, is committed with `_clyote_enrich_status` `failed` or
+  `partial` and the error in `_clyote_enrich_errors_json`, and the run says how many (`rows_failed`). That holds for an error a repeat cannot fix (a blocked answer, an unsupported file), and
   also for one it could (a model that is overloaded) when other rows of the window succeeded: the cursor moves on, so
   the next run does not ask for that row again. Look at `_clyote_enrich_status` after a run, and use `--backfill` to ask
   again.
@@ -125,9 +125,16 @@ greatest `order_by` wins; `_clyote_enrich_enriched_at` by default). The origin c
   operation can take the name of a row column.
 - The run fails with exit code 3, commits nothing and leaves the cursor where it was when `enrich.<stage>.limits.max_calls_per_run`
   would be passed (`ENR-BUDGET-EXHAUSTED`), when 20 calls in a row fail (`ENR-CIRCUIT-OPEN`), when every row of the
-  window failed on a retryable error, when the model refuses the credentials (`ENR-MODEL-AUTH-FAILED`), or when the
-  installation's token ledger cannot be read or written (`ENR-TOKEN-LEDGER-UNREACHABLE`). Every paid result is already
-  in the cache, so the next run, under a new idempotency key, makes only the calls that are missing.
+  window failed on a retryable error, or when the installation's token ledger cannot be read or written
+  (`ENR-TOKEN-LEDGER-UNREACHABLE`). Every paid result is already in the cache, so the next run, under a new
+  idempotency key, makes only the calls that are missing.
+- It ends the same way, at once, on an answer that every row would get: the server has no model of that name (404,
+  `ENR-MODEL-NOT-FOUND`), it refuses the key (401 or 403, `ENR-MODEL-AUTH-FAILED`), or it refuses the model or a
+  field every request holds (400, `ENR-MODEL-REQUEST-REFUSED`). A 400 about one text, such as one that is too long,
+  fails that row only.
+- A run in which no row was answered is not a success either: every row that was asked failed, whatever the reason
+  (`ENR-ROWS-ALL-FAILED`). The tables stay as they were, also with `write_mode: overwrite`. In batch mode the
+  recorded failures are forgotten, so the next run submits those calls again.
 - A token limit (below) is not a failure. The run stops before the call that would pass it, publishes nothing, leaves
   the cursor where it was and ends with exit code 0, the status `limit_reached` and a `limit` object.
 - A SIGTERM stops the claiming of rows, lets the calls in flight finish and cache their results, and ends the run

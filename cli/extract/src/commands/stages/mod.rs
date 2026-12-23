@@ -911,6 +911,8 @@ fn copy(answer: &Value, entry: &mut Map<String, Value>) {
         "retryable",
         "retry_class",
         "limit",
+        "message",
+        "rows_failed",
         "provider_calls",
         "cache_hits",
         "cost_usd",
@@ -958,6 +960,10 @@ fn summary(answer: &Value) -> String {
             None => format!("{status}."),
         }
     };
+    if let (Some(failed), Some(items)) = (answer["rows_failed"].as_u64(), answer["items"].as_u64())
+    {
+        text.push_str(&format!(" {failed} of {items} rows failed."));
+    }
     if let (Some(calls), Some(cost)) = (
         answer["provider_calls"].as_u64(),
         answer["cost_usd"].as_f64(),

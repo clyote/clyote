@@ -1063,6 +1063,12 @@ pub fn retry_class(
             "CLY-QUERY-SQL-INVALID" | "CLY-QUERY-TABLE-AMBIGUOUS" | "CLY-QUERY-TABLE-UNKNOWN",
         ) => "input",
         Some("CLY-EXECUTION-SECRET" | "CLY-EXECUTION-EGRESS-REFUSED") => "config",
+        // The model's name, the form of the request or the key stays until somebody changes it.
+        Some("ENR-MODEL-AUTH-FAILED" | "ENR-MODEL-NOT-FOUND" | "ENR-MODEL-REQUEST-REFUSED") => {
+            "config"
+        }
+        // No row was answered: the same rows get the same answers.
+        Some("ENR-ROWS-ALL-FAILED") => "input",
         // The stage's refusals: a deadline or a cancellation may pass the next time; a limit or a
         // destination setting stays until it is changed; the SQL and the rows stay until fixed.
         // A replacement a stage refused reads the same committed rows again. An extraction's own
