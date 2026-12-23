@@ -346,7 +346,7 @@ A call the server refuses by itself has `status` `refused`, `cause` and `diagnos
 
 `enrich_taxonomy_propose` calls the same model, so it takes `confirm: <pipeline id>:taxonomy_propose`. Without it the call is the plan: the host and the model, the number of texts that would be sent, about how many calls and about what they cost, or `cost_unknown` without `model.pricing`. Both are estimates (`approximate`); the limit is the stage's token limit, in `ceiling`.
 
-A call that pays gets the variables the operator named with `--pass-env` and `--secret-env`, so the key of a `chat_completions` stage reaches it.
+A call that pays gets the variables the operator named with `--pass-env` and `--secret-env`, so the key of a `chat_completions` stage reaches it. The tool `check`, with `--allow-effects`, asks the model server of an `ollama` or `chat_completions` stage whether it has the model, only for a stage that takes no key.
 
 The operator reviews the `clyote enrich` Pipeline and sets its SHA-256 digest in `CLYOTE_ENRICH_MCP_PIPELINE_SHA256`, then starts MCP with `--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256`. `clyote enrich` reports USD cost using the prices in those approved bytes; its limits are in tokens, not in USD. Reapprove the digest whenever the Pipeline changes.
 

@@ -25,6 +25,10 @@ pub(crate) struct CheckArgs {
     /// Also send one marked test notice to each `notify` target.
     #[arg(long, conflicts_with = "replay")]
     notify: bool,
+    /// Ask only a model server that takes no key. The MCP server runs `check` with it, so that a
+    /// document it was handed sends no key anywhere without the operator's approval.
+    #[arg(long, hide = true)]
+    keyless_models: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -45,7 +49,7 @@ struct Models {
 /// Asks, for each enrich stage with a server of its own, whether it has the stage's model. The
 /// stage's tool does the asking, with the client a run uses. A Pipeline that does not load is
 /// reported by the source check.
-fn check_models(path: &Path) -> Models {
+fn check_models(path: &Path, keyless_only: bool) -> Models {
     use clyote_core::transform::{Tool, stages};
     use clyote_runtime::companion::{ToolValidation, validate_saying};
     let mut models = Models::default();
@@ -60,7 +64,8 @@ fn check_models(path: &Path) -> Models {
             .value
             .pointer("/model/provider")
             .and_then(Value::as_str);
-        if !matches!(provider, Some("chat_completions" | "ollama")) {
+        let keyed = stage.value.pointer("/model/api_key_secret").is_some();
+        if !matches!(provider, Some("chat_completions" | "ollama")) || (keyless_only && keyed) {
             continue;
         }
         let arguments = [
@@ -103,7 +108,9 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
     let reached = matches!(destination, Some(Ok(())));
     // A replay reaches nothing, and `--only` names a side that is not the model.
     let models = match execution.pipeline.as_deref() {
-        Some(path) if args.only.is_none() && execution.replay.is_none() => check_models(path),
+        Some(path) if args.only.is_none() && execution.replay.is_none() => {
+            check_models(path, args.keyless_models)
+        }
         _ => Models::default(),
     };
     // A Pipeline that does not load is reported by the source check, and sends nothing.
