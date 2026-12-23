@@ -61,7 +61,7 @@ fn a_value_already_null_in_the_source_is_counted_apart() {
         },
     );
     assert!(!values.is_empty());
-    assert_eq!((values.rows, values.rows_null_in_source_only), (0, 1));
+    assert_eq!((values.rows, values.rows_invalid), (0, 1));
     assert!(values.by_field.is_empty() && values.reasons.is_empty());
     let nulls = StreamNulls::of(&values, true).unwrap();
     assert_eq!(nulls.rows, 0);

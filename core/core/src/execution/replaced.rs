@@ -41,6 +41,12 @@ pub enum NullReason {
 }
 
 impl NullReason {
+    /// Whether `valid_records` counts a record with a value replaced for this reason
+    /// (see [`NulledValues::rows_invalid`]).
+    pub(super) fn invalidates(self) -> bool {
+        matches!(self, Self::TypeMismatch | Self::InvalidDate)
+    }
+
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {

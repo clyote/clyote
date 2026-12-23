@@ -5,6 +5,7 @@ use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::stream_label;
 use clyote_core::execution::{NullReason, NullsRecord, SchemaValidation, StreamNulls};
 use clyote_core::output_contract::RAW_ID_COLUMN;
+use clyote_runtime::table;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -130,13 +131,14 @@ fn field_lines(stream: &StreamNulls, lines: usize) -> Vec<String> {
             } else {
                 ""
             };
-            format!(
+            // A field name came from a source: no control character of it reaches a terminal.
+            table::clean(&format!(
                 "  {}: {} value(s) written as null ({}). {}{replaced_later}",
                 field.field,
                 field.count,
                 phrase(field.reason),
                 rows_of(field.find_rows.as_deref(), &field.raw_ids),
-            )
+            ))
         })
         .collect()
 }
@@ -275,7 +277,7 @@ pub(crate) fn status_lines(status: &Value) -> Vec<String> {
     if nulls.values().any(|stream| stream.rows > 0) {
         lines.push("A later row or run may have replaced a row named above.".to_owned());
     }
-    lines
+    lines.iter().map(|line| table::clean(line)).collect()
 }
 
 #[cfg(test)]

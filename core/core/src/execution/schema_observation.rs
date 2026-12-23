@@ -79,9 +79,12 @@ pub struct NulledValues {
     /// Values the source already held as null in a field that does not declare it, by field.
     #[serde(skip)]
     pub null_in_source: BTreeMap<String, usize>,
-    /// Records that had such a value and no replaced one.
+    /// The records the `valid_records` check counts as invalid: a value of theirs was not of the
+    /// declared type or not a date or time, or the source held null where the column takes none.
+    /// A value nulled for another reason is counted and shown and judges nothing, so a check gives
+    /// the verdicts it gave before such values were counted. A record with both counts once.
     #[serde(skip)]
-    pub rows_null_in_source_only: usize,
+    pub rows_invalid: usize,
     /// The pairs of `reasons` that hold ids.
     #[serde(skip)]
     pairs_with_ids: usize,
@@ -94,10 +97,12 @@ impl NulledValues {
         for field in &row.already_null {
             add(&mut self.null_in_source, field, 1);
         }
+        if !row.already_null.is_empty()
+            || row.replaced.iter().any(|value| value.reason.invalidates())
+        {
+            self.rows_invalid = self.rows_invalid.saturating_add(1);
+        }
         if row.replaced.is_empty() {
-            if !row.already_null.is_empty() {
-                self.rows_null_in_source_only = self.rows_null_in_source_only.saturating_add(1);
-            }
             return;
         }
         self.rows = self.rows.saturating_add(1);
@@ -123,14 +128,12 @@ impl NulledValues {
     /// Whether no value was null, replaced or in the source.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.rows == 0 && self.rows_null_in_source_only == 0 && self.null_in_source.is_empty()
+        self.rows == 0 && self.null_in_source.is_empty()
     }
 
     pub(super) fn merge(&mut self, other: &Self) {
         self.rows = self.rows.saturating_add(other.rows);
-        self.rows_null_in_source_only = self
-            .rows_null_in_source_only
-            .saturating_add(other.rows_null_in_source_only);
+        self.rows_invalid = self.rows_invalid.saturating_add(other.rows_invalid);
         for (field, count) in &other.by_field {
             add(&mut self.by_field, field, *count);
         }
@@ -235,16 +238,13 @@ impl SchemaValidation {
         self.mismatching > 0 || self.rows_with_nulled_values > 0
     }
 
-    /// The records the `valid_records` check counts as invalid: those that do not match the schema
-    /// or had a null in a column that does not declare it, replaced or already null in the source.
-    /// A value is replaced only for a JSON type the schema rejects, so such a record is normally
-    /// counted by both numbers; the larger is the count, so one record is never counted twice.
+    /// The records the `valid_records` check counts as invalid: those that do not match the schema,
+    /// or those [`NulledValues::rows_invalid`] counts. A value is replaced for its type only where
+    /// the schema rejects it, so such a record is normally counted by both numbers; the larger is
+    /// the count, so one record is never counted twice.
     #[must_use]
     pub fn invalid_records(&self) -> usize {
-        self.mismatching.max(
-            self.rows_with_nulled_values
-                .saturating_add(self.replaced.rows_null_in_source_only),
-        )
+        self.mismatching.max(self.replaced.rows_invalid)
     }
 
     /// What this validation holds beyond `earlier`, an earlier cumulative snapshot of the same
@@ -262,10 +262,10 @@ impl SchemaValidation {
             nulled_by_field: BTreeMap::new(),
             nulled_in_other_fields: self.nulled_values().saturating_sub(earlier.nulled_values()),
             replaced: NulledValues {
-                rows_null_in_source_only: self
+                rows_invalid: self
                     .replaced
-                    .rows_null_in_source_only
-                    .saturating_sub(earlier.replaced.rows_null_in_source_only),
+                    .rows_invalid
+                    .saturating_sub(earlier.replaced.rows_invalid),
                 ..NulledValues::default()
             },
         }

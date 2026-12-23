@@ -103,3 +103,25 @@ fn a_status_lists_every_field_and_the_nulls_of_the_source_apart() {
     );
     assert!(status_lines(&json!({})).is_empty());
 }
+
+#[test]
+fn no_control_character_of_a_field_name_reaches_a_line() {
+    let mut nulls = stream(vec![field("amo\u{1b}[31munt", 1)]);
+    nulls.null_in_source.insert("no\rte".to_owned(), 1);
+    let summary = summary_lines(&nulls, "clyote show run r1 --pipeline orders");
+    let mut status = json!({});
+    mark_result(
+        &mut status,
+        &Nulls::from([("[null,\"items\"]".to_owned(), nulls)]),
+    );
+    let lines = [summary, status_lines(&status)].concat();
+    assert!(
+        lines.iter().any(|line| line.contains("amo [31munt")),
+        "{lines:?}"
+    );
+    assert!(lines.iter().any(|line| line.contains("no te")), "{lines:?}");
+    assert!(
+        lines.iter().all(|line| !line.chars().any(char::is_control)),
+        "{lines:?}"
+    );
+}

@@ -554,3 +554,54 @@ fn a_source_family_with_its_own_document_refuses_a_quality_block() {
     super::refuse_for_family(&json!({"streams": [{"name": "a"}]}), &mut none);
     assert!(none.is_empty());
 }
+
+#[test]
+fn valid_records_judges_no_value_nulled_for_a_reason_other_than_its_type_or_date() {
+    use crate::execution::{NullReason, NulledValues, Replaced, RowNulls};
+    let row = |reasons: &[NullReason], already_null: &[&str]| RowNulls {
+        replaced: reasons
+            .iter()
+            .map(|&reason| Replaced::new("amount", reason))
+            .collect(),
+        already_null: already_null.iter().map(|&name| name.to_owned()).collect(),
+    };
+    // What the run has validated after `rows`, cumulative, as the runner hands it over.
+    let after = |rows: &[RowNulls]| {
+        let mut nulled = NulledValues::default();
+        for row in rows {
+            nulled.note_row(None, row);
+        }
+        BTreeMap::from([(0, SchemaValidation::of(None, Some(&nulled)))])
+    };
+    let mut rows = vec![
+        row(&[NullReason::OutOfRange], &[]),
+        row(&[NullReason::Unreadable], &[]),
+        row(&[NullReason::NotSent], &[]),
+    ];
+
+    let mut run = run_of(json!({"valid_records": {}}));
+    run.observe(0, &records(3));
+    run.schema_validations(&after(&rows));
+    let (report, failed) = run.finish();
+    assert!(!failed);
+    assert_eq!(report.results[0].observed["rows_with_nulled_values"], 3);
+    assert_eq!(report.results[0].observed["invalid_records"], 0);
+
+    // The next unit has a wrong type, in a row with both kinds, and a null of the source beside
+    // another reason: each counts once, and the check fails as before.
+    let mut run = run_of(json!({"valid_records": {}}));
+    run.observe(0, &records(3));
+    run.schema_validations(&after(&rows));
+    assert!(!run.end_unit(0));
+    rows.push(row(
+        &[NullReason::TypeMismatch, NullReason::OutOfRange],
+        &[],
+    ));
+    rows.push(row(&[NullReason::OutOfRange], &["day"]));
+    run.observe(0, &records(2));
+    run.schema_validations(&after(&rows));
+    let (report, failed) = run.finish();
+    assert!(failed);
+    assert_eq!(report.results[0].observed["invalid_records"], 0);
+    assert_eq!(report.results[1].observed["invalid_records"], 2);
+}
