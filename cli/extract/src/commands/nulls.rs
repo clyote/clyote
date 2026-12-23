@@ -30,7 +30,7 @@ fn phrase(reason: NullReason) -> &'static str {
 /// The table `clyote query` reads the stream of `key` under, when it can: the destination is one it
 /// reads and the stream's name is a lower-case identifier no other selected stream has.
 fn queried_table(loaded: &ValidatedConfiguration, key: &str) -> Option<String> {
-    if !matches!(loaded.destination_type.as_str(), "local" | "gcs") {
+    if !super::run::exports(&loaded.destination_type) {
         return None;
     }
     let name_of = |key: &str| {

@@ -185,16 +185,7 @@ impl<'a> SourceSink<'a> {
         stream_index: usize,
         rows: &mut Vec<(usize, RowNulls)>,
     ) {
-        if rows.is_empty() {
-            return;
-        }
-        if !self.inner.replaced_in_next_page(stream_index, rows) {
-            let counted = report.nulled_values.entry(stream_index).or_default();
-            for (_, row) in rows.iter() {
-                counted.note_row(None, row);
-            }
-        }
-        rows.clear();
+        report.note_replaced(self, stream_index, rows);
     }
 
     /// A protected stream takes no typed page: its source hands its rows over as records.

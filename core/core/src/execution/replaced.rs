@@ -5,7 +5,7 @@
 //!
 //! A run keeps it beside its quality record, in one control record named by pipeline and run, so a
 //! publication that is resumed by another attempt still finds it.
-use super::NulledValues;
+use super::{ExecutionReport, NulledValues, RecordSink};
 use crate::commit::{CasResult, CommitControlPort};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -245,51 +245,26 @@ impl NullsRecord {
     }
 }
 
-impl super::ExecutionPlan {
-    /// Whether the selected stream of `stream_key` is written deduplicated.
-    #[must_use]
-    pub fn deduplicates(&self, stream_key: &str) -> bool {
-        // The write modes are listed in the order of the selection, as the descriptors are.
-        self.selected_stream_descriptors()
-            .iter()
-            .position(|stream| stream.stream_key == stream_key)
-            .and_then(|position| self.selected_destination_write_modes().get(position))
-            .is_some_and(|mode| mode.is_deduplicated())
-    }
-
-    /// Keep what a run that extracted wrote as null, before it publishes. A run that nulled
-    /// nothing keeps no record and touches the control store no more than before.
-    pub(super) fn record_nulls(
-        &self,
-        store: &mut (impl CommitControlPort + ?Sized),
-        (pipeline_id, run_id, attempt_id): (&str, &str, &str),
-        report: &super::ExecutionReport,
-        timeout: Duration,
+impl ExecutionReport {
+    /// Hand `sink` what the source replaced by null in rows of the next page it delivers, by row
+    /// offset, and empty `rows`. A sink that does not keep them to name the rows has them counted
+    /// here.
+    pub fn note_replaced(
+        &mut self,
+        sink: &mut dyn RecordSink,
+        stream_index: usize,
+        rows: &mut Vec<(usize, RowNulls)>,
     ) {
-        if report.nulled_values.is_empty() {
+        if rows.is_empty() {
             return;
         }
-        let streams = self
-            .selected_stream_descriptors()
-            .into_iter()
-            .filter_map(|stream| {
-                let nulls = StreamNulls::of(
-                    report.nulled_values.get(&stream.source_index)?,
-                    self.deduplicates(&stream.stream_key),
-                )?;
-                Some((stream.stream_key, nulls))
-            })
-            .collect::<BTreeMap<_, _>>();
-        if streams.is_empty() {
-            return;
+        if !sink.replaced_in_next_page(stream_index, rows) {
+            let counted = self.nulled_values.entry(stream_index).or_default();
+            for (_, row) in rows.iter() {
+                counted.note_row(None, row);
+            }
         }
-        let record = NullsRecord {
-            version: NULLS_RECORD_VERSION,
-            run_id: run_id.to_owned(),
-            attempt_id: attempt_id.to_owned(),
-            streams,
-        };
-        let _ = record.write(store, pipeline_id, timeout);
+        rows.clear();
     }
 }
 

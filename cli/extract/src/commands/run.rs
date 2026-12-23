@@ -309,8 +309,8 @@ impl Summary {
     }
 }
 
-/// Whether `export` reads what a destination of type `kind` holds.
-fn exports(kind: &str) -> bool {
+/// Whether `export` and `query` read what a destination of type `kind` holds.
+pub(super) fn exports(kind: &str) -> bool {
     [
         #[cfg(feature = "localfs")]
         clyote_local::LOCAL_DESTINATION_TYPE,

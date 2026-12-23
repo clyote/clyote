@@ -4797,6 +4797,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "execution::ports",
     "execution::preparation",
     "execution::profile",
+    "execution::replaced",
     "execution::response_probe",
     "execution::runner::report",
     "execution::safe_url",

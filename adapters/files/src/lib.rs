@@ -43,7 +43,6 @@ use clyote_core::commit::{
 use clyote_core::execution::{
     ExecutionError, ExecutionOutcome, ExecutionReport, Limits, RowNulls, SyncMode,
 };
-use clyote_core::protect::SourceSink;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceObjectStore, SourceRunContext, SourceStreamDefinition,
@@ -945,7 +944,10 @@ fn arrow_schema_to_json_schema(schema: &arrow::datatypes::SchemaRef) -> Value {
 /// Hands one Arrow batch to the sink via `typed_page` when supported (`clyote-transform`/`clyote enrich`), or converts
 /// each row into JSON records for standard Clyote sinks (`clyote run`, `read`, `sample`, etc.).
 fn emit_batch(
-    (sink, report): (&mut SourceSink<'_>, &mut ExecutionReport),
+    (sink, report): (
+        &mut dyn clyote_core::execution::RecordSink,
+        &mut ExecutionReport,
+    ),
     index: usize,
     (batch, replaced): (&RecordBatch, &mut Vec<(usize, RowNulls)>),
     max_records: usize,
@@ -961,7 +963,7 @@ fn emit_batch(
     let records = decode_tabular::batch_to_json_records(batch)
         .map_err(|_| ExecutionError::SourceObjectIntegrity)?;
     decode_tabular::note_unheld(batch, &records, replaced);
-    sink.note_replaced(report, index, replaced);
+    report.note_replaced(sink, index, replaced);
     sink.owned_page(index, records)?;
     Ok(next_total)
 }
