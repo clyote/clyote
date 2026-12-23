@@ -129,7 +129,7 @@ fn mode_for(cfg: &KafkaDestinationConfig, source: SourceSyncMode) -> Result<Writ
             "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
             "/control",
-            "An incremental stream needs a control location: a topic holds no cursor, so set control to the store that keeps it (an object store or a directory).",
+            "An incremental stream needs a control location: a topic holds no cursor, so set control to the store that keeps it (object store, directory or PostgreSQL).",
         ));
     }
     Ok(cfg.mode)
@@ -219,14 +219,12 @@ impl DestinationContract for KafkaDestinationContract {
                 errors.push(refusal);
             }
         }
-        if let Some(control) = &cfg.control
-            && !control.is_available()
-        {
+        if let Some(Err((path, message))) = cfg.control.as_ref().map(ControlLocation::check) {
             errors.push(clyote_core::diagnostic(
                 INVALID,
                 "destination",
-                "/control/type",
-                "The control location names a destination type that this build does not provide or that keeps no control store.",
+                path,
+                message,
             ));
         }
         errors

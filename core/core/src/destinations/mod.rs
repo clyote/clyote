@@ -26,8 +26,8 @@ mod store;
 mod table_format;
 pub use capabilities::*;
 pub use control::{
-    ControlAccess, ControlHandle, ControlOpenError, keeps_control_on_this_machine, open_control,
-    supports_control_store,
+    ControlAccess, ControlHandle, ControlOpenError, has_control_store,
+    keeps_control_on_this_machine, open_control, supports_control_store,
 };
 pub use objects::{
     OBJECT_DESTINATION_FIELDS, ObjectDestinationContract, ObjectDestinationPlan,

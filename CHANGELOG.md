@@ -10,10 +10,16 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Added
 
 - `run` and `serve` read a Pipeline bundle from `s3://` and `az://`, as they do from `gs://`: the same object names under `_clyote/config/`, the same limits and SHA-256 pins. The region, endpoint, storage account and credentials come from the standard environment variables. Experimental: tried only against emulators. See [A bundle in a bucket](docs/operations/clyote-config-outside-image.md#a-bundle-in-cloud-storage-amazon-s3-or-azure-blob-storage).
+- The `control` block of the Pub/Sub, Google Sheets and Kafka destinations accepts `type: postgres`. The cursor, the run lease and the receipts are rows of the control table in the schema you name, and the password comes from `control_secret`. Experimental: tried with Pub/Sub against a disposable server and a stand-in for the topic. See [A control location in PostgreSQL](docs/reference/destinations/pubsub.md#a-control-location-in-postgresql).
 
 ### Changed
 
 - A Pipeline read from a bucket may name any destination whose run state Clyote opens, not only `gcs` and `bigquery`. It cannot name `local` or `duckdb`, which write to the disk of the machine. A `network.extra_ca_file` that is not on the machine is refused at startup.
+
+### Fixed
+
+- `status`, `show state`, `show run`, `list runs`, `reset state` and `serve` open the `control` location of a Pub/Sub, Google Sheets or Kafka pipeline. Before, they answered that the destination keeps no run state.
+- `ops migrate` could write to a `local` control location that it had opened only for reading.
 
 ## [0.3.1] - 2026-12-23
 

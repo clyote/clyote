@@ -37,7 +37,7 @@ The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes eac
 | `access_token_secret` | No | A secret reference to an OAuth bearer token. Without it, Application Default Credentials are used. |
 | `batch_size` | No | The largest number of messages in one `topics:publish` request (default 100, at most 1000). |
 | `ordering_key_field` | No | A record field whose value becomes the message's ordering key. |
-| `control` | For an incremental stream | The [control location](#incremental-streams-and-the-control-location): the store that keeps the commit pointer, the cursor and the receipts. A block with `type` (`gcs`, `s3`, `azure_blob` or `local`), the namespace of that type (`bucket`, `container` or `path`), an optional `prefix`, and the settings that type needs to open its store (`region`, `endpoint`, `account`, `auth`, `client_id`, `allow_insecure_loopback`). |
+| `control` | For an incremental stream | The [control location](#incremental-streams-and-the-control-location): the store that keeps the commit pointer, the cursor and the receipts. A block with `type` (`gcs`, `s3`, `azure_blob`, `local` or `postgres`), the namespace of that type (`bucket`, `container`, `path` or `database`), an optional `prefix`, and the settings that type needs to open its store (`region`, `endpoint`, `account`, `auth`, `client_id`, `allow_insecure_loopback`; for `postgres` see [the server settings](#a-control-location-in-postgresql)). |
 | `control_secret` | No | A secret reference for the control location, for a type whose store needs a credential. |
 | `write_mode` | No | Only `append`. |
 
@@ -49,7 +49,7 @@ The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes eac
 
 ## Incremental streams and the control location
 
-The control location is an object store or a directory of another destination type: `gcs`, `s3`, `azure_blob` or `local`, the types whose store has a conditional write. It holds what a run needs to read from where the last one stopped and to keep two runs of one pipeline apart:
+The control location is an object store or a directory of another destination type (`gcs`, `s3`, `azure_blob` or `local`), or a [PostgreSQL server](#a-control-location-in-postgresql) (`postgres`): the stores that have a conditional write. It holds what a run needs to read from where the last one stopped and to keep two runs of one pipeline apart:
 
 - the commit pointer, which carries the committed cursor of every incremental stream;
 - the run lease, which only one run of the pipeline holds at a time and which a competing run finds held (the run ends with `pipeline_active`);
@@ -86,6 +86,61 @@ The messages a run holds until it publishes them count against the run's memory 
 The topic is written first and the pointer second. The pointer carries the cursor and the receipt in one conditional write, so a cursor never moves without the receipt, and the cursor never moves for a run that did not finish its batches. The cost of that order is the one a message bus always has, and it is spelled out in the next section: the control location does not make a message reach the topic only once.
 
 A run that finds a cursor reads the source from it. A run with no new records moves no cursor. A cursor written for another cursor field or kind is refused with `cursor_identity_mismatch`, because reading with it would skip or repeat a range.
+
+### A control location in PostgreSQL
+
+**Experimental.** It has run against a disposable PostgreSQL server in the tests, with a stand-in for the source and the topic. It has not been run against a managed server.
+
+The `control` block can name a PostgreSQL server. The records are then rows of the table `clyote_control_objects` in the schema you name. The schema and the table are created when they are not there. The build needs the `postgres-destination` feature.
+
+| Setting | Required | Description |
+| --- | --- | --- |
+| `type` | Yes | `postgres`. |
+| `host` | Yes | The server. |
+| `port` | No | Default 5432. |
+| `database` | Yes | The database. |
+| `username` | Yes | The role. |
+| `target_schema` | No | The schema of the control table. Default `public`. |
+| `ssl_mode` | No | `verify-full` (default), or `disable` for a server on this machine only. |
+| `connect_timeout_seconds` | No | 1 to 60. Default 10. |
+| `statement_timeout_seconds` | No | 1 to 3600. Default 30. It also bounds the wait for a lock. |
+| `prefix` | No | Put in front of the row names. |
+
+The password is not in the block. `control_secret` holds a reference to it, such as `env:CLYOTE_CONTROL_PASSWORD`.
+
+```yaml
+api_version: clyote/v1
+kind: pipeline
+id: orders-events
+
+extract:
+  source:
+    manifest: orders-api
+  destination:
+    manifest: pubsub
+    config:
+      project: acme-gcp
+      topic: raw-events
+      control:
+        type: postgres
+        host: db.example.com
+        database: clyote
+        username: clyote
+        target_schema: clyote_control
+    secrets:
+      control_secret: env:CLYOTE_CONTROL_PASSWORD
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    write_mode: append
+```
+
+- The names of the rows start with `_clyote/`, or with `<prefix>/_clyote/`. A `postgres` destination that shares the schema keeps its own rows under other names. Two pipelines have rows of their own, by their `id`.
+- The lease and the pointer follow the same rule as in an object store: a write names the generation of the row it read, and only one of two writers changes it. When the answer to a write is lost, the run reads the row back.
+- The connection carries only control records. It is checked before each call and opened again when the server or the network closed it.
+- `status`, `show state`, `show run`, `reset state`, `ops migrate` and `serve` readiness open the same server, so they need the same secret.
+- The role needs to read, insert, update and delete rows of the control table. It also needs the right to create the schema or the table when they do not exist.
 
 ## Publication is at-least-once
 

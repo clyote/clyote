@@ -67,6 +67,17 @@ impl DestinationRuntime for PostgresRuntime {
         Ok(store.map(DestinationStore::control_only))
     }
 
+    fn check_control_location(&self, settings: &Value) -> Result<(), (&'static str, &'static str)> {
+        super::block_control::settings(settings).map(|_| ())
+    }
+
+    fn open_control_store(
+        &self,
+        request: StoreRequest<'_>,
+    ) -> Result<Option<DestinationStore>, StoreRefusal> {
+        super::block_control::open(request)
+    }
+
     /// A repair commits each window in one transaction of the target schema, with the repair's
     /// progress in the commit pointer's control table.
     fn repair_support(&self, loaded: &ValidatedConfiguration) -> Result<(), &'static str> {

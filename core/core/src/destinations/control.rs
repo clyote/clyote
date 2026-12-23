@@ -13,7 +13,7 @@ use crate::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, VersionedObject,
 };
 
-use super::ControlRequest;
+use super::{ControlLocation, ControlRequest, StoreAccess};
 
 /// What the caller will do with the store it asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,18 +178,72 @@ pub fn keeps_control_on_this_machine(destination_type: &str) -> bool {
         .is_some_and(|registration| registration.contract.keeps_control_on_this_machine())
 }
 
-/// Open the control store the run of `request.loaded` writes, through the contract registered for
-/// its destination type. `Ok(None)` is a destination whose control store does not exist yet: no run
+/// The `control` location a destination document declares, when it declares one that reads.
+fn declared_location(destination: &[u8]) -> Option<ControlLocation> {
+    let document = super::destination_document(destination)?;
+    ControlLocation::parse(&document).ok().flatten()
+}
+
+/// Whether the control records of a loaded Pipeline can be opened: its destination type opens a
+/// control store, or its destination document declares a `control` location. Offline.
+pub fn has_control_store(loaded: &crate::ValidatedConfiguration) -> bool {
+    supports_control_store(&loaded.destination_type)
+        || declared_location(&loaded.destination_bytes).is_some()
+}
+
+/// Open the control store the run of `request.loaded` writes: through the contract registered for
+/// its destination type, or, for a type whose target keeps no control records, at the `control`
+/// location its document declares. `Ok(None)` is a control store that does not exist yet: no run
 /// has initialized it, so there is no pipeline to inspect.
 ///
 /// # Errors
-/// [`ControlOpenError::Unsupported`] for a type that is unregistered or registered no opener.
+/// [`ControlOpenError::Unsupported`] for a type that is unregistered, or that registered no opener
+/// and declares no `control` location.
 pub fn open_control(
     request: ControlRequest<'_>,
 ) -> Result<Option<ControlHandle>, ControlOpenError> {
     let registration =
         super::registered(&request.loaded.destination_type).ok_or(ControlOpenError::Unsupported)?;
-    registration.contract.open_control(request)
+    if registration.contract.supports_control_store() {
+        return registration.contract.open_control(request);
+    }
+    let location = declared_location(&request.loaded.destination_bytes)
+        .ok_or(ControlOpenError::Unsupported)?;
+    open_declared(&location, request)
+}
+
+/// Opens a declared location with the access asked for. Only [`ControlAccess::CreateOrWrite`]
+/// creates a store that is not there.
+fn open_declared(
+    location: &ControlLocation,
+    request: ControlRequest<'_>,
+) -> Result<Option<ControlHandle>, ControlOpenError> {
+    let failed = |code| match code {
+        "destination_connection_failed" => ControlOpenError::Unavailable,
+        code => ControlOpenError::Invalid(code),
+    };
+    let store = match request.access {
+        ControlAccess::ReadOnly => location
+            .find(request.secrets, StoreAccess::ExistingOnly)
+            .map_err(failed)?,
+        // A directory opened as it is cannot be written, so a store that is there is opened
+        // again as the run opens it.
+        ControlAccess::ReadWrite => {
+            match location
+                .find(request.secrets, StoreAccess::ExistingOnly)
+                .map_err(failed)?
+            {
+                None => None,
+                Some(_) => location
+                    .find(request.secrets, StoreAccess::Create)
+                    .map_err(failed)?,
+            }
+        }
+        ControlAccess::CreateOrWrite => location
+            .find(request.secrets, StoreAccess::Create)
+            .map_err(failed)?,
+    };
+    Ok(store.map(|store| ControlHandle::new(store, location.describe())))
 }
 
 #[cfg(test)]

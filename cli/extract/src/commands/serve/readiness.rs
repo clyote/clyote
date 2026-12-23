@@ -289,12 +289,12 @@ impl ControlProbe for ControlStore {
     }
 }
 
-/// Locate the service Pipeline whose registered contract opens the control store.
+/// Locate the service Pipeline whose control store opens.
 pub(super) fn control_target(
     loaded: &clyote_core::ValidatedConfiguration,
     args: &super::ServeArgs,
 ) -> Option<ControlTarget> {
-    if !clyote_core::destinations::supports_control_store(&loaded.destination_type) {
+    if !clyote_core::destinations::has_control_store(loaded) {
         return None;
     }
     let configured_bucket = std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok();

@@ -23,6 +23,17 @@ mod stages;
 #[path = "database_sources.rs"]
 mod database_sources;
 
+// A topic whose control records are kept in PostgreSQL, run through the binary.
+#[cfg(all(
+    unix,
+    feature = "localfs",
+    feature = "ops",
+    feature = "pubsub",
+    feature = "postgres-destination"
+))]
+#[path = "control_postgres.rs"]
+mod control_postgres;
+
 const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

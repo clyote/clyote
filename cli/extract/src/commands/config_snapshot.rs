@@ -243,16 +243,29 @@ fn stage_files(pipeline: &Value, pipeline_path: &Path) -> Result<Vec<PathBuf>, &
 const RETIRED_FORM: &str = "Source and Destination documents no longer exist: the pipeline must hold source and destination blocks that name each manifest by id; create it with clyote create pipeline";
 
 /// Whether a Pipeline read from a bucket can run into this destination: its control store opens
-/// for `run`, `serve` and the readiness check, and nothing it writes is a file of this machine. A
+/// for `run`, `serve` and the readiness check, and nothing it writes is a file of this machine. The
+/// control store is the destination's own, or the one the `control` block of its `config` names. A
 /// type this build does not hold passes here: loading the Pipeline refuses it and names the feature.
-fn destination_is_served(connector: &str) -> Result<(), Refusal> {
+fn destination_is_served(connector: &str, block: &Value) -> Result<(), Refusal> {
+    use clyote_core::destinations as registry;
     crate::register_destinations()?;
-    let compiled = clyote_core::destinations::registered(connector).is_some();
-    if compiled
-        && (clyote_core::destinations::keeps_control_on_this_machine(connector)
-            || !clyote_core::destinations::supports_control_store(connector))
-    {
-        return Err(Refusal::DestinationType(connector.to_owned()));
+    if registry::registered(connector).is_none() {
+        return Ok(());
+    }
+    let refused = || Refusal::DestinationType(connector.to_owned());
+    if registry::keeps_control_on_this_machine(connector) {
+        return Err(refused());
+    }
+    if registry::supports_control_store(connector) {
+        return Ok(());
+    }
+    let control = block["config"][registry::CONTROL_FIELD]["type"]
+        .as_str()
+        .ok_or_else(refused)?;
+    if registry::keeps_control_on_this_machine(control) {
+        return Err(Refusal::Reason(
+            "a Pipeline read from a bucket cannot keep its control records on this machine's disk: control.type names a local store",
+        ));
     }
     Ok(())
 }
@@ -283,7 +296,7 @@ fn blocks_documents(
         .ok_or("pipeline destination names no destination manifest of this binary")?
         .connector;
     // Refused before anything else is fetched.
-    destination_is_served(&connector)?;
+    destination_is_served(&connector, &pipeline["destination"])?;
     let source_id = block_id("source")?;
     let bundle = pipeline_path
         .parent()
@@ -813,5 +826,36 @@ mod tests {
         std::fs::write(&file, b"certificates").unwrap();
         assert!(snapshot_at(&address, &with_ca(&file)).is_ok());
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A type that keeps no control store of its own is accepted for the `control` location its
+    /// config names. `devnull` stands for the message and sheet destinations here: loading is what
+    /// says which types take the block.
+    #[cfg(feature = "localfs")]
+    #[test]
+    fn a_destination_is_accepted_for_the_control_location_it_declares() {
+        let address = format!("gs://example/{PIPELINE_KEY}");
+        let with_control = |control: Option<Value>| {
+            let mut objects = blocks_fixture("devnull");
+            let mut pipeline: Value = serde_json::from_slice(&objects[PIPELINE_KEY]).unwrap();
+            let mut config = serde_json::json!({});
+            if let Some(control) = control {
+                config["control"] = control;
+            }
+            pipeline["destination"]["config"] = config;
+            objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
+            objects
+        };
+        let bucket = serde_json::json!({"type": "gcs", "bucket": "state"});
+        assert!(snapshot_at(&address, &with_control(Some(bucket))).is_ok());
+        assert!(matches!(
+            snapshot_at(&address, &with_control(None)),
+            Err(Refusal::DestinationType(kind)) if kind == "devnull"
+        ));
+        let directory = serde_json::json!({"type": "local", "path": "/tmp/state"});
+        assert!(matches!(
+            snapshot_at(&address, &with_control(Some(directory))),
+            Err(Refusal::Reason(reason)) if reason.contains("this machine")
+        ));
     }
 }

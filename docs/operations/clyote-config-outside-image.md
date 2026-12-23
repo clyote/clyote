@@ -50,8 +50,9 @@ keep their own settings, such as `region`, `endpoint` and `account`.
 
 A Pipeline read from a bucket can name a destination whose run state Clyote can open: `gcs`, `s3`,
 `azure_blob`, `bigquery`, `databricks`, `postgres`, `mysql`, `mssql`, `snowflake` and `redshift`.
-`bigquery` and `databricks` still need `CLYOTE_CONTROL_BUCKET`. It cannot name `local` or `duckdb`,
-which write to the disk of the machine that runs. `devnull` and `clickhouse` are refused too.
+`bigquery` and `databricks` still need `CLYOTE_CONTROL_BUCKET`. It can name `pubsub`, `sheets` or
+`kafka` with a `control` block that is not `local`. It cannot name `local` or `duckdb`, which write
+to the disk of the machine that runs. `devnull` and `clickhouse` are refused too.
 
 One path of the machine is still read: `network.extra_ca_file` of the `source` block. It is never
 fetched from the bucket, and startup is refused when no file is there.

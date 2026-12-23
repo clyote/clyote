@@ -4,8 +4,8 @@
 //! The rows of such a destination go to its target. The commit pointer, the run lease, the cursor
 //! of every incremental stream and the receipt of every run go to a **control location**: the
 //! store of another destination type that offers the commit control port with a conditional write
-//! (an object store, or a directory). The run is the shared commit protocol, so the lease, the
-//! fence and the cursor advance are the ones the object destinations use.
+//! (an object store, a directory or a database table). The run is the shared commit protocol, so
+//! the lease, the fence and the cursor advance are the ones the object destinations use.
 //!
 //! The target is written before the pointer moves. A pointer write that then fails leaves the
 //! rows in the target and the cursor where it was, and the retry sends them again: the delivery
@@ -47,8 +47,10 @@ pub const CONTROL_SECRET_FIELD: &str = "control_secret";
 const IO: Duration = Duration::from_secs(30);
 
 /// The field of the control block that names the namespace of the store, by the field name the
-/// destination type of the location uses for it: a bucket, a container or a directory.
-const NAMESPACE_FIELDS: [&str; 3] = ["bucket", "container", "path"];
+/// destination type of the location uses for it: a bucket, a container, a directory or a database.
+/// The runtime of the type says which of them it takes
+/// ([`super::DestinationRuntime::check_control_location`]).
+const NAMESPACE_FIELDS: [&str; 4] = ["bucket", "container", "path", "database"];
 
 /// Where the control records of a destination are kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,11 +140,23 @@ impl ControlLocation {
         &self.destination_type
     }
 
-    /// Whether the destination type of the location is registered in this build and opens a
-    /// control store. Offline: it opens nothing.
-    #[must_use]
-    pub fn is_available(&self) -> bool {
-        super::runtime(&self.destination_type).is_some_and(|runtime| runtime.opens_store())
+    /// Whether the location is usable: its destination type is in this build and keeps a control
+    /// store, and its settings are those of that type. Offline: it opens nothing.
+    ///
+    /// # Errors
+    /// The path in the destination document and a stable message.
+    pub fn check(&self) -> Result<(), (&'static str, &'static str)> {
+        let Some(runtime) =
+            super::runtime(&self.destination_type).filter(|runtime| runtime.opens_store())
+        else {
+            return Err((
+                "/control/type",
+                super::not_compiled(&self.destination_type).unwrap_or(
+                    "The control location names a destination type that this build does not provide or that keeps no control store.",
+                ),
+            ));
+        };
+        runtime.check_control_location(&self.document)
     }
 
     /// The reference of the secret the location needs, when it names one.
@@ -166,13 +180,27 @@ impl ControlLocation {
     ///
     /// # Errors
     /// The stable code of the failure: `destination_control_unavailable` when the type has no
-    /// runtime that opens a store, `secret_unavailable` when the secret cannot be read, and the
-    /// code the runtime reports otherwise.
+    /// runtime that opens a store or the store is not there, `secret_unavailable` when the secret
+    /// cannot be read, and the code the runtime reports otherwise.
     pub fn open(
         &self,
         secrets: &mut dyn SecretBackend,
         access: StoreAccess,
     ) -> Result<DestinationStore, &'static str> {
+        self.find(secrets, access)?
+            .ok_or("destination_control_unavailable")
+    }
+
+    /// As [`Self::open`], with `None` for a store that does not exist yet and that
+    /// [`StoreAccess::ExistingOnly`] does not create.
+    ///
+    /// # Errors
+    /// As [`Self::open`].
+    pub fn find(
+        &self,
+        secrets: &mut dyn SecretBackend,
+        access: StoreAccess,
+    ) -> Result<Option<DestinationStore>, &'static str> {
         let runtime = super::runtime(&self.destination_type)
             .filter(|runtime| runtime.opens_store())
             .ok_or("destination_control_unavailable")?;
@@ -188,7 +216,7 @@ impl ControlLocation {
             Ok(Box::new(ResolvedSecrets(resolved.clone())))
         };
         runtime
-            .open_store(StoreRequest {
+            .open_control_store(StoreRequest {
                 destination_bytes: &bytes,
                 bucket: &self.namespace,
                 prefix: &self.prefix,
@@ -198,8 +226,7 @@ impl ControlLocation {
             .map_err(|refusal| match refusal {
                 StoreRefusal::Unsupported => "destination_control_unavailable",
                 StoreRefusal::Failed(code) => code,
-            })?
-            .ok_or("destination_control_unavailable")
+            })
     }
 }
 
