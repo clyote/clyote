@@ -47,6 +47,7 @@ jobs:
       SHARD: ${{ matrix.shard }}
       CLYOTE_SWEEP_LOG_DIR: ${{ github.workspace }}/target/ci/sweep/package-tests
     steps:
+      # Keeps the token: dev/scripts/fetch-sources-index-base.sh runs git fetch later in this job.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space
         env:
@@ -87,6 +88,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Free disk space
         env:
           CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -153,6 +156,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Free disk space
         env:
           CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -190,6 +195,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Free disk space
         env:
           CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -226,6 +233,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 24
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/record-ci-environment.sh target/ci/sweep/environment
       - name: ClickHouse write modes and recovery against the service container
@@ -250,6 +259,8 @@ jobs:
       CLYOTE_TEST_KAFKA_PORT: '19092'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/record-ci-environment.sh target/ci/sweep/environment
       - name: Start a disposable Redpanda broker
@@ -295,6 +306,8 @@ jobs:
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Free disk space
         env:
           CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -347,6 +360,8 @@ jobs:
       SCRIPT: ${{ matrix.script }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/record-ci-environment.sh target/ci/sweep/environment
       - name: Require Podman
