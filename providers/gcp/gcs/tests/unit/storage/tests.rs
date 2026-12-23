@@ -350,6 +350,63 @@ fn an_upload_whose_response_was_lost_returns_the_object_it_created() {
 }
 
 #[test]
+fn staging_garbage_of_records_kept_elsewhere_keeps_what_their_pointer_names() {
+    use clyote_core::commit::CommitControlPort;
+    let part =
+        |run: &str| format!("base/_clyote/staging/conn/{run}/attempt/stream-00000/part-00000.avro");
+    let records = GcsObjectStore::new("records".into(), FakeStorage::default());
+    let mut store = GcsObjectStore::new("bucket".into(), FakeStorage::default())
+        .in_prefix("base")
+        .with_declared_control(Some(clyote_core::destinations::DeclaredControl {
+            records: Box::new(records),
+            location: "gs://records".into(),
+            data_prefix: "base".into(),
+        }));
+    for run in ["r1", "r2"] {
+        store
+            .put(&part(run), b"x".to_vec(), Duration::from_secs(1))
+            .unwrap();
+    }
+    let pointer = serde_json::json!({
+        "schema_version": clyote_core::commit::POINTER_SCHEMA_VERSION,
+        "streams": {"[null,\"items\"]": {
+            "identity": {"schema": "a".repeat(64), "format": "b".repeat(64)},
+            "objects": [{
+                "path": part("r1"), "generation": 1, "sha256": "c".repeat(64), "bytes": 1, "records": 1
+            }]
+        }}
+    });
+    store
+        .compare_and_swap(
+            "pipelines/conn/commit-pointer.json",
+            None,
+            serde_json::to_vec(&pointer).unwrap(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+    // The pointer went to the other place, and the collection reads it there.
+    assert!(store.client.control.is_empty());
+    let hour = Duration::from_secs(3600);
+    let report = store
+        .collect_staging_garbage("conn", "base", chrono::Utc::now(), &options(hour, true))
+        .unwrap();
+    assert_eq!(
+        report
+            .deleted
+            .iter()
+            .map(|object| object.path.clone())
+            .collect::<Vec<_>>(),
+        [part("r2")]
+    );
+    assert!(
+        store
+            .client
+            .output
+            .contains_key(&format!("bucket/{}", part("r1")))
+    );
+}
+
+#[test]
 fn staging_garbage_is_listed_and_deleted_only_when_nothing_references_it() {
     use clyote_core::commit::CommitControlPort;
     let part =
