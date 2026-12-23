@@ -6,7 +6,6 @@
 //! `CLYOTE_TEST_POSTGRES_PORT`, the disposable server the other PostgreSQL tests use (role and
 //! database `clyote_test`). `dev/scripts/test-postgres-local.sh` runs them one at a time.
 
-use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -404,7 +403,6 @@ output:
     database: clyote_test
     username: clyote_test
     target_schema: {}
-    table_prefix: clyote
     ssl_mode: disable
   secrets:
     password_secret: env:CLYOTE_TEST_PG_PASSWORD
@@ -454,6 +452,16 @@ output:
             .spawn()
             .expect("the binary starts")
     }
+}
+
+/// Waits until the run in `child` has published. A run that never does is ended and shown.
+fn reaches_the_topic(received: &Receiver<()>, mut child: Child) -> Child {
+    if received.recv_timeout(PUBLISH_WAIT).is_err() {
+        let _ = child.kill();
+        let output = child.wait_with_output().expect("the run ends");
+        panic!("the run did not reach the topic: {}", rendered(&output));
+    }
+    child
 }
 
 fn rendered(output: &Output) -> String {
@@ -506,9 +514,14 @@ fn an_incremental_stream_keeps_its_cursor_in_postgres() {
     let migrated = bundle.succeeds(&["ops", "migrate", &pipeline, "--plan", "--json"]);
     assert!(migrated.contains("version_only"), "{migrated}");
 
+    // The records of the protocol are under the hidden root and the receipts of the topic under
+    // their own name, as in a bucket: none has a name a `postgres` destination writes.
     let rows = bundle.schema.control_rows();
+    let pointer = "_clyote/control/pipelines/orders/commit-pointer.json";
+    assert!(rows.iter().any(|row| row == pointer), "{rows:?}");
     assert!(
-        !rows.is_empty() && rows.iter().all(|row| row.starts_with("_clyote/")),
+        rows.iter()
+            .all(|row| row.starts_with("_clyote/") || row.starts_with("pubsub-commits/orders/")),
         "{rows:?}"
     );
 
@@ -533,10 +546,7 @@ fn of_two_competing_runs_one_holds_the_lease() {
     let pipeline = bundle.topic("orders", "");
 
     let (received, release) = bundle.server.hold_next_publish();
-    let first = bundle.start(&pipeline);
-    received
-        .recv_timeout(PUBLISH_WAIT)
-        .expect("the first run reaches the topic");
+    let first = reaches_the_topic(&received, bundle.start(&pipeline));
 
     let second = bundle.clyote(&["run", "--json", "--pipeline", &pipeline]);
     assert_eq!(
@@ -563,15 +573,12 @@ fn of_two_competing_runs_one_holds_the_lease() {
 fn a_run_killed_between_publication_and_the_pointer_is_published_again() {
     let bundle = Bundle::new("killed");
     bundle.server.rows(&[(1, 2), (2, 4)]);
-    // The shortest deadline, so that the lease of the dead run ends soon: the deadline and a
-    // minute.
-    let pipeline = bundle.topic("orders", "limits:\n  deadline_seconds: 20\n");
+    // A short deadline, so that the lease of the dead run ends soon: the deadline and a minute.
+    // A run under a control location needs more than the 30 seconds it reserves for its commit.
+    let pipeline = bundle.topic("orders", "limits:\n  deadline_seconds: 45\n");
 
     let (received, release) = bundle.server.hold_next_publish();
-    let mut first = bundle.start(&pipeline);
-    received
-        .recv_timeout(PUBLISH_WAIT)
-        .expect("the run reaches the topic");
+    let mut first = reaches_the_topic(&received, bundle.start(&pipeline));
     // The topic has the batch and the run has no answer: the pointer is not written.
     first.kill().expect("kill the run");
     first.wait().expect("the killed run ends");

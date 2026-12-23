@@ -104,7 +104,7 @@ The `control` block can name a PostgreSQL server. The records are then rows of t
 | `ssl_mode` | No | `verify-full` (default), or `disable` for a server on this machine only. |
 | `connect_timeout_seconds` | No | 1 to 60. Default 10. |
 | `statement_timeout_seconds` | No | 1 to 3600. Default 30. It also bounds the wait for a lock. |
-| `prefix` | No | Put in front of the row names. |
+| `prefix` | No | Put in front of the names of the control records. The receipts keep their names. |
 
 The password is not in the block. `control_secret` holds a reference to it, such as `env:CLYOTE_CONTROL_PASSWORD`.
 
@@ -136,7 +136,8 @@ extract:
     write_mode: append
 ```
 
-- The names of the rows start with `_clyote/`, or with `<prefix>/_clyote/`. A `postgres` destination that shares the schema keeps its own rows under other names. Two pipelines have rows of their own, by their `id`.
+- A row has the name that the object has in a bucket. The pointer, the lease and the run records are under `_clyote/control/`, or `<prefix>/_clyote/control/`. The receipts of a topic are under `pubsub-commits/<pipeline id>/`.
+- A `postgres` destination that shares the schema keeps its own rows under other names. Two pipelines have rows of their own, by their `id`.
 - The lease and the pointer follow the same rule as in an object store: a write names the generation of the row it read, and only one of two writers changes it. When the answer to a write is lost, the run reads the row back.
 - The connection carries only control records. It is checked before each call and opened again when the server or the network closed it.
 - `status`, `show state`, `show run`, `reset state`, `ops migrate` and `serve` readiness open the same server, so they need the same secret.
