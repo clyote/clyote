@@ -495,7 +495,8 @@ fn status() -> Value {
             "progress_streams": {"type": "array", "items": {"type": "object"}},
             "empty_streams": {"type": "array", "items": string()},
             "warning": {"type": "object"},
-            "quality": {"type": "object"}
+            "quality": {"type": "object"},
+            "null_values": {"type": "object"}
         }),
         &[
             "pipeline_id",
@@ -522,7 +523,8 @@ fn status() -> Value {
                         "finished_at": string(),
                         "rows": counter(),
                         "error_code": nullable_string(),
-                        "exit_code": {"type": "integer", "description": "The exit code `run` returned for that outcome: 0, 3 or 4."}
+                        "exit_code": {"type": "integer", "description": "The exit code `run` returned for that outcome: 0, 3 or 4."},
+                        "null_values": {"type": "object"}
                     }),
                     &[
                         "run_id",
@@ -729,6 +731,7 @@ fn run() -> Value {
                 ("insecure_transport", json!({"type": "boolean"})),
                 ("quality", json!({"type": "object"})),
                 ("schema_validation", json!({"type": "object"})),
+                ("null_values", json!({"type": "object"})),
                 ("not_modified", json!({"type": "array", "items": string()})),
                 ("progress", json!({"type": "boolean"})),
                 (

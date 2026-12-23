@@ -281,7 +281,7 @@ fn a_value_the_column_cannot_hold_is_counted_and_reported() {
     let ws = Workspace::new("nulled");
     ws.write(
         "inbox/items.jsonl",
-        b"{\"id\":1,\"amount\":\"many\",\"day\":\"yesterday\"}\n{\"id\":2,\"amount\":\"few\",\"day\":\"2026-01-02\"}\n",
+        b"{\"id\":1,\"amount\":\"many\",\"day\":\"yesterday\"}\n{\"id\":2,\"amount\":\"few\",\"day\":\"2026-01-02\"}\n{\"id\":3,\"amount\":null,\"day\":\"2026-01-03\"}\n",
     );
     ws.write(
         "manifests/inbox/manifest.yaml",
@@ -357,6 +357,97 @@ output:
         "{}",
         rendered(&out)
     );
+
+    // Why, and in which rows. The null the source holds in row 3 is not a replaced value.
+    let stream = &result["null_values"][r#"[null,"items"]"#];
+    assert_eq!(stream["rows"], 2, "{result}");
+    assert_eq!(
+        stream["null_in_source"],
+        serde_json::json!({"amount": 1}),
+        "{result}"
+    );
+    let fields = stream["fields"].as_array().expect("fields");
+    assert_eq!(fields.len(), 2, "{result}");
+    assert_eq!(fields[0]["field"], "amount");
+    assert_eq!(fields[0]["reason"], "type_mismatch");
+    assert_eq!(fields[0]["count"], 2);
+    assert_eq!(fields[1]["field"], "day");
+    assert_eq!(fields[1]["reason"], "invalid_date");
+    // The ids are the ones of the committed rows, and the command reads them.
+    let ids = fields[0]["raw_ids"].as_array().expect("ids");
+    assert_eq!(ids.len(), 2, "{result}");
+    let committed = committed_text(&ws.0.join("out"));
+    for id in ids {
+        let id = id.as_str().unwrap();
+        assert!(committed.contains(id), "{id} is in no committed file");
+        let command = fields[0]["find_rows"].as_str().expect("command");
+        assert!(
+            command.contains("SELECT * FROM items WHERE _clyote_raw_id IN (")
+                && command.contains(id),
+            "{command}"
+        );
+    }
+
+    // The record kept beside the run says the same, to a person too.
+    let run_id = result["run_id"].as_str().expect("run id");
+    let shown = run_cli(&[
+        "show",
+        "run",
+        run_id,
+        "--pipeline",
+        pipeline.to_str().unwrap(),
+        "--json",
+    ]);
+    let shown: Value = serde_json::from_slice(&shown.stdout)
+        .unwrap_or_else(|_| panic!("no status: {}", rendered(&shown)));
+    assert_eq!(shown["null_values"], result["null_values"], "{shown}");
+    let status = run_cli(&["status", "--pipeline", pipeline.to_str().unwrap(), "--json"]);
+    let status: Value = serde_json::from_slice(&status.stdout)
+        .unwrap_or_else(|_| panic!("no status: {}", rendered(&status)));
+    assert_eq!(
+        status["runs"][0]["null_values"], result["null_values"],
+        "{status}"
+    );
+
+    // The summary a person reads says one line for each field, with the command.
+    ws.write(
+        "inbox/more.jsonl",
+        b"{\"id\":4,\"amount\":\"some\",\"day\":\"2026-01-04\"}\n",
+    );
+    let out = run_cli(&[
+        "run",
+        "--pipeline",
+        pipeline.to_str().unwrap(),
+        "--idempotency-key",
+        "nulled-2",
+    ]);
+    assert!(out.status.success(), "run failed: {}", rendered(&out));
+    let summary = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        summary.contains(
+            "  amount: 1 value(s) written as null (not the declared type). Find the rows: "
+        ) && summary.contains("SELECT * FROM items WHERE _clyote_raw_id IN ("),
+        "{}",
+        rendered(&out)
+    );
+}
+
+/// The text of every file under `directory`.
+fn committed_text(directory: &std::path::Path) -> String {
+    let mut text = String::new();
+    for entry in std::fs::read_dir(directory).expect("directory").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if entry.file_name() != "_clyote" {
+                text.push_str(&committed_text(&path));
+            }
+        } else {
+            text.push_str(&String::from_utf8_lossy(
+                &std::fs::read(&path).expect("file"),
+            ));
+        }
+    }
+    text
 }
 
 /// A source with its own document format does not run quality checks, so a `quality` block on one
