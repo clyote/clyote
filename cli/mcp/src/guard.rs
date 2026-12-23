@@ -650,6 +650,7 @@ fn pin_default_taxonomy(server: &Server, admitted: &mut Admitted) -> Result<(), 
         else {
             continue;
         };
+        not_the_audit_log(server, file.to_str().unwrap_or_default(), &argument)?;
         let parent = server
             .workdir
             .inside(server.workdir.root(), parent, &argument)?;
