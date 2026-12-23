@@ -40,6 +40,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- `clyote run --plan` and `clyote enrich taxonomy propose` of an enrich stage read their input within the limits the stage's run uses, not the Pipeline's own, which bound the extraction.
 - A run whose work went on past its time limit, such as an enrich stage waiting for a slow model, ended as `lease_lost` and asked you to look for a concurrent operation. It now ends for its time limit (`CLY-EXECUTION-DEADLINE`), and an enrich stage says that the answers it received are kept for the next run.
 - An enrich stage whose model server does not run says that nothing answers at that address (`ENR-MODEL-UNREACHABLE`), and with Ollama how to start it, in place of `ENR-CIRCUIT-OPEN`.
 - An enrich stage whose model does not exist ended as succeeded and put empty rows in place of the answers in its table. Now an answer that every row would get stops the stage at the first call, with exit code 3 and nothing committed: `ENR-MODEL-NOT-FOUND` (404), `ENR-MODEL-REQUEST-REFUSED` (400 about the model or the form of the request) and `ENR-MODEL-AUTH-FAILED` (401 or 403). The result and standard error say which model and what to do.

@@ -778,6 +778,11 @@ impl OutputProducer for EnrichProducer {
         self.run_table(relations, output, progress)
             .inspect_err(|error| {
                 if matches!(error, ExecutionError::Deadline) {
+                    // The limit can end while the last request is at the model: no work is left
+                    // for the executor to cancel, so no stop was reported.
+                    if notice::first_stop().is_none() {
+                        notice::stopped(Stop::DEADLINE, Some("CLY-EXECUTION-DEADLINE"), None);
+                    }
                     self.failed.set(Failure::out_of_time(&self.pipeline));
                 }
             })

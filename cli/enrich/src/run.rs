@@ -1093,19 +1093,34 @@ pub fn execute<K: CancellationPort>(
                 }
             }
             Err(failure) => {
+                // The refusal of the stage says more than the closed word of the failure.
+                let code = refusal
+                    .as_ref()
+                    .filter(|_| failure.safe_code() == "execution_failed")
+                    .map_or(failure.safe_code(), |refusal| refusal.code.as_str());
+                // A run past its time limit can have no run record to print: its JSON still
+                // carries the sentence of the stage, as a recorded failure does.
+                let said = failed.as_ref().filter(|failed| json && failed.code == code);
                 result::print_run_error_with_history(
                     console,
-                    json,
+                    json && said.is_none(),
                     Some(&run_id),
                     display_idempotency_key,
-                    // The refusal of the stage says more than the closed word of the failure.
-                    refusal
-                        .as_ref()
-                        .filter(|_| failure.safe_code() == "execution_failed")
-                        .map_or(failure.safe_code(), |refusal| refusal.code.as_str()),
+                    code,
                     None,
                     failure.history_diagnostic(),
                 );
+                if let Some(failed) = said {
+                    let mut value = result::run_error_value(
+                        Some(&run_id),
+                        display_idempotency_key,
+                        code,
+                        None,
+                        failure.history_diagnostic(),
+                    );
+                    value["message"] = json!(failed.message);
+                    console.out(&value.to_string());
+                }
                 return failure_exit;
             }
         }

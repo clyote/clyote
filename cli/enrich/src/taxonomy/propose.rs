@@ -217,8 +217,10 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Err(failure) => return refuse(console, json, &failure),
     };
     let (sample_size, max_labels, seed) = settings(args, &target);
-    let limits = limits::run_limits(&clyote_core::read_pipeline_limits(
+    let limits = limits::run_limits(&clyote_core::read_stage_limits(
         args.documents.pipeline.as_deref(),
+        clyote_core::transform::Tool::Enrich,
+        args.documents.stage.as_deref(),
     ));
     let (bucket, prefix) = loaded
         .plan

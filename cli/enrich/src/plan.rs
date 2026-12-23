@@ -279,7 +279,12 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         );
     }
     notice::begin(&valid.loaded.pipeline_id, None);
-    let limits = limits::run_limits(&clyote_core::read_pipeline_limits(args.pipeline.as_deref()));
+    // The limits the run of this stage works within, so the plan reads what the run would.
+    let limits = limits::run_limits(&clyote_core::read_stage_limits(
+        args.pipeline.as_deref(),
+        clyote_core::transform::Tool::Enrich,
+        args.stage.as_deref(),
+    ));
     let (bucket, prefix) = valid
         .loaded
         .plan

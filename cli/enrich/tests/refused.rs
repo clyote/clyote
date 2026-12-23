@@ -229,10 +229,12 @@ fn a_run_that_reaches_its_time_limit_says_so_and_keeps_the_answers() {
     let (code, late, stderr) = world.run(&file, "key-1");
     assert_eq!(code, Some(3), "{late} {stderr}");
     assert_eq!(late["code"], "CLY-EXECUTION-DEADLINE", "{late} {stderr}");
+    let said = late["message"].as_str().unwrap_or_default();
     assert!(
-        stderr.contains(&format!("enrich.{PIPELINE}.limits.deadline_seconds")),
-        "{stderr}"
+        said.contains(&format!("enrich.{PIPELINE}.limits.deadline_seconds")),
+        "{late} {stderr}"
     );
+    assert!(said.contains("kept in the result cache"), "{late}");
     assert!(stderr.contains("deadline_exceeded"), "{stderr}");
     assert!(!stderr.contains("lease_lost"), "{stderr}");
 
