@@ -239,7 +239,7 @@ fn every_command_of_a_pipeline_with_its_records_elsewhere_writes_none_beside_the
     let run_id = runs[0]["run_id"].as_str().expect("a run id");
     bundle.ok(&["show", "run", run_id, "--pipeline", PIPELINE, "--json"]);
     let state = bundle.ok(&["show", "state", PIPELINE, "--json"]);
-    assert!(state.contains("updated_at"), "{state}");
+    assert!(state.contains("\"cursor\""), "{state}");
 
     let exported = bundle.ok(&["export", PIPELINE, "--jsonl", "--max-records", "1000"]);
     assert!(exported.contains("item-040"), "{exported}");
