@@ -7,6 +7,8 @@
 
 #[path = "support/document_args.rs"]
 mod document_args;
+#[path = "support/notify_harness.rs"]
+mod notify_harness;
 
 use std::{
     io::{Read, Write},
@@ -315,4 +317,36 @@ fn the_binary_names_the_refusal_of_a_table_it_does_not_own() {
     stop.store(true, Ordering::SeqCst);
     let _ = std::net::TcpStream::connect(("127.0.0.1", source_port));
     server.join().unwrap();
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn the_binary_tells_a_failure_and_the_recovery_after_it_with_postgres() {
+    let pg_port = server_port();
+    let schema = Schema {
+        name: format!("e2e_{}", uuid::Uuid::new_v4().simple()),
+        port: pg_port,
+    };
+    let mut workspace = notify_harness::Workspace::new("postgres", |_| {
+        format!(
+            "destination:
+  manifest: postgres
+  config:
+    host: 127.0.0.1
+    port: {pg_port}
+    database: clyote_test
+    username: clyote_test
+    ssl_mode: disable
+    target_schema: {}
+  secrets:
+    password_secret: env:CLYOTE_TEST_PG_PASSWORD
+{}",
+            schema.name,
+            notify_harness::TYPED_OUTPUT
+        )
+    });
+    workspace
+        .variables
+        .push(("CLYOTE_TEST_PG_PASSWORD", password()));
+    notify_harness::tells_one_failure_and_one_recovery(&workspace);
 }

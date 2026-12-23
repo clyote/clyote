@@ -265,23 +265,24 @@ impl Bundle {
         std::fs::write(self.pipeline(), edited).expect("write");
     }
 
-    /// Gives the stream `condition` as its `where`, in place of the one it has.
-    fn keep_where(&self, condition: &str) {
+    /// Gives the stream `key` with `value`, in place of the one it has. The value is written as
+    /// JSON, which YAML reads.
+    fn keep_in_stream(&self, key: &str, value: &Value) {
         let written = self.written();
-        let scalar = serde_json::to_string(condition).expect("a string");
+        let prefix = format!("{key}:");
         let mut lines = Vec::new();
         for line in written.lines() {
-            if line.trim_start().starts_with("where:") {
+            if line.trim_start().starts_with(&prefix) {
                 continue;
             }
             let indent = &line[..line.len() - line.trim_start().len()];
             lines.push(line.to_owned());
             if line.trim_start().starts_with("sync_mode:") {
-                lines.push(format!("{indent}where: {scalar}"));
+                lines.push(format!("{indent}{prefix} {value}"));
             }
         }
         let edited = lines.join("\n") + "\n";
-        assert!(edited.contains("where: "), "{written}");
+        assert!(edited.contains(&format!("{prefix} ")), "{written}");
         std::fs::write(self.pipeline(), edited).expect("write");
     }
 }
@@ -374,7 +375,8 @@ fn filtered(server: &mut dyn Orders) {
     let bundle = Bundle::create("where", server, &[]);
     bundle.read_by_id();
     // An OR beside the cursor condition: without its parentheses a second run would read again.
-    bundle.keep_where("status = 'new' OR status = 'sent' OR status = 'canary-7f3'");
+    let condition = "status = 'new' OR status = 'sent' OR status = 'canary-7f3'";
+    bundle.keep_in_stream("where", &Value::from(condition));
     bundle.clyote(&["check", "shop"]);
     let run = || {
         let output = bundle.output(&["run", "shop"]);
@@ -392,7 +394,7 @@ fn filtered(server: &mut dyn Orders) {
     assert_eq!(ids(&bundle.rows()), [1, 3, 5]);
     assert!(!holds(&bundle.dir.join("data"), "canary-7f3"));
 
-    bundle.keep_where("missing_column = 'canary-7f3'");
+    bundle.keep_in_stream("where", &Value::from("missing_column = 'canary-7f3'"));
     let printed = bundle.refused(&["check", "shop"]);
     assert!(printed.contains("CLY-WHERE-REFUSED-BY-SOURCE"), "{printed}");
     assert!(!printed.contains("canary-7f3"), "{printed}");
@@ -834,6 +836,30 @@ mod mysql {
         assert_eq!(captured.rows().len(), read, "a refused run adds no row");
     }
 
+    /// `SELECT *` leaves an INVISIBLE column out, and every row of the log carries it: the first
+    /// copy and a later change both hold it.
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_captures_changes_of_an_invisible_column() {
+        let mut server = Mysql::new("invisible");
+        let table = server.table();
+        server.sql(&format!(
+            "ALTER TABLE {table} ADD note VARCHAR(20) NULL INVISIBLE"
+        ));
+        server.sql(&format!("UPDATE {table} SET note = 'first' WHERE id = 1"));
+        let bundle = Bundle::create(
+            "invisible",
+            &server,
+            &["--source-value", "replication_method=cdc"],
+        );
+        bundle.run();
+        assert_eq!(bundle.row_one()["note"], "first", "first copy");
+
+        server.sql(&format!("UPDATE {table} SET note = 'later' WHERE id = 1"));
+        bundle.run();
+        assert_eq!(bundle.row_one()["note"], "later", "change");
+    }
+
     /// A row of the binlog holds its values by position, and the server writes no column names by
     /// default: a column added at the end passes, and a dropped one is refused until the state is
     /// reset.
@@ -1145,7 +1171,7 @@ mod postgresql {
 
     use super::{
         Bundle, Column, Orders, Relation, by_cursor, by_date, changes, disposable_port, filtered,
-        hashed_key, keeps_values, required, whole_tables,
+        hashed_key, keeps_values, operations, required, whole_tables,
     };
 
     /// 10 KB of text the server cannot compress into the row, so it stores it out of line.
@@ -1370,5 +1396,51 @@ transform:
     #[ignore = "needs a PostgreSQL server with wal_level=logical: dev/scripts/test-postgres-local.sh"]
     fn postgres_captures_values() {
         keeps_values(&mut Postgres::logical("values"));
+    }
+
+    /// A change written after `RENAME COLUMN` holds a column that `columns:` lists under another
+    /// name: the run stops and keeps its position, and a reset with the new name reads the rows.
+    #[test]
+    #[ignore = "needs a PostgreSQL server with wal_level=logical: dev/scripts/test-postgres-local.sh"]
+    fn postgres_refuses_a_renamed_column_until_the_state_is_reset() {
+        let mut server = Postgres::logical("renamed");
+        let bundle = Bundle::create(
+            "renamed",
+            &server,
+            &["--source-value", "replication_method=cdc"],
+        );
+        bundle.keep_in_stream("columns", &json!(["id", "status"]));
+        bundle.run();
+        let position = || {
+            let state = bundle.clyote(&["show", "state", "shop", "--json"]);
+            let state: Value = serde_json::from_str(&state).expect("a JSON state");
+            state["streams"][0]["cursor"]["value"].clone()
+        };
+        let kept = position();
+        assert!(!kept.is_null(), "the first run keeps a position");
+
+        let table = server.table();
+        server.sql(&format!(
+            "ALTER TABLE {table} RENAME COLUMN status TO state"
+        ));
+        server.sql(&format!(
+            "UPDATE {table} SET state = 'shipped' WHERE id = 1"
+        ));
+        let printed = bundle.refused(&["run", "shop"]);
+        assert!(
+            printed.contains("CLY-POSTGRES-CDC-COLUMNS-CHANGED"),
+            "{printed}"
+        );
+        assert_eq!(position(), kept, "a refused run keeps the position");
+        assert_eq!(bundle.rows().len(), 3, "a refused run adds no row");
+
+        bundle.keep_in_stream("columns", &json!(["id", "state"]));
+        let stream = format!("{}/orders", server.schema);
+        bundle.clyote(&["reset", "state", "shop", "--stream", &stream, "--yes"]);
+        bundle.run();
+        let rows = bundle.rows();
+        let snapshot: Vec<(String, i64)> = (1..=3).map(|key| ("r".to_owned(), key)).collect();
+        assert_eq!(operations(&rows[3..]), snapshot);
+        assert_eq!(bundle.row_one()["state"], "shipped");
     }
 }
