@@ -376,6 +376,10 @@ pub(crate) fn run(
             Ok(located) => programs.push((step.id.clone(), located)),
             Err((code, message)) => {
                 console.err(&message);
+                // A tool that is missing fails the run; a stage that is not valid is a file to fix.
+                if code == companion::START_FAILED {
+                    crate::commands::notify::not_started(code);
+                }
                 return refuse(console, args, host, code);
             }
         }
@@ -682,6 +686,7 @@ fn apply<'a>(
             entries.push(Value::Object(entry));
             continue;
         }
+        crate::commands::notify::before_stage(pipeline, step, host.cancellation);
         let began = chrono::Utc::now();
         let ran = execute(
             step,
@@ -744,6 +749,7 @@ fn apply<'a>(
                 }
             }
             entry.entry("status").or_insert_with(|| json!("succeeded"));
+            crate::commands::notify::stage(step.tool.key(), &step.id, "succeeded", &answer);
             entries.push(Value::Object(entry));
             continue;
         }
@@ -756,14 +762,13 @@ fn apply<'a>(
         if !stopped && !held {
             failed.get_or_insert(step);
         }
-        entry.insert(
-            "status".to_owned(),
-            json!(match (stopped, held) {
-                (true, _) => "cancelled",
-                (_, true) => "busy",
-                _ => "failed",
-            }),
-        );
+        let status = match (stopped, held) {
+            (true, _) => "cancelled",
+            (_, true) => "busy",
+            _ => "failed",
+        };
+        crate::commands::notify::stage(step.tool.key(), &step.id, status, &answer);
+        entry.insert("status".to_owned(), json!(status));
         if let Some(code) = code {
             entry.insert("exit_code".to_owned(), json!(code));
         }

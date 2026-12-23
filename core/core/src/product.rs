@@ -120,6 +120,8 @@ pub mod event {
     pub const CURSOR_WARNING: &str = "clyote_cursor_warning";
     /// `parallel` asked for more at once than the run reads or writes.
     pub const PARALLEL_ADJUSTED: &str = "clyote_parallel_adjusted";
+    /// A `notify` target did not get its notice.
+    pub const NOTIFY_NOT_DELIVERED: &str = "clyote_notify_not_delivered";
 }
 
 /// The names of HTTP headers and schema keywords the product defines.

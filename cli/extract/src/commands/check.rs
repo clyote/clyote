@@ -1,5 +1,6 @@
 //! `clyote check`: reach the source and the destination of a pipeline, writing nothing. Each side
-//! is checked on its own, so a source that fails does not hide what the destination answers.
+//! is checked on its own, so a source that fails does not hide what the destination answers. It
+//! sends nothing to a `notify` target unless `--notify` asks for one marked test.
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -19,6 +20,9 @@ pub(crate) struct CheckArgs {
     /// Check one side only.
     #[arg(long, value_enum, value_name = "SIDE")]
     only: Option<Side>,
+    /// Also send one marked test notice to each `notify` target.
+    #[arg(long, conflicts_with = "replay")]
+    notify: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -48,6 +52,12 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
         )
     });
     let reached = matches!(destination, Some(Ok(())));
+    // A Pipeline that does not load is reported by the source check, and sends nothing.
+    let notified = execution
+        .pipeline
+        .as_deref()
+        .filter(|path| args.notify && super::load_selected_pipeline(Some(path)).is_ok())
+        .map(super::notify::test);
     if execution.json {
         let mut report = source
             .as_ref()
@@ -56,6 +66,13 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             .unwrap_or_else(|| json!({}));
         if reached {
             report["destination"] = json!({"status": "succeeded"});
+        }
+        match notified {
+            Some(Ok(())) => report["notify"] = json!({"status": "accepted"}),
+            Some(Err(reason)) => {
+                report["notify"] = json!({"status": "not_delivered", "reason": reason});
+            }
+            None => {}
         }
         if report.as_object().is_some_and(|object| !object.is_empty()) {
             println!("{report}");
@@ -66,6 +83,9 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
         }
         if reached {
             println!("Destination: reachable.");
+        }
+        if matches!(notified, Some(Ok(()))) {
+            println!("Notify: the test notice was accepted.");
         }
     }
     if matches!(source, Some(Ok(_)))
@@ -78,12 +98,27 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             println!("{note}");
         }
     }
+    if let Some(Err(reason)) = notified {
+        let message = if reason == "no_target" {
+            "The Pipeline has no notify target to send a test to."
+        } else {
+            "A notify target did not accept the test notice."
+        };
+        let refusal = clyote_core::ValidationFailure(vec![clyote_core::diagnostic(
+            "CLY-NOTIFY-NOT-DELIVERED",
+            "pipeline",
+            "/notify",
+            message,
+        )]);
+        eprint!("{}", refusal.stderr_text());
+    }
     match (source, destination) {
         (_, Some(Err(refusal))) => {
             eprint!("{}", clyote_core::diagnostic_stderr_text_of_lines(&refusal));
             ExitCode::from(EXIT_NOT_STARTED)
         }
         (Some(Err(code)), _) => code,
+        _ if matches!(notified, Some(Err(_))) => ExitCode::from(EXIT_NOT_STARTED),
         _ => ExitCode::from(EXIT_SUCCESS),
     }
 }

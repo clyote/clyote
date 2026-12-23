@@ -4818,6 +4818,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "load::values",
     "mapping",
     "more_pages",
+    "notify",
     "object_failure",
     "output_contract",
     "overlay",

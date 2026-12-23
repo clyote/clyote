@@ -20,7 +20,7 @@ use clyote_core::execution::{CancellationPort, ExecutionError, RequestObserver};
 use clyote_core::transform::Tool;
 use clyote_runtime::cancellation::{self, SignalCancellation};
 use clyote_runtime::exit::{
-    EXIT_NOT_STARTED, EXIT_SUCCESS, failed_exit_code, run_failure_exit_code,
+    EXIT_NOT_STARTED, EXIT_RUN_CANCELLED, EXIT_SUCCESS, failed_exit_code, run_failure_exit_code,
 };
 #[cfg(test)]
 pub(super) use clyote_runtime::invocation::logical_run_id;
@@ -257,6 +257,17 @@ impl RunArgs {
 /// The body of `clyote run`, for the process or a host: its exit code, with every line of output in
 /// `console`. The Pipeline's stages run after the extraction.
 pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
+    if args.plan {
+        return dispatch(args, console, host);
+    }
+    // `notify`: what the run came to is sent after everything of it is printed.
+    super::notify::begin(args.pipeline.as_deref(), host.pipeline_pin.as_deref());
+    let code = dispatch(args, console, host);
+    super::notify::finish(code == EXIT_RUN_CANCELLED || host.cancellation.is_cancelled());
+    code
+}
+
+fn dispatch(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
     if args.plan || args.stage.is_some() || args.step.is_some() {
         return match super::stages::of(args) {
             Some(stages) => super::stages::asked(&stages, args, console, host),
@@ -426,6 +437,7 @@ pub(super) fn extract(
             None,
         );
     }
+    super::notify::before_extraction(&mut loaded, host.cancellation);
     let execution_reference = cloud_run_execution_reference();
     attach_cloud_run_execution(&mut loaded, execution_reference.clone());
     // `--parallel`, or the Pipeline's `extract.parallel`: requests and writes at once.
@@ -748,6 +760,19 @@ pub(super) fn extract(
         telemetry.record_result(&loaded, &run_id, &result, times, run_trace);
         // The code of a failed run borrows from the result, which the match below takes apart.
         let failure_exit = run_failure_exit_code(terminal_state, error_code);
+        super::notify::schema_changes(&drift_applied);
+        super::notify::schema_changes(&undeclared_warnings);
+        super::notify::extraction(
+            &run_id,
+            terminal_state,
+            emitted_step_failure
+                .as_ref()
+                .map(|failure| &*failure.code)
+                .or(error_code),
+            is_reused,
+            records,
+            idle,
+        );
         match result {
             Ok((manifest, reused)) => {
                 for output in &manifest.outputs {
@@ -949,6 +974,7 @@ fn start_failed(
     code: &str,
     details: Option<clyote_core::ValidationFailure>,
 ) -> u8 {
+    super::notify::not_started(code);
     telemetry.record_start_failure(result::start_failure_class(code, details.is_some()));
     result::start_failed(console, json, run_id, idempotency_key, code, details)
 }
@@ -1102,7 +1128,9 @@ pub(super) fn refused_host_line(code: &str, host: Option<&str>) -> Option<String
 /// Print the schema drift changes the run refused, one line of JSON each with `--json`, and the
 /// message and what to do about it otherwise. They are noted by the check that ended the run.
 fn print_schema_drift_refusals(console: &mut dyn Console, json: bool) {
-    for refusal in clyote_core::schema_drift::take_refused() {
+    let refusals = clyote_core::schema_drift::take_refused();
+    super::notify::schema_changes(&refusals);
+    for refusal in refusals {
         if json {
             if let Ok(line) = serde_json::to_string(&refusal) {
                 console.err(&line);

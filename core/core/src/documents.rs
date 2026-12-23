@@ -42,6 +42,7 @@ pub const PIPELINE_DOCUMENT_FIELDS: &[&str] = &[
     "parallel",
     "transform",
     "enrich",
+    crate::notify::KEY_FIELD,
 ];
 
 /// The block a Pipeline writes what it extracts under: what it reads, where it lands and the
@@ -302,7 +303,8 @@ pub(crate) fn pointer_segment(key: &str) -> String {
 /// `budget_group` and `network` when present.
 fn merged_pipeline(pipeline: &Value, source: &Value) -> Value {
     let mut merged: Map<String, Value> = pipeline.as_object().cloned().unwrap_or_default();
-    // `parallel` says how fast a run goes: left out, no digest of the merged values holds it.
+    // `parallel` says how fast a run goes and `notify` whom it tells: left out, no digest of the
+    // merged values holds them.
     for key in [
         "api_version",
         "kind",
@@ -310,6 +312,7 @@ fn merged_pipeline(pipeline: &Value, source: &Value) -> Value {
         "destination",
         "output",
         crate::parallel::FIELD,
+        crate::notify::KEY_FIELD,
     ] {
         merged.remove(key);
     }
@@ -471,6 +474,7 @@ pub(crate) fn check_pipeline_blocks(pipeline: &Value) -> Result<BlockManifests, 
     }
     check_pipeline_output(pipeline, &mut errors);
     crate::parallel::validate(pipeline, &mut errors);
+    crate::notify::validate(pipeline, &mut errors);
     match (source, destination) {
         (Some(source), Some(destination)) if errors.is_empty() => Ok(BlockManifests {
             source,

@@ -35,6 +35,7 @@ fn the_list_carries_the_events_the_relay_added_once_each() {
         "clyote_more_pages",
         "clyote_cursor_warning",
         "clyote_parallel_adjusted",
+        "clyote_notify_not_delivered",
     ] {
         assert_eq!(
             FORWARDED_EVENTS

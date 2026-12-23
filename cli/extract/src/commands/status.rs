@@ -328,6 +328,27 @@ pub(super) fn records_of(outputs: &[serde_json::Value]) -> u64 {
         .sum()
 }
 
+/// Whether the last run of the stage `step` that was not cancelled failed: what `notify` reads
+/// before the stage runs again.
+pub(super) fn stage_last_failed(
+    path: &std::path::Path,
+    step: &clyote_core::transform::Step,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
+) -> Result<bool, &'static str> {
+    let lists = stage_history(
+        path,
+        step,
+        &[None],
+        super::notify::HISTORY_RUNS,
+        cancellation,
+    )?;
+    Ok(lists
+        .into_iter()
+        .flatten()
+        .next()
+        .is_some_and(|list| super::notify::last_failed(&list.runs)))
+}
+
 /// The newest runs of the stage (`None`) or of its tables (`Some`), in the order asked.
 fn stage_history(
     path: &std::path::Path,

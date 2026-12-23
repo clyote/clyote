@@ -1147,7 +1147,7 @@ impl ExecutionPlan {
                 Some(outcome.report.memory),
                 outcome.continuation.streams.clone(),
                 run_progress,
-                allow_idle && !checkpoints_published,
+                allow_idle && !checkpoints_published && !self.keep_idle_record,
             )
         };
         #[cfg(feature = "otel")]

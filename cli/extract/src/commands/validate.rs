@@ -35,6 +35,12 @@ struct ReportWithNotices<'a> {
     /// Present only when the declared formats of a cursor show records lost or written again.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<String>,
+    /// The targets of `notify`: the secret reference and the events of each.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notify: Option<serde_json::Value>,
+    /// Present only when the destination keeps no history a `recovery` is read from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notify_notice: Option<String>,
 }
 
 /// What the cursor formats of `loaded` already show, in the words of a run's warnings.
@@ -298,15 +304,18 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
         let held = parallel_notice(pipeline, &mut loaded);
         (loaded, held)
     });
-    let kept = super::selected_pipeline(pipeline)
+    let document = super::selected_pipeline(pipeline)
         .ok()
         .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok())
-        .and_then(|document| kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id)));
+        .unwrap_or_default();
+    let kept = kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id));
+    let notify = clyote_core::notify::described(&document);
     match checked {
         Ok((loaded, held))
             if json
                 && held.is_none()
                 && kept.is_none()
+                && notify.is_none()
                 && loaded.plan.insecure_http_hosts().is_empty()
                 && loaded.plan.interval_shorter_than_deadline().is_none()
                 && !is_experimental(&loaded.destination_type)
@@ -332,6 +341,8 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
                     protected: super::protected::streams(&loaded),
                     protect_notice: super::protected::unrecorded(&loaded),
                     warnings: cursor_warnings(&loaded),
+                    notify_notice: super::notify::unrecorded(&document, &loaded),
+                    notify,
                 })
                 .expect("report serializes")
             );
@@ -342,6 +353,7 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
             let protected = [
                 super::protected::lines(&loaded),
                 super::protected::warnings(&loaded),
+                super::notify::lines(&document, Some(&loaded)),
             ]
             .concat();
             let warnings = cursor_warnings(&loaded);

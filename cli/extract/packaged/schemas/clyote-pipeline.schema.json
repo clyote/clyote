@@ -928,6 +928,40 @@
       "minimum": 1,
       "maximum": 86400
     },
+    "notify": {
+      "description": "Optional. Whom a run tells that it failed, succeeded again after a failure, or met a schema change: one JSON POST over https for each event, under the network rules of the source. A notice never changes the outcome of the run.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "description": "The secret that holds the address to post to, such as env:NAME, never the address itself.",
+            "type": "string"
+          },
+          "on": {
+            "description": "The events this address is told of. Missing or empty means failure.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "failure",
+                "recovery",
+                "schema_change"
+              ]
+            }
+          }
+        }
+      }
+    },
     "maintenance": {
       "description": "Optional automatic maintenance of this pipeline's storage by clyote serve. Absent means off. Every interval_seconds the service deletes staged objects no committed view references once they are older than min_age_seconds, the run index objects no pointer reaches and, for layout flat_parts, published files outside the current list. A tick never starts while a run of the pipeline is active.",
       "type": "object",

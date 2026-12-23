@@ -104,6 +104,9 @@ fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
                 for line in program_lines(&loaded, &secrets) {
                     println!("{line}");
                 }
+                for line in super::notify::lines(&document, Some(&loaded)) {
+                    println!("{line}");
+                }
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -163,6 +166,7 @@ fn summary(loaded: &ValidatedConfiguration, document: &Value, secrets: &[String]
         summary["stages"] = Value::Array(stages);
     }
     super::protected::mark(&mut summary, loaded);
+    super::notify::mark(&mut summary, document, Some(loaded));
     if !loaded.normalized_config.is_null() {
         summary["config"] = loaded.normalized_config.clone();
     }
@@ -217,8 +221,9 @@ fn terminal_lines(
     }
     lines.extend(
         super::protected::lines(loaded)
-            .iter()
-            .map(|line| table::clean(line)),
+            .into_iter()
+            .chain(super::notify::lines(document, Some(loaded)))
+            .map(|line| table::clean(&line)),
     );
     let quality = loaded.plan.quality().describe();
     for (stream, checks) in quality.as_object().into_iter().flatten() {
