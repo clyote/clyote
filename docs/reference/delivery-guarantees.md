@@ -11,6 +11,13 @@ lists the behaviour you can meet and what to do about it.
 
 ## What a commit makes visible
 
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="../assets/run-flow-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="../assets/run-flow-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/run-flow-dark.svg">
+  <img src="../assets/run-flow-light.svg" alt="Source, extract, stage, check, commit, destination. Records are staged where no reader sees them, and one write commits data and state together. A run that stops before the commit leaves the previous commit in place." width="880">
+</picture>
+
 | Destination | Commit boundary | Tests |
 | --- | --- | --- |
 | GCS and local directory | One conditional write of the commit pointer makes the verified data objects and their state visible together. Readers see the committed view through the pointer. | `checkpoint_commits_load_everything_once_and_later_runs_repeat_nothing`, `incremental_append_deduped_replaces_view_and_advances_cursor_atomically` |
