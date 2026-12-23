@@ -149,11 +149,11 @@ fn a_json_operator_binds_more_tightly_than_a_comparison() {
     }
 }
 
-/// An argument of the wrong type is found while the query is planned, before a row is read, so
-/// the engine's words are kept.
+/// An argument of the wrong type in `WHERE` is found when the plan is optimized, before a row is
+/// read, so the engine's words are kept.
 #[test]
 fn what_planning_refuses_is_said() {
-    let refused = ids("SELECT json_as_text(doc, true) FROM seen")
+    let refused = ids("SELECT id FROM seen WHERE json_as_text(doc, true) IS NOT NULL")
         .expect_err("a key is text or a number")
         .to_string();
     assert!(
