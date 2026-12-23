@@ -899,18 +899,6 @@ const CLI_TYPE_LITERAL_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
         1,
         "follow-up: let a destination type's runtime give the reason it takes no part in a repair",
     ),
-    (
-        "cli/extract/src/commands/mod.rs",
-        "bigquery",
-        1,
-        "follow-up: let the destination registry say whether a type keeps its control records in Cloud Storage",
-    ),
-    (
-        "cli/extract/src/commands/mod.rs",
-        "gcs",
-        1,
-        "follow-up: let the destination registry say whether a type keeps its control records in Cloud Storage",
-    ),
 ];
 
 /// Named constants and quoted literals that have one owner. A definition of one of them outside its owner

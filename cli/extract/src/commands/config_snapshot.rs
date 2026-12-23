@@ -729,6 +729,7 @@ mod tests {
     }
 
     /// The snapshot of the bundle at `address`, checking that the bucket of the address is read.
+    #[cfg(any(feature = "gcs", feature = "localfs"))]
     fn snapshot_at(
         address: &str,
         objects: &BTreeMap<String, Vec<u8>>,
