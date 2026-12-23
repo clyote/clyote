@@ -31,10 +31,10 @@ Clyote is a command-line tool, written in Rust, that loads data from APIs, datab
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme-run-phone-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/readme-run-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-run-dark.svg">
-  <img src="docs/assets/readme-run-light.svg" alt="A YAML manifest that describes the PokeAPI, a line labelled clyote run, and the first eight of the 1351 rows it wrote, with the columns name, _clyote_raw_id and _clyote_loaded_at." width="880">
+  <img src="docs/assets/readme-run-light.svg" alt="A YAML pipeline that reads the issues of the GitHub repository rust-lang/log, a line labelled clyote run, and eight of the 755 rows it loaded, with the columns number, state and title." width="880">
 </picture>
 
-*Part of the bundled [PokeAPI manifest](sources/pokeapi/0.1.1/manifest.yaml), and the first rows a run wrote. The ids are shortened.*
+*The pipeline of the [quickstart](#quickstart) and some of the rows it loaded on 2026-12-23.*
 
 ## Highlights
 
@@ -66,73 +66,81 @@ Or with Homebrew: `brew install clyote/tap/clyote`. The script checks the SHA-25
 
 ## Quickstart
 
-Load the public PokeAPI list of Pokémon. You need no credentials or cloud account.
+Load the issues and pull requests of a GitHub repository. Public ones need no account and no token.
 
 ```sh
 mkdir -p target/quickstart && cd target/quickstart
 
-# 1. Create a pipeline from the bundled PokeAPI manifest.
-clyote create pipeline pokeapi-local --source pokeapi \
-  --destination local --destination-value path=data --destination-value format=parquet \
-  --write-mode overwrite --yes
+# 1. Create a pipeline from the bundled GitHub manifest.
+clyote create pipeline github-issues --source github \
+  --source-value owner=rust-lang --source-value 'repositories=["log"]' \
+  --stream issues:incremental --write-mode append_deduped \
+  --destination local --destination-value path=data --destination-value format=parquet --yes
 
 # 2. Read one page. Nothing is written.
-clyote sample pokeapi-local
+clyote sample github-issues
 
-# 3. Load the list.
-clyote run pokeapi-local
+# 3. Load them all.
+clyote run github-issues
 ```
 
 Step 2 shows the first rows and step 3 what it loaded:
 
 ```text
-Read 200 records from 1 page of stream `pokemon`. All match the schema.
-Nothing was written. The destination was not checked.
+Run 025e752b: succeeded
+  issues: 755 rows
+Finished in 7.3 s. Destination: local pipelines/github-issues/data.
+Next: clyote export github-issues --max-records 10
 ```
 
-```text
-Run 7737f327: succeeded
-  pokemon: 1351 rows
-Finished in 0.3 s. Destination: local pipelines/pokeapi-local/data.
-Next: clyote export pokeapi-local --max-records 10
+Run step 3 again and it asks GitHub only for what changed since: here one record in 0.7 seconds, and still one row for each issue. Then ask the rows a question:
+
+```sh
+clyote query github-issues \
+  "SELECT number, title FROM issues WHERE state = 'open' AND NOT is_pull_request ORDER BY comments DESC LIMIT 5"
 ```
 
-The rows are in `pipelines/pokeapi-local/data`, a [local store](docs/operations/run-locally.md) that also keeps the state and the run history. Read them with `clyote query` or `clyote export`; `export --out DIR` writes plain Parquet files. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
+Each row also keeps the record as GitHub sent it, as JSON. The data, the state and the run history are in `pipelines/github-issues/data`, a [local store](docs/operations/run-locally.md); `clyote export --out DIR` writes plain Parquet files. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
 
-For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
+More APIs are ready to use, among them Stripe, HubSpot and Salesforce, in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
 ## One file, from the API to the table
 
-A pipeline has one block for each step. This one lands the rows, cleans them with SQL and asks a model about each:
+A pipeline has one block for each step. This one loads the issues into a bucket, cleans them with SQL and asks a model what each is about:
 
 ```yaml
 api_version: clyote/v1
 kind: pipeline
-id: tickets
+id: github-issues
 
 extract:
   source:
-    manifest: support
+    manifest: github
+    config:
+      owner: rust-lang
+      repositories:
+        - log
+      auth_mode: token
     secrets:
-      api_token: env:SUPPORT_API_TOKEN   # the name of a variable, never the value
+      token: env:GITHUB_TOKEN            # the name of a variable, never the value
   destination:
     manifest: gcs
     config:
       bucket: example-bucket
       format: parquet
   streams:
-    - name: tickets
+    - name: issues
       sync_mode: incremental
   output:
     write_mode: append_deduped
 
 transform:
-  tickets-transform:
+  issues-transform:
     inputs:
-      - stream: tickets
+      - stream: issues
     outputs:
-      tickets_clean:
-        sql: sql/tickets_clean.sql       # SELECT id, body FROM tickets WHERE …
+      issues_clean:
+        sql: sql/issues_clean.sql        # SELECT id, title FROM issues WHERE NOT is_pull_request
         primary_key:
           - id
         schema:
@@ -140,14 +148,14 @@ transform:
           properties:
             id:
               type: integer
-            body:
+            title:
               type: string
 
 enrich:
-  tickets-enrich:
+  issues-enrich:
     input:
-      stage: tickets-transform
-      table: tickets_clean
+      stage: issues-transform
+      table: issues_clean
     model:
       provider: vertex
       project: example-project
@@ -156,26 +164,36 @@ enrich:
     budget:
       max_tokens: 2000000                # the stage stops here
     outputs:
-      tickets_enriched:
+      issues_enriched:
         primary_key:
           - id
         operations:
-          summary:
-            kind: summary
-            from: input.body
+          kind:
+            kind: classification
+            from: input.title
+            taxonomy:
+              name: issue_kind
+              version: 1
+            labels:
+              - id: bug
+                description: Something does not work.
+              - id: feature
+                description: A request for something new.
+              - id: question
+                description: Someone asks how to do something.
 ```
 
 | Command | What it does with that file |
 |---|---|
-| `clyote validate pipeline tickets` | Checks it offline |
-| `clyote sample tickets` | Reads one page and writes nothing |
-| `clyote run tickets` | Loads the source, then runs the [`transform`](docs/operations/transform.md) stages |
-| `clyote run tickets --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages, which call a model. Experimental |
-| `clyote run -s tickets.transform` | Runs one part alone, for [a job of its own](docs/operations/orchestrators.md#one-task-for-each-step) in Airflow, Dagster, Prefect or Argo |
-| `clyote query tickets "SELECT …"` | Answers a question from the committed rows |
+| `clyote validate pipeline github-issues` | Checks it offline |
+| `clyote sample github-issues` | Reads one page and writes nothing |
+| `clyote run github-issues` | Loads the source, then runs the [`transform`](docs/operations/transform.md) stages |
+| `clyote run github-issues --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages, which call a model. Experimental |
+| `clyote run -s github-issues.transform` | Runs one part alone, for [a job of its own](docs/operations/orchestrators.md#one-task-for-each-step) in Airflow, Dagster, Prefect or Argo |
+| `clyote query github-issues "SELECT …"` | Answers a question from the committed rows |
 | `clyote status` | Shows the last runs |
 
-The manifest that describes the API writes itself from a URL: `clyote create manifest support --url https://api.example.com/v1/tickets` finds the records, the pagination and the fields. The [authoring guide](docs/operations/create-a-manifest.md) covers the rest.
+The manifest that describes an API writes itself from a URL: `clyote create manifest shop --url https://api.example.com/v1/orders` finds the records, the pagination and the fields. The [authoring guide](docs/operations/create-a-manifest.md) covers the rest.
 
 ## Use it from an AI agent
 
