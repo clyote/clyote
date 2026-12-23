@@ -190,8 +190,18 @@ fn normalize_xl_target(target: &str) -> String {
     }
 }
 
-fn local_name(bytes: &[u8]) -> &[u8] {
-    bytes.rsplit(|b| *b == b':').next().unwrap_or(bytes)
+fn local_name(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
+}
+
+/// The attributes of one element. A malformed one, or a name written twice, refuses the
+/// workbook: reading past it would drop the type or the style of a cell.
+fn attributes<'a>(
+    element: &'a quick_xml::events::BytesStart<'_>,
+) -> impl Iterator<Item = Result<quick_xml::events::attributes::Attribute<'a>, DecodeError>> {
+    element
+        .attributes()
+        .map(|attribute| attribute.map_err(|_| DecodeError::Unreadable))
 }
 
 fn parse_workbook_sheets(xml: &str) -> Result<Vec<(String, String)>, DecodeError> {
@@ -199,18 +209,19 @@ fn parse_workbook_sheets(xml: &str) -> Result<Vec<(String, String)>, DecodeError
     let mut sheets = Vec::new();
     loop {
         match reader.read_event() {
-            Ok(Event::Start(e) | Event::Empty(e)) if local_name(e.name().as_ref()) == b"sheet" => {
+            Ok(Event::Start(e) | Event::Empty(e)) if local_name(e.name().as_ref()) == "sheet" => {
                 let mut name = None;
                 let mut rel_id = None;
-                for attr in e.attributes().flatten() {
+                for attr in attributes(&e) {
+                    let attr = attr?;
                     let key = local_name(attr.key.as_ref());
                     let val = attr
                         .normalized_value(XmlVersion::Explicit1_0)
                         .map_err(|_| DecodeError::Unreadable)?
                         .into_owned();
-                    if key == b"name" {
+                    if key == "name" {
                         name = Some(val);
-                    } else if key == b"id" {
+                    } else if key == "id" {
                         rel_id = Some(val);
                     }
                 }
@@ -232,19 +243,20 @@ fn parse_relationships(xml: &str) -> Result<BTreeMap<String, String>, DecodeErro
     loop {
         match reader.read_event() {
             Ok(Event::Start(e) | Event::Empty(e))
-                if local_name(e.name().as_ref()) == b"Relationship" =>
+                if local_name(e.name().as_ref()) == "Relationship" =>
             {
                 let mut id = None;
                 let mut target = None;
-                for attr in e.attributes().flatten() {
+                for attr in attributes(&e) {
+                    let attr = attr?;
                     let key = local_name(attr.key.as_ref());
                     let val = attr
                         .normalized_value(XmlVersion::Explicit1_0)
                         .map_err(|_| DecodeError::Unreadable)?
                         .into_owned();
-                    if key == b"Id" {
+                    if key == "Id" {
                         id = Some(val);
-                    } else if key == b"Target" {
+                    } else if key == "Target" {
                         target = Some(val);
                     }
                 }
@@ -269,33 +281,30 @@ fn parse_shared_strings(xml: &str) -> Result<Vec<Arc<str>>, DecodeError> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => match local_name(e.name().as_ref()) {
-                b"si" => {
+                "si" => {
                     in_si = true;
                     current.clear();
                 }
-                b"t" if in_si => in_t = true,
+                "t" if in_si => in_t = true,
                 _ => {}
             },
             Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
-                b"si" => {
+                "si" => {
                     strings.push(Arc::from(current.as_str()));
                     in_si = false;
                     in_t = false;
                 }
-                b"t" => in_t = false,
+                "t" => in_t = false,
                 _ => {}
             },
             Ok(Event::Text(text)) if in_si && in_t => {
-                let decoded = text.decode().map_err(|_| DecodeError::Unreadable)?;
-                current.push_str(&decoded);
+                current.push_str(&text);
             }
             Ok(Event::GeneralRef(entity)) if in_si && in_t => {
                 append_general_ref(&mut current, &entity)?;
             }
             Ok(Event::CData(cdata)) if in_si && in_t => {
-                let decoded =
-                    std::str::from_utf8(cdata.as_ref()).map_err(|_| DecodeError::Unreadable)?;
-                current.push_str(decoded);
+                current.push_str(&cdata);
             }
             Ok(Event::Eof) => break,
             Err(_) => return Err(DecodeError::Unreadable),
@@ -314,23 +323,23 @@ fn parse_date_styles(xml: &str) -> Result<BTreeSet<usize>, DecodeError> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => match local_name(e.name().as_ref()) {
-                b"cellXfs" => in_cell_xfs = true,
-                b"numFmt" => record_custom_date_fmt(&e, &mut custom_date_fmts)?,
-                b"xf" if in_cell_xfs => {
+                "cellXfs" => in_cell_xfs = true,
+                "numFmt" => record_custom_date_fmt(&e, &mut custom_date_fmts)?,
+                "xf" if in_cell_xfs => {
                     record_date_xf(&e, xf_index, &custom_date_fmts, &mut date_xf_indices)?;
                     xf_index += 1;
                 }
                 _ => {}
             },
             Ok(Event::Empty(e)) => match local_name(e.name().as_ref()) {
-                b"numFmt" => record_custom_date_fmt(&e, &mut custom_date_fmts)?,
-                b"xf" if in_cell_xfs => {
+                "numFmt" => record_custom_date_fmt(&e, &mut custom_date_fmts)?,
+                "xf" if in_cell_xfs => {
                     record_date_xf(&e, xf_index, &custom_date_fmts, &mut date_xf_indices)?;
                     xf_index += 1;
                 }
                 _ => {}
             },
-            Ok(Event::End(e)) if local_name(e.name().as_ref()) == b"cellXfs" => {
+            Ok(Event::End(e)) if local_name(e.name().as_ref()) == "cellXfs" => {
                 in_cell_xfs = false;
             }
             Ok(Event::Eof) => break,
@@ -347,15 +356,16 @@ fn record_custom_date_fmt(
 ) -> Result<(), DecodeError> {
     let mut fmt_id = None;
     let mut code = None;
-    for attr in e.attributes().flatten() {
+    for attr in attributes(e) {
+        let attr = attr?;
         let key = local_name(attr.key.as_ref());
         let val = attr
             .normalized_value(XmlVersion::Explicit1_0)
             .map_err(|_| DecodeError::Unreadable)?
             .into_owned();
-        if key == b"numFmtId" {
+        if key == "numFmtId" {
             fmt_id = val.parse::<u32>().ok();
-        } else if key == b"formatCode" {
+        } else if key == "formatCode" {
             code = Some(val);
         }
     }
@@ -373,8 +383,9 @@ fn record_date_xf(
     custom_date_fmts: &BTreeSet<u32>,
     out: &mut BTreeSet<usize>,
 ) -> Result<(), DecodeError> {
-    for attr in e.attributes().flatten() {
-        if local_name(attr.key.as_ref()) == b"numFmtId" {
+    for attr in attributes(e) {
+        let attr = attr?;
+        if local_name(attr.key.as_ref()) == "numFmtId" {
             let val = attr
                 .normalized_value(XmlVersion::Explicit1_0)
                 .map_err(|_| DecodeError::Unreadable)?;
@@ -470,12 +481,12 @@ impl TableReader for Worksheet {
         loop {
             match reader.read_event() {
                 Ok(Event::Start(e)) => match local_name(e.name().as_ref()) {
-                    b"row" => {
+                    "row" => {
                         in_row = true;
                         current_row.clear();
                         next_col = 0;
                     }
-                    b"c" if in_row => {
+                    "c" if in_row => {
                         in_cell = true;
                         cell_type.clear();
                         cell_style = None;
@@ -484,16 +495,17 @@ impl TableReader for Worksheet {
                         in_is = false;
                         in_t = false;
                         let mut parsed_col = None;
-                        for attr in e.attributes().flatten() {
+                        for attr in attributes(&e) {
+                            let attr = attr?;
                             let key = local_name(attr.key.as_ref());
                             let val = attr
                                 .normalized_value(XmlVersion::Explicit1_0)
                                 .map_err(|_| DecodeError::Unreadable)?
                                 .into_owned();
                             match key {
-                                b"r" => parsed_col = parse_cell_col_index(&val),
-                                b"t" => cell_type = val,
-                                b"s" => cell_style = val.parse::<usize>().ok(),
+                                "r" => parsed_col = parse_cell_col_index(&val),
+                                "t" => cell_type = val,
+                                "s" => cell_style = val.parse::<usize>().ok(),
                                 _ => {}
                             }
                         }
@@ -503,16 +515,16 @@ impl TableReader for Worksheet {
                         }
                         next_col = cell_col + 1;
                     }
-                    b"v" if in_cell => in_v = true,
-                    b"is" if in_cell => in_is = true,
-                    b"t" if in_cell && in_is => in_t = true,
+                    "v" if in_cell => in_v = true,
+                    "is" if in_cell => in_is = true,
+                    "t" if in_cell && in_is => in_t = true,
                     _ => {}
                 },
                 Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
-                    b"v" => in_v = false,
-                    b"is" => in_is = false,
-                    b"t" => in_t = false,
-                    b"c" if in_cell => {
+                    "v" => in_v = false,
+                    "is" => in_is = false,
+                    "t" => in_t = false,
+                    "c" if in_cell => {
                         let value = decode_cell(
                             &cell_type,
                             cell_style,
@@ -525,7 +537,7 @@ impl TableReader for Worksheet {
                         }
                         in_cell = false;
                     }
-                    b"row" if in_row => {
+                    "row" if in_row => {
                         in_row = false;
                         // A header cell in error names no column, and a row of nothing but
                         // errors is no row, as an empty one is none.
@@ -585,16 +597,13 @@ impl TableReader for Worksheet {
                     _ => {}
                 },
                 Ok(Event::Text(text)) if in_cell && (in_v || (in_is && in_t)) => {
-                    let decoded = text.decode().map_err(|_| DecodeError::Unreadable)?;
-                    cell_text.push_str(&decoded);
+                    cell_text.push_str(&text);
                 }
                 Ok(Event::GeneralRef(entity)) if in_cell && (in_v || (in_is && in_t)) => {
                     append_general_ref(&mut cell_text, &entity)?;
                 }
                 Ok(Event::CData(cdata)) if in_cell && (in_v || (in_is && in_t)) => {
-                    let decoded =
-                        std::str::from_utf8(cdata.as_ref()).map_err(|_| DecodeError::Unreadable)?;
-                    cell_text.push_str(decoded);
+                    cell_text.push_str(&cdata);
                 }
                 Ok(Event::Eof) => break,
                 Err(_) => return Err(DecodeError::Unreadable),
@@ -630,8 +639,8 @@ fn append_general_ref(
         out.push(ch);
         return Ok(());
     }
-    let name = entity.decode().map_err(|_| DecodeError::Unreadable)?;
-    match name.as_ref() {
+    let name: &str = entity.as_ref();
+    match name {
         "amp" => out.push('&'),
         "lt" => out.push('<'),
         "gt" => out.push('>'),
@@ -639,7 +648,7 @@ fn append_general_ref(
         "apos" => out.push('\''),
         _ => {
             out.push('&');
-            out.push_str(&name);
+            out.push_str(name);
             out.push(';');
         }
     }

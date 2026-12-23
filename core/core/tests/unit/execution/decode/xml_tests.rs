@@ -1,6 +1,7 @@
 //! The `xml` decoder and its `namespaces` mode: `refuse` (the default) reads what the decoder
 //! always read, `strip` and `keep` read documents with prefixes and declarations.
 use super::Decoder;
+use super::xml::MAX_XML_DEPTH;
 use crate::execution::ExecutionError;
 use serde_json::{Value, json};
 
@@ -323,6 +324,73 @@ fn a_zip_wrapper_still_refuses_an_xml_decoder_whatever_its_mode() {
         });
         assert!(
             super::json_decoder(&json!({ "decoder": zipped })).is_err(),
+            "{mode}"
+        );
+    }
+}
+
+/// `levels` elements, each inside the one before.
+fn nested(levels: usize) -> String {
+    format!("{}{}", "<a>".repeat(levels), "</a>".repeat(levels))
+}
+
+#[test]
+fn a_document_nested_past_the_limit_is_refused_in_every_mode() {
+    let open = "<a>".repeat(MAX_XML_DEPTH);
+    let close = "</a>".repeat(MAX_XML_DEPTH);
+    for mode in [REFUSE, STRIP, KEEP] {
+        assert!(read(&with(mode), &nested(MAX_XML_DEPTH)).is_ok(), "{mode}");
+        for body in [
+            nested(MAX_XML_DEPTH + 1),
+            format!("{open}<b/>{close}"),
+            // Far past the limit, closed or cut off.
+            nested(100_000),
+            "<a>".repeat(100_000),
+        ] {
+            assert_eq!(
+                read(&with(mode), &body),
+                Err(ExecutionError::Budget),
+                "{mode}: {} bytes",
+                body.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_malformed_attribute_is_refused_in_every_mode() {
+    for mode in [REFUSE, STRIP, KEEP] {
+        for body in [
+            "<r a/>",
+            "<r a></r>",
+            "<r a=1/>",
+            "<r a=/>",
+            r#"<r ="1"/>"#,
+            r#"<r a="1></r>"#,
+            r#"<r a=""#,
+            "<r a",
+            r#"<r a="1" a="2"/>"#,
+            r#"<r a="1" b/>"#,
+            r#"<r a="&"/>"#,
+            r#"<r a="&nbsp;"/>"#,
+            r#"<r a="&#0;"/>"#,
+        ] {
+            assert_eq!(
+                read(&with(mode), body),
+                Err(ExecutionError::Response),
+                "{mode}: {body}"
+            );
+        }
+    }
+}
+
+#[test]
+fn references_cdata_and_line_ends_read_as_before() {
+    let body = "<r a=\"x&amp;y&#10;z\">1 &lt; 2<![CDATA[ <raw> ]]>\r\nend</r>";
+    for mode in [REFUSE, STRIP, KEEP] {
+        assert_eq!(
+            read(&with(mode), body).unwrap(),
+            json!({"r": {"@a": "x&y\nz", "#text": "1 < 2 <raw> \nend"}}),
             "{mode}"
         );
     }
