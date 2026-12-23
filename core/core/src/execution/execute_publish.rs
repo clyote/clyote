@@ -296,14 +296,16 @@ impl ExecutionPlan {
         let (protection, key_version) = self
             .source_protection(pins, &mut *secrets, limits.elapsed)
             .map_err(CommittedExecutionError::Execution)?;
-        // The API source reads the key again with its other secrets: hold it to the version
-        // whose check this run compares.
+        // The API source reads the key again and records its version with its other secrets: hold
+        // it to the version whose check this run compares. No other source records it.
         let mut source_pins = pins.clone();
         if let Some(version) = key_version {
-            if selected_source_type == crate::sources::SourceType::API.as_str() {
-                source_pins.insert(crate::protect::KEY_PIN.to_owned(), version.clone());
-            }
-            destination_pins.insert(crate::protect::KEY_PIN.to_owned(), version);
+            let recorded = if selected_source_type == crate::sources::SourceType::API.as_str() {
+                &mut source_pins
+            } else {
+                &mut destination_pins
+            };
+            recorded.insert(crate::protect::KEY_PIN.to_owned(), version);
         }
         // A publication-only resume does not run a source or allocate a new extraction sink.
         let admitted = if resume.is_none() {
