@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clyote_core::authoring::{MAX_DOCUMENTATION, MAX_STREAMS};
+use clyote_core::product::command::CLI;
 
 const ID_INVALID: &str = "CLY-MANIFEST-CREATE-ID-INVALID";
 const BASE_URL_INVALID: &str = "CLY-MANIFEST-CREATE-BASE-URL-INVALID";
@@ -137,7 +138,7 @@ pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
         "CLY-MANIFEST-ID-AMBIGUOUS",
         "/id",
         format!(
-            "{id} is a manifest this binary ships: choose another name, or read it with `clyote create pipeline NAME --source {id}`."
+            "{id} is a manifest this binary ships: choose another name, or read it with `{CLI} create pipeline NAME --source {id}`."
         ),
     )])
 }
