@@ -85,7 +85,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         {
             let places = clyote_runtime::pipeline_arg::Places::of_process();
             eprintln!(
-                "Status unavailable: CLY-CLI-PIPELINE-REQUIRED: {}",
+                "Status unavailable: {PIPELINE_REQUIRED}: {}",
                 clyote_runtime::pipeline_arg::option_needed(&places, "show run")
             );
             return ExitCode::from(code);
@@ -473,11 +473,14 @@ fn shown_path(path: &std::path::Path) -> String {
     clyote_runtime::pipeline_arg::shell_word(&clyote_runtime::pipeline_arg::shown(path))
 }
 
+const PIPELINE_REQUIRED: &str = "CLY-CLI-PIPELINE-REQUIRED";
+const NOT_A_RUN_ID: &str = "CLY-STATUS-RUN-ID-INVALID";
+
 /// The line of `show run` with something that is no run ID, and where the IDs are.
 fn not_a_run_id(text: &str, pipeline: Option<&str>) -> String {
     let pipeline = pipeline.map_or_else(String::new, |name| format!(" {name}"));
     format!(
-        "Status unavailable: CLY-STATUS-RUN-ID-INVALID: `{text}` is not a run ID. `{} list \
+        "Status unavailable: {NOT_A_RUN_ID}: `{text}` is not a run ID. `{} list \
          runs{pipeline}` lists them.",
         clyote_core::product::command::CLI
     )

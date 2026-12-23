@@ -1079,7 +1079,10 @@ fn validate(
         ("pipeline", None)
     };
     let mut argv = words(&["validate", word, "--json"]);
-    arguments.flag("stage", "--stage", &mut argv);
+    // A stage belongs to a Pipeline: the guard refuses it with the other two.
+    if word == "pipeline" {
+        arguments.flag("stage", "--stage", &mut argv);
+    }
     match file {
         Some(file) => {
             argv.push("--".into());

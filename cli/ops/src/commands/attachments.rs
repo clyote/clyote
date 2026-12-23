@@ -29,7 +29,7 @@ enum AttachmentsCommand {
 struct SyncArgs {
     #[command(flatten)]
     inventory: InventoryArgs,
-    /// The Cloud Storage bucket the attachments are copied to.
+    /// The bucket the attachments are copied to.
     #[arg(long)]
     target_bucket: String,
     /// The prefix in that bucket under which the copies and their records are written.

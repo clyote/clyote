@@ -89,7 +89,7 @@ pub(crate) const TABLE: &[Row] = &[
     row("stage", "validate pipeline", "PIPELINE --stage STAGE", "check one, offline"),
     row("stage", "sample", "PIPELINE --stage STAGE", "what one would write"),
     row("stage", "run", "PIPELINE --stage STAGE", "run one alone"),
-    row("stage", "serve", "PIPELINE --stage STAGE", "run one on requests over HTTP"),
+    row("stage", "serve", "PIPELINE --stage STAGE --rules FILE", "run one after an upstream run"),
     row("stage", "status", "PIPELINE --stage STAGE", "the last run of one"),
     row("stage", "export", "PIPELINE --stage STAGE --out DIR", "write the tables of one to files"),
     row("stage", "enrich eval", "PIPELINE --stage STAGE --operation NAME --set FILE", "compare models on labelled rows"),

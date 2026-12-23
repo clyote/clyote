@@ -18,7 +18,7 @@ use clyote_runtime::cli::{
 use clyote_runtime::help::is_experimental;
 use clyote_runtime::pipeline_arg::PipelineName;
 use clyote_runtime::view::{self, LogFormat};
-use std::{ffi::OsString, path::PathBuf, process::ExitCode};
+use std::{ffi::OsString, process::ExitCode};
 
 use clap::{CommandFactory, Parser, Subcommand};
 use commands::check::CheckArgs;
@@ -129,7 +129,7 @@ enum Command {
     Detect(DetectArgs),
     /// Infer each stream's schema, and write it to the manifest.
     Infer(InferArgs),
-    /// Check a pipeline, a manifest, a serve project or everything here, offline.
+    /// Check a pipeline, a manifest, a project or everything, offline.
     ///
     /// The word after `validate` says what is checked: a pipeline with the source and destination
     /// it names, a manifest alone, or a serve project with every pipeline it lists. Without a word,
@@ -663,21 +663,21 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (
         &["validate", "pipeline"],
         CommandTelemetry::Observed {
-            operation: "clyote.validate.pipeline",
+            operation: clyote_core::product::telemetry::VALIDATE_PIPELINE,
             start_failure_class: "validation",
         },
     ),
     (
         &["validate", "manifest"],
         CommandTelemetry::Observed {
-            operation: "clyote.validate.manifest",
+            operation: clyote_core::product::telemetry::VALIDATE_MANIFEST,
             start_failure_class: "validation",
         },
     ),
     (
         &["validate", "project"],
         CommandTelemetry::Observed {
-            operation: "clyote.validate.project",
+            operation: clyote_core::product::telemetry::VALIDATE_PROJECT,
             start_failure_class: "validation",
         },
     ),

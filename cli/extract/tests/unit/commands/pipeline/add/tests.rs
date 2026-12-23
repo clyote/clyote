@@ -144,7 +144,7 @@ fn the_next_step_names_the_pipeline_the_sql_file_and_the_sample() {
     let transform = next_step(&done(&["sql/pokemon.sql"]));
     assert!(
         transform.contains("edit ./pipelines/pokemon/sql/pokemon.sql")
-            && transform.contains(" validate pokemon`")
+            && transform.contains(" validate pipeline pokemon`")
             && transform.contains(" sample pokemon --stage pokemon-transform`"),
         "{transform}"
     );

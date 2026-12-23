@@ -501,7 +501,7 @@ lists could be the records, they name them and write none.
 Both commands complete a manifest and replace nothing: `--stream` on a stream that already declares
 what the command writes exits 2 with `CLY-MANIFEST-STREAM-DECLARED`, and `--force` replaces it. The
 added lines go into the file where they belong, so its comments and layout stay. With `--plan` and nothing
-to add, no manifest is printed. A file that cannot
+to add, no manifest is printed, unless `--print-unchanged` asks for it. A file that cannot
 be edited that way, such as one in flow style, is written whole when it has no comment; with comments
 the command exits 2 with `CLY-MANIFEST-EDIT-REFUSED`, and `--out FILE` writes a rewritten copy.
 

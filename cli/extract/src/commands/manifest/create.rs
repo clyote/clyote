@@ -36,7 +36,7 @@ pub(crate) struct CreateArgs {
     pub(crate) base_url: Option<String>,
     /// One stream, NAME=PATH: its name and its request path relative to the base URL, which may
     /// end in a query (`orders=orders?status=open`). Repeatable. Without it, the last part of the
-    /// path of --url is the one stream and names it. With --from-openapi, MANIFEST alone: only that
+    /// path of --url is the one stream and names it. With --from-openapi, NAME alone: only that
     /// stream of the document is written.
     #[arg(long = "stream", value_name = "NAME=PATH")]
     pub(crate) stream: Vec<String>,

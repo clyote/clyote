@@ -408,7 +408,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Write the manifest to this file, not to `manifests/NAME/manifest.yaml` of the bundle"
+          "help": "Write the manifest to this file, not to `manifests/MANIFEST/manifest.yaml` of the bundle"
         },
         {
           "long": "--force",
@@ -1355,6 +1355,13 @@
           "help": "Say what would be written, and write nothing. The manifest goes to standard output"
         },
         {
+          "long": "--print-unchanged",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With `--plan`, print the manifest even when there is nothing to add to it"
+        },
+        {
           "long": "--out",
           "value_name": "OUT",
           "value_type": "path",
@@ -1476,6 +1483,13 @@
           "help": "Say what would be written, and write nothing. The manifest goes to standard output"
         },
         {
+          "long": "--print-unchanged",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With `--plan`, print the manifest even when there is nothing to add to it"
+        },
+        {
           "long": "--out",
           "value_name": "OUT",
           "value_type": "path",
@@ -1503,7 +1517,7 @@
       "path": [
         "validate"
       ],
-      "about": "Check a pipeline, a manifest, a serve project or everything here, offline",
+      "about": "Check a pipeline, a manifest, a project or everything, offline",
       "takes_documents": [
         "pipeline:reads",
         "serve_project:reads",
