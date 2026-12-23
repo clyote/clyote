@@ -27,7 +27,7 @@ workloads=${GATE_WORKLOADS_BIN:-target/memory-gate/memory-workloads}
 clyote=${GATE_CLYOTE_BIN:-target/memory-gate/clyote}
 verifier=${GATE_CI_BIN:-target/debug/clyote-ci}
 mimalloc=${GATE_MIMALLOC_LIB:?Set GATE_MIMALLOC_LIB to a Linux shared library}
-image=${GATE_RUNTIME_IMAGE:-debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc}
+image=${GATE_RUNTIME_IMAGE:-debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c}
 fixture_tmp=${GATE_WORKLOADS_TMPDIR:-/workspace/target/memory-gate/cargo/tmp}
 [[ $fixture_tmp == /* && $fixture_tmp != / ]] || die "Expected an absolute harness temp directory"
 pages=${GATE_PAGES:-40}

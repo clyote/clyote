@@ -29,7 +29,7 @@ RUN mkdir -p /out/docs /out/manifests \
         cp "$path" "/out/manifests/$name.yaml" || exit 1; \
     done < sources/image-manifest-allowlist.sha256
 
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS base
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS base
 RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates passwd tini \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 65532 clyote \
