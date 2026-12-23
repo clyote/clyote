@@ -1,6 +1,6 @@
 # DuckDB destination
 
-Writes tables into one DuckDB database file. The release archives and images have DuckDB inside `clyote`; a build of your own needs the pinned DuckDB library, see [build features](../../operations/build-features.md#duckdb-in-the-release).
+Writes tables into one DuckDB database file. The release archives and images have DuckDB inside `clyote`; a build of your own needs the pinned DuckDB library, see [build features](../../operations/build-features.md#duckdb-in-the-release). DuckDB neither downloads nor loads an extension here: what needs one that the library does not hold fails.
 
 ## At a glance
 

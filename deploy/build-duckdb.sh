@@ -10,8 +10,10 @@
 #                        inside it too, so the executable needs no libstdc++ at run time
 #   NOTICES.duckdb       the license files of what the library is built from
 #
-# The `duckdb` crate cannot compile these extensions from its own sources: without `icu`, DuckDB
-# tries to download it when a query needs a time zone, such as `now() - INTERVAL '1 day'`.
+# The `duckdb` crate cannot compile these extensions from its own sources, and without `icu` a
+# query that needs a time zone, such as `now() - INTERVAL '1 day'`, has nothing to run on. The
+# library neither downloads nor loads an extension by itself (adapters/duckdb turns both off on
+# every connection too); the ones inside it are loaded when a database opens.
 #
 # Needs git, CMake, a C++ compiler, ar (Linux) or libtool (macOS), and the network to fetch the
 # source. Ninja is used when present. About 10 to 20 minutes on 4 cores.
@@ -61,7 +63,7 @@ jobs=${CLYOTE_DUCKDB_JOBS:-$(getconf _NPROCESSORS_ONLN)}
 configure=(-S "$source_dir" -B "$build" -DCMAKE_BUILD_TYPE=Release
   -DBUILD_UNITTESTS=OFF -DBUILD_SHELL=OFF
   -DBUILD_EXTENSIONS='icu;json;autocomplete'
-  -DENABLE_EXTENSION_AUTOLOADING=ON -DENABLE_EXTENSION_AUTOINSTALL=ON
+  -DENABLE_EXTENSION_AUTOLOADING=OFF -DENABLE_EXTENSION_AUTOINSTALL=OFF
   -DOVERRIDE_GIT_DESCRIBE="v$version")
 if command -v ninja >/dev/null 2>&1; then
   configure+=(-G Ninja)

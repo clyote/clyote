@@ -122,10 +122,12 @@ DUCKDB_LIB_DIR="$PWD/target/duckdb" deploy/build-binaries.sh target/binaries
 The script needs git, CMake, a C++ compiler and the network. The `deploy/Dockerfile` runs it itself. A
 feature list without `duckdb` compiles no DuckDB.
 
-The `bundled` feature of the `duckdb` crate is not used: the sources it carries have no `icu` extension, and
-without it DuckDB tries to download `icu` when a query needs a time zone, such as
-`now() - INTERVAL '1 day'`. A DuckDB extension that is not listed above is downloaded by DuckDB when a query
-asks for it; that has not been tried with the statically linked build.
+The `bundled` feature of the `duckdb` crate is not used: the sources it carries have no `icu` extension, which
+a query that needs a time zone, such as `now() - INTERVAL '1 day'`, runs on.
+
+DuckDB neither downloads nor loads an extension by itself, in the release and in a build with another
+libduckdb: Clyote turns both off on every connection, and the release library is compiled with both off. A
+statement that needs an extension that is not listed above fails, also one of a view in a database file.
 
 Tests and development builds still link the prebuilt shared library that `DUCKDB_LIB_DIR` names, which takes
 no compile time.
