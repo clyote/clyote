@@ -10,7 +10,9 @@ use std::{
     time::Duration,
 };
 
-use clyote_core::commit::{CommitControlPort, ObjectRef, ViewCursor, read_view_increment};
+use clyote_core::commit::{
+    CommitControlPort, ObjectRef, ViewCursor, read_view_increment, run_manifest_path,
+};
 use clyote_core::execution::DestinationFormat;
 use clyote_local::LocalObjectStore;
 use serde_json::Value;
@@ -246,11 +248,21 @@ fn assert_protected(workspace: &Workspace, output: &Output) {
         .rev()
         .find_map(|line| serde_json::from_str(line).ok())
         .expect("a JSON result");
-    let record = result["run_record"]
-        .as_str()
-        .and_then(|uri| uri.strip_prefix("file://"))
-        .unwrap_or_else(|| panic!("no run record: {result}"));
-    let record = std::fs::read(record).expect("the run record");
+    // The URI names the object. The store keeps it under a hashed file name.
+    let run = result["run_id"].as_str().expect("the run");
+    let name = run_manifest_path("people", run);
+    assert!(
+        result["run_record"]
+            .as_str()
+            .is_some_and(|uri| uri.ends_with(&name)),
+        "{result}"
+    );
+    let record = LocalObjectStore::open_existing(workspace.store())
+        .unwrap()
+        .read(&name, TIMEOUT)
+        .unwrap()
+        .expect("the run record")
+        .bytes;
     assert_clean(&record, "the run record");
     // The version of the key is recorded with the run.
     assert!(

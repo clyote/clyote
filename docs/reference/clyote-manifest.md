@@ -739,7 +739,7 @@ streams:
           type: string
 ```
 
-The manifest above is `cli/extract/tests/fixtures/http-manifest-features/dynamic-streams.yaml`; `cli/extract/tests/http_manifest_features.rs` runs it against a local server. A manifest with `dynamic_streams` may have no `streams`.
+The manifest above is `cli/extract/tests/fixtures/http-manifest-features/dynamic-streams.yaml`; `cli/extract/tests/http_manifest_features.rs` runs it against a local server. A manifest with `dynamic_streams` may declare no stream of its own: it then has `streams: []`.
 
 ---
 

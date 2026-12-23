@@ -74,7 +74,8 @@ impl EnvSecrets {
         name_of(reference).is_some_and(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
     }
 
-    /// Read the variable named by `reference`. A zero `timeout` is a deadline failure. A missing,
+    /// Read the variable named by `reference`, `env:NAME` or the resolved form `env:NAME@1` that a
+    /// run records and reads again. A zero `timeout` is a deadline failure. A missing,
     /// empty, non-Unicode or oversized value is a secret failure.
     pub fn access(
         &self,
@@ -84,7 +85,7 @@ impl EnvSecrets {
         if timeout.is_zero() {
             return Err(ExecutionError::Deadline);
         }
-        let name = name_of(reference).ok_or(ExecutionError::Secret)?;
+        let name = variable_of(reference).ok_or(ExecutionError::Secret)?;
         let value = std::env::var(name).map_err(|_| ExecutionError::Secret)?;
         if value.is_empty() || value.len() > MAX_VALUE_BYTES {
             return Err(ExecutionError::Secret);

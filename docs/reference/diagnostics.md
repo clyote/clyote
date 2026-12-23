@@ -1063,8 +1063,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-PROTECT-FIELD-UNSEEN` | No record of the run had a protected field. | Check the spelling. If the source renamed the field, its value is not protected. |
 | `CLY-PROTECT-INVALID` | A protect map is malformed, is on a stream the source does not read, or leaves a stream schema that does not compile. | Write protect as a map of field paths to hash or drop, on a stream the source lists. The message names the rule. |
 | `CLY-PROTECT-KEY-CHANGED` | protect_key changed since the last committed run: values hashed from now on do not match the older rows. | Restore the earlier key to keep them matching, or reload the stream so that every row is hashed under one key. |
-| `CLY-PROTECT-KEY-INVALID` | protect_key is not a secret reference, or the secret it names holds fewer than 32 bytes. | Set output.protect_key to a reference such as env:NAME, to a value of at least 32 bytes. |
-| `CLY-PROTECT-KEY-REQUIRED` | A field is hashed and the Pipeline has no protect_key. | Add output.protect_key with a secret reference, such as env:NAME. |
+| `CLY-PROTECT-KEY-INVALID` | protect_key does not name a secret, or the secret it names holds fewer than 32 bytes. | Set output.protect_key to a reference such as env:NAME, to a value of at least 32 bytes. |
+| `CLY-PROTECT-KEY-REQUIRED` | A field is hashed and the Pipeline has no protect_key. | Add output.protect_key with the name of a secret, such as env:NAME. |
 | `CLY-PROTECT-PRIMARY-KEY` | protect drops a field of the primary key, which rows are matched on. | Use hash, which keeps rows matching. |
 | `CLY-PROTECT-RECORDING` | sample or check was asked to record a Pipeline with protect: a recording keeps what the source sent. | Run without --record, or record test data with a Pipeline without protect. |
 | `CLY-PROTECT-SOURCE-UNSUPPORTED` | protect is on a view, or on a source that a transform or enrich stage reads itself, so it cannot be applied. | Add protect to the Pipeline that writes the rows, and let the view or the stage read its output. |

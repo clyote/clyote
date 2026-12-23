@@ -62,7 +62,7 @@ impl Declared {
                 CODE_KEY_REQUIRED,
                 "pipeline",
                 format!("/output/{KEY_FIELD}"),
-                "A field is hashed and there is no protect_key. Add output.protect_key with a secret reference, such as env:NAME.",
+                "A field is hashed and there is no protect_key. Add output.protect_key with the name of a secret, such as env:NAME.",
             )),
             None => {}
             Some(value) => match value
@@ -74,7 +74,7 @@ impl Declared {
                     CODE_KEY_INVALID,
                     "pipeline",
                     format!("/output/{KEY_FIELD}"),
-                    "protect_key is not a secret reference. Write a reference such as env:NAME, never the key itself.",
+                    "protect_key does not name a secret. Write a name such as env:NAME, never the key itself.",
                 )),
             },
         }

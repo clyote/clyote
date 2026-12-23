@@ -28,6 +28,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- A secret in the environment (`env:NAME`) can be read again in the same run. Before, a Pipeline whose streams are listed by a request (`dynamic_streams`) always failed with `CLY-EXECUTION-SECRET`, and so did a run that had to finish an interrupted Databricks publication.
 - `clyote mcp install` says "added" only after the client's configuration holds the entry.
 - `clyote create manifest --from-openapi` follows the page the API returns when the document puts the records in another place.
 - `clyote create pipeline` for an `http://` manifest names `network.insecure_http_hosts` and what to do, where it answered "component unsupported".

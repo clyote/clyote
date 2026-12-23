@@ -174,13 +174,13 @@ fn a_client_with_a_command_is_changed_by_it() {
         ),
         (
             Client::Opencode,
-            "../home/.config/opencode/opencode.jsonc",
+            concat!("../home", "/.config/opencode/opencode.jsonc"),
             opencode,
             "opencode mcp add clyote --global -- clyote mcp",
         ),
         (
             Client::Agy,
-            "../home/.gemini/config/mcp_config.json",
+            concat!("../home", "/.gemini/config/mcp_config.json"),
             listed,
             "agy mcp add clyote -- clyote mcp",
         ),
