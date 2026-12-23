@@ -142,11 +142,13 @@ pub fn parse_cli<C: Parser>(removed: &[RemovedFlag], args: &[OsString]) -> Resul
         let text = args.iter().map(|arg| arg.to_string_lossy().into_owned());
         if let Some(diagnostic) = removed_flag_diagnostic(&error, command.get_name(), removed, text)
         {
-            eprintln!("{diagnostic}");
+            eprintln!("{}", crate::view::refusal(&diagnostic));
             return ExitCode::from(EXIT_USAGE);
         }
         let (code, to_stderr, text) = format_cli_error(&command, args, &error);
-        if to_stderr {
+        if to_stderr && text.starts_with("error: ") {
+            eprint!("{}", crate::view::refusal(&text));
+        } else if to_stderr {
             eprint!("{text}");
         } else {
             print!("{text}");

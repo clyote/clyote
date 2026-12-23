@@ -806,6 +806,8 @@ const REMOVED_FLAGS: &[RemovedFlag] = &[
 pub fn run(args: Vec<OsString>) -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     clyote_runtime::panic_hook::install();
+    // A refusal of the words themselves is worded for whoever reads it.
+    view::settle_words(&args, clyote_core::product::env::LOG_LEVEL);
     if let Some(code) = clyote_runtime::renamed::refusal(&args) {
         return code;
     }

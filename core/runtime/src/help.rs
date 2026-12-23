@@ -513,10 +513,11 @@ pub fn run_help_command_with_companions(
             }
             Err(error) => {
                 let help_cmd = format_help_command(binary, &error.valid_prefix);
-                eprintln!(
+                let text = format!(
                     "error: unrecognized subcommand '{}'\n\nRun '{help_cmd}' for its arguments.",
                     error.unknown
                 );
+                eprintln!("{}", crate::view::refusal(&text));
                 ExitCode::from(EXIT_USAGE)
             }
         }

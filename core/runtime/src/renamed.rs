@@ -183,10 +183,11 @@ pub fn refusal(args: &[OsString]) -> Option<ExitCode> {
             serde_json::json!({"error": "usage", "message": message, "help": path})
         );
     } else {
-        eprintln!(
+        let text = format!(
             "error: {message}\n\nRun '{}' for its arguments.",
             help_of(&path)
         );
+        eprintln!("{}", crate::view::refusal(&text));
     }
     Some(ExitCode::from(EXIT_USAGE))
 }

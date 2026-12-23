@@ -698,11 +698,19 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
         );
         return EXIT_SUCCESS;
     }
-    let line = format!(
-        "Serve project is valid ({} pipeline(s), at most {} run(s) at once).",
-        project.entries.len(),
-        project.limits.max_concurrent_runs
-    );
+    let line = if view::steps_on_stdout() {
+        format!(
+            "Serve project is valid ({}, at most {} at once).",
+            counted(project.entries.len(), "pipeline"),
+            counted(project.limits.max_concurrent_runs as usize, "run")
+        )
+    } else {
+        format!(
+            "Serve project is valid ({} pipeline(s), at most {} run(s) at once).",
+            project.entries.len(),
+            project.limits.max_concurrent_runs
+        )
+    };
     println!("{}", said("Serve project", &line));
     for entry in &project.entries {
         let group = entry

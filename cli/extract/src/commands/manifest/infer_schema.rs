@@ -288,7 +288,11 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
     )?;
 
     for said in guessed.iter().filter(|_| !args.quiet) {
-        eprintln!("{said}");
+        if view::for_steps() {
+            eprintln!("  {}", view::ticked(said));
+        } else {
+            eprintln!("{said}");
+        }
     }
     let several = summaries.len() > 1;
     for (name, record_count, prop_count, at_limit) in summaries.into_iter().filter(|_| !args.quiet)

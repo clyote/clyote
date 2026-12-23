@@ -15,6 +15,7 @@
 //! an error, dim for details and `[DEBUG]`, bold for the word of a warning. `NO_COLOR`,
 //! `TERM=dumb` and a pipe turn it off, and without a UTF-8 locale the marks are plain.
 
+use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -71,6 +72,50 @@ pub fn settle(asked: Asked) {
     VIEW.store(chooses(asked, terminal) as u8, Ordering::Relaxed);
     ATTENDED.store(attended(asked, terminal), Ordering::Relaxed);
     VERBOSE.store(asked.verbose, Ordering::Relaxed);
+}
+
+/// [`settle`] from the words of the command line, before they are parsed, so that a refusal of
+/// them is worded for whoever reads it. `level_variable` names the level of events too.
+pub fn settle_words(args: &[OsString], level_variable: &str) {
+    let words: Vec<String> = args
+        .iter()
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let asked = asked_by(&words);
+    let level = std::env::var_os(level_variable).is_some_and(|value| !value.is_empty());
+    settle(Asked {
+        level_named: asked.level_named || level,
+        ..asked
+    });
+}
+
+/// The value of `option` among `words`, as `option=value` or as the word after it.
+fn value_of<'a>(words: &'a [String], option: &str) -> Option<&'a str> {
+    words.iter().enumerate().find_map(|(at, word)| {
+        if word == option {
+            return words.get(at + 1).map(String::as_str);
+        }
+        word.strip_prefix(option)?.strip_prefix('=')
+    })
+}
+
+/// What the words of a command line ask, as far as the view goes.
+fn asked_by(words: &[String]) -> Asked {
+    Asked {
+        format: match value_of(words, "--log-format") {
+            Some("json") => LogFormat::Json,
+            Some("human") => LogFormat::Human,
+            _ => LogFormat::Auto,
+        },
+        has_view: true,
+        json: words
+            .iter()
+            .any(|word| word == "--json" || word == "--report-json"),
+        level_named: ["--log-level", "--log_level"]
+            .iter()
+            .any(|option| value_of(words, option).is_some()),
+        verbose: words.iter().any(|word| word == "--verbose"),
+    }
 }
 
 /// Whether an option on the command line asks for output a program reads.
@@ -336,15 +381,47 @@ pub fn steps_on_stdout() -> bool {
     for_steps() && std::io::stdout().is_terminal()
 }
 
-/// `message`, a refusal, as a person at a terminal reads it: it begins with `✗ error:`. It is
-/// unchanged for everyone else.
+/// `message`, a refusal, as a person at a terminal reads it: it begins with `✗ error:`, and its
+/// names are in backticks. It is unchanged for everyone else.
 #[must_use]
 pub fn refusal(message: &str) -> String {
     if !for_steps() && !for_logs() {
         return message.to_owned();
     }
     let said = message.strip_prefix("error: ").unwrap_or(message);
-    format!("{} {said}", error_label())
+    format!("{} {}", error_label(), ticked(said))
+}
+
+/// `text` with each name in single quotes in backticks. A name is one word of letters, digits and
+/// `_./:-`, so an apostrophe and a quoted value of a shell are left as they are.
+#[must_use]
+pub fn ticked(text: &str) -> String {
+    let name = |word: &str| {
+        !word.is_empty()
+            && word
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_./:-".contains(c))
+    };
+    let mut parts = text.split('\'');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    let mut rest: Vec<&str> = parts.collect();
+    rest.reverse();
+    while let Some(word) = rest.pop() {
+        let opens = out.is_empty() || out.ends_with([' ', '(', '\n']);
+        let closes = rest.last().is_some_and(|after| {
+            after.is_empty() || after.starts_with([' ', '.', ',', ';', ':', ')', '\n'])
+        });
+        if opens && closes && name(word) {
+            out.push('`');
+            out.push_str(word);
+            out.push('`');
+            out.push_str(rest.pop().unwrap_or_default());
+        } else {
+            out.push('\'');
+            out.push_str(word);
+        }
+    }
+    out
 }
 
 /// Says that a step finished: in the step form to a person who reads steps, and as `plain`, the

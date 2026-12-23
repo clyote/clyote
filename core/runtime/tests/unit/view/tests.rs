@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::{
-    Asked, LogFormat, Look, Tone, View, chooses, code_text, error_text, line_of, log_text, look_of,
-    paint, skipped_text, step_text,
+    Asked, LogFormat, Look, Tone, View, asked_by, chooses, code_text, error_text, line_of,
+    log_text, look_of, paint, skipped_text, step_text, ticked,
 };
 
 const PLAIN: Look = Look {
@@ -251,4 +251,32 @@ fn colour_repeats_a_word_and_never_replaces_it() {
         paint("error:", Tone::Error, COLOUR),
         "\x1b[31merror:\x1b[0m"
     );
+}
+
+#[test]
+fn the_words_of_a_command_line_say_who_reads_a_refusal_of_them() {
+    let asked = |line: &str| {
+        let words: Vec<String> = line.split(' ').map(str::to_owned).collect();
+        chooses(asked_by(&words), true)
+    };
+    assert_eq!(asked("clyote pipeline run orders"), View::Steps);
+    assert_eq!(asked("clyote run orders --json"), View::Program);
+    assert_eq!(asked("clyote --log-format json run"), View::Program);
+    assert_eq!(asked("clyote --log-format=human run"), View::Logs);
+    assert_eq!(asked("clyote --log-level debug run"), View::Logs);
+}
+
+#[test]
+fn a_name_in_single_quotes_is_in_backticks_for_a_person() {
+    assert_eq!(
+        ticked("stream 'items' is not declared; name one of: 'a', 'ns/b'."),
+        "stream `items` is not declared; name one of: `a`, `ns/b`."
+    );
+    for kept in [
+        "the API's pages can't be read",
+        "run clyote create pipeline orders --source-value name='a b'",
+        "a lone ' stays",
+    ] {
+        assert_eq!(ticked(kept), kept);
+    }
 }
