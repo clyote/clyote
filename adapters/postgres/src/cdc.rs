@@ -10,7 +10,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
-use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
+use clyote_core::execution::{
+    DiscoveredStream, ExecutionError, ExecutionOutcome, SourceRefusal, SyncMode,
+};
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
@@ -19,6 +21,9 @@ use clyote_core::sources::{
 };
 use postgres::Client;
 use serde_json::{Map, Value, json};
+
+/// A change holds a value under a name that the table no longer has.
+const COLUMNS_CHANGED_CODE: &str = "CLY-POSTGRES-CDC-COLUMNS-CHANGED";
 
 mod decoding;
 use decoding::{
@@ -806,12 +811,18 @@ pub(crate) fn execute_cdc(
 
         let columns = clyote_core::sources::columns::from_plan(query)?;
         // A change record holds what the log held: the table says which columns it has now.
-        if emitter.context.sink.needs_columns(selected.source_index) {
-            let names = session.rows(TABLE_COLUMNS_SQL, &[schema, table])?;
-            emitter.context.sink.columns(
-                selected.source_index,
-                names.iter().filter_map(|row| row.first()?.as_deref()),
-            )?;
+        let needed = emitter.context.sink.needs_columns(selected.source_index);
+        let names = if needed || (columns.is_some() && token.is_some()) {
+            session.rows(TABLE_COLUMNS_SQL, &[schema, table])?
+        } else {
+            Vec::new()
+        };
+        let names = || names.iter().filter_map(|row| row.first()?.as_deref());
+        if needed {
+            emitter
+                .context
+                .sink
+                .columns(selected.source_index, names())?;
         }
         let next = if let Some(token) = token {
             if pending_changes.is_none() {
@@ -826,7 +837,7 @@ pub(crate) fn execute_cdc(
                 table,
                 wal,
                 token,
-                columns.as_deref(),
+                columns.as_deref().map(|listed| (listed, names().collect())),
             )?
         } else {
             let marker = match marker {
@@ -941,7 +952,8 @@ fn read_changes(
     table: &str,
     wal: &[WalRow],
     token: CdcToken,
-    columns: Option<&[String]>,
+    // What `columns:` lists, and the columns the table has now.
+    columns: Option<(&[String], BTreeSet<&str>)>,
 ) -> Result<CdcToken, ExecutionError> {
     let mut position = token.lsn;
     let mut changes: Vec<&str> = Vec::new();
@@ -961,22 +973,29 @@ fn read_changes(
                 if !in_snapshot {
                     let commit_lsn = format_lsn(row.lsn);
                     let committed_at = parse_commit_timestamp(&row.data);
-                    let (records, left_out): (Vec<Value>, Vec<Vec<String>>) = changes
-                        .drain(..)
-                        .filter_map(|change| {
-                            parse_test_decoding_change(change, &commit_lsn, committed_at.as_deref())
-                        })
-                        .map(|(mut record, mut left_out)| {
-                            // The decoded row image carries every column: the ones the pipeline
-                            // does not list arrive and are dropped here, never delivered.
-                            if let (Some(columns), Some(object)) = (columns, record.as_object_mut())
-                            {
-                                clyote_core::sources::columns::retain_record(object, columns);
-                                left_out.retain(|name| columns.contains(name));
-                            }
-                            (record, left_out)
-                        })
-                        .unzip();
+                    let mut records = Vec::new();
+                    let mut left_out = Vec::new();
+                    for change in changes.drain(..) {
+                        let Some((mut record, mut unwritten)) = parse_test_decoding_change(
+                            change,
+                            &commit_lsn,
+                            committed_at.as_deref(),
+                        ) else {
+                            continue;
+                        };
+                        // The decoded row image carries every column: the ones the pipeline
+                        // does not list arrive and are dropped here, never delivered.
+                        if let (Some((listed, present)), Some(object)) =
+                            (&columns, record.as_object_mut())
+                        {
+                            require_listed_columns(object, &unwritten, listed, present)
+                                .map_err(|what| columns_changed(schema, table, &what))?;
+                            clyote_core::sources::columns::retain_record(object, listed);
+                            unwritten.retain(|name| listed.contains(name));
+                        }
+                        records.push(record);
+                        left_out.push(unwritten);
+                    }
                     if !emitter.fits(&records)? {
                         if emitter.untouched() {
                             return Err(ExecutionError::Budget);
@@ -1006,6 +1025,60 @@ fn read_changes(
     Ok(CdcToken {
         lsn: position,
         snapshot: token.snapshot.filter(|snapshot| position < snapshot.until),
+    })
+}
+
+/// A change that `columns:` would cut a value from without a word, because it was written when
+/// the columns had other names than the table has now. `Err` says which, by name only.
+fn require_listed_columns(
+    change: &Map<String, Value>,
+    unwritten: &[String],
+    listed: &[String],
+    present: &BTreeSet<&str>,
+) -> Result<(), String> {
+    // The mark of a TRUNCATE holds no column.
+    let op = change.get(CDC_OP_COLUMN).and_then(Value::as_str);
+    if op == Some("t") {
+        return Ok(());
+    }
+    let own = || {
+        change
+            .keys()
+            .map(String::as_str)
+            .filter(|name| !name.starts_with("_clyote_"))
+    };
+    let missing: Vec<&str> = listed
+        .iter()
+        .filter(|name| !change.contains_key(name.as_str()) && !unwritten.contains(name))
+        .map(String::as_str)
+        .collect();
+    let old: Vec<&str> = own().filter(|name| !present.contains(name)).collect();
+    if !old.is_empty() && !missing.is_empty() {
+        return Err(format!(
+            "a change has {}, which the table no longer has, and not the listed {}, which may be a rename",
+            old.join(", "),
+            missing.join(", ")
+        ));
+    }
+    let gone: Vec<&str> = missing
+        .into_iter()
+        .filter(|name| !present.contains(name))
+        .collect();
+    // A DELETE that carries the key alone says nothing about the other columns.
+    let key_only = op == Some("d") && own().all(|name| listed.iter().any(|kept| kept == name));
+    if !gone.is_empty() && !key_only {
+        return Err(format!(
+            "the listed {} is not in the table, and a change does not carry it",
+            gone.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+fn columns_changed(schema: &str, table: &str, what: &str) -> ExecutionError {
+    ExecutionError::SourceRefused(SourceRefusal {
+        code: COLUMNS_CHANGED_CODE,
+        detail: format!("Table {schema}.{table}: {what}."),
     })
 }
 
@@ -1298,6 +1371,22 @@ mod tests {
             json!({ "schema": "public", "table": "orders" }),
             json!({ "schema": "public", "table": "items" }),
         ];
+        run_cdc_planned(&plan, mode, session, streams, committed, limits)
+    }
+
+    /// [`run_cdc_in`] with a plan of its own.
+    fn run_cdc_planned(
+        plan: &[Value],
+        mode: Mode,
+        session: &mut ScriptedSession,
+        streams: &[usize],
+        committed: BTreeMap<usize, Value>,
+        limits: Limits,
+    ) -> (
+        Result<(), ExecutionError>,
+        BTreeMap<usize, Vec<Value>>,
+        ExecutionOutcome,
+    ) {
         let mut sink = CollectSink::default();
         let mut outcome = ExecutionOutcome::new();
         let mut context = SourceRunContext {
@@ -1329,8 +1418,86 @@ mod tests {
             lease_supervisor: None,
             cancellation: None,
         };
-        let result = execute_cdc(session, &mut context, &plan, SLOT, &mut outcome);
+        let result = execute_cdc(session, &mut context, plan, SLOT, &mut outcome);
         (result, sink.0, outcome)
+    }
+
+    /// Reads `changes` of `public.orders` with `listed` as `columns:`, the table having `table`.
+    fn listed_changes(
+        listed: &[&str],
+        table: &[&str],
+        changes: &[&str],
+    ) -> (Result<(), ExecutionError>, Vec<Value>) {
+        let mut session = ScriptedSession::answering(&[&[&["test_decoding", "true", "0/100"]]]);
+        let row = |cells: &[&str]| cells.iter().map(|cell| Some((*cell).to_owned())).collect();
+        session
+            .answers
+            .push_back(table.iter().map(|name| row(&[*name])).collect());
+        let mut wal: Vec<Vec<Option<String>>> = vec![row(&["0/120", "5", "BEGIN 5"])];
+        for change in changes {
+            wal.push(row(&[
+                "0/130",
+                "5",
+                &format!("table public.orders: {change}"),
+            ]));
+        }
+        wal.push(row(&["0/150", "5", "COMMIT 5 (at 2026-06-01 10:00:01+00)"]));
+        session.answers.push_back(wal);
+        let plan = [json!({ "schema": "public", "table": "orders", "columns": listed })];
+        let (result, mut records, _) = run_cdc_planned(
+            &plan,
+            Mode::Extract,
+            &mut session,
+            &[0],
+            BTreeMap::from([(0, token("0/100", None))]),
+            Limits::default(),
+        );
+        (result, records.remove(&0).unwrap_or_default())
+    }
+
+    #[test]
+    fn a_listed_column_that_a_change_carries_under_another_name_is_refused() {
+        for (listed, table, change, said) in [
+            // The column was renamed after the change was written, and `columns:` has the new name.
+            (
+                ["id", "mail"],
+                ["id", "mail"],
+                "INSERT: id[integer]:1 email[text]:'a'",
+                "a change has email, which the table no longer has, and not the listed mail",
+            ),
+            // `columns:` still has the old name.
+            (
+                ["id", "email"],
+                ["id", "mail"],
+                "INSERT: id[integer]:1 mail[text]:'a'",
+                "the listed email is not in the table",
+            ),
+        ] {
+            let (result, records) = listed_changes(&listed, &table, &[change]);
+            let Err(ExecutionError::SourceRefused(refusal)) = result else {
+                panic!("not refused: {result:?}");
+            };
+            assert_eq!(refusal.code, COLUMNS_CHANGED_CODE);
+            assert!(refusal.detail.contains(said), "{}", refusal.detail);
+            assert!(!refusal.detail.contains('\''), "{}", refusal.detail);
+            assert!(records.is_empty(), "{records:?}");
+        }
+    }
+
+    #[test]
+    fn listed_columns_pass_with_unlisted_columns_and_a_delete_of_the_key_alone() {
+        let (result, records) = listed_changes(
+            &["id", "mail"],
+            &["id", "mail", "extra"],
+            &[
+                "INSERT: id[integer]:1 mail[text]:'a' extra[text]:'b'",
+                "INSERT: id[integer]:2 mail[text]:null extra[text]:null",
+                "DELETE: id[integer]:1",
+            ],
+        );
+        result.unwrap();
+        assert_eq!(records.len(), 3, "{records:?}");
+        assert!(records[0].get("extra").is_none(), "{records:?}");
     }
 
     #[test]
