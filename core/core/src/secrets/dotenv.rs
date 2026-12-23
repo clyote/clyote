@@ -220,14 +220,16 @@ pub fn hint(reference: &str) -> String {
         .folder
         .as_ref()
         .is_some_and(|folder| folder.join(FILE).is_file());
-    let words = if forbidden {
-        "Set it, then run the command again."
+    if forbidden {
+        "Set it, then run the command again.".to_owned()
     } else if state.shared && !asked && has_file {
-        "Set it, then run the command again. `.env` is not read while the run's state is not on this machine: pass `--dotenv`, or set CLYOTE_DOTENV=always, to read it."
+        format!(
+            "Set it, then run the command again. `.env` is not read while the run's state is not on this machine: pass `--dotenv`, or set {}={ASKED}, to read it.",
+            env::DOTENV
+        )
     } else {
-        "Set it, or write it in the project's `.env`, then run the command again."
-    };
-    words.to_owned()
+        "Set it, or write it in the project's `.env`, then run the command again.".to_owned()
+    }
 }
 
 /// The values `folder/.env` holds for `names`: what a server that starts commands masks in what
