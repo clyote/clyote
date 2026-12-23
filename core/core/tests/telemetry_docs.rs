@@ -128,6 +128,7 @@ const HELPER_EVENTS: &[(&str, &str)] = &[
     ("clyote_more_pages", "core/core/src/product.rs"),
     ("clyote_cursor_warning", "core/core/src/product.rs"),
     ("clyote_parallel_adjusted", "core/core/src/product.rs"),
+    ("clyote_notify_not_delivered", "core/core/src/product.rs"),
 ];
 
 /// `clyote_` strings that are not events: a table, a column, a header, a slot, a key (name, what).

@@ -13,7 +13,8 @@ use clyote_core::execution::{
     CancellationPort, ExecutionError, HttpMethod, HttpPort, HttpRequest, SecretPort,
 };
 use clyote_core::notify::{Event, Target};
-use clyote_core::schema_drift::DriftDiagnostic;
+use clyote_core::product;
+use clyote_core::schema_drift::{self, DriftDiagnostic};
 use serde_json::{Value, json};
 
 use super::log;
@@ -409,7 +410,14 @@ pub(super) fn schema_changes(changes: &[DriftDiagnostic]) {
 }
 
 fn note_change(facts: &mut Facts, code: &str, stream: &str, field: &str) {
-    if code.starts_with("CLY-SCHEMA-DRIFT-") {
+    let change = [
+        schema_drift::CODE_ADDITIVE,
+        schema_drift::CODE_REMOVAL,
+        schema_drift::CODE_WIDENING,
+        schema_drift::CODE_BREAKING,
+        schema_drift::CODE_UNDECLARED,
+    ];
+    if change.contains(&code) {
         facts
             .changes
             .insert((code.to_owned(), stream.to_owned(), field.to_owned()));
@@ -511,10 +519,7 @@ fn notice(
         .iter()
         .map(|(code, ..)| code.as_str())
         .max_by_key(|code| {
-            matches!(
-                *code,
-                "CLY-SCHEMA-DRIFT-BREAKING" | "CLY-SCHEMA-DRIFT-REMOVAL"
-            )
+            [schema_drift::CODE_BREAKING, schema_drift::CODE_REMOVAL].contains(code)
         });
     let code = match (event, part.map(|part| &part.outcome)) {
         (Event::SchemaChange, _) => change,
@@ -532,18 +537,14 @@ fn notice(
         (None, _) => String::new(),
     };
     let with = code.map_or_else(String::new, |code| format!(" with {code}"));
-    let mut text = match event {
-        Event::Failure => format!("Clyote: pipeline {pipeline} failed{at}{with}."),
-        Event::Recovery => {
-            format!("Clyote: pipeline {pipeline} succeeded again after a failure{at}.")
-        }
+    let what = match event {
+        Event::Failure => format!("failed{at}{with}"),
+        Event::Recovery => format!("succeeded again after a failure{at}"),
         Event::SchemaChange => {
-            format!(
-                "Clyote: pipeline {pipeline} met a schema change{at}: {}.",
-                code.unwrap_or("see the run")
-            )
+            format!("met a schema change{at}: {}", code.unwrap_or("see the run"))
         }
     };
+    let mut text = format!("{}: pipeline {pipeline} {what}.", product::DISPLAY_NAME);
     if let Some(run_id) = run_id {
         text.push_str(&format!(" Run {run_id}."));
     }
@@ -572,7 +573,10 @@ fn test_body(pipeline: &str, now: DateTime<Utc>) -> Value {
     body(
         "test",
         true,
-        &format!("Clyote: test notice for pipeline {pipeline}. No run happened."),
+        &format!(
+            "{}: test notice for pipeline {pipeline}. No run happened.",
+            product::DISPLAY_NAME
+        ),
         pipeline,
         json!({"run_id": null, "step": null, "stage": null, "outcome": null,
             "code": null, "action": null}),
@@ -687,7 +691,7 @@ fn post(
 fn not_delivered(pipeline: &str, run_id: Option<&str>, operation: &str, reason: &str) {
     let mut event = json!({
         "severity": "WARNING",
-        "message": "clyote_notify_not_delivered",
+        "message": product::event::NOTIFY_NOT_DELIVERED,
         "pipeline_id": pipeline,
         "operation": operation,
         "code": NOT_DELIVERED,

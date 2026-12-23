@@ -12,7 +12,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 46] = [
     "clyote_run_terminal",
     "clyote_serve_backoff_skipped",
     "clyote_insecure_transport",
-    "clyote_notify_not_delivered",
+    clyote_core::product::event::NOTIFY_NOT_DELIVERED,
     "clyote_run_progress",
     "clyote_partition_retries",
     "clyote_quality_checks",

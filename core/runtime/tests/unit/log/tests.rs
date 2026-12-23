@@ -37,7 +37,11 @@ const RUN_SCOPED_EVENTS: [&str; 27] = [
 
 /// Process-scoped events, with the reason they carry no `run_id`. Retry summaries carry a run ID
 /// and belong to RUN_SCOPED_EVENTS; they need no process-scope exemption here.
-const PROCESS_SCOPED_EVENTS: [(&str, &str); 39] = [
+const PROCESS_SCOPED_EVENTS: [(&str, &str); 40] = [
+    (
+        "clyote_notify_not_delivered",
+        "describes a `notify` notice sent after a command ended, or the test of `check --notify`; it names the pipeline and, when one run is meant, that run",
+    ),
     (
         "clyote_source_pull_failed",
         "describes a `source pull` command that wrote no manifest, not a run; it names the manifest id, the version asked for and the diagnostic code only",
@@ -195,10 +199,11 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 39] = [
 
 /// Calls of the emitter in non-test CLI and runtime source. A new call site must be reviewed:
 /// its event is run-scoped or listed in `PROCESS_SCOPED_EVENTS`, and this count changes with it.
-/// Three of them name their event with a constant of `product::event`, which the scan of literals
+/// Four of them name their event with a constant of `product::event`, which the scan of literals
 /// below does not see: `MORE_PAGES` and `CURSOR_WARNING` are run-scoped, as
-/// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED` is process-scoped.
-const EMIT_SITES: usize = 60;
+/// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED` and
+/// `NOTIFY_NOT_DELIVERED` are process-scoped.
+const EMIT_SITES: usize = 61;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {
@@ -332,6 +337,10 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
             (
                 clyote_core::product::event::PARALLEL_ADJUSTED,
                 "event::PARALLEL_ADJUSTED",
+            ),
+            (
+                clyote_core::product::event::NOTIFY_NOT_DELIVERED,
+                "event::NOTIFY_NOT_DELIVERED",
             ),
         ]
         .iter()
