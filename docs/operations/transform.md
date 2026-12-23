@@ -20,8 +20,7 @@ so it carries no manifest engine; it pulls `clyote-http` only behind the opt-in 
 `cli/extract/tests/architecture.rs` prove both directions.
 
 ```sh
-cargo build -p clyote --release                          # target/release/clyote, the default features
-cargo build -p clyote --release --features events,iceberg # with Pub/Sub events & Iceberg
+cargo build -p clyote --release   # target/release/clyote, the default features, Pub/Sub events and Iceberg among them
 ```
 
 ## Transform alone: a `files` source
@@ -712,7 +711,7 @@ deduplication keeps the newest row per key and does not retract rows.
 
 ## Post-commit publications and build features
 
-When built with `--features "events,iceberg"`, `clyote run` publishes Iceberg table snapshots (for a transform with one
+In a build with the `events` and `iceberg` features, which the defaults hold, `clyote run` publishes Iceberg table snapshots (for a transform with one
 output) and domain events (`events` in the stage's `output`) after each output run commits:
 
 - **Iceberg tables (`iceberg` feature):** Catalogs and credentials are checked before the input run starts. Each output

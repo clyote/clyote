@@ -20,7 +20,7 @@
 | Against a live service | Run against SQL Server 2022 in a container, and earlier against Azure SQL Edge (the 2019 engine). Not run against Azure SQL. |
 
 
-Enable the CLI feature `mssql` to use the destination type `mssql`. Use a SQL
+The `clyote` executable holds the `mssql` Cargo feature by default. Use a SQL
 Server database with compatibility level 130 or later for `OPENJSON`.
 
 **Status.** The destination is tested in this repository against a disposable SQL Server 2022

@@ -118,8 +118,9 @@ fn the_source_build_line_names_the_default_build() {
     );
     let manifest = fs::read_to_string(repository_root().join("cli/clyote/Cargo.toml")).unwrap();
     let default = manifest
-        .lines()
-        .find(|line| line.starts_with("default = ["))
+        .split_once("\ndefault = [")
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map(|(list, _)| list)
         .expect("the clyote package has a default feature list");
     for feature in ["http", "localfs"] {
         assert!(default.contains(&format!("\"{feature}\"")), "{default}");

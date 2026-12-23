@@ -13,8 +13,8 @@
 #
 # `build` compiles the workloads in dev/benchmarks/memory/tests (the `gate_*` tests) and the
 # production `clyote` binary, with the script the deploy/Dockerfile builds it with
-# (deploy/build-binaries.sh: the default build unless GATE_CLYOTE_FEATURES names a feature list)
-# in the toolchain image the production deploy/Dockerfile uses, and keeps both. It is the only step that compiles;
+# (deploy/build-binaries.sh: the release build unless GATE_CLYOTE_FEATURES names a feature list),
+# after deploy/build-duckdb.sh, in the toolchain image the production deploy/Dockerfile uses, and keeps both. It is the only step that compiles;
 # nothing it spends is part of a measurement.
 #
 # `run` starts every workload of dev/scripts/memory-gate-workloads.tsv in its own container from the
@@ -107,12 +107,21 @@ build() {
   "$ci_bin" cargo-executable --target memory --log "$target/build.jsonl" \
     --copy-to "$binary" --workspace-root "$repo"
   echo "built $binary"
+  # DuckDB from source, as the Dockerfile's `duckdb` stage compiles it (nothing when the feature
+  # list leaves it out).
+  docker run --rm -v "$repo:/workspace" -w /workspace \
+    -e CLYOTE_FEATURES="${GATE_CLYOTE_FEATURES:-}" "$toolchain_image" bash -ceu '
+      apt-get update -qq
+      apt-get install -qq -y --no-install-recommends ca-certificates cmake g++ git ninja-build >/dev/null
+      deploy/build-duckdb.sh "$1"' _ "/workspace/$target/duckdb" >"$target/build-duckdb.log" 2>&1 ||
+    { tail -20 "$target/build-duckdb.log" >&2; die "DuckDB did not build"; }
   # The production binary, built as deploy/Dockerfile builds it.
   docker run --rm -v "$repo:/workspace" ${mounts[@]+"${mounts[@]}"} -w /workspace \
     -e CARGO_TARGET_DIR="/workspace/$target/cargo" -e CARGO_INCREMENTAL=0 \
     -e RUSTUP_TOOLCHAIN="$toolchain" \
     -e CARGO_BUILD_JOBS="${GATE_BUILD_JOBS:-4}" "$toolchain_image" \
-    env CLYOTE_FEATURES="${GATE_CLYOTE_FEATURES:-}" deploy/build-binaries.sh "/workspace/$target/shipped" \
+    env CLYOTE_FEATURES="${GATE_CLYOTE_FEATURES:-}" DUCKDB_LIB_DIR="/workspace/$target/duckdb" \
+    deploy/build-binaries.sh "/workspace/$target/shipped" \
     >"$target/build-clyote.log" 2>&1 ||
     { tail -20 "$target/build-clyote.log" >&2; die "the production binary did not build"; }
   cp "$target/shipped/clyote" "$clyote"

@@ -27,7 +27,7 @@ On a laptop or small machine, substitute `--profile release-dev` for `--release`
 
 The server runs `clyote` and the other commands from the executable that holds it, so a default build needs no other file. It resolves each from the absolute path in `CLYOTE_BIN`, `CLYOTE_TRANSFORM_BIN`, `CLYOTE_ENRICH_BIN` or `CLYOTE_OPS_BIN` when that variable is set, then itself when it holds the command, then the file beside itself (a separately built `clyote mcp` needs `clyote` there). `PATH` is never searched. An explicit path is the only candidate. The server verifies each executable's product and version at start-up; one it cannot find leaves its tools out.
 
-The tools that reach a source or destination need the same build features as the `clyote` command they run. A `clyote` built with the defaults reads HTTP APIs, files, PostgreSQL, MySQL, SQL Server and BigQuery, and writes `gcs` and `local` destinations. The local database form of `status` requires a `clyote` built with the `duckdb` feature. See [build features](build-features.md).
+The tools that reach a source or destination need the same build features as the `clyote` command they run. A released `clyote` has every source and destination. A default build from source has all of them but `duckdb`, which the local database form of `status` needs. See [build features](build-features.md).
 
 ## What to ask
 
@@ -213,7 +213,7 @@ One rule applies to every tool, from the class of its effect. The server checks 
 
 `repair` with `dedup: replace` or `dedup: when_changed` requires `<pipeline id>:repair_replace:<stream>` and counts against this limit, including calls for object-store pipelines. These modes replace rows: `replace` removes the rows of a window's period that the source no longer returns, on every destination, after the window is written and committed. An `append_deduped` stream takes no `dedup` argument (any value is refused), and a window's rows replace a stored row of the same key when they win by the stream's own rule. `skip_existing` only adds missing rows; its `confirm` is `<pipeline id>:repair:<stream>`, and `abandon` takes `<pipeline id>:repair_abandon`, because the command asks a person before each.
 
-**Spending on `enrich`.** `run` with `with_enrich` takes `confirm: <pipeline id>:enrich`. Without it, or with another text, the call is the plan: nothing runs, `status` is `confirm_required`, `confirm_required` holds the text, and `stages` gives for each enrich stage its `ceiling`, the `host` its rows go to and what each row `sends` there ([what a stage sends](enrich.md#what-a-stage-sends)). The `ceiling` is the most the stage may cost; where it is `approximate`, it is about that, because a `chat_completions` endpoint cannot count tokens before a call. Show all three to the person before the call with `confirm`.
+**Spending on `enrich`.** `run` with `with_enrich` takes `confirm: <pipeline id>:enrich`. Without it, or with another text, the call is the plan: nothing runs, `status` is `confirm_required`, `confirm_required` holds the text, and `stages` gives for each enrich stage its `ceiling`, the `host` its rows go to and what each row `sends` there ([what a stage sends](enrich.md#what-a-stage-sends)). The `ceiling` is the most the stage may cost; where it is `approximate`, it is about that, because a `chat_completions` or `ollama` server cannot count tokens before a call. Show all three to the person before the call with `confirm`.
 
 **A Pipeline by name.** `pipeline` takes a file or, as on the command line, the name of a Pipeline under `pipelines/`. The name only picks the file: it must be inside the working directory, and every check applies to it as to a path.
 
@@ -342,11 +342,11 @@ A call the server refuses by itself has `status` `refused`, `cause` and `diagnos
 - The caller gives `max_runs`, from 1 to 1000. The server gives it no default.
 - A Pipeline document that the server cannot read is refused before any of this, as an unreadable document (`CLY-MCP-ARGUMENT-INVALID`).
 - No `enrich` stage has an `audio` key (`CLY-MCP-AUDIO-REFUSED`). The enrich stage would read the audio files that the rows name, from places the document does not name.
-- Where the rows go is what the document says. A `chat_completions` stage names its own endpoint. A `vertex` stage goes to Google's Vertex origin (`https://aiplatform.googleapis.com` or `https://<region>-aiplatform.googleapis.com`), or to another origin only with `allow_custom_endpoint`, which sends the Google token there (`CLY-MCP-ENDPOINT-REFUSED` without it). The plan names the host, and the digest below is the operator's approval of it.
+- Where the rows go is what the document says. A `chat_completions` or `ollama` stage names its own endpoint (an `ollama` stage without one stays on this machine). A `vertex` stage goes to Google's Vertex origin (`https://aiplatform.googleapis.com` or `https://<region>-aiplatform.googleapis.com`), or to another origin only with `allow_custom_endpoint`, which sends the Google token there (`CLY-MCP-ENDPOINT-REFUSED` without it). The plan names the host, and the digest below is the operator's approval of it.
 
 `enrich_taxonomy_propose` calls the same model, so it takes `confirm: <pipeline id>:taxonomy_propose`. Without it the call is the plan: the host and the model, the number of texts that would be sent, about how many calls and about what they cost, or `cost_unknown` without `model.pricing`. Both are estimates (`approximate`); the limit is the stage's token limit, in `ceiling`.
 
-A call that pays gets the variables the operator named with `--pass-env` and `--secret-env`, so the key of a `chat_completions` stage reaches it.
+A call that pays gets the variables the operator named with `--pass-env` and `--secret-env`, so the key of a `chat_completions` stage reaches it. The tool `check`, with `--allow-effects`, asks the model server of an `ollama` or `chat_completions` stage whether it has the model, only for a stage that takes no key.
 
 The operator reviews the `clyote enrich` Pipeline and sets its SHA-256 digest in `CLYOTE_ENRICH_MCP_PIPELINE_SHA256`, then starts MCP with `--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256`. `clyote enrich` reports USD cost using the prices in those approved bytes; its limits are in tokens, not in USD. Reapprove the digest whenever the Pipeline changes.
 

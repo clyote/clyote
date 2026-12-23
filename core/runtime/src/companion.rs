@@ -379,39 +379,58 @@ pub enum ToolValidation {
 
 /// Run `<tool> validate <args>...` quietly; missing executable is `Skipped`, never a failure.
 pub fn validate_quietly(tool: &Tool, args: &[OsString]) -> ToolValidation {
+    validate_saying(tool, args).0
+}
+
+/// [`validate_quietly`] for a check that says something when it passes: with it comes the standard
+/// output of the tool, bounded, empty unless it passed.
+pub fn validate_saying(tool: &Tool, args: &[OsString]) -> (ToolValidation, String) {
     let located = match installed(tool) {
         Ok(located) => located,
         Err(message) => {
-            return ToolValidation::Skipped(message.lines().next().unwrap_or("").to_owned());
+            let why = message.lines().next().unwrap_or("").to_owned();
+            return (ToolValidation::Skipped(why), String::new());
         }
     };
     if let Err(message) = verify(tool, &located) {
-        return ToolValidation::Failed(message);
+        return (ToolValidation::Failed(message), String::new());
     }
-    validate_program(&located, args)
+    run_validate(&located, args)
 }
 
 /// Run `<surface> validate <args>...` with stdout/stderr captured and bounded.
 pub fn validate_program(located: &Located, args: &[OsString]) -> ToolValidation {
+    run_validate(located, args).0
+}
+
+fn run_validate(located: &Located, args: &[OsString]) -> (ToolValidation, String) {
     let mut command = located.command();
     command.arg("validate").args(args);
     match output_with_candidate(&mut command) {
-        Ok(output) if output.status.success() => ToolValidation::Passed,
+        Ok(output) if output.status.success() => {
+            let said = bounded(String::from_utf8_lossy(&output.stdout).into_owned());
+            (ToolValidation::Passed, said)
+        }
         Ok(output) => {
             let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
             text.push_str(&String::from_utf8_lossy(&output.stderr));
-            let end = (0..=QUIET_OUTPUT_LIMIT.min(text.len()))
-                .rev()
-                .find(|index| text.is_char_boundary(*index))
-                .unwrap_or(0);
-            text.truncate(end);
-            ToolValidation::Failed(text.trim().to_owned())
+            (ToolValidation::Failed(bounded(text)), String::new())
         }
-        Err(error) => ToolValidation::Skipped(format!(
-            "could not start {}: {error}",
-            located.path.display()
-        )),
+        Err(error) => {
+            let why = format!("could not start {}: {error}", located.path.display());
+            (ToolValidation::Skipped(why), String::new())
+        }
     }
+}
+
+/// `text` cut at [`QUIET_OUTPUT_LIMIT`], on a character boundary, and trimmed.
+fn bounded(mut text: String) -> String {
+    let end = (0..=QUIET_OUTPUT_LIMIT.min(text.len()))
+        .rev()
+        .find(|index| text.is_char_boundary(*index))
+        .unwrap_or(0);
+    text.truncate(end);
+    text.trim().to_owned()
 }
 
 /// Run `command` to its end, its output captured, with the documents this process holds (see

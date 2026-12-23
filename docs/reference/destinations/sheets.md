@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Stand-ins only. Not run against the live service. |
 | Stability | Experimental |
-| Cargo feature | `sheets` |
+| Cargo feature | `sheets` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite` |
 | Incremental write modes | `append` (needs a `control` location) |
 | Deduplication | No. There is no deduplicating write mode. |

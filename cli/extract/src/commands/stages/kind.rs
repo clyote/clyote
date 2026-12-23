@@ -75,6 +75,8 @@ pub(crate) struct Ceiling {
     /// Whether the tokens of a request are estimated before it is sent, not counted: a
     /// `chat_completions` endpoint has no count, so a run may pass the limit by the error.
     pub(crate) approximate: bool,
+    /// An `ollama` model on this machine with no price: the line says so.
+    pub(crate) local: bool,
 }
 
 impl Ceiling {
@@ -93,6 +95,9 @@ impl Ceiling {
             ("At most", "no more than")
         };
         let mut line = match self.max_usd {
+            Some(_) if self.local => {
+                format!("{most} {tokens} tokens{each} (budget.max_tokens): local, no cost.")
+            }
             Some(usd) => format!(
                 "{most} {tokens} tokens{each} (budget.max_tokens): {no_more} ${usd:.2} at the model's prices."
             ),
@@ -121,6 +126,9 @@ impl Ceiling {
 /// Reads `budget` and `model.pricing` (USD per million tokens) of a stage.
 fn token_ceiling(block: &Value) -> Ceiling {
     let max_tokens = block.pointer("/budget/max_tokens").and_then(Value::as_u64);
+    let provider = block.pointer("/model/provider").and_then(Value::as_str);
+    // A server of one's own with no `pricing` costs nothing.
+    let free_ollama = provider == Some("ollama") && block.pointer("/model/pricing").is_none();
     let highest = block
         .pointer("/model/pricing")
         .and_then(Value::as_object)
@@ -129,7 +137,8 @@ fn token_ceiling(block: &Value) -> Ceiling {
                 .values()
                 .filter_map(Value::as_f64)
                 .max_by(f64::total_cmp)
-        });
+        })
+        .or(free_ollama.then_some(0.0));
     Ceiling {
         max_tokens,
         period: max_tokens
@@ -138,7 +147,27 @@ fn token_ceiling(block: &Value) -> Ceiling {
         max_usd: max_tokens
             .zip(highest)
             .map(|(tokens, price)| tokens as f64 * price / 1_000_000.0),
-        approximate: block.pointer("/model/provider").and_then(Value::as_str)
-            == Some("chat_completions"),
+        approximate: matches!(provider, Some("chat_completions" | "ollama")),
+        local: free_ollama && is_local_ollama(block),
     }
+}
+
+/// Whether an `ollama` block's rows stay on this machine: its address is loopback (the default is)
+/// and its model is not one the server passes to Ollama's cloud. The same rule as the stage's own
+/// plan, read from the document because this command does not link the engine.
+fn is_local_ollama(block: &Value) -> bool {
+    let text = |pointer| block.pointer(pointer).and_then(Value::as_str);
+    let name = text("/model/name").unwrap_or_default();
+    let here = text("/model/endpoint").is_none_or(|endpoint| {
+        let rest = endpoint
+            .split_once("://")
+            .map_or(endpoint, |(_, rest)| rest);
+        let authority = rest.split('/').next().unwrap_or_default();
+        let host = match authority.rsplit_once(':') {
+            Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
+            _ => authority,
+        };
+        matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+    });
+    here && !name.ends_with(":cloud") && !name.ends_with("-cloud")
 }

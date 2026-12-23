@@ -64,6 +64,68 @@ fn a_provider_says_what_it_cannot_do_and_which_can() {
 }
 
 #[test]
+fn an_ollama_block_needs_a_model_name_and_nothing_else() {
+    let block = |endpoint: Option<&str>, key: Option<&str>| {
+        parse(&edited(|c| {
+            c["enrich"].as_object_mut().unwrap().remove("audio");
+            let mut model = json!({"provider": "ollama", "name": "qwen2.5:7b"});
+            if let Some(endpoint) = endpoint {
+                model["endpoint"] = json!(endpoint);
+            }
+            if let Some(key) = key {
+                model["api_key_secret"] = json!(key);
+            }
+            c["enrich"]["model"] = model;
+        }))
+    };
+
+    for (written, used) in [
+        (None, "http://127.0.0.1:11434/v1"),
+        (Some("http://127.0.0.1:9999/"), "http://127.0.0.1:9999/v1"),
+        (
+            Some("https://models.example.com/ollama/v1"),
+            "https://models.example.com/ollama/v1",
+        ),
+    ] {
+        let parsed = block(written, None).expect("valid");
+        assert_eq!(parsed.model.endpoint.as_deref(), Some(used));
+        let pricing = parsed.model.pricing.expect("an ollama model costs zero");
+        assert_eq!((pricing.input_text, pricing.output), (0.0, 0.0));
+    }
+    // Plain HTTP beyond loopback is the block's own choice, and no key travels with it.
+    let compose = |opted_in: bool, key: Option<&str>| {
+        parse(&edited(|c| {
+            c["enrich"].as_object_mut().unwrap().remove("audio");
+            let mut model = json!({"provider": "chat_completions", "name": "a",
+                "endpoint": "http://models:8080/v1", "allow_private_http": opted_in});
+            if let Some(key) = key {
+                model["api_key_secret"] = json!(key);
+            }
+            c["enrich"]["model"] = model;
+        }))
+    };
+    assert!(compose(true, None).expect("valid").model.allow_private_http);
+    let errors = compose(false, None).expect_err("not loopback");
+    assert_eq!(
+        found(&errors),
+        [("ENR-FIELD-INVALID", "/enrich/model/endpoint".to_owned())]
+    );
+    let errors = compose(true, Some("env:MODEL_KEY")).expect_err("a key over plain HTTP");
+    assert_eq!(
+        found(&errors),
+        [(
+            "ENR-FIELD-INVALID",
+            "/enrich/model/api_key_secret".to_owned()
+        )]
+    );
+    let errors = block(None, Some("env:MODEL_KEY")).expect_err("ollama takes no key");
+    assert_eq!(
+        found(&errors),
+        [("ENR-UNKNOWN-KEY", "/enrich/model/api_key_secret".to_owned())]
+    );
+}
+
+#[test]
 fn defaults_fill_what_the_example_leaves_out() {
     let pipeline = edited(|c| {
         c["enrich"].as_object_mut().unwrap().remove("audio");

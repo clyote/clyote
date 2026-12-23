@@ -9,6 +9,11 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Added
 
+- Experimental: `provider: ollama` for `enrich` stages. With `name` alone the stage asks an Ollama server on this machine, with no key and no price, and `create stage --enrich-provider ollama --enrich-model NAME` writes it. An answer to a prompt that Ollama cut to fit the model's context is refused (`context_exceeded`). See [Enrich with a local model](docs/operations/enrich.md#enrich-with-a-local-model-experimental).
+- `enrich.<stage>.model.allow_private_http` accepts plain HTTP to a server on a private network, such as `http://ollama:11434` in Docker Compose, for `ollama` and `chat_completions`. Every address must be private when Clyote connects, and no key goes with it.
+- `enrich.<stage>.limits.deadline_seconds` sets the time limit of one run of the stage, 600 seconds when left out. Before, nothing in a Pipeline set it.
+- `clyote check` asks the model server of an `ollama` or `chat_completions` stage whether it has the model, without a generation.
+- The Compose example has an optional Ollama service.
 - `clyote validate` says what it checks: `validate pipeline [PIPELINE]`, `validate manifest [MANIFEST]` and `validate project FILE`. See [`clyote validate`](docs/reference/cli.md#clyote-validate).
 - `clyote validate` alone checks everything in the bundle: every pipeline with what it names and every manifest, one line each, and exit code 2 when any is invalid. With `--json` and more than one document it prints a list of reports. An empty folder is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.
 - `clyote help pipeline`, `help manifest`, `help stage` and `help destination` list every command that works on that kind, as lines ready to copy.
@@ -31,11 +36,24 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - Help names what a position takes: `[PIPELINE]`, `[MANIFEST]`, `[STAGE]` or `[DESTINATION]`, not `[NAME]`.
 - A command that needs a pipeline and finds several says so in one message, with their names.
 - Every command that reads the committed state of a pipeline that never ran, `status`, `list runs`, `show run`, `show state`, `list repairs`, `repair`, `reset state`, `export` and `ops clean`, says that nothing is committed and gives the `clyote run` command. The code is still `pipeline_not_found`.
+- **The release archives, Homebrew and the container image hold every source and destination,** so that nobody compiles Clyote to use one. Added to them: `duckdb`, `databricks`, `snowflake`, `redshift`, `clickhouse`, `sheets`, `pubsub`, `kafka`, the `files`, `view` and DuckDB sources, gRPC streaming, the `protobuf` decoder (GTFS Realtime), IAM authentication for PostgreSQL, Iceberg tables, Pub/Sub events, `awssm:` secret references and `ops attachments sync`. An experimental one stays experimental.
+- **`cargo install clyote` builds all of them but DuckDB,** which needs its C++ library. It compiles more than before.
+- **DuckDB is inside the released executable,** compiled from its source and linked statically, with `libstdc++` on Linux. Nothing new is installed.
+- **DuckDB neither downloads nor loads an extension by itself.** A view in a DuckDB file that needs one, such as `httpfs` or `fts`, fails now; before, a build with `duckdb` could download it from the internet and run it. `icu`, `json` and `parquet` are inside the library.
+- **The executable is larger,** and takes more memory to start. Linux x86_64: 221 MB to 294 MB (archive 76 MB to 103 MB). Linux arm64: 196 MB to 261 MB (archive 70 MB to 95 MB). macOS on Apple silicon: 190 MB to 249 MB (archive 68 MB to 89 MB). Compared with 0.3.1, a load uses about 10 to 16 MiB more resident memory, and the memory limits of the release check did not change. On macOS, `clyote --version` takes about 25 ms instead of about 15 ms.
 - `clyote create manifest NAME`, with `--url` or `--from-openapi`, refuses the name of a manifest the binary ships (`CLY-MANIFEST-ID-AMBIGUOUS`). Before, it wrote a manifest that `clyote create pipeline` then refused.
 - Over MCP, on a server started with `--allow-pipeline`, `create_manifest` with `from_registry` is refused when a listed Pipeline reads that manifest.
 
 ### Fixed
 
+- `clyote detect pagination` no longer proposes a parameter that the API ignores. A score or a time that changes between two requests made the same page pass for another one. Records are now told apart by the primary key of the stream, else by an `id` field, else by the fields that do not change. When that proves nothing it writes no paginator and says why, and with `--max-requests 1` it no longer writes a paginator it did not try.
+- `clyote infer schema` declares a `format` only when every sampled value of the column has it, so a column with dates and date-times has none. It declares no `format` inside an object or an array, where a value without it failed the whole run.
+- In the SQL of `clyote query` and of transform stages, `->>` and the other JSON operators bind more tightly than `||`, arithmetic and comparisons. `doc->>'name' = 'x'` and `JOIN … ON a.doc->>'k' = b.doc->>'k'` no longer need parentheses, and `doc->>'name' || '!'` no longer gives null by reading the key `name!`. An error found while the query is optimized or planned, before a row is read, now shows the engine's message.
+- `clyote run --plan` and `clyote enrich taxonomy propose` of an enrich stage read their input within the limits the stage's run uses, not the Pipeline's own, which bound the extraction.
+- A run whose work went on past its time limit, such as an enrich stage waiting for a slow model, ended as `lease_lost` and asked you to look for a concurrent operation. It now ends for its time limit (`CLY-EXECUTION-DEADLINE`), and an enrich stage says that the answers it received are kept for the next run.
+- An enrich stage whose model server does not run says that nothing answers at that address (`ENR-MODEL-UNREACHABLE`), and with Ollama how to start it, in place of `ENR-CIRCUIT-OPEN`.
+- An enrich stage whose model does not exist ended as succeeded and put empty rows in place of the answers in its table. Now an answer that every row would get stops the stage at the first call, with exit code 3 and nothing committed: `ENR-MODEL-NOT-FOUND` (404), `ENR-MODEL-REQUEST-REFUSED` (400 about the model or the form of the request) and `ENR-MODEL-AUTH-FAILED` (401 or 403). The result and standard error say which model and what to do.
+- An enrich run in which every row that was asked failed is no success, whatever the reason (`ENR-ROWS-ALL-FAILED`), in batch mode too. A run in which only some rows failed commits as before and says how many (`rows_failed`, and "8 of 10 row(s), 2 failed").
 - A secret of a Pipeline with `dynamic_streams` whose environment variable is not set now says which secret and which variable, not that the resolution failed within its bounds.
 - `clyote detect pagination --plan` and `clyote infer schema --plan` print no manifest when there is nothing to add to it.
 - The former `--pipeline` option takes a pipeline name, as the position does. Before, `clyote run --pipeline orders` read `orders` as a file.

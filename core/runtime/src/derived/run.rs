@@ -565,6 +565,12 @@ pub fn finish_spooled<C: CommitControlPort + 'static>(
             at,
         )
     })
+    .inspect_err(|error| {
+        // The run's time limit, met while the stage worked: the result names it.
+        if matches!(error.primary_error(), ExecutionError::Deadline) {
+            super::note_refusal("CLY-EXECUTION-DEADLINE", Some("limits.deadline_seconds"));
+        }
+    })
 }
 
 fn finish_steps<C: CommitControlPort + 'static>(

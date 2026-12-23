@@ -37,6 +37,8 @@ mod object_store_destinations;
 // `clippy::module_inception` stays quiet.
 #[path = "otlp.rs"]
 mod otlp_tests;
+#[path = "refused.rs"]
+mod refused;
 #[path = "run.rs"]
 mod run;
 #[path = "stage_column_names_golden.rs"]

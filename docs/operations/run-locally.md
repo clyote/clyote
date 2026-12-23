@@ -142,7 +142,7 @@ The default build of `clyote` holds the transform stage ([transform stages](tran
 
 ## Quickstart into a DuckDB file
 
-The DuckDB destination keeps the rows in one file that the DuckDB command-line client can query. It needs a build with the `duckdb` feature and the pinned DuckDB library 1.5.6. On macOS, `brew install duckdb` installs it when Homebrew's version is 1.5.6. Otherwise, and on Linux, `dev/scripts/install-libduckdb.sh` installs the library under `target/libduckdb` and prints the exports to run.
+The DuckDB destination keeps the rows in one file that the DuckDB command-line client can query. A released `clyote` has DuckDB inside it: with one, skip step 1. A build from source needs the `duckdb` feature and the pinned DuckDB library 1.5.6. On macOS, `brew install duckdb` installs it when Homebrew's version is 1.5.6. Otherwise, and on Linux, `dev/scripts/install-libduckdb.sh` installs the library under `target/libduckdb` and prints the exports to run.
 
 From the repository root:
 

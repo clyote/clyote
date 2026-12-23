@@ -3,7 +3,7 @@ use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, SourceSyncMode,
     VersionedObject,
 };
-use duckdb::{AccessMode, Config, Connection, Error};
+use duckdb::{AccessMode, Connection, Error};
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 
@@ -25,7 +25,7 @@ static OPEN: Mutex<
 
 impl DuckDbControlStore {
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, Error> {
-        Self::from_connection(Connection::open(path)?)
+        Self::from_connection(crate::open(path)?)
     }
 
     /// Open the database with `resources` in force from the first statement.
@@ -73,7 +73,7 @@ impl DuckDbControlStore {
         if !path.to_str().is_some_and(crate::valid_local_database_path) {
             return Err(Error::InvalidQuery);
         }
-        let config = Config::default().access_mode(AccessMode::ReadOnly)?;
+        let config = crate::connection_config()?.access_mode(AccessMode::ReadOnly)?;
         let connection = Connection::open_with_flags(path, config)?;
         Ok(Self {
             durable_schema: durable_schema(&connection)?,
@@ -137,7 +137,7 @@ impl DuckDbControlStore {
     }
 
     pub fn in_memory() -> Result<Self, Error> {
-        Self::from_connection(Connection::open_in_memory()?)
+        Self::from_connection(crate::open_in_memory()?)
     }
 
     fn from_connection(connection: Connection) -> Result<Self, Error> {

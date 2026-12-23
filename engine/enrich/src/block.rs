@@ -159,6 +159,9 @@ pub enum Provider {
     /// Any HTTP endpoint with the common chat-completions request and a JSON schema for the answer,
     /// a local model included. Experimental.
     ChatCompletions,
+    /// An Ollama server, asked over its chat-completions request: an address by default, no key and
+    /// no price. Experimental.
+    Ollama,
 }
 
 /// What a stage may ask of its provider beyond text in and a JSON answer out.
@@ -181,13 +184,14 @@ impl Capability {
 }
 
 impl Provider {
-    pub const ALL: [Self; 2] = [Self::Vertex, Self::ChatCompletions];
+    pub const ALL: [Self; 3] = [Self::Vertex, Self::ChatCompletions, Self::Ollama];
 
     /// The provider as the document spells it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Vertex => "vertex",
             Self::ChatCompletions => "chat_completions",
+            Self::Ollama => "ollama",
         }
     }
 
@@ -197,10 +201,15 @@ impl Provider {
             .find(|provider| provider.name() == name)
     }
 
+    /// Whether the model is asked over the chat-completions request, at the block's `endpoint`.
+    pub fn is_chat(self) -> bool {
+        matches!(self, Self::ChatCompletions | Self::Ollama)
+    }
+
     pub fn supports(self, capability: Capability) -> bool {
         match (self, capability) {
             (Self::Vertex, _) => true,
-            (Self::ChatCompletions, _) => false,
+            (Self::ChatCompletions | Self::Ollama, _) => false,
         }
     }
 }
@@ -220,6 +229,7 @@ pub struct ModelConfig {
     pub project: String,
     pub location: String,
     /// The secret reference of the key of a `chat_completions` endpoint, when it takes one.
+    /// An `ollama` block takes none.
     pub api_key_secret: Option<String>,
     pub name: String,
     pub thinking_budget: Option<u32>,
@@ -232,6 +242,9 @@ pub struct ModelConfig {
     pub endpoint: Option<String>,
     /// Allow the Vertex token to be sent to a non-Vertex HTTPS origin.
     pub allow_custom_endpoint: bool,
+    /// Allow a `chat_completions` or `ollama` endpoint over plain HTTP on a private network. Never
+    /// with a key.
+    pub allow_private_http: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -286,7 +299,7 @@ pub struct BudgetConfig {
     pub period: Option<Period>,
 }
 
-/// What sizes one run of the stage: neither limit is a spend limit.
+/// What sizes one run of the stage: no limit here is a spend limit.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LimitsConfig {
     /// The most model calls one run may make. A run whose window needs more stops before the call
@@ -295,6 +308,9 @@ pub struct LimitsConfig {
     pub max_calls_per_run: Option<u64>,
     /// Override the memory-derived maximum number of captured input rows per run.
     pub max_items_per_run: Option<u64>,
+    /// The time limit of one run of the stage, 600 when left out. A run that reaches it commits
+    /// nothing; the next one reads the answers already received from the cache.
+    pub deadline_seconds: Option<u64>,
 }
 
 /// One output table.

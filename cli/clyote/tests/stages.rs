@@ -829,6 +829,9 @@ fn filled(schema: &Value) -> Value {
 fn an_enrich_stage_runs_against_a_chat_completions_endpoint() {
     let bundle = Bundle::new("chat", "SELECT id, name FROM items", "string", "");
     let chat = FakeVertex::start_with(Box::new(|seen, _| {
+        if seen.path == "/v1/models" {
+            return Reply::json(json!({"data": [{"id": "local-model"}]}));
+        }
         let answer = filled(&seen.body["response_format"]["json_schema"]["schema"]);
         Reply::json(json!({
             "model": "local-model-001",
@@ -866,6 +869,16 @@ fn an_enrich_stage_runs_against_a_chat_completions_endpoint() {
             .all(|seen| seen.path == "/v1/chat/completions")
     );
     assert!(bundle.model.seen().is_empty());
+
+    // `check` asks the server for its models, and generates nothing.
+    let (code, stdout, stderr) = bundle.clyote(&["check"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(
+        stdout.contains("Model (") && stdout.contains("`local-model` is on the server"),
+        "{stdout} {stderr}"
+    );
+    assert_eq!(chat.seen().len(), 3);
+    assert_eq!(chat.seen()[2].path, "/v1/models");
 }
 
 #[test]

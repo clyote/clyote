@@ -171,7 +171,7 @@ impl Resources {
     pub(crate) fn pipeline_config(&self) -> Result<Config, Error> {
         self.settings()
             .into_iter()
-            .try_fold(Config::default(), |config, (option, value)| {
+            .try_fold(crate::connection_config()?, |config, (option, value)| {
                 config.with(option, value)
             })
     }

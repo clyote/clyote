@@ -289,6 +289,8 @@ fn stages(body: &Value) -> Option<Value> {
                 ("code", "code"),
                 ("code", "error_code"),
                 ("limit", "limit"),
+                ("message", "message"),
+                ("rows_failed", "rows_failed"),
                 ("runs", "runs"),
                 ("ceiling", "ceiling"),
                 ("host", "host"),

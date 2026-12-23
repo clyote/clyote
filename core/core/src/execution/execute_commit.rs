@@ -844,7 +844,7 @@ impl ExecutionPlan {
                         &protection,
                     );
                 }
-                crate::commit::finish_failed_run_with_diagnostic(
+                let recorded = crate::commit::finish_failed_run_with_diagnostic(
                     store,
                     pipeline_id,
                     &run_id,
@@ -857,8 +857,17 @@ impl ExecutionPlan {
                     lease_policy.renewal_timeout,
                     error.source_http_diagnostic().cloned(),
                     execution_failure,
-                )
-                .map_err(CommittedExecutionError::Commit)?;
+                );
+                // The lease of a run ends with its time limit. Work already in flight can pass
+                // both: nobody took the lease, so the run still ends for its time limit, and the
+                // next run recovers the attempt.
+                match recorded {
+                    Err(crate::commit::CommitError::LeaseExpired)
+                        if matches!(error.primary_error(), ExecutionError::Deadline) => {}
+                    recorded => {
+                        recorded.map_err(CommittedExecutionError::Commit)?;
+                    }
+                }
                 return Err(CommittedExecutionError::Execution(error));
             }
         };
