@@ -1,0 +1,159 @@
+{
+  "id": "github",
+  "lowered_sha256": "4fd434bed22e8a95317f48557c1b5601511283e8bc04031b68016a50a490c1cd",
+  "manifest_sha256": "dec69924ae0adc4a30cf92f7b9a94b5b491438afec31356606ddd2e655bf2313",
+  "streams": [
+    {
+      "cursor_definition_sha256": "82364762d2b5704c1bb5efbebcd4e3781b6431b9f5915ec0226b6ada7463f8fd",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"repositories\"]",
+        "version": 1
+      },
+      "definition_sha256": "f96e97964b2d0e6ceb63cf0abf5115cd5b352a9dabdee25aee08debfd5006289",
+      "name": "repositories",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "1e04d221d53e8437618b7d95e85c337436e4bd5c43c1d4106f6770526b7f23c8",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "d1505c39a3832ee598e9091f9ab514fa54927d9c66b305380705b1ad842b3f76",
+      "cursor_field": "updated_at",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "updated_at",
+          "format": "%Y-%m-%dT%H:%M:%SZ",
+          "kind": "datetime",
+          "scope": "partition"
+        },
+        "partitions": [
+          {
+            "field": "repository",
+            "router": "list"
+          }
+        ],
+        "stream": "[null,\"issues\"]",
+        "version": 1
+      },
+      "definition_sha256": "86927c0c1218774553bf95c3a7ac8df8a19d3e7f6fd45059b7a8e71fae224c10",
+      "name": "issues",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "9c54ab7cbe74f200a14ef6fd6b5ef72970cb4185f40ac87d5d3143bad2fdf019",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "4b44abd06a29ccacf38703a8906b7a315e09455baf946fd4bcf6fee92ac10cf2",
+      "cursor_field": "updated_at",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "updated_at",
+          "format": "%Y-%m-%dT%H:%M:%SZ",
+          "kind": "datetime",
+          "scope": "partition"
+        },
+        "partitions": [
+          {
+            "field": "repository",
+            "router": "list"
+          }
+        ],
+        "stream": "[null,\"pull_requests\"]",
+        "version": 1
+      },
+      "definition_sha256": "dde92bb33ccdfc08ebc6acc192fb0553955bd7e46d16209af20ff1bce4b36645",
+      "name": "pull_requests",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "4b2bad59ca9bb42c9a88fa904d096fcd5f60a46ba9d4458f616e4b9d6a1cd7da",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "2388109d127e7cb81901e3795f10eff6eca62b07f036f1bf4400354d063e4002",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "partitions": [
+          {
+            "field": "repository",
+            "router": "list"
+          }
+        ],
+        "stream": "[null,\"commits\"]",
+        "version": 1
+      },
+      "definition_sha256": "2d27a4f979751072a96bc39bf3d0d8b92286fe65f79d6ebfc413df947169633c",
+      "name": "commits",
+      "namespace": null,
+      "primary_key": [
+        [
+          "repository"
+        ],
+        [
+          "sha"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "054adc3660c9cb7da6a5705c522ffbeb8558011cc3b8c5a4732de8294c7fcae0",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "86e589ef90ba5dfd1b5f36adfde4168c3fe1279782b9ae5edf07c1d6aa817a45",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "partitions": [
+          {
+            "field": "repository",
+            "router": "list"
+          }
+        ],
+        "stream": "[null,\"releases\"]",
+        "version": 1
+      },
+      "definition_sha256": "0b79c6310824611dd05670686d5addc52ceea02d4ad48320e865d9989cc6f8fc",
+      "name": "releases",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "536264a7e99a05be1b69c4d42ae04f15184dcf7ecf641dfcaf49cac2886d6dc7",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    }
+  ],
+  "version": "0.1.0"
+}
