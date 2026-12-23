@@ -5,7 +5,7 @@
 //! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
 //! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`
 //! under the current directory and then under the configuration directory:
-//! `$CLYOTE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/clyote`, else `~/.config/clyote`.
+//! `$CLYOTE_CONFIG_DIR`, else `~/.clyote` (see [`clyote_core::home`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -317,21 +317,10 @@ fn is_file_spelling(project: &Path, argument: &str) -> bool {
         || project.join(argument).is_file()
 }
 
-/// The configuration directory, highest precedence first.
+/// The configuration directory: see [`clyote_core::home`].
 #[must_use]
 pub fn config_root() -> PathBuf {
-    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-    if let Some(dir) = set(clyote_core::product::env::CONFIG_DIR) {
-        return PathBuf::from(dir);
-    }
-    if let Some(dir) = set("XDG_CONFIG_HOME") {
-        return PathBuf::from(dir).join(clyote_core::product::CONFIG_DIRECTORY_NAME);
-    }
-    set("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join(".config")
-        .join(clyote_core::product::CONFIG_DIRECTORY_NAME)
+    clyote_core::home::config_root()
 }
 
 /// The folder of the Pipeline documents of the configuration bundle under `root`.

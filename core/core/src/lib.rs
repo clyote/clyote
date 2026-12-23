@@ -41,6 +41,7 @@ pub mod files;
 #[doc(hidden)]
 pub mod fuzz_api;
 mod hmac_sha2;
+pub mod home;
 mod ignored_streams;
 mod insecure_http;
 pub mod interval;

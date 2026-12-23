@@ -73,8 +73,8 @@ clyote run orders
 
 A value that is an existing file, has a path separator or ends in `.yaml`, `.yml` or `.json` is a file.
 Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml` in the current directory and then
-under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/clyote`, else
-`~/.config/clyote`, in its `config/` folder). A name no pipeline has lists the names that exist and exits 64.
+under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `~/.clyote`, in its `config/` folder;
+see [Clyote on your machine](../operations/clyote-config-outside-image.md#clyote-on-your-machine)). A name no pipeline has lists the names that exist and exits 64.
 With no argument and exactly one pipeline, the command uses it and says which; `query` always takes the name.
 The `--pipeline <file>` option of 0.2.0 still works on these commands until 0.4.0. It is left out of the help, and
 giving it together with the argument is a usage error.

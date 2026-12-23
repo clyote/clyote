@@ -622,7 +622,9 @@ fn read_pipeline_blocks(
         &ids,
         &source_bytes,
         &manifest,
-        destination.as_ref().map(|(schema, _)| schema),
+        destination
+            .as_ref()
+            .map(|(schema, connector)| (schema, connector.as_str())),
     )?;
     let destination_type = destination.map(|(_, connector)| {
         resolved
@@ -652,7 +654,8 @@ fn merged_from_blocks(
 ) -> Result<Merged, ValidationFailure> {
     let has_destination = destination_type.is_some();
     let destination_type = destination_type.unwrap_or_default();
-    let merged = merge_pipeline_blocks(&pipeline, &destination_type);
+    let mut merged = merge_pipeline_blocks(&pipeline, &destination_type);
+    super::destination_settings::default_settings(&pipeline, &mut merged.destination);
     let destination_bytes = canonical(&merged.destination)?;
     // The destination's own document does not exist: its relative `path` of a local destination
     // binds to the Pipeline's directory.
@@ -803,7 +806,7 @@ pub fn load_stage(
     )
     .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
     let resolve = |block: &Value, pointer: &str| {
-        stage_destination(block, &destination_path)
+        stage_destination(&raw, block, &destination_path)
             .map_err(|failure| written::in_stage(failure, pointer))
     };
     // What the stage writes to: its own destination, else the extraction's.
@@ -885,18 +888,20 @@ fn check_stage_destinations(pipeline: &Value, errors: &mut Vec<Diagnostic>) {
                 continue;
             }
             let pointer = crate::transform::stage_pointer(tool, entry.id);
-            errors.extend(stage_destination_problems(entry.value).into_iter().map(
-                |mut problem| {
-                    problem.path = format!("{pointer}{}", problem.path);
-                    problem
-                },
-            ));
+            errors.extend(
+                stage_destination_problems(pipeline, entry.value)
+                    .into_iter()
+                    .map(|mut problem| {
+                        problem.path = format!("{pointer}{}", problem.path);
+                        problem
+                    }),
+            );
         }
     }
 }
 
 /// What is wrong with the `destination` of `stage`, at pointers below the stage.
-fn stage_destination_problems(stage: &Value) -> Vec<Diagnostic> {
+fn stage_destination_problems(pipeline: &Value, stage: &Value) -> Vec<Diagnostic> {
     let (id, found) = check_destination_block(stage);
     let Some(id) = id.filter(|_| found.is_empty()) else {
         return found;
@@ -927,14 +932,18 @@ fn stage_destination_problems(stage: &Value) -> Vec<Diagnostic> {
         &id,
         schema,
         super::values::ValueRole::Destination,
-        part("config"),
+        &super::destination_settings::with_defaults(pipeline, &connector, part("config")),
         part("secrets"),
     )
 }
 
 /// The merged values of the `destination` block of a stage, a relative setting of which is
 /// resolved against the folder of `document_path` as the extraction's is.
-fn stage_destination(block: &Value, document_path: &Path) -> Result<Value, ValidationFailure> {
+fn stage_destination(
+    whole: &Value,
+    block: &Value,
+    document_path: &Path,
+) -> Result<Value, ValidationFailure> {
     let manifest = block
         .get("manifest")
         .and_then(Value::as_str)
@@ -942,7 +951,10 @@ fn stage_destination(block: &Value, document_path: &Path) -> Result<Value, Valid
     let (_, connector) =
         destination_manifest(manifest).map_err(|unknown| ValidationFailure(vec![unknown]))?;
     let pipeline = json!({"destination": block});
-    let bytes = canonical(&merge_pipeline_blocks(&pipeline, &connector).destination)?;
+    let mut destination = merge_pipeline_blocks(&pipeline, &connector).destination;
+    // A stage is written by its Pipeline, so a default of the destination is that Pipeline's.
+    super::destination_settings::default_settings(whole, &mut destination);
+    let bytes = canonical(&destination)?;
     super::destination_settings::parse_destination(&bytes, document_path).map_err(|failure| {
         written::Written::of(&Value::Null)
             .with_blocks(destination_secret_names(&pipeline))
@@ -1042,7 +1054,7 @@ fn check_block_values(
     ids: &crate::documents::BlockManifests,
     source_bytes: &[u8],
     source_path: &Path,
-    destination: Option<&Value>,
+    destination: Option<(&Value, &str)>,
 ) -> Result<(), ValidationFailure> {
     let mut found = Vec::new();
     // A native manifest and a family document both carry `config_schema`; only the manifest has
@@ -1064,7 +1076,7 @@ fn check_block_values(
             super::values::ValueRole::Source => {
                 parse_document(source_bytes, "source", source_path).ok()
             }
-            super::values::ValueRole::Destination => destination.cloned(),
+            super::values::ValueRole::Destination => destination.map(|(schema, _)| schema.clone()),
         };
         let Some(schema) = manifest.as_ref().and_then(|m| m.get("config_schema")) else {
             continue;
@@ -1088,6 +1100,9 @@ fn check_block_values(
                     None => continue,
                 }
             }
+            (super::values::ValueRole::Destination, _) => destination.map(|(_, connector)| {
+                super::destination_settings::with_defaults(pipeline, connector, part("config"))
+            }),
             _ => None,
         };
         found.extend(super::values::check_values(

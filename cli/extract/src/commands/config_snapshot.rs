@@ -795,6 +795,8 @@ mod tests {
                 "{destination}"
             );
         }
+        // This local destination names no `path`: the refusal is by type, so nothing of it is
+        // written under the home folder of the machine either.
         let address = format!("az://example/{PIPELINE_KEY}");
         let Err(refusal) = snapshot_at(&address, &blocks_fixture("local")) else {
             panic!("a local destination was accepted from a bucket");

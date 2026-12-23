@@ -20,6 +20,8 @@ use clyote_core::destinations::{
     ObjectDestinationContract, OperationCapabilities, RegistrationError, StorageRequirements,
     StreamSelection,
 };
+use clyote_core::home::Folders;
+use clyote_core::product::HOME_DIRECTORY;
 use serde_json::{Value, json};
 
 pub const LOCAL_DESTINATION_TYPE: &str = "local";
@@ -129,8 +131,11 @@ impl DestinationContract for LocalDestinationContract {
         }
         properties[PATH_FIELD] = json!({
             "type": "string", "minLength": 2, "maxLength": clyote_core::destinations::MAX_DIRECTORY_PATH_BYTES,
-            "description": "Absolute path of the directory that holds the data and the control state. Created at the first run. A local file system on one machine; not a network mount."
+            "description": format!(
+                "Absolute path of the directory that holds the data and the control state. Created at the first run. A local file system on one machine; not a network mount. A Pipeline that leaves it out writes to ~/{HOME_DIRECTORY}/data/<pipeline id>."
+            )
         });
+
         Some(spec)
     }
 
@@ -147,6 +152,22 @@ impl DestinationContract for LocalDestinationContract {
                     .collect()
             })
             .as_slice()
+    }
+
+    /// Without a `path`, the store is `data/<pipeline id>` of the folder Clyote writes in
+    /// ([`clyote_core::home`]). Without a home folder none is given, and `path` is required.
+    fn default_settings(&self, pipeline_id: &str, destination: &mut Value) {
+        if destination.get("type").and_then(Value::as_str) != Some(LOCAL_DESTINATION_TYPE)
+            || destination.get(PATH_FIELD).is_some()
+        {
+            return;
+        }
+        if let Some(path) = Folders::of_process().data_directory(pipeline_id)
+            && let Some(path) = path.to_str()
+            && let Some(destination) = destination.as_object_mut()
+        {
+            destination.insert(PATH_FIELD.to_owned(), Value::String(path.to_owned()));
+        }
     }
 
     /// A relative `path` is bound to the directory of the document that names it. The core hands

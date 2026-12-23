@@ -106,22 +106,31 @@ fn destination_document(extra: &str) -> String {
 
 /// `clyote validate --json` on the three documents: the exit code and the diagnostics.
 fn validate(workspace: &Workspace, destination: &str) -> (Option<i32>, Value) {
+    validate_in(workspace, destination, |_| {})
+}
+
+/// [`validate`] with the environment `adjust` leaves the command in.
+fn validate_in(
+    workspace: &Workspace,
+    destination: &str,
+    adjust: impl FnOnce(&mut Command),
+) -> (Option<i32>, Value) {
     let source = workspace.write("source.yaml", SOURCE_FOR_VALIDATION);
     let pipeline = workspace.write("pipeline.yaml", PIPELINE_FOR_VALIDATION);
     let destination = workspace.write("destination.yaml", destination);
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(document_args::expand(&[
-            "validate".to_owned(),
-            "--json".to_owned(),
-            "--source".to_owned(),
-            source.to_string_lossy().into_owned(),
-            "--pipeline".to_owned(),
-            pipeline.to_string_lossy().into_owned(),
-            "--destination".to_owned(),
-            destination.to_string_lossy().into_owned(),
-        ]))
-        .output()
-        .expect("run clyote");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
+    command.args(document_args::expand(&[
+        "validate".to_owned(),
+        "--json".to_owned(),
+        "--source".to_owned(),
+        source.to_string_lossy().into_owned(),
+        "--pipeline".to_owned(),
+        pipeline.to_string_lossy().into_owned(),
+        "--destination".to_owned(),
+        destination.to_string_lossy().into_owned(),
+    ]));
+    adjust(&mut command);
+    let output = command.output().expect("run clyote");
     // A report is the whole of stdout; a refusal is one JSON line.
     let stdout = String::from_utf8_lossy(&output.stdout);
     let json = serde_json::from_str::<Value>(&stdout)
@@ -172,7 +181,10 @@ fn validate_accepts_an_absolute_path_and_touches_no_file() {
 #[test]
 fn validate_refuses_a_missing_path_with_a_clear_diagnostic() {
     let workspace = Workspace::new("validate-missing");
-    let (code, report) = validate(&workspace, &destination_document(""));
+    // With no home folder there is no default, and `path` is required.
+    let (code, report) = validate_in(&workspace, &destination_document(""), |command| {
+        command.env_remove("HOME").env_remove("CLYOTE_CONFIG_DIR");
+    });
     assert_eq!(code, Some(2), "{report}");
     assert_eq!(
         codes(&report),
@@ -183,6 +195,99 @@ fn validate_refuses_a_missing_path_with_a_clear_diagnostic() {
     );
     let message = report["diagnostics"][0]["message"].as_str().unwrap();
     assert!(message.contains("path"), "{message}");
+}
+
+/// The command with `home` for the home folder, so that the test never touches the real one.
+fn at_home(command: &mut Command, home: &Path) {
+    command
+        .env("HOME", home)
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("CLYOTE_CONFIG_DIR")
+        .env_remove("CLYOTE_CONTROL_BUCKET")
+        .env_remove("CLYOTE_TEST_EGRESS_STRICT");
+}
+
+/// `clyote run` of the Pipeline `local-test`, whose local destination names no `path`.
+#[cfg(unix)]
+fn run_without_path(workspace: &Workspace, home: &Path, api_port: u16) -> Output {
+    let source = workspace.write("source.yaml", &api_source(api_port));
+    let pipeline = workspace.write(
+        "pipeline.yaml",
+        &format!(
+            "id: local-test\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1:{api_port}\"]\nstreams:\n  - name: items\n    sync_mode: full_refresh\n"
+        ),
+    );
+    let destination = workspace.write(
+        "destination.yaml",
+        &format!("type: local\nformat: parquet\nwrite_mode: overwrite\nschema: {ITEM_SCHEMA}\n"),
+    );
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
+    command.args(document_args::expand(&[
+        "run".to_owned(),
+        "--json".to_owned(),
+        "--source".to_owned(),
+        source.to_string_lossy().into_owned(),
+        "--pipeline".to_owned(),
+        pipeline.to_string_lossy().into_owned(),
+        "--destination".to_owned(),
+        destination.to_string_lossy().into_owned(),
+    ]));
+    at_home(&mut command, home);
+    command.output().expect("run clyote")
+}
+
+#[cfg(unix)]
+#[test]
+fn a_destination_without_a_path_writes_under_the_home_folder_for_its_owner_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let workspace = Workspace::new("home");
+    let home = workspace.0.join("home");
+    std::fs::create_dir(&home).unwrap();
+
+    let (code, report) = validate_in(&workspace, &destination_document(""), |command| {
+        at_home(command, &home);
+    });
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(
+        std::fs::read_dir(&home).unwrap().count(),
+        0,
+        "validate creates nothing"
+    );
+
+    let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
+    let output = run_without_path(&workspace, &home, api.port);
+    succeeded(&output);
+    let store = home.join(".clyote/data/local-test");
+    assert!(store.join("objects").is_dir(), "{}", rendered(&output));
+    for folder in [".clyote", ".clyote/data", ".clyote/data/local-test"] {
+        let mode = std::fs::metadata(home.join(folder))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700, "{folder}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_leaves_the_home_folder_is_not_written_through() {
+    let workspace = Workspace::new("link");
+    let home = workspace.0.join("home");
+    let outside = workspace.0.join("outside");
+    std::fs::create_dir_all(home.join(".clyote")).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, home.join(".clyote/data")).unwrap();
+
+    let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
+    let output = run_without_path(&workspace, &home, api.port);
+    assert_ne!(output.status.code(), Some(0), "{}", rendered(&output));
+    assert!(
+        rendered(&output).contains("a symbolic link takes"),
+        "{}",
+        rendered(&output)
+    );
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
 }
 
 #[test]

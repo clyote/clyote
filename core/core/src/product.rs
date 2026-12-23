@@ -70,6 +70,10 @@ pub const CONFIG_DIRECTORY_NAME: &str = "clyote";
 /// project's `.gitignore` names.
 pub const PROJECT_DIRECTORY: &str = ".clyote";
 
+/// The directory under a person's home folder that the product keeps their configuration and local
+/// runs in ([`crate::home`]).
+pub const HOME_DIRECTORY: &str = ".clyote";
+
 /// The diagnostic codes.
 pub mod diagnostic {
     /// The first characters of every diagnostic code the product prints.

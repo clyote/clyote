@@ -1,5 +1,6 @@
 //! Durable file-system steps: a directory entry survives a crash only after the directory itself
 //! has been synced, so every step that creates, renames or removes an entry syncs its directory.
+use clyote_core::home::Folders;
 use clyote_core::object_failure::{class_of_io, cleanup_failed};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -63,8 +64,9 @@ pub(crate) fn create_dir_all_durable(path: &Path) -> io::Result<()> {
         missing.push(candidate);
         cursor = candidate.parent();
     }
+    let folders = Folders::of_process();
     for directory in missing.into_iter().rev() {
-        match fs::create_dir(directory) {
+        match create_directory(directory, folders.boundary_of(directory).is_some()) {
             Ok(()) => {}
             // Another process created it first: its own call syncs it, and ours does too below.
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists && directory.is_dir() => {}
@@ -76,6 +78,53 @@ pub(crate) fn create_dir_all_durable(path: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// One directory; a private one is for its owner alone.
+fn create_directory(path: &Path, private: bool) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    builder.create(path)
+}
+
+/// Refuses a store inside the folder Clyote writes in that a symbolic link takes out of the folder
+/// no link may leave: the home folder, or `CLYOTE_CONFIG_DIR`. Any other path is the person's own.
+pub(crate) fn require_inside_home(path: &Path) -> io::Result<()> {
+    let Some(boundary) = Folders::of_process().boundary_of(path) else {
+        return Ok(());
+    };
+    let checked = links_stay_inside(path, &boundary);
+    if checked.is_err() {
+        eprintln!(
+            "error: a symbolic link takes {} out of {}; nothing was written",
+            path.display(),
+            boundary.display()
+        );
+    }
+    checked
+}
+
+fn links_stay_inside(path: &Path, boundary: &Path) -> io::Result<()> {
+    // The deepest part of the path that is there, a link that points nowhere included.
+    let Some(existing) = path
+        .ancestors()
+        .find(|ancestor| fs::symlink_metadata(ancestor).is_ok())
+    else {
+        return Ok(());
+    };
+    // Nothing below the boundary is there yet, so no link is either.
+    if boundary.starts_with(existing)
+        || fs::canonicalize(existing)?.starts_with(fs::canonicalize(boundary)?)
+    {
+        return Ok(());
+    }
+    Err(io::Error::from(io::ErrorKind::PermissionDenied))
 }
 
 /// Replace `dir/name` with the bytes `write` produces, so that a reader sees the old file or the

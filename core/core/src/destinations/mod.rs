@@ -151,6 +151,11 @@ pub trait DestinationContract: Send + Sync {
     /// Every field the destination document may contain.
     fn allowed_fields(&self) -> &'static [&'static str];
 
+    /// Write the settings a document may leave out because their default depends on the Pipeline,
+    /// before [`Self::resolve_document`] and validation. `pipeline_id` is the ID of the Pipeline
+    /// that names the destination. The default adds none.
+    fn default_settings(&self, _pipeline_id: &str, _destination: &mut Value) {}
+
     /// Resolve configuration that is relative to the destination document before validation.
     ///
     /// The default returns the document unchanged. An adapter whose configuration names a
