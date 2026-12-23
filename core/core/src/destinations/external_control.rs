@@ -140,6 +140,44 @@ impl ControlLocation {
         &self.destination_type
     }
 
+    /// The bucket the location names, when it is a bucket of the store `bucket_type` and has no
+    /// prefix: the same place a configured control bucket of that name is.
+    #[must_use]
+    pub fn bucket_of(&self, bucket_type: &str) -> Option<&str> {
+        (self.destination_type == bucket_type && self.prefix.trim_matches('/').is_empty())
+            .then_some(self.namespace.as_str())
+    }
+
+    /// The name of this control deployment, where a destination names its tables after it: the
+    /// bucket a configured control bucket would give, else a name derived from the place. It does
+    /// not follow the address of a server, so a server that moves keeps the name.
+    #[must_use]
+    pub fn deployment_scope(&self, bucket_type: &str) -> String {
+        if let Some(bucket) = self.bucket_of(bucket_type) {
+            return bucket.to_owned();
+        }
+        let setting = |field: &str| {
+            self.document
+                .get(field)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        };
+        let place = [
+            self.destination_type.as_str(),
+            &self.namespace,
+            self.prefix.trim_matches('/'),
+            setting("target_schema"),
+            setting("account"),
+        ]
+        .join("\n");
+        let digest = crate::digest::sha256_hex(place);
+        format!(
+            "{}-control-{}",
+            crate::product::NAME,
+            &digest[..32.min(digest.len())]
+        )
+    }
+
     /// Whether the location is usable: its destination type is in this build and keeps a control
     /// store, and its settings are those of that type. Offline: it opens nothing.
     ///

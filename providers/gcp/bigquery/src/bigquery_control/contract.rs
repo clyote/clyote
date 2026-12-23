@@ -5,8 +5,9 @@ use clyote_core::Diagnostic;
 use clyote_core::commit::{SourceSyncMode, WriteMode};
 use clyote_core::dedup::CursorType;
 use clyote_core::destinations::{
+    CONTROL_FIELD, CONTROL_LOCATION_INVALID, CONTROL_SECRET_FIELD, ControlLocation,
     DestinationContract, DestinationFlags, DestinationRegistration, LoadedDestination,
-    RegistrationError, StreamSelection,
+    RegistrationError, StreamSelection, specify_control,
 };
 use clyote_core::mapping::OutputIdentity;
 use serde_json::Value;
@@ -23,6 +24,8 @@ const DESTINATION_FIELDS: &[&str] = &[
     "write_mode",
     "staging_method",
     "reject_empty_overwrite",
+    CONTROL_FIELD,
+    CONTROL_SECRET_FIELD,
 ];
 
 fn diagnostic(
@@ -126,6 +129,14 @@ impl DestinationContract for BigQueryDestinationContract {
         true
     }
 
+    fn takes_control_block(&self) -> bool {
+        true
+    }
+
+    fn configured_control_bucket_type(&self) -> Option<&'static str> {
+        Some(clyote_gcs::GCS_DESTINATION_TYPE)
+    }
+
     /// The control records lie at the root of the control bucket `CLYOTE_CONTROL_BUCKET` names, as
     /// a BigQuery run writes them: the destination itself has nowhere to keep them.
     fn open_control(
@@ -157,7 +168,7 @@ impl DestinationContract for BigQueryDestinationContract {
     }
 
     fn specification(&self) -> Option<Value> {
-        let specification = serde_json::json!({
+        let mut specification = serde_json::json!({
             "connection_specification": {
                 "type": "object",
                 "additionalProperties": false,
@@ -175,6 +186,7 @@ impl DestinationContract for BigQueryDestinationContract {
                 }
             }
         });
+        specify_control(&mut specification["connection_specification"]["properties"]);
         Some(
             self.capabilities(clyote_core::destinations::DestinationOperation::NativeRun)
                 .expect("adapter declares native execution")
@@ -188,6 +200,24 @@ impl DestinationContract for BigQueryDestinationContract {
 
     fn validate(&self, destination: &Value, streams: &[StreamSelection]) -> Vec<Diagnostic> {
         let mut errors = Vec::new();
+        // A load job reads the staged object from the control bucket itself.
+        if destination.get("staging_method").and_then(Value::as_str) == Some("load_job")
+            && ControlLocation::parse(destination)
+                .ok()
+                .flatten()
+                .is_some_and(|location| {
+                    location
+                        .bucket_of(clyote_gcs::GCS_DESTINATION_TYPE)
+                        .is_none()
+                })
+        {
+            errors.push(diagnostic(
+                CONTROL_LOCATION_INVALID,
+                "destination",
+                "/control",
+                "staging_method load_job reads its rows from the control bucket: name a gcs bucket with no prefix, or use insert_all.",
+            ));
+        }
         let config = match DestinationConfig::parse(destination) {
             Ok(config) => config,
             Err(error) => {

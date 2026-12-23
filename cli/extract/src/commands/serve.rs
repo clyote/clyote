@@ -50,7 +50,7 @@ use super::log;
 use super::resources::{ResourceArgs, child_environment};
 use super::telemetry::Telemetry;
 use super::{
-    configured_pipeline_digest, destination_control_bucket, load_selected_pipeline,
+    configured_pipeline_digest, load_selected_pipeline, pipeline_control_bucket,
     pipeline_digest_matches, valid_idempotency_key,
 };
 
@@ -436,18 +436,20 @@ fn check_control_store(loaded: &clyote_core::ValidatedConfiguration) -> Result<(
             .to_string(),
         );
     }
-    if destination_control_bucket(
-        &loaded.destination_type,
+    match pipeline_control_bucket(
+        loaded,
         std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok(),
-    )
-    .is_err()
-    {
-        return Err(format!(
+    ) {
+        Ok(_) => Ok(()),
+        Err(code @ clyote_core::destinations::CONTROL_CONFLICT) => Err(
+            clyote_core::diagnostic_registry::with_hint(serde_json::json!({ "code": code }))
+                .to_string(),
+        ),
+        Err(_) => Err(format!(
             "clyote serve requires a valid CLYOTE_CONTROL_BUCKET for {} run state",
             loaded.destination_type
-        ));
+        )),
     }
-    Ok(())
 }
 
 /// The settings of the maintenance tick and the pass it runs.

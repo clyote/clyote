@@ -301,8 +301,7 @@ pub(super) fn control_target(
         return None;
     }
     let configured_bucket = std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok();
-    super::super::destination_control_bucket(&loaded.destination_type, configured_bucket.clone())
-        .ok()?;
+    super::super::pipeline_control_bucket(loaded, configured_bucket.clone()).ok()?;
     let pipeline = args.pipeline.clone()?;
     Some(ControlTarget::Pipeline {
         pipeline,

@@ -34,6 +34,17 @@ mod database_sources;
 #[path = "control_postgres.rs"]
 mod control_postgres;
 
+// A bucket Pipeline whose control records are in another bucket, walked through the binary.
+#[cfg(all(
+    unix,
+    feature = "gcs",
+    feature = "localfs",
+    feature = "ops",
+    feature = "transform"
+))]
+#[path = "control_elsewhere.rs"]
+mod control_elsewhere;
+
 const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

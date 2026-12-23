@@ -47,6 +47,8 @@ The runtime also needs the pipeline's control bucket (`control_bucket`). A run w
 
 Secrets are read through the secret port. Clyote never writes their values into a document, a log or a run record. A run records the version of each secret it used, so a recovery reads the same version.
 
+A `control` block can keep the control records in another place: see [Control records in another place](README.md#control-records-in-another-place).
+
 ### Authentication
 
 - A personal access token is sent as a bearer token.

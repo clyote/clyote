@@ -899,6 +899,16 @@ fn load_resolved_documents(
     if let Some(config) = destination_config.as_mut() {
         object_destination::bind_stream_overrides(&source, &destination, config, resolved)?;
     }
+    if let Some((code, path, message)) =
+        destinations::control_block_problem(&destination_type, &destination)
+    {
+        return Err(ValidationFailure(vec![diagnostic(
+            code,
+            "destination",
+            path,
+            message,
+        )]));
+    }
     if let Some((path, message)) = destinations::controlled_deadline_problem(
         &destination_type,
         &destination,

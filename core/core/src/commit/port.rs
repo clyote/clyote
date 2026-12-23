@@ -82,7 +82,13 @@ pub enum CommitError {
     /// The destination holds the control state of a release under the product's former name and
     /// none of this build's: nothing is read, written or migrated.
     FormerNameStore,
+    /// The `control` block names a place that holds no commit pointer of the pipeline, and the
+    /// default place of the destination holds one: a run would start from nothing.
+    ControlMoved,
 }
+
+/// The code of [`CommitError::ControlMoved`].
+pub const CONTROL_MOVED: &str = "CLY-CONTROL-MOVED";
 
 impl CommitError {
     /// The registered diagnostic code of this failure, with no value, path or provider text.
@@ -137,6 +143,7 @@ impl CommitError {
             Self::RepairNotFound => "CLY-REPAIR-NOT-FOUND",
             Self::RepairRunning => "CLY-REPAIR-RUNNING",
             Self::FormerNameStore => super::FORMER_NAME_STORE,
+            Self::ControlMoved => CONTROL_MOVED,
         }
     }
 }

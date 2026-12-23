@@ -61,6 +61,10 @@ pub(crate) mod values;
 pub(crate) mod webhook;
 
 #[cfg(test)]
+#[path = "../../tests/unit/commands/control_block.rs"]
+mod control_block_tests;
+
+#[cfg(test)]
 #[path = "../../tests/unit/commands/tests.rs"]
 mod tests;
 
@@ -228,6 +232,26 @@ pub(crate) fn destination_control_bucket(
     runtime
         .control_bucket(configured)
         .map_err(|_| ControlBucketInvalid)
+}
+
+/// [`destination_control_bucket`] for a loaded Pipeline, whose destination may name the place of
+/// its control records in a `control` block. The error is the stable code of the refusal.
+pub(crate) fn pipeline_control_bucket(
+    loaded: &clyote_core::ValidatedConfiguration,
+    configured: Option<String>,
+) -> Result<Option<String>, &'static str> {
+    let destination_type = &loaded.destination_type;
+    let bytes = &loaded.destination_bytes;
+    if clyote_core::destinations::declared_place(destination_type, bytes).is_none() {
+        return destination_control_bucket(destination_type, configured)
+            .map_err(|ControlBucketInvalid| "control_bucket_invalid");
+    }
+    clyote_core::destinations::control_bucket_for(destination_type, bytes, configured).map_err(
+        |code| match code {
+            clyote_core::destinations::CONTROL_CONFLICT => code,
+            _ => "control_bucket_invalid",
+        },
+    )
 }
 
 /// The largest PEM file `extra_ca_file` may name: a bundle of certificates, never a key store.

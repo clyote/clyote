@@ -116,6 +116,10 @@ impl<T: CommitControlPort> CommitControlPort for ControlOnly<T> {
         self.0.supervise_lease(now, timeout)
     }
 
+    fn lease_remaining(&self, now: DateTime<Utc>) -> Option<Duration> {
+        self.0.lease_remaining(now)
+    }
+
     fn verify_output(&mut self, object: &ObjectRef, timeout: Duration) -> Result<(), CommitError> {
         self.0.verify_output(object, timeout)
     }
@@ -265,6 +269,10 @@ impl CommitControlPort for DestinationStore {
         timeout: Duration,
     ) -> Result<Duration, CommitError> {
         self.ports.supervise_lease(now, timeout)
+    }
+
+    fn lease_remaining(&self, now: DateTime<Utc>) -> Option<Duration> {
+        self.ports.lease_remaining(now)
     }
 
     fn verify_output(&mut self, object: &ObjectRef, timeout: Duration) -> Result<(), CommitError> {

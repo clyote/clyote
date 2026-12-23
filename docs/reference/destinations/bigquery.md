@@ -21,6 +21,8 @@ Loads staged files into BigQuery tables with load jobs and one transaction scrip
 | Required settings | `project_id`, `dataset_id`, `location` |
 | Against a live service | A live proof ran through an operator-run smoke script. No scheduled live test runs in this repository. |
 
+A `control` block can keep the control records in another place: see [Control records in another place](README.md#control-records-in-another-place).
+
 ## See also
 
 - [BigQuery migration](../../operations/bigquery-migration.md)

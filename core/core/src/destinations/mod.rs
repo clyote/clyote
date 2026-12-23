@@ -6,9 +6,16 @@
 mod capabilities;
 mod catalog;
 mod control;
+mod control_place;
 mod external_control;
 pub use catalog::{
     CatalogEntry, catalog_entry, catalog_ids, repair_dedup_declared, stability_declared,
+};
+pub use control_place::{
+    CONTROL_CONFLICT, CONTROL_LOCATION_INVALID, CONTROL_NOT_TAKEN, DeclaredControl,
+    ROWS_AND_POINTER_TOGETHER, control_block_problem, control_block_refusal, control_bucket_for,
+    declared_control, declared_control_for_store, declared_place, declared_record_location,
+    specify_control,
 };
 pub use external_control::{
     CONTROL_FIELD, CONTROL_SECRET_FIELD, ControlLocation, ControlReceipt, ControlReceiptReader,
@@ -193,6 +200,24 @@ pub trait DestinationContract: Send + Sync {
     /// Pipeline read from a bucket cannot name it.
     fn keeps_control_on_this_machine(&self) -> bool {
         false
+    }
+
+    /// Whether a destination of this type may name, in a `control` block, another place for the
+    /// control records its runs keep.
+    fn takes_control_block(&self) -> bool {
+        false
+    }
+
+    /// For a type whose runs keep their records in the bucket `CLYOTE_CONTROL_BUCKET` names, the
+    /// destination type of that bucket's store.
+    fn configured_control_bucket_type(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// What `validate` says of a `control` block on a type that refuses one for a reason worth
+    /// saying. A type without a reason refuses it as any setting it does not declare.
+    fn control_block_refusal(&self) -> Option<&'static str> {
+        None
     }
 
     /// Open the commit control store this destination's run writes: the pointer, the lease and the

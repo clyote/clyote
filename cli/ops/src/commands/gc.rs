@@ -158,7 +158,10 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
         return Err(fail(args.json, "gc_unavailable"));
     }
     let client = clyote_runtime::composition::gcs_client().map_err(|code| fail(args.json, code))?;
-    let mut store = clyote_gcs::GcsObjectStore::new(bucket.clone(), client).in_prefix(&prefix);
+    let declared = super::declared_control(loaded).map_err(|code| fail(args.json, code))?;
+    let mut store = clyote_gcs::GcsObjectStore::new(bucket.clone(), client)
+        .in_prefix(&prefix)
+        .with_declared_control(declared);
     {
         // Collecting for a pipeline that is not under this prefix would find nothing to keep.
         let location = store.control_location();

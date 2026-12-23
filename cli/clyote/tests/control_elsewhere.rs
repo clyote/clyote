@@ -1,0 +1,347 @@
+//! A `gcs` Pipeline whose `control` block names a second bucket, walked through the commands of
+//! the binary against a fake Cloud Storage: no command writes a record beside the data.
+//!
+//! Not walked here: `repair --abandon` (the repair of this walk completes), `ops flat-parts` (its
+//! rewrite needs the gRPC surface, which the fake does not serve), `ops iceberg`,
+//! `ops attachments`, `serve` and `notify`.
+
+#[allow(dead_code)]
+#[path = "../../extract/tests/audit_regression/fake_gcs.rs"]
+mod fake_gcs;
+#[allow(dead_code)]
+#[path = "../../extract/tests/audit_regression/source.rs"]
+mod source;
+
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use fake_gcs::FakeGcs;
+use serde_json::Value;
+use source::{MockSource, Phase};
+
+const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
+const DATA: &str = "data-bucket";
+const RECORDS: &str = "records-bucket";
+const PIPELINE: &str = "pipelines/items/pipeline.yaml";
+/// The hidden folder of control records, under any destination prefix.
+const CONTROL: &str = "_clyote/control/";
+const BLOCK: &str = "    control:
+      type: gcs
+      bucket: records-bucket
+";
+const MANIFEST: &str = include_str!(
+    "../../extract/tests/fixtures/audit-battery/native/manifests/fase1-items/manifest.yaml"
+);
+
+struct Bundle {
+    dir: PathBuf,
+    gcs: FakeGcs,
+    source: MockSource,
+}
+
+impl Bundle {
+    fn new(name: &str, control: &str) -> Self {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("control-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bundle = Self {
+            dir,
+            gcs: FakeGcs::start(),
+            source: MockSource::start(),
+        };
+        let host = format!("127.0.0.1:{}", bundle.source.port());
+        std::fs::create_dir_all(bundle.dir.join("home")).expect("a home");
+        bundle.write(
+            "manifests/fase1-items/manifest.yaml",
+            &MANIFEST.replace("127.0.0.1:18081", &host),
+        );
+        bundle.write(
+            "pipelines/items/sql/names.sql",
+            "SELECT id, name FROM items",
+        );
+        bundle.write(
+            PIPELINE,
+            &format!(
+                "api_version: clyote/v1
+kind: pipeline
+id: items
+source:
+  manifest: fase1-items
+  config:
+    page_size: 10
+    start_date: \"2026-01-01\"
+  network:
+    insecure_http_hosts: [\"{host}\"]
+destination:
+  manifest: gcs
+  config:
+    bucket: {DATA}
+    format: parquet
+{control}streams:
+  - name: items
+    sync_mode: incremental
+output:
+  prefix: lake
+  write_mode: append
+  date_partitioning:
+    source_path: [updated_at]
+    source_type: date-time
+    fallback_invalid: true
+  schema:
+    type: object
+    properties:
+      id: {{ type: integer }}
+      name: {{ type: string }}
+      updated_at: {{ type: string }}
+    required: [id, name]
+transform:
+  names-stage:
+    inputs: [{{stream: items}}]
+    outputs:
+      item_names:
+        sql: sql/names.sql
+        primary_key: [id]
+        schema:
+          type: object
+          required: [id, name]
+          properties:
+            id: {{type: integer}}
+            name: {{type: string}}
+"
+            ),
+        );
+        bundle
+    }
+
+    fn write(&self, relative: &str, text: &str) {
+        let path = self.dir.join(relative);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
+        std::fs::write(path, text).expect("a file");
+    }
+
+    /// `clyote` with `args` in the bundle, with an environment that reaches no cloud.
+    fn clyote(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let mut command = Command::new(BINARY);
+        command
+            .args(args)
+            .current_dir(&self.dir)
+            .stdin(Stdio::null())
+            .env_clear();
+        for name in ["PATH", "TMPDIR", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        let home = self.dir.join("home");
+        let nowhere = home.join("missing.json");
+        command
+            .env("HOME", &home)
+            .env("GOOGLE_APPLICATION_CREDENTIALS", &nowhere)
+            .env("GCE_METADATA_HOST", "127.0.0.1:9")
+            .env("NO_GCE_CHECK", "true")
+            .env("CLYOTE_GCS_LOOPBACK_ENDPOINT", self.gcs.endpoint());
+        let output = command.output().expect("the binary starts");
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    }
+
+    /// The command succeeds, and no record lies beside the data after it.
+    fn ok(&self, args: &[&str]) -> String {
+        let (code, stdout, stderr) = self.clyote(args);
+        assert_eq!(code, Some(0), "{args:?}\n{stdout}\n{stderr}");
+        let beside: Vec<String> = self
+            .names(DATA)
+            .into_iter()
+            .filter(|name| name.contains(CONTROL))
+            .collect();
+        assert!(
+            beside.is_empty(),
+            "{args:?} wrote beside the data: {beside:?}"
+        );
+        stdout
+    }
+
+    /// The last line of standard output that is JSON.
+    fn json(&self, args: &[&str]) -> Value {
+        let stdout = self.ok(args);
+        stdout
+            .lines()
+            .rev()
+            .find_map(|line| serde_json::from_str(line).ok())
+            .or_else(|| serde_json::from_str(&stdout).ok())
+            .unwrap_or_else(|| panic!("{args:?} printed no JSON: {stdout}"))
+    }
+
+    fn names(&self, bucket: &str) -> Vec<String> {
+        self.gcs.objects(bucket).into_keys().collect()
+    }
+
+    fn has_pointer(&self, bucket: &str, pipeline: &str) -> bool {
+        let end = format!("{CONTROL}pipelines/{pipeline}/commit-pointer.json");
+        self.names(bucket).iter().any(|name| name.ends_with(&end))
+    }
+
+    fn run(&self, key: &str) {
+        self.ok(&["run", PIPELINE, "--json", "--idempotency-key", key]);
+    }
+}
+
+impl Drop for Bundle {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+#[test]
+fn every_command_of_a_pipeline_with_its_records_elsewhere_writes_none_beside_the_data() {
+    let bundle = Bundle::new("walk", BLOCK);
+    bundle.ok(&["validate", PIPELINE, "--json"]);
+    bundle.run("first");
+    bundle.source.set_phase(Phase::B);
+    bundle.run("second");
+    for pipeline in ["items", "names-stage", "names-stage--item_names"] {
+        assert!(
+            bundle.has_pointer(RECORDS, pipeline),
+            "{pipeline}: {:?}",
+            bundle.names(RECORDS)
+        );
+    }
+    // The rows stay with the data, and none of them goes where the records are.
+    assert!(
+        bundle
+            .names(DATA)
+            .iter()
+            .any(|name| name.starts_with("lake/raw/")),
+        "{:?}",
+        bundle.names(DATA)
+    );
+    assert!(
+        bundle
+            .names(RECORDS)
+            .iter()
+            .all(|name| name.contains(CONTROL)),
+        "{:?}",
+        bundle.names(RECORDS)
+    );
+
+    bundle.ok(&["status", PIPELINE, "--json"]);
+    let listed = bundle.json(&["list", "runs", PIPELINE, "--json"]);
+    let runs = listed["runs"].as_array().expect("runs");
+    assert!(runs.len() >= 2, "{listed}");
+    let run_id = runs[0]["run_id"].as_str().expect("a run id");
+    bundle.ok(&["show", "run", run_id, "--pipeline", PIPELINE, "--json"]);
+    let state = bundle.ok(&["show", "state", PIPELINE, "--json"]);
+    assert!(state.contains("updated_at"), "{state}");
+
+    let exported = bundle.ok(&["export", PIPELINE, "--jsonl", "--max-records", "1000"]);
+    assert!(exported.contains("item-040"), "{exported}");
+    let staged = bundle.ok(&[
+        "export",
+        PIPELINE,
+        "--stage",
+        "names-stage",
+        "--jsonl",
+        "--max-records",
+        "1000",
+    ]);
+    assert!(staged.contains("item-040"), "{staged}");
+    let counted = bundle.ok(&[
+        "query",
+        PIPELINE,
+        "SELECT count(*) AS n FROM item_names",
+        "--json",
+    ]);
+    assert!(counted.contains("\"n\""), "{counted}");
+
+    let repair = [
+        "--stream",
+        "items",
+        "--from",
+        "2026-01-01",
+        "--to",
+        "2026-02-01",
+        "--dedup",
+        "replace",
+        "--step",
+        "P10D",
+    ];
+    let mut plan = vec!["repair", PIPELINE, "--plan", "--json"];
+    plan.extend(repair);
+    bundle.ok(&plan);
+    let mut repaired = vec!["repair", PIPELINE, "--yes", "--json"];
+    repaired.extend(repair);
+    bundle.ok(&repaired);
+    let repairs = bundle.json(&["list", "repairs", PIPELINE, "--json"]);
+    assert_eq!(
+        repairs["repairs"].as_array().map(Vec::len),
+        Some(1),
+        "{repairs}"
+    );
+
+    bundle.ok(&["ops", "history", "audit", PIPELINE, "--json"]);
+    bundle.ok(&["ops", "history", "index", PIPELINE, "--plan", "--json"]);
+    bundle.ok(&["ops", "history", "index", PIPELINE, "--json"]);
+    bundle.ok(&["ops", "migrate", PIPELINE, "--plan", "--json"]);
+    bundle.ok(&["ops", "repartition", PIPELINE, "--plan", "--json"]);
+    bundle.ok(&["ops", "clean", PIPELINE, "--plan", "--json"]);
+    bundle.ok(&["ops", "clean", PIPELINE, "--yes", "--json"]);
+    let after = bundle.ok(&["export", PIPELINE, "--jsonl", "--max-records", "1000"]);
+    assert!(after.contains("item-040"), "{after}");
+
+    bundle.ok(&["reset", "state", PIPELINE, "--stream", "items", "--yes"]);
+    bundle.run("third");
+}
+
+#[test]
+fn a_control_block_added_after_a_run_is_refused_before_the_source_is_read() {
+    let bundle = Bundle::new("moved", "");
+    let (code, stdout, stderr) = bundle.clyote(&["run", PIPELINE, "--idempotency-key", "first"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(
+        bundle.has_pointer(DATA, "items"),
+        "{:?}",
+        bundle.names(DATA)
+    );
+    let data = bundle.gcs.objects(DATA);
+    let requests = bundle.source.request_count();
+
+    let path = bundle.dir.join(PIPELINE);
+    let without = std::fs::read_to_string(&path).expect("the pipeline");
+    let with = without.replacen(
+        "    format: parquet\n",
+        &format!("    format: parquet\n{BLOCK}"),
+        1,
+    );
+    std::fs::write(&path, with).expect("the pipeline");
+
+    for args in [
+        &["run", PIPELINE, "--idempotency-key", "second"][..],
+        &["reset", "state", PIPELINE, "--stream", "items", "--yes"][..],
+        &["ops", "clean", PIPELINE, "--yes"][..],
+    ] {
+        let (code, stdout, stderr) = bundle.clyote(args);
+        assert_ne!(code, Some(0), "{args:?}\n{stdout}\n{stderr}");
+        assert!(
+            format!("{stdout}{stderr}").contains("CLY-CONTROL-MOVED"),
+            "{args:?}\n{stdout}\n{stderr}"
+        );
+    }
+    assert_eq!(bundle.source.request_count(), requests, "nothing was read");
+    assert_eq!(bundle.gcs.objects(DATA), data, "nothing changed");
+    assert!(
+        bundle.names(RECORDS).is_empty(),
+        "{:?}",
+        bundle.names(RECORDS)
+    );
+
+    // Without the block the Pipeline goes on from its records.
+    std::fs::write(&path, without).expect("the pipeline");
+    bundle.source.set_phase(Phase::B);
+    let (code, stdout, stderr) = bundle.clyote(&["run", PIPELINE, "--idempotency-key", "third"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+}

@@ -295,6 +295,10 @@ pub fn register() -> Result<(), RegistrationError> {
 pub struct MssqlDestinationContract;
 
 impl DestinationContract for MssqlDestinationContract {
+    fn control_block_refusal(&self) -> Option<&'static str> {
+        Some(clyote_core::destinations::ROWS_AND_POINTER_TOGETHER)
+    }
+
     fn supports_control_store(&self) -> bool {
         true
     }

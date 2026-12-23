@@ -1090,18 +1090,42 @@ fn check_block_values(
         };
         // The manifest's `config_normalization` runs first, so the check sees the config a run
         // reads. A rule that cannot be applied is reported by the load that applies it.
+        let mut config = part("config").clone();
+        let mut secrets = part("secrets").clone();
+        // A destination with a reason to refuse a `control` block says it, instead of calling
+        // the block a setting it does not know.
+        if role == super::values::ValueRole::Destination
+            && let Some((_, connector)) = destination
+            && let Some(reason) = crate::destinations::control_block_refusal(
+                connector,
+                config.keys().chain(secrets.keys()),
+            )
+        {
+            for field in [
+                crate::destinations::CONTROL_FIELD,
+                crate::destinations::CONTROL_SECRET_FIELD,
+            ] {
+                config.remove(field);
+                secrets.remove(field);
+            }
+            found.push(crate::diagnostics::diagnostic(
+                crate::destinations::CONTROL_NOT_TAKEN,
+                "pipeline",
+                "/destination/config/control",
+                reason,
+            ));
+        }
         let normalized = match (role, manifest.as_ref()) {
             (super::values::ValueRole::Source, Some(manifest))
                 if manifest.get("config_normalization").is_some() =>
             {
-                match super::normalized::normalize_block(manifest, part("config"), part("secrets"))
-                {
+                match super::normalized::normalize_block(manifest, &config, &secrets) {
                     Some(config) => Some(config),
                     None => continue,
                 }
             }
             (super::values::ValueRole::Destination, _) => destination.map(|(_, connector)| {
-                super::destination_settings::with_defaults(pipeline, connector, part("config"))
+                super::destination_settings::with_defaults(pipeline, connector, &config)
             }),
             _ => None,
         };
@@ -1109,8 +1133,8 @@ fn check_block_values(
             id,
             schema,
             role,
-            normalized.as_ref().unwrap_or_else(|| part("config")),
-            part("secrets"),
+            normalized.as_ref().unwrap_or(&config),
+            &secrets,
         ));
     }
     if found.is_empty() {

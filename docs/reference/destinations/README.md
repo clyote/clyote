@@ -22,3 +22,34 @@ One page per destination type. Each page opens with the same fact table. The leg
 | [`sheets`](sheets.md) | Spreadsheet | `append`, `overwrite` | `append` (needs a `control` location) | No | none | Stand-ins only; not run against the live service | Experimental | `sheets` |
 | [`pubsub`](pubsub.md) | Message topic | `append` | `append` (needs a `control` location) | No | none | Stand-ins only; not run against the live service | Experimental | `pubsub` |
 | [`kafka`](kafka.md) | Message topic | `append` | `append` (needs a `control` location) | No | none | Full refresh against a Redpanda broker; the rest against stand-ins | Experimental | `kafka` |
+
+## Control records in another place
+
+A run keeps control records: the commit pointer with the cursors, the run lease, run records and the rest of the history. By default they are where they have always been. `gcs`, `s3` and `azure_blob` keep them in the destination bucket, under `[<prefix>/]_clyote/control/`. `bigquery` and `databricks` keep them in the bucket `CLYOTE_CONTROL_BUCKET` names.
+
+A `control` block in the destination names another place for them: a bucket of `gcs`, `s3` or `azure_blob`, or `postgres`. It has the settings of the [Pub/Sub control location](pubsub.md#incremental-streams-and-the-control-location), and `control_secret` under `secrets` when that store needs a credential. A directory on this machine is refused.
+
+```yaml
+destination:
+  manifest: gcs
+  config:
+    bucket: acme-data
+    format: parquet
+    control:
+      type: gcs
+      bucket: acme-control
+```
+
+**Experimental.** It has been tried with `gcs` against a stand-in server, and with `s3` and `azure_blob` against emulators. `bigquery` and `databricks` have not been run with a `control` block, and these five types have not been run with `type: postgres`.
+
+- **What stays with the data.** Staged and published objects. The batch files of an `enrich` stage also stay in the destination bucket, under `[<prefix>/]_clyote/control/enrich/<stage>/batch/`, because the model provider reads them there.
+- **Which types take the block.** The five above, and `pubsub`, `sheets` and `kafka`, which need it for an incremental stream. `postgres`, `mysql`, `mssql`, `duckdb`, `snowflake` and `redshift` refuse it (`CLY-CONTROL-DESTINATION-UNSUPPORTED`): their rows and the commit pointer change in one transaction. `local`, `clickhouse` and `devnull` do not know the setting.
+- **The variable.** For `bigquery` and `databricks`, a `control` block and a `CLYOTE_CONTROL_BUCKET` that name two places are refused (`CLY-CONTROL-CONFLICT`). `staging_method: load_job` reads from the control bucket, so it needs a `gcs` bucket with no prefix.
+
+### Do not move the records of a Pipeline that has run
+
+No command moves control records.
+
+- A `gcs`, `s3` or `azure_blob` Pipeline that has records beside its data and gets a `control` block is refused before the source is read (`CLY-CONTROL-MOVED`). Remove the block to go on. A new pipeline `id` starts from the beginning in the new place.
+- **Not detected:** removing the block, or changing it from one place to another. The next run starts from the beginning. In that state `clyote ops clean` sees no record of the data committed before and can delete objects the old records still name. Do not remove or change a `control` block once a Pipeline has run with it.
+- For `bigquery` and `databricks` nothing detects a change of place.

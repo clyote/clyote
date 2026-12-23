@@ -85,6 +85,10 @@ clyote-mcp = { path = "../mcp", version = "=0.3.1", default-features = false, op
 serde_json.workspace = true
 # The fake source and the fake model of `tests/stages.rs`, and its OTLP receiver.
 tiny_http.workspace = true
+# The fake Cloud Storage of `tests/control_elsewhere.rs`.
+base64.workspace = true
+crc32c.workspace = true
+md5.workspace = true
 # The receiver decodes what the binary exports, as the other command crates do.
 opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic-messages", "trace", "metrics", "logs"] }
 prost = "0.14.6"

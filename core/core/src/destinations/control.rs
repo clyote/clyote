@@ -13,7 +13,9 @@ use crate::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, VersionedObject,
 };
 
-use super::{ControlLocation, ControlRequest, StoreAccess};
+use crate::execution::SecretBackend;
+
+use super::{ControlLocation, ControlRequest, DestinationStore, StoreAccess};
 
 /// What the caller will do with the store it asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +40,17 @@ pub enum ControlOpenError {
     Invalid(&'static str),
     /// The store could not be reached or is not a control store of this destination.
     Unavailable,
+}
+
+impl ControlOpenError {
+    /// The refusal of a command for the code a `control` location answered with.
+    #[must_use]
+    pub fn of_code(code: &'static str) -> Self {
+        match code {
+            "destination_connection_failed" => Self::Unavailable,
+            code => Self::Invalid(code),
+        }
+    }
 }
 
 /// An open control store and a description of where it is, for messages that must say where the
@@ -204,6 +217,25 @@ pub fn open_control(
     let registration =
         super::registered(&request.loaded.destination_type).ok_or(ControlOpenError::Unsupported)?;
     if registration.contract.supports_control_store() {
+        // A type whose runs name a control bucket opens the place its `control` block names
+        // instead. An object store opens its own, which holds the data, and routes the records.
+        if registration
+            .contract
+            .configured_control_bucket_type()
+            .is_some()
+            && let Some(location) = super::declared_place(
+                &request.loaded.destination_type,
+                &request.loaded.destination_bytes,
+            )
+        {
+            super::control_bucket_for(
+                &request.loaded.destination_type,
+                &request.loaded.destination_bytes,
+                request.configured_bucket.clone(),
+            )
+            .map_err(ControlOpenError::Invalid)?;
+            return open_declared(&location, request);
+        }
         return registration.contract.open_control(request);
     }
     let location = declared_location(&request.loaded.destination_bytes)
@@ -213,35 +245,29 @@ pub fn open_control(
 
 /// Opens a declared location with the access asked for. Only [`ControlAccess::CreateOrWrite`]
 /// creates a store that is not there.
+pub(super) fn find_declared(
+    location: &ControlLocation,
+    secrets: &mut dyn SecretBackend,
+    access: ControlAccess,
+) -> Result<Option<DestinationStore>, &'static str> {
+    Ok(match access {
+        ControlAccess::ReadOnly => location.find(secrets, StoreAccess::ExistingOnly)?,
+        // A directory opened as it is cannot be written, so a store that is there is opened
+        // again as the run opens it.
+        ControlAccess::ReadWrite => match location.find(secrets, StoreAccess::ExistingOnly)? {
+            None => None,
+            Some(_) => location.find(secrets, StoreAccess::Create)?,
+        },
+        ControlAccess::CreateOrWrite => location.find(secrets, StoreAccess::Create)?,
+    })
+}
+
 fn open_declared(
     location: &ControlLocation,
     request: ControlRequest<'_>,
 ) -> Result<Option<ControlHandle>, ControlOpenError> {
-    let failed = |code| match code {
-        "destination_connection_failed" => ControlOpenError::Unavailable,
-        code => ControlOpenError::Invalid(code),
-    };
-    let store = match request.access {
-        ControlAccess::ReadOnly => location
-            .find(request.secrets, StoreAccess::ExistingOnly)
-            .map_err(failed)?,
-        // A directory opened as it is cannot be written, so a store that is there is opened
-        // again as the run opens it.
-        ControlAccess::ReadWrite => {
-            match location
-                .find(request.secrets, StoreAccess::ExistingOnly)
-                .map_err(failed)?
-            {
-                None => None,
-                Some(_) => location
-                    .find(request.secrets, StoreAccess::Create)
-                    .map_err(failed)?,
-            }
-        }
-        ControlAccess::CreateOrWrite => location
-            .find(request.secrets, StoreAccess::Create)
-            .map_err(failed)?,
-    };
+    let store = find_declared(location, request.secrets, request.access)
+        .map_err(ControlOpenError::of_code)?;
     Ok(store.map(|store| ControlHandle::new(store, location.describe())))
 }
 

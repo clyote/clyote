@@ -5,12 +5,16 @@ use std::time::Duration;
 
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
-    DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
-    RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
+    ControlAccess, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp,
+    DynSecrets, Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal,
+    StoreRequest, declared_control, declared_control_for_store, declared_record_location,
 };
 use serde_json::Value;
 
 use clyote_runtime::object::{events_prepare_run, publish_after_run, run_with_ports};
+
+/// The longest the check of a declared control location may take before the run starts.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The GCS destination runtime.
 pub struct GcsRuntime;
@@ -50,12 +54,23 @@ impl DestinationRuntime for GcsRuntime {
                 clyote_runtime::composition::gcs_client,
             )));
         }
-        // The control records lie under the destination prefix's hidden root.
+        // The control records lie under the destination prefix's hidden root, or where the
+        // `control` block says.
+        let declared = declared_control(
+            &loaded.pipeline_id,
+            &loaded.destination_type,
+            &loaded.destination_bytes,
+            &mut *secrets,
+            ControlAccess::CreateOrWrite,
+        )
+        .map_err(RunFailure::Execution)?;
         let mut control = clyote_gcs::GcsObjectStore::new(
             control_bucket.to_owned(),
             clyote_runtime::composition::gcs_client().map_err(RunFailure::Execution)?,
         )
-        .in_prefix(&destination.prefix);
+        .in_prefix(&destination.prefix)
+        .with_declared_control(declared);
+        control.refuse_moved_control(&loaded.pipeline_id, CONTROL_TIMEOUT)?;
         clyote_gcs::remember_destination_prefix(&loaded.pipeline_id, &destination.prefix);
         // The events baseline is recorded before the commit, so a run whose publication does not
         // happen is still covered by the next successful one. Refused before any commit if it fails.
@@ -94,9 +109,17 @@ impl DestinationRuntime for GcsRuntime {
         request: StoreRequest<'_>,
     ) -> Result<Option<DestinationStore>, StoreRefusal> {
         let client = clyote_runtime::composition::gcs_client().map_err(StoreRefusal::Failed)?;
+        let declared = declared_control_for_store(
+            clyote_gcs::GCS_DESTINATION_TYPE,
+            request.destination_bytes,
+            request.secrets,
+            request.access,
+        )
+        .map_err(StoreRefusal::Failed)?;
         Ok(Some(DestinationStore::new(
             clyote_gcs::GcsObjectStore::new(request.bucket.to_owned(), client)
-                .in_prefix(request.prefix),
+                .in_prefix(request.prefix)
+                .with_declared_control(declared),
         )))
     }
 
@@ -144,14 +167,17 @@ impl DestinationRuntime for GcsRuntime {
     fn describe_outputs(&self, manifest: &RunManifest) -> RunOutputs {
         // The same gate as the CLI: the lines print for a succeeded run only.
         let lines = if manifest.status == TerminalStatus::Succeeded {
-            std::iter::once(format!(
-                "Run record: {}",
-                object_manifest_uri(
-                    &manifest.configuration.destination_bucket,
-                    &manifest.pipeline_id,
-                    &manifest.run_id,
-                )
-            ))
+            std::iter::once(match declared_record_location(&manifest.pipeline_id) {
+                Some(location) => format!("Run record: in the control location {location}"),
+                None => format!(
+                    "Run record: {}",
+                    object_manifest_uri(
+                        &manifest.configuration.destination_bucket,
+                        &manifest.pipeline_id,
+                        &manifest.run_id,
+                    )
+                ),
+            })
             .chain(
                 manifest
                     .outputs
@@ -175,7 +201,10 @@ impl DestinationRuntime for GcsRuntime {
         pipeline_id: &str,
         run_id: &str,
     ) -> Option<String> {
-        Some(object_manifest_uri(destination_bucket, pipeline_id, run_id))
+        // A declared control location holds the run records: there is none beside the data.
+        declared_record_location(pipeline_id)
+            .is_none()
+            .then(|| object_manifest_uri(destination_bucket, pipeline_id, run_id))
     }
 }
 

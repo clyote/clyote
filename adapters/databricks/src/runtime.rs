@@ -4,11 +4,11 @@
 use std::time::Duration;
 
 use crate::{Config, DESTINATION_TYPE};
-use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
+use clyote_core::commit::{CommitControlPort, RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::signals;
 use clyote_core::destinations::{
-    DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RunInvocation,
-    RunOutputs, RunResult, SecretSource,
+    ControlAccess, DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
+    RunInvocation, RunOutputs, RunResult, SecretSource, declared_control,
 };
 use clyote_gcs::GcsObjectStore;
 use clyote_gcs_client::GoogleStorageClient;
@@ -83,10 +83,23 @@ impl DestinationRuntime for DatabricksRuntime {
                 .and_then(|destination| destination.as_any().downcast_ref::<Config>())
                 .map(|config| config.bucket.clone())
                 .ok_or(RunFailure::Execution("destination_invalid"))?;
-            let mut control = GcsObjectStore::new(
-                control_bucket.to_owned(),
-                GoogleStorageClient::from_environment().map_err(RunFailure::Execution)?,
-            );
+            // The control records lie in the configured bucket, or where the `control` block
+            // says.
+            let declared = declared_control(
+                &loaded.pipeline_id,
+                &loaded.destination_type,
+                &loaded.destination_bytes,
+                &mut *secrets,
+                ControlAccess::CreateOrWrite,
+            )
+            .map_err(RunFailure::Execution)?;
+            let mut control: Box<dyn CommitControlPort> = match declared {
+                Some(declared) => declared.records,
+                None => Box::new(GcsObjectStore::new(
+                    control_bucket.to_owned(),
+                    GoogleStorageClient::from_environment().map_err(RunFailure::Execution)?,
+                )),
+            };
             let mut data = GcsObjectStore::new(
                 staging.clone(),
                 GoogleStorageClient::from_environment().map_err(RunFailure::Execution)?,
