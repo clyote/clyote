@@ -30,6 +30,10 @@ pub(crate) struct InferSchemaArgs {
     /// Say what would be written, and write nothing. The manifest goes to standard output.
     #[arg(long)]
     pub(crate) plan: bool,
+    /// With `--plan`, print the manifest even when there is nothing to add to it, for the MCP
+    /// server, whose answer holds the manifest.
+    #[arg(long, hide = true, requires = "plan")]
+    pub(crate) print_unchanged: bool,
     /// Write the completed manifest to this file, not over the manifest read.
     #[arg(long, conflicts_with = "plan")]
     pub(crate) out: Option<PathBuf>,
@@ -110,6 +114,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
                 after: &before,
                 header: "",
                 notes: &[],
+                print_unchanged: args.print_unchanged,
             },
             &pipeline,
         );
@@ -271,6 +276,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
             after: &manifest,
             header: "",
             notes: &guessed,
+            print_unchanged: args.print_unchanged,
         },
         &pipeline,
     )?;

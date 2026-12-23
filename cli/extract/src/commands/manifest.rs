@@ -99,6 +99,8 @@ pub(super) struct Completed<'a> {
     pub(super) header: &'a str,
     /// Sentences kept as comments at the top of the manifest, the file itself included.
     pub(super) notes: &'a [String],
+    /// Whether `--plan` prints a manifest that has nothing added to it.
+    pub(super) print_unchanged: bool,
 }
 
 /// Where `detect` and `infer` put the completed manifest: into the file it was read from, in the
@@ -116,9 +118,15 @@ pub(super) fn write_completed(
         after,
         header,
         notes,
+        print_unchanged,
     } = completed;
     let in_place = !plan && out.is_none();
     if in_place && before == after {
+        return Ok(None);
+    }
+    // A plan with nothing to add shows no manifest: the file says it already.
+    let nothing = before == after && header.is_empty() && notes.is_empty();
+    if plan && !print_unchanged && nothing {
         return Ok(None);
     }
     let text = std::fs::read_to_string(source_path)

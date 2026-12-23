@@ -179,7 +179,8 @@ fn manifest_helper(
     let writes = !target.as_os_str().is_empty() && !planned(arguments);
     let mut argv = words(command);
     if !writes {
-        argv.push("--plan".into());
+        // The answer holds the manifest, also one with nothing to add.
+        argv.extend(words(&["--plan", "--print-unchanged"]));
     }
     let manifest = admitted.path("manifest");
     if manifest.as_os_str().is_empty() {

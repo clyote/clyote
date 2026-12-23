@@ -26,6 +26,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Fixed
 
 - A secret of a Pipeline with `dynamic_streams` whose environment variable is not set now says which secret and which variable, not that the resolution failed within its bounds.
+- `clyote detect pagination --plan` and `clyote infer schema --plan` print no manifest when there is nothing to add to it.
 - The former `--pipeline` option takes a pipeline name, as the position does. Before, `clyote run --pipeline orders` read `orders` as a file.
 - `clyote show run` with several pipelines asks for `--pipeline NAME`, and a value that is no run ID is answered with where the IDs are.
 

@@ -720,6 +720,27 @@ fn infer_schema_completes_a_manifest_and_replaces_only_when_told() {
     assert!(output.contains("Nothing to do"), "{output}");
     assert_eq!(server.requests().len(), requests);
     assert_eq!(workspace.read(MANIFEST), after);
+
+    // A plan with nothing to add prints no manifest, unless it is asked for.
+    let planned = clyote(&workspace, &["infer", "schema", "orders-api", "--plan"]);
+    succeeded(&planned, "infer schema --plan");
+    assert!(planned.stdout.is_empty(), "{}", rendered(&planned));
+    let asked = clyote(
+        &workspace,
+        &[
+            "infer",
+            "schema",
+            "orders-api",
+            "--plan",
+            "--print-unchanged",
+        ],
+    );
+    succeeded(&asked, "infer schema --plan --print-unchanged");
+    assert!(
+        String::from_utf8_lossy(&asked.stdout).contains("name: archive"),
+        "{}",
+        rendered(&asked)
+    );
 }
 
 #[test]
