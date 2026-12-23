@@ -243,7 +243,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value; writes no file without `write`. With `from_registry`, download the published manifest `name` into the bundle: that writes and uses the network.",
+        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle: that writes and uses the network.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -597,7 +597,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "detect_pagination",
         title: "Detect pagination",
-        description: "`clyote detect pagination`: probe streams with a few GET requests and return the manifest YAML with the pagination found. A stream that declares one is kept, or refused when named, unless `force`. Writes no file without `write`.",
+        description: "`clyote detect pagination`: probe streams with a few GET requests and return the manifest YAML with the pagination found. A stream that declares one is kept, or refused when named, unless `force`.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -630,7 +630,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "infer_schema",
         title: "Infer stream schemas",
-        description: "`clyote infer schema`: sample the source and return the manifest YAML with a schema for each stream that declares none. Writes no file without `write`.",
+        description: "`clyote infer schema`: sample the source and return the manifest YAML with a schema for each stream that declares none.",
         class: Class::Read,
         network: true,
         companion: None,

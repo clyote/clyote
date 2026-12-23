@@ -16,7 +16,7 @@ pub(crate) enum Shape {
 }
 
 /// The leading diagnostic code of a text line such as `CLY-RUN-BUDGET: ...`.
-fn leading_code(line: &str) -> Option<&str> {
+pub(crate) fn leading_code(line: &str) -> Option<&str> {
     let end = line
         .find(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-'))
         .unwrap_or(line.len());

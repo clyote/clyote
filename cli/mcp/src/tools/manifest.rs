@@ -6,6 +6,7 @@ use std::io::Read;
 
 use super::*;
 use crate::child::STDOUT_CAP;
+use crate::report::leading_code;
 
 /// The reply of a command that prints a manifest and, with `--report-json`, one JSON object on
 /// standard error: the manifest text, and that object as `report`. Any other structured event of
@@ -34,6 +35,22 @@ fn is_command_report(event: &Value) -> bool {
             event.get("status").and_then(Value::as_str),
             Some("ok" | "error")
         )
+}
+
+/// A refusal that the command put in its report alone, such as a file that exists, under
+/// `diagnostics` too, where every other refusal of a command is.
+fn diagnose_report(body: &mut Map<String, Value>) {
+    let Some(message) = body
+        .get("report")
+        .and_then(|report| report["message"].as_str())
+    else {
+        return;
+    };
+    let Some(code) = leading_code(message) else {
+        return;
+    };
+    let diagnostics = json!([{"code": code, "message": message}]);
+    body.entry("diagnostics").or_insert(diagnostics);
 }
 
 /// `target` as the answer names it: relative to the working directory.
@@ -116,6 +133,12 @@ pub(super) fn create_manifest(
         return Ok(command_report(captured));
     }
     let mut reply = manifest_with_report(captured);
+    if reply.is_error
+        && writes
+        && let Some(body) = reply.body.as_object_mut()
+    {
+        diagnose_report(body);
+    }
     if !reply.is_error
         && !target.as_os_str().is_empty()
         && let Some(body) = reply.body.as_object_mut()
