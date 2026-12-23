@@ -494,7 +494,7 @@ fn list(
                         String::new()
                     };
                     let line = checked_line(Some(path), &checked.loaded);
-                    println!("{}{notes}", super::said("Pipeline", &line));
+                    println!("{}", super::said("Pipeline", &format!("{line}{notes}")));
                 } else {
                     println!("Pipeline {name} is not valid.");
                 }

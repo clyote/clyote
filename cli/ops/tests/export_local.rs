@@ -660,7 +660,7 @@ fn a_stage_that_has_not_run_is_told_to_run() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{stderr}");
         assert!(stderr.contains("Stage tidy has not run"), "{stderr}");
-        assert!(stderr.contains("--stage tidy"), "{stderr}");
+        assert!(stderr.contains("run <pipeline>.tidy`"), "{stderr}");
         assert!(!stderr.contains("Check the pipeline ID"), "{stderr}");
         LocalObjectStore::new(fixture.store_dir()).unwrap();
     }

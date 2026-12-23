@@ -499,7 +499,8 @@ fn format_check_report(
             view::counted(report.records as u64, "record"),
         ]
         .join(", ");
-        view::step_line_out("Check", &format!("source passed: {counts}"), "")
+        let kept = if recorded { "" } else { "(no data persisted)" };
+        view::step_line_out("Check", &format!("source passed: {counts}"), kept)
     } else {
         format!(
             "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s).",
@@ -507,7 +508,7 @@ fn format_check_report(
         )
     };
     // A recording keeps what the source returned.
-    if !recorded {
+    if !recorded && !view::steps_on_stdout() {
         summary.push_str(" No data persisted.");
     }
     if reader.details && !report.source_schema_observations.is_empty() {

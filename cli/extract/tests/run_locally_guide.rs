@@ -188,8 +188,11 @@ fn every_command_of_the_local_sections_names_the_one_pipeline() {
                     continue;
                 }
                 seen += 1;
+                // The Pipeline, alone or with one of its parts after a dot.
                 assert!(
-                    command.split_whitespace().any(|word| word == PIPELINE),
+                    command.split_whitespace().any(|word| word
+                        .strip_prefix(PIPELINE)
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))),
                     "{command}"
                 );
             }
