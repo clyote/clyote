@@ -200,6 +200,27 @@ fn plain_http_beyond_loopback_needs_the_opt_in_and_takes_no_key() {
 }
 
 #[test]
+fn the_list_of_models_says_whether_the_model_is_there_without_a_generation() {
+    let listed = || Reply::json(json!({"data": [{"id": "example-model:latest"}]}));
+    let no_list = Reply {
+        status: 404,
+        body: "{}".into(),
+        headers: Vec::new(),
+    };
+    let server = FakeVertex::start(vec![listed(), listed(), no_list]);
+    let mut model = model(&format!("{}/v1", server.endpoint), None);
+
+    assert_eq!(model.lists("example-model").unwrap(), Some(true));
+    assert_eq!(model.lists("other").unwrap(), Some(false));
+    assert_eq!(model.lists("other").unwrap(), None);
+    let seen = server.seen();
+    assert!(
+        seen.iter()
+            .all(|seen| seen.method == "GET" && seen.path == "/v1/models")
+    );
+}
+
+#[test]
 fn a_refused_request_is_told_apart_from_a_refused_text() {
     use ModelErrorKind::{ModelNotFound, Permanent, RequestRejected};
     for (status, body, kind) in [

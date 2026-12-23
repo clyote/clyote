@@ -29,6 +29,8 @@ const ESTIMATE_BYTES_PER_TOKEN: u64 = 3;
 /// How far above half the context Ollama's count of a cut prompt may be: it keeps a few tokens of
 /// the start (`num_keep`) on top of the half.
 const CUT_MARGIN: u64 = 64;
+/// The longest a look at the server's list of models waits.
+const LIST_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug)]
 pub struct ChatConfig {
@@ -98,11 +100,8 @@ impl ChatModel {
         Ok(self.authorization.clone())
     }
 
-    fn post(&mut self, body: &Value) -> Result<Value, ModelError> {
-        let started = Instant::now();
-        let authorization = self.authorization()?;
+    fn client(&mut self) -> Result<&reqwest::blocking::Client, ModelError> {
         let transport = || ModelError::new(ModelErrorKind::Transport);
-        let invalid = || ModelError::new(ModelErrorKind::InvalidOutput);
         if self.client.is_none() {
             self.client = Some(
                 hardened_blocking_client(&HardenedOptions {
@@ -116,6 +115,47 @@ impl ChatModel {
                 .map_err(|_| transport())?,
             );
         }
+        self.client.as_ref().ok_or_else(transport)
+    }
+
+    /// Whether the server lists `model`, asked without a generation: `GET {endpoint}/models`.
+    /// `None` when the server answers but has no such list.
+    pub(crate) fn lists(&mut self, model: &str) -> Result<Option<bool>, ModelError> {
+        let authorization = self.authorization()?;
+        let url = format!("{}/models", self.config.endpoint.trim_end_matches('/'));
+        let timeout = self.config.request_timeout.min(LIST_TIMEOUT);
+        let mut request = self.client()?.get(url).timeout(timeout);
+        if let Some(authorization) = authorization {
+            request = request.header(AUTHORIZATION, authorization);
+        }
+        let response = request.send().map_err(|error| send_error(&error))?;
+        match response.status().as_u16() {
+            200..=299 => {}
+            401 | 403 => return Err(ModelError::new(ModelErrorKind::Auth)),
+            404 | 405 => return Ok(None),
+            _ => return Err(ModelError::new(ModelErrorKind::Unavailable)),
+        }
+        let mut bytes = Vec::new();
+        response
+            .take(MAX_RESPONSE_BYTES)
+            .read_to_end(&mut bytes)
+            .map_err(|_| ModelError::new(ModelErrorKind::Transport))?;
+        let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        let wanted = tagged(model);
+        Ok(body["data"].as_array().map(|listed| {
+            listed
+                .iter()
+                .filter_map(|entry| entry["id"].as_str())
+                .any(|id| tagged(id) == wanted)
+        }))
+    }
+
+    fn post(&mut self, body: &Value) -> Result<Value, ModelError> {
+        let started = Instant::now();
+        let authorization = self.authorization()?;
+        let transport = || ModelError::new(ModelErrorKind::Transport);
+        let invalid = || ModelError::new(ModelErrorKind::InvalidOutput);
+        self.client()?;
         let timeout = self
             .config
             .request_timeout
@@ -140,13 +180,7 @@ impl ChatModel {
         if let Some(authorization) = authorization {
             request = request.header(AUTHORIZATION, authorization);
         }
-        let mut response = request.send().map_err(|error| {
-            if error.is_connect() {
-                ModelError::new(ModelErrorKind::Unreachable)
-            } else {
-                transport()
-            }
-        })?;
+        let mut response = request.send().map_err(|error| send_error(&error))?;
         let retry_after = response
             .headers()
             .get(RETRY_AFTER)
@@ -230,6 +264,15 @@ impl ChatModel {
                 .loaded_context(&request.model)
                 .is_some_and(|context| was_cut(counted, context, bytes))
     }
+}
+
+/// A request that got no answer: nothing to connect to, or a connection that did not finish.
+fn send_error(error: &reqwest::Error) -> ModelError {
+    ModelError::new(if error.is_connect() {
+        ModelErrorKind::Unreachable
+    } else {
+        ModelErrorKind::Transport
+    })
 }
 
 /// Whether the endpoint is plain HTTP beyond loopback that the block may use: the opt-in, no key,
