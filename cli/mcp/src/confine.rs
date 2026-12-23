@@ -740,17 +740,18 @@ mod tests {
     #[test]
     fn a_local_destination_without_a_path_is_refused_for_a_tool_that_writes() {
         let (dir, workdir) = sandbox("no-path");
-        let path = bundle(
-            &dir,
-            "",
-            "",
-            API,
-            "  manifest: local\n  config:\n    format: parquet\n",
-        );
+        let no_path = "  manifest: local\n  config:\n    format: parquet\n";
+        let path = bundle(&dir, "", "", API, no_path);
         assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
-        for usage in [Use::Write, Use::Destination, Use::Status, Use::Companion] {
+        for usage in [Use::Write, Use::Destination, Use::Status] {
             assert_eq!(code(workdir.pipeline(&path, "/c", usage)), PATH_OUTSIDE);
         }
+        // A companion takes only some source types.
+        let path = bundle(&dir, "", "", FILES, no_path);
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Companion)),
+            PATH_OUTSIDE
+        );
     }
 
     #[test]

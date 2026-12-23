@@ -4795,6 +4795,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "execution::stream_outputs",
     "expression",
     "file_download",
+    "home",
     "ignored_streams",
     "insecure_http",
     "interval",
@@ -4977,6 +4978,8 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::events",
     "clyote_core::execution",
     "clyote_core::file_download",
+    // A local store and a configuration name are read from the folder on this machine.
+    "clyote_core::home",
     "clyote_core::load_pipeline",
     "clyote_core::load_pipeline_stream",
     "clyote_core::load_pipeline_with_family",
