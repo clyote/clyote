@@ -1580,6 +1580,7 @@ mod tests {
     #[test]
     fn a_pipeline_with_where_loads_with_the_condition_in_its_plan() {
         let _ = register_source();
+        let _ = crate::register();
         let root =
             std::env::temp_dir().join(format!("clyote-duckdb-where-load-{}", std::process::id()));
         std::fs::create_dir_all(root.join("manifests/db")).unwrap();
@@ -1599,22 +1600,20 @@ mod tests {
                 "config": { "path": root.join("source.duckdb").to_str().unwrap() }
             },
             "destination": {
-                "manifest": "gcs",
-                "config": { "bucket": "example-bucket", "format": "avro" }
+                "manifest": "duckdb",
+                "config": { "path": root.join("destination.duckdb").to_str().unwrap() }
             },
             "streams": [{ "name": "orders", "sync_mode": "full_refresh", "where": "id != 1" }],
             "output": {
-                "write_mode": "append",
+                "write_mode": "overwrite",
                 "schema": { "type": "object", "properties": { "id": { "type": "integer" } } }
             }
         });
         std::fs::write(&path, serde_json::to_vec(&pipeline).unwrap()).unwrap();
         let loaded =
             clyote_core::load_pipeline(&path, clyote_core::LoadScope::All, None).expect("load");
-        let filtered = row_filter::described(&loaded.plan);
-        assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].condition, "id <> 1");
-        assert!(filtered[0].stream.ends_with("orders"));
+        let queries = &loaded.plan.source_adapter_plan().expect("a plan")["queries"];
+        assert_eq!(row_filter::condition(&queries[0]), Some("id <> 1"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

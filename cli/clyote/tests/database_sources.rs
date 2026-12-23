@@ -1107,7 +1107,7 @@ mod mssql {
     #[test]
     #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
     fn mssql_reads_filtered_rows() {
-        filtered(&mut Mssql::new("where"));
+        filtered(&mut SqlServer::new("where"));
     }
 
     #[test]

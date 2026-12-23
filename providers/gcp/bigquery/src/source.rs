@@ -720,7 +720,7 @@ fn try_where(
     let table = name("table", valid_bq_ident)?;
     let mut body = json!({
         "query": format!(
-            "SELECT 1 FROM `{project}.{dataset}.{table}`{}",
+            "SELECT 1 FROM `{project}.{dataset}.{table}`{} LIMIT 0",
             row_filter::clause(Some(condition), None)
         ),
         "useLegacySql": false,

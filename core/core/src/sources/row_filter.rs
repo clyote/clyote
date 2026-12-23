@@ -17,7 +17,7 @@ use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 pub use sqlparser::dialect as grammar;
 
 use super::SourceDocumentPlan;
-use crate::execution::{ExecutionError, ExecutionPlan, SourceRefusal};
+use crate::execution::{ExecutionError, SourceRefusal};
 use crate::{Diagnostic, diagnostic};
 
 /// The stream field of a Pipeline, and the field of a stream's query plan.
@@ -26,6 +26,9 @@ pub const FIELD: &str = "where";
 pub const MAX_CHARS: usize = 2_000;
 /// The deepest tree a condition makes.
 const MAX_DEPTH: usize = 200;
+/// The stack a condition is read on. The parser recurses for each level of nesting, up to its own
+/// limit, and its frames are large: on the caller's stack a long nesting could overflow it.
+const PARSER_STACK: usize = 16 * 1024 * 1024;
 
 pub const CODE_INVALID: &str = "CLY-WHERE-INVALID";
 pub const CODE_UNSUPPORTED: &str = "CLY-WHERE-UNSUPPORTED";
@@ -107,9 +110,21 @@ pub fn sent(text: &str, rules: &WhereRules) -> Result<String, &'static str> {
     if text.contains('\\') {
         return Err("where takes no backslash. For LIKE, name another character with ESCAPE.");
     }
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(PARSER_STACK)
+            .spawn_scoped(scope, || printed(text, rules))
+            .ok()
+            .and_then(|reader| reader.join().ok())
+    })
+    .unwrap_or(Err("where could not be read."))
+}
+
+/// The parser's print of `text`, held to giving back what was read: it prints some literals as
+/// another value.
+fn printed(text: &str, rules: &WhereRules) -> Result<String, &'static str> {
     let expr = read(text, rules)?;
     let printed = expr.to_string();
-    // The printer must give back what was read: it prints some literals as another value.
     if read(&printed, rules).map_err(|_| AMBIGUOUS)? != expr {
         return Err(AMBIGUOUS);
     }
@@ -596,38 +611,6 @@ pub fn refused(table: &str) -> ExecutionError {
 /// rows past it.
 pub fn note_resumed(table: &str) {
     super::warnings::note(format!("Table {table}: {RESUMED_NOTICE}"));
-}
-
-/// A stream that reads only some rows.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct Filtered {
-    pub stream: String,
-    /// The condition as it is sent.
-    #[serde(rename = "where")]
-    pub condition: String,
-    #[serde(skip)]
-    pub incremental: bool,
-}
-
-/// The selected streams of `plan` that have a `where`.
-#[must_use]
-pub fn described(plan: &ExecutionPlan) -> Vec<Filtered> {
-    let Some(queries) = plan
-        .source_adapter_plan()
-        .and_then(|plan| plan.get("queries"))
-    else {
-        return Vec::new();
-    };
-    plan.selected_stream_descriptors()
-        .iter()
-        .filter_map(|stream| {
-            Some(Filtered {
-                stream: crate::commit::stream_label(&stream.stream_key),
-                condition: condition(queries.get(stream.source_index)?)?.to_owned(),
-                incremental: stream.source_mode == crate::commit::SourceSyncMode::Incremental,
-            })
-        })
-        .collect()
 }
 
 #[cfg(test)]
