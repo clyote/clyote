@@ -248,7 +248,7 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
         clyote_gcs::require_pipeline(&mut control, &location, &loaded.pipeline_id, TIMEOUT)
             .map_err(|missing| {
                 eprintln!("{missing}");
-                fail(args.json, clyote_gcs::PIPELINE_NOT_FOUND)
+                fail(args.json, missing.code())
             })?;
     }
     let mut data = clyote_gcs::GcsObjectStore::new(

@@ -155,6 +155,8 @@ impl BlockControlStore {
 // table a `postgres` destination kept then holds that destination's state, not this location's, so
 // forwarding would refuse a Pipeline that only shares its ID with one. `verify_outputs` keeps its
 // default too: it calls `verify_output` below for each object, which is where a name is mapped.
+// `keeps_records_only` and `recorded_elsewhere` keep theirs: this store holds records and no data,
+// so it keeps no record of where records are.
 impl CommitControlPort for BlockControlStore {
     fn object_namespace(&self) -> Option<&str> {
         self.inner.object_namespace()

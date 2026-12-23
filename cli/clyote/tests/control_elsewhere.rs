@@ -364,3 +364,46 @@ fn a_control_block_added_after_a_run_is_refused_before_the_source_is_read() {
     let (code, stdout, stderr) = bundle.clyote(&["run", PIPELINE, "--idempotency-key", "third"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
 }
+
+#[test]
+fn a_removed_control_block_is_refused_until_the_state_is_reset() {
+    let bundle = Bundle::new("removed", BLOCK);
+    bundle.run("first");
+    let record = "lake/_clyote/location/items.json";
+    assert!(
+        bundle.names(DATA).iter().any(|name| name == record),
+        "{:?}",
+        bundle.names(DATA)
+    );
+
+    let path = bundle.dir.join(PIPELINE);
+    let with = std::fs::read_to_string(&path).expect("the pipeline");
+    std::fs::write(&path, with.replacen(BLOCK, "", 1)).expect("the pipeline");
+    let data = bundle.gcs.objects(DATA);
+    let requests = bundle.source.request_count();
+    for args in [
+        &["run", PIPELINE, "--idempotency-key", "second"][..],
+        &["ops", "clean", PIPELINE, "--yes"][..],
+    ] {
+        let (code, stdout, stderr) = bundle.clyote(args);
+        assert_ne!(code, Some(0), "{args:?}\n{stdout}\n{stderr}");
+        assert!(
+            format!("{stdout}{stderr}").contains("CLY-CONTROL-MOVED"),
+            "{args:?}\n{stdout}\n{stderr}"
+        );
+    }
+    assert_eq!(bundle.source.request_count(), requests, "nothing was read");
+    assert_eq!(bundle.gcs.objects(DATA), data, "nothing changed");
+
+    let reset = ["reset", "state", PIPELINE, "--stream", "items", "--yes"];
+    let (code, stdout, stderr) = bundle.clyote(&reset);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(stdout.contains(RECORDS), "{stdout}");
+    let (code, stdout, stderr) = bundle.clyote(&["run", PIPELINE, "--idempotency-key", "third"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(
+        bundle.has_pointer(DATA, "items"),
+        "{:?}",
+        bundle.names(DATA)
+    );
+}

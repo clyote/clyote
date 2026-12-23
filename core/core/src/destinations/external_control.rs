@@ -214,6 +214,37 @@ impl ControlLocation {
         )
     }
 
+    /// What names the place, for the record kept beside a destination's data: the type, the
+    /// bucket, container or database with its server and schema, the storage account and the
+    /// prefix. No credential, no user name and no address of an object store.
+    #[must_use]
+    pub fn place(&self) -> Value {
+        let mut place = Map::new();
+        place.insert("type".to_owned(), self.destination_type.clone().into());
+        for (setting, name) in [
+            ("bucket", "bucket"),
+            ("container", "container"),
+            ("account", "account"),
+            ("host", "host"),
+            ("database", "database"),
+            ("target_schema", "schema"),
+        ] {
+            if let Some(value) = self
+                .document
+                .get(setting)
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+            {
+                place.insert(name.to_owned(), value.into());
+            }
+        }
+        let prefix = self.prefix.trim_matches('/');
+        if !prefix.is_empty() {
+            place.insert("prefix".to_owned(), prefix.into());
+        }
+        Value::Object(place)
+    }
+
     /// Open the store of the location through the runtime registered for its type.
     ///
     /// # Errors
@@ -260,6 +291,12 @@ impl ControlLocation {
                 prefix: &self.prefix,
                 access,
                 secrets: &factory,
+            })
+            .map(|store| {
+                store.map(|mut store| {
+                    store.keeps_records_only();
+                    store
+                })
             })
             .map_err(|refusal| match refusal {
                 StoreRefusal::Unsupported => "destination_control_unavailable",
@@ -1045,6 +1082,27 @@ mod tests {
 
     use super::*;
     use crate::execution::ExecutionReport;
+
+    #[test]
+    fn a_recorded_place_holds_no_user_name_and_no_secret() {
+        let destination = serde_json::json!({
+            "control": {
+                "type": "records_db", "host": "db.example.com", "port": 6000,
+                "database": "state", "username": "writer", "target_schema": "ledger",
+                "ssl_mode": "verify-full", "endpoint": "https://user:pw@example.com",
+                "prefix": "/team/"
+            },
+            "control_secret": "env:RECORDS_PASSWORD"
+        });
+        let location = ControlLocation::parse(&destination).unwrap().unwrap();
+        assert_eq!(
+            location.place(),
+            serde_json::json!({
+                "type": "records_db", "host": "db.example.com", "database": "state",
+                "schema": "ledger", "prefix": "team"
+            })
+        );
+    }
 
     #[test]
     fn the_receipt_carries_the_windows_left_and_the_states_dropped_by_the_published_streams() {

@@ -173,7 +173,7 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
         )
         .map_err(|missing| {
             eprintln!("{missing}");
-            fail(args.json, clyote_gcs::PIPELINE_NOT_FOUND)
+            fail(args.json, missing.code())
         })?;
     }
     let options = clyote_gcs::StagingGcOptions {

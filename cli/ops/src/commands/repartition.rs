@@ -624,7 +624,7 @@ fn plan(args: PlanArgs) -> Result<(), Exit> {
         .in_prefix(&destination.prefix)
         .with_declared_control(declared);
     super::require_existing(&mut store, &loaded.pipeline_id)
-        .map_err(|_| fail(args.json, clyote_gcs::PIPELINE_NOT_FOUND))?;
+        .map_err(|missing| fail(args.json, missing.code()))?;
     let evidence = deadline
         .call(|timeout| {
             clyote_core::commit::plan_repartition_segmented(
@@ -729,7 +729,7 @@ fn apply(args: ApplyArgs) -> Result<(), Exit> {
         .in_prefix(&destination.prefix)
         .with_declared_control(declared);
     super::require_existing(&mut store, &loaded.pipeline_id)
-        .map_err(|_| fail(args.json, clyote_gcs::PIPELINE_NOT_FOUND))?;
+        .map_err(|missing| fail(args.json, missing.code()))?;
     if deadline
         .call(|timeout| {
             clyote_core::commit::repartition_completed_resumable(

@@ -146,7 +146,7 @@ command that moves it. It moves and deletes nothing by itself.
 
 ## GCS control objects
 
-The hidden area of a destination has three reserved directories and nothing else at its root.
+The hidden area of a destination has four reserved directories and nothing else at its root.
 The configured destination prefix, when present, precedes `_clyote/`:
 
 | Folder under `_clyote/` | Content |
@@ -154,8 +154,10 @@ The configured destination prefix, when present, precedes `_clyote/`:
 | `config/` | The operator-published bundle: `pipelines/` and `manifests/` |
 | `control/` | Mutable run state: `pipelines/` (commit pointers, cursors), `runs/`, `commits/`, `outcomes/`, `maintenance/`, `owners/` (raw-folder ownership) and `enrich/` |
 | `staging/` | Staged output, `staging/<pipeline>/<run>/<attempt>/...` |
+| `location/` | Where the control records of a Pipeline are when a `control` block names another place, `location/<pipeline id>.json` (see [Control records in another place](../reference/destinations/README.md#control-records-in-another-place)) |
 
 One layout applies to every process that shares a control root: Clyote, the transform stages, `clyote enrich` and
 `clyote ops`. Grant those processes object access on `_clyote/control/`, read access on
+`_clyote/location/` (object access when a `control` block is used), read access on
 `_clyote/config/` where they read configuration from the bucket, and the staging grants the run
 needs. Staged and published data keep their paths; only control records moved under `control/`.

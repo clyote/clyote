@@ -88,6 +88,21 @@ impl CommitControlPort for ControlHandle {
         self.store.holds_former_name_store(pipeline_id, timeout)
     }
 
+    fn keeps_records_only(&mut self) {
+        self.store.keeps_records_only();
+    }
+
+    fn recorded_elsewhere(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.store
+            .recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
+    }
+
     fn read(
         &mut self,
         path: &str,

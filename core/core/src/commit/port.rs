@@ -255,6 +255,25 @@ pub trait CommitControlPort: Send {
         Ok(false)
     }
 
+    /// Marks a store that holds records and no data, as the store of a `control` block does: it
+    /// keeps no record of where records are. A wrapper forwards it.
+    fn keeps_records_only(&mut self) {}
+
+    /// The place that the location record beside the data names for `pipeline_id`, when this store
+    /// finds no commit pointer and the record names another place than the one it looks in. With
+    /// `adopt` the record then names the place the store looks in. `prefix` is the destination
+    /// prefix to look under, when it is not the store's own. `reset state` asks; `None` for a
+    /// store that keeps no such record. A wrapper forwards it.
+    fn recorded_elsewhere(
+        &mut self,
+        _pipeline_id: &str,
+        _prefix: Option<&str>,
+        _adopt: bool,
+        _timeout: std::time::Duration,
+    ) -> Result<Option<String>, CommitError> {
+        Ok(None)
+    }
+
     /// Renew or supervise the active run lease before a destination effect,
     /// and bound its timeout so the effect cannot cross the renewal boundary.
     /// Stores without a run lease may keep the default implementation.
@@ -393,6 +412,20 @@ impl CommitControlPort for Box<dyn CommitControlPort> {
         timeout: std::time::Duration,
     ) -> Result<bool, CommitError> {
         (**self).holds_former_name_store(pipeline_id, timeout)
+    }
+
+    fn keeps_records_only(&mut self) {
+        (**self).keeps_records_only();
+    }
+
+    fn recorded_elsewhere(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: std::time::Duration,
+    ) -> Result<Option<String>, CommitError> {
+        (**self).recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
     }
 
     fn supervise_lease(

@@ -122,6 +122,10 @@ fn require_existing_pointer(
                 ),
             }),
         )),
+        Err(clyote_core::commit::CommitError::ControlMoved) => Err((
+            EXIT_NOT_STARTED,
+            serde_json::json!({"code": clyote_core::commit::CONTROL_MOVED}),
+        )),
         Err(_) => Err((
             EXIT_NOT_STARTED,
             serde_json::json!({"code": "history_unavailable"}),

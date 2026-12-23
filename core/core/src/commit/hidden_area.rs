@@ -2,7 +2,7 @@
 //! beside the published `[<prefix>/]raw/`. A reader of committed data (an external table, a query
 //! engine, a person browsing the bucket) is pointed at `raw/` and never needs these names.
 //!
-//! The hidden area has three reserved directories and nothing else at its root:
+//! The hidden area has four reserved directories and nothing else at its root:
 //!
 //! - `staging/`: staged output, `[<prefix>/]_clyote/staging/<pipeline>/<run>/<attempt>/...`.
 //! - `control/`: mutable run state (commit pointers, run records, prepared commits, outcomes,
@@ -10,6 +10,8 @@
 //!   `[<prefix>/]_clyote/control/<logical path>`.
 //! - `config/`: the configuration bundle an operator publishes (pipelines, sources,
 //!   destinations and manifests), under `[<prefix>/]_clyote/config/<kind>/...`.
+//! - `location/`: where the control records of a pipeline are when a `control` block names another
+//!   place, `[<prefix>/]_clyote/location/<pipeline id>.json`.
 //!
 //! The core names control records with logical paths (`pipelines/...`, `runs/...`,
 //! `commits/...`, `outcomes/...`, `maintenance/...`, `owners/...`, `quality/...`, `enrich/...`), and an object
@@ -47,6 +49,9 @@ pub const CONTROL_ROOTS: [&str; 11] = [
     "object-revisions",
     "quality",
 ];
+
+/// The directory, inside the hidden area, of the records of where control records are.
+pub const LOCATION_DIR: &str = "location";
 
 /// The first segment of the mark that says which input pipeline owns an output pipeline ID. It is
 /// not one of [`CONTROL_ROOTS`]: in a destination it lies at the bucket root. A `control` block

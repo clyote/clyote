@@ -178,7 +178,7 @@ fn require_existing(store: &mut clyote_gcs::GcsObjectStore, pipeline_id: &str) -
     )
     .map_err(|missing| {
         eprintln!("{missing}");
-        fail(clyote_gcs::PIPELINE_NOT_FOUND)
+        fail(missing.code())
     })
 }
 

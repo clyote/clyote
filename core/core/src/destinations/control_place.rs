@@ -142,6 +142,8 @@ pub struct DeclaredControl {
     pub records: Box<dyn CommitControlPort>,
     /// Where they are, with no credential.
     pub location: String,
+    /// The same, as the record beside the data keeps it ([`ControlLocation::place`]).
+    pub place: Value,
     /// The destination prefix, under which the data objects lie.
     pub data_prefix: String,
 }
@@ -210,6 +212,7 @@ fn open(
     Ok(Some(DeclaredControl {
         records,
         location: location.describe(),
+        place: location.place(),
         data_prefix,
     }))
 }

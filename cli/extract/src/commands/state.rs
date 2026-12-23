@@ -1,7 +1,9 @@
 //! `clyote reset state`: release the committed state of one stream.
-use clyote_core::commit::CommitPointer;
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{CommitControlPort, CommitPointer};
 use clyote_core::destinations::{ControlAccess, ControlHandle};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use serde_json::Value;
 use std::{borrow::Cow, collections::BTreeSet, path::PathBuf, process::ExitCode};
 
 use std::time::Duration;
@@ -40,14 +42,25 @@ fn typed_back(stream: &str) -> Option<bool> {
 pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
     if args.plan {
         // The plan is refused where the reset would be: it reads the pointer and writes nothing.
-        return match scope(&args).and_then(|()| open_stream_state(&args, ControlAccess::ReadOnly)) {
-            Ok((_, _, stream)) => {
-                println!(
-                    "Would reset the state of stream {}: its cursor and committed identity are \
-                     released, and its source data may be read and written again. Nothing was \
-                     written.",
-                    clyote_core::commit::stream_label(&stream)
-                );
+        let planned = scope(&args).and_then(|()| {
+            let (loaded, mut control) = open_state(&args, ControlAccess::ReadOnly)?;
+            if let Some(place) = moved_from(&args, &loaded, &mut control, false)? {
+                return Ok(format!(
+                    "Would start this Pipeline over: its control records are recorded in {place}. \
+                     Nothing was written."
+                ));
+            }
+            let stream = stream_state(&args, &loaded, &mut control)?;
+            Ok(format!(
+                "Would reset the state of stream {}: its cursor and committed identity are \
+                 released, and its source data may be read and written again. Nothing was \
+                 written.",
+                clyote_core::commit::stream_label(&stream)
+            ))
+        });
+        return match planned {
+            Ok(line) => {
+                println!("{line}");
                 ExitCode::from(EXIT_SUCCESS)
             }
             Err(error) => failed(&error),
@@ -55,21 +68,25 @@ pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
     }
     let confirmed = args.yes || typed_back(&args.stream) == Some(true);
     let result = reset_state_with(&args, confirmed, || {
-        let (pipeline_id, mut control, stream) =
-            open_stream_state(&args, ControlAccess::ReadWrite)?;
+        let (loaded, mut control) = open_state(&args, ControlAccess::ReadWrite)?;
+        if let Some(place) = moved_from(&args, &loaded, &mut control, true)? {
+            return Ok(Reset::StartedOver(place));
+        }
+        let stream = stream_state(&args, &loaded, &mut control)?;
         let reset_id = Uuid::new_v4().to_string();
         clyote_core::commit::reset_stream_state(
             &mut control,
-            &pipeline_id,
+            &loaded.pipeline_id,
             &stream,
             &reset_id,
             chrono::Utc::now(),
             Duration::from_secs(10),
         )
+        .map(|receipt| Reset::Released(Box::new(receipt)))
         .map_err(|error| state_commit_error(&error))
     });
     match result {
-        Ok(receipt) => {
+        Ok(Reset::Released(receipt)) => {
             eprintln!(
                 "Warning: source data may replay until a complete selected-stream commit advances state."
             );
@@ -78,8 +95,30 @@ pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
             }
             ExitCode::from(EXIT_SUCCESS)
         }
+        Ok(Reset::StartedOver(place)) => {
+            eprintln!(
+                "Warning: `ops clean` removes the data that only the records in {place} name, once \
+                 a run has committed. Do not point the Pipeline back at them: they are still there \
+                 and would be read as current."
+            );
+            println!(
+                "The next run of this Pipeline starts from the beginning. Its control records \
+                 were in {place}."
+            );
+            ExitCode::from(EXIT_SUCCESS)
+        }
         Err(error) => failed(&error),
     }
+}
+
+/// What a reset did.
+#[derive(Debug, PartialEq)]
+enum Reset {
+    /// The cursor of a stream was released.
+    Released(Box<clyote_core::commit::StateResetReceipt>),
+    /// The records of the Pipeline are in another place than its document now names, which the
+    /// text names. The record beside the data now names the place the document does.
+    StartedOver(String),
 }
 
 fn failed(error: &str) -> ExitCode {
@@ -87,16 +126,12 @@ fn failed(error: &str) -> ExitCode {
     ExitCode::from(EXIT_NOT_STARTED)
 }
 
-/// The control store of the Pipeline, with the Pipeline's ID and the key of the stream, once it is
-/// known that there is something to reset: the Pipeline selects the stream, or its commit pointer
-/// holds state for it. Nothing is written.
-fn open_stream_state(
+/// The Pipeline of the reset and its control store.
+fn open_state(
     args: &ResetStateArgs,
     access: ControlAccess,
-) -> Result<(String, ControlHandle, String), Cow<'static, str>> {
+) -> Result<(ValidatedConfiguration, ControlHandle), Cow<'static, str>> {
     use clyote_core::destinations::{ControlOpenError, ControlRequest};
-    const NO_POINTER: &str =
-        "pipeline_not_found: no commit pointer in the destination control store";
 
     let loaded = super::load_pipeline(args.pipeline.as_deref()).map_err(|failure| {
         let code = clyote_runtime::load::operator_configuration_code(&failure);
@@ -112,7 +147,7 @@ fn open_stream_state(
         configured_bucket: std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok(),
         access,
     };
-    let mut control = match clyote_core::destinations::open_control(request) {
+    let control = match clyote_core::destinations::open_control(request) {
         Ok(Some(control)) => control,
         Ok(None) => return Err(NO_POINTER.into()),
         Err(ControlOpenError::Unsupported) => {
@@ -126,20 +161,118 @@ fn open_stream_state(
         Err(ControlOpenError::Invalid(code)) => return Err(code.into()),
         Err(ControlOpenError::Unavailable) => return Err("storage_failed".into()),
     };
+    Ok((loaded, control))
+}
+
+const NO_POINTER: &str = "pipeline_not_found: no commit pointer in the destination control store";
+
+/// The key of the stream to reset, once it is known that there is something to reset: the
+/// Pipeline selects the stream, or its commit pointer holds state for it. Nothing is written.
+fn stream_state(
+    args: &ResetStateArgs,
+    loaded: &ValidatedConfiguration,
+    control: &mut ControlHandle,
+) -> Result<String, Cow<'static, str>> {
     let pointer = clyote_core::commit::read_pointer_snapshot(
-        &mut control,
+        control,
         &loaded.pipeline_id,
         Duration::from_secs(10),
     )
     .map_err(|error| state_commit_error(&error))?
     .ok_or(NO_POINTER)?;
-    let selected = loaded
+    Ok(resolve_stream(&args.stream, selected(loaded), &pointer)?)
+}
+
+fn selected(loaded: &ValidatedConfiguration) -> impl Iterator<Item = String> {
+    loaded
         .plan
         .selected_stream_descriptors()
         .into_iter()
-        .map(|stream| stream.stream_key);
-    let stream = resolve_stream(&args.stream, selected, &pointer)?;
-    Ok((loaded.pipeline_id.clone(), control, stream))
+        .map(|stream| stream.stream_key)
+}
+
+/// The place the control records of the Pipeline were made in, when its document now points
+/// somewhere with none. With `adopt` the records beside the data, those of its stages included,
+/// then name the place the document does, so the next run starts from the beginning there.
+fn moved_from(
+    args: &ResetStateArgs,
+    loaded: &ValidatedConfiguration,
+    control: &mut ControlHandle,
+    adopt: bool,
+) -> Result<Option<String>, Cow<'static, str>> {
+    let timeout = Duration::from_secs(10);
+    let Some(place) = control
+        .recorded_elsewhere(&loaded.pipeline_id, None, false, timeout)
+        .map_err(|error| state_commit_error(&error))?
+    else {
+        return Ok(None);
+    };
+    // A mistyped stream drops nothing.
+    let known: BTreeSet<String> = selected(loaded).collect();
+    if !matches!(
+        clyote_core::commit::find_stream_key(&args.stream, known.iter().map(String::as_str)),
+        Ok(Some(_))
+    ) {
+        return Err(format!(
+            "{STREAM_UNKNOWN}: the pipeline does not select stream `{}`, so nothing was reset.",
+            args.stream
+        )
+        .into());
+    }
+    if adopt {
+        // The stages first: a reset that stops half way is run again.
+        for (id, prefix) in stage_records(args, loaded) {
+            control
+                .recorded_elsewhere(&id, prefix.as_deref(), true, timeout)
+                .map_err(|error| state_commit_error(&error))?;
+        }
+        control
+            .recorded_elsewhere(&loaded.pipeline_id, None, true, timeout)
+            .map_err(|error| state_commit_error(&error))?;
+    }
+    Ok(Some(place))
+}
+
+/// Every pipeline ID a stage of the Pipeline keeps records under, with each destination prefix
+/// its records may lie under: that of the Pipeline's own store (`None`), the destination's, the
+/// bucket root and the one the stage writes under. A stage with a destination of its own in
+/// another bucket is not reached.
+fn stage_records(
+    args: &ResetStateArgs,
+    loaded: &ValidatedConfiguration,
+) -> Vec<(String, Option<String>)> {
+    use clyote_core::transform::{Tool, stages};
+    let Some(document) = args
+        .pipeline
+        .as_deref()
+        .and_then(|path| clyote_core::read_document_value(path, "pipeline").ok())
+    else {
+        return Vec::new();
+    };
+    let configured = clyote_core::destinations::destination_document(&loaded.destination_bytes)
+        .and_then(|destination| destination.get("prefix")?.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let mut records = Vec::new();
+    for stage in Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(&document, tool))
+    {
+        let mut prefixes = vec![None, Some(configured.clone()), Some(String::new())];
+        if let Some(prefix) = stage
+            .value
+            .pointer("/output/prefix")
+            .and_then(Value::as_str)
+        {
+            prefixes.push(Some(prefix.to_owned()));
+        }
+        let outputs = stage.value["outputs"].as_object().into_iter().flatten();
+        let ids = std::iter::once(stage.id.to_owned())
+            .chain(outputs.map(|(table, _)| format!("{}--{table}", stage.id)));
+        for id in ids {
+            records.extend(prefixes.iter().map(|prefix| (id.clone(), prefix.clone())));
+        }
+    }
+    records
 }
 
 /// The code of the refusal of a stream there is nothing to reset for.
@@ -237,8 +370,8 @@ fn scope(args: &ResetStateArgs) -> Result<(), Cow<'static, str>> {
 fn reset_state_with(
     args: &ResetStateArgs,
     confirmed: bool,
-    reset: impl FnOnce() -> Result<clyote_core::commit::StateResetReceipt, Cow<'static, str>>,
-) -> Result<clyote_core::commit::StateResetReceipt, Cow<'static, str>> {
+    reset: impl FnOnce() -> Result<Reset, Cow<'static, str>>,
+) -> Result<Reset, Cow<'static, str>> {
     scope(args)?;
     if !confirmed {
         return Err("CLY-STATE-RESET-CONFIRMATION-REQUIRED".into());

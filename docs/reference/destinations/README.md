@@ -48,8 +48,11 @@ destination:
 
 ### Do not move the records of a Pipeline that has run
 
-No command moves control records.
+No command moves control records. A run that would start from nothing because they are elsewhere is refused before the source is read (`CLY-CONTROL-MOVED`).
 
-- A `gcs`, `s3` or `azure_blob` Pipeline that has records beside its data and gets a `control` block is refused before the source is read (`CLY-CONTROL-MOVED`). Remove the block to go on. A new pipeline `id` starts from the beginning in the new place.
-- **Not detected:** removing the block, or changing it from one place to another. The next run starts from the beginning. In that state `clyote ops clean` sees no record of the data committed before and can delete objects the old records still name. Do not remove or change a `control` block once a Pipeline has run with it.
-- For `bigquery` and `databricks` nothing detects a change of place.
+- **Adding a block** to a `gcs`, `s3` or `azure_blob` Pipeline that has records beside its data: remove the block to go on.
+- **Removing or changing a block.** Before the first commit pointer of a Pipeline goes to another place, the run writes `[<prefix>/]_clyote/location/<pipeline id>.json` beside the data. It names the place: type, bucket or container, storage account and prefix, or server, database and schema. It holds no credential and no user name. It is read only when no commit pointer is found where the document points. When it names another place, runs, `ops clean` and the other commands that look for the Pipeline are refused, and they name that place. Write the block as it was to go on. A record that cannot be read refuses too.
+- **Starting over on purpose.** `clyote reset state <pipeline> --stream <stream>` then changes the record to the place the document names now, for the Pipeline and its stages, and the next run starts from the beginning. **`clyote ops clean` then removes the data that only the records left behind name**, once a run has committed. A stage with a destination of its own in another bucket is not reached: delete the record the refusal names.
+- **Do not go back to a place a Pipeline has left.** Its old records are still there and are read as current, with no refusal.
+- **Permissions.** The identity of a run needs to read `[<prefix>/]_clyote/location/`, and to write there when a `control` block is used. An identity limited to some folders of the bucket needs that folder added: without it the first run of a Pipeline is refused.
+- BigQuery and Databricks keep no such record, so a removed or changed block is not detected there.
