@@ -425,7 +425,10 @@ fn check_stages(
 
 /// Check the destination's control-store contract before starting the service.
 fn check_control_store(loaded: &clyote_core::ValidatedConfiguration) -> Result<(), String> {
-    if !clyote_core::destinations::has_control_store(loaded) {
+    if !clyote_core::destinations::has_control_store(
+        &loaded.destination_type,
+        &loaded.destination_bytes,
+    ) {
         return Err(
             clyote_core::diagnostic_registry::with_hint(super::destination_type_refusal(
                 &loaded.destination_type,

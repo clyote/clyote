@@ -184,11 +184,10 @@ fn declared_location(destination: &[u8]) -> Option<ControlLocation> {
     ControlLocation::parse(&document).ok().flatten()
 }
 
-/// Whether the control records of a loaded Pipeline can be opened: its destination type opens a
-/// control store, or its destination document declares a `control` location. Offline.
-pub fn has_control_store(loaded: &crate::ValidatedConfiguration) -> bool {
-    supports_control_store(&loaded.destination_type)
-        || declared_location(&loaded.destination_bytes).is_some()
+/// Whether the control records of a destination can be opened: its type opens a control store, or
+/// its document declares a `control` location. Offline.
+pub fn has_control_store(destination_type: &str, destination: &[u8]) -> bool {
+    supports_control_store(destination_type) || declared_location(destination).is_some()
 }
 
 /// Open the control store the run of `request.loaded` writes: through the contract registered for

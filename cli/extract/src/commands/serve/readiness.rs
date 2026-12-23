@@ -294,7 +294,10 @@ pub(super) fn control_target(
     loaded: &clyote_core::ValidatedConfiguration,
     args: &super::ServeArgs,
 ) -> Option<ControlTarget> {
-    if !clyote_core::destinations::has_control_store(loaded) {
+    if !clyote_core::destinations::has_control_store(
+        &loaded.destination_type,
+        &loaded.destination_bytes,
+    ) {
         return None;
     }
     let configured_bucket = std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok();

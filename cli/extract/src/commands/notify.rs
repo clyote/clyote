@@ -77,7 +77,10 @@ pub(super) fn unrecorded(document: &Value, loaded: &ValidatedConfiguration) -> O
     (clyote_core::notify::targets(document)
         .iter()
         .any(|target| target.wants(Event::Recovery))
-        && !clyote_core::destinations::has_control_store(loaded))
+        && !clyote_core::destinations::has_control_store(
+            &loaded.destination_type,
+            &loaded.destination_bytes,
+        ))
     .then(|| {
         format!(
             "recovery is not sent for the extraction: a {kind} destination keeps no run history."
@@ -187,7 +190,10 @@ fn extraction_failed(
     loaded: &ValidatedConfiguration,
     cancellation: &dyn CancellationPort,
 ) -> Result<bool, ()> {
-    if !clyote_core::destinations::has_control_store(loaded) {
+    if !clyote_core::destinations::has_control_store(
+        &loaded.destination_type,
+        &loaded.destination_bytes,
+    ) {
         return Ok(false);
     }
     let mut secrets = clyote_runtime::composition::LazySecrets::default();
