@@ -1,4 +1,5 @@
 //! Safe source-schema diagnostics, independent of destination record validation.
+use super::replaced::{MAX_IDS_PER_FIELD, MAX_PAIRS_WITH_IDS, Named, NullReason, RowNulls};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -61,44 +62,102 @@ impl SourceSchemaObservation {
 /// other fields are counted together.
 pub const MAX_NULLED_FIELDS_LISTED: usize = 20;
 
-/// The values the mapper wrote as null in the records of one stream, because their column cannot
-/// hold them: another JSON type, or a text that is not the date or time of the column (see
-/// [`crate::mapping`]). Counters and declared field names only: never a value. It is not persisted.
+/// The values written as null in the records of one stream, because their column cannot hold them:
+/// another JSON type, a text that is not the date or time of the column (see [`crate::mapping`]),
+/// or a value the source adapter cannot read. Counters, declared field names and row ids only:
+/// never a value. The run report carries `rows` and `by_field`; the rest is what the run's
+/// [`super::NullsRecord`] keeps.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct NulledValues {
-    /// Records with at least one value written as null.
+    /// Records with at least one value replaced by null.
     pub rows: usize,
-    /// Values written as null, by declared field name. At most the stream's declared fields.
+    /// Values replaced by null, by declared field name. At most the stream's declared fields.
     pub by_field: BTreeMap<String, usize>,
+    /// The same values by field and reason, with the first rows that had each.
+    #[serde(skip)]
+    pub reasons: BTreeMap<(String, NullReason), Named>,
+    /// Values the source already held as null in a field that does not declare it, by field.
+    #[serde(skip)]
+    pub null_in_source: BTreeMap<String, usize>,
+    /// Records that had such a value and no replaced one.
+    #[serde(skip)]
+    pub rows_null_in_source_only: usize,
+    /// The pairs of `reasons` that hold ids.
+    #[serde(skip)]
+    pairs_with_ids: usize,
 }
 
 impl NulledValues {
-    /// Count one record whose values of `fields` were written as null. No field: nothing counted.
-    pub fn note_row(&mut self, fields: &[String]) {
-        if fields.is_empty() {
+    /// Count one record, whose raw id is `id` when its rows can be named. Nothing null: nothing
+    /// counted.
+    pub fn note_row(&mut self, id: Option<&str>, row: &RowNulls) {
+        for field in &row.already_null {
+            add(&mut self.null_in_source, field, 1);
+        }
+        if row.replaced.is_empty() {
+            if !row.already_null.is_empty() {
+                self.rows_null_in_source_only = self.rows_null_in_source_only.saturating_add(1);
+            }
             return;
         }
         self.rows = self.rows.saturating_add(1);
-        for field in fields {
-            match self.by_field.get_mut(field) {
-                Some(count) => *count = count.saturating_add(1),
-                None => {
-                    self.by_field.insert(field.clone(), 1);
+        for value in &row.replaced {
+            add(&mut self.by_field, &value.field, 1);
+            let named = self
+                .reasons
+                .entry((value.field.clone(), value.reason))
+                .or_default();
+            named.count = named.count.saturating_add(1);
+            if let Some(id) = id {
+                let first = named.raw_ids.is_empty();
+                if named.raw_ids.len() < MAX_IDS_PER_FIELD
+                    && (!first || self.pairs_with_ids < MAX_PAIRS_WITH_IDS)
+                {
+                    named.raw_ids.push(id.to_owned());
+                    self.pairs_with_ids += usize::from(first);
                 }
             }
         }
     }
 
+    /// Whether no value was null, replaced or in the source.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.rows == 0
+        self.rows == 0 && self.rows_null_in_source_only == 0 && self.null_in_source.is_empty()
     }
 
     pub(super) fn merge(&mut self, other: &Self) {
         self.rows = self.rows.saturating_add(other.rows);
+        self.rows_null_in_source_only = self
+            .rows_null_in_source_only
+            .saturating_add(other.rows_null_in_source_only);
         for (field, count) in &other.by_field {
-            let total = self.by_field.entry(field.clone()).or_default();
-            *total = total.saturating_add(*count);
+            add(&mut self.by_field, field, *count);
+        }
+        for (field, count) in &other.null_in_source {
+            add(&mut self.null_in_source, field, *count);
+        }
+        for (pair, more) in &other.reasons {
+            let named = self.reasons.entry(pair.clone()).or_default();
+            named.count = named.count.saturating_add(more.count);
+            let first = named.raw_ids.is_empty();
+            if first && self.pairs_with_ids >= MAX_PAIRS_WITH_IDS {
+                continue;
+            }
+            let room = MAX_IDS_PER_FIELD.saturating_sub(named.raw_ids.len());
+            named
+                .raw_ids
+                .extend(more.raw_ids.iter().take(room).cloned());
+            self.pairs_with_ids += usize::from(first && !named.raw_ids.is_empty());
+        }
+    }
+}
+
+fn add(counts: &mut BTreeMap<String, usize>, field: &str, more: usize) {
+    match counts.get_mut(field) {
+        Some(count) => *count = count.saturating_add(more),
+        None => {
+            counts.insert(field.to_owned(), more);
         }
     }
 }
@@ -122,6 +181,9 @@ pub struct SchemaValidation {
     /// Values written as null in the declared fields `nulled_by_field` does not list.
     #[serde(skip_serializing_if = "is_zero")]
     pub nulled_in_other_fields: usize,
+    /// Why, and in which rows, for the summary a person reads and the run's record.
+    #[serde(skip)]
+    pub replaced: NulledValues,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -140,6 +202,7 @@ impl SchemaValidation {
             ..Self::default()
         };
         if let Some(nulled) = nulled {
+            validation.replaced = nulled.clone();
             validation.rows_with_nulled_values = nulled.rows;
             let mut fields: Vec<(&String, &usize)> = nulled.by_field.iter().collect();
             // The fields with the most values first; the name settles a tie, so the list is stable.
@@ -173,12 +236,15 @@ impl SchemaValidation {
     }
 
     /// The records the `valid_records` check counts as invalid: those that do not match the schema
-    /// or had a value written as null. A value is written as null only for a JSON type the schema
-    /// rejects, so such a record is normally counted by both numbers; the larger is the count, so
-    /// one record is never counted twice.
+    /// or had a null in a column that does not declare it, replaced or already null in the source.
+    /// A value is replaced only for a JSON type the schema rejects, so such a record is normally
+    /// counted by both numbers; the larger is the count, so one record is never counted twice.
     #[must_use]
     pub fn invalid_records(&self) -> usize {
-        self.mismatching.max(self.rows_with_nulled_values)
+        self.mismatching.max(
+            self.rows_with_nulled_values
+                .saturating_add(self.replaced.rows_null_in_source_only),
+        )
     }
 
     /// What this validation holds beyond `earlier`, an earlier cumulative snapshot of the same
@@ -195,6 +261,13 @@ impl SchemaValidation {
                 .saturating_sub(earlier.rows_with_nulled_values),
             nulled_by_field: BTreeMap::new(),
             nulled_in_other_fields: self.nulled_values().saturating_sub(earlier.nulled_values()),
+            replaced: NulledValues {
+                rows_null_in_source_only: self
+                    .replaced
+                    .rows_null_in_source_only
+                    .saturating_sub(earlier.replaced.rows_null_in_source_only),
+                ..NulledValues::default()
+            },
         }
     }
 }

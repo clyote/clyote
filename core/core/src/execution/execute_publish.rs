@@ -545,6 +545,12 @@ impl ExecutionPlan {
                 return Err(CommittedExecutionError::Execution(error));
             }
         };
+        self.record_nulls(
+            &mut *control.store,
+            (pipeline_id, &run_id, &attempt_id),
+            &outcome.report,
+            lease_policy.renewal_timeout,
+        );
         if cancellation.is_cancelled() {
             control
                 .finish_failed(

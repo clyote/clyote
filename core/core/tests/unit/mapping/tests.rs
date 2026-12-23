@@ -1,4 +1,5 @@
 use super::*;
+use crate::execution::{NullReason, RowNulls};
 use serde_json::json;
 
 #[test]
@@ -668,7 +669,13 @@ fn the_counted_mapping_names_the_fields_it_wrote_as_null_and_never_a_value() {
             &["id"],
         )
         .unwrap();
-    assert_eq!(nulled, ["amount".to_owned(), "note".to_owned()]);
+    assert_eq!(replaced_fields(&nulled), ["amount", "note"]);
+    assert!(
+        nulled
+            .replaced
+            .iter()
+            .all(|value| value.reason == NullReason::TypeMismatch)
+    );
     assert!(mapped.get("amount").is_none() && mapped.get("note").is_none());
     // The plain mapping of the same record is the same row: counting changes nothing else.
     let plain = mapper
@@ -690,6 +697,43 @@ fn the_counted_mapping_names_the_fields_it_wrote_as_null_and_never_a_value() {
         .map_record_with_metadata_counted(0, 2, &json!({"id": 3, "note": "x"}), at, &["id", "note"])
         .unwrap_err();
     assert_eq!(error.code(), "CLY-MAPPING-INCOMPATIBLE");
+}
+
+fn replaced_fields(nulls: &RowNulls) -> Vec<&str> {
+    nulls
+        .replaced
+        .iter()
+        .map(|value| value.field.as_str())
+        .collect()
+}
+
+#[test]
+fn a_null_the_source_holds_in_a_column_without_one_is_not_a_replaced_value() {
+    let schema = json!({
+        "type": "object",
+        "required": ["id"],
+        "properties": {"id": {"type": "integer"}, "amount": {"type": "number"}}
+    });
+    let mapper = Mapper::compile_with_metadata(&schema, "avro").unwrap();
+    let (mapped, nulls) = mapper
+        .map_record_with_metadata_counted(
+            0,
+            0,
+            &json!({"id": 1, "amount": null}),
+            chrono::Utc::now(),
+            &["id"],
+        )
+        .unwrap();
+    assert!(nulls.replaced.is_empty(), "{nulls:?}");
+    assert_eq!(nulls.already_null, ["amount"]);
+    // The row is what it was: the column is empty and the metadata names it.
+    assert!(mapped.get("amount").is_none());
+    assert!(
+        mapped["_clyote_metadata_json"]
+            .as_str()
+            .unwrap()
+            .contains("amount")
+    );
 }
 
 #[test]
@@ -716,7 +760,13 @@ fn a_text_that_is_not_the_date_or_time_of_its_column_is_nulled_and_counted() {
     let (mapped, nulled) = mapper
         .map_record_with_metadata_counted(0, 0, &record, at, &["id", "updated"])
         .unwrap();
-    assert_eq!(nulled, ["at", "clock", "day"].map(str::to_owned));
+    assert_eq!(replaced_fields(&nulled), ["at", "clock", "day"]);
+    assert!(
+        nulled
+            .replaced
+            .iter()
+            .all(|value| value.reason == NullReason::InvalidDate)
+    );
     for name in ["at", "clock", "day"] {
         assert!(mapped.get(name).is_none(), "{name}");
     }
@@ -761,7 +811,7 @@ fn a_text_that_is_not_the_date_or_time_of_its_column_is_nulled_and_counted() {
             &["id"],
         )
         .unwrap();
-    assert_eq!(nulled, ["at".to_owned()]);
+    assert_eq!(replaced_fields(&nulled), ["at"]);
     // A required column and a key column (the cursor) refuse the record and name the field.
     for (record, path) in [
         (json!({"id": 4, "since": "yesterday"}), "/since"),

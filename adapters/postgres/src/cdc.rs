@@ -10,7 +10,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
-use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
+use clyote_core::execution::{
+    DiscoveredStream, ExecutionError, ExecutionOutcome, NullReason, RowNulls, SyncMode,
+};
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
@@ -612,9 +614,20 @@ struct Emitter<'a, 'b> {
     outcome: &'a mut ExecutionOutcome,
     budget: Budget,
     batch: Vec<Value>,
+    /// What was not sent of rows of the open page, by row offset in it.
+    nulls: Vec<(usize, RowNulls)>,
 }
 
 impl Emitter<'_, '_> {
+    /// Note the columns the server sent no value for in the change pushed next: it is written
+    /// without them, so their columns hold null.
+    fn not_sent(&mut self, columns: Vec<String>) {
+        if !columns.is_empty() {
+            let row = RowNulls::of(columns, NullReason::NotSent);
+            self.nulls.push((self.batch.len(), row));
+        }
+    }
+
     fn push(
         &mut self,
         source_index: usize,
@@ -685,6 +698,9 @@ impl Emitter<'_, '_> {
             return Err(ExecutionError::Budget);
         }
         let emitted = self.batch.len();
+        self.context
+            .sink
+            .note_replaced(&mut self.outcome.report, source_index, &mut self.nulls);
         self.context
             .sink
             .owned_page(source_index, std::mem::take(&mut self.batch))?;
@@ -793,6 +809,7 @@ pub(crate) fn execute_cdc(
             bytes: 0,
         },
         batch: Vec::with_capacity(PAGE_ROWS),
+        nulls: Vec::new(),
     };
     let mut pending_changes: Option<Vec<WalRow>> = None;
     // Without a slot the snapshot waits for no older transaction: nothing reads on from it.
@@ -983,12 +1000,13 @@ fn read_changes(
                         }
                         break;
                     }
-                    for record in records {
+                    for (record, names) in records.into_iter().zip(left_out) {
+                        if !names.is_empty() {
+                            incomplete += 1;
+                            incomplete_columns.extend(names.iter().cloned());
+                        }
+                        emitter.not_sent(names);
                         emitter.push(source_index, record, committed_at.as_deref())?;
-                    }
-                    for names in left_out.into_iter().filter(|names| !names.is_empty()) {
-                        incomplete += 1;
-                        incomplete_columns.extend(names);
                     }
                 }
                 position = position.max(row.lsn);
@@ -2127,9 +2145,16 @@ mod tests {
         ]);
         let _ = clyote_core::sources::warnings::take();
         let committed = BTreeMap::from([(0, token("0/100", None))]);
-        let (result, records, _) = run_cdc(&mut session, &[0], committed);
+        let (result, records, outcome) = run_cdc(&mut session, &[0], committed);
         result.unwrap();
         assert_eq!(records[&0].len(), 2);
+        // Each change is counted for the value it came without, apart from the warning.
+        let nulled = &outcome.report.nulled_values[&0];
+        assert_eq!(nulled.rows, 2);
+        assert_eq!(
+            nulled.reasons[&("body".to_owned(), NullReason::NotSent)].count,
+            2
+        );
         let warnings = clyote_core::sources::warnings::take();
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(

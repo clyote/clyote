@@ -689,6 +689,29 @@ fn xlsx_accepts_blank_cells_beyond_the_header_width() {
 }
 
 #[test]
+fn xlsx_counts_a_cell_in_error_as_replaced_and_an_empty_cell_as_nothing() {
+    let store = MemStore::default();
+    // Row 2 holds an error, row 3 an empty cell, row 4 nothing but an error.
+    let rows = format!(
+        r#"{XLSX_HEADER}<row r="2"><c r="A2"><v>1</v></c><c r="B2" t="e"><v>#DIV/0!</v></c></row><row r="3"><c r="A3"><v>2</v></c><c r="B3"/></row><row r="4"><c r="B4" t="e"><v>#N/A</v></c></row>"#
+    );
+    store.put("exports/wide/a.xlsx", xlsx_with_rows(&rows));
+    let (sink, outcome) = execute_mem(&xlsx_document(), &store, Mode::Extract).expect("rows");
+    // A row of errors alone is no row, as before.
+    assert_eq!(sink.records[&0].len(), 2);
+    assert_eq!(sink.records[&0][0]["name"], Value::Null);
+    let nulled = &outcome.report.nulled_values[&0];
+    assert_eq!(nulled.rows, 1);
+    assert_eq!(
+        nulled.reasons.keys().cloned().collect::<Vec<_>>(),
+        [(
+            "name".to_owned(),
+            clyote_core::execution::NullReason::Unreadable
+        )]
+    );
+}
+
+#[test]
 fn an_object_listed_twice_is_read_once() {
     let store = MemStore {
         list_twice: true,

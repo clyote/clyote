@@ -21,7 +21,7 @@ use base64::Engine;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
-    DiscoveredStream, ExecutionError, ExecutionOutcome, SourceRefusal, SyncMode,
+    DiscoveredStream, ExecutionError, ExecutionOutcome, RowNulls, SourceRefusal, SyncMode,
 };
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
@@ -41,7 +41,7 @@ use serde_json::{Map, Value, json};
 use crate::cdc_log::{self, Change, LogReading};
 use crate::charset;
 use crate::source::{
-    bit_value, count_nulled, exact_decimal, mysql_type_to_json_schema, row_to_json,
+    bit_value, exact_decimal, mysql_type_to_json_schema, note_nulled, row_to_json,
 };
 use crate::sql;
 use crate::table_layout::{self, Saved};
@@ -806,23 +806,40 @@ struct Delivered {
 }
 
 /// Give the sink the records gathered for a stream.
+/// The records of the next page of a stream, and what was written as null in them.
+#[derive(Default)]
+struct Batch {
+    records: Vec<Value>,
+    nulls: Vec<(usize, RowNulls)>,
+}
+
+impl Batch {
+    /// Note the values of the record that joins the batch next.
+    fn note(&mut self, nulled: Vec<String>) {
+        note_nulled(&mut self.nulls, self.records.len(), nulled);
+    }
+}
+
 fn flush(
-    batch: &mut Vec<Value>,
+    batch: &mut Batch,
     delivered: &mut Delivered,
     context: &mut SourceRunContext<'_>,
     outcome: &mut ExecutionOutcome,
     source_index: usize,
 ) -> Result<(), ExecutionError> {
-    if batch.is_empty() {
+    if batch.records.is_empty() {
         return Ok(());
     }
     if delivered.pages >= TableSample::run_pages(context.mode, context.limits) {
         return Err(ExecutionError::Budget);
     }
-    let emitted = batch.len();
+    let emitted = batch.records.len();
     context
         .sink
-        .owned_page(source_index, std::mem::take(batch))?;
+        .note_replaced(&mut outcome.report, source_index, &mut batch.nulls);
+    context
+        .sink
+        .owned_page(source_index, std::mem::take(&mut batch.records))?;
     outcome.report.records += emitted;
     outcome.report.pages += 1;
     delivered.pages += 1;
@@ -832,7 +849,7 @@ fn flush(
 /// Add a record to the batch of its stream, and send the batch when it is a page long.
 fn deliver(
     record: Value,
-    batch: &mut Vec<Value>,
+    batch: &mut Batch,
     delivered: &mut Delivered,
     context: &mut SourceRunContext<'_>,
     outcome: &mut ExecutionOutcome,
@@ -849,8 +866,8 @@ fn deliver(
     }
     delivered.records += 1;
     delivered.bytes += bytes;
-    batch.push(record);
-    if batch.len() >= PAGE_ROWS {
+    batch.records.push(record);
+    if batch.records.len() >= PAGE_ROWS {
         flush(batch, delivered, context, outcome, source_index)?;
     }
     Ok(())
@@ -867,13 +884,13 @@ fn deliver_snapshot(
     source_index: usize,
 ) -> Result<(), ExecutionError> {
     let mut sample = TableSample::of(context.mode, context.limits);
-    let mut batch = Vec::with_capacity(PAGE_ROWS);
+    let mut batch = Batch::default();
     for (row, nulled) in rows {
         if sample.full() {
             outcome.report.incomplete_sampling = true;
             break;
         }
-        count_nulled(outcome, source_index, &nulled);
+        batch.note(nulled);
         let mut val = row;
         if let Some(obj) = val.as_object_mut() {
             obj.insert(CDC_OP_COLUMN.to_owned(), json!("r"));
@@ -946,7 +963,7 @@ pub(crate) fn execute_cdc(
                 .columns(selected.source_index, columns.iter().map(|(name, _)| name))?;
             let label = format!("{database}.{table}");
             let mut log = LogReading::new(start.file.clone(), start.pos);
-            let mut batch = Vec::with_capacity(PAGE_ROWS);
+            let mut batch = Batch::default();
 
             let stream_conn = runtime
                 .block_on(Conn::new(opts.clone()))
@@ -1049,7 +1066,7 @@ pub(crate) fn execute_cdc(
                     obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
                     obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), deleted_at.clone());
                     context.observe_cdc(Some(op), event_time);
-                    count_nulled(outcome, selected.source_index, &nulled);
+                    batch.note(nulled);
                     deliver(
                         Value::Object(obj),
                         &mut batch,

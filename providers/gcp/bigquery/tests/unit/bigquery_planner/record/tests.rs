@@ -246,6 +246,45 @@ fn an_output_record_preserves_undeclared_fields_and_nulls_values_its_columns_can
 }
 
 #[test]
+fn a_nulled_value_of_a_row_is_told_apart_by_reason_from_a_null_of_the_source() {
+    let schema = json!({
+        "type":"object",
+        "required":["id"],
+        "properties":{
+            "id":{"type":"integer"},
+            "day":{"type":"string","format":"date"},
+            "size":{"type":"integer"},
+            "label":{"type":"string"},
+            "note":{"type":"string"}
+        }
+    });
+    let values =
+        crate::tests::output_metadata("run-1", ITEMS, 0, instant("2024-01-01T00:00:00Z")).unwrap();
+    let (row, nulls) = map_output_record_counted(
+        &schema,
+        &json!({"id":1,"day":"soon","size":u64::MAX,"label":7,"note":null}),
+        &values,
+        &["id"],
+    )
+    .unwrap();
+    assert!(row["_clyote_raw_id"].is_string());
+    let replaced: Vec<_> = nulls
+        .replaced
+        .iter()
+        .map(|value| (value.field.as_str(), value.reason.as_str()))
+        .collect();
+    assert_eq!(
+        replaced,
+        [
+            ("day", "invalid_date"),
+            ("label", "type_mismatch"),
+            ("size", "out_of_range")
+        ]
+    );
+    assert_eq!(nulls.already_null, ["note"]);
+}
+
+#[test]
 fn durable_context_keeps_extraction_and_raw_identity_when_a_new_attempt_writes_later() {
     let extracted = instant("2026-10-01T03:04:05+03:00");
     let edit = |attempt: &'static str| {

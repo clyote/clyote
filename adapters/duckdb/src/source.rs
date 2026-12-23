@@ -9,7 +9,10 @@ use std::collections::BTreeSet;
 use base64::Engine;
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
-use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, SyncMode};
+use clyote_core::execution::{
+    DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, NullReason, Replaced, RowNulls,
+    SyncMode,
+};
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
@@ -747,6 +750,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         context.sink.columns(selected.source_index, &column_names)?;
 
         let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
+        let mut nulls = Vec::new();
         let mut batch_bytes = 0usize;
         let mut max_cursor: Option<CursorValue> = None;
 
@@ -759,9 +763,19 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 return Err(ExecutionError::Budget);
             }
             let mut obj = Map::with_capacity(column_names.len());
+            let mut replaced = RowNulls::default();
             for (idx, col_name) in column_names.iter().enumerate() {
                 let raw = row.get_ref(idx).map_err(|_| ExecutionError::Response)?;
-                obj.insert(col_name.clone(), value_ref_to_json(raw));
+                let held = !matches!(raw, ValueRef::Null);
+                let value = value_ref_to_json(raw);
+                // A number or a date that JSON and the row cannot hold, such as `NaN` or an
+                // infinite date, is written as null.
+                if held && value.is_null() {
+                    replaced
+                        .replaced
+                        .push(Replaced::new(col_name.clone(), NullReason::OutOfRange));
+                }
+                obj.insert(col_name.clone(), value);
             }
             let record = Value::Object(obj);
             let record_bytes = serde_json::to_vec(&record)
@@ -803,6 +817,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let emitted = batch.len();
                 context
                     .sink
+                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
+                context
+                    .sink
                     .owned_page(selected.source_index, std::mem::take(&mut batch))?;
                 outcome.report.records += emitted;
                 outcome.report.pages += 1;
@@ -813,6 +830,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     outcome.report.incomplete_sampling = true;
                     break;
                 }
+            }
+            if !replaced.is_empty() {
+                nulls.push((batch.len(), replaced));
             }
             batch.push(record);
             records_used += 1;
@@ -825,6 +845,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 }
                 check_control(&mut context)?;
                 let emitted = batch.len();
+                context
+                    .sink
+                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
                 context
                     .sink
                     .owned_page(selected.source_index, std::mem::take(&mut batch))?;
@@ -842,6 +865,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             }
             check_control(&mut context)?;
             let emitted = batch.len();
+            context
+                .sink
+                .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
             context.sink.owned_page(selected.source_index, batch)?;
             outcome.report.records += emitted;
             outcome.report.pages += 1;
@@ -1461,6 +1487,35 @@ mod tests {
         })
         .expect("read");
         (outcome, sink.0)
+    }
+
+    #[test]
+    fn a_value_json_cannot_hold_is_counted_as_replaced_and_a_null_is_not() {
+        let (path, config, plan) = tables(
+            "replaced",
+            "CREATE TABLE readings (id BIGINT, level DOUBLE, day DATE);
+             INSERT INTO readings VALUES
+               (1, CAST('nan' AS DOUBLE), DATE '2026-01-01'),
+               (2, NULL, NULL),
+               (3, CAST('infinity' AS DOUBLE), CAST('infinity' AS DATE));",
+            json!([{ "name": "readings" }]),
+            json!([{ "name": "readings" }]),
+        );
+        let (outcome, rows) = read(&config, &plan, Mode::Read, BTreeMap::new());
+        assert_eq!(rows[&0].len(), 3);
+        let nulled = &outcome.report.nulled_values[&0];
+        assert_eq!(nulled.rows, 2);
+        assert_eq!(
+            nulled.by_field,
+            BTreeMap::from([("day".to_owned(), 1), ("level".to_owned(), 2)])
+        );
+        assert!(
+            nulled
+                .reasons
+                .keys()
+                .all(|(_, reason)| *reason == NullReason::OutOfRange)
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

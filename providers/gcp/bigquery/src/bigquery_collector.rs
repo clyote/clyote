@@ -18,8 +18,8 @@ use crate::bigquery_stage::{RowStager, StageBatch};
 use clyote_core::{
     commit::CursorCheckpoint,
     execution::{
-        DestinationBufferMetrics, ExecutionError, RecordSink, SelectedStreamDescriptor,
-        retained_value_bytes,
+        DestinationBufferMetrics, ExecutionError, NulledValues, RecordSink, RowNulls,
+        SelectedStreamDescriptor, retained_value_bytes,
     },
 };
 use serde_json::Value;
@@ -108,6 +108,10 @@ pub struct BigQueryRecordCollector<'a> {
     windows_remaining: std::collections::BTreeSet<usize>,
     partition_states_evicted: BTreeMap<usize, usize>,
     source_schema_observations: BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
+    /// What was written as null in the rows mapped since the run last asked, by source index.
+    nulled: BTreeMap<usize, NulledValues>,
+    /// What the source replaced in rows of its next page, by source index and row offset.
+    replaced: BTreeMap<usize, Vec<(usize, RowNulls)>>,
 }
 
 impl<'a> BigQueryRecordCollector<'a> {
@@ -151,6 +155,8 @@ impl<'a> BigQueryRecordCollector<'a> {
             windows_remaining: std::collections::BTreeSet::new(),
             partition_states_evicted: BTreeMap::new(),
             source_schema_observations: BTreeMap::new(),
+            nulled: BTreeMap::new(),
+            replaced: BTreeMap::new(),
         })
     }
 
@@ -336,6 +342,18 @@ impl RecordSink for BigQueryRecordCollector<'_> {
         self.source_schema_observations = observations.clone();
     }
 
+    fn replaced_in_next_page(&mut self, stream_index: usize, rows: &[(usize, RowNulls)]) -> bool {
+        self.replaced
+            .entry(stream_index)
+            .or_default()
+            .extend_from_slice(rows);
+        true
+    }
+
+    fn take_replaced_values(&mut self) -> BTreeMap<usize, NulledValues> {
+        std::mem::take(&mut self.nulled)
+    }
+
     fn destination_buffer_metrics(&self) -> DestinationBufferMetrics {
         DestinationBufferMetrics {
             buffered_bytes: self.pending_bytes,
@@ -385,7 +403,13 @@ impl RecordSink for BigQueryRecordCollector<'_> {
             .chain(selected.cursor_field.clone())
             .collect::<Vec<_>>();
         let key_fields = key_fields.iter().map(String::as_str).collect::<Vec<_>>();
-        for record in records {
+        let mut replaced = self
+            .replaced
+            .remove(&stream_index)
+            .unwrap_or_default()
+            .into_iter()
+            .collect::<BTreeMap<_, _>>();
+        for (offset, record) in records.iter().enumerate() {
             let buffer = self.buffers.entry(stream_index).or_default();
             let ordinal = buffer
                 .staged
@@ -404,10 +428,27 @@ impl RecordSink for BigQueryRecordCollector<'_> {
                 ordinal,
             )
             .map_err(|_| ExecutionError::Sink)?;
-            let mapped = self
+            let (mapped, mut nulls) = self
                 .config
-                .map_configured_record(record, &metadata, &key_fields)
+                .map_configured_record_counted(record, &metadata, &key_fields)
                 .map_err(|_| ExecutionError::Sink)?;
+            if let Some(source) = replaced.remove(&offset) {
+                // The mapping sees the null the source wrote in the place of a value.
+                nulls
+                    .already_null
+                    .retain(|field| !source.replaced.iter().any(|value| value.field == *field));
+                nulls.replaced.extend(source.replaced);
+                nulls.already_null.extend(source.already_null);
+            }
+            if !nulls.is_empty() {
+                let id = mapped
+                    .get(clyote_core::output_contract::RAW_ID_COLUMN)
+                    .and_then(Value::as_str);
+                self.nulled
+                    .entry(stream_index)
+                    .or_default()
+                    .note_row(id, &nulls);
+            }
             let bytes = bounded_json(&mapped)
                 .map_err(|_| ExecutionError::Budget)?
                 .len();

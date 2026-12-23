@@ -299,7 +299,13 @@ fn validated(
 ) -> BTreeMap<usize, SchemaValidation> {
     let mut nulled = crate::execution::NulledValues::default();
     for _ in 0..nulled_rows {
-        nulled.note_row(&["amount".to_owned()]);
+        nulled.note_row(
+            None,
+            &crate::execution::RowNulls::of(
+                ["amount".to_owned()],
+                crate::execution::NullReason::TypeMismatch,
+            ),
+        );
     }
     BTreeMap::from([(
         0,

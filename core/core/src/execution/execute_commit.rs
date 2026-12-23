@@ -522,6 +522,12 @@ impl ExecutionPlan {
                 return Err(CommittedExecutionError::Execution(error));
             }
         };
+        self.record_nulls(
+            store,
+            (pipeline_id, &run_id, &attempt_id),
+            &outcome.report,
+            lease_policy.renewal_timeout,
+        );
         if let Some(hold) = &repair_hold {
             let report = outcome.report.repair.get_or_insert_with(Default::default);
             report.repair_id = hold.repair_id.clone();

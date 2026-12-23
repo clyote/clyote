@@ -2,7 +2,7 @@
 //! The declarative interpreter already maps its rows; this bridge leaves those alone.
 use super::{
     DestinationBufferMetrics, ExecutionError, ExecutionPlan, ExecutionReport, NulledValues,
-    RecordSink, Result, SchemaValidation,
+    RecordSink, Result, RowNulls, SchemaValidation,
 };
 use crate::mapping::RecordContext;
 use serde_json::Value;
@@ -15,6 +15,8 @@ pub(super) struct NativeMetadataSink<'a> {
     ordinals: BTreeMap<usize, usize>,
     /// The values written as null in the rows mapped here, by source index.
     nulled: BTreeMap<usize, NulledValues>,
+    /// What the source replaced in rows of its next page, by source index and row offset.
+    pending: BTreeMap<usize, Vec<(usize, RowNulls)>>,
     admitted_memory: Option<std::sync::Arc<super::MemoryBudget>>,
 }
 
@@ -33,6 +35,7 @@ impl<'a> NativeMetadataSink<'a> {
             contexts,
             ordinals: BTreeMap::new(),
             nulled: BTreeMap::new(),
+            pending: BTreeMap::new(),
             admitted_memory: None,
         }
     }
@@ -46,8 +49,9 @@ impl<'a> NativeMetadataSink<'a> {
     }
 
     /// Add to the run's report what was written as null here, as a declarative run's report
-    /// holds it.
-    pub(super) fn report_nulled(&self, report: &mut ExecutionReport) {
+    /// holds it, and what a destination that maps its own rows counted.
+    pub(super) fn report_nulled(&mut self, report: &mut ExecutionReport) {
+        report.merge_nulled_values(&self.sink.take_replaced_values());
         report.merge_nulled_values(&self.nulled);
         // A source that writes a value as null itself, such as a date no calendar has, counts it
         // in its report: the run's validation says those too.
@@ -56,6 +60,29 @@ impl<'a> NativeMetadataSink<'a> {
                 .schema_validation()
                 .publish(report.schema_validations());
         }
+    }
+
+    /// Hand what the source replaced in a page this sink does not map to the sink that writes it,
+    /// which may know the rows; counted here without ids when it does not take it.
+    fn pass_on(&mut self, stream_index: usize) {
+        let Some(rows) = self.pending.remove(&stream_index) else {
+            return;
+        };
+        if !self.sink.replaced_in_next_page(stream_index, &rows) {
+            self.count_unnamed(stream_index, rows.iter().map(|(_, row)| row));
+        }
+    }
+
+    fn count_unnamed<'r>(
+        &mut self,
+        stream_index: usize,
+        rows: impl IntoIterator<Item = &'r RowNulls>,
+    ) {
+        let mut page = NulledValues::default();
+        for row in rows {
+            page.note_row(None, row);
+        }
+        self.note_nulled(stream_index, &page);
     }
 
     /// Count the values of one page written as null, and publish the run's validation as a
@@ -118,6 +145,14 @@ impl RecordSink for NativeMetadataSink<'_> {
         self.sink.api_pages(stream_index, count);
     }
 
+    fn replaced_in_next_page(&mut self, stream_index: usize, rows: &[(usize, RowNulls)]) -> bool {
+        self.pending
+            .entry(stream_index)
+            .or_default()
+            .extend_from_slice(rows);
+        true
+    }
+
     fn set_record_contexts(&mut self, contexts: BTreeMap<String, RecordContext>) {
         self.contexts = contexts.clone();
         self.ordinals.clear();
@@ -146,15 +181,21 @@ impl RecordSink for NativeMetadataSink<'_> {
 
     fn owned_page(&mut self, stream_index: usize, records: Vec<Value>) -> Result<()> {
         if self.page_mapper(stream_index).is_none() {
+            self.pass_on(stream_index);
             return self.sink.owned_page(stream_index, records);
         }
         self.page(stream_index, &records)
     }
 
     fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<()> {
-        let Some(mapper) = self.page_mapper(stream_index) else {
+        if self.page_mapper(stream_index).is_none() {
+            self.pass_on(stream_index);
             return self.sink.page(stream_index, records);
+        }
+        let Some(mapper) = self.plan.mapper_of(stream_index) else {
+            return Err(ExecutionError::Configuration);
         };
+        let pending = self.pending.remove(&stream_index).unwrap_or_default();
         let partition_policy = self.plan.date_partitioning_of(stream_index);
         if !mapper.has_metadata() && partition_policy.is_none() {
             let first = self.ordinals.get(&stream_index).copied().unwrap_or(0);
@@ -170,6 +211,7 @@ impl RecordSink for NativeMetadataSink<'_> {
                         .map_err(ExecutionError::Mapping)
                 })
                 .collect::<Result<Vec<_>>>()?;
+            self.count_unnamed(stream_index, pending.iter().map(|(_, row)| row));
             self.sink.owned_page(stream_index, mapped)?;
             self.ordinals.insert(stream_index, next);
             return Ok(());
@@ -199,6 +241,7 @@ impl RecordSink for NativeMetadataSink<'_> {
             .map(String::as_str)
             .collect::<Vec<_>>();
         let mut nulled = NulledValues::default();
+        let mut pending = pending.into_iter().collect::<BTreeMap<_, _>>();
         let mapped = records
             .iter()
             .enumerate()
@@ -210,7 +253,7 @@ impl RecordSink for NativeMetadataSink<'_> {
                     .transpose()
                     .map_err(ExecutionError::Mapping)?;
                 let record = prepared.as_ref().unwrap_or(record);
-                let (mapped, nulled_fields) = mapper
+                let (mapped, mut nulls) = mapper
                     .map_record_with_context_counted(
                         stream_index,
                         first + offset,
@@ -219,7 +262,20 @@ impl RecordSink for NativeMetadataSink<'_> {
                         &key_fields,
                     )
                     .map_err(ExecutionError::Mapping)?;
-                nulled.note_row(&nulled_fields);
+                if let Some(replaced) = pending.remove(&offset) {
+                    // The mapper sees the null the source wrote in the place of a value.
+                    nulls.already_null.retain(|field| {
+                        !replaced.replaced.iter().any(|value| value.field == *field)
+                    });
+                    nulls.replaced.extend(replaced.replaced);
+                    nulls.already_null.extend(replaced.already_null);
+                }
+                if !nulls.is_empty() {
+                    let id = mapped
+                        .get(crate::output_contract::RAW_ID_COLUMN)
+                        .and_then(Value::as_str);
+                    nulled.note_row(id, &nulls);
+                }
                 Ok::<_, ExecutionError>(mapped)
             })
             .collect::<Result<Vec<_>>>()?;
