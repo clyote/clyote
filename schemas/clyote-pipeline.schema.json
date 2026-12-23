@@ -875,7 +875,7 @@
           }
         },
         "protect_key": {
-          "description": "Secret reference of the key that protect uses for hash, such as env:NAME, never the key itself. The key holds at least 32 bytes.",
+          "description": "The secret that holds the key protect uses for hash, such as env:NAME, never the key itself. The key holds at least 32 bytes.",
           "type": "string",
           "minLength": 1
         },
