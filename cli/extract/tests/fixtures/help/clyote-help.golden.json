@@ -1845,6 +1845,13 @@
           "required": false,
           "repeatable": false,
           "help": "Also send one marked test notice to each `notify` target"
+        },
+        {
+          "long": "--keyless-models",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Ask only a model server that takes no key, so that no model key is sent"
         }
       ],
       "conflicts": [

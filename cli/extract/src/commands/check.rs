@@ -25,9 +25,8 @@ pub(crate) struct CheckArgs {
     /// Also send one marked test notice to each `notify` target.
     #[arg(long, conflicts_with = "replay")]
     notify: bool,
-    /// Ask only a model server that takes no key. The MCP server runs `check` with it, so that a
-    /// document it was handed sends no key anywhere without the operator's approval.
-    #[arg(long, hide = true)]
+    /// Ask only a model server that takes no key, so that no model key is sent.
+    #[arg(long)]
     keyless_models: bool,
 }
 
