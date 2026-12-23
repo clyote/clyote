@@ -3,7 +3,6 @@
 //! that each has its own run ID, idempotency key, report and exit status.
 
 use std::ffi::OsString;
-use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 

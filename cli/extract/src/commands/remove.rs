@@ -14,7 +14,7 @@ use clyote_core::{
 };
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::pipeline_arg::{self, Places, Selection};
+use clyote_runtime::pipeline_arg::{self, Places, Refused, Selection, Selector};
 use serde_json::{Value, json};
 
 use super::{

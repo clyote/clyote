@@ -49,17 +49,6 @@ pub(crate) enum RunStep {
     Enrich,
 }
 
-impl RunStep {
-    /// The tool whose stages the step runs; `None` for the extraction.
-    pub(super) fn tool(self) -> Option<Tool> {
-        match self {
-            Self::Extract => None,
-            Self::Transform => Some(Tool::Transform),
-            Self::Enrich => Some(Tool::Enrich),
-        }
-    }
-}
-
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
     /// Pipeline document; it names its source and destination.
