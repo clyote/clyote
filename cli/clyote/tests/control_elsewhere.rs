@@ -25,6 +25,8 @@ const RECORDS: &str = "records-bucket";
 const PIPELINE: &str = "pipelines/items/pipeline.yaml";
 /// The hidden folder of control records, under any destination prefix.
 const CONTROL: &str = "_clyote/control/";
+/// The marks of the output pipeline IDs a transform owns, which lie outside that folder.
+const OWNER_MARKS: &str = "derived-outputs/";
 const BLOCK: &str = "    control:
       type: gcs
       bucket: records-bucket
@@ -155,7 +157,7 @@ transform:
         let beside: Vec<String> = self
             .names(DATA)
             .into_iter()
-            .filter(|name| name.contains(CONTROL))
+            .filter(|name| name.contains(CONTROL) || name.starts_with(OWNER_MARKS))
             .collect();
         assert!(
             beside.is_empty(),
@@ -216,7 +218,7 @@ fn every_command_of_a_pipeline_with_its_records_elsewhere_writes_none_beside_the
         bundle
             .names(DATA)
             .iter()
-            .any(|name| name.starts_with("lake/raw/")),
+            .any(|name| name.starts_with("lake/_clyote/staging/items/")),
         "{:?}",
         bundle.names(DATA)
     );
@@ -224,7 +226,7 @@ fn every_command_of_a_pipeline_with_its_records_elsewhere_writes_none_beside_the
         bundle
             .names(RECORDS)
             .iter()
-            .all(|name| name.contains(CONTROL)),
+            .all(|name| name.contains(CONTROL) || name.starts_with(OWNER_MARKS)),
         "{:?}",
         bundle.names(RECORDS)
     );

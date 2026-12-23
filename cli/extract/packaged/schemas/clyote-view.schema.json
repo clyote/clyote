@@ -75,7 +75,7 @@
           }
         },
         "control_secret": {
-          "description": "With control: the secret reference that the control block's store needs, as the origin destination writes it.",
+          "description": "With control: the secret that the control block's store needs, written as in the origin destination.",
           "type": "string",
           "maxLength": 512
         },

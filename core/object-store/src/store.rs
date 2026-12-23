@@ -3,7 +3,8 @@
 use crate::client::{ListingFailure, StorageClient};
 use clyote_core::{
     commit::hidden_area::{
-        control_object_name, hidden_root, is_control_path, logical_control_path, staging_root,
+        OUTPUT_OWNER_DIR, control_object_name, hidden_root, is_control_path, logical_control_path,
+        staging_root,
     },
     commit::{CasResult, CommitControlPort, CommitError, VersionedObject},
     destinations::DeclaredControl,
@@ -72,7 +73,11 @@ struct Elsewhere {
 impl Elsewhere {
     /// A record path, and not a data object of a destination whose prefix reads as one.
     fn holds(&self, path: &str) -> bool {
-        is_control_path(path) && !self.data.iter().any(|root| path.starts_with(root.as_str()))
+        let record = is_control_path(path)
+            || path
+                .strip_prefix(OUTPUT_OWNER_DIR)
+                .is_some_and(|rest| rest.starts_with('/'));
+        record && !self.data.iter().any(|root| path.starts_with(root.as_str()))
     }
 }
 

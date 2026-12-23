@@ -48,6 +48,11 @@ pub const CONTROL_ROOTS: [&str; 11] = [
     "quality",
 ];
 
+/// The first segment of the mark that says which input pipeline owns an output pipeline ID. It is
+/// not one of [`CONTROL_ROOTS`]: in a destination it lies at the bucket root. A `control` block
+/// takes it to the place it names, with the pointers it guards.
+pub const OUTPUT_OWNER_DIR: &str = "derived-outputs";
+
 /// Whether `path` is a logical control path: its first segment is one of [`CONTROL_ROOTS`].
 pub fn is_control_path(path: &str) -> bool {
     path.split('/')
