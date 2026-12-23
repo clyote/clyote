@@ -175,7 +175,9 @@ fn the_release_dockerfile_copies_exactly_the_declared_binaries() {
         copies,
         [
             "COPY . .",
+            "COPY deploy/build-duckdb.sh /usr/local/bin/build-duckdb.sh",
             "COPY --from=skeleton /skeleton/ ./",
+            "COPY --from=duckdb /opt/duckdb /opt/duckdb",
             "COPY . .",
             "COPY --from=compiled /out/bin/ /usr/local/bin/",
             "COPY --from=compiled /out/docs/ /usr/share/doc/clyote/",
@@ -426,6 +428,15 @@ fn fake_cargo(directory: &Path, log: &Path) -> PathBuf {
     path
 }
 
+/// A directory in the place of the output of deploy/build-duckdb.sh: the script only asks that the
+/// library is there, and the fake cargo links nothing.
+fn fake_duckdb(directory: &Path) -> PathBuf {
+    let path = directory.join("duckdb");
+    fs::create_dir_all(&path).expect("duckdb directory");
+    fs::write(path.join("libduckdb_static.a"), "").expect("an empty library");
+    path
+}
+
 #[test]
 fn the_build_script_builds_and_stages_exactly_the_declared_binaries() {
     let directory = scratch("build");
@@ -482,6 +493,7 @@ fn the_build_script_builds_and_stages_exactly_the_declared_binaries() {
         .arg(&output_dir)
         .env("CARGO", &cargo)
         .env("CARGO_TARGET_DIR", directory.join("target"))
+        .env("DUCKDB_LIB_DIR", fake_duckdb(&directory))
         .env_remove("CLYOTE_FEATURES"));
     assert!(
         output.status.success(),
@@ -490,8 +502,10 @@ fn the_build_script_builds_and_stages_exactly_the_declared_binaries() {
     );
     let calls = fs::read_to_string(&log).expect("cargo log");
     assert!(
-        calls.lines().any(|call| call.ends_with("--package clyote")),
-        "empty features keep the package default"
+        calls
+            .lines()
+            .any(|call| call.ends_with("--package clyote --features duckdb")),
+        "empty features build the release: the package default and DuckDB"
     );
     let _ = fs::remove_dir_all(&directory);
 }
@@ -539,6 +553,7 @@ fn a_clyote_that_holds_transform_is_built_with_thin_lto_and_16_codegen_units() {
             .arg(&output_dir)
             .env("CARGO", &cargo)
             .env("CARGO_TARGET_DIR", directory.join("target"))
+            .env("DUCKDB_LIB_DIR", fake_duckdb(&directory))
             .env_remove("CLYOTE_FEATURES")
             .env_remove("CARGO_PROFILE_RELEASE_LTO")
             .env_remove("CARGO_PROFILE_RELEASE_CODEGEN_UNITS");
@@ -584,6 +599,82 @@ fn a_clyote_that_holds_transform_is_built_with_thin_lto_and_16_codegen_units() {
 }
 
 #[test]
+fn a_build_that_holds_duckdb_links_it_statically_and_is_refused_without_the_library() {
+    let directory = scratch("build-duckdb");
+    let log = directory.join("cargo.log");
+    let cargo = fake_cargo(&directory, &log);
+    let run_build = |features: &str, library: Option<&Path>| {
+        let _ = fs::remove_file(&log);
+        let mut command = Command::new("bash");
+        command
+            .arg(root().join(BUILD_SCRIPT))
+            .arg(directory.join("out"))
+            .env("CARGO", &cargo)
+            .env("CARGO_TARGET_DIR", directory.join("target"))
+            .env("CLYOTE_FEATURES", features)
+            .env_remove("DUCKDB_LIB_DIR");
+        if let Some(library) = library {
+            command.env("DUCKDB_LIB_DIR", library);
+        }
+        run(&mut command)
+    };
+    // The release, and a list that names DuckDB, by itself or through `local`.
+    for features in ["", "full,duckdb", "local"] {
+        let output = run_build(features, None);
+        assert_eq!(output.status.code(), Some(2), "{features}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("deploy/build-duckdb.sh"),
+            "{features}"
+        );
+        assert!(!log.exists(), "{features}: nothing is compiled");
+        let library = fake_duckdb(&directory);
+        assert!(
+            run_build(features, Some(&library)).status.success(),
+            "{features}"
+        );
+    }
+    // A slim build leaves DuckDB out and asks for no library.
+    assert!(
+        run_build("http,gcs,localfs", None).status.success(),
+        "a list without DuckDB needs no library"
+    );
+    let calls = fs::read_to_string(&log).expect("cargo log");
+    assert!(!calls.contains("duckdb"), "{calls}");
+    let script = read(BUILD_SCRIPT);
+    assert!(script.contains("DUCKDB_STATIC=1"), "linked statically");
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_duckdb_that_the_release_compiles_is_the_one_the_crate_is_made_for() {
+    let script = read("deploy/build-duckdb.sh");
+    let cargo = read("Cargo.toml");
+    let pinned = cargo
+        .lines()
+        .find_map(|line| line.strip_prefix("duckdb = \"=1."))
+        .and_then(|rest| rest.split('.').next())
+        .expect("an exact pin of the duckdb crate");
+    // duckdb-rs 1.MAJOR_MINOR_PATCH.x, where DuckDB 1.5.6 is 10506.
+    let encoded: u32 = pinned.parse().expect("a number");
+    let version = format!(
+        "{}.{}.{}",
+        encoded / 10_000,
+        (encoded / 100) % 100,
+        encoded % 100
+    );
+    assert!(
+        script.contains(&format!("\nversion={version}\n")),
+        "{version}"
+    );
+    assert!(read("dev/scripts/install-libduckdb.sh").contains(&format!("VERSION={version}\n")));
+    let commit = script
+        .lines()
+        .find_map(|line| line.strip_prefix("commit="))
+        .expect("a pinned commit");
+    assert!(commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()));
+}
+
+#[test]
 fn the_build_script_follows_a_list_with_one_more_line() {
     let directory = scratch("build-extra");
     let log = directory.join("cargo.log");
@@ -600,7 +691,8 @@ fn the_build_script_follows_a_list_with_one_more_line() {
         .arg(&output_dir)
         .env("CARGO", &cargo)
         .env("BINARY_LIST", &list)
-        .env("CARGO_TARGET_DIR", directory.join("target")));
+        .env("CARGO_TARGET_DIR", directory.join("target"))
+        .env("DUCKDB_LIB_DIR", fake_duckdb(&directory)));
     assert!(
         output.status.success(),
         "{}",

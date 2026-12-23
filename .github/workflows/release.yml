@@ -235,6 +235,7 @@ jobs:
             cd /usr/share/doc/clyote
             for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do test -s "$file"; done
           '
+          grep -q '^DuckDB ' package/THIRD_PARTY_NOTICES
           while read -r package_name binary _; do
             case "$package_name" in ''|'#'*) continue ;; esac
             docker cp "$container:/usr/local/bin/$binary" "package/$binary"
@@ -249,6 +250,23 @@ jobs:
             (cd assets && sha256sum "${archive#assets/}" > "${archive#assets/}.sha256")
           done < deploy/release-binaries.txt
           if [[ "$ARCH" == amd64 ]]; then cp package/{LICENSE,NOTICE,THIRD_PARTY_NOTICES} assets/; fi
+      - name: Run the archive in the oldest systems the installation page names
+        # glibc 2.34 (AlmaLinux 9), Ubuntu 22.04, Debian 12 and the image itself, with no network.
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          mkdir -p unpacked
+          tar -xzf "assets/clyote-$VERSION-linux-$ARCH.tar.gz" -C unpacked
+          for image in \
+            almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047 \
+            ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f \
+            debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6 \
+            "$REGISTRY/${IMAGE_REPOSITORY}:$VERSION-$ARCH"; do
+            echo "== $image"
+            docker run --rm --network none --volume "$PWD/dev/scripts:/scripts:ro" \
+              --volume "$PWD/unpacked:/unpacked:ro" --entrypoint /bin/sh "$image" \
+              /scripts/check-release-run.sh /unpacked
+          done
       - name: Keep release packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -280,6 +298,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install the pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - name: Compile DuckDB from source
+        run: |
+          set -euo pipefail
+          deploy/build-duckdb.sh "$RUNNER_TEMP/duckdb"
+          echo "DUCKDB_LIB_DIR=$RUNNER_TEMP/duckdb" >> "$GITHUB_ENV"
       - name: Build the shipped binaries
         run: deploy/build-binaries.sh "$RUNNER_TEMP/bin"
       - name: Package the macOS binaries and notices
@@ -290,6 +313,7 @@ jobs:
           mkdir -p package assets
           cp LICENSE NOTICE package/
           python3 deploy/third-party-notices.py > package/THIRD_PARTY_NOTICES
+          grep -q '^DuckDB ' package/THIRD_PARTY_NOTICES
           while read -r package_name binary _; do
             case "$package_name" in ''|'#'*) continue ;; esac
             cp "$RUNNER_TEMP/bin/$binary" "package/$binary"
@@ -299,6 +323,11 @@ jobs:
             tar -czf "$archive" -C package "$binary" LICENSE NOTICE THIRD_PARTY_NOTICES
             (cd assets && shasum -a 256 "${archive#assets/}" > "${archive#assets/}.sha256")
           done < deploy/release-binaries.txt
+      - name: Run the packaged binary, DuckDB included
+        run: |
+          set -euo pipefail
+          otool -L package/clyote
+          dev/scripts/check-release-run.sh package
       - name: Install from this archive and record what macOS does with a downloaded file
         run: dev/scripts/check-macos-download.sh assets "${RELEASE_TAG#v}"
       - name: Install the formula of this archive with Homebrew

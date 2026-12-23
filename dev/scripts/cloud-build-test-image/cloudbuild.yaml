@@ -30,7 +30,8 @@ steps:
   name: rust:1.98.1-slim-bookworm@sha256:ff521445a372125ed4f76e1453a1f8098f2d05332d1601d30db1c1f62757e730
   entrypoint: bash
   env: ["RUSTUP_TOOLCHAIN=1.98.1", "CARGO_INCREMENTAL=0", "CARGO_PROFILE_RELEASE_LTO=${_LTO}", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${_CGU}"]
-  args: ["-c", "deploy/build-binaries.sh out && date -u +%s > /workspace/t2"]
+  # DuckDB is compiled once and kept with the target directory (deploy/build-duckdb.sh).
+  args: ["-c", "apt-get update -qq && apt-get install -qq -y --no-install-recommends ca-certificates cmake g++ git ninja-build > /dev/null && deploy/build-duckdb.sh target/duckdb-static && DUCKDB_LIB_DIR=target/duckdb-static deploy/build-binaries.sh out && date -u +%s > /workspace/t2"]
 - id: image
   name: gcr.io/cloud-builders/docker
   args: ["build", "-f", "dev/scripts/cloud-build-test-image/Dockerfile.runtime-only", "-t", "${_IMAGE}", "."]
