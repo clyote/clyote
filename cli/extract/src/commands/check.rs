@@ -102,7 +102,10 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
         let message = if reason == "no_target" {
             "The Pipeline has no notify target to send a test to."
         } else {
-            "A notify target did not accept the test notice."
+            clyote_core::dynamic_message(
+                format!("A notify target did not accept the test notice: {reason}."),
+                "A notify target did not accept the test notice.",
+            )
         };
         let refusal = clyote_core::ValidationFailure(vec![clyote_core::diagnostic(
             "CLY-NOTIFY-NOT-DELIVERED",

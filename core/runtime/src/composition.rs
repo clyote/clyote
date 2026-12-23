@@ -135,12 +135,22 @@ impl SecretPort for LazySecrets {
     }
 }
 
-/// Whether every environment reference in the plan names a variable that holds a value now.
-fn env_references_present(plan: &clyote_core::execution::ExecutionPlan) -> bool {
+/// The first environment reference of the plan whose variable holds no value now, after the words
+/// that say where the Pipeline names it: a secret of the source, or the key that `protect` hashes with.
+fn unset_env_reference(plan: &clyote_core::execution::ExecutionPlan) -> Option<(String, &str)> {
+    let unset = |reference: &str| {
+        EnvSecrets::handles(reference)
+            && EnvSecrets.access(reference, ENV_PREFLIGHT_TIMEOUT).is_err()
+    };
     plan.secret_references()
-        .values()
-        .filter(|reference| EnvSecrets::handles(reference))
-        .all(|reference| EnvSecrets.access(reference, ENV_PREFLIGHT_TIMEOUT).is_ok())
+        .iter()
+        .map(|(key, reference)| (format!("`secrets.{key}` of the source"), &**reference))
+        .chain(
+            plan.protection()
+                .unresolved_key()
+                .map(|reference| ("`output.protect_key`".to_owned(), reference)),
+        )
+        .find(|(_, reference)| unset(reference))
 }
 
 /// The first environment reference of the plan whose variable holds no value, as a diagnostic of
@@ -149,13 +159,10 @@ pub fn unset_env_secret(
     plan: &clyote_core::execution::ExecutionPlan,
     code: &'static str,
 ) -> Option<clyote_core::ValidationFailure> {
-    let (key, reference) = plan.secret_references().iter().find(|(_, reference)| {
-        EnvSecrets::handles(reference)
-            && EnvSecrets.access(reference, ENV_PREFLIGHT_TIMEOUT).is_err()
-    })?;
+    let (place, reference) = unset_env_reference(plan)?;
     let message = clyote_core::dynamic_message(
         format!(
-            "`secrets.{key}` of the source reads {reference}, and that environment variable is not set or is empty. Set it, then run the command again."
+            "{place} reads {reference}, and that environment variable is not set or is empty. Set it, then run the command again."
         ),
         "An environment variable that a secret reference names is not set or is empty.",
     );
@@ -190,7 +197,7 @@ impl Secrets {
         plan: &clyote_core::execution::ExecutionPlan,
     ) -> Result<(), &'static str> {
         // An environment reference must name a variable that holds a value now, for every backend.
-        if !env_references_present(plan) {
+        if unset_env_reference(plan).is_some() {
             return Err("CLY-SECRET-BACKEND-UNAVAILABLE");
         }
         if !aws_references_absent(plan) {

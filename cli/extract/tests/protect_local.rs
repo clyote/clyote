@@ -280,8 +280,8 @@ mod api {
     };
 
     use super::{
-        EMAILS, HASHES, KEY, SSNS, Workspace, assert_clean, assert_protected, bytes_under, holds,
-        rendered,
+        EMAILS, HASHES, KEY, KEY_VARIABLE, SSNS, Workspace, assert_clean, assert_protected,
+        bytes_under, holds, rendered,
     };
 
     /// A loopback API that answers every request with the same two people.
@@ -445,13 +445,12 @@ streams:
             let store = bytes_under(&workspace.store());
             assert_clean(&store, "the store");
             assert!(!holds(&store, "updated_at\":\"2026"), "a row was written");
-            if key.is_some() {
-                assert!(
-                    rendered(&output).contains("CLY-PROTECT-KEY-INVALID"),
-                    "{}",
-                    rendered(&output)
-                );
-            }
+            let said = if key.is_some() {
+                "CLY-PROTECT-KEY-INVALID".to_owned()
+            } else {
+                format!("`output.protect_key` reads env:{KEY_VARIABLE}")
+            };
+            assert!(rendered(&output).contains(&said), "{}", rendered(&output));
         }
     }
 }

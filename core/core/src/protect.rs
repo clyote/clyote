@@ -202,7 +202,7 @@ impl Protection {
 
     /// The secret to read before the first record: `Some` while a field is hashed and no key is
     /// held.
-    pub(crate) fn unresolved_key(&self) -> Option<&str> {
+    pub fn unresolved_key(&self) -> Option<&str> {
         self.key_reference.as_deref().filter(|_| self.key.is_none())
     }
 
