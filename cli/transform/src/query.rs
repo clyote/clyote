@@ -21,7 +21,7 @@ use clyote_core::commit::{
     MAX_OBJECT_RECORDS, ObjectRef,
 };
 use clyote_core::destinations::{DestinationStore, StoreAccess, StoreRefusal, StoreRequest};
-use clyote_core::execution::{DestinationFormat, SecretBackend};
+use clyote_core::execution::DestinationFormat;
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
 use clyote_core::product::command::{CLI, OPS};
 use clyote_core::transform::Tool;
