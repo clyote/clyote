@@ -602,7 +602,7 @@ impl StringFormatState {
         *self = match (*self, detected) {
             (Self::Unseen, next) => next,
             (a, b) if a == b => a,
-            (Self::Date | Self::DateTime, Self::Date | Self::DateTime) => Self::DateTime,
+            // A format holds only when every value has it: a date is no date-time.
             _ => Self::Plain,
         };
     }
@@ -620,7 +620,11 @@ fn classify_string_format(s: &str) -> StringFormatState {
     if s.len() == 10 && NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok() {
         return StringFormatState::Date;
     }
-    if s.len() >= 20 && DateTime::parse_from_rfc3339(s).is_ok() {
+    // The parser takes a space between the date and the time; the run's check does not.
+    if s.len() >= 20
+        && s.as_bytes()[10].eq_ignore_ascii_case(&b'T')
+        && DateTime::parse_from_rfc3339(s).is_ok()
+    {
         return StringFormatState::DateTime;
     }
     StringFormatState::Plain
@@ -675,7 +679,8 @@ impl SchemaAcc {
         }
     }
 
-    fn to_json_schema(&self, top_level: bool) -> Value {
+    /// `level` is 0 for the record and 1 for its fields, which are the columns.
+    fn to_json_schema(&self, level: usize) -> Value {
         let mut type_names: Vec<&'static str> = self.types.iter().map(|t| t.as_str()).collect();
         if self.saw_array {
             type_names.push("array");
@@ -685,7 +690,7 @@ impl SchemaAcc {
         }
 
         let mut out = Map::new();
-        if top_level {
+        if level == 0 {
             out.insert(
                 "$schema".to_owned(),
                 Value::String("http://json-schema.org/draft-07/schema#".to_owned()),
@@ -714,7 +719,10 @@ impl SchemaAcc {
             out.insert("type".to_owned(), Value::Array(arr));
         }
 
-        if self.types.len() == 1
+        // Only a column takes its type from a format. Inside one, the value is stored as JSON:
+        // a format there changes nothing and fails a run on the first value the sample lacked.
+        if level <= 1
+            && self.types.len() == 1
             && self.types.contains(&PrimitiveType::String)
             && !self.saw_array
             && self.object_count == 0
@@ -727,14 +735,14 @@ impl SchemaAcc {
             let items_schema = self
                 .array_items
                 .as_ref()
-                .map_or_else(|| json!({}), |acc| acc.to_json_schema(false));
+                .map_or_else(|| json!({}), |acc| acc.to_json_schema(level + 1));
             out.insert("items".to_owned(), items_schema);
         }
 
         if self.object_count > 0 {
             let mut props = Map::new();
             for (key, (seen_count, acc)) in &self.properties {
-                let mut field_schema = acc.to_json_schema(false);
+                let mut field_schema = acc.to_json_schema(level + 1);
                 if *seen_count < self.object_count {
                     mark_nullable(&mut field_schema);
                 }
@@ -791,7 +799,7 @@ fn mark_nullable(schema: &mut Value) {
 }
 
 pub(crate) fn infer_stream_schema(records: &[Value]) -> Value {
-    accumulate(records).to_json_schema(true)
+    accumulate(records).to_json_schema(0)
 }
 
 fn accumulate(records: &[Value]) -> SchemaAcc {

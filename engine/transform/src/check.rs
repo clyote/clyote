@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use datafusion::common::TableReference;
-use datafusion::sql::parser::{DFParser, Statement};
+use datafusion::sql::parser::Statement;
 use datafusion::sql::resolve::resolve_table_references;
 use datafusion::sql::sqlparser::ast::Statement as SqlStatement;
 
@@ -60,7 +60,7 @@ pub(crate) fn references(output: &str, sql: &str) -> Result<Vec<TableReference>,
         message: crate::engine::printable(&message, crate::engine::MAX_MESSAGE_BYTES),
     };
 
-    let mut statements = DFParser::parse_sql(sql).map_err(|e| sql_error(e.to_string()))?;
+    let mut statements = crate::dialect::parse(sql).map_err(|e| sql_error(e.to_string()))?;
     if statements.len() != 1 {
         return Err(sql_error(format!(
             "expected one statement, found {}",
