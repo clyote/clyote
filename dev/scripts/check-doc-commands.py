@@ -29,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # Names that older releases installed beside `clyote`. A command is written `clyote <word> ...`.
 FORMER_NAMES = ("clyote-transform", "clyote-enrich", "clyote-ops", "clyote-mcp")
 ALWAYS = {"--help", "-h", "--version", "-V"}
+# The kinds `help` takes, as `clyote help pipeline`.
+KINDS = ("pipeline", "manifest", "stage", "destination")
 # The words whose commands are a surface of their own, with a `help --json` of its own.
 SURFACES = ("enrich", "mcp", "ops", "transform")
 # `clyote --all-features` speaks of the build of the executable, not of running it.
@@ -214,7 +216,8 @@ def check(tokens, commands, root_options):
             return f"there is no command `clyote {' '.join(path + (rest[0],))}`"
     if path == ("help",):
         words = tuple(word for word in rest if not word.startswith("-") and word != PLACEHOLDER)
-        if words and words not in prefixes:
+        # `help` takes a command, or a kind that lists the commands of that kind.
+        if words and words not in prefixes and words not in {(kind,) for kind in KINDS}:
             return f"there is no command `clyote {' '.join(words)}`"
     options = dict(root_options)
     for command in complete:

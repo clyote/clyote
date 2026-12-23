@@ -184,11 +184,11 @@ fn the_former_report_option_still_gives_the_report() {
         String::from_utf8_lossy(&output.stderr)
     );
     let said = String::from_utf8(output.stderr).unwrap();
-    let (notice, report) = said.split_once('\n').unwrap();
     assert_eq!(
-        notice,
-        "`--report-json` is now `--json`; the old name goes away in a later release."
+        said.lines().next(),
+        Some("`--report-json` is now `--json`; the old name goes away in a later release.")
     );
-    let report: serde_json::Value = serde_json::from_str(report.trim()).unwrap();
+    // The `openapi gap:` lines come before the report, as they did.
+    let report: serde_json::Value = serde_json::from_str(said.lines().last().unwrap()).unwrap();
     assert_eq!(report["status"], "ok");
 }

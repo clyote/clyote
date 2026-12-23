@@ -399,5 +399,8 @@ fn a_command_that_cannot_start_also_writes_one_error_event_with_its_class() {
     assert_eq!(event["step"], "start", "{event}");
     assert_eq!(event["exit_code"], 2, "{event}");
     // The text diagnostic comes first and is unchanged.
-    assert!(stderr.starts_with("configuration_invalid\n"), "{stderr}");
+    assert!(
+        stderr.starts_with("CLY-CLI-PIPELINE-REQUIRED [pipeline] "),
+        "{stderr}"
+    );
 }

@@ -141,8 +141,8 @@ with `experimental` a command that may change or go away. The `enrich` commands 
 
 `clyote help pipeline`, `help manifest`, `help stage` and `help destination` list every command that
 works on that kind, one line each, ready to copy. With `--json` they give the command tree with those
-commands alone. A command starts with what to do, so `clyote pipeline run orders` exits 64 and says to
-write `clyote run orders`.
+commands alone. A command starts with what to do, so `pipeline run orders` typed after `clyote` exits
+64 and says to write `clyote run orders`.
 
 A surface is looked for in this order:
 
