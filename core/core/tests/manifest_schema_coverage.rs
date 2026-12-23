@@ -1667,6 +1667,14 @@ fn cases() -> BTreeMap<String, Value> {
             matcher(json!({"weight": 2})),
         ),
         (
+            "/properties/min_clyote".to_owned(),
+            top(json!({"min_clyote": "0.1.0"})),
+        ),
+        (
+            "/properties/questions".to_owned(),
+            top(json!({"questions": ["Which items changed this week?"]})),
+        ),
+        (
             "/properties/concurrency".to_owned(),
             top(json!({"concurrency": {"default": 2}})),
         ),

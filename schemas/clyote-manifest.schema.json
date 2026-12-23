@@ -34,6 +34,22 @@
     "description": {
       "type": "string"
     },
+    "min_clyote": {
+      "description": "The oldest Clyote version that reads this manifest, such as 0.3.1. An older one that knows this key refuses the manifest.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "questions": {
+      "description": "Examples of what to ask of the data, written by the manifest's author as plain sentences. `show manifest` prints them, and an agent gets them as data.",
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[^\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]*$"
+      }
+    },
     "config_schema": {
       "description": "JSON Schema describing the configuration parameters this manifest reads. A field whose value is a secret carries secret: true; the Source document supplies it by reference in secrets, never as a literal in config.",
       "type": "object"

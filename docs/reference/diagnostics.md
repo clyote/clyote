@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-961 codes in 112 families.
+962 codes in 112 families.
 
 ## adapter
 
@@ -750,6 +750,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-MANIFEST-BUDGET-EXCEEDED` | Conditional streams exceed the bounded stream expansion limit. | Reduce the conditional streams so that the manifest expands to fewer streams than the bounded limit. |
+| `CLY-MANIFEST-CLYOTE-TOO-OLD` | The manifest's min_clyote names a newer Clyote than this one. | Install the Clyote version that min_clyote names, or a newer one. |
 | `CLY-MANIFEST-COMPONENT-UNSUPPORTED` | The manifest uses a component, field or template outside the subset Clyote runs. | Remove or replace the element at the reported path. |
 | `CLY-MANIFEST-CONFIG-SCHEMA-INVALID` | The config schema of the manifest or of the source type is absent from its place, malformed or unsupported. | Declare a valid config_schema in the manifest, or fix the one the message names. |
 | `CLY-MANIFEST-CONFIG-SCHEMA-MISSING` | The manifest or the registered source type does not declare a config schema. | Declare config_schema in the manifest. |
