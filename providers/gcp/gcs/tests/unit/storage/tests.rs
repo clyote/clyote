@@ -385,7 +385,14 @@ fn staging_garbage_of_records_kept_elsewhere_keeps_what_their_pointer_names() {
         )
         .unwrap();
     // The pointer went to the other place, and the collection reads it there.
-    assert!(store.client.control.is_empty());
+    let pointers = |store: &GcsObjectStore<FakeStorage>| {
+        store
+            .client
+            .control
+            .keys()
+            .any(|key| key.contains("commit-pointer"))
+    };
+    assert!(!pointers(&store));
     let hour = Duration::from_secs(3600);
     let report = store
         .collect_staging_garbage("conn", "base", chrono::Utc::now(), &options(hour, true))

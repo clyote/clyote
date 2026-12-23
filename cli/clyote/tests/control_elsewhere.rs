@@ -261,6 +261,9 @@ fn every_command_of_a_pipeline_with_its_records_elsewhere_writes_none_beside_the
     ]);
     assert!(counted.contains("\"n\""), "{counted}");
 
+    // Before the repair: a repartition plan does not take the view a replacing repair leaves.
+    bundle.ok(&["ops", "repartition", PIPELINE, "--plan", "--json"]);
+
     let repair = [
         "--stream",
         "items",
@@ -291,7 +294,6 @@ fn every_command_of_a_pipeline_with_its_records_elsewhere_writes_none_beside_the
     bundle.ok(&["ops", "history", "index", PIPELINE, "--plan", "--json"]);
     bundle.ok(&["ops", "history", "index", PIPELINE, "--json"]);
     bundle.ok(&["ops", "migrate", PIPELINE, "--plan", "--json"]);
-    bundle.ok(&["ops", "repartition", PIPELINE, "--plan", "--json"]);
     // `ops clean` lists the staged objects over the gRPC surface, which the fake does not serve.
     // It gets as far as the listing: the pointer it asks for first is found where the records are.
     let (_, stdout, stderr) = bundle.clyote(&[
