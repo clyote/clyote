@@ -218,6 +218,31 @@ pub(crate) fn columns_changed(table: &str, what: &str) -> ExecutionError {
     })
 }
 
+/// What a refusal says of a row written without column names, when names could have placed it.
+const NAMES_ADVICE: &str =
+    " With binlog_row_metadata=FULL on the server, later added and dropped columns pass.";
+
+fn needs_names(table: &str, what: &str) -> ExecutionError {
+    ExecutionError::SourceRefused(SourceRefusal {
+        code: COLUMNS_CHANGED_CODE,
+        detail: format!("Table {table}: {what}.{NAMES_ADVICE}"),
+    })
+}
+
+/// `error` for a server that already writes the column names: a row without them is older than
+/// the setting, and there is nothing to set.
+pub(crate) fn without_names_advice(error: ExecutionError) -> ExecutionError {
+    match error {
+        ExecutionError::SourceRefused(mut refusal) => {
+            if let Some(detail) = refusal.detail.strip_suffix(NAMES_ADVICE) {
+                refusal.detail = detail.to_owned();
+            }
+            ExecutionError::SourceRefused(refusal)
+        }
+        other => other,
+    }
+}
+
 /// `column a` or `columns a, b`, naming at most ten.
 fn named(names: &[&str]) -> String {
     let noun = if names.len() == 1 {
@@ -357,7 +382,7 @@ pub(crate) fn place(
         Saved::Unknown => now.len(),
         Saved::Columns(saved) => {
             if let Some(what) = moved(saved, now) {
-                return Err(columns_changed(table, &what));
+                return Err(needs_names(table, &what));
             }
             same_decoding(table, saved, &now.iter().collect::<Vec<_>>())?;
             saved.len()
@@ -365,7 +390,7 @@ pub(crate) fn place(
         Saved::Digest { count, .. } => *count,
     };
     if !(kept..=now.len()).contains(&width) {
-        return Err(columns_changed(
+        return Err(needs_names(
             table,
             &format!(
                 "a row of the log has {width} values and the table has {} columns",
@@ -421,7 +446,7 @@ mod tests {
         for width in [3, 4] {
             assert_eq!(
                 detail(place("app.people", &now, &old, width, None)),
-                "Table app.people: column legacy no longer in the table."
+                format!("Table app.people: column legacy no longer in the table.{NAMES_ADVICE}")
             );
         }
         let written = names(&["id", "legacy", "email", "name"]);
@@ -438,7 +463,7 @@ mod tests {
         now.insert(1, ("nick".to_owned(), "varchar(10)".to_owned()));
         assert_eq!(
             detail(place("app.people", &now, &old, 4, None)),
-            "Table app.people: column nick added before the end."
+            format!("Table app.people: column nick added before the end.{NAMES_ADVICE}")
         );
         let written = names(&["id", "legacy", "email", "name"]);
         assert_eq!(
@@ -512,7 +537,9 @@ mod tests {
         let now = table(&[BEFORE[0], BEFORE[1], ("mail", "varchar(40)"), BEFORE[3]]);
         assert_eq!(
             detail(place("app.people", &now, &old, 4, None)),
-            "Table app.people: column email no longer in the table, column mail added before the end."
+            format!(
+                "Table app.people: column email no longer in the table, column mail added before the end.{NAMES_ADVICE}"
+            )
         );
         let written = names(&["id", "legacy", "email", "name"]);
         assert_eq!(
@@ -527,7 +554,18 @@ mod tests {
         let now = table(&[BEFORE[0], BEFORE[1], BEFORE[3], BEFORE[2]]);
         assert_eq!(
             detail(place("app.people", &now, &old, 4, None)),
-            "Table app.people: the columns are in another order."
+            format!("Table app.people: the columns are in another order.{NAMES_ADVICE}")
+        );
+    }
+
+    #[test]
+    fn a_server_that_writes_names_is_not_told_to_write_them() {
+        let old = saved(&table(&BEFORE));
+        let now = table(&[BEFORE[0], BEFORE[2], BEFORE[3]]);
+        let error = place("app.people", &now, &old, 4, None).expect_err("refused");
+        assert_eq!(
+            detail(Err(without_names_advice(error))),
+            "Table app.people: column legacy no longer in the table."
         );
     }
 
