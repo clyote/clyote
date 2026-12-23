@@ -1,6 +1,8 @@
-//! The SQL the engine parses: the generic dialect, with one difference. `a ->> 'k' = 'x'` is
-//! `(a ->> 'k') = 'x'`, as in PostgreSQL. The generic dialect binds the JSON operators more
-//! weakly than a comparison, so it read `a ->> ('k' = 'x')`, which no plan accepts.
+//! The SQL the engine parses: the generic dialect, with one difference. The JSON operators take
+//! the key that follows them and nothing more: `a ->> 'k' = 'x'` is `(a ->> 'k') = 'x'`. The
+//! generic dialect binds them more weakly than a comparison and than `||`, so it read
+//! `a ->> ('k' = 'x')`, which no plan accepts, and `a ->> ('k' || 'x')`, which reads another key
+//! and gives null without a word.
 
 use std::any::TypeId;
 use std::collections::VecDeque;
@@ -38,8 +40,8 @@ impl Dialect for SqlDialect {
 
     fn prec_value(&self, precedence: Precedence) -> u8 {
         match precedence {
-            // `->`, `->>`, `?` and the other operators of PostgreSQL bind above a comparison.
-            Precedence::PgOther => GenericDialect.prec_value(Precedence::Eq) + 1,
+            // `->`, `->>`, `?` and the other operators of PostgreSQL bind above `*` and `||`.
+            Precedence::PgOther => GenericDialect.prec_value(Precedence::MulDivModOp) + 1,
             other => GenericDialect.prec_value(other),
         }
     }

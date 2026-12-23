@@ -114,9 +114,10 @@ fn ids(sql: &str) -> Result<Vec<String>, crate::TransformError> {
     Ok(ids)
 }
 
-/// `doc->>'name' = 'vesta'` is `(doc->>'name') = 'vesta'`, in `WHERE` and in `ON`.
+/// `doc->>'name' = 'vesta'` is `(doc->>'name') = 'vesta'`, in `WHERE` and in `ON`, and so it is
+/// beside `||`.
 #[test]
-fn a_json_operator_binds_more_tightly_than_a_comparison() {
+fn a_json_operator_takes_the_key_and_nothing_more() {
     for (sql, expected) in [
         (
             "SELECT id FROM seen WHERE doc->>'name' = 'vesta'",
@@ -124,6 +125,14 @@ fn a_json_operator_binds_more_tightly_than_a_comparison() {
         ),
         ("SELECT id FROM seen WHERE 'orla' = doc->>'name'", &["2"]),
         ("SELECT id FROM seen WHERE doc->>'name' LIKE 'v%'", &["1"]),
+        (
+            "SELECT id FROM seen WHERE doc->>'name' || '!' = 'vesta!'",
+            &["1"],
+        ),
+        (
+            "SELECT id FROM seen WHERE 'a ' || doc->>'name' = 'a orla'",
+            &["2"],
+        ),
         (
             "SELECT id FROM seen WHERE doc->>'name' IS NOT NULL",
             &["1", "2"],
