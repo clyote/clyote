@@ -216,6 +216,8 @@ impl Tool {
         match self.name {
             _ if self.read_form().is_some_and(enabled) => Class::Read,
             "create_manifest" if enabled("from_registry") => Class::Writes("writes_files"),
+            // A test notice leaves the machine for whoever the Pipeline names.
+            "check" if enabled("notify") => Class::Writes("sends_notice"),
             "run" if run_spends(|name| arguments.get(name)) => Class::Spends,
             "repair" if arguments.contains_key("abandon") => deletes("repair_abandon"),
             "repair" if catalog::replaces_rows(arguments) => catalog::REPAIR_REPLACE,
@@ -1142,6 +1144,8 @@ fn check(
 ) -> Result<Reply, Stop> {
     let mut extra = Vec::new();
     arguments.flag("timeout_seconds", "--timeout-seconds", &mut extra);
+    // Reaches this line only with --allow-effects: a call with `notify` is one with an effect.
+    arguments.flag("notify", "--notify", &mut extra);
     // The destination check asks the store for write access with the server's credentials, so a
     // read-only server reaches the source alone.
     if !server.allow_effects {
@@ -2393,6 +2397,9 @@ mod tests {
             ),
             ("create_pipeline", json!({}), "writes_files"),
             ("create_pipeline", json!({"plan": true}), "none"),
+            ("check", json!({}), "none"),
+            ("check", json!({"notify": false}), "none"),
+            ("check", json!({"notify": true}), "sends_notice"),
         ] {
             assert_eq!(
                 effect(name, arguments.clone()),

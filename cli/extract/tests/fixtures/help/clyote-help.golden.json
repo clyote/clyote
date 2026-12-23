@@ -1640,9 +1640,20 @@
           "required": false,
           "repeatable": false,
           "help": "Check one side only"
+        },
+        {
+          "long": "--notify",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Also send one marked test notice to each `notify` target"
         }
       ],
       "conflicts": [
+        [
+          "--notify",
+          "--replay"
+        ],
         [
           "--pipeline",
           "name"

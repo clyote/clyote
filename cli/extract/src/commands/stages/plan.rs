@@ -158,6 +158,7 @@ pub(super) fn plan(
         if let Some(loaded) = &protected {
             crate::commands::protected::mark(&mut value, loaded);
         }
+        crate::commands::notify::mark(&mut value, &document, protected.as_ref());
         console.out(&value.to_string());
     } else {
         let shown = quoted(args.shown_pipeline.as_deref().unwrap_or(pipeline));
@@ -176,6 +177,9 @@ pub(super) fn plan(
         }
         if !lines.is_empty() {
             console.out(crate::commands::protected::UNCHANGED_ROWS);
+        }
+        for line in crate::commands::notify::lines(&document, protected.as_ref()) {
+            console.out(&line);
         }
     }
     EXIT_SUCCESS

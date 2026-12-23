@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-960 codes in 112 families.
+961 codes in 113 families.
 
 ## adapter
 
@@ -915,6 +915,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MYSQL-STREAM-DUPLICATE` | Two MySQL source streams share one name. | Give each source stream a unique name. |
 | `CLY-MYSQL-STREAM-INVALID` | A MySQL source stream has a missing, mistyped, or unknown field. | Give each stream a valid name and only allowed fields. |
 | `CLY-MYSQL-STREAMS-INVALID` | The MySQL source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the manifest. |
+
+## notify
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-NOTIFY-NOT-DELIVERED` | A notify target did not get its notice, or the run history that recovery is read from could not be read. The run is unchanged. | See reason. The secret in notify.url must hold a reachable https address (a private host needs network.allow_hosts). Test with clyote check --notify. |
 
 ## only
 
