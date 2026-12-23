@@ -2754,7 +2754,7 @@
       "path": [
         "help"
       ],
-      "about": "Print help for a command, or the command tree as JSON",
+      "about": "Print help for a command or a kind, or the command tree as JSON",
       "takes_documents": [],
       "effect": "none",
       "arguments": [
@@ -2764,7 +2764,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Command path to describe, e.g. `list streams`"
+          "help": "A command such as `list streams`, or a kind: pipeline, manifest, stage or destination"
         }
       ]
     }

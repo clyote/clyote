@@ -139,6 +139,11 @@ An option written before the word (`clyote --json ops ...`) is read by `clyote`,
 lists every command the executable runs, a surface's commands under its word (`enrich eval`), and marks
 with `experimental` a command that may change or go away. The `enrich` commands are experimental.
 
+`clyote help pipeline`, `help manifest`, `help stage` and `help destination` list every command that
+works on that kind, one line each, ready to copy. With `--json` they give the command tree with those
+commands alone. A command starts with what to do, so `clyote pipeline run orders` exits 64 and says to
+write `clyote run orders`.
+
 A surface is looked for in this order:
 
 1. The executable the override variable names (an absolute path to an executable file, and the only candidate when set).

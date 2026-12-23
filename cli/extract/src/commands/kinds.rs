@@ -1,0 +1,257 @@
+//! The kinds a person thinks of first: `clyote help pipeline` lists every command that works on
+//! one, as lines ready to copy. A command starts with what to do, so `clyote pipeline run x` is
+//! refused with the command to write.
+use std::ffi::OsString;
+use std::process::ExitCode;
+
+use clap::CommandFactory;
+use clyote_runtime::companion::{forward, installed};
+use clyote_runtime::exit::{EXIT_SUCCESS, EXIT_USAGE};
+use clyote_runtime::help::{HelpTree, build_tree, merge_surface};
+use clyote_runtime::pipeline_arg::shell_word;
+use clyote_runtime::renamed::KINDS;
+
+const CLI: &str = clyote_core::product::command::CLI;
+
+/// One command of the list of a kind: the kind, the command's words, the arguments to fill in and
+/// what the command does. A command that takes a kind and is not listed under it fails a test.
+pub(crate) struct Row {
+    pub(crate) kind: &'static str,
+    pub(crate) command: &'static str,
+    pub(crate) arguments: &'static str,
+    words: &'static str,
+}
+
+const fn row(
+    kind: &'static str,
+    command: &'static str,
+    arguments: &'static str,
+    words: &'static str,
+) -> Row {
+    Row {
+        kind,
+        command,
+        arguments,
+        words,
+    }
+}
+
+#[rustfmt::skip]
+pub(crate) const TABLE: &[Row] = &[
+    row("pipeline", "create pipeline", "PIPELINE --source MANIFEST --destination DESTINATION", "make one"),
+    row("pipeline", "list pipelines", "", "which ones there are"),
+    row("pipeline", "show pipeline", "PIPELINE", "what it selects and checks"),
+    row("pipeline", "validate pipeline", "PIPELINE", "check its documents, offline"),
+    row("pipeline", "check", "PIPELINE", "reach its source and destination"),
+    row("pipeline", "sample", "PIPELINE", "read a few records, write nothing"),
+    row("pipeline", "run", "PIPELINE", "extract, then run its stages"),
+    row("pipeline", "serve", "PIPELINE", "run it on requests over HTTP"),
+    row("pipeline", "status", "PIPELINE", "its last run"),
+    row("pipeline", "list runs", "PIPELINE", "its newest runs"),
+    row("pipeline", "show run", "RUN_ID --pipeline PIPELINE", "one run"),
+    row("pipeline", "list streams", "PIPELINE", "the streams its source offers"),
+    row("pipeline", "show state", "PIPELINE", "what is committed"),
+    row("pipeline", "query", "PIPELINE 'SQL'", "ask the committed tables"),
+    row("pipeline", "export", "PIPELINE --out DIR", "write the committed records to files"),
+    row("pipeline", "repair", "PIPELINE --stream STREAM --from DATE --plan", "extract a past period again"),
+    row("pipeline", "list repairs", "PIPELINE", "its repairs"),
+    row("pipeline", "reset state", "PIPELINE --stream STREAM --plan", "forget the state of one stream"),
+    row("pipeline", "create stage", "STAGE --pipeline PIPELINE --kind transform", "add a stage"),
+    row("pipeline", "remove stage", "STAGE --pipeline PIPELINE --plan", "remove a stage"),
+    row("pipeline", "remove pipeline", "PIPELINE --plan", "remove its file, not its data"),
+    row("pipeline", "detect pagination", "MANIFEST --pipeline PIPELINE", "find how a stream pages, with its values"),
+    row("pipeline", "infer schema", "MANIFEST --pipeline PIPELINE", "read the schemas from a sample, with its values"),
+    row("pipeline", "ops clean", "PIPELINE --plan", "remove what nothing references"),
+    row("pipeline", "ops migrate", "PIPELINE --plan", "move to the current output contract"),
+    row("pipeline", "ops history audit", "PIPELINE", "verify the commit history"),
+    row("pipeline", "ops history index", "PIPELINE --plan", "index the run history"),
+    row("pipeline", "ops iceberg", "PIPELINE --plan", "expire old Iceberg snapshots"),
+    row("pipeline", "ops flat-parts", "PIPELINE", "finish a publication of flat parts"),
+    row("pipeline", "ops repartition", "PIPELINE --stream STREAM --plan", "rewrite a committed stream"),
+    row("pipeline", "ops attachments inventory", "PIPELINE --stream STREAM --pointer-generation N --descriptor FILE --format FORMAT", "list the attachments of a stream"),
+    row("pipeline", "ops attachments sync", "PIPELINE --stream STREAM --pointer-generation N --descriptor FILE --format FORMAT --target-bucket BUCKET --target-prefix PREFIX --allowed-origin URL", "copy the attachments of a stream"),
+    row("pipeline", "enrich eval", "PIPELINE --stage STAGE --operation NAME --set FILE", "compare models on labelled rows"),
+    row("pipeline", "enrich taxonomy propose", "PIPELINE --stage STAGE --plan", "draft a taxonomy"),
+    row("pipeline", "enrich taxonomy approve", "PIPELINE --stage STAGE --draft FILE --by NAME", "approve a draft"),
+    row("pipeline", "enrich taxonomy drift", "PIPELINE --stage STAGE", "whether the taxonomy still covers the rows"),
+
+    row("manifest", "create manifest", "MANIFEST --url URL", "make one"),
+    row("manifest", "list manifests", "", "which ones there are"),
+    row("manifest", "show manifest", "MANIFEST", "its streams and the values it asks for"),
+    row("manifest", "validate manifest", "MANIFEST", "check it, offline"),
+    row("manifest", "detect pagination", "MANIFEST", "find how a stream pages"),
+    row("manifest", "infer schema", "MANIFEST", "read the schemas from a sample"),
+    row("manifest", "create pipeline", "PIPELINE --source MANIFEST --destination DESTINATION", "use it in a pipeline"),
+    row("manifest", "remove manifest", "MANIFEST --plan", "remove one that no pipeline uses"),
+
+    row("stage", "create stage", "STAGE --pipeline PIPELINE --kind transform", "make one"),
+    row("stage", "show pipeline", "PIPELINE --stage STAGE", "what one does"),
+    row("stage", "validate pipeline", "PIPELINE --stage STAGE", "check one, offline"),
+    row("stage", "sample", "PIPELINE --stage STAGE", "what one would write"),
+    row("stage", "run", "PIPELINE --stage STAGE", "run one alone"),
+    row("stage", "serve", "PIPELINE --stage STAGE", "run one on requests over HTTP"),
+    row("stage", "status", "PIPELINE --stage STAGE", "the last run of one"),
+    row("stage", "export", "PIPELINE --stage STAGE --out DIR", "write the tables of one to files"),
+    row("stage", "enrich eval", "PIPELINE --stage STAGE --operation NAME --set FILE", "compare models on labelled rows"),
+    row("stage", "enrich taxonomy propose", "PIPELINE --stage STAGE --plan", "draft a taxonomy"),
+    row("stage", "enrich taxonomy approve", "PIPELINE --stage STAGE --draft FILE --by NAME", "approve a draft"),
+    row("stage", "enrich taxonomy drift", "PIPELINE --stage STAGE", "whether the taxonomy still covers the rows"),
+    row("stage", "remove stage", "STAGE --pipeline PIPELINE --plan", "remove one"),
+
+    row("destination", "list destinations", "", "which ones there are"),
+    row("destination", "show destination", "DESTINATION", "its write modes and the values it asks for"),
+    row("destination", "create pipeline", "PIPELINE --source MANIFEST --destination DESTINATION", "use one in a pipeline"),
+    row("destination", "check", "PIPELINE --only destination", "reach the destination of a pipeline"),
+];
+
+/// Whether this process can run the command `words`: one of another surface only where that
+/// surface is.
+fn runs_here(words: &str) -> bool {
+    words
+        .split_whitespace()
+        .next()
+        .and_then(|word| forward::tool_for(std::ffi::OsStr::new(word)))
+        .is_none_or(|tool| installed(tool).is_ok())
+}
+
+/// The lines `clyote help <kind>` prints.
+fn lines(kind: &str, here: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut lines = vec![format!("Commands that work on a {kind}:"), String::new()];
+    for entry in TABLE
+        .iter()
+        .filter(|entry| entry.kind == kind && here(entry.command))
+    {
+        let typed = format!("{CLI} {} {}", entry.command, entry.arguments);
+        lines.push(format!("  {:<62} # {}", typed.trim_end(), entry.words));
+    }
+    lines.push(String::new());
+    lines.push(format!(
+        "`{CLI} help COMMAND` gives the arguments of one of them."
+    ));
+    lines
+}
+
+/// `tree` with the commands that work on `kind` alone.
+fn of_kind(mut tree: HelpTree, kind: &str) -> HelpTree {
+    tree.commands.retain(|command| {
+        let words = command.path.join(" ");
+        TABLE
+            .iter()
+            .any(|entry| entry.kind == kind && entry.command == words)
+    });
+    tree
+}
+
+/// The kind `clyote help <path>` asks about, when it asks about one.
+pub(crate) fn asked(path: &[String]) -> Option<&'static str> {
+    match path {
+        [word] => KINDS.iter().copied().find(|kind| kind == word),
+        _ => None,
+    }
+}
+
+/// `clyote help <kind>`; with `--json`, the command tree with those commands alone.
+pub(crate) fn help(kind: &str, json: bool, surfaces: Vec<(&str, HelpTree)>) -> ExitCode {
+    if !json {
+        println!("{}", lines(kind, runs_here).join("\n"));
+        return ExitCode::from(EXIT_SUCCESS);
+    }
+    let mut tree = match build_tree(&crate::Cli::command(), crate::COMMAND_ANNOTATIONS) {
+        Ok(tree) => tree,
+        Err(errors) => panic!("CLI help annotations drifted from parser: {errors:?}"),
+    };
+    for (word, surface) in surfaces {
+        merge_surface(&mut tree, word, surface);
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&of_kind(tree, kind)).expect("help tree serializes")
+    );
+    ExitCode::from(EXIT_SUCCESS)
+}
+
+/// The global options `words` starts with, taken off.
+fn past_options(mut words: &[String]) -> &[String] {
+    while let Some(first) = words.first() {
+        let taken = match first.as_str() {
+            "--log-level" | "--log_level" | "--log-format" => 2,
+            word if word.starts_with('-') => 1,
+            _ => break,
+        };
+        words = &words[taken.min(words.len())..];
+    }
+    words
+}
+
+/// What to say of `typed`, the words after `kind`, when a command was started with a kind.
+fn answer(kind: &str, typed: &[String]) -> String {
+    let typed = past_options(typed);
+    let Some(verb) = typed.first() else {
+        return format!(
+            "`{kind}` is no command: `{CLI} help {kind}` lists what works on a {kind}."
+        );
+    };
+    let of_verb: Vec<&Row> = TABLE
+        .iter()
+        .filter(|entry| {
+            entry.kind == kind && entry.command.split(' ').next() == Some(verb.as_str())
+        })
+        .collect();
+    // `show pipeline` before `show run`: the command that names the kind.
+    let named = of_verb.iter().find(|entry| {
+        entry
+            .command
+            .split(' ')
+            .nth(1)
+            .is_some_and(|word| word.trim_end_matches('s') == kind)
+    });
+    let found = named.or_else(|| (of_verb.len() == 1).then(|| &of_verb[0]));
+    let Some(found) = found else {
+        return format!(
+            "`{kind} {verb}` is no command: `{CLI} help {kind}` lists what works on a {kind}."
+        );
+    };
+    // The words of the command that were typed are not said twice.
+    let said = found
+        .command
+        .split(' ')
+        .zip(typed)
+        .take_while(|(word, typed)| word == typed)
+        .count();
+    let rest: String = typed[said..]
+        .iter()
+        .map(|word| format!(" {}", shell_word(word)))
+        .collect();
+    format!(
+        "`{kind} {verb}` is no command. Write `{CLI} {}{rest}`.",
+        found.command
+    )
+}
+
+/// Refuses `clyote pipeline …` and `clyote manifest …` with the usage code; `None` when `args`, the
+/// program name first, start with neither.
+pub(crate) fn refusal(args: &[OsString]) -> Option<ExitCode> {
+    let words: Vec<String> = args
+        .iter()
+        .skip(1)
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let (kind, typed) = past_options(&words).split_first()?;
+    if !matches!(kind.as_str(), "pipeline" | "manifest") {
+        return None;
+    }
+    let message = answer(kind, typed);
+    if words.iter().any(|word| word == "--json") {
+        eprintln!(
+            "{}",
+            serde_json::json!({"error": "usage", "message": message, "help": ["help", kind]})
+        );
+    } else {
+        eprintln!("error: {message}");
+    }
+    Some(ExitCode::from(EXIT_USAGE))
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/kinds/tests.rs"]
+mod tests;

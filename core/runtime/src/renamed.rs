@@ -12,13 +12,11 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("pipeline create", "create pipeline"),
     ("pipeline add", "create stage"),
     ("pipeline list", "list pipelines"),
-    ("pipeline", "create pipeline"),
     ("manifest create", "create manifest"),
     ("manifest import", "create manifest --from-openapi"),
     ("manifest infer-schema", "infer schema"),
     ("manifest detect-pagination", "detect pagination"),
     ("manifest config-schema", "show manifest"),
-    ("manifest", "create manifest"),
     ("source list", "list manifests"),
     ("source describe", "show manifest"),
     ("source pull", "create manifest --from-registry"),
@@ -80,13 +78,18 @@ pub const RENAMED_OPTIONS: &[(&str, &str, &str)] = &[
     ("ops migrate", "--dry-run", "--plan"),
 ];
 
+/// The kinds `clyote help <kind>` lists the commands of. `clyote pipeline …` and `clyote manifest …`
+/// are answered by that binary, with the command to write.
+pub const KINDS: &[&str] = &["pipeline", "manifest", "stage", "destination"];
+
 /// The most words an old name has.
 const LONGEST: usize = 3;
 
 /// The words that select the command in `args`, the program name first: the leading ones, past the
-/// global options and `help`.
-fn leading_words(args: &[OsString]) -> Vec<&str> {
+/// global options and `help`; and whether `help` was among them.
+fn leading_words(args: &[OsString]) -> (bool, Vec<&str>) {
     let mut words = Vec::new();
+    let mut help = false;
     let mut rest = args.iter().skip(1).map(|argument| argument.to_str());
     while let Some(Some(argument)) = rest.next() {
         match argument {
@@ -94,7 +97,7 @@ fn leading_words(args: &[OsString]) -> Vec<&str> {
             "--log-level" | "--log_level" | "--log-format" => {
                 let _ = rest.next();
             }
-            "help" if words.is_empty() => {}
+            "help" if words.is_empty() => help = true,
             _ if ["--log-level=", "--log_level=", "--log-format="]
                 .iter()
                 .any(|flag| argument.starts_with(flag)) => {}
@@ -107,13 +110,17 @@ fn leading_words(args: &[OsString]) -> Vec<&str> {
             }
         }
     }
-    words
+    (help, words)
 }
 
 /// The old command `args` start with, and its name now; the longest match wins.
 #[must_use]
 pub fn find(args: &[OsString]) -> Option<(&'static str, &'static str)> {
-    let words = leading_words(args);
+    let (help, words) = leading_words(args);
+    // `help <kind>` lists the commands that work on one.
+    if help && matches!(words[..], [word] if KINDS.contains(&word)) {
+        return None;
+    }
     (1..=words.len()).rev().find_map(|length| {
         let typed = words[..length].join(" ");
         RENAMED.iter().find(|(old, _)| *old == typed).copied()
@@ -124,7 +131,7 @@ pub fn find(args: &[OsString]) -> Option<(&'static str, &'static str)> {
 /// are named now.
 #[must_use]
 pub fn find_option(args: &[OsString]) -> Option<(String, String)> {
-    let words = leading_words(args).join(" ");
+    let words = leading_words(args).1.join(" ");
     RENAMED_OPTIONS.iter().find_map(|(command, old, new)| {
         let of_command = words
             .strip_prefix(command)

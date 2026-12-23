@@ -71,3 +71,15 @@ fn the_option_that_applied_a_collection_is_answered_with_collect() {
         ))
     );
 }
+
+#[test]
+fn help_of_a_kind_is_no_old_name() {
+    for kind in super::KINDS {
+        assert_eq!(find(&args(&["help", kind])), None, "{kind}");
+        assert_eq!(find(&args(&["--json", "help", kind])), None, "{kind}");
+    }
+    assert_eq!(
+        find(&args(&["destination"])),
+        Some(("destination", "list destinations"))
+    );
+}

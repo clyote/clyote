@@ -260,7 +260,7 @@ enum Command {
         #[arg(value_name = "SHELL")]
         shell: String,
     },
-    /// Print help for a command, or the command tree as JSON.
+    /// Print help for a command or a kind, or the command tree as JSON.
     Help(HelpArgs),
 }
 
@@ -805,6 +805,9 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     clyote_runtime::panic_hook::install();
     if let Some(code) = clyote_runtime::renamed::refusal(&args) {
+        return code;
+    }
+    if let Some(code) = commands::kinds::refusal(&args) {
         return code;
     }
     let args = clyote_runtime::cli::named(args, clyote_core::product::binary::CLI);

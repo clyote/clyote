@@ -10,7 +10,7 @@ use clyote_runtime::help::{CompanionInfo, HelpTree, run_help_command_with_compan
 
 #[derive(clap::Args)]
 pub(crate) struct HelpArgs {
-    /// Command path to describe, e.g. `list streams`.
+    /// A command such as `list streams`, or a kind: pipeline, manifest, stage or destination.
     #[arg(value_name = "COMMAND")]
     pub(crate) path: Vec<String>,
 }
@@ -148,6 +148,10 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
 }
 
 pub(crate) fn run(args: &HelpArgs, json: bool) -> ExitCode {
+    if let Some(kind) = super::kinds::asked(&args.path) {
+        let surfaces = if json { held_surfaces() } else { Vec::new() };
+        return super::kinds::help(kind, json, surfaces);
+    }
     let (companions, section) = if args.path.is_empty() {
         let (infos, text) = inspect_companions();
         (infos, Some(text).filter(|text| !text.is_empty()))

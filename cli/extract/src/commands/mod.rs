@@ -20,6 +20,7 @@ pub(crate) mod help;
 pub(crate) mod infer;
 mod insecure_transport;
 pub(crate) mod inspect;
+pub(crate) mod kinds;
 pub(crate) mod list;
 pub(crate) mod manifest;
 mod notify;

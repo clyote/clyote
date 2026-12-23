@@ -666,3 +666,55 @@ fn a_local_manifest_of_a_source_type_shadows_it_only_with_another_kind() {
     // A build without the files source ships no `files` manifest to shadow.
     assert_eq!(shadows(TICKETS), json!(clyote_destinations::READS_FILES));
 }
+
+/// A command starts with what to do; started with a kind, the command to write is the answer.
+#[test]
+fn a_kind_is_no_command_and_help_of_it_lists_the_commands() {
+    let empty = Scratch::new("kinds");
+    let output = clyote(&empty.0, &["pipeline", "run", "orders"]);
+    assert_eq!(output.status.code(), Some(64));
+    assert_eq!(stdout(&output), "");
+    assert_eq!(
+        stderr(&output),
+        "error: `pipeline run` is no command. Write `clyote run orders`.\n"
+    );
+    let output = clyote(&empty.0, &["manifest"]);
+    assert_eq!(output.status.code(), Some(64));
+    assert_eq!(
+        stderr(&output),
+        "error: `manifest` is no command: `clyote help manifest` lists what works on a manifest.\n"
+    );
+    let output = clyote(&empty.0, &["--json", "pipeline", "validate", "orders"]);
+    assert_eq!(output.status.code(), Some(64));
+    let refusal: Value = serde_json::from_str(&stderr(&output)).unwrap();
+    assert_eq!(
+        refusal["message"],
+        "`pipeline validate` is no command. Write `clyote validate pipeline orders`."
+    );
+
+    for (kind, line) in [
+        ("pipeline", "  clyote run PIPELINE"),
+        ("manifest", "  clyote validate manifest MANIFEST"),
+        ("stage", "  clyote run PIPELINE --stage STAGE"),
+        ("destination", "  clyote show destination DESTINATION"),
+    ] {
+        let output = clyote(&empty.0, &["help", kind]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert!(
+            stdout(&output).starts_with(&format!("Commands that work on a {kind}:\n\n")),
+            "{}",
+            stdout(&output)
+        );
+        assert!(stdout(&output).contains(line), "{}", stdout(&output));
+        let output = clyote(&empty.0, &["help", "--json", kind]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let tree = json_of(&output);
+        assert_eq!(tree["schema_version"], 1);
+        assert!(
+            tree["commands"]
+                .as_array()
+                .is_some_and(|commands| !commands.is_empty()),
+            "{tree}"
+        );
+    }
+}
