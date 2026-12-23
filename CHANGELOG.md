@@ -9,6 +9,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Added
 
+- Experimental: `provider: ollama` for `enrich` stages. With `name` alone the stage asks an Ollama server on this machine, with no key and no price, and `create stage --enrich-provider ollama --enrich-model NAME` writes it. An answer to a prompt that Ollama cut to fit the model's context is refused (`context_exceeded`). See [Enrich with a local model](docs/operations/enrich.md#enrich-with-a-local-model-experimental).
+- `enrich.<stage>.model.allow_private_http` accepts plain HTTP to a server on a private network, such as `http://ollama:11434` in Docker Compose, for `ollama` and `chat_completions`. Every address must be private when Clyote connects, and no key goes with it.
+- `clyote check` asks the model server of an `ollama` or `chat_completions` stage whether it has the model, without a generation.
+- The Compose example has an optional Ollama service.
 - `clyote validate` says what it checks: `validate pipeline [PIPELINE]`, `validate manifest [MANIFEST]` and `validate project FILE`. See [`clyote validate`](docs/reference/cli.md#clyote-validate).
 - `clyote validate` alone checks everything in the bundle: every pipeline with what it names and every manifest, one line each, and exit code 2 when any is invalid. With `--json` and more than one document it prints a list of reports. An empty folder is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.
 - `clyote help pipeline`, `help manifest`, `help stage` and `help destination` list every command that works on that kind, as lines ready to copy.
