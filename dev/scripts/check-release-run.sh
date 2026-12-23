@@ -76,6 +76,11 @@ EOF
 
 # Time-zone arithmetic is DuckDB's `icu` extension: it has to be inside the executable, since
 # nothing here can download it.
+mkdir -p manifests/duckdb
+cat >manifests/duckdb/manifest.yaml <<'EOF'
+api_version: clyote/v1
+kind: duckdb
+EOF
 cat >pipelines/back.yaml <<EOF
 api_version: clyote/v1
 kind: pipeline
@@ -92,14 +97,21 @@ destination:
 streams:
   - name: clyote_orders
     sync_mode: full_refresh
+    columns: [id, status, updated_at]
     where: updated_at < now() - INTERVAL '1 day' AND date_part('year', updated_at) = 2026
 output:
   prefix: back
   write_mode: overwrite
+  schema:
+    type: object
+    properties:
+      id: { type: integer }
+      status: { type: string }
+      updated_at: { type: string, format: date-time }
 EOF
 "$clyote" run --pipeline pipelines/back.yaml
 
-find out -name '*.jsonl' -exec cat {} + >rows.jsonl
+"$clyote" export --pipeline pipelines/back.yaml --jsonl >rows.jsonl
 cat rows.jsonl
 [ "$(wc -l <rows.jsonl)" -eq 2 ] || fail 'the DuckDB file did not give back the 2 rows of 2026'
 echo 'check-release-run: passed'
