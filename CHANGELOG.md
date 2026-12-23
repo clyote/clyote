@@ -16,6 +16,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - The MCP tool `validate` takes `manifest` beside `pipeline` and `serve_project`.
 - The MCP tools `create_manifest`, `detect_pagination` and `infer_schema` take `write`. With it, and on a server started with `--allow-effects`, they write the manifest file as the commands of the same names do, so an agent with no file tools can go from an API to a run. Without it they answer as before. See [Writing the manifest](docs/operations/mcp.md#writing-the-manifest).
 - `-s` (`--select`) names what a command works on, on every command that takes a pipeline: `-s orders`, or one part of it as `-s orders.transform`, `-s orders.enrich`, `-s orders.extract`, a stage (`-s orders.orders_clean`) or a stream (`-s orders.items`). The position stays as the short form: `clyote run orders` and `clyote run orders.orders_clean`. See [Naming a pipeline and a part](docs/reference/cli.md#naming-a-pipeline-and-a-part).
+- The `github` manifest ships in the binary: `clyote create pipeline <name> --source github` needs no download first, and a `--source` that no manifest has names the `create manifest --from-registry` command.
 - `clyote run -s orders customers` runs several pipelines, one after the other, each with its own run ID, report and exit status. It stops at the first that does not succeed and names the ones that did not run. `clyote run --all` runs every pipeline; it asks at a terminal and needs `--yes` elsewhere.
 
 ### Changed

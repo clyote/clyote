@@ -4,11 +4,11 @@
 //! step 2, the first that sends a request, in a scratch directory with `sh -e`, and then validates
 //! the pipeline by its name. The binary this test was built with is on `PATH` as `clyote`. The
 //! line of `## Install` that builds from source is checked against the default features of the
-//! `clyote` package. The later steps send requests to `pokeapi.co`, so the test runs none of
-//! them, and the ignored test runs every step:
+//! `clyote` package. The later steps send requests to `api.github.com`, so the test runs none of
+//! them, and the ignored test runs every step, without a token:
 //!
 //! ```sh
-//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote-extract --test readme_default_quickstart -- --ignored
+//! CLYOTE_LIVE_QUICKSTART=1 cargo test --locked -p clyote-extract --test readme_default_quickstart -- --ignored
 //! ```
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
 
@@ -149,27 +149,27 @@ fn the_quickstart_works_as_written_up_to_the_first_request() {
     let offline = &script[..script.find(FIRST_NETWORK_STEP).unwrap()];
     // The pipeline that step 1 wrote is named by position, offline.
     let stdout = succeeded(&scratch.run(&format!(
-        "{offline}\nclyote validate pipeline pokeapi-local\n"
+        "{offline}\nclyote validate pipeline github-issues\n"
     )));
     assert!(stdout.contains("1 stream selected."), "{stdout}");
     let bundle = scratch.0.join("target/quickstart");
     for document in [
-        "manifests/pokeapi/manifest.yaml",
-        "pipelines/pokeapi-local/pipeline.yaml",
+        "manifests/github/manifest.yaml",
+        "pipelines/github-issues/pipeline.yaml",
     ] {
         assert!(bundle.join(document).is_file(), "{document}");
     }
     assert!(
-        !bundle.join("pipelines/pokeapi-local/data").exists(),
+        !bundle.join("pipelines/github-issues/data").exists(),
         "create and validate write no data"
     );
 }
 
 #[test]
-#[ignore = "sends requests to pokeapi.co; set CLYOTE_LIVE_POKEAPI=1 and pass --ignored"]
-fn the_whole_quickstart_works_as_written_against_pokeapi() {
-    if std::env::var("CLYOTE_LIVE_POKEAPI").as_deref() != Ok("1") {
-        eprintln!("CLYOTE_LIVE_POKEAPI is not 1: no request sent");
+#[ignore = "sends requests to api.github.com; set CLYOTE_LIVE_QUICKSTART=1 and pass --ignored"]
+fn the_whole_quickstart_works_as_written_against_github() {
+    if std::env::var("CLYOTE_LIVE_QUICKSTART").as_deref() != Ok("1") {
+        eprintln!("CLYOTE_LIVE_QUICKSTART is not 1: no request sent");
         return;
     }
     let scratch = Scratch::new();
@@ -188,11 +188,18 @@ fn the_whole_quickstart_works_as_written_against_pokeapi() {
             .any(|line| line.starts_with("Run ") && line.ends_with(": succeeded")),
         "{stdout}"
     );
+    // The repository gains issues and records, so the count is not pinned.
+    assert!(
+        stdout.lines().any(|line| {
+            line.starts_with("Stream issues: ") && !line.starts_with("Stream issues: 0 ")
+        }),
+        "{stdout}"
+    );
     // Where the README says the rows are.
     assert!(
         scratch
             .0
-            .join("target/quickstart/pipelines/pokeapi-local/data")
+            .join("target/quickstart/pipelines/github-issues/data")
             .is_dir()
     );
 }
