@@ -234,6 +234,8 @@ pub struct ExecutionPlan {
     pub(super) request_observer: Option<Arc<dyn super::RequestObserver>>,
     /// The repair this plan runs instead of the stream's live read (`set_repair`).
     pub(super) repair: Option<super::RepairResolution>,
+    /// An idle run stores its record (`set_keep_idle_record`).
+    pub(super) keep_idle_record: bool,
     /// What a run may retain at once and how its batches are cut. Set by the caller; the
     /// default suits a general-purpose instance.
     pub(super) resources: super::ResourceLimits,
@@ -389,6 +391,12 @@ pub struct StreamDestinationOverride {
 }
 
 impl ExecutionPlan {
+    /// Store the record of a run that found nothing new, which otherwise only releases its lease.
+    /// For the run that follows a failure: without it the history would end in the failure.
+    pub fn set_keep_idle_record(&mut self) {
+        self.keep_idle_record = true;
+    }
+
     /// Build the common fenced-execution envelope around a plan compiled by a
     /// registered source-family adapter. The adapter owns parsing/execution;
     /// Clyote retains selection, sink, lease, cursor checkpoint, and destination
@@ -434,6 +442,7 @@ impl ExecutionPlan {
             freshness_observer: None,
             request_observer: None,
             repair: None,
+            keep_idle_record: false,
             resources: super::ResourceLimits::default(),
             shared_memory: None,
             parent_cache_bytes: super::ResourceLimits::default().parent_cache_bytes,
