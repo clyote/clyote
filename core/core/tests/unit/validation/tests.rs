@@ -954,3 +954,26 @@ fn pipeline_resources_validate_names_and_ranges() {
         mem_diag.message
     );
 }
+
+#[test]
+fn a_stream_of_a_manifest_refuses_where_by_name() {
+    let selections = vec![json!({"name": "orders", "sync_mode": "full_refresh", "where": "a = 1"})];
+    let mut errors = Vec::new();
+    validate_stream_selections(
+        &json!({"streams": [{"name": "orders"}]}),
+        Some(&selections),
+        &mut errors,
+    );
+    let at_where: Vec<_> = errors
+        .iter()
+        .filter(|error| error.path == "/streams/0/where")
+        .map(|error| error.code)
+        .collect();
+    assert_eq!(at_where, [crate::sources::row_filter::CODE_UNSUPPORTED]);
+    assert!(
+        errors
+            .iter()
+            .all(|error| error.code != "CLY-DOCUMENT-UNKNOWN-FIELD"),
+        "{errors:?}"
+    );
+}

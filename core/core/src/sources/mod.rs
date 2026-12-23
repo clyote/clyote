@@ -11,6 +11,7 @@ pub mod failure;
 pub mod failure_class;
 mod objects;
 pub use objects::SourceObjectStore;
+pub mod row_filter;
 mod sample;
 pub use sample::TableSample;
 pub mod warnings;
@@ -373,6 +374,12 @@ pub trait SourceAdapter: Send + Sync {
     /// What the rows are. No default: a table source also names its columns, see
     /// [`SourceSink::columns`](crate::protect::SourceSink::columns).
     fn record_shape(&self) -> RecordShape;
+
+    /// What this source takes in a stream's [`row_filter`] `where`. `None` (the default): the key
+    /// is refused, because the source does not read a table of a database.
+    fn where_rules(&self) -> Option<row_filter::WhereRules> {
+        None
+    }
 
     /// The `kind` of the manifest document this family reads. A Pipeline names a manifest by id,
     /// and the manifest's `kind` selects the adapter. It is the adapter ID unless a family names

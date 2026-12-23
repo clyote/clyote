@@ -28,6 +28,9 @@ url.workspace = true
 fluent-uri.workspace = true
 jsonwebtoken.workspace = true
 regex.workspace = true
+# The grammar a stream's `where` is read with. The version the engines already lock, so this adds
+# no crate to Cargo.lock.
+sqlparser = { version = "0.62.0", default-features = false, features = ["std"] }
 minijinja.workspace = true
 aes.workspace = true
 cbc = { workspace = true, features = ["block-padding"] }
