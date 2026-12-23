@@ -12,6 +12,9 @@ directory=$(cd "${1:?usage: check-release-run.sh <directory that holds clyote>}"
 clyote=$directory/clyote
 work=$(mktemp -d "${TMPDIR:-/tmp}/clyote-release-run.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+# The path without links and empty segments: TMPDIR of macOS ends with a slash, and a stream path
+# may hold no empty segment.
+work=$(cd "$work" && pwd -P)
 cd "$work"
 
 fail() {
