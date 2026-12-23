@@ -1,6 +1,6 @@
 # DuckDB destination
 
-Writes tables into one DuckDB database file. It needs the pinned DuckDB library; see [build features](../../operations/build-features.md).
+Writes tables into one DuckDB database file. The release archives and images have DuckDB inside `clyote`; a build of your own needs the pinned DuckDB library, see [build features](../../operations/build-features.md#duckdb-in-the-release).
 
 ## At a glance
 
@@ -8,7 +8,7 @@ Writes tables into one DuckDB database file. It needs the pinned DuckDB library;
 |---|---|
 | Evidence | Tested. |
 | Stability | Stable |
-| Cargo feature | `duckdb` |
+| Cargo feature | `duckdb` (in the release archives and images; not in a default build from source) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. By the primary key, in the DuckDB transaction; a unique index lets a deduplicating run touch only its own keys. |

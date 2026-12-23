@@ -2,20 +2,19 @@
 
 This page says how to schedule `clyote run` on AWS. **Nothing here was run.** No file in this repository creates AWS resources: the ECS Fargate templates were removed before any client used them ([ADR 50-3](../decisions/ADR-50-3-aws-azure-serverless-contracts.md)), and the JSON fragments below are written from the Clyote contract ([Orchestrators](orchestrators.md)) and from memory of the AWS documentation. Every statement about an AWS product is **unverified**: check it against the AWS documentation before you rely on it.
 
-The `s3` destination is **Emulator-tested** and has never run against Amazon S3 ([S3 destination](../reference/destinations/s3.md)). `awssm:` references to Secrets Manager need a build with the `aws-secrets` feature, which has never run against the live service ([deployment contract](deployment-contract.md#aws-secrets-manager-references)); otherwise give secrets as `env:` references and let the task definition inject them as environment variables.
+The `s3` destination is **Emulator-tested** and has never run against Amazon S3 ([S3 destination](../reference/destinations/s3.md)). `awssm:` references to Secrets Manager, which the release image reads, have never run against the live service ([deployment contract](deployment-contract.md#aws-secrets-manager-references)); otherwise give secrets as `env:` references and let the task definition inject them as environment variables.
 
 ## What the released image does not give an AWS deployment
 
-Two things the examples below depend on are not in the release image, and this page does not hide them.
+The release image has the `s3` destination, `s3://` streams of a `files` source and `awssm:` references. One thing the examples below depend on is not in it, and this page does not hide it.
 
-- **A build with the `s3` feature.** The release image is the default build (`http`, `gcs`, `localfs`, `secrets`, `otel-otlp`: see [build features](build-features.md)). It has no `s3` destination, so a pipeline with `type: s3` is refused with `CLY-TYPE-NOT-COMPILED`. Build your own image with `CLYOTE_FEATURES` naming the features of `clyote` you need (it replaces the defaults, so list `full`, `localfs` and `otel-otlp` too if you want them; for example `full,http,s3,localfs`, and `aws-secrets` for `awssm:`), as in [the deployment contract](deployment-contract.md#image). The same feature opens an `s3://` stream of a `files` source.
-- **A pipeline document it can read.** The pipeline argument takes a file path, a bare name that resolves under `CLYOTE_CONFIG_DIR`, or a `gs://` object of the bundle that a Cloud Storage control path reads ([external configuration](clyote-config-outside-image.md)). It does **not** take an `s3://` URI: since 0.1.9 an `s3://` or `az://` prefix is a place a `files` *source* reads its input from, which is a different thing from where the pipeline document is read, and nothing in `clyote` fetches a pipeline document from Amazon S3. Put the bundle where the container finds it as a file: bake it into your own image layer on top of the build above (the example below), or mount it from a volume you populate (unverified on ECS: how a volume is mounted and populated).
+- **A pipeline document it can read.** The pipeline argument takes a file path, a bare name that resolves under `CLYOTE_CONFIG_DIR`, or a `gs://` object of the bundle that a Cloud Storage control path reads ([external configuration](clyote-config-outside-image.md)). It does **not** take an `s3://` URI: since 0.1.9 an `s3://` or `az://` prefix is a place a `files` *source* reads its input from, which is a different thing from where the pipeline document is read, and nothing in `clyote` fetches a pipeline document from Amazon S3. Put the bundle where the container finds it as a file: bake it into your own image layer on top of the release image (the example below), or mount it from a volume you populate (unverified on ECS: how a volume is mounted and populated).
 
 ## The shape: EventBridge Scheduler to an ECS Fargate task
 
 One scheduled call starts one Fargate task that runs `clyote run` once and exits.
 
-- **Image.** Your own image (see above), built from `deploy/Dockerfile`. Its entrypoint is `tini -- clyote`, so the container override is the argument list, not a command that starts with `clyote`.
+- **Image.** The release image with your bundle in a layer on top of it (the example below). Its entrypoint is `tini -- clyote`, so the container override is the argument list, not a command that starts with `clyote`.
 - **Key.** Use the scheduler's context attribute for the schedule time, so the key is stable for one occurrence and for a scheduler retry of it: `eventbridge:<aws.scheduler.scheduled-time>` (unverified: the attribute name and its format; a key is 1 to 128 characters of `[A-Za-z0-9._:-]`, so check that the rendered time contains no other character, for example a `+`).
 - **Retry.** A failure is final for its key. Do not give the schedule a retry policy that starts the task again with the same key unless you want the stored failure back. Leave the scheduler's retry at its default only if a re-delivery of one occurrence is acceptable; it is, for an incremental stream with a cursor (the same key returns the stored outcome), and it is a stored failure for a failed run.
 - **Cancel.** A stopped task receives SIGTERM, then SIGKILL after the container's `stopTimeout` (unverified: 30 seconds by default, longer values allowed). Give Clyote 30 seconds so it can record `cancelled`.
@@ -60,13 +59,13 @@ One scheduled call starts one Fargate task that runs `clyote run` once and exits
 }
 ```
 
-The pipeline reads the secret as `env:SOURCE_API_TOKEN`. The task definition injects it; a default build does not call Secrets Manager.
+The pipeline reads the secret as `env:SOURCE_API_TOKEN`. The task definition injects it, and `clyote` does not call Secrets Manager for an `env:` reference.
 
 The bundle is in the image, not in a bucket. A derived image adds it as a layer; the folder layout is the one `clyote create pipeline` writes (`pipelines/<id>/pipeline.yaml` beside `manifests/<id>/manifest.yaml`), under `config/` of the configuration root:
 
 ```dockerfile
-# Example only, not built. <your-clyote-image> is the image you built with the s3 feature.
-FROM <your-clyote-image>
+# Example only, not built. The release image, by digest.
+FROM ghcr.io/clyote/clyote@sha256:<image-digest>
 COPY --chown=65532:65532 bundle/ /etc/clyote/config/
 ```
 

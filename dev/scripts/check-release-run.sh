@@ -61,10 +61,10 @@ destination:
     path: $work/warehouse.duckdb
 streams:
   - name: orders
-    sync_mode: full_refresh
+    sync_mode: incremental
 output:
   table_prefix: clyote
-  write_mode: overwrite
+  write_mode: append
   schema:
     type: object
     properties:

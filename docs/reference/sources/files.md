@@ -5,7 +5,7 @@
 | Fact | files |
 |---|---|
 | Status | Tested. |
-| Cargo feature | `files` |
+| Cargo feature | `files` (in the `clyote` executable by default) |
 | Sync modes | `full_refresh`, `incremental` (the cursor is the family's own token over the objects it has read). |
 | Change capture | No. |
 | What a stream is | The objects under one prefix of a bucket, a container or a local directory: `parquet`, `csv`, `json`, `jsonl`, `avro`, `orc` or `xlsx`. |
@@ -90,7 +90,7 @@ opened before the document is valid.
 Together with the `files` feature itself. A build without the feature of a store refuses the scheme when the
 document is loaded, before any store is opened or any object listed, with `CLY-FILES-SCHEME-UNSUPPORTED`
 whose message names the feature (`An s3:// stream path needs a build with the s3 feature, and this build was
-compiled without it.`) and whose hint names the schemes. Rebuild with the feature, or point the stream at a
+compiled without it.`) and whose hint names the schemes. The release has all three stores. Rebuild with the feature, or point the stream at a
 store the build reads.
 
 Every store is read the same way. A stream lists its prefix through the store's own listing, reads

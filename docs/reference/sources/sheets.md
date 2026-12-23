@@ -5,7 +5,7 @@
 | Fact | sheets |
 |---|---|
 | Status | Experimental. |
-| Cargo feature | `sheets` |
+| Cargo feature | `sheets` (in the `clyote` executable by default) |
 | Sync modes | `full_refresh` only. A tab has no cursor, so `incremental` is refused. |
 | Change capture | No. |
 | What a stream is | One tab of one spreadsheet. The source is read-only. |

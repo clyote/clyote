@@ -6,7 +6,7 @@ Incremental reads need a cursor: a stream declares a `cursor_field` ([database c
 
 | Type | Reads | Sync modes | Change capture | Status | Feature |
 |---|---|---|---|---|---|
-| [`api`](api.md) | An HTTP API described by a manifest | `full_refresh`, `incremental` (cursor) | none | Tested | `http` (default) |
+| [`api`](api.md) | An HTTP API described by a manifest | `full_refresh`, `incremental` (cursor) | none | Tested | `http` |
 | [`gtfs-realtime`](gtfs-realtime.md) | GTFS Realtime feeds (vehicle positions, trip updates, alerts); a shipped `api` manifest | `full_refresh`, `incremental` (header time) | none | Experimental | `protobuf` |
 | [`postgres`](postgres.md) | Tables | `full_refresh`, `incremental` (cursor) | logical replication: Experimental | Tested | `postgres` |
 | [`mysql`](mysql.md) | Tables | `full_refresh`, `incremental` (cursor) | binlog: Experimental | Tested | `mysql` |
@@ -17,7 +17,7 @@ Incremental reads need a cursor: a stream declares a `cursor_field` ([database c
 | [`files`](files.md) | Parquet, CSV, JSON, JSONL, Avro, ORC and Excel objects under a local directory, `gs://`, `s3://` or `az://` prefix | `full_refresh`, `incremental` | none | Tested (a local directory, `gs://`); `s3://` and `az://` against emulators only | `files`, with `gcs`, `s3` or `azure` for a store |
 | [`view`](view.md) | Another pipeline's committed view; read by a transform stage | `incremental` | none | Tested | `view` |
 
-**What a build reads.** The default build of `clyote` reads `api`, `files` (a local directory, `gs://`, `s3://` and `az://`), `bigquery`, `postgres`, `mysql` and `mssql`. `duckdb` and `sheets` are optional Cargo features, and a build without one refuses a Pipeline that uses the type with `CLY-TYPE-NOT-COMPILED` ([build features](../../operations/build-features.md)). A slim build without the transform and enrich stages also leaves out `files` and `view`. `view` is read only by the stages that `clyote run` runs.
+**What a build reads.** The release archives and images read every type on this page. A default build from source reads all of them but `duckdb`, which is a Cargo feature of its own, and a build without a feature refuses a Pipeline that uses the type with `CLY-TYPE-NOT-COMPILED` ([build features](../../operations/build-features.md)). A slim build without the transform and enrich stages also leaves out `files` and `view`. `view` is read only by the stages that `clyote run` runs.
 
 ## Cursor columns of database sources
 

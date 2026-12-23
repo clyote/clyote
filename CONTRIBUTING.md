@@ -61,6 +61,11 @@ Set `DUCKDB_LIB_DIR` to an absolute path of a directory that holds the matching 
 - macOS with Homebrew: set `DUCKDB_LIB_DIR=/opt/homebrew/lib` and `DYLD_LIBRARY_PATH=/opt/homebrew/lib`,
   only when that directory holds libduckdb 1.5.6.
 
+The release does not link that library: `deploy/build-duckdb.sh <dir>` compiles DuckDB from its source into one
+static library, which `deploy/build-binaries.sh` links when `DUCKDB_LIB_DIR` names `<dir>`. It takes a C++
+compiler, CMake and several minutes, and development builds do not need it. A change of the `duckdb` crate
+changes the version and the commit in that script in the same commit; a test checks that they agree.
+
 ## Checks before a pull request
 
 Run the gate from the repository root. `.github/workflows/gate.yml` calls the same script, step by step.

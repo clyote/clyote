@@ -5,7 +5,7 @@
 | Fact | view |
 |---|---|
 | Status | Tested. |
-| Cargo feature | `view` |
+| Cargo feature | `view` (in the `clyote` executable by default) |
 | Sync modes | `incremental` only. |
 | Change capture | No. |
 | What a stream is | One stream of the committed view of another pipeline in the same deployment (Avro or Parquet objects). |
