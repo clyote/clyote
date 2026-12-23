@@ -127,6 +127,21 @@ impl Undelivered {
     }
 }
 
+/// Refuses, before the API is read, the id of a manifest this binary ships: a new manifest under it
+/// would make the id mean two things, and `create pipeline` would refuse it.
+pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
+    if crate::commands::source::shipped(id).is_none() {
+        return Ok(());
+    }
+    Err(vec![refusal(
+        "CLY-MANIFEST-ID-AMBIGUOUS",
+        "/id",
+        format!(
+            "{id} is a manifest this binary ships: choose another name, or read it with `clyote create pipeline NAME --source {id}`."
+        ),
+    )])
+}
+
 /// Refuses, before the API is read, a target that [`deliver`] could not write: a path that is taken
 /// without `--force`, or a folder no file can be made in. Nothing is left behind.
 pub(crate) fn check_target(target: &Path, force: bool) -> Result<(), Vec<Problem>> {

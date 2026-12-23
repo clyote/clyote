@@ -13,6 +13,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Changed
 
+- `clyote create manifest NAME`, with `--url` or `--from-openapi`, refuses the name of a manifest the binary ships (`CLY-MANIFEST-ID-AMBIGUOUS`). Before, it wrote a manifest that `clyote create pipeline` then refused.
 - Over MCP, on a server started with `--allow-pipeline`, `create_manifest` with `from_registry` is refused when a listed Pipeline reads that manifest.
 
 ### Fixed
