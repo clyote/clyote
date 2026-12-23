@@ -169,7 +169,7 @@ pub(crate) fn summary_lines(stream: &StreamNulls, show_run: &str) -> Vec<String>
 /// The command that shows one run of the Pipeline named `pipeline`.
 pub(crate) fn show_run_command(pipeline: &str, run_id: &str) -> String {
     format!(
-        "{} show run {pipeline} {run_id}",
+        "{} show run {run_id} --pipeline {pipeline}",
         clyote_core::product::command::CLI
     )
 }

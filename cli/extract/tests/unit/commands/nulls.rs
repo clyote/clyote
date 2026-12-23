@@ -28,7 +28,7 @@ fn the_summary_says_one_line_a_field_with_the_command_that_finds_its_rows() {
     let mut cut = cut_for_summary(nulls).remove("items").unwrap();
     cut.fields[0].find_rows = Some(query_command("orders", "items", &cut.fields[0].raw_ids));
     assert_eq!(
-        summary_lines(&cut, "clyote show run orders r1"),
+        summary_lines(&cut, "clyote show run r1 --pipeline orders"),
         [
             "  amount: 12 value(s) written as null (not the declared type). Find the rows: clyote query orders \"SELECT * FROM items WHERE _clyote_raw_id IN ('id-0','id-1','id-2')\""
         ]
@@ -42,9 +42,24 @@ fn the_summary_stops_at_five_fields_and_says_how_many_more_there_are() {
         .collect();
     let mut nulls = stream(fields);
     nulls.other_fields = 4;
-    let lines = summary_lines(&nulls, "clyote show run orders r1");
+    let lines = summary_lines(&nulls, "clyote show run r1 --pipeline orders");
     assert_eq!(lines.len(), 6);
-    assert_eq!(lines[5], "  and 7 more field(s): clyote show run orders r1");
+    assert_eq!(
+        lines[5],
+        "  and 7 more field(s): clyote show run r1 --pipeline orders"
+    );
+}
+
+#[test]
+fn the_commands_are_written_as_the_cli_takes_them() {
+    assert_eq!(
+        show_run_command("orders", "r1"),
+        "clyote show run r1 --pipeline orders"
+    );
+    assert_eq!(
+        query_command("orders", "items", &["a".to_owned(), "b".to_owned()]),
+        "clyote query orders \"SELECT * FROM items WHERE _clyote_raw_id IN ('a','b')\""
+    );
 }
 
 #[test]

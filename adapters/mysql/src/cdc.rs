@@ -805,7 +805,6 @@ struct Delivered {
     bytes: usize,
 }
 
-/// Give the sink the records gathered for a stream.
 /// The records of the next page of a stream, and what was written as null in them.
 #[derive(Default)]
 struct Batch {
@@ -820,6 +819,7 @@ impl Batch {
     }
 }
 
+/// Give the sink the records gathered for a stream.
 fn flush(
     batch: &mut Batch,
     delivered: &mut Delivered,
