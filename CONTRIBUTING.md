@@ -1,6 +1,8 @@
 # Contributing to Clyote
 
 Thank you for helping. Clyote is a personal open-source project with a single maintainer (see [GOVERNANCE.md](GOVERNANCE.md)), and pull requests from outside are welcome. Product code and tests are Rust. An API is a manifest (`kind: manifest`), written as YAML, so adding an API needs no Rust.
+A question or a loose idea goes to [Discussions](https://github.com/clyote/clyote/discussions); a bug or a request with a clear shape is an [issue](https://github.com/clyote/clyote/issues/new/choose).
+
 Read the [README](README.md), the [glossary](docs/reference/glossary.md) and the [build features guide](docs/operations/build-features.md) first. Take part under the [Code of Conduct](CODE_OF_CONDUCT.md). Report a security problem privately, never in an issue or a pull request: see [SECURITY.md](SECURITY.md).
 
 ## How a change gets merged

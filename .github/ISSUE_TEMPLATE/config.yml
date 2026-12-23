@@ -3,6 +3,9 @@ contact_links:
   - name: Report a security vulnerability (private)
     url: https://github.com/clyote/clyote/security/advisories/new
     about: Do not open an issue for a vulnerability. Report it privately here; see SECURITY.md.
+  - name: Ask a question or share an idea
+    url: https://github.com/clyote/clyote/discussions
+    about: How do I, can it, what if. Answers stay public for the next person who searches.
   - name: Documentation
     url: https://github.com/clyote/clyote/blob/main/docs/README.md
     about: Guides and reference for every command, document and diagnostic code.

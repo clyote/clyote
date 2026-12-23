@@ -234,7 +234,7 @@ The two index pages also say what the tests ran against:
 
 ## Contributing
 
-Bugs, questions and ideas are welcome as [issues](https://github.com/clyote/clyote/issues); [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and open a pull request. Report a vulnerability [in private](SECURITY.md). The project is run as [GOVERNANCE.md](GOVERNANCE.md) says, under a [Code of Conduct](CODE_OF_CONDUCT.md).
+Ask a question or share an idea in [Discussions](https://github.com/clyote/clyote/discussions), and report a bug as an [issue](https://github.com/clyote/clyote/issues/new/choose); [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and open a pull request. Report a vulnerability [in private](SECURITY.md). The project is run as [GOVERNANCE.md](GOVERNANCE.md) says, under a [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Thank you to everyone who has contributed:
 
