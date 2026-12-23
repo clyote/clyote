@@ -5,7 +5,7 @@
 //! The extract-and-load runtime holds no transform and no model code. Each stage runs as a child,
 //! a command of its surface found by the companion lookup (the surface of this executable, else a
 //! file beside it, else `CLYOTE_<TOOL>_BIN`). A stage takes its own lease and commits its own
-//! outputs, so a failed stage never undoes the extraction, and `run --stage` runs it again alone.
+//! outputs, so a failed stage never undoes the extraction, and `run PIPELINE.STAGE` runs it again alone.
 //!
 //! - **Order.** `clyote_core::transform::run_order`: a stage follows the stages it reads.
 //! - **Before the extraction.** Every stage that will run is checked with the tool's own offline
@@ -45,13 +45,14 @@ use clyote_runtime::exit::{
     PIPELINE_ACTIVE,
 };
 use clyote_runtime::invocation::logical_run_id;
+use clyote_runtime::pipeline_arg::Part;
 use clyote_runtime::result::{self, Console};
 use clyote_runtime::view;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::log;
-use super::run::{RunArgs, RunHost, RunStep, Tail};
+use super::run::{RunArgs, RunHost, Tail};
 
 /// The code of a run whose extraction committed and a stage failed.
 const STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
@@ -130,7 +131,7 @@ pub(crate) fn check_served(pipeline: &Path, listed: &[String]) -> Result<Vec<Str
 pub(crate) fn of(args: &RunArgs) -> Option<Stages> {
     let path = args.pipeline.as_deref()?;
     let document = clyote_core::read_document_value(path, "pipeline").ok()?;
-    let asked = args.plan || args.stage.is_some() || args.step.is_some();
+    let asked = args.plan || !args.parts.is_empty();
     if !asked && !has_stages(&document) {
         return None;
     }
@@ -167,53 +168,9 @@ pub(crate) fn asked(
     console: &mut dyn Console,
     host: &RunHost<'_>,
 ) -> u8 {
-    if let Some(stage) = &args.stage {
-        let Some(step) = stages.steps.iter().find(|step| step.id == *stage) else {
-            let ids: Vec<String> = stages.steps.iter().map(|step| step.id.clone()).collect();
-            console.err(&verbs::missing(stage, &ids));
-            return refuse(console, args, host, "configuration_invalid");
-        };
-        if !args.backfill.is_empty() && !kind::of(step.tool).costs_money {
-            console.err(&format!(
-                "--backfill fills analysis fields and classifications of an enrich stage; {} has none.",
-                name(step)
-            ));
-            return refuse(console, args, host, "configuration_invalid");
-        }
-        if !args.plan && !stages.runs(step, args) {
-            // A person reads the coded refusal alone, which says the same.
-            if args.json {
-                console.err(&format!(
-                    "{} calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
-                    name(step)
-                ));
-            }
-            return refuse(console, args, host, ENRICH_NOT_ALLOWED);
-        }
-    }
-    if let Some(one) = args.step {
-        if one == RunStep::Extract && stages.in_place {
-            return refuse(console, args, host, NO_EXTRACTION);
-        }
-        if let Some(tool) = one.tool() {
-            if !stages.steps.iter().any(|step| step.tool == tool) {
-                console.err(&format!(
-                    "This Pipeline has no {} step. It has: {}.",
-                    tool.key(),
-                    stages.step_names().join(", ")
-                ));
-                return refuse(console, args, host, STEP_ABSENT);
-            }
-            if !args.plan && stages.listed(args).any(|step| !stages.runs(step, args)) {
-                // A person reads the coded refusal alone, which says the same.
-                if args.json {
-                    console.err(&format!(
-                        "The {} step calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
-                        tool.key()
-                    ));
-                }
-                return refuse(console, args, host, ENRICH_NOT_ALLOWED);
-            }
+    for part in &args.parts {
+        if let Err(code) = check_part(stages, part, args, console) {
+            return refuse(console, args, host, code);
         }
     }
     if args.plan {
@@ -221,6 +178,69 @@ pub(crate) fn asked(
     } else {
         run(stages, args, console, host)
     }
+}
+
+/// Whether this Pipeline and these options can run the part named; else the code of the refusal,
+/// after what a code alone does not say is printed.
+fn check_part(
+    stages: &Stages,
+    part: &Part,
+    args: &RunArgs,
+    console: &mut dyn Console,
+) -> Result<(), &'static str> {
+    match part {
+        Part::Stage(stage) | Part::Word(stage) | Part::Stream(stage) => {
+            let Some(step) = stages.steps.iter().find(|step| step.id == *stage) else {
+                let ids: Vec<String> = stages.steps.iter().map(|step| step.id.clone()).collect();
+                console.err(&verbs::missing(stage, &ids));
+                return Err("configuration_invalid");
+            };
+            if !args.backfill.is_empty() && !kind::of(step.tool).costs_money {
+                console.err(&format!(
+                    "--backfill fills analysis fields and classifications of an enrich stage; {} has none.",
+                    name(step)
+                ));
+                return Err("configuration_invalid");
+            }
+            if !args.plan && !stages.runs(step, args) {
+                // A person reads the coded refusal alone, which says the same.
+                if args.json {
+                    console.err(&format!(
+                        "{} calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
+                        name(step)
+                    ));
+                }
+                return Err(ENRICH_NOT_ALLOWED);
+            }
+        }
+        Part::Extract => {
+            if stages.in_place {
+                return Err(NO_EXTRACTION);
+            }
+        }
+        Part::Tool(tool) => {
+            if !stages.steps.iter().any(|step| step.tool == *tool) {
+                console.err(&format!(
+                    "This Pipeline has no {} step. It has: {}.",
+                    tool.key(),
+                    stages.step_names().join(", ")
+                ));
+                return Err(STEP_ABSENT);
+            }
+            let mut of_tool = stages.listed(args).filter(|step| step.tool == *tool);
+            if !args.plan && of_tool.any(|step| !stages.runs(step, args)) {
+                // A person reads the coded refusal alone, which says the same.
+                if args.json {
+                    console.err(&format!(
+                        "The {} step calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
+                        tool.key()
+                    ));
+                }
+                return Err(ENRICH_NOT_ALLOWED);
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Stages {
@@ -232,19 +252,22 @@ impl Stages {
     }
 
     /// The stages left to run here: those `clyote serve` runs as entries of their own are not,
-    /// `--stage` leaves its one, and `--step` those of its tool, which is none for the
-    /// extraction.
+    /// and a run of parts leaves the stages they name.
     fn listed<'a>(&'a self, args: &'a RunArgs) -> impl Iterator<Item = &'a Step> {
         self.steps.iter().filter(|step| {
             !args.skip_stages.contains(&step.id)
-                && args.stage.as_ref().is_none_or(|stage| *stage == step.id)
-                && args.step.is_none_or(|one| one.tool() == Some(step.tool))
+                && (args.parts.is_empty()
+                    || args.parts.iter().any(|part| match part {
+                        Part::Stage(id) => *id == step.id,
+                        Part::Tool(tool) => *tool == step.tool,
+                        Part::Extract | Part::Stream(_) | Part::Word(_) => false,
+                    }))
         })
     }
 
     /// Whether the run of `args` has an extraction.
     fn extracts(&self, args: &RunArgs) -> bool {
-        !self.in_place && args.stage.is_none() && args.step.is_none_or(|one| one.tool().is_none())
+        !self.in_place && (args.parts.is_empty() || args.parts.contains(&Part::Extract))
     }
 
     /// The steps the Pipeline has, as `--step` names them.
@@ -357,7 +380,7 @@ pub(crate) fn run(
         .pipeline
         .as_deref()
         .expect("stages were read from a Pipeline");
-    if args.step == Some(RunStep::Extract) {
+    if args.parts == [Part::Extract] {
         return super::run::extract_alone(args, console, host);
     }
     // A view or files source has no extraction for `parallel` to set.
@@ -549,13 +572,13 @@ fn stage_command(pipeline: &str, step: &Step, plan: bool) -> String {
         (false, true) => " --with-enrich",
         (false, false) => "",
     };
-    format!("{CLI} run {pipeline} --stage {}{option}", step.id)
+    format!("{CLI} run {pipeline}.{}{option}", step.id)
 }
 
 /// The line that says the labels of `operation` of the stage `id` come first, with the command.
 fn label_step(pipeline: &Path, id: &str, operation: &str) -> String {
     format!(
-        "Stage {id} needs approved labels for {operation}: {CLI} enrich taxonomy propose {} --stage {id} --operation {operation} (it ends with the approve command).",
+        "Stage {id} needs approved labels for {operation}: {CLI} enrich taxonomy propose {}.{id} --operation {operation} (it ends with the approve command).",
         quoted(pipeline)
     )
 }
@@ -733,7 +756,7 @@ fn apply<'a>(
                     console.out(&label_step(pipeline, &step.id, operation));
                 }
                 // A step run alone that read nothing may run before the step it reads.
-                if args.step.is_some()
+                if !args.parts.is_empty()
                     && answer["idle"] == true
                     && answer["reused"] != true
                     && let Some(before) = stages.step_before(step)
@@ -744,7 +767,7 @@ fn apply<'a>(
                         ""
                     };
                     console.out(&format!(
-                        "  If the {before} step has not committed yet, run it first: {CLI} run {shown} --step {before}{paid}"
+                        "  If the {before} step has not committed yet, run it first: {CLI} run {shown}.{before}{paid}"
                     ));
                 }
             }
@@ -816,7 +839,7 @@ fn apply<'a>(
         && !args.json
     {
         console.out(&format!(
-            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run {shown} --plan --stage {first}`, then run with --with-enrich.",
+            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run {shown}.{first} --plan`, then run with --with-enrich.",
             pending.join(", ")
         ));
         for id in &pending {

@@ -67,11 +67,13 @@ def _run(cmd: list[str]) -> tuple[int, str, str]:
     return proc.returncode, stdout, stderr
 
 
-def run_once(*options: str) -> dict:
-    """One try of a task: `clyote run` of the Pipeline with `options`, under the key of this try."""
+def run_once(*options: str, step: str = "") -> dict:
+    """One try of a task: `clyote run` of the Pipeline, or of its part `step`, with `options`, under the
+    key of this try."""
     logger = get_run_logger()
     key = next_idempotency_key(f"prefect-{flow_run.id}", max(task_run.run_count - 1, 0))
-    cmd = ["clyote", "run", PIPELINE_PATH, *options, "--idempotency-key", key, "--json"]
+    selected = f"{PIPELINE_PATH}.{step}" if step else PIPELINE_PATH
+    cmd = ["clyote", "run", selected, *options, "--idempotency-key", key, "--json"]
     for attempt in range(BUSY_ATTEMPTS):
         code, stdout, stderr = _run(cmd)
         outcome = classify(code, stdout, stderr)

@@ -28,9 +28,7 @@ main:
               containerOverrides:
                 - args:
                     - "run"
-                    - ${pipeline_path}
-                    - "--step"
-                    - "extract"
+                    - ${pipeline_path + ".extract"}
                     - "--idempotency-key"
                     - ${idempotency_key}
                     - "--json"
@@ -48,9 +46,7 @@ main:
               containerOverrides:
                 - args:
                     - "run"
-                    - ${pipeline_path}
-                    - "--step"
-                    - "transform"
+                    - ${pipeline_path + ".transform"}
                     - "--idempotency-key"
                     - ${idempotency_key}
                     - "--json"
@@ -68,9 +64,7 @@ main:
               containerOverrides:
                 - args:
                     - "run"
-                    - ${pipeline_path}
-                    - "--step"
-                    - "enrich"
+                    - ${pipeline_path + ".enrich"}
                     - "--with-enrich"
                     - "--idempotency-key"
                     - ${idempotency_key}

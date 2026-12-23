@@ -93,9 +93,11 @@ fn a_continued_cursor_names_what_changed_and_the_ways_to_cover_the_window() {
     assert_eq!(warned[0].outcome, "continued");
     assert!(warned[0].message.contains("cursor field (date -> created)"));
     assert!(warned[0].message.contains("continued from it"));
-    assert!(warned[0].action.contains(
-        "clyote repair <pipeline.yaml> --plan --stream <stream> --from <instant> --to <instant>"
-    ));
+    assert!(
+        warned[0].action.contains(
+            "clyote repair <pipeline.yaml>.<stream> --plan --from <instant> --to <instant>"
+        )
+    );
     assert!(warned[0].action.contains("lookback"));
     assert!(warned[0].action.contains("clyote reset state"));
     assert!(

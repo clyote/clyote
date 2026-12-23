@@ -11,7 +11,7 @@ and the MCP server. Transform stages run under `clyote run`; the other three are
 | Code | Meaning |
 |---|---|
 | 0 | Command succeeded. |
-| 1 | A non-run operation was unsuccessful or returned a negative result, such as an operator lookup that found nothing or a failed `clyote sample --stage` command. |
+| 1 | A non-run operation was unsuccessful or returned a negative result, such as an operator lookup that found nothing or a failed sample of a stage. |
 | 2 | Invalid configuration or a command refused before it could start. |
 | 3 | A run or run-like operation started and failed. It also covers a run whose outcome is unknown (`commit_outcome_unknown`): the exit code does not tell the two apart, so read `status` in the `--json` result. It also covers `clyote run` when the extraction committed and a stage failed (`CLY-RUN-STAGE-FAILED`): the `status` of the result is then still `succeeded`, because the rows of the extraction are committed, so read `code` and the status of each stage. The same key runs only what did not finish. A failed run needs a new idempotency key; an unknown outcome needs the same key again, after `clyote status` shows what the commit did. A failed `clyote run --json` says in `retryable` and `retry_class` whether running it again can end differently ([Can this failure be retried](../operations/run-status-and-logs.md#can-this-failure-be-retried)); the code is the same either way. |
 | 4 | A run was cancelled. |
@@ -49,31 +49,32 @@ says how, never what. Every command takes the global `--json`.
 | `clyote detect pagination <manifest> [--stream S]` | Probes how the API of a manifest pages and writes what it finds; `--plan` writes nothing. | the manifest |
 | `clyote infer schema <manifest>` | Infers each stream's schema from a sample of the API of a manifest; `--plan` writes nothing. | the manifest |
 | `clyote validate` | Checks everything in the bundle, offline: every pipeline with what it names and every manifest ([below](#clyote-validate)). | nothing |
-| `clyote validate pipeline [pipeline]` | One pipeline, with its source, destination and stages; `--stage NAME` checks one stage. | nothing |
+| `clyote validate pipeline [pipeline]` | One pipeline, with its source, destination and stages; `pipeline.stage` checks one stage. | nothing |
 | `clyote validate manifest [manifest]` | One manifest alone. | nothing |
 | `clyote validate project <file>` | One serve project and every pipeline it lists. | nothing |
 | `clyote check [pipeline] [--only source\|destination] [--notify] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). | nothing |
 | `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
-| `clyote run [pipeline]` | Runs a pipeline. | the destination |
+| `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. | the destination |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` or `interval_seconds` of each pipeline the file lists and starts the runs itself. `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. | the destination |
 | `clyote status [pipeline]` | The last run of a pipeline. | nothing |
 | `clyote export [pipeline] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)). | `--out` |
 | `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental). | nothing |
-| `clyote repair [pipeline] --stream S --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
-| `clyote reset state [pipeline] --stream S` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. | the state |
+| `clyote repair pipeline.stream --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
+| `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. | the state |
 
 The bundle is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children. An old command name, such as `pipeline create` or `dry-run`, is refused
 with exit code 64 and the command that replaces it.
 
-## Naming a pipeline
+## Naming a pipeline and a part
 
-`run`, `validate pipeline`, `check`, `sample`, `status`, `export`, `query`, `repair`, `reset state`, `show pipeline`,
-`show state`, `list streams`, `list runs` and `list repairs` take the pipeline as an argument, as do the
-`transform` and `enrich` commands that read one:
+`run`, `validate pipeline`, `check`, `sample`, `status`, `export`, `query`, `repair`, `reset state`, `remove pipeline`,
+`show pipeline`, `show state`, `list streams`, `list runs` and `list repairs` take the pipeline as an argument, as do
+`serve` and the `ops` and `enrich` commands that read one. `-s` (`--select`) says the same with an option:
 
 ```sh
 clyote run orders
+clyote run -s orders
 ```
 
 A value that is an existing file, has a path separator or ends in `.yaml`, `.yml` or `.json` is a file.
@@ -81,8 +82,65 @@ Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml` in the cu
 under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/clyote`, else
 `~/.config/clyote`, in its `config/` folder). A name no pipeline has lists the names that exist and exits 64.
 With no argument and exactly one pipeline, the command uses it and says which; `query` always takes the name.
-The `--pipeline <file>` option of 0.2.0 still works on these commands until 0.4.0. It is left out of the help, and
-giving it together with the argument is a usage error.
+
+### Parts of a pipeline
+
+A part is written after the name and a dot, in the argument or after `-s`:
+
+| Written | The part |
+|---|---|
+| `orders.extract` | The extraction. |
+| `orders.transform`, `orders.enrich` | Every stage of that tool. |
+| `orders.orders_clean` | The stage `orders_clean`. |
+| `orders.items` | The stream `items`, also as `orders.sales/items` with its namespace. |
+
+```sh
+clyote run orders.orders_clean
+clyote sample orders.orders_clean
+clyote repair orders.items --from 2026-01-01 --plan
+clyote export -s orders.items --jsonl
+```
+
+A file takes a part too: `pipelines/orders/pipeline.yaml.extract`. A pipeline name, a stage or a stream may
+hold a dot: the longest pipeline name the value starts with is the pipeline, and the rest is the part. A word
+that names both a stage and a stream is refused; write `orders.transform.<word>` for the stage and
+`orders.extract.<word>` for the stream.
+
+A command takes only the parts it works on, and says so for any other: `run` takes `extract`, `transform`,
+`enrich` and stages, and cannot run one stream alone yet; `sample`, `status`, `show pipeline` and
+`validate pipeline` take a stage; `repair`, `reset state` and `ops repartition` take a stream; `export` takes a
+stage or a stream. An enrich part calls a model, so `run` needs `--with-enrich` with it.
+
+`-s` takes several values and may be repeated, and naming a pipeline twice runs it once. The argument and `-s`
+do not go together. Most commands work on one pipeline, and refuse more.
+
+### Running several pipelines
+
+```sh
+clyote run -s orders customers
+clyote run -s orders.extract customers
+clyote run --all --yes
+```
+
+`run` runs them one after the other, in the order written, each with its own run ID, report and exit status.
+It stops at the first that does not succeed, exits with that run's code and names the pipelines that did not
+run. `--all` runs every pipeline of the bundle and of the configuration directory: it asks at a terminal and
+needs `--yes` elsewhere, because it writes; `--plan` asks nothing. `--idempotency-key` names one run and is
+refused with several pipelines.
+
+With `--json`, standard output holds the report of each pipeline that ran, in order, each as a run of one
+pipeline prints it, then one line for each that did not run:
+
+```json
+{"pipeline": "customers", "status": "not_run"}
+```
+
+### Former options
+
+`--stage NAME`, `--step STEP`, `--stream NAME` and `--pipeline FILE` still run where a command took them, and
+print one line on standard error with the new form. They are left out of the help, `clyote help --json` marks
+them as deprecated, and they go away in a later release. `create stage`, `remove stage`, `show run`,
+`detect pagination` and `infer schema` keep `--pipeline`, since their argument names something else.
 
 The other commands take only a pipeline; given another kind they say which kind the file is. With several
 pipelines and no name, a command says once which there are.
@@ -570,7 +628,7 @@ counters are printed with `--verbose`; records that did not match their stream's
 said, and a run that did not succeed keeps its whole ID and its key.
 
 A Pipeline with stages runs its `transform` stages after the extraction, and its `enrich` stages with
-`--with-enrich`. `--step extract`, `--step transform` or `--step enrich` runs one of the three alone. See
+`--with-enrich`. `clyote run orders.extract`, `orders.transform` or `orders.enrich` runs one of the three alone. See
 [`clyote run` runs the stages](../operations/transform.md#clyote-run-runs-the-stages). The run record is the JSON
 record of the run, written in the destination's control area at
 `[<prefix>/]_clyote/control/runs/<pipeline>/<run>.json`.
@@ -690,7 +748,7 @@ arguments the parser refuses.
 
 ## State
 
-- `clyote reset state <pipeline.yaml> --stream <stream> --yes`
+- `clyote reset state <pipeline.yaml>.<stream> --yes`
   clears the state of one stream. `<stream>` is the stream's name, or `namespace/name`. A stream that
   the Pipeline does not select and holds no state for is refused
   (`CLY-STATE-RESET-STREAM-UNKNOWN`), and nothing is written. `--plan` reads the state and refuses
@@ -704,8 +762,8 @@ command, and a missing subcommand is an error (exit 64):
 
 | Command | What it does |
 | --- | --- |
-| `clyote repair <file> --plan --stream <name> [--from] [--to] [--dedup] [--step] [--client-side-range] [--count] [--low-ratio] [--json]` | Resolves the defaults, prints the repair and its `run` arguments, and writes nothing. The only command that resolves a default. |
-| `clyote repair <file> --stream <name> --from <instant> --to <instant> --dedup <value> --step <duration> [--client-side-range] [--max-runs <n>] [--yes] [--json]` | Reads the range one window at a time (for a stream with partitions, one partition after the other), commits each window with its progress, and leaves the live cursor alone. Every argument is required. |
+| `clyote repair <file>.<name> --plan [--from] [--to] [--dedup] [--step] [--client-side-range] [--count] [--low-ratio] [--json]` | Resolves the defaults, prints the repair and its `run` arguments, and writes nothing. The only command that resolves a default. |
+| `clyote repair <file>.<name> --from <instant> --to <instant> --dedup <value> --step <duration> [--client-side-range] [--max-runs <n>] [--yes] [--json]` | Reads the range one window at a time (for a stream with partitions, one partition after the other), commits each window with its progress, and leaves the live cursor alone. Every argument is required. |
 | `clyote list repairs <file> [--json]` | Lists the repairs of the pipeline with their progress. |
 | `clyote repair <file> --abandon <id> [--plan] [--yes] [--json]` | Ends a repair and keeps the windows it committed. |
 
@@ -736,16 +794,16 @@ The [source conformance page](source-conformance.md) lists, for each source ship
 
 ## Transform and Enrich commands
 
-The verbs cover the `transform` and `enrich` stages of a Pipeline, and `--stage NAME` narrows each to one stage:
+The verbs cover the `transform` and `enrich` stages of a Pipeline, and `pipeline.stage` narrows each to one stage:
 
 | Command | What it does with stages |
 |---|---|
-| `clyote run` | Runs the `transform` stages after the extraction, and the `enrich` stages with `--with-enrich`. `--step extract`, `transform` or `enrich` runs one step alone, for [three separate jobs](../operations/transform.md#one-job-or-three). `--stage NAME` runs one stage over what is committed. |
+| `clyote run` | Runs the `transform` stages after the extraction, and the `enrich` stages with `--with-enrich`. `run orders.extract`, `orders.transform` or `orders.enrich` runs one step alone, for [three separate jobs](../operations/transform.md#one-job-or-three). `run orders.<stage>` runs one stage over what is committed. |
 | `clyote run --plan` | Says what would run and the most the `enrich` stages may cost. Nothing is written and no model is called. |
 | `clyote validate pipeline` | Checks the stages offline. |
-| `clyote sample --stage NAME` | Runs a `transform` stage and prints the result, writing nothing; `--input FILE` reads a local Parquet file. |
-| `clyote show pipeline <file> --stage NAME` | Shows the stage, the columns it writes and, for an `enrich` stage, [what it sends to the model](../operations/enrich.md#what-a-stage-sends). |
-| `clyote status` | Lists each stage's last run; with `--stage NAME`, the state of that stage. |
+| `clyote sample pipeline.stage` | Runs a `transform` stage and prints the result, writing nothing; `--input FILE` reads a local Parquet file. |
+| `clyote show pipeline pipeline.stage` | Shows the stage, the columns it writes and, for an `enrich` stage, [what it sends to the model](../operations/enrich.md#what-a-stage-sends). |
+| `clyote status` | Lists each stage's last run; with `pipeline.stage`, the state of that stage. |
 | `clyote serve --rules FILE` | Runs a `transform` stage when an upstream pipeline commits. |
 
 `clyote enrich` holds what exists nowhere else: `eval`, `taxonomy` and `ledger release`. `clyote help --json` lists them.
@@ -774,14 +832,13 @@ clyote export pipeline.yaml --jsonl --max-records 5
 clyote export pipeline.yaml --out ./exported
 
 # Print what a transform or enrich stage wrote
-clyote export pipeline.yaml --stage tag --jsonl
+clyote export orders.tag --jsonl
 ```
 
 | Flag | Contract |
 |---|---|
-| `PATH` (argument) | Path to the Pipeline document, or the pipeline's name. |
-| `--stream STREAM` | Limit export to one committed stream: its name, `namespace/name`, or raw stream key. An unknown stream exits 64 and lists the streams that exist. |
-| `--stage ID` | Export the tables a transform or enrich stage wrote instead of the Pipeline's own streams. `--stream` then names one table. |
+| `PIPELINE[.PART]` (argument or `-s`) | The Pipeline's name or the path to its document. `.stream` limits the export to one committed stream (its name, `namespace/name`, or raw stream key); an unknown stream exits 64 and lists the streams that exist. `.stage` exports the tables a transform or enrich stage wrote instead of the Pipeline's own streams. |
+| `--stream TABLE` | With `pipeline.stage`, one table the stage writes. |
 | `--out DIR` | Write each committed part as a plain `.parquet`, `.avro`, `.csv`, `.orc` or `.jsonl` file under `<DIR>/<stream>/part-NNNNNNNN.<ext>` and print a summary (streams, parts, bytes, and committed records; add `--json` for JSON summary output). Refuses to overwrite an existing file (exits 2). Mutually exclusive with `--jsonl`. |
 | `--jsonl` | Decode committed records and print them as JSON Lines on standard output in a stable order (streams sorted by label, parts in committed view order, rows in file order). Nothing else is written to standard output in this mode. Mutually exclusive with `--out`. A terminal without `--jsonl` or `--out` gets the rows as a table without the control columns; a pipe or a file needs one of the two. |
 | `--max-records N` | Print at most `N` records (default: `100`; `0` exits 64). With `--jsonl`, `N` counts all streams together, and standard error names the streams that were not reached. In the table, `N` is per stream (default: `10` when there are several streams), and each table says how many of its rows it shows. When rows are left, standard error says how many of how many were printed and how to get all. |
@@ -805,7 +862,7 @@ clyote query orders --file question.sql
 
 | Argument | Contract |
 |---|---|
-| `NAME` | Required. The pipeline's name, or the path to its document. |
+| `PIPELINE` | Required. The pipeline's name, or the path to its document; also as `-s PIPELINE`. |
 | `SQL` | One `SELECT`, under the SQL rules of a [transform stage](../operations/transform.md): no DDL, no file or network access. |
 | `--file FILE` | Read the `SELECT` from a file of at most 1 MiB, in place of `SQL`. |
 | `--show N` | The most rows to print (default `50`). Every row is still read and counted. |

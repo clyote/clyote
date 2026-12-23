@@ -24,7 +24,7 @@ The `mysql` source type reads tables of a MySQL database. A stream with a `curso
 - **`datetime`, `timestamp` and `date`** with a month or a day of zero (`0000-00-00`, `2026-05-00`), or a day that its month does not have, are null in the result, because no destination takes them. The run counts them by column and warns.
 - **Text in change capture** is read in the character set of its column: `utf8mb4`, `utf8mb3` (`utf8`), `ascii` and `latin1`. A column in another one is refused with `CLY-MYSQL-CDC-CHARSET`, by `check` and by `run`: convert the column, or leave it out with [`columns`](#column-selection). A read of the table without change capture takes every character set, because the server converts the text.
 - **`json` in change capture** is the document as a read of the table gives it. A decimal, a date or a time inside it keeps its form.
-- **Invisible columns** are read by change capture, in the first copy and in the changes. A table copied by a version before 0.3.1 gets them in its older rows only after `clyote reset state <pipeline> --stream <stream>`.
+- **Invisible columns** are read by change capture, in the first copy and in the changes. A table copied by a version before 0.3.1 gets them in its older rows only after `clyote reset state <pipeline>.<stream>`.
 
 ## When the table changes
 
@@ -49,7 +49,7 @@ default; `FULL` adds the column names, and it applies to rows written after it i
 A refusal comes with the first row of the table that cannot be placed; a run that reads no row of
 the table passes. A change made while a run reads the log also ends the run without a new position.
 
-To go on after a refusal, run `clyote reset state <pipeline> --stream <stream>`: the next run takes
+To go on after a refusal, run `clyote reset state <pipeline>.<stream>`: the next run takes
 a new snapshot.
 
 Two limits:
@@ -82,7 +82,7 @@ delivered as a marker row with `_clyote_cdc_op` set to `t`, as PostgreSQL does. 
 - the server cannot send its binlog from the saved position (error 1236): the file was purged or
   the log was reset.
 
-To go on, run `clyote reset state <pipeline> --stream <stream>`: the next run takes a new snapshot.
+To go on, run `clyote reset state <pipeline>.<stream>`: the next run takes a new snapshot.
 
 Statements are told apart by their first words and the names they hold, so a statement that only
 may concern the table is refused too. Four changes are not seen:

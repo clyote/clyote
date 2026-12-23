@@ -4,7 +4,7 @@
 //! payload/inventory, retained-summary, and output-serialization workspaces; it
 //! is an allocation estimate, not a process RSS limit.
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
-use clyote_runtime::pipeline_arg::{self, PipelineName};
+use clyote_runtime::pipeline_arg::{self, PipelineName, Refused, Takes};
 use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
@@ -68,7 +68,16 @@ struct InventoryArgs {
     #[arg(skip)]
     pipeline_id: String,
     /// The stream: its name, or `namespace/name` for a stream with a namespace.
-    #[arg(long)]
+    #[arg(
+        long = "stream",
+        id = "stream",
+        value_name = "STREAM",
+        required_unless_present_any = ["select", "name"],
+        hide = true
+    )]
+    given_stream: Option<String>,
+    /// The stream named, by `--stream` or as PIPELINE.STREAM.
+    #[arg(skip)]
     stream: String,
     /// Exact generation captured from the pipeline's commit pointer.
     #[arg(long)]
@@ -92,8 +101,15 @@ struct InventoryArgs {
     #[arg(long, default_value_t = 10_000)]
     max_rows: usize,
     /// Estimated total workspace, divided among decoding, inventory, retained summaries and output (not an RSS limit).
-    #[arg(long, default_value_t = 134_217_728)]
+    #[arg(
+        long = "memory-limit-bytes",
+        value_name = "MEMORY_LIMIT_BYTES",
+        default_value_t = 134_217_728
+    )]
     memory_bytes: usize,
+    /// The former name of --memory-limit-bytes.
+    #[arg(long = "memory-bytes", hide = true, conflicts_with = "memory_bytes")]
+    former_memory_bytes: Option<usize>,
     /// Maximum serialized size of retained parent summaries.
     #[arg(long, default_value_t = 16_777_216)]
     max_summary_bytes: usize,
@@ -105,8 +121,22 @@ struct InventoryArgs {
 impl InventoryArgs {
     /// Settles the pipeline, by position or the only one there is.
     fn locate(&mut self, command: &str, json: bool) -> Result<(), ExitCode> {
-        self.name.apply(&mut self.pipeline, command, json)?;
+        if let Some(bytes) = self.former_memory_bytes {
+            self.memory_bytes = bytes;
+            pipeline_arg::say_old_memory_option(bytes, json);
+        }
+        let taken = Takes::Stream(&mut self.given_stream);
+        self.name
+            .apply_to(&mut self.pipeline, taken, command, json)?;
         self.pipeline = Some(pipeline_arg::require(self.pipeline.take(), command)?);
+        let Some(stream) = self.given_stream.take() else {
+            let message = format!(
+                "`{} {command}` needs a stream: name it as PIPELINE.STREAM.",
+                clyote_core::product::command::CLI
+            );
+            return Err(Refused::Said(message).print(json));
+        };
+        self.stream = stream;
         Ok(())
     }
 }

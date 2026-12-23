@@ -61,7 +61,7 @@ def test_the_flow_runs_the_pipeline_once(fake) -> None:
     log = fake("succeeded")
     assert clyote_flow.clyote_sync()["kind"] == "succeeded"
     [argv] = _calls(log)
-    assert argv[0] == "run" and "--step" not in argv
+    assert argv[0] == "run" and argv[1].endswith(".yaml")
     assert _option(argv, "--idempotency-key").startswith("prefect-")
 
 
@@ -88,7 +88,7 @@ def test_the_steps_flow_runs_three_tasks_in_order_with_one_key(fake, monkeypatch
     monkeypatch.setenv("CLYOTE_FIXTURE_ENRICH", stages)
     clyote_steps_flow.clyote_steps()
     calls = _calls(log)
-    assert [_option(argv, "--step") for argv in calls] == STEPS
+    assert [argv[1].rsplit(".", 1)[-1] for argv in calls] == STEPS
     assert len({_option(argv, "--idempotency-key") for argv in calls}) == 1
     assert ["--with-enrich" in argv for argv in calls] == [False, False, True]
 
@@ -98,4 +98,4 @@ def test_a_refused_step_stops_the_steps_flow(fake, monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("CLYOTE_FIXTURE_TRANSFORM", str(ROOT / "fixtures" / "refused_usage.json"))
     with pytest.raises(clyote_flow.ClyoteRefused):
         clyote_steps_flow.clyote_steps()
-    assert [_option(argv, "--step") for argv in _calls(log)] == ["extract", "transform"]
+    assert [argv[1].rsplit(".", 1)[-1] for argv in _calls(log)] == ["extract", "transform"]

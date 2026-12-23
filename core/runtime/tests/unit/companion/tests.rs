@@ -153,10 +153,10 @@ fn a_surface_this_executable_holds_is_this_executable_run_as_clyote() {
         ["__child", "transform"]
     );
 
-    // `clyote` itself takes no word.
+    // `clyote` itself takes no word, and is told that a command started it.
     let clyote = locate(&CLYOTE, None, Some(&current), true).unwrap();
     assert_eq!(clyote.source, LocationSource::Own(None));
-    assert_eq!(clyote.command().get_args().count(), 0);
+    assert_eq!(clyote.command().get_args().collect::<Vec<_>>(), ["__child"]);
 
     // The override still wins.
     let explicit = executable(&scratch.0.join("custom"), "my-transform");

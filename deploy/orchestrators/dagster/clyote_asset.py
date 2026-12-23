@@ -109,10 +109,12 @@ def run_step(
     config: ClyotePipelineConfig,
     idempotency_key: str,
     options: Sequence[str] = (),
+    step: str = "",
 ) -> MaterializeResult:
-    """One try of the step: run `clyote run` with `options` under `idempotency_key`, wait and keep the key
+    """One try of the step: run `clyote run` of the Pipeline, or of its part `step`, with `options` under
+    `idempotency_key`, wait and keep the key
     while the pipeline is busy, and turn the outcome into a `MaterializeResult` or a `Failure`.
-    `clyote_steps_assets.py` passes `--step`.
+    `clyote_steps_assets.py` passes `step`.
 
     Apart from the key, the step reads nothing from the Dagster context (only `log`), so a test can
     call it with a plain function: a direct-invocation context has no `retry_number` (checked with Dagster 1.13).
@@ -120,7 +122,7 @@ def run_step(
     cmd = [
         config.clyote_bin,
         "run",
-        config.pipeline_path,
+        f"{config.pipeline_path}.{step}" if step else config.pipeline_path,
         *options,
         "--idempotency-key",
         idempotency_key,

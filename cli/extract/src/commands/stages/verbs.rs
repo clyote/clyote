@@ -149,7 +149,7 @@ pub(crate) fn sample(
     let shown = super::quoted(pipeline);
     ask(pipeline, stage, |kind| kind.sample, &more, &|step| {
         format!(
-            "A sample of stage {} would call a model, which costs money. `{} run {shown} --plan --stage {}` says what a run would call, without calling it.",
+            "A sample of stage {} would call a model, which costs money. `{} run {shown}.{} --plan` says what a run would call, without calling it.",
             step.id,
             clyote_core::product::binary::CLI,
             step.id

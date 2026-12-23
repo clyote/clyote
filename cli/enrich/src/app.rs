@@ -21,7 +21,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use clyote_core::product;
 use clyote_runtime::cli as bootstrap;
 use clyote_runtime::panic_hook;
-use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::pipeline_arg::{PipelineName, Takes};
 use clyote_runtime::telemetry::{CommandTelemetry, observed};
 
 #[derive(Parser)]
@@ -266,7 +266,8 @@ fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Run { name, mut args } => {
             let quiet = args.json || cli.quiet;
-            match name.apply(&mut args.pipeline, "enrich run", quiet) {
+            let taken = Takes::Stage(&mut args.stage);
+            match name.apply_to(&mut args.pipeline, taken, "enrich run", quiet) {
                 Ok(()) => {
                     clyote_runtime::telemetry::command("enrich.run", || crate::run::run(&args))
                 }
@@ -275,14 +276,16 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Plan { name, mut args } => {
             let quiet = args.json || cli.quiet;
-            match name.apply(&mut args.pipeline, "enrich plan", quiet) {
+            let taken = Takes::Stage(&mut args.stage);
+            match name.apply_to(&mut args.pipeline, taken, "enrich plan", quiet) {
                 Ok(()) => clyote_runtime::telemetry::command("enrich.plan", || plan(&args)),
                 Err(code) => code,
             }
         }
         Command::Eval { name, mut args } => {
             let quiet = args.json || cli.quiet;
-            match name.apply(&mut args.pipeline, "enrich eval", quiet) {
+            let taken = Takes::Stage(&mut args.stage);
+            match name.apply_to(&mut args.pipeline, taken, "enrich eval", quiet) {
                 Ok(()) => clyote_runtime::telemetry::command("enrich.eval", || eval(&args)),
                 Err(code) => code,
             }
@@ -295,7 +298,8 @@ fn dispatch(cli: Cli) -> ExitCode {
         } => {
             let quiet = args.json || cli.quiet;
             match clyote_runtime::companion::receive_candidate().and_then(|candidate| {
-                name.apply(&mut args.pipeline, "enrich validate", quiet)
+                let taken = Takes::Stage(&mut args.stage);
+                name.apply_to(&mut args.pipeline, taken, "enrich validate", quiet)
                     .map(|()| candidate)
             }) {
                 Ok(_candidate) => match print_schema {
@@ -309,9 +313,11 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Taxonomy { mut command } => {
             let words = command.words();
             let (documents, json) = command.documents();
+            let taken = Takes::Stage(&mut documents.stage);
+            let quiet = json || cli.quiet;
             match documents
                 .name
-                .apply(&mut documents.pipeline, words, json || cli.quiet)
+                .apply_to(&mut documents.pipeline, taken, words, quiet)
             {
                 Ok(()) => taxonomy(&command),
                 Err(code) => code,

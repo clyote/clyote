@@ -7,7 +7,8 @@ use std::process::ExitCode;
 
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::pipeline_arg::{
-    PipelineName, Places, Selection, declared_kind, is_file_spelling, name_to_file, select,
+    PipelineName, Places, Selection, Selector, Takes, declared_kind, is_file_spelling,
+    name_to_file, say_old, select, shell_word, split,
 };
 
 use super::{
@@ -32,6 +33,8 @@ pub(crate) struct ValidateArgs {
         conflicts_with = "pipeline"
     )]
     name: Option<String>,
+    #[command(flatten)]
+    selector: Selector,
     /// Pipeline document; it names its source and destination.
     #[arg(long, hide = true)]
     pipeline: Option<PathBuf>,
@@ -39,7 +42,7 @@ pub(crate) struct ValidateArgs {
     #[arg(long)]
     json: bool,
     /// Check the tool of one stage only, beside the Pipeline's documents.
-    #[arg(long, value_name = "NAME")]
+    #[arg(long, value_name = "NAME", hide = true)]
     stage: Option<String>,
 }
 
@@ -50,11 +53,13 @@ enum ValidateKind {
         /// Its name or its file; not needed when there is only one pipeline.
         #[arg(id = "name", value_name = "PIPELINE")]
         name: Option<String>,
+        #[command(flatten)]
+        selector: Selector,
         /// Emit the report/diagnostics as JSON.
         #[arg(long)]
         json: bool,
         /// Check the tool of one stage only, beside the Pipeline's documents.
-        #[arg(long, value_name = "NAME")]
+        #[arg(long, value_name = "NAME", hide = true)]
         stage: Option<String>,
     },
     /// Check a manifest alone.
@@ -96,15 +101,24 @@ impl ValidateArgs {
 pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
     let json = args.json() || global_json;
     let done = match args.kind {
-        Some(_) if args.name.is_some() || args.pipeline.is_some() => Err(usage(
-            &format!(
-                "name what to check after the word, as in `{CLI} validate pipeline PIPELINE`."
-            ),
-            json,
-        )),
-        Some(ValidateKind::Pipeline { name, stage, .. }) => {
-            pipeline_word(name, json, stage.or(args.stage).as_deref())
+        Some(_)
+            if args.name.is_some()
+                || args.pipeline.is_some()
+                || !args.selector.select.is_empty() =>
+        {
+            Err(usage(
+                &format!(
+                    "name what to check after the word, as in `{CLI} validate pipeline PIPELINE`."
+                ),
+                json,
+            ))
         }
+        Some(ValidateKind::Pipeline {
+            name,
+            selector,
+            stage,
+            ..
+        }) => pipeline_word(PipelineName { name, selector }, json, stage.or(args.stage)),
         Some(_) if args.stage.is_some() => Err(usage(
             &format!(
                 "`--stage` names a stage of a pipeline: `{CLI} validate pipeline PIPELINE \
@@ -117,12 +131,21 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
         None => match (args.name, args.pipeline) {
             (Some(name), _) => former(&name, json, args.stage.as_deref()),
             (None, Some(mut path)) => {
+                say_old(
+                    &format!("--pipeline {}", path.display()),
+                    &format!("-s {}", path.display()),
+                    json,
+                );
                 name_to_file(&Places::of_process(), &mut path);
                 Ok(validate(Some(&path), json, args.stage.as_deref()))
             }
             // A stage belongs to one pipeline, so the only one there is is checked.
-            (None, None) if args.stage.is_some() => {
-                pipeline_word(None, json, args.stage.as_deref())
+            (None, None) if args.stage.is_some() || !args.selector.select.is_empty() => {
+                let name = PipelineName {
+                    name: None,
+                    selector: args.selector,
+                };
+                pipeline_word(name, json, args.stage)
             }
             (None, None) => Ok(bundle(json)),
         },
@@ -144,19 +167,24 @@ fn usage(message: &str, json: bool) -> u8 {
 }
 
 /// `clyote validate pipeline`.
-fn pipeline_word(name: Option<String>, json: bool, stage: Option<&str>) -> Result<u8, u8> {
+fn pipeline_word(name: PipelineName, json: bool, mut stage: Option<String>) -> Result<u8, u8> {
     let places = Places::of_process();
-    if let Selection::Unknown { name, names } = select(&places, name.as_deref()) {
-        return Err(no_pipeline(&places, &name, &names, json));
+    // A name no pipeline has is answered with what has the name.
+    let known = places.pipelines();
+    for value in name.values() {
+        let (written, _) = split(&places, &known, &value);
+        if let Selection::Unknown { name, names } = select(&places, Some(written)) {
+            return Err(no_pipeline(&places, &name, &names, json));
+        }
     }
     let mut pipeline = None;
-    PipelineName { name }
-        .select_into(&mut pipeline, json)
+    let taken = Takes::Stage(&mut stage);
+    name.choose_into(&mut pipeline, taken, "validate pipeline", json)
         .map_err(|_| EXIT_USAGE)?;
     if !json && let Some(path) = pipeline.as_deref() {
         say_the_kind(path);
     }
-    Ok(validate(pipeline.as_deref(), json, stage))
+    Ok(validate(pipeline.as_deref(), json, stage.as_deref()))
 }
 
 /// The line before the diagnostics of a file that is no pipeline: what it is, and the command that
@@ -339,6 +367,14 @@ fn former(argument: &str, json: bool, stage: Option<&str>) -> Result<u8, u8> {
         }
         _ => unreachable!("an argument selects a file or a name"),
     };
+    if let Some(stage) = stage {
+        let named = shell_word(argument);
+        say_old(
+            &format!("--stage {stage}"),
+            &format!("-s {named}.{stage}"),
+            json,
+        );
+    }
     let moved = format!(
         "`{CLI} validate {argument}` is now `{CLI} validate {word} {argument}`; the form \
          without the word goes away in a later release."

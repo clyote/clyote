@@ -224,8 +224,10 @@ impl RunArguments {
             format!(" --dedup {}", self.dedup.as_str())
         };
         let mut line = format!(
-            "clyote repair {} --stream {} \\\n    --from {} --to {}{} --step {}",
-            quote(&self.pipeline),
+            "clyote repair {}.{} \\\n    --from {} --to {}{} --step {}",
+            quote(&clyote_runtime::pipeline_arg::shown(std::path::Path::new(
+                &self.pipeline
+            ))),
             quote(&self.stream),
             rfc(self.from),
             rfc(self.to),

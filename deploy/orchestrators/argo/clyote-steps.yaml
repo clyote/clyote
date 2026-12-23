@@ -47,9 +47,7 @@ spec:
           image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
           args:
             - "run"
-            - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
-            - "--step"
-            - "{{inputs.parameters.step}}"
+            - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.{{inputs.parameters.step}}"
             - "--idempotency-key"
             - "{{workflow.name}}-r{{retries}}"
             - "--json"
@@ -63,9 +61,7 @@ spec:
           image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
           args:
             - "run"
-            - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
-            - "--step"
-            - "enrich"
+            - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.enrich"
             - "--with-enrich"
             - "--idempotency-key"
             - "{{workflow.name}}-r0"

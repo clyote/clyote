@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Subcommand;
-use clyote_runtime::pipeline_arg::{self, PipelineName};
+use clyote_runtime::pipeline_arg::{self, PipelineName, Selector, Takes};
 
 use super::{destination, inspect, source, state_show, status};
 
@@ -21,8 +21,10 @@ pub(crate) enum ShowCommand {
         /// Its name or its file; not needed when there is only one pipeline.
         #[arg(value_name = "PIPELINE")]
         name: Option<String>,
+        #[command(flatten)]
+        selector: Selector,
         /// Show one stage of the pipeline: what it reads, calls and writes.
-        #[arg(long, value_name = "NAME")]
+        #[arg(long, value_name = "NAME", hide = true)]
         stage: Option<String>,
     },
     /// Show one manifest: its streams and every value its config_schema asks for.
@@ -72,12 +74,16 @@ fn is_file(target: &str) -> bool {
 
 pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
     match command {
-        ShowCommand::Pipeline { name, stage } => {
+        ShowCommand::Pipeline {
+            name,
+            selector,
+            mut stage,
+        } => {
             let mut pipeline = None;
             const COMMAND: &str = "show pipeline";
-            let name = PipelineName { name };
+            let name = PipelineName { name, selector };
             match name
-                .select_into(&mut pipeline, json)
+                .choose_into(&mut pipeline, Takes::Stage(&mut stage), COMMAND, json)
                 .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
             {
                 Ok(path) => match stage {

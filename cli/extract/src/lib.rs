@@ -16,7 +16,7 @@ use clyote_runtime::cli::{
     REASON_CONTROL_STORE, REASON_DUCKDB_PATH, REASON_PIPELINE_ID, RemovedFlag,
 };
 use clyote_runtime::help::is_experimental;
-use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector, Takes};
 use clyote_runtime::view::{self, LogFormat};
 use std::{ffi::OsString, process::ExitCode};
 
@@ -175,6 +175,8 @@ enum Command {
             conflicts_with_all = ["pipeline", "serve_project"]
         )]
         name: Option<String>,
+        #[command(flatten)]
+        selector: Selector,
         #[command(flatten)]
         args: Box<ServeArgs>,
         #[command(flatten)]
@@ -928,7 +930,11 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Sample { name, mut args } => {
             let json = args.execution.json || cli.json;
-            match name.apply(&mut args.execution.pipeline, "sample", json) {
+            let taken = Takes::Stage(&mut args.stage);
+            match name.apply_to(&mut args.execution.pipeline, taken, "sample", json) {
+                Ok(()) if let Some(message) = args.stage_refusal() => {
+                    Refused::Said(message.to_owned()).print(json)
+                }
                 Ok(()) if args.all => commands::read::read(ReadArgs {
                     pipeline: args.execution.pipeline,
                     state: args.state,
@@ -942,13 +948,15 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Reset(args) => commands::reset::run(args, cli.json),
         Command::Status { name, mut args } => {
             let json = args.json || cli.json;
-            match name.apply(&mut args.pipeline, "status", json) {
+            let taken = Takes::Stage(&mut args.stage);
+            match name.apply_to(&mut args.pipeline, taken, "status", json) {
                 Ok(()) => commands::status::status(args),
                 Err(code) => code,
             }
         }
         Command::Export { name, mut args } => {
-            match name.apply(&mut args.pipeline, "export", cli.json) {
+            let taken = Takes::StageOrStream(&mut args.stage, &mut args.stream);
+            match name.apply_to(&mut args.pipeline, taken, "export", cli.json) {
                 Ok(()) => commands::export::run(
                     args,
                     &commands::export::Globals {
@@ -970,10 +978,11 @@ fn dispatch(cli: Cli) -> ExitCode {
         ),
         Command::Serve {
             name,
+            selector,
             mut args,
-            events,
+            mut events,
             ..
-        } => match args.name_pipeline(PipelineName { name }, cli.json) {
+        } => match args.name_pipeline(PipelineName { name, selector }, &mut events, cli.json) {
             Ok(()) if events.asked() => commands::serve::events::listen(&args, &events),
             Ok(()) => commands::serve::serve(*args),
             Err(code) => code,

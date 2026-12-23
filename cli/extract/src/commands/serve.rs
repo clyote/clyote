@@ -1,7 +1,7 @@
 //! `clyote serve`: authenticated on-demand HTTP run requests for a Cloud Run
 //! Service. Each accepted request runs a child `clyote run`.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::pipeline_arg::{PipelineName, Refused, Takes};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -86,11 +86,28 @@ pub(crate) struct ServeArgs {
 impl ServeArgs {
     /// Takes the pipeline as every command does: by position, or the only one there is. A serve
     /// project lists its own.
-    pub(crate) fn name_pipeline(&mut self, name: PipelineName, json: bool) -> Result<(), ExitCode> {
+    pub(crate) fn name_pipeline(
+        &mut self,
+        name: PipelineName,
+        events: &mut events::CommitEvents,
+        json: bool,
+    ) -> Result<(), ExitCode> {
         if self.serve_project.is_some() {
-            return Ok(());
+            return match name.selector.select.first() {
+                None => Ok(()),
+                Some(_) => Err(Refused::Said(
+                    "`--serve-project` lists its pipelines: leave `-s` out.".to_owned(),
+                )
+                .print(json)),
+            };
         }
-        name.apply(&mut self.pipeline, "serve", json)
+        // A stage is what `--rules` listens for.
+        let takes = if events.asked() {
+            Takes::Stage(&mut events.stage)
+        } else {
+            Takes::Whole
+        };
+        name.apply_to(&mut self.pipeline, takes, "serve", json)
     }
 }
 

@@ -177,7 +177,7 @@ def test_the_steps_assets_materialize_in_order_with_one_key(fake, monkeypatch: p
     result = _materialize_steps(binary)
     assert result.success
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    assert [argv[argv.index("--step") + 1] for argv in calls] == STEPS
+    assert [argv[1].rsplit(".", 1)[-1] for argv in calls] == STEPS
     assert len({argv[argv.index("--idempotency-key") + 1] for argv in calls}) == 1
     assert ["--with-enrich" in argv for argv in calls] == [False, False, True]
     events = result.get_asset_materialization_events()
@@ -193,7 +193,7 @@ def test_a_refused_step_stops_the_assets_after_it(fake, monkeypatch: pytest.Monk
     result = _materialize_steps(binary)
     assert not result.success
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    assert [argv[argv.index("--step") + 1] for argv in calls] == ["extract", "transform"]
+    assert [argv[1].rsplit(".", 1)[-1] for argv in calls] == ["extract", "transform"]
 
 
 def test_only_the_step_that_calls_a_model_has_no_retry_policy() -> None:

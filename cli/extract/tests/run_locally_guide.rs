@@ -338,7 +338,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     assert_eq!(
         commands(run, "clyote"),
         [format!(
-            "clyote run {PIPELINE} --stage pokeapi-raw-transform --idempotency-key pokeapi-raw-transform-1"
+            "clyote run {PIPELINE}.pokeapi-raw-transform --idempotency-key pokeapi-raw-transform-1"
         )
         .as_str()]
     );

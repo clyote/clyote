@@ -2,7 +2,7 @@
 #[cfg(feature = "gcs")]
 use super::repartition_refusal::Refusal;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE, Exit};
-use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::pipeline_arg::{self, PipelineName, Refused, Takes};
 use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
@@ -37,6 +37,7 @@ pub(crate) struct RepartitionArgs {
             "max_input_bytes",
             "max_records",
             "memory_bytes",
+            "former_memory_bytes",
             "max_output_objects",
             "timeout_seconds"
         ]
@@ -46,7 +47,7 @@ pub(crate) struct RepartitionArgs {
     #[arg(long)]
     yes: bool,
     /// The selected stream: its name, or `namespace/name` for a stream with a namespace.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     stream: Option<String>,
     /// Maximum number of input objects.
     #[arg(long, default_value_t = 4096)]
@@ -61,8 +62,15 @@ pub(crate) struct RepartitionArgs {
     #[arg(long, default_value_t = 1_000_000)]
     max_records: u64,
     /// Maximum retained memory for decoding and output buffers.
-    #[arg(long, default_value_t = 134_217_728)]
+    #[arg(
+        long = "memory-limit-bytes",
+        value_name = "MEMORY_LIMIT_BYTES",
+        default_value_t = 134_217_728
+    )]
     memory_bytes: usize,
+    /// The former name of --memory-limit-bytes.
+    #[arg(long = "memory-bytes", hide = true, conflicts_with = "memory_bytes")]
+    former_memory_bytes: Option<usize>,
     /// Maximum number of output objects (at most 128 per input object).
     #[arg(long, default_value_t = 4096)]
     max_output_objects: usize,
@@ -234,11 +242,23 @@ impl Deadline {
 
 const COMMAND: &str = "ops repartition";
 
-pub(crate) fn repartition(args: RepartitionArgs) -> ExitCode {
+pub(crate) fn repartition(mut args: RepartitionArgs) -> ExitCode {
+    if let Some(bytes) = args.former_memory_bytes {
+        args.memory_bytes = bytes;
+        pipeline_arg::say_old_memory_option(bytes, args.json);
+    }
     let mut pipeline = args.pipeline.clone();
     // Without a pipeline the loader refuses, after a plan file that cannot be read.
-    if let Err(code) = args.name.apply(&mut pipeline, COMMAND, args.json) {
+    let taken = Takes::Stream(&mut args.stream);
+    if let Err(code) = args.name.apply_to(&mut pipeline, taken, COMMAND, args.json) {
         return code;
+    }
+    // A saved plan holds its stream.
+    if args.from_plan.is_some() && args.stream.is_some() {
+        return Refused::Said(
+            "`--from-plan` holds its stream: name the pipeline alone.".to_owned(),
+        )
+        .print(args.json);
     }
     let config = ConfigArgs { pipeline };
     let result = if let Some(file) = args.from_plan {

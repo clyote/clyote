@@ -106,7 +106,7 @@ The owner of the data now wants everything since `2025-10-01`. Edit `start_date`
 the pipeline, then ask for a plan. A repair never edits the document; it reads the start date from it.
 
 ```sh
-clyote repair pipelines/example-items/pipeline.yaml --plan --stream items
+clyote repair example-items.items --plan
 ```
 
 ```text
@@ -125,7 +125,7 @@ Days with few rows (below half of the median, 1180): 2026-03-13 (212), 2026-03-1
 Gaps: 2025-10-01T00:00:00Z to 2026-01-01T00:00:00Z; 2026-03-13T00:00:00Z to 2026-03-16T00:00:00Z.
 
 Run this repair with:
-  clyote repair pipelines/example-items/pipeline.yaml --stream items \
+  clyote repair example-items.items \
     --from 2025-10-01T00:00:00Z --to 2026-11-28T06:14:09Z --dedup skip_existing --step P1D
 ```
 
@@ -134,9 +134,9 @@ date, so the repair asks the API again for 424 days. To spend fewer requests, pl
 those:
 
 ```sh
-clyote repair pipelines/example-items/pipeline.yaml --plan --stream items \
+clyote repair example-items.items --plan \
   --from 2025-10-01T00:00:00Z --to 2026-01-01T00:00:00Z
-clyote repair pipelines/example-items/pipeline.yaml --stream items \
+clyote repair example-items.items \
   --from 2025-10-01T00:00:00Z --to 2026-01-01T00:00:00Z --dedup skip_existing --step P1D
 ```
 
@@ -169,7 +169,7 @@ of [the CLI reference](cli.md#exit-codes).
 ### `clyote repair --plan`
 
 ```text
-clyote repair <file> --plan --stream <name>
+clyote repair <file>.<name> --plan
     [--from <instant>] [--to <instant>] [--dedup replace|skip_existing|when_changed]
     [--step <duration>] [--allow-before-start-date] [--client-side-range]
     [--count metadata|data|source] [--low-ratio <number>] [--json]
@@ -230,7 +230,7 @@ How `--count metadata` reads the view:
 ### `clyote repair`
 
 ```text
-clyote repair <file> --stream <name>
+clyote repair <file>.<name>
     --from <instant> --to <instant> [--dedup replace|skip_existing|when_changed] --step <duration>
     [--allow-before-start-date] [--client-side-range] [--max-runs <n>] [--yes] [--json]
     [limit flags] [resource flags]

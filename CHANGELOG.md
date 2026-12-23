@@ -15,10 +15,14 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - `clyote pipeline …` and `clyote manifest …` are answered with the command to write, such as `clyote run orders` for `clyote pipeline run orders`.
 - The MCP tool `validate` takes `manifest` beside `pipeline` and `serve_project`.
 - The MCP tools `create_manifest`, `detect_pagination` and `infer_schema` take `write`. With it, and on a server started with `--allow-effects`, they write the manifest file as the commands of the same names do, so an agent with no file tools can go from an API to a run. Without it they answer as before. See [Writing the manifest](docs/operations/mcp.md#writing-the-manifest).
+- `-s` (`--select`) names what a command works on, on every command that takes a pipeline: `-s orders`, or one part of it as `-s orders.transform`, `-s orders.enrich`, `-s orders.extract`, a stage (`-s orders.orders_clean`) or a stream (`-s orders.items`). The position stays as the short form: `clyote run orders` and `clyote run orders.orders_clean`. See [Naming a pipeline and a part](docs/reference/cli.md#naming-a-pipeline-and-a-part).
+- `clyote run -s orders customers` runs several pipelines, one after the other, each with its own run ID, report and exit status. It stops at the first that does not succeed and names the ones that did not run. `clyote run --all` runs every pipeline; it asks at a terminal and needs `--yes` elsewhere.
 
 ### Changed
 
 - `clyote validate NAME` and `clyote validate FILE` still run and print one line with the new form. They go away in a later release.
+- `--stage`, `--step`, `--stream` and `--pipeline` still run where they did, and print one line with the new form. They go away in a later release. On `create stage`, `remove stage`, `show run`, `detect pagination` and `infer schema`, `--pipeline` stays, and `--stream` stays where it declares a stream or picks a table of a stage.
+- `clyote ops repartition` and `clyote ops attachments` take `--memory-limit-bytes`, the name the other commands use. `--memory-bytes` still works and prints one line with the new name; it goes away in a later release.
 - `clyote create manifest --json` gives the JSON report that `--report-json` gave. `--report-json` still works and prints one line with the new name; it goes away in a later release.
 - Help names what a position takes: `[PIPELINE]`, `[MANIFEST]`, `[STAGE]` or `[DESTINATION]`, not `[NAME]`.
 - A command that needs a pipeline and finds several says so in one message, with their names.

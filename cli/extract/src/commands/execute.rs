@@ -66,11 +66,30 @@ pub(crate) struct SampleArgs {
     #[arg(long, value_name = "FILE", requires = "all")]
     pub(crate) state: Option<std::path::PathBuf>,
     /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
-    #[arg(long, value_name = "NAME", conflicts_with_all = ["pages", "all", "record", "replay"])]
-    stage: Option<String>,
-    /// With --stage, run its SQL over this local file instead of the committed rows.
-    #[arg(long, value_name = "FILE", requires = "stage")]
+    #[arg(long, value_name = "NAME", hide = true, conflicts_with_all = ["pages", "all", "record", "replay"])]
+    pub(crate) stage: Option<String>,
+    /// For a stage, run its SQL over this local file instead of the committed rows.
+    #[arg(long, value_name = "FILE")]
     input: Option<std::path::PathBuf>,
+}
+
+impl SampleArgs {
+    /// Why what was asked does not go with the stage it names, or with none: `-s` names a stage
+    /// where clap cannot see it.
+    pub(crate) fn stage_refusal(&self) -> Option<&'static str> {
+        let source = self.all || self.pages != 1;
+        let recorded = self.execution.record.is_some() || self.execution.replay.is_some();
+        if self.stage.is_none() {
+            return self
+                .input
+                .is_some()
+                .then_some("`--input` goes with a stage: name it as PIPELINE.STAGE.");
+        }
+        (source || recorded).then_some(
+            "`--pages`, `--all`, `--record` and `--replay` read the source: leave them out for a \
+             stage.",
+        )
+    }
 }
 
 /// What the two commands differ in once their arguments are read.

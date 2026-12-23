@@ -114,6 +114,8 @@ mod repository_hygiene;
 mod sample_shows_rows;
 #[path = "schema_drift_local.rs"]
 mod schema_drift_local;
+#[path = "select.rs"]
+mod select;
 #[path = "serve_multi.rs"]
 mod serve_multi;
 #[path = "serve_otlp.rs"]

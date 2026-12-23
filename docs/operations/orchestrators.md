@@ -4,7 +4,7 @@ Clyote stays a single-process CLI (`clyote`, with its transform and enrich stage
 
 ## One task for each step
 
-One `clyote run` does the whole Pipeline. Split it into one task for each step when a step needs its own memory, time limit, service account or retry. `--step extract` loads, `--step transform` runs the `transform` stages, and `--step enrich --with-enrich` runs the `enrich` stages. [One job or three](transform.md#one-job-or-three) has the rules of the command.
+One `clyote run` does the whole Pipeline. Split it into one task for each step when a step needs its own memory, time limit, service account or retry. A part after the Pipeline says the step: `orders.extract` loads, `orders.transform` runs the `transform` stages, and `orders.enrich --with-enrich` runs the `enrich` stages. [One job or three](transform.md#one-job-or-three) has the rules of the command.
 
 This is the Airflow form, from [`airflow/clyote_steps_dag.py`](../../deploy/orchestrators/airflow/clyote_steps_dag.py), over the three Cloud Run Jobs of [`cloud-run-job-stages.yaml`](../../deploy/gcp/cloud-run-job-stages.yaml):
 
@@ -14,7 +14,7 @@ KEY = "airflow-{{ dag.dag_id[:24] }}-{{ run_id | replace('+', 'p') }}-try-{{ ti.
 
 
 def clyote_step(step: str, *options: str, **task_options) -> CloudRunExecuteJobOperator:
-    args = ["run", PIPELINE_PATH, "--step", step, *options, "--idempotency-key", KEY, "--json"]
+    args = ["run", f"{PIPELINE_PATH}.{step}", *options, "--idempotency-key", KEY, "--json"]
     return CloudRunExecuteJobOperator(
         task_id=step,
         project_id=PROJECT_ID,
@@ -50,7 +50,7 @@ The rules for any orchestrator:
 - **Money.** An `enrich` stage calls a model. Do not retry it by itself.
 - **One run at a time.** Set it in the orchestrator.
 - **Shared destinations.** Tasks on different machines share no disk. Every destination of the Pipeline must be a store that all of them reach, such as a bucket, never a local folder.
-- **The Pipeline has the step.** `--step` on a step the Pipeline does not have is refused (`CLY-RUN-STEP-ABSENT`).
+- **The Pipeline has the step.** Naming a step the Pipeline does not have is refused (`CLY-RUN-STEP-ABSENT`).
 
 The same three tasks elsewhere:
 
@@ -168,7 +168,7 @@ A streaming plan chains micro-batches for as long as its session lasts, so it is
 
 A failed run's JSON carries `retryable` and `retry_class` ([Can this failure be retried](run-status-and-logs.md#can-this-failure-be-retried)); the outcome keeps `retry_class`, and a failure that carries neither field is retryable as before.
 
-A step that runs stages alone (`--step transform`, `--step enrich`, `--stage`) prints `status` and `stages` and no `run_id`: each stage has its own. The classifier reads the stages.
+A step that runs stages alone (`PIPELINE.transform`, `PIPELINE.enrich` or a stage) prints `status` and `stages` and no `run_id`: each stage has its own. The classifier reads the stages.
 
 A new key is safe for an incremental stream with a cursor and not for `full_refresh` with `append` ([Keys and retries](#keys-and-retries)). `next_idempotency_key` builds the key and refuses what `clyote` would refuse.
 
@@ -178,7 +178,7 @@ A new key is safe for an incremental stream with a cursor and not for `full_refr
 
 An orchestrator's backfill, `catchup` or partition range does not select data (see [Keys and retries](#keys-and-retries)). To extract a named period of one stream again, run [`clyote repair`](../reference/repair.md), which is stable on the destinations with a proof in the Gate ([evidence](../reference/repair.md#evidence-per-destination)) and experimental on `snowflake` and `redshift`:
 
-1. `clyote repair <file> --plan --stream <name> --from <instant> --to <instant>` resolves the defaults and prints the `run_arguments`.
+1. `clyote repair <file>.<name> --plan --from <instant> --to <instant>` resolves the defaults and prints the `run_arguments`.
 2. `clyote repair` with those arguments and `--yes` commits the range one window at a time and never moves the live cursor. A repair asks first at a terminal; without one it needs `--yes`.
 3. The same command, run again, continues the repair and reports `complete` when nothing is left. A different range or `--dedup` is a different repair. A repair has no idempotency key, so a task retry is safe.
 

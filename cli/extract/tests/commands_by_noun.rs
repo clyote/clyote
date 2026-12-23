@@ -695,7 +695,7 @@ fn a_kind_is_no_command_and_help_of_it_lists_the_commands() {
     for (kind, line) in [
         ("pipeline", "  clyote run PIPELINE"),
         ("manifest", "  clyote validate manifest MANIFEST"),
-        ("stage", "  clyote run PIPELINE --stage STAGE"),
+        ("stage", "  clyote run PIPELINE.STAGE"),
         ("destination", "  clyote show destination DESTINATION"),
     ] {
         let output = clyote(&empty.0, &["help", kind]);

@@ -2,7 +2,8 @@
 """A stand-in for `clyote` that replays one recorded fixture.
 
 `CLYOTE_FIXTURE` names the fixture file; `CLYOTE_FIXTURE_TRANSFORM` or `CLYOTE_FIXTURE_ENRICH`, when set,
-names the one for `--step transform` or `--step enrich`. The script writes the fixture's stdout and stderr, appends
+names the one for a run of the
+`.transform` or `.enrich` part of the Pipeline. The script writes the fixture's stdout and stderr, appends
 its argument list to the file `CLYOTE_ARGV_LOG` when that is set, and exits with the fixture's code.
 """
 
@@ -13,9 +14,17 @@ import os
 import sys
 
 
+def _step(args: list[str]) -> str:
+    """The step a `run` names after its Pipeline file, or nothing."""
+    if len(args) < 2 or args[0] != "run":
+        return ""
+    last = args[1].rsplit(".", 1)[-1]
+    return last if last in ("extract", "transform", "enrich") else ""
+
+
 def main() -> int:
     args = sys.argv[1:]
-    step = args[args.index("--step") + 1] if "--step" in args else ""
+    step = _step(args)
     path = os.environ.get(f"CLYOTE_FIXTURE_{step.upper()}") or os.environ["CLYOTE_FIXTURE"]
     fixture = json.load(open(path))
     log = os.environ.get("CLYOTE_ARGV_LOG")

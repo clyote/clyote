@@ -219,11 +219,11 @@ fn next_step(done: &Done) -> String {
         .collect();
     if sql.is_empty() {
         format!(
-            "Next: run `{cli} validate pipeline {pipeline}`, then `{cli} run {pipeline} --plan --stage {stage}` to see what it would call."
+            "Next: run `{cli} validate pipeline {pipeline}`, then `{cli} run {pipeline}.{stage} --plan` to see what it would call."
         )
     } else {
         format!(
-            "Next: edit {}, then run `{cli} validate pipeline {pipeline}`. After a run, `{cli} sample {pipeline} --stage {stage}` shows what the stage gives.",
+            "Next: edit {}, then run `{cli} validate pipeline {pipeline}`. After a run, `{cli} sample {pipeline}.{stage}` shows what the stage gives.",
             sql.join(" and ")
         )
     }

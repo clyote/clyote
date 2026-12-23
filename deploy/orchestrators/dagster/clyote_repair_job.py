@@ -53,9 +53,7 @@ def clyote_repair_run(context: OpExecutionContext, config: RepairConfig) -> None
     cmd = [
         config.clyote_bin,
         "repair",
-        config.pipeline_path,
-        "--stream",
-        config.stream,
+        f"{config.pipeline_path}.{config.stream}",
         "--from",
         config.from_instant,
         "--to",

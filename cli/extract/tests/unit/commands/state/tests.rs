@@ -5,6 +5,7 @@ use super::*;
 fn state_reset_handler_rejects_a_reset_nobody_confirmed_before_operation() {
     let args = ResetStateArgs {
         pipeline: Some("approved.yaml".into()),
+        given: None,
         stream: "items".into(),
         plan: false,
         yes: false,

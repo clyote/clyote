@@ -2,7 +2,7 @@
 use std::process::ExitCode;
 
 use clap::Subcommand;
-use clyote_runtime::pipeline_arg::{self, PipelineName};
+use clyote_runtime::pipeline_arg::{self, PipelineName, Refused, Takes};
 
 use super::state;
 
@@ -27,11 +27,21 @@ enum ResetCommand {
 pub(crate) fn run(args: ResetArgs, json: bool) -> ExitCode {
     const COMMAND: &str = "reset state";
     let ResetCommand::State { name, mut args } = args.command;
+    let taken = Takes::Stream(&mut args.given);
     match name
-        .apply(&mut args.pipeline, COMMAND, json)
+        .apply_to(&mut args.pipeline, taken, COMMAND, json)
         .and_then(|()| pipeline_arg::require(args.pipeline.clone(), COMMAND))
     {
-        Ok(_) => state::reset_state(args),
+        Ok(_) => match args.given.take() {
+            Some(stream) => {
+                args.stream = stream;
+                state::reset_state(args)
+            }
+            None => Refused::Said(
+                "`clyote reset state` needs a stream: name it as PIPELINE.STREAM.".to_owned(),
+            )
+            .print(json),
+        },
         Err(code) => code,
     }
 }

@@ -34,8 +34,14 @@ enum RemoveCommand {
     /// Remove a pipeline's file. Its data and state at the destination stay.
     Pipeline {
         /// The pipeline, by name or file.
-        #[arg(id = "name", value_name = "PIPELINE")]
-        target: String,
+        #[arg(
+            id = "name",
+            value_name = "PIPELINE",
+            required_unless_present = "select"
+        )]
+        target: Option<String>,
+        #[command(flatten)]
+        selector: Selector,
         /// The bundle: the directory that holds `manifests/` and `pipelines/`.
         #[arg(long, default_value = ".")]
         dir: PathBuf,
@@ -105,9 +111,21 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
     let (planned, consent) = match args.command {
         RemoveCommand::Pipeline {
             target,
+            selector,
             dir,
             consent,
-        } => (plan_pipeline(&dir, &target), consent),
+        } => {
+            // One pipeline, whole: the file is what is removed.
+            let target = match (target, selector.select.as_slice()) {
+                (Some(target), _) => target,
+                (None, [one]) => one.clone(),
+                (None, _) => {
+                    let message = "`clyote remove pipeline` removes one pipeline: name one.";
+                    return Refused::Said(message.to_owned()).print(json);
+                }
+            };
+            (plan_pipeline(&dir, &target), consent)
+        }
         RemoveCommand::Manifest { id, dir, consent } => (plan_manifest(&dir, &id), consent),
         RemoveCommand::Stage {
             id,

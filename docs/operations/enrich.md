@@ -11,8 +11,8 @@ or local destination. The `enrich` stages of a Pipeline document say what runs a
 | --- | --- |
 | `clyote validate` | Checks the documents, the `enrich` stages, the prompt and taxonomy files and the output table schemas. Exit code 0 or 2. |
 | `clyote run --plan` | Prints what the next run would call and cost: items, model calls, results already in the cache, input tokens, the host the rows go to, an upper bound in tokens ("about" for a `chat_completions` endpoint) and the USD figure of the price list, and for each operation the model it calls and its cost line (see [The model](#the-model)). Nothing is paid and nothing is written. |
-| `clyote run --with-enrich` | Runs the stage after the extraction, if the source has one, and commits each output table as the pipeline `<pipeline>--<table>`. `--stage ID` runs one stage alone; with it, `--backfill <field>[,<field>]` fills named analysis fields for the rows that lack them, from the start of the input. |
-| `clyote status --stage ID` | Read only. Lists the batch jobs of a stage and their phase, the holds of the installation ledger (one for each open batch job and one for each running invocation) and the tokens used in the period at each level. No model is called and nothing is written or released. See [Token limits](#token-limits). |
+| `clyote run --with-enrich` | Runs the stage after the extraction, if the source has one, and commits each output table as the pipeline `<pipeline>--<table>`. `clyote run PIPELINE.STAGE` runs one stage alone; with it, `--backfill <field>[,<field>]` fills named analysis fields for the rows that lack them, from the start of the input. |
+| `clyote status PIPELINE.STAGE` | Read only. Lists the batch jobs of a stage and their phase, the holds of the installation ledger (one for each open batch job and one for each running invocation) and the tokens used in the period at each level. No model is called and nothing is written or released. See [Token limits](#token-limits). |
 | `clyote enrich eval` | Runs one operation over a small labelled set for two or more models and prints each model's agreement with the labels and its cost. It calls the models. Unverified: see [Evaluating models on a labelled set](#evaluating-models-on-a-labelled-set). |
 | `clyote ops clean <pipeline> --cache` | Removes the analysis field entries that no pipeline references and that are older than `--retention-days` (30); `--plan` lists them. See [Analysis](#analysis-fields-cached-one-by-one). |
 | `clyote enrich ledger release` | Takes back the reservations of a `clyote run --with-enrich` that died, by the ledger entry it printed (`--entry ID`). See [Token limits](#token-limits). |
@@ -29,7 +29,7 @@ is found: a missing one exits 2 with `CLY-COMPANION-NOT-FOUND`, one of another r
 
 A Pipeline holds its `clyote enrich` work as named stages under `enrich`, a map from a stage id to a stage.
 A stage names what it reads in `input`, `stream: <name>` for the rows `extract` committed, and holds the keys described below.
-`outputs.<table>.schema` is optional. Without it the table has the columns `clyote show pipeline --stage` prints, with the key
+`outputs.<table>.schema` is optional. Without it the table has the columns `clyote show pipeline PIPELINE.STAGE` prints, with the key
 columns typed from the input stream. A declared schema is compared with those columns by `validate`, by `plan` and at
 the start of `run`, before any model call: a column with another type (`ENR-STREAM-SCHEMA-TYPE-MISMATCH`), a required
 column that can be null (`ENR-STREAM-SCHEMA-REQUIRED-NULLABLE`) and a column the stage does not write
@@ -93,7 +93,7 @@ writes or a stream that is not the output's table with `CLY-STAGE-INPUT-ELSEWHER
 test `an_output_of_a_stage_is_an_input_by_its_output_id` in `core/core/tests/unit/transform/stage/tests.rs` covers it.
 The tests in `cli/clyote/tests/stages.rs` run `clyote run --with-enrich` over such a Pipeline with a fake model.
 
-`clyote run --with-enrich`, `clyote validate`, `clyote run --plan` and the `clyote enrich taxonomy` commands take `--stage ID`, needed when the
+`clyote run --with-enrich`, `clyote validate pipeline`, `clyote run --plan` and the `clyote enrich taxonomy` commands take one stage as `PIPELINE.STAGE`, needed where the
 Pipeline holds more than one `clyote enrich` stage (`CLY-STAGE-REQUIRED`) and refused when it names none
 (`CLY-STAGE-NOT-FOUND`). `clyote create stage --pipeline FILE --kind enrich` adds a stage from flags: the stream,
 what the model reads (`--enrich-input text:COLUMN`, `file` or `files:CONTENT_TYPE_PREFIX`), the taxonomy or the default
@@ -154,7 +154,7 @@ refuses (`ENR-ITEM-LIMIT`), and the waiting run says so beforehand, with the num
 calls of that run.
 
 Rows that an earlier release wrote with an empty classification have no record: fill them once, after the approval,
-with `clyote run <pipeline> --stage <stage> --with-enrich --backfill <operation>`.
+with `clyote run <pipeline>.<stage> --with-enrich --backfill <operation>`.
 
 ## Run size
 
@@ -294,10 +294,10 @@ placeholder token. `clyote enrich` sends a `file://` audio path inline only to a
 The price list in `enrich.<stage>.model.pricing` applies to all models in the stage. It feeds the USD figures of reports and
 plans only: no limit is stated in USD. `clyote enrich` warns with `ENR-PRICING-MISSING` and reports zero USD when prices are
 absent.
-Both `clyote run --plan` and `clyote show pipeline --stage` name the host the rows go to, as text and as `host` in `--json`:
+Both `clyote run --plan` and `clyote show pipeline PIPELINE.STAGE` name the host the rows go to, as text and as `host` in `--json`:
 the host of `model.endpoint` when it is set, else the Vertex host of `model.location`.
 
-**Cost per operation.** `clyote run --plan` and `clyote show pipeline --stage` print, for every operation, the model it will
+**Cost per operation.** `clyote run --plan` and `clyote show pipeline PIPELINE.STAGE` print, for every operation, the model it will
 call and its cost line, and `--json` carries the same as `model` and `cost` (`model`, `model_overridden`, `mode`,
 `online`, `batch`, `price_source`). The only price data is `enrich.<stage>.model.pricing`: no price is stored anywhere else and
 none is invented. The list belongs to the mode of the stage, so an online stage has an online rate and a batch stage has a
@@ -402,9 +402,9 @@ enrich:
 
 Pick the model for each task from your own labelled sample, not from its name. A reasonable order of work is: a classification must meet the recall you need on the rare labels of a sample you labelled; a summary must pass a person's check that it states nothing the text does not. Choose the cheapest pin that passes each check. `clyote enrich` does not choose or switch models on its own: the model of an operation changes only when the document changes.
 
-**What changes when an override changes.** The model is part of the operation's digest ([The result cache](#the-result-cache)), so editing one operation's `model:` makes new calls for that operation, and for any operation that reads its answer. The results of an operation that does not read it stay cached. Run `clyote run --plan --stage tickets-enrich` before the run to see the calls and the cache hits per operation. In batch mode each job uses one model, so operations with different models are submitted in separate jobs.
+**What changes when an override changes.** The model is part of the operation's digest ([The result cache](#the-result-cache)), so editing one operation's `model:` makes new calls for that operation, and for any operation that reads its answer. The results of an operation that does not read it stay cached. Run `clyote run tickets.tickets-enrich --plan` before the run to see the calls and the cache hits per operation. In batch mode each job uses one model, so operations with different models are submitted in separate jobs.
 
-**Which model each operation uses.** `clyote show pipeline <name> --stage tickets-enrich --json` names the model each operation resolves to, in `stages[].outputs[].operations`. An operation that sets no `model` shows the stage's:
+**Which model each operation uses.** `clyote show pipeline <name>.tickets-enrich --json` names the model each operation resolves to, in `stages[].outputs[].operations`. An operation that sets no `model` shows the stage's:
 
 ```json
 {
@@ -435,7 +435,7 @@ The column `_clyote_enrich_model` of each row lists the distinct model names tha
 
 ## What a stage sends
 
-`clyote show pipeline <file> --stage NAME` and `clyote run --plan` list what of each row goes to the model, and to which host;
+`clyote show pipeline <file>.<stage>` and `clyote run --plan` list what of each row goes to the model, and to which host;
 with `--json` the list is `sends`. It holds the names of columns, `the audio file` for an operation that reads audio, or
 `every column` when a prompt template takes the row as a whole (`{{ input }}`, or a loop over it). With `allow_input` it names only
 what that list lets through. Read it before the first run over rows that hold personal data.
@@ -512,7 +512,7 @@ a `transform` stage committed (see [Stages in the Pipeline](#stages-in-the-pipel
 
 ## Evaluating models on a labelled set
 
-`clyote enrich eval FILE [--stage ID] --operation NAME --set FILE --models A,B[,C...] [--table T] [--column C] [--json]`
+`clyote enrich eval FILE[.STAGE] --operation NAME --set FILE --models A,B[,C...] [--table T] [--column C] [--json]`
 runs one operation of a stage over a small labelled set once for each model and prints, for each model, how many items it
 answered and agreed with the labels, how many failed, the agreement, the calls and tokens, and the cost at the stage's price list
 (`unknown`, never zero, without one). It makes no judgement between models; it prints the figures.
@@ -580,14 +580,14 @@ cx:
   unreferenced entries stored more than `--retention-days` (30) days ago.
   On a local destination, pruning removes the cache entry from the index. A checkpoint can still hold
   its bytes while the checkpoint is referenced by other results or billed usage.
-- `clyote run --stage ID --with-enrich --backfill tone` fills a field for the rows that lack it: one call per such row, with only the missing
+- `clyote run PIPELINE.STAGE --with-enrich --backfill tone` fills a field for the rows that lack it: one call per such row, with only the missing
   named fields. It reads the input from its start and does not move the pipeline's cursor. It writes the rows again;
   a row whose results are all cached costs no call, so a backfill that stopped at a token limit leaves no row without
   the field after the next one. A row is left as it is when writing it would empty another analysis field, whose
-  result is no longer cached. `clyote run --stage ID --plan --backfill tone` gives the rows affected, the calls, the input
+  result is no longer cached. `clyote run PIPELINE.STAGE --plan --backfill tone` gives the rows affected, the calls, the input
   tokens and an upper bound in USD before any spend; the token limits stop a backfill like a run, and the next
   backfill resumes from the cache.
-- `clyote run --stage ID --with-enrich --backfill topic`, naming a classification whose taxonomy is approved, writes
+- `clyote run PIPELINE.STAGE --with-enrich --backfill topic`, naming a classification whose taxonomy is approved, writes
   every row of the input again: a result that is cached is not paid for, and a row with none is classified.
   `--backfill` refuses a name it can fill nothing for (`ENR-BACKFILL-NAME`).
 - `clyote run --plan` prints, for each analysis operation, each field's rows cached and rows missing.
@@ -729,7 +729,7 @@ tokens it has used; it writes the entry on standard error when it starts, as the
   the results are collected the hold becomes the tokens the job used; a job that fails gives its hold back. A job
   holds against the installation total only: the stage total (`budget.max_tokens`) is still checked against the stage's
   spend records when the job is submitted, with no hold. A hold that a dead invocation left is released with
-  `clyote enrich ledger release --entry job-<job id>` (with `--yes` without a terminal). `clyote status --stage` lists
+  `clyote enrich ledger release --entry job-<job id>` (with `--yes` without a terminal). `clyote status PIPELINE.STAGE` lists
   the holds.
 - **A crash** leaves the reservation of the dead invocation counted at its estimate: the ledger over-counts a crashed
   call and never loses it. `clyote enrich ledger release --entry ID` sets the reserved tokens of that invocation to zero
@@ -741,7 +741,7 @@ tokens it has used; it writes the entry on standard error when it starts, as the
 - A period is the UTC day or month in which the run started. One run that runs across midnight
   keeps writing to the record of the period in which it started.
 
-**Reading the state.** `clyote status FILE --stage ID [--json]` prints, for one stage, the limits and the
+**Reading the state.** `clyote status FILE.STAGE [--json]` prints, for one stage, the limits and the
 tokens used in the period at the stage and installation levels, the batch state (open jobs, the last poll and submit,
 the failed calls), each batch job (id, table, model, phase, attempt, calls, the estimate it held and the ledger entry that
 holds it) and every record of the installation ledger for the period, told apart as `batch_job` or `run`. It

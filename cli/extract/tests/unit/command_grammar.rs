@@ -339,6 +339,26 @@ fn the_pipeline_is_named_by_position_and_one_way() {
     assert_eq!(another, expected, "these show `--pipeline`");
 }
 
+/// `-s` is taken wherever the position is the pipeline: the one selector.
+#[test]
+fn every_command_that_takes_a_pipeline_takes_select() {
+    let mut missing = Vec::new();
+    for entry in tree() {
+        let position = entry.arguments.iter().any(|argument| {
+            argument["positional"].is_string() && argument["value_name"] == "PIPELINE"
+        });
+        let select = entry
+            .arguments
+            .iter()
+            .any(|argument| argument["long"] == "--select");
+        // The position of `create pipeline` is the name of the new one.
+        if position && !select && entry.path() != "create pipeline" {
+            missing.push(entry.path());
+        }
+    }
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+}
+
 #[test]
 fn each_old_name_answers_with_a_command_that_exists() {
     let paths: BTreeSet<String> = tree().iter().map(Entry::path).collect();

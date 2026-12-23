@@ -13,13 +13,13 @@ pub(crate) struct ExportArgs {
     /// The Pipeline document, as `run` takes it.
     #[arg(long, value_name = "PATH", hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
-    /// Limit the export to one committed stream: its name, `namespace/name`, or raw stream key.
-    /// With `--stage`, to one table the stage writes.
+    /// One table of a stage, beside PIPELINE.STAGE; alone, the former way to write
+    /// PIPELINE.STREAM.
     #[arg(long, value_name = "STREAM")]
-    stream: Option<String>,
+    pub(crate) stream: Option<String>,
     /// Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams.
-    #[arg(long, value_name = "ID")]
-    stage: Option<String>,
+    #[arg(long, value_name = "ID", hide = true)]
+    pub(crate) stage: Option<String>,
     /// Write each committed part as a plain file, in its own format, under this directory,
     /// grouped in one folder per stream. Refuses to overwrite an existing file.
     #[arg(long, value_name = "DIR", conflicts_with = "jsonl")]

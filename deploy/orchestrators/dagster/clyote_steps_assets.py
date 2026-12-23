@@ -21,9 +21,9 @@ RETRY = RetryPolicy(max_retries=2, delay=60)
 
 
 def _clyote_step(
-    context: AssetExecutionContext, config: ClyotePipelineConfig, *options: str
+    context: AssetExecutionContext, config: ClyotePipelineConfig, step: str, *options: str
 ) -> MaterializeResult:
-    return run_step(context.log.info, config, _idempotency_key(context), ["--step", *options])
+    return run_step(context.log.info, config, _idempotency_key(context), options, step=step)
 
 
 @asset(retry_policy=RETRY)

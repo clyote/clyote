@@ -115,7 +115,7 @@ fn compare(
             "refused",
             format!("Stream {stream}: {refusal}. Nothing was written."),
             format!(
-                "{} the stream with {cli} reset state <pipeline> --stream {stream} and reload it, or write it under a new stream name.{}",
+                "{} the stream with {cli} reset state <pipeline>.{stream} and reload it, or write it under a new stream name.{}",
                 if unfinished {
                     "Run again with the protect of that run, or reset"
                 } else {

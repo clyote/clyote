@@ -47,9 +47,7 @@ spec:
               args:
                 - "run"
                 - "/etc/clyote/config/pipelines/example-derived/pipeline.yaml"
-                # Names one stage, to run it alone without extracting.
-                # - "--stage"
-                # - "<stage-id>"
+                # To run one stage alone, without extracting, end the line above with .<stage-id>.
                 - "--idempotency-key"
                 - "$(CLYOTE_JOB_NAME)"
                 - "--json"
@@ -133,9 +131,7 @@ spec:
                 - "run"
                 - "--with-enrich"
                 - "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml"
-                # Names one stage, to run it alone without extracting.
-                # - "--stage"
-                # - "<stage-id>"
+                # To run one stage alone, without extracting, end the line above with .<stage-id>.
                 - "--idempotency-key"
                 - "$(CLYOTE_JOB_NAME)"
                 - "--json"

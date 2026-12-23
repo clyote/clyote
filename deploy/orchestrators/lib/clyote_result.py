@@ -23,7 +23,7 @@ and the text of stderr, and returns one `Outcome`:
 same one, take a `new` one (`next_idempotency_key`), or `none`. "new" is safe for an incremental
 stream with a cursor and not for `full_refresh` with `append`, which delivers everything again.
 
-A step that runs stages alone (`--step transform`, `--step enrich`, `--stage`) prints `status` and
+A step that runs stages alone (`PIPELINE.transform`, `PIPELINE.enrich` or a stage) prints `status` and
 `stages` and no `run_id`: each stage has its own. It is classified from the stages (`idle` or
 `reused_success` when every stage is), with the records of the tables they wrote.
 

@@ -120,7 +120,7 @@ def test_the_steps_dag_runs_extract_then_transform_then_enrich(dagbag: DagBag) -
     for step in ("extract", "transform", "enrich"):
         task = dag.get_task(step)
         args = task.overrides["container_overrides"][0]["args"]
-        assert args[args.index("--step") + 1] == step
+        assert args[1].endswith(f".yaml.{step}")
         assert ("--with-enrich" in args) == (step == "enrich")
         assert task.job_name == f"clyote-{step}"
         templates.add(_key_template(task))
@@ -134,7 +134,7 @@ def test_the_dbt_dag_runs_clyote_then_dbt(dagbag: DagBag) -> None:
     assert set(dag.task_ids) == {"extract", "dbt_build"}
     extract, build = dag.get_task("extract"), dag.get_task("dbt_build")
     assert extract.downstream_task_ids == {"dbt_build"}
-    assert extract.bash_command.startswith("clyote run ") and "--step extract" in extract.bash_command
+    assert extract.bash_command.startswith("clyote run ") and ".yaml.extract " in extract.bash_command
     assert build.bash_command == "dbt build"
     assert extract.cwd == build.cwd
     _assert_keys_of_the_tries(dag, extract.env["CLYOTE_KEY"])

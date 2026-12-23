@@ -77,7 +77,7 @@ enrich:
     # model and outputs: `create stage` writes them from --enrich-model and --enrich-input
 ```
 
-`run` also runs the transform stages. An enrich stage sends rows to a paid model: `clyote run NAME --plan` shows the most it may cost without calling the model, and it runs only with `--with-enrich`. The `run` tool with `with_enrich`, or `step: enrich`, answers with that plan until `confirm` carries the text it names: show the person the cost and the host first. `--stage STAGE` narrows `run`, `validate`, `sample`, `show` and `status` to one stage. `clyote run NAME --step extract`, `--step transform` or `--step enrich --with-enrich` (`step` of the tool) runs one of the three steps alone, so each can be a job of its own.
+`run` also runs the transform stages. An enrich stage sends rows to a paid model: `clyote run NAME --plan` shows the most it may cost without calling the model, and it runs only with `--with-enrich`. The `run` tool with `with_enrich`, or `step: enrich`, answers with that plan until `confirm` carries the text it names: show the person the cost and the host first. `NAME.STAGE` in place of `NAME` narrows `run`, `validate pipeline`, `sample`, `show pipeline` and `status` to one stage. `clyote run NAME.extract`, `NAME.transform` or `NAME.enrich --with-enrich` (`step` of the tool) runs one of the three steps alone, so each can be a job of its own.
 
 ## Ask the data
 

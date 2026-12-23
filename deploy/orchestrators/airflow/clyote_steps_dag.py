@@ -6,7 +6,7 @@
 # run against Cloud Run or Composer.
 #
 # Keys (docs/operations/orchestrators.md, "One task for each step"): each task runs
-# `clyote run <pipeline> --step <step> --idempotency-key <key> --json`. In the first try the three keys are
+# `clyote run <pipeline>.<step> --idempotency-key <key> --json`. In the first try the three keys are
 # the same, so the runs carry the keys that one `clyote run` of the whole Pipeline gives them: extract uses
 # the key K, a stage `K:<stage id>`. A failure is final for its key, so a retry takes a new one (the try
 # number). With a scheduled or manual run id, K is at most 80 characters, which leaves 47 for a stage id
@@ -27,7 +27,7 @@ KEY = "airflow-{{ dag.dag_id[:24] }}-{{ run_id | replace('+', 'p') }}-try-{{ ti.
 
 
 def clyote_step(step: str, *options: str, **task_options) -> CloudRunExecuteJobOperator:
-    args = ["run", PIPELINE_PATH, "--step", step, *options, "--idempotency-key", KEY, "--json"]
+    args = ["run", f"{PIPELINE_PATH}.{step}", *options, "--idempotency-key", KEY, "--json"]
     return CloudRunExecuteJobOperator(
         task_id=step,
         project_id=PROJECT_ID,

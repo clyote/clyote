@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use clyote_core::commit::RepairDedup;
 use clyote_runtime::consent;
-use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::pipeline_arg::{PipelineName, Refused, Takes};
 use clyote_runtime::resources::ResourceArgs;
 
 mod abandon;
@@ -27,7 +27,7 @@ pub(crate) struct RepairArgs {
     #[command(flatten)]
     target: PipelineArgs,
     /// The stream: its name, or `namespace/name`.
-    #[arg(long, required_unless_present = "abandon")]
+    #[arg(long, hide = true, required_unless_present_any = ["abandon", "select", "name"])]
     stream: Option<String>,
     /// First instant of the range, included [with --plan, default the stream's start date].
     #[arg(long, required_unless_present_any = ["plan", "abandon"])]
@@ -129,7 +129,7 @@ pub(crate) fn repair(args: RepairArgs) -> ExitCode {
     let RepairArgs {
         name,
         mut target,
-        stream,
+        mut stream,
         from,
         to,
         dedup,
@@ -145,8 +145,18 @@ pub(crate) fn repair(args: RepairArgs) -> ExitCode {
         json,
         resources,
     } = args;
-    if let Err(code) = name.apply(&mut target.pipeline, "repair", json) {
+    let taken = Takes::Stream(&mut stream);
+    if let Err(code) = name.apply_to(&mut target.pipeline, taken, "repair", json) {
         return code;
+    }
+    // `-s` and the position name the stream where clap cannot see it.
+    if abandon.is_some() == stream.is_some() {
+        let message = if abandon.is_some() {
+            "`--abandon` ends a repair by its ID: name the pipeline alone."
+        } else {
+            "`clyote repair` needs a stream: name it as PIPELINE.STREAM."
+        };
+        return Refused::Said(message.to_owned()).print(json);
     }
     if let Some(id) = abandon {
         if !plan && let Err(exit) = consent::require(yes, &abandon_question(&id), "repair", json) {

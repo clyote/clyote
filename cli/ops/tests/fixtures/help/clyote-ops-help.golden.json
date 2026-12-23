@@ -51,6 +51,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -63,9 +72,10 @@
           "long": "--stream",
           "value_name": "STREAM",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The stream: its name, or `namespace/name` for a stream with a namespace"
+          "help": "The stream: its name, or `namespace/name` for a stream with a namespace",
+          "deprecated": true
         },
         {
           "long": "--pointer-generation",
@@ -135,13 +145,22 @@
           "help": "The most records that are read, from 1 to 1000000"
         },
         {
-          "long": "--memory-bytes",
-          "value_name": "MEMORY_BYTES",
+          "long": "--memory-limit-bytes",
+          "value_name": "MEMORY_LIMIT_BYTES",
           "value_type": "integer",
           "default": "134217728",
           "required": false,
           "repeatable": false,
           "help": "Estimated total workspace, divided among decoding, inventory, retained summaries and output (not an RSS limit)"
+        },
+        {
+          "long": "--memory-bytes",
+          "value_name": "FORMER_MEMORY_BYTES",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "The former name of --memory-limit-bytes",
+          "deprecated": true
         },
         {
           "long": "--max-summary-bytes",
@@ -164,7 +183,15 @@
       ],
       "conflicts": [
         [
+          "--memory-bytes",
+          "--memory-limit-bytes"
+        ],
+        [
           "--pipeline",
+          "name"
+        ],
+        [
+          "--select",
           "name"
         ]
       ]
@@ -195,6 +222,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -207,9 +243,10 @@
           "long": "--stream",
           "value_name": "STREAM",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The stream: its name, or `namespace/name` for a stream with a namespace"
+          "help": "The stream: its name, or `namespace/name` for a stream with a namespace",
+          "deprecated": true
         },
         {
           "long": "--pointer-generation",
@@ -279,13 +316,22 @@
           "help": "The most records that are read, from 1 to 1000000"
         },
         {
-          "long": "--memory-bytes",
-          "value_name": "MEMORY_BYTES",
+          "long": "--memory-limit-bytes",
+          "value_name": "MEMORY_LIMIT_BYTES",
           "value_type": "integer",
           "default": "134217728",
           "required": false,
           "repeatable": false,
           "help": "Estimated total workspace, divided among decoding, inventory, retained summaries and output (not an RSS limit)"
+        },
+        {
+          "long": "--memory-bytes",
+          "value_name": "FORMER_MEMORY_BYTES",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "The former name of --memory-limit-bytes",
+          "deprecated": true
         },
         {
           "long": "--max-summary-bytes",
@@ -359,7 +405,15 @@
       ],
       "conflicts": [
         [
+          "--memory-bytes",
+          "--memory-limit-bytes"
+        ],
+        [
           "--pipeline",
+          "name"
+        ],
+        [
+          "--select",
           "name"
         ]
       ]
@@ -387,6 +441,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pipeline",
@@ -447,6 +510,10 @@
         [
           "--pipeline",
           "name"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -470,6 +537,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pipeline",
@@ -583,6 +659,10 @@
         [
           "--plan",
           "--yes"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -607,6 +687,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pipeline",
@@ -638,6 +727,10 @@
         [
           "--pipeline",
           "name"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -665,6 +758,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pipeline",
@@ -768,6 +870,10 @@
         [
           "--plan",
           "--yes"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -793,6 +899,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pipeline",
@@ -837,6 +952,10 @@
         [
           "--plan",
           "--yes"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -860,6 +979,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pipeline",
@@ -909,6 +1037,10 @@
         [
           "--plan",
           "--yes"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -932,6 +1064,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pipeline",
@@ -978,7 +1119,8 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The selected stream: its name, or `namespace/name` for a stream with a namespace"
+          "help": "The selected stream: its name, or `namespace/name` for a stream with a namespace",
+          "deprecated": true
         },
         {
           "long": "--max-objects",
@@ -1017,13 +1159,22 @@
           "help": "Maximum rows in the complete input view"
         },
         {
-          "long": "--memory-bytes",
-          "value_name": "MEMORY_BYTES",
+          "long": "--memory-limit-bytes",
+          "value_name": "MEMORY_LIMIT_BYTES",
           "value_type": "integer",
           "default": "134217728",
           "required": false,
           "repeatable": false,
           "help": "Maximum retained memory for decoding and output buffers"
+        },
+        {
+          "long": "--memory-bytes",
+          "value_name": "FORMER_MEMORY_BYTES",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "The former name of --memory-limit-bytes",
+          "deprecated": true
         },
         {
           "long": "--max-output-objects",
@@ -1078,6 +1229,10 @@
         ],
         [
           "--from-plan",
+          "--memory-limit-bytes"
+        ],
+        [
+          "--from-plan",
           "--plan"
         ],
         [
@@ -1089,12 +1244,20 @@
           "--timeout-seconds"
         ],
         [
+          "--memory-bytes",
+          "--memory-limit-bytes"
+        ],
+        [
           "--pipeline",
           "name"
         ],
         [
           "--plan",
           "--yes"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     }

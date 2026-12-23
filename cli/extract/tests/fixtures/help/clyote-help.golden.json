@@ -755,9 +755,18 @@
           "positional": "name",
           "value_name": "PIPELINE",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
           "help": "The pipeline, by name or file"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--dir",
@@ -787,6 +796,10 @@
         [
           "--plan",
           "--yes"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -969,6 +982,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -988,6 +1010,10 @@
       "conflicts": [
         [
           "--pipeline",
+          "name"
+        ],
+        [
+          "--select",
           "name"
         ]
       ]
@@ -1013,6 +1039,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pipeline",
@@ -1044,6 +1079,10 @@
         [
           "--pipeline",
           "name"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -1070,6 +1109,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -1089,6 +1137,10 @@
       "conflicts": [
         [
           "--pipeline",
+          "name"
+        ],
+        [
+          "--select",
           "name"
         ]
       ]
@@ -1113,13 +1165,29 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--stage",
           "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Show one stage of the pipeline: what it reads, calls and writes"
+          "help": "Show one stage of the pipeline: what it reads, calls and writes",
+          "deprecated": true
         }
+      ],
+      "conflicts": [
+        [
+          "--select",
+          "name"
+        ]
       ]
     },
     {
@@ -1196,6 +1264,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -1222,6 +1299,10 @@
       "conflicts": [
         [
           "--pipeline",
+          "name"
+        ],
+        [
+          "--select",
           "name"
         ]
       ]
@@ -1526,6 +1607,15 @@
       "effect": "none",
       "arguments": [
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -1547,7 +1637,8 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Check the tool of one stage only, beside the Pipeline's documents"
+          "help": "Check the tool of one stage only, beside the Pipeline's documents",
+          "deprecated": true
         }
       ]
     },
@@ -1571,6 +1662,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
@@ -1583,8 +1683,15 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Check the tool of one stage only, beside the Pipeline's documents"
+          "help": "Check the tool of one stage only, beside the Pipeline's documents",
+          "deprecated": true
         }
+      ],
+      "conflicts": [
+        [
+          "--select",
+          "name"
+        ]
       ]
     },
     {
@@ -1670,6 +1777,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -1742,6 +1858,10 @@
         [
           "--record",
           "--replay"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -1769,6 +1889,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pipeline",
@@ -1840,7 +1969,8 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Sample one stage instead of the source: what its SQL gives over the rows committed now"
+          "help": "Sample one stage instead of the source: what its SQL gives over the rows committed now",
+          "deprecated": true
         },
         {
           "long": "--input",
@@ -1848,7 +1978,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "With --stage, run its SQL over this local file instead of the committed rows"
+          "help": "For a stage, run its SQL over this local file instead of the committed rows"
         }
       ],
       "conflicts": [
@@ -1891,6 +2021,10 @@
         [
           "--replay",
           "--stage"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -1915,6 +2049,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pipeline",
@@ -1978,7 +2121,8 @@
           ],
           "required": false,
           "repeatable": false,
-          "help": "Run one step alone: the extraction, or every stage of one tool over what is committed. The enrich step calls a model, which costs money, and needs --with-enrich"
+          "help": "Run one step alone: the extraction, or every stage of one tool over what is committed. The enrich step calls a model, which costs money, and needs --with-enrich",
+          "deprecated": true
         },
         {
           "long": "--with-enrich",
@@ -1993,7 +2137,22 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Run one stage alone, over what is committed: no extraction"
+          "help": "Run one stage alone, over what is committed: no extraction",
+          "deprecated": true
+        },
+        {
+          "long": "--all",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Run every pipeline of the bundle, one after the other. Asks at a terminal and needs --yes elsewhere"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --all: run without asking"
         },
         {
           "long": "--plan",
@@ -2008,7 +2167,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "With --stage, fill these analysis fields or classifications (comma-separated) of an enrich stage, from the start of its input"
+          "help": "For one enrich stage, fill these analysis fields or classifications (comma-separated), from the start of its input"
         },
         {
           "long": "--webhook-bind",
@@ -2029,11 +2188,27 @@
       ],
       "conflicts": [
         [
+          "--all",
+          "--pipeline"
+        ],
+        [
+          "--all",
+          "--select"
+        ],
+        [
+          "--all",
+          "name"
+        ],
+        [
           "--idempotency-key",
           "--plan"
         ],
         [
           "--pipeline",
+          "name"
+        ],
+        [
+          "--select",
           "name"
         ],
         [
@@ -2064,6 +2239,15 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--serve-project",
@@ -2148,7 +2332,8 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "With --rules: the stage that listens. Needed only when the pipeline has several"
+          "help": "With --rules: the stage that listens. Needed only when the pipeline has several",
+          "deprecated": true
         }
       ],
       "conflicts": [
@@ -2171,6 +2356,10 @@
         [
           "--rules",
           "--serve-project"
+        ],
+        [
+          "--select",
+          "name"
         ],
         [
           "--serve-project",
@@ -2210,6 +2399,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -2231,12 +2429,17 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Narrow to one stage of the Pipeline: its last run, and what an enrich stage holds (batch jobs, token use)"
+          "help": "Narrow to one stage of the Pipeline: its last run, and what an enrich stage holds (batch jobs, token use)",
+          "deprecated": true
         }
       ],
       "conflicts": [
         [
           "--pipeline",
+          "name"
+        ],
+        [
+          "--select",
           "name"
         ]
       ]
@@ -2266,6 +2469,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PATH",
           "value_type": "path",
@@ -2280,7 +2492,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Limit the export to one committed stream: its name, `namespace/name`, or raw stream key. With `--stage`, to one table the stage writes"
+          "help": "One table of a stage, beside PIPELINE.STAGE; alone, the former way to write PIPELINE.STREAM"
         },
         {
           "long": "--stage",
@@ -2288,7 +2500,8 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams"
+          "help": "Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams",
+          "deprecated": true
         },
         {
           "long": "--out",
@@ -2326,6 +2539,10 @@
         [
           "--pipeline",
           "name"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -2346,9 +2563,18 @@
           "positional": "name",
           "value_name": "PIPELINE",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
           "help": "Its name or its file"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The pipeline, as the position does; one value, so that the SQL after it stays the SQL"
         },
         {
           "positional": "sql",
@@ -2405,6 +2631,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -2419,7 +2654,8 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The stream: its name, or `namespace/name`"
+          "help": "The stream: its name, or `namespace/name`",
+          "deprecated": true
         },
         {
           "long": "--from",
@@ -2594,6 +2830,10 @@
         [
           "--plan",
           "--yes"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },
@@ -2620,6 +2860,15 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -2632,9 +2881,10 @@
           "long": "--stream",
           "value_name": "STREAM",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The stream to reset: its name, or `namespace/name` for a stream with a namespace"
+          "help": "The stream to reset: its name, or `namespace/name` for a stream with a namespace",
+          "deprecated": true
         },
         {
           "long": "--plan",
@@ -2659,6 +2909,10 @@
         [
           "--plan",
           "--yes"
+        ],
+        [
+          "--select",
+          "name"
         ]
       ]
     },

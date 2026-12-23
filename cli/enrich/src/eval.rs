@@ -66,7 +66,7 @@ pub struct EvalArgs {
     pub pipeline: Option<PathBuf>,
     /// The stage of the Pipeline to evaluate: its key under `enrich`. Needed only when the Pipeline
     /// holds more than one.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub stage: Option<String>,
     /// The output table of the operation, when the stage has several tables with an operation of that name.
     #[arg(long, value_name = "TABLE")]

@@ -428,7 +428,7 @@ fn a_run_without_the_flag_names_the_enrich_stage_it_left() {
         stdout.contains("Not run: enrich stage species-notes"),
         "{stdout}"
     );
-    assert!(stdout.contains("--plan --stage species-notes"), "{stdout}");
+    assert!(stdout.contains("items.species-notes --plan"), "{stdout}");
 
     let (code, alone, stderr) = bundle.run("key-2", &["--step", "extract"]);
     assert_eq!(code, Some(0), "{alone} {stderr}");
@@ -902,7 +902,10 @@ fn the_chat_completions_stage_that_create_writes_passes_its_own_check() {
 fn the_old_words_of_a_stage_answer_with_the_new_command() {
     let bundle = Bundle::new("old", "SELECT id, name FROM items", "string", "");
     for (old, new) in [
-        (["transform", "run"], "`transform run` is now `run --stage`"),
+        (
+            ["transform", "run"],
+            "`transform run` is now `run -s PIPELINE.STAGE`",
+        ),
         (["enrich", "plan"], "`enrich plan` is now `run --plan`"),
     ] {
         let (code, _, stderr) = bundle.clyote(&old);

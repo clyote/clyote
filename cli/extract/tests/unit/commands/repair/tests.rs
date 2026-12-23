@@ -138,7 +138,7 @@ fn the_command_repeats_the_arguments_exactly() {
     let mut arguments = arguments();
     assert_eq!(
         arguments.command(),
-        "clyote repair 'pipelines/example items/pipeline.yaml' --stream items \\\n    --from 2026-01-01T00:00:00Z --to 2026-01-31T00:00:00Z --dedup replace --step P10D"
+        "clyote repair 'pipelines/example items/pipeline.yaml'.items \\\n    --from 2026-01-01T00:00:00Z --to 2026-01-31T00:00:00Z --dedup replace --step P10D"
     );
     arguments.allow_before_start_date = true;
     assert!(

@@ -34,18 +34,18 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("state show", "show state"),
     ("state reset", "reset state"),
     ("state", "show state"),
-    ("transform run", "run --stage"),
+    ("transform run", "run -s PIPELINE.STAGE"),
     ("transform serve", "serve --rules"),
-    ("transform develop", "sample --stage"),
-    ("transform sample", "sample --stage"),
+    ("transform develop", "sample -s PIPELINE.STAGE"),
+    ("transform sample", "sample -s PIPELINE.STAGE"),
     ("transform validate", "validate"),
-    ("transform describe", "show pipeline --stage"),
-    ("transform", "run --stage"),
+    ("transform describe", "show pipeline -s PIPELINE.STAGE"),
+    ("transform", "run -s PIPELINE.STAGE"),
     ("enrich run", "run --with-enrich"),
     ("enrich plan", "run --plan"),
     ("enrich validate", "validate"),
-    ("enrich describe", "show pipeline --stage"),
-    ("enrich status", "status --stage"),
+    ("enrich describe", "show pipeline -s PIPELINE.STAGE"),
+    ("enrich status", "status -s PIPELINE.STAGE"),
     ("repair plan", "repair --plan"),
     ("repair run", "repair"),
     ("repair list", "list repairs"),
@@ -71,6 +71,15 @@ pub const RENAMED: &[(&str, &str)] = &[
 /// and `help --json` marks it as deprecated. It is refused beside the position, and it leaves with
 /// 0.4.0. It stays in the help of the commands whose `[NAME]` is something other than the pipeline.
 pub const HIDDEN_OPTION: &str = "--pipeline";
+
+/// The options that named a part before `-s PIPELINE[.PART]`. A command that took one still takes
+/// it for one release, hidden and marked as deprecated as [`HIDDEN_OPTION`] is, and says the new
+/// form on stderr. On a command where the word means something else, the option is visible.
+pub const HIDDEN_PART_OPTIONS: &[&str] = &["--stage", "--step", "--stream"];
+
+/// What `ops` called the memory budget before every command said `--memory-limit-bytes`. Hidden
+/// and deprecated for one release, as the others are.
+pub const HIDDEN_MEMORY_OPTION: &str = "--memory-bytes";
 
 /// Every old option of a command, by the command's words: the option and its name now.
 pub const RENAMED_OPTIONS: &[(&str, &str, &str)] = &[

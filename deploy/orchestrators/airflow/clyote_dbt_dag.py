@@ -8,7 +8,7 @@
 # against a warehouse.
 #
 # The key is one for each try, as in clyote_steps_dag.py. It reaches the shell as a variable, not as text
-# of the command. `--step extract` loads and runs no stage of the Pipeline.
+# of the command. `.extract` after the file loads and runs no stage of the Pipeline.
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ with DAG(
     extract = BashOperator(
         task_id="extract",
         bash_command=(
-            "clyote run pipelines/pokeapi/pipeline.yaml --step extract "
+            "clyote run pipelines/pokeapi/pipeline.yaml.extract "
             '--idempotency-key "$CLYOTE_KEY" --json'
         ),
         cwd=PROJECT_DIR,

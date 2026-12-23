@@ -13,6 +13,12 @@ use std::process::ExitCode;
 
 use crate::exit::EXIT_USAGE;
 
+mod selector;
+pub use selector::{
+    Chosen, Part, Refused, Selector, Takes, announce_old_options, choose, part, say_old,
+    say_old_memory_option, split,
+};
+
 /// The folder of the Pipeline documents, in a project and in a configuration bundle.
 pub const PIPELINES: &str = "pipelines";
 
@@ -25,6 +31,8 @@ pub struct PipelineName {
     /// Its name or its file; not needed when there is only one pipeline.
     #[arg(id = "name", value_name = "PIPELINE", conflicts_with = "pipeline")]
     pub name: Option<String>,
+    #[command(flatten)]
+    pub selector: Selector,
 }
 
 impl PipelineName {
@@ -39,17 +47,20 @@ impl PipelineName {
         command: &str,
         json: bool,
     ) -> Result<(), ExitCode> {
-        self.select_into(pipeline, json)?;
-        // The command refuses a document of another kind; this says which kind it is.
-        if !json
-            && let Some(path) = pipeline.as_deref()
-            && let Some(kind) = declared_kind(path)
-            && let Some(advice) = other_kind(&kind, path)
-        {
-            eprintln!(
-                "{advice} `{} {command}` takes a pipeline.",
-                clyote_core::product::command::CLI
-            );
+        self.apply_to(pipeline, Takes::Whole, command, json)
+    }
+
+    /// [`apply`](Self::apply) for a command that works on a part of the pipeline too.
+    pub fn apply_to(
+        &self,
+        pipeline: &mut Option<PathBuf>,
+        takes: Takes<'_>,
+        command: &str,
+        json: bool,
+    ) -> Result<(), ExitCode> {
+        self.choose_into(pipeline, takes, command, json)?;
+        if let Some(path) = pipeline.as_deref() {
+            say_other_kind(path, command, json);
         }
         Ok(())
     }
@@ -105,6 +116,7 @@ pub fn resolve_flag(
             .as_deref()
             .and_then(Path::to_str)
             .map(str::to_owned),
+        ..PipelineName::default()
     };
     if pipeline.is_some() && name.name.is_none() {
         // A path that is not text is a file.
@@ -186,6 +198,19 @@ pub fn required_message(places: &Places) -> &'static str {
 pub fn declared_kind(path: &Path) -> Option<String> {
     let document = clyote_core::documents::read_document_value(path, "pipeline").ok()?;
     Some(document.get("kind")?.as_str()?.to_owned())
+}
+
+/// For a command that refuses a document of another kind: which kind the document at `path` is.
+pub fn say_other_kind(path: &Path, command: &str, json: bool) {
+    if !json
+        && let Some(kind) = declared_kind(path)
+        && let Some(advice) = other_kind(&kind, path)
+    {
+        eprintln!(
+            "{advice} `{} {command}` takes a pipeline.",
+            clyote_core::product::command::CLI
+        );
+    }
 }
 
 /// What to say of a document of `kind`, when it is not a pipeline: which kind it is and the

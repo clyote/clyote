@@ -752,7 +752,7 @@ pub fn load_stage(
             "pipeline",
             format!("/{}", tool.key()),
             if code == "CLY-STAGE-REQUIRED" {
-                "The Pipeline holds several stages of this tool: name one with --stage."
+                "The Pipeline holds several stages of this tool: name one as PIPELINE.STAGE."
             } else {
                 "The Pipeline holds no such stage."
             },

@@ -146,10 +146,10 @@ impl CursorOutcome {
 /// What the operator can do after the cursor of a stream changed, by what the run did. Every
 /// command is written without a value.
 fn action(outcome: CursorOutcome) -> String {
-    let reset = "clyote reset state <pipeline.yaml> --stream <stream>";
+    let reset = "clyote reset state <pipeline.yaml>.<stream>";
     match outcome {
         CursorOutcome::Continued => format!(
-            "Records that lie before the stored position under the old setting and after it under the new one were not read under either. To cover that window, run clyote repair <pipeline.yaml> --plan --stream <stream> --from <instant> --to <instant> for the range just before the stored cursor, or set a lookback that covers it. To read the whole stream again, run {reset}. The cursor this one replaced stays in the stream's state until the next change of the cursor: clyote show state prints it as the previous cursor, and clyote reset state discards it. To go back, restore the earlier setting."
+            "Records that lie before the stored position under the old setting and after it under the new one were not read under either. To cover that window, run clyote repair <pipeline.yaml>.<stream> --plan --from <instant> --to <instant> for the range just before the stored cursor, or set a lookback that covers it. To read the whole stream again, run {reset}. The cursor this one replaced stays in the stream's state until the next change of the cursor: clyote show state prints it as the previous cursor, and clyote reset state discards it. To go back, restore the earlier setting."
         ),
         CursorOutcome::Restarted => format!(
             "Nothing written was removed. To go back to the earlier setting, restore it. The cursor this one replaced stays in the stream's state until the next change of the cursor: clyote show state prints it as the previous cursor, and clyote reset state discards it. To clear the stream's state by hand, run {reset}. To read from another date, set start."
