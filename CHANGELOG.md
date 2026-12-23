@@ -7,11 +7,14 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+
+Protect a field before it is written, hear of a failure, read only some rows, and see why a value is null.
+
 ### Added
 
 - `protect` on a stream hashes or drops fields before anything is written. No table, file, raw copy, `_clyote_record_json`, sample, export, log or state holds the original. `hash` is HMAC-SHA-256 under the key that `output.protect_key` names as a secret reference. It is pseudonymization: whoever has the key can test guesses. See [Personal data](docs/operations/personal-data.md#protect-a-field-before-it-is-written).
 - `clyote validate`, `run --plan`, `show pipeline` and `sample` list the protected fields, also in their JSON output. `sample` and `check` refuse `--record` for a Pipeline with `protect`.
-
 - `notify` in a Pipeline sends one message to a webhook when a run fails, succeeds again after a failure or meets a schema change. The address is a secret reference, and the message holds no row, value or address. `clyote check --notify` sends a test, over MCP too. See [Tell someone when a run fails](docs/operations/notify.md).
 - `where` on a stream of PostgreSQL, MySQL, SQL Server, BigQuery or DuckDB reads only the rows one condition keeps. The condition is held to columns, values, comparisons and a list of plain functions, and `clyote check` tries it without reading rows. See [Read only some rows](docs/reference/sources/README.md#read-only-some-rows).
 - A run says which fields had values written as null, why, and in which rows, with the command that reads them, and never the value. `run`, `show run`, `status --json` and the MCP tool `show_run` hold it as `null_values`. See [Which values became null, and why](docs/operations/run-status-and-logs.md#which-values-became-null-and-why).
