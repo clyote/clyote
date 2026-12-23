@@ -252,6 +252,8 @@ jobs:
           if [[ "$ARCH" == amd64 ]]; then cp package/{LICENSE,NOTICE,THIRD_PARTY_NOTICES} assets/; fi
       - name: Run the archive in the oldest systems the installation page names
         # glibc 2.34 (AlmaLinux 9), Ubuntu 22.04, Debian 12 and the image itself, with no network.
+        # A run needs the system's certificate authorities, which the bare Ubuntu and Debian images
+        # leave out and an installed system has: the runner's are mounted.
         run: |
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
@@ -264,6 +266,7 @@ jobs:
             "$REGISTRY/${IMAGE_REPOSITORY}:$VERSION-$ARCH"; do
             echo "== $image"
             docker run --rm --network none --volume "$PWD/dev/scripts:/scripts:ro" \
+              --volume /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro \
               --volume "$PWD/unpacked:/unpacked:ro" --entrypoint /bin/sh "$image" \
               /scripts/check-release-run.sh /unpacked
           done
