@@ -74,14 +74,16 @@ fn merge(left: &Value, right: &Value) -> Option<Value> {
         return Some(left.clone());
     }
     let (mut column, right) = (left.as_object()?.clone(), right.as_object()?);
-    // A decimal keeps its format only with the precision and scale it was declared with.
-    let decimal = ["x-clyote-precision", "x-clyote-scale"];
-    if decimal
-        .iter()
-        .any(|key| column.get(*key) != right.get(*key))
+    // An extension, such as the precision of a decimal, says how to read `format`: where the two
+    // differ in one, neither the format nor an extension is kept.
+    let extension = |key: &String| key.starts_with("x-");
+    if column
+        .keys()
+        .chain(right.keys())
+        .filter(|key| extension(key))
+        .any(|key| column.get(key) != right.get(key))
     {
-        column.remove("format");
-        column.retain(|key, _| !decimal.contains(&key.as_str()));
+        column.retain(|key, _| key != "format" && !extension(key));
     }
     let nullable = |side: &Map<String, Value>| side.get("nullable") == Some(&Value::Bool(true));
     let either_nullable = nullable(&column) || nullable(right);
