@@ -855,6 +855,11 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
     let result = Arguments::checked(tool, arguments)
         .and_then(|arguments| {
             let admitted = guard::admit(server, tool, &arguments, class)?;
+            server.mask.add_dotenv(
+                server.workdir.root(),
+                admitted.every_path(),
+                &Value::Object(arguments.0.clone()).to_string(),
+            );
             Ok((arguments, admitted))
         })
         .map_err(Stop::from)

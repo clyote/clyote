@@ -14,6 +14,8 @@
 // line, as they did when each file was its own crate; clippy::duplicate_mod would flag each repeat.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "auth_easy.rs"]
+mod auth_easy;
 #[path = "commands_by_noun.rs"]
 mod commands_by_noun;
 #[path = "companion_forwarding.rs"]

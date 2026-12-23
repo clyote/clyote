@@ -1,9 +1,10 @@
-//! `env:NAME` references: a value read from the process environment at access time.
+//! `env:NAME` references: a value read at access time from the process environment, else from
+//! the project's `.env` when that file is read at all (`super::dotenv`).
 //!
 //! Environment values are not versioned. Every read reports the version `env:NAME@1`, so a
 //! change to the variable between attempts of one run is not detected.
 
-use super::SecretSyntax;
+use super::{SecretSyntax, dotenv};
 use crate::execution::{ExecutionError, SecretValue};
 use std::time::Duration;
 
@@ -56,7 +57,13 @@ fn variable_of(text: &str) -> Option<&str> {
     name_of(text).or_else(|| name_of(text.strip_suffix(RESOLVED_SUFFIX)?))
 }
 
-/// Reads `env:NAME` references. Stateless.
+/// The value of the variable `name`: the process's, which wins even when empty, else the one of
+/// the project's `.env`.
+fn value_of(name: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(name).or_else(|| dotenv::value(name).map(Into::into))
+}
+
+/// Reads `env:NAME` references.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EnvSecrets;
 
@@ -71,7 +78,7 @@ impl EnvSecrets {
     /// kept or returned: this answers readiness, and an unset, empty or malformed reference is
     /// `false`.
     pub fn is_set(reference: &str) -> bool {
-        name_of(reference).is_some_and(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+        name_of(reference).is_some_and(|name| value_of(name).is_some_and(|v| !v.is_empty()))
     }
 
     /// Read the variable named by `reference`, `env:NAME` or the resolved form `env:NAME@1` that a
@@ -86,7 +93,9 @@ impl EnvSecrets {
             return Err(ExecutionError::Deadline);
         }
         let name = variable_of(reference).ok_or(ExecutionError::Secret)?;
-        let value = std::env::var(name).map_err(|_| ExecutionError::Secret)?;
+        let value = value_of(name)
+            .and_then(|value| value.into_string().ok())
+            .ok_or(ExecutionError::Secret)?;
         if value.is_empty() || value.len() > MAX_VALUE_BYTES {
             return Err(ExecutionError::Secret);
         }

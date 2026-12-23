@@ -508,7 +508,10 @@ pub(crate) fn sample_records(
             }
             true
         }
-        Err(error) => return Err(error.to_string()),
+        Err(error) => {
+            let note = clyote_core::execution::credential_note(error.source_http_diagnostic());
+            return Err(note.map_or_else(|| error.to_string(), |note| format!("{error}\n{note}")));
+        }
     };
     let mut out = Vec::new();
     for (index, record) in sink.records {

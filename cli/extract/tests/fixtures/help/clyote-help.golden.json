@@ -46,6 +46,13 @@
       "required": false,
       "repeatable": false,
       "help": "Print hashes and memory estimates in the lines for people too"
+    },
+    {
+      "long": "--dotenv",
+      "value_type": "boolean",
+      "required": false,
+      "repeatable": false,
+      "help": "Read the project's `.env` also when the run's state is not on this machine. `serve` never reads it"
     }
   ],
   "commands": [

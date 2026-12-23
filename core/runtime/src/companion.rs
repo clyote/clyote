@@ -289,6 +289,10 @@ pub fn locate(
 pub fn companion_command(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
     clyote_core::serve_auth::remove_serve_variables(&mut command);
+    // A server's child reads no `.env`, and the child of a command told to read it does.
+    if let Some(value) = clyote_core::secrets::dotenv::passed_on() {
+        command.env(clyote_core::product::env::DOTENV, value);
+    }
     command
 }
 

@@ -308,6 +308,7 @@ fn resolution_failure(
     plan: &execution::ExecutionPlan,
     error: &execution::ExecutionError,
 ) -> ValidationFailure {
+    execution::credentials::refused(error, plan.secret_references(), false);
     let unset = |reference: &str| EnvSecrets::handles(reference) && !EnvSecrets::is_set(reference);
     if matches!(error.primary_error(), execution::ExecutionError::Secret)
         && let Some((key, reference)) = plan
@@ -317,7 +318,8 @@ fn resolution_failure(
     {
         let message = dynamic_message(
             format!(
-                "`secrets.{key}` of the source reads {reference}, and that environment variable is not set or is empty. Set it, then run the command again."
+                "`secrets.{key}` of the source reads {reference}, and that environment variable is not set or is empty. {}",
+                crate::secrets::dotenv::hint()
             ),
             "An environment variable that a secret reference names is not set or is empty.",
         );

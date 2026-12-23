@@ -456,22 +456,7 @@ pub fn is_file_spelling(project: &Path, argument: &str) -> bool {
         || project.join(argument).is_file()
 }
 
-/// The configuration directory, highest precedence first.
-#[must_use]
-pub fn config_root() -> PathBuf {
-    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-    if let Some(dir) = set(clyote_core::product::env::CONFIG_DIR) {
-        return PathBuf::from(dir);
-    }
-    if let Some(dir) = set("XDG_CONFIG_HOME") {
-        return PathBuf::from(dir).join(clyote_core::product::CONFIG_DIRECTORY_NAME);
-    }
-    set("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join(".config")
-        .join(clyote_core::product::CONFIG_DIRECTORY_NAME)
-}
+pub use clyote_core::secrets::dotenv::config_root;
 
 /// The folder of the Pipeline documents of the configuration bundle under `root`.
 #[must_use]

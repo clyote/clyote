@@ -5,14 +5,16 @@
 //! before a run. The registry is process-wide, idempotent by `SecretSyntax::name`, and the
 //! first registration of a name wins. Each lookup asks the registered syntaxes in order.
 //!
-//! Backends: `EnvSecrets` reads `env:NAME` references from the process environment,
-//! `LocalSecrets` reads a bounded local JSON file.
+//! Backends: `EnvSecrets` reads `env:NAME` references from the process environment and, for a
+//! local command, from the project's `.env` (`dotenv`); `LocalSecrets` reads a bounded local
+//! JSON file.
 
 use std::{
     ops::Deref,
     sync::{Arc, LazyLock, PoisonError, RwLock},
 };
 
+pub mod dotenv;
 mod env;
 mod local;
 mod slash_path;

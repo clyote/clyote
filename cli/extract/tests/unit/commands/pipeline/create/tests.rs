@@ -188,6 +188,41 @@ fn a_secret_answer_must_be_a_reference_and_is_asked_again_until_it_is_one() {
 
 #[cfg(feature = "localfs")]
 #[test]
+fn a_required_secret_nobody_gave_is_written_as_a_reference_named_after_its_field() {
+    for terminal in [false, true] {
+        let bundle = Bundle::new();
+        // At a terminal, an empty answer takes the reference shown.
+        let mut script = Script::new(&[("api_key", &[""])]);
+        let args = bundle.args(&["--source-value", "start_date=2026-01-01"]);
+        let done = create(args, &mut script, terminal)
+            .map_err(|p| p[0].text())
+            .unwrap();
+        assert_eq!(
+            script.asked.len(),
+            usize::from(terminal),
+            "{:?}",
+            script.asked
+        );
+        assert!(
+            script
+                .asked
+                .iter()
+                .all(|q| q.contains("[env:TICKETS_API_KEY]")),
+            "{:?}",
+            script.asked
+        );
+        assert!(written(&bundle).contains("api_key: env:TICKETS_API_KEY"));
+        let last = to_fill_lines(&done);
+        assert!(
+            last.contains("  TICKETS_API_KEY  (source api_key)\n"),
+            "{last}"
+        );
+        assert!(last.contains("NAME=value lines of `.env`"), "{last}");
+    }
+}
+
+#[cfg(feature = "localfs")]
+#[test]
 fn without_a_terminal_nothing_is_asked_and_every_missing_value_is_named() {
     let bundle = Bundle::new();
     let mut script = Script::new(&[
@@ -198,7 +233,8 @@ fn without_a_terminal_nothing_is_asked_and_every_missing_value_is_named() {
         .err()
         .expect("missing values refuse");
     assert!(script.asked.is_empty());
-    assert_eq!(problems.len(), 2);
+    // The secret is not among them: its reference is written for the person to fill.
+    assert_eq!(problems.len(), 1);
     assert!(
         problems
             .iter()
@@ -219,7 +255,7 @@ fn yes_never_asks_even_on_a_terminal() {
         .err()
         .expect("missing values refuse");
     assert!(script.asked.is_empty());
-    assert_eq!(problems.len(), 2);
+    assert_eq!(problems.len(), 1);
 }
 
 #[cfg(feature = "localfs")]

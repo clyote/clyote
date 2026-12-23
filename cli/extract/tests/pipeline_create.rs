@@ -400,15 +400,16 @@ fn every_missing_required_value_is_named_with_its_flag() {
         "--yes",
     ]);
     let text = refused(&output);
+    // The required secret is not refused: it would be written as a reference to fill.
+    assert!(!text.contains("--source-secret"), "{text}");
     for expected in [
-        "--source-secret api_key=REFERENCE",
         "--source-value start_date=VALUE",
         "--destination-value bucket=VALUE",
         "--destination-value format=VALUE, one of avro, parquet, csv, orc or jsonl",
     ] {
         assert!(text.contains(expected), "{expected} missing from: {text}");
     }
-    assert_eq!(text.matches("CLY-VALUE-REQUIRED").count(), 4, "{text}");
+    assert_eq!(text.matches("CLY-VALUE-REQUIRED").count(), 3, "{text}");
     assert!(!workspace.repo().join("pipelines").exists());
     // With --json the list has the shape of `show manifest --json` values.
     let output = workspace.create(&[
@@ -422,12 +423,12 @@ fn every_missing_required_value_is_named_with_its_flag() {
     ]);
     let text = refused(&output);
     let diagnostics: Vec<Value> = serde_json::from_str(&text).unwrap();
-    assert_eq!(diagnostics.len(), 4, "{text}");
+    assert_eq!(diagnostics.len(), 3, "{text}");
     let first = &diagnostics[0];
     assert_eq!(first["code"], "CLY-VALUE-REQUIRED");
-    assert_eq!(first["value"]["name"], "api_key");
-    assert_eq!(first["value"]["secret"], true);
-    assert_eq!(first["value"]["flag"], "--source-secret api_key=REFERENCE");
+    assert_eq!(first["value"]["name"], "start_date");
+    assert_eq!(first["value"]["secret"], false);
+    assert_eq!(first["value"]["flag"], "--source-value start_date=VALUE");
 }
 
 #[test]
@@ -927,7 +928,7 @@ fn unpublished_alternative(destination: &str) -> &'static [&'static str] {
 /// and `shared_key` is the method when `auth` is absent.
 #[cfg(feature = "azure")]
 #[test]
-fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
+fn azure_blob_writes_a_reference_to_fill_unless_an_identity_method_is_chosen() {
     const VALUES: [&str; 13] = [
         "blobs",
         "--source",
@@ -949,20 +950,23 @@ fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
         if let Some(auth) = auth {
             flags.extend(["--destination-value", auth]);
         }
-        let refused = workspace.create(&flags);
-        assert!(!refused.status.success(), "{auth:?}");
-        let text = String::from_utf8_lossy(&refused.stdout).into_owned()
-            + &String::from_utf8_lossy(&refused.stderr);
-        assert!(text.contains("CLY-VALUE-REQUIRED"), "{auth:?}: {text}");
-        assert!(
-            text.contains("/extract/destination/secrets/secret"),
-            "{auth:?}: {text}"
+        let output = workspace.create(&flags);
+        success(&output);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            report["references_to_fill"],
+            serde_json::json!([
+                {"role": "destination", "name": "secret", "reference": "env:AZURE_BLOB_SECRET"}
+            ]),
+            "{auth:?}"
         );
+        let pipeline = workspace.repo().join("pipelines/blobs/pipeline.yaml");
+        let written = std::fs::read_to_string(&pipeline).unwrap();
         assert!(
-            text.contains("--destination-secret secret=REFERENCE"),
-            "{auth:?}: {text}"
+            written.contains("secret: env:AZURE_BLOB_SECRET"),
+            "{written}"
         );
-        assert!(!workspace.repo().join("pipelines").exists(), "{auth:?}");
+        success(&validate(&pipeline));
     }
     for auth in ["auth=managed_identity", "auth=workload_identity"] {
         let workspace = Workspace::new();
@@ -1346,7 +1350,7 @@ fn a_project_keeps_its_own_files_and_its_gitignore_only_gains_lines() {
     assert_eq!(
         std::fs::read_to_string(repo.join(".gitignore")).unwrap(),
         format!(
-            "target/\n{}/\npipelines/*/data/\n",
+            "target/\n{}/\npipelines/*/data/\n.env\n",
             clyote_core::product::PROJECT_DIRECTORY
         )
     );

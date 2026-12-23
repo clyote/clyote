@@ -111,6 +111,10 @@ pub(crate) struct Cli {
     /// Print hashes and memory estimates in the lines for people too.
     #[arg(long, global = true)]
     verbose: bool,
+    /// Read the project's `.env` also when the run's state is not on this machine. `serve` never
+    /// reads it.
+    #[arg(long, global = true)]
+    dotenv: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -839,6 +843,9 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         return code;
     }
     settle_view(&cli);
+    if cli.dotenv {
+        clyote_core::secrets::dotenv::ask();
+    }
     // The exporters start once per process: through the wrapper for a command it observes, through
     // `create manifest --from-registry` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
@@ -985,11 +992,15 @@ fn dispatch(cli: Cli) -> ExitCode {
             mut args,
             mut events,
             ..
-        } => match args.name_pipeline(PipelineName { name, selector }, &mut events, cli.json) {
-            Ok(()) if events.asked() => commands::serve::events::listen(&args, &events),
-            Ok(()) => commands::serve::serve(*args),
-            Err(code) => code,
-        },
+        } => {
+            // A server takes its secrets from where it is deployed, never from a `.env`.
+            clyote_core::secrets::dotenv::forbid();
+            match args.name_pipeline(PipelineName { name, selector }, &mut events, cli.json) {
+                Ok(()) if events.asked() => commands::serve::events::listen(&args, &events),
+                Ok(()) => commands::serve::serve(*args),
+                Err(code) => code,
+            }
+        }
         Command::Transform { .. }
         | Command::Enrich { .. }
         | Command::Ops { .. }

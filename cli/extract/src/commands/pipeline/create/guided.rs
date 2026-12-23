@@ -11,8 +11,9 @@ use super::super::{
     interactive::ask_with_attempts,
     probe::{self, MAX_PROBED_STREAMS, Page, Scratch, Told, read_page},
 };
+use super::fill::{ToFill, ask_value, fallback, fill_secrets, put_answer};
 use super::{
-    Block, CreateArgs, ask_value, check_block, leaves, missing_problem, read_flags, refused,
+    Block, CreateArgs, check_block, leaves, missing_problem, read_flags, refused,
     with_schema_defaults,
 };
 use crate::commands::{
@@ -20,6 +21,8 @@ use crate::commands::{
     source::{self, SourceManifest},
     values::{Role, values_of},
 };
+use clyote_core::product::command::CLI;
+use clyote_core::secrets::EnvSecrets;
 use clyote_runtime::view;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -39,6 +42,7 @@ pub(super) enum Origin {
 pub(super) struct Drafted {
     pub(super) manifest: SourceManifest,
     pub(super) asked: bool,
+    pub(super) to_fill: Vec<ToFill>,
 }
 
 fn missing(path: &str, message: &str) -> Vec<Problem> {
@@ -451,6 +455,7 @@ fn source_values(
     prompter: &mut dyn Prompter,
     asking: bool,
     asked: &mut bool,
+    to_fill: &mut Vec<ToFill>,
 ) -> Result<(Block, Map<String, Value>), Vec<Problem>> {
     let schema = source::schema_of(document).map_err(refused)?;
     let descriptions = values_of(&schema, Role::Source);
@@ -471,15 +476,25 @@ fn source_values(
         for value in &descriptions {
             let wanted = lacking.iter().any(|lacking| lacking.name == value.name)
                 || (args.interactive && value.default.is_none());
+            let fallback = fallback(Role::Source, id, value, &lacking);
             if wanted
                 && !block.holds(value)
-                && let Some(given) = ask_value(prompter, Role::Source, value).map_err(refused)?
+                && let Some(given) =
+                    ask_value(prompter, Role::Source, value, fallback.as_ref()).map_err(refused)?
             {
-                block.put(value, given);
+                put_answer(Role::Source, id, value, given, &mut block, to_fill);
                 *asked = true;
             }
         }
     }
+    fill_secrets(
+        Role::Source,
+        id,
+        &schema,
+        &descriptions,
+        &mut block,
+        to_fill,
+    );
     let (found, lacking) = check_block(Role::Source, id, &schema, &descriptions, &block);
     problems.extend(found);
     problems.extend(lacking.iter().map(|value| missing_problem(id, value)));
@@ -722,13 +737,35 @@ pub(super) fn draft(
     };
     let scratch = Scratch::new(id, &bytes).map_err(refused)?;
     let document = scratch.document().map_err(refused)?;
-    let (mut block, read_with) = source_values(args, id, &document, prompter, asking, &mut asked)?;
+    let mut to_fill = Vec::new();
+    let (mut block, read_with) = source_values(
+        args,
+        id,
+        &document,
+        prompter,
+        asking,
+        &mut asked,
+        &mut to_fill,
+    )?;
     block.config = read_with;
     let streams = chosen_streams(args, &document, prompter, asking, &mut asked)?;
     let url_given = matches!(origin, Origin::Url(_));
-    look_at_the_api(
-        args, &scratch, &block, &streams, url_given, prompter, asking,
-    )?;
+    // With a reference nobody has given a value yet, there is nothing to read the API with.
+    let unset: Vec<&str> = to_fill
+        .iter()
+        .filter(|value| !EnvSecrets::is_set(&value.reference))
+        .map(ToFill::variable)
+        .collect();
+    if unset.is_empty() {
+        look_at_the_api(
+            args, &scratch, &block, &streams, url_given, prompter, asking,
+        )?;
+    } else {
+        prompter.tell(&format!(
+            "The API was not read, as {} is not set. Once it is, check `records_path` in the manifest and run `{CLI} detect pagination {id}` and `{CLI} infer schema {id}`.",
+            unset.join(" and ")
+        ));
+    }
     let bytes = scratch.text().map_err(refused)?;
     Ok(Drafted {
         manifest: SourceManifest {
@@ -738,5 +775,6 @@ pub(super) fn draft(
             shadows_shipped: false,
         },
         asked,
+        to_fill,
     })
 }

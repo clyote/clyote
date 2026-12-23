@@ -50,6 +50,9 @@ pub const OAUTH_COORDINATION_BUCKET: &str = "CLYOTE_OAUTH_COORDINATION_BUCKET";
 pub const CONFIG_DIR: &str = "CLYOTE_CONFIG_DIR";
 /// A file of local secrets, for a run on a developer's machine.
 pub const LOCAL_SECRETS_FILE: &str = "CLYOTE_LOCAL_SECRETS_FILE";
+/// `off` to never read the project's `.env`, `always` to read it even when the run's state is not
+/// on this machine; a server and `--dotenv` set it for the children they start.
+pub const DOTENV: &str = "CLYOTE_DOTENV";
 /// The address of the sources index `create manifest --from-registry` reads.
 pub const SOURCES_URL: &str = "CLYOTE_SOURCES_URL";
 
@@ -166,6 +169,7 @@ pub const ALL: &[&str] = &[
     OAUTH_COORDINATION_BUCKET,
     CONFIG_DIR,
     LOCAL_SECRETS_FILE,
+    DOTENV,
     SOURCES_URL,
     PIPELINE_CONFIG_SHA256,
     MANIFEST_SHA256,

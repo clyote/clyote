@@ -203,6 +203,13 @@ impl Admitted {
             .unwrap_or_else(|| Path::new(""))
     }
 
+    /// Every file and folder the call was let to name.
+    pub(crate) fn every_path(&self) -> impl Iterator<Item = &Path> {
+        (self.pipelines.iter().map(|(path, _)| path.as_path()))
+            .chain(self.paths.iter().map(|(_, path)| path.as_path()))
+            .chain(self.kept())
+    }
+
     /// The other Pipelines of the call, after its own.
     pub(crate) fn kept(&self) -> impl Iterator<Item = &Path> {
         self.kept.iter().map(PathBuf::as_path)
