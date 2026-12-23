@@ -125,7 +125,8 @@ fn emit_error(
 fn stage_not_run(args: &ExportArgs, json: bool, stage: &str) -> Exit {
     let message = format!("Stage {stage} has not run: there is nothing to export yet.");
     let hint = format!(
-        "Run `clyote run <pipeline> --stage {stage}` (over MCP, `run` with `stage`); an enrich stage also needs --with-enrich."
+        "Run `{} run <pipeline> --stage {stage}` (over MCP, `run` with `stage`); an enrich stage also needs --with-enrich.",
+        clyote_core::product::command::CLI
     );
     if json {
         let payload =

@@ -13,7 +13,9 @@ use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
     DiscoveredStream, ExecutionError, ExecutionOutcome, SourceRefusal, SyncMode,
 };
-use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
+use clyote_core::output_contract::{
+    CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN, COLUMN_PREFIX,
+};
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
@@ -1045,7 +1047,7 @@ fn require_listed_columns(
         change
             .keys()
             .map(String::as_str)
-            .filter(|name| !name.starts_with("_clyote_"))
+            .filter(|name| !name.starts_with(COLUMN_PREFIX))
     };
     let missing: Vec<&str> = listed
         .iter()

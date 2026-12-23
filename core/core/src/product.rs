@@ -101,6 +101,11 @@ pub mod document {
     pub const API_VERSION: &str = "clyote/v1";
     /// The refusal of a source document that declares another `api_version`.
     pub const SOURCE_API_VERSION_REQUIRED: &str = "Source api_version must be clyote/v1.";
+    /// The manifest key that names the oldest release that reads it, and its JSON pointer.
+    pub const MIN_VERSION_KEY: &str = "min_clyote";
+    pub const MIN_VERSION_PATH: &str = "/min_clyote";
+    /// The refusal of a manifest whose [`MIN_VERSION_KEY`] is newer than the running release.
+    pub const MANIFEST_NEEDS_NEWER: &str = "The manifest needs a newer Clyote than this one: install the version that min_clyote names, or a newer one.";
     /// The `kind` of the view document the product generates for the output of an earlier stage.
     pub const VIEW_KIND: &str = "clyote-view";
 }

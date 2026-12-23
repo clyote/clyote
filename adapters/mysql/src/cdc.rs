@@ -1783,7 +1783,7 @@ mod tests {
             );
         }
         assert!(refused_with(
-            settings_check(&[("log_bin", "ON"), ("binlog_format", "ROW")]),
+            settings_check(&[("log_bin", "ON"), ("binlog_format", "ROW")]).map(|_| ()),
             SETTINGS_CODE
         ));
     }

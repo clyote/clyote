@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Value, json};
 
+use crate::product::document::{MANIFEST_NEEDS_NEWER, MIN_VERSION_KEY, MIN_VERSION_PATH};
 use crate::{Diagnostic, ValidationFailure, diagnostic};
 
 mod auth;
@@ -73,14 +74,14 @@ fn release(version: &str) -> Option<[u64; 3]> {
 /// Refuse a manifest whose `min_clyote` is newer than this build. Looked at before the schema: a
 /// newer manifest may hold keys this build does not know, and its version is the thing to say.
 fn require_clyote(document: &Value) -> Result<(), ValidationFailure> {
-    let asked = document["min_clyote"].as_str().and_then(release);
+    let asked = document[MIN_VERSION_KEY].as_str().and_then(release);
     if asked.is_some_and(|asked| release(env!("CARGO_PKG_VERSION")).is_some_and(|own| asked > own))
     {
         return Err(ValidationFailure(vec![diagnostic(
             "CLY-MANIFEST-CLYOTE-TOO-OLD",
             "source",
-            "/min_clyote",
-            "The manifest needs a newer Clyote than this one: install the version that min_clyote names, or a newer one.",
+            MIN_VERSION_PATH,
+            MANIFEST_NEEDS_NEWER,
         )]));
     }
     Ok(())

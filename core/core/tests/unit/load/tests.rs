@@ -2095,9 +2095,16 @@ fn a_manifest_over_plain_http_is_refused_as_validate_refuses_it() {
         native_stream("others", "others"),
     ]);
     one["streams"][1]["base_url"] = serde_json::json!("http://api.example.internal/");
-    for manifest in [every, one] {
+    // A stream that is refused and not selected is left out, so each one is selected.
+    let selected = |name: &str| serde_json::json!({"name": name, "sync_mode": "full_refresh"});
+    let cases = [
+        (every, vec![selected("items")]),
+        (one, vec![selected("items"), selected("others")]),
+    ];
+    for (manifest, streams) in cases {
         std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-        let failure = load_source_execution(&path, serde_json::json!({"id": "x", "streams": []}))
+        let pipeline = serde_json::json!({"id": "x", "streams": streams});
+        let failure = load_source_execution(&path, pipeline.clone())
             .err()
             .expect("an unlisted host is refused");
         assert!(
@@ -2109,11 +2116,8 @@ fn a_manifest_over_plain_http_is_refused_as_validate_refuses_it() {
             failure.0
         );
         assert!(failure.0[0].message.contains("network.insecure_http_hosts"));
-        let listed = serde_json::json!({
-            "id": "x",
-            "streams": [],
-            "network": {"insecure_http_hosts": ["api.example.internal"]}
-        });
+        let mut listed = pipeline;
+        listed["network"] = serde_json::json!({"insecure_http_hosts": ["api.example.internal"]});
         load_source_execution(&path, listed).unwrap_or_else(|failure| panic!("{:?}", failure.0));
     }
     std::fs::remove_dir_all(root).unwrap();
