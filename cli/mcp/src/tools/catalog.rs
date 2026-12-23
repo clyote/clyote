@@ -212,11 +212,6 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "Source NAME=REFERENCE entries.",
             ),
             optional(
-                "source_secret_expires",
-                Kind::TextList { secrets: false },
-                "Source NAME=YYYY-MM-DD expiry.",
-            ),
-            optional(
                 "destination_value",
                 Kind::TextList { secrets: false },
                 "Non-secret destination NAME=VALUE entries.",
@@ -225,11 +220,6 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "destination_secret",
                 Kind::TextList { secrets: true },
                 "Destination NAME=REFERENCE entries.",
-            ),
-            optional(
-                "destination_secret_expires",
-                Kind::TextList { secrets: false },
-                "Destination NAME=YYYY-MM-DD.",
             ),
             optional(
                 "stream",
