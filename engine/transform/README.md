@@ -77,7 +77,8 @@ because no row was read) or `Engine`.
 - The dialect is DataFusion's. Unquoted identifiers fold to lower case, so write camel-case columns
   in double quotes: `"surveyId"`.
 - JSON is read with `json_get_array`, `json_get_str` and `json_get_bool` (datafusion-functions-json).
-  `json_get_bool` returns a value only for a JSON boolean. A JSON string `"true"` gives `NULL`.
+  `json_get_bool` returns a value only for a JSON boolean. A JSON string `"true"` gives `NULL`. `doc->>'name'` reads
+  a value as text, and `->>` binds more tightly than a comparison, as in PostgreSQL: `doc->>'name' = 'x'`.
 - An unnest keeps a `NULL` row for a `NULL` list by default. The shipped `survey_readings` query drops
   those rows in its own stages.
 - `SUBSTRING(x FROM a FOR b)`, `substr` and `EXTRACT(part FROM x)` work. Results come back as plain `Utf8` and

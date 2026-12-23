@@ -18,6 +18,9 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- `clyote detect pagination` no longer proposes a parameter that the API ignores. A score or a time that changes between two requests made the same page pass for another one. Records are now told apart by the primary key of the stream, else by an `id` field, else by the fields that do not change. When that proves nothing it writes no paginator and says why, and with `--max-requests 1` it no longer writes a paginator it did not try.
+- `clyote infer schema` declares a `format` only when every sampled value of the column has it, so a column with dates and date-times has none. It declares no `format` inside an object or an array, where a value without it failed the whole run.
+- In the SQL of `clyote query` and of transform stages, `->>` and the other JSON operators bind more tightly than a comparison, as in PostgreSQL: `doc->>'name' = 'x'` and `JOIN … ON a.doc->>'k' = b.doc->>'k'` no longer need parentheses. An error found while the query is optimized or planned, before a row is read, now shows the engine's message.
 - A secret of a Pipeline with `dynamic_streams` whose environment variable is not set now says which secret and which variable, not that the resolution failed within its bounds.
 
 ## [0.3.1] - 2026-12-23

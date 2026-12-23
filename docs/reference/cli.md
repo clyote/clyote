@@ -440,13 +440,19 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   `$ref` or named properties) is left as it is and not read; a schema without properties gets them
   and keeps the rest of what it says. A column that is null in every row of the sample is written as
   string or null, and is named in the output and in a comment of the manifest: change it where the
-  API documents another type.
+  API documents another type. A `format` is written on a column when every sampled value has it, and
+  never inside an object or an array. In a later run, a value that an optional column cannot hold is
+  [written as null and counted](../operations/run-status-and-logs.md#schema-validation-of-a-run); a
+  value inside an object or an array that is not of the declared type fails the run.
 - `clyote detect pagination NAME` uses bounded HTTP GET probes to find the pagination of
   `--stream <name>`, or of every stream, and writes it to the manifest, with the same `--plan` and
   `--out`. It reads the `Link` header and the objects of the response outside the records: the next
   page's address or token, and the parameters the answer repeats (`skip`/`limit`, `start`/`count`,
   `page`/`per_page` and the like). A paginator that needs a parameter is written when the second page
-  it asks for holds other records. `page_size` is written only when the request sends it or the
+  it asks for holds other records. Records are told apart by the stream's `primary_key`, else by an
+  `id`, `_id`, `uuid` or `guid` field, else by the fields that do not change between two requests;
+  when that proves nothing, or no request is left, no paginator is written and the command says why.
+  `page_size` is written only when the request sends it or the
   response repeats it: without it the read ends at the first empty page. When the response says there is more and no paginator is
   confirmed, it says what it saw and what to write by hand. A stream that already declares
   `pagination` is left as it is and not probed. A query
