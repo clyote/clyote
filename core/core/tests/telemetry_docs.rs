@@ -129,6 +129,7 @@ const HELPER_EVENTS: &[(&str, &str)] = &[
     ("clyote_cursor_warning", "core/core/src/product.rs"),
     ("clyote_parallel_adjusted", "core/core/src/product.rs"),
     ("clyote_notify_not_delivered", "core/core/src/product.rs"),
+    ("clyote_secret_expiring", "core/core/src/product.rs"),
 ];
 
 /// `clyote_` strings that are not events: a table, a column, a header, a slot, a key (name, what).
@@ -181,6 +182,10 @@ const NOT_EVENTS: &[(&str, &str)] = &[
 
 /// An `"event"` key whose value is not a string literal (file, what it is).
 const EVENT_KEYS_WITHOUT_LITERAL: &[(&str, &str)] = &[
+    (
+        "cli/extract/src/commands/expiry.rs",
+        "the constant `SECRET_EXPIRING`, which HELPER_EVENTS lists",
+    ),
     (
         "cli/enrich/src/taxonomy/drift.rs",
         "a field of the JSON result of `taxonomy drift` (the fate of the proposed event), not a log event",

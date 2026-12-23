@@ -668,8 +668,8 @@ directory for a Pipeline kept there.
 - The file is read while the run's state is on this machine: a `local`, `duckdb` or `devnull` destination,
   none at all, or a `control` block of type `local`. With the state elsewhere, `--dotenv` reads it.
 - `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it, and set to
-  `always` does what `--dotenv` does, also for `clyote transform`, `clyote enrich` and `clyote ops`, which
-  have no such option.
+  `always` does what `--dotenv` does, also for `clyote enrich` and `clyote ops`, which have no such
+  option.
 - A file that other users can read is warned about.
 - A command started by `clyote mcp` takes only the names the server was given with `--secret-env`.
 
