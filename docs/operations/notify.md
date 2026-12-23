@@ -57,6 +57,7 @@ One command sends at most one notice for each event to each target. When the ext
 
 ## What it does not send
 
+- A run that finds nothing new in the source, unless the run before it had failed: then it is the `recovery`.
 - A run you stop, a run that waits because another holds the Pipeline, and a result that is returned again for the same key.
 - A Pipeline file that is not valid, or a wrong option. The command says it where you run it.
 - A process that is killed. Watch the schedule itself for a run that never reports: [observability](observability.md) and [orchestrators](orchestrators.md).

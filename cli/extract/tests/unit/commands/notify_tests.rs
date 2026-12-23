@@ -57,6 +57,34 @@ fn each_event_is_told_at_most_once() {
 }
 
 #[test]
+fn each_state_an_extraction_ends_in_is_told_as_what_it_is() {
+    let told = |failed_before, state, reused, idle| {
+        let mut facts = Facts::default();
+        let run = ("run-1", state, None);
+        record_extraction(&mut facts, failed_before, run, reused, 0, idle);
+        (named(&facts), facts.cancelled)
+    };
+    assert_eq!(
+        told(true, "succeeded", false, false),
+        (vec![Event::Recovery], false)
+    );
+    assert_eq!(told(false, "succeeded", false, false), (vec![], false));
+    // A run that found nothing new is no failure, and left no record to be a recovery.
+    assert_eq!(told(false, "idle", false, true), (vec![], false));
+    assert_eq!(told(true, "idle", false, true), (vec![], false));
+    assert_eq!(
+        told(false, "failed", false, false),
+        (vec![Event::Failure], false)
+    );
+    assert_eq!(
+        told(false, "unknown", false, false),
+        (vec![Event::Failure], false)
+    );
+    assert_eq!(told(true, "cancelled", false, false), (vec![], true));
+    assert_eq!(told(true, "reused", true, false), (vec![], false));
+}
+
+#[test]
 fn a_stage_answer_says_how_the_stage_ended() {
     let mut facts = Facts::default();
     let idle = json!({"run_id": "r", "idle": true});

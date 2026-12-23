@@ -253,26 +253,46 @@ pub(super) fn extraction(
     idle: bool,
 ) {
     watched(|watch| {
-        if reused || code == Some("pipeline_active") {
-            return;
+        record_extraction(
+            &mut watch.facts,
+            watch.failed_before,
+            (run_id, state, code),
+            reused,
+            rows,
+            idle,
+        );
+    });
+}
+
+/// `state` is the lifecycle state of the run: one that found nothing new ends `idle`, which is no
+/// failure.
+fn record_extraction(
+    facts: &mut Facts,
+    failed_before: bool,
+    (run_id, state, code): (&str, &str, Option<&str>),
+    reused: bool,
+    rows: u64,
+    idle: bool,
+) {
+    if reused || code == Some("pipeline_active") {
+        return;
+    }
+    let outcome = if state == "cancelled" {
+        facts.cancelled = true;
+        return;
+    } else if clyote_runtime::result::is_failure_state(state) {
+        Outcome::Failed(code.map(str::to_owned))
+    } else {
+        Outcome::Succeeded {
+            rows,
+            recovered: !idle && failed_before,
         }
-        let outcome = match state {
-            "cancelled" => {
-                watch.facts.cancelled = true;
-                return;
-            }
-            "succeeded" => Outcome::Succeeded {
-                rows,
-                recovered: !idle && watch.failed_before,
-            },
-            _ => Outcome::Failed(code.map(str::to_owned)),
-        };
-        watch.facts.parts.push(Part {
-            step: "extract",
-            stage: None,
-            run_id: Some(run_id.to_owned()),
-            outcome,
-        });
+    };
+    facts.parts.push(Part {
+        step: "extract",
+        stage: None,
+        run_id: Some(run_id.to_owned()),
+        outcome,
     });
 }
 
