@@ -94,6 +94,7 @@ CLY-MANIFEST-CONFIG-UNDECLARED	manifest	clyote-core	A template of a manifest rea
 CLY-MANIFEST-DYNAMIC-RESOLUTION-FAILED	manifest	clyote-core	HTTP dynamic stream resolution failed within the configured bounds.	Check that the URL that resolves the streams answers within the configured bounds, then run again.
 CLY-MANIFEST-DYNAMIC-RESOLUTION-REQUIRES-PORTS	manifest	clyote-core	HTTP dynamic streams require the port-aware source loader.	Use a command that loads the source with its ports, such as clyote run, or declare the streams in the manifest.
 CLY-MANIFEST-DYNAMIC-STREAM-INVALID	manifest	clyote-core	Resolved dynamic streams require a non-empty name.	Make the resolver return a non-empty name for every dynamic stream.
+CLY-MANIFEST-CLYOTE-TOO-OLD	manifest	clyote-core	The manifest's min_clyote names a newer Clyote than this one.	Install the Clyote version that min_clyote names, or a newer one.
 CLY-MANIFEST-INVALID	manifest	clyote-core	The manifest cannot be parsed, does not match its schema, or has inconsistent fields.	Correct the field identified by the diagnostic.
 CLY-MANIFEST-LOADING-UNSUPPORTED	manifest	clyote-core	Registered source type does not support its own source-document format.	Use a source type that reads its own source-document format, or select another source type.
 CLY-MANIFEST-NOT-FOUND	manifest	clyote-core	No manifest has the id a Pipeline names.	Check the id. clyote list destinations shows the destinations; the manifest of a source is <bundle>/manifests/<id>/manifest.yaml.

@@ -48,6 +48,48 @@ fn yaml(bytes: &[u8]) -> Value {
 /// One request the server saw: its target and its `Authorization` header.
 type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
 
+/// A document that says an endpoint answers a list, where the API answers an object that holds it:
+/// the records are taken from the page, which is said, and the pagination found leaves no gap.
+#[test]
+fn a_page_that_holds_the_list_of_the_document_elsewhere_wins() {
+    let api = Api::start();
+    let workspace = Workspace::new();
+    let order = json!({
+        "type": "object",
+        "properties": {"order_id": {"type": "integer"}, "status": {"type": "string"}}
+    });
+    let list = json!({"type": "array", "items": order});
+    let responses = json!({
+        "200": {"description": "ok", "content": {"application/json": {"schema": list}}}
+    });
+    let document = json!({
+        "openapi": "3.0.3",
+        "info": {"title": "Orders", "version": "1.0.0"},
+        "servers": [{"url": api.url()}],
+        "paths": {"/orders": {"get": {"responses": responses}}}
+    });
+    std::fs::write(workspace.0.join("orders.json"), document.to_string()).unwrap();
+    let text = told(&api.run(
+        &workspace,
+        &[
+            "create",
+            "manifest",
+            "orders",
+            "--from-openapi",
+            "orders.json",
+        ],
+    ));
+    assert!(text.contains("has them under `results`"), "{text}");
+    assert!(!text.contains("openapi gap: pagination"), "{text}");
+    let written =
+        std::fs::read_to_string(workspace.0.join("manifests/orders/manifest.yaml")).unwrap();
+    assert!(!written.contains("# GAP: pagination"), "{written}");
+    assert!(written.contains("# GAP: cursor_sync"), "{written}");
+    let stream = workspace.manifest()["streams"][0].clone();
+    assert_eq!(stream["records_path"], json!(["results"]));
+    assert_eq!(stream["pagination"]["type"], "next_url");
+}
+
 /// Two pages of orders under `/v1/orders`, the same behind a bearer token under `/v1/private`, and
 /// a response with two lists under `/v1/two`.
 struct Api {

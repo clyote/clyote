@@ -27,7 +27,7 @@ const HOSTS_INVALID: &str = "CLY-EGRESS-INSECURE-HTTP-HOSTS-INVALID";
 const HOSTS_MESSAGE: &str = "network.insecure_http_hosts must be a list of at most 16 entries, each a DNS name or IP address with an optional port (host:port, or [ipv6]:port) and no scheme, path, wildcard or whitespace, and never a cloud metadata name or address.";
 const CA_INVALID: &str = "CLY-EGRESS-EXTRA-CA-FILE-INVALID";
 const CA_MESSAGE: &str = "network.extra_ca_file must be one absolute file path of at most 1024 bytes, with no control character. The file holds PEM certificates that are added to the trusted roots.";
-const NOT_LISTED: &str = "CLY-EGRESS-INSECURE-HTTP-HOST-NOT-LISTED";
+pub(crate) const NOT_LISTED: &str = "CLY-EGRESS-INSECURE-HTTP-HOST-NOT-LISTED";
 const NOT_LISTED_MESSAGE: &str = "This URL uses plain http:// for a host that the source's network.insecure_http_hosts does not list. Use https://, or list the host in network.insecure_http_hosts to accept plain HTTP for it (credentials and data then travel unencrypted).";
 const MAX_CA_PATH_BYTES: usize = 1024;
 

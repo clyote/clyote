@@ -2082,6 +2082,47 @@ fn an_http_resolver_that_fails_returns_nothing_or_exceeds_its_budget_fails_loadi
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The compiler names only a class of failure; plain HTTP has to reach the person with the code
+/// `validate` gives, whether every stream has it or only one of them.
+#[test]
+fn a_manifest_over_plain_http_is_refused_as_validate_refuses_it() {
+    let root = native_root("plain-http-manifest");
+    let path = root.join("manifest.json");
+    let mut every = native_manifest(vec![native_stream("items", "items")]);
+    every["base_url"] = serde_json::json!("http://api.example.internal/");
+    let mut one = native_manifest(vec![
+        native_stream("items", "items"),
+        native_stream("others", "others"),
+    ]);
+    one["streams"][1]["base_url"] = serde_json::json!("http://api.example.internal/");
+    // A stream that is refused and not selected is left out, so each one is selected.
+    let selected = |name: &str| serde_json::json!({"name": name, "sync_mode": "full_refresh"});
+    let cases = [
+        (every, vec![selected("items")]),
+        (one, vec![selected("items"), selected("others")]),
+    ];
+    for (manifest, streams) in cases {
+        std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let pipeline = serde_json::json!({"id": "x", "streams": streams});
+        let failure = load_source_execution(&path, pipeline.clone())
+            .err()
+            .expect("an unlisted host is refused");
+        assert!(
+            failure
+                .0
+                .iter()
+                .all(|error| error.code == "CLY-EGRESS-INSECURE-HTTP-HOST-NOT-LISTED"),
+            "{:?}",
+            failure.0
+        );
+        assert!(failure.0[0].message.contains("network.insecure_http_hosts"));
+        let mut listed = pipeline;
+        listed["network"] = serde_json::json!({"insecure_http_hosts": ["api.example.internal"]});
+        load_source_execution(&path, listed).unwrap_or_else(|failure| panic!("{:?}", failure.0));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn an_http_resolver_reaches_a_listed_plain_http_host_and_not_an_unlisted_one() {
     let root = native_root("http-resolver-insecure");

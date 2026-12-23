@@ -125,6 +125,32 @@ pub fn stream_key_of_label(label: &str) -> String {
     }
 }
 
+/// The stream among `keys` that a `--stream` value names: the one with that [`stream_label`], or,
+/// for a bare name, the only one with that name in any namespace. `Ok(None)` when no stream has it,
+/// and `Err` with the labels when several namespaces have the bare name.
+pub fn find_stream_key<'a>(
+    label: &str,
+    keys: impl IntoIterator<Item = &'a str>,
+) -> Result<Option<String>, Vec<String>> {
+    let exact = stream_key_of_label(label);
+    let mut named = std::collections::BTreeSet::new();
+    for key in keys {
+        if key == exact {
+            return Ok(Some(key.to_owned()));
+        }
+        if !label.contains('/')
+            && serde_json::from_str::<(Option<String>, String)>(key)
+                .is_ok_and(|(_, name)| name == label)
+        {
+            named.insert(key);
+        }
+    }
+    if named.len() > 1 {
+        return Err(named.into_iter().map(stream_label).collect());
+    }
+    Ok(named.pop_first().map(str::to_owned))
+}
+
 /// A map keyed by stream key, keyed by [`stream_label`] instead, for command output.
 pub fn labelled_by_stream<V: Clone>(by_key: &BTreeMap<String, V>) -> BTreeMap<String, V> {
     by_key

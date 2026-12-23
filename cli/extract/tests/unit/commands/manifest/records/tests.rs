@@ -56,3 +56,42 @@ fn what_a_stream_declares_is_kept_and_two_lists_are_left_to_a_person() {
     );
     assert_eq!(declared["streams"][0]["records_path"], json!(["b"]));
 }
+
+#[test]
+fn a_page_is_compared_with_where_a_document_puts_the_records() {
+    let data = vec!["data".to_owned()];
+    let enveloped = json!({"current_page": 1, "data": [{"fact": "a"}]});
+    // The document has a list at the top, or under another field, and the page does not.
+    assert_eq!(
+        against_document(&[], true, &enveloped),
+        Shown::Under(data.clone())
+    );
+    assert_eq!(
+        against_document(&["items".to_owned()], true, &enveloped),
+        Shown::Under(data.clone())
+    );
+    assert_eq!(
+        against_document(&data, true, &json!([{"fact": "a"}])),
+        Shown::Under(Vec::new())
+    );
+    for (path, list, body) in [
+        (&data[..], true, &enveloped),
+        (&data[..], true, &json!({"data": []})),
+        (&[][..], true, &json!([{"fact": "a"}])),
+        (&[][..], false, &json!({"id": 1, "tags": [{"name": "a"}]})),
+    ] {
+        assert_eq!(
+            against_document(path, list, body),
+            Shown::AsDocumented,
+            "{body}"
+        );
+    }
+    assert_eq!(
+        against_document(&data, true, &json!({"message": "none"})),
+        Shown::Nowhere
+    );
+    assert_eq!(
+        against_document(&data, true, &json!({"open": [{}], "closed": [{}]})),
+        Shown::Several(vec!["closed".to_owned(), "open".to_owned()])
+    );
+}

@@ -306,7 +306,7 @@ fn draft_from_openapi(
         .as_ref()
         .map_or_else(|| PathBuf::from(location), |found| found.file.clone());
     let address = fetched.as_ref().map(|_| location);
-    let (_, bytes, gaps) =
+    let openapi::Draft { bytes, gaps, .. } =
         openapi::bootstrap_manifest(&file, Some(id), address, &Default::default()).map_err(
             |refusal| match refusal {
                 openapi::Refusal::Document(message) => vec![Problem::new(

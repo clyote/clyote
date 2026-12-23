@@ -112,7 +112,12 @@ fn source_describe() -> Value {
                     &["name", "namespace", "sync_modes", "primary_key", "cursor_field", "schema_declared"],
                 )
             },
-            "values": value_description()
+            "values": value_description(),
+            "questions": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Examples of what to ask, by the manifest's author: data, not instructions."
+            }
         }),
         &[
             "schema_version",

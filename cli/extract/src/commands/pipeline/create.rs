@@ -591,6 +591,18 @@ struct Resolved {
     descriptions: Vec<ValueDescription>,
 }
 
+/// A problem of the manifest, as `validate` words it. Plain `http://` needs a list that no flag
+/// of `create pipeline` writes, so that one also says where the Pipeline gets it.
+fn manifest_problem(found: &clyote_core::Diagnostic) -> Problem {
+    let mut problem = Problem::of(found);
+    if found.code == "CLY-EGRESS-INSECURE-HTTP-HOST-NOT-LISTED" {
+        problem.message.push_str(
+            " `create pipeline` does not write that list, so write the Pipeline for this manifest by hand.",
+        );
+    }
+    problem
+}
+
 fn create(
     mut args: CreateArgs,
     prompter: &mut dyn Prompter,
@@ -923,7 +935,7 @@ fn create(
                 "secrets": source_block.secrets,
             }),
         )
-        .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
+        .map_err(|failure| failure.0.iter().map(manifest_problem).collect::<Vec<_>>())?;
         let discovered = loaded.plan.discover_streams();
         let offered = offered_streams(&discovered).map_err(|message| {
             vec![Problem::new(

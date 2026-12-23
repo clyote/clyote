@@ -180,14 +180,40 @@ fn require_existing(store: &mut clyote_gcs::GcsObjectStore, pipeline_id: &str) -
     })
 }
 
+/// The key of the committed stream `--stream` names. A pointer that does not read gives the key
+/// of the label, and the read that follows refuses it.
+#[cfg(feature = "gcs")]
+fn committed_stream_key(
+    store: &mut clyote_gcs::GcsObjectStore,
+    pipeline_id: &str,
+    label: &str,
+) -> Result<String, &'static str> {
+    let exact = || clyote_core::commit::stream_key_of_label(label);
+    let Ok(Some(pointer)) = clyote_core::commit::read_pointer_snapshot(
+        store,
+        pipeline_id,
+        std::time::Duration::from_secs(30),
+    ) else {
+        return Ok(exact());
+    };
+    match clyote_core::commit::find_stream_key(label, pointer.streams.keys().map(String::as_str)) {
+        Ok(found) => Ok(found.unwrap_or_else(exact)),
+        Err(several) => {
+            eprintln!(
+                "Several streams are named '{label}'. Name one of: {}.",
+                several.join(", ")
+            );
+            Err("attachments_scope_invalid")
+        }
+    }
+}
+
 #[cfg(feature = "gcs")]
 fn inventory(mut args: InventoryArgs) -> Result<ExitCode, Exit> {
     resolve_pipeline(&mut args)?;
     if !valid_inventory_args(&args) {
         return Err(fail("attachments_scope_invalid"));
     }
-    // From here on the stream is its key, as the commit pointer names it.
-    args.stream = clyote_core::commit::stream_key_of_label(&args.stream);
     let descriptor = read_descriptor(&args.descriptor).map_err(fail)?;
     if descriptor.max_items_per_parent > 10_000 {
         return Err(fail("attachments_descriptor_invalid"));
@@ -198,6 +224,9 @@ fn inventory(mut args: InventoryArgs) -> Result<ExitCode, Exit> {
     )
     .in_prefix(&args.prefix);
     require_existing(&mut store, &args.pipeline_id)?;
+    // From here on the stream is its key, as the commit pointer names it.
+    args.stream =
+        committed_stream_key(&mut store, &args.pipeline_id, &args.stream).map_err(fail)?;
     let report = inventory_with(&mut store, &args, &descriptor).map_err(fail)?;
     let pending = !report.inventory_complete;
     println!(
@@ -262,8 +291,6 @@ fn sync(mut args: SyncArgs) -> Result<ExitCode, Exit> {
     {
         return Err(fail("attachments_scope_invalid"));
     }
-    // From here on the stream is its key, as the commit pointer names it.
-    args.inventory.stream = clyote_core::commit::stream_key_of_label(&args.inventory.stream);
     let descriptor = read_descriptor(&args.inventory.descriptor).map_err(fail)?;
     if descriptor.max_items_per_parent > 10_000 {
         return Err(fail("attachments_descriptor_invalid"));
@@ -280,6 +307,13 @@ fn sync(mut args: SyncArgs) -> Result<ExitCode, Exit> {
     )
     .in_prefix(&args.inventory.prefix);
     require_existing(&mut source, &args.inventory.pipeline_id)?;
+    // From here on the stream is its key, as the commit pointer names it.
+    args.inventory.stream = committed_stream_key(
+        &mut source,
+        &args.inventory.pipeline_id,
+        &args.inventory.stream,
+    )
+    .map_err(fail)?;
     // The backup's own records lie under the hidden root of the prefix it writes.
     let mut control = clyote_gcs::GcsObjectStore::new(
         args.target_bucket.clone(),

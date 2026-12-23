@@ -10,7 +10,7 @@ const EDIT_REFUSED: &str = "CLY-MANIFEST-EDIT-REFUSED";
 /// The text that reads as `after`, made from `text` of the file `source`, which reads as `before`.
 /// A file that cannot be edited line by line is written whole when it has no comment to lose, or
 /// when the result goes elsewhere (`in_place` is false).
-pub(super) fn rewrite(
+pub(crate) fn rewrite(
     source: &Path,
     text: &str,
     before: &Value,

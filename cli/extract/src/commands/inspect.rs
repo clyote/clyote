@@ -51,6 +51,7 @@ pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
                 }
             }
         }
+        super::source::print_questions(&clyote_core::native_manifest::questions(&value));
         print_run_progress(&value);
     }
     ExitCode::from(EXIT_SUCCESS)

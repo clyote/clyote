@@ -330,10 +330,21 @@ fn select_labelled_stream(
     let Some(label) = label else {
         return select_stream(loaded, None);
     };
-    select_stream(
-        loaded,
-        Some(&clyote_core::commit::stream_key_of_label(label)),
-    )
+    let streams = loaded.plan.selected_stream_descriptors();
+    let keys = streams.iter().map(|stream| stream.stream_key.as_str());
+    match clyote_core::commit::find_stream_key(label, keys) {
+        Ok(found) => {
+            let key = found.unwrap_or_else(|| clyote_core::commit::stream_key_of_label(label));
+            select_stream(loaded, Some(&key))
+        }
+        Err(several) => {
+            eprintln!(
+                "Several streams are named '{label}'. Name one of: {}.",
+                several.join(", ")
+            );
+            Err("repartition_stream_ambiguous")
+        }
+    }
 }
 
 #[cfg(feature = "gcs")]

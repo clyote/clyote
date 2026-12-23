@@ -144,6 +144,9 @@ pub(super) fn refuse_uncompilable(
     ),
     ValidationFailure,
 > {
+    // Found before the refused streams leave the document.
+    let mut unlisted = Vec::new();
+    crate::insecure_http::validate_insecure_http_urls(source, pipeline, &mut unlisted);
     let (refused, compiled) = crate::stream_refusal::audit_uncompilable_streams(source, pipeline);
     if refused.is_empty() {
         return Ok((ignored, compiled));
@@ -151,7 +154,17 @@ pub(super) fn refuse_uncompilable(
     crate::partial::check_selection(
         &crate::partial::IgnoredStreams::new(refused.clone()),
         pipeline,
-    )?;
+    )
+    .map_err(|failure| {
+        let plain_http = refused
+            .iter()
+            .any(|stream| stream.code == crate::insecure_http::NOT_LISTED);
+        if plain_http && !unlisted.is_empty() {
+            ValidationFailure(unlisted)
+        } else {
+            failure
+        }
+    })?;
     let mut all = ignored.streams;
     all.extend(refused);
     Ok((crate::partial::IgnoredStreams::new(all), compiled))
@@ -239,8 +252,34 @@ pub(super) fn compile_failure_code(error: &execution::ExecutionError) -> &'stati
         // author fixes the descriptor file or the message name, not the component.
         execution::ExecutionError::ProtobufDescriptor
         | execution::ExecutionError::ProtobufMessage => error.code(),
+        execution::ExecutionError::InsecureHttpRefused => crate::insecure_http::NOT_LISTED,
         _ => "CLY-MANIFEST-COMPONENT-UNSUPPORTED",
     }
+}
+
+/// The diagnostics of a source that did not compile. The compiler names only a class of failure;
+/// plain HTTP to a host the pipeline does not list is reported as `validate` reports it, at each
+/// URL.
+pub(super) fn compile_failure_diagnostics(
+    error: &execution::ExecutionError,
+    source: &Value,
+    pipeline: &Value,
+    failed_stream: Option<usize>,
+    native: bool,
+) -> Vec<Diagnostic> {
+    let mut found = Vec::new();
+    if matches!(error, execution::ExecutionError::InsecureHttpRefused) {
+        crate::insecure_http::validate_insecure_http_urls(source, pipeline, &mut found);
+    }
+    if found.is_empty() {
+        found.push(diagnostic(
+            compile_failure_code(error),
+            "source",
+            compile_failure_path(source, pipeline, failed_stream, native),
+            compile_failure_message(error),
+        ));
+    }
+    found
 }
 
 /// The reason a source could not be compiled, in words a manifest author can act

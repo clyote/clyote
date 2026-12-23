@@ -112,18 +112,39 @@ fn a_stream_neither_selected_nor_in_the_pointer_is_refused_with_the_known_ones()
     let selected = [clyote_core::commit::stream_key_of_label("items")];
     for known in ["items", "dropped"] {
         assert_eq!(
-            unknown_stream(known, selected.clone(), &pointer),
-            None,
+            resolve_stream(known, selected.clone(), &pointer),
+            Ok(clyote_core::commit::stream_key_of_label(known)),
             "{known}"
         );
     }
-    let refusal = unknown_stream("itms", selected, &pointer).expect("an unknown stream is refused");
+    let refusal =
+        resolve_stream("itms", selected, &pointer).expect_err("an unknown stream is refused");
     assert!(
         refusal.starts_with("CLY-STATE-RESET-STREAM-UNKNOWN: "),
         "{refusal}"
     );
     assert!(
         refusal.ends_with("Known streams: dropped, items."),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_bare_name_resets_the_only_namespaced_stream_that_has_it() {
+    let pointer = CommitPointer::default();
+    let selected =
+        ["crm/orders", "shop/orders", "shop/users"].map(clyote_core::commit::stream_key_of_label);
+    assert_eq!(
+        resolve_stream("users", selected.clone(), &pointer),
+        Ok(clyote_core::commit::stream_key_of_label("shop/users"))
+    );
+    let refusal = resolve_stream("orders", selected, &pointer).expect_err("two streams have it");
+    assert!(
+        refusal.starts_with("CLY-STATE-RESET-STREAM-UNKNOWN: "),
+        "{refusal}"
+    );
+    assert!(
+        refusal.ends_with("Name one of: crm/orders, shop/orders."),
         "{refusal}"
     );
 }

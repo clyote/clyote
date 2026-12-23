@@ -89,7 +89,7 @@ fn drafted(test: &str, document: &Value, flags: &[&str]) -> Result<(Value, Vec<S
         .args;
     let found = bootstrap_manifest(&file, Some("shop"), None, &args);
     std::fs::remove_dir_all(&folder).unwrap();
-    found.map(|(_, bytes, gaps)| {
+    found.map(|Draft { bytes, gaps, .. }| {
         let manifest = clyote_core::parse_config_yaml(&bytes).expect("the draft is YAML");
         clyote_core::native_manifest::lower(&manifest).expect("the draft lowers");
         (manifest, gaps)
