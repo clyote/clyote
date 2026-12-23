@@ -155,7 +155,7 @@ fn a_log_line_is_the_time_the_level_the_event_and_its_fields() {
     });
     assert_eq!(
         log_text(&event, "14:02:11", false, PLAIN),
-        "14:02:11 [INFO] run_lifecycle  digest=sha256:01234567... note=\"two words\" pipeline_id=orders records=3"
+        "14:02:11 [INFO] run_lifecycle   digest=sha256:01234567... note=\"two words\" pipeline_id=orders records=3"
     );
     let whole = log_text(&event, "14:02:11", true, PLAIN);
     assert!(whole.contains("clyote_run_lifecycle"), "{whole}");
@@ -185,7 +185,7 @@ fn a_log_line_holds_nothing_the_json_line_does_not() {
         "reason": "[REDACTED]",
     });
     let line = log_text(&event, "t", true, PLAIN);
-    assert_eq!(line, "t [ERROR] clyote_run_terminal  reason=[REDACTED]");
+    assert_eq!(line, "t [ERROR] clyote_run_terminal   reason=[REDACTED]");
 }
 
 #[test]

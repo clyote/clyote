@@ -622,7 +622,7 @@ With `--log-level` or `CLYOTE_LOG_LEVEL` named, or with `--log-format human`, th
 lines, one for each event:
 
 ```
-14:02:11 [INFO] run_lifecycle  outcome=succeeded pipeline_id=orders
+14:02:11 [INFO] run_lifecycle   outcome=succeeded pipeline_id=orders
 ```
 
 The levels are `[ERROR]`, `[WARN]`, `[INFO]` and `[DEBUG]`. A log line holds what the JSON event
