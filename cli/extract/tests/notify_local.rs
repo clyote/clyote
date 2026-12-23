@@ -12,7 +12,7 @@ use serde_json::Value;
 #[path = "support/notify_harness.rs"]
 mod notify_harness;
 use notify_harness::{
-    ADDRESS_CANARY, ADDRESS_VARIABLE, NOTHING, REFUSED, ROWS, Workspace, events, printed,
+    ADDRESS_CANARY, ADDRESS_VARIABLE, NOTHING, REFUSED, Workspace, events, printed,
 };
 
 /// The Pipeline over a local directory.
