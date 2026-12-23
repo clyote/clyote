@@ -14,11 +14,13 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - `notify` in a Pipeline sends one message to a webhook when a run fails, succeeds again after a failure or meets a schema change. The address is a secret reference, and the message holds no row, value or address. `clyote check --notify` sends a test, over MCP too. See [Tell someone when a run fails](docs/operations/notify.md).
 - `where` on a stream of PostgreSQL, MySQL, SQL Server, BigQuery or DuckDB reads only the rows one condition keeps. The condition is held to columns, values, comparisons and a list of plain functions, and `clyote check` tries it without reading rows. See [Read only some rows](docs/reference/sources/README.md#read-only-some-rows).
+- A run says which fields had values written as null, why, and in which rows, with the command that reads them, and never the value. `run`, `show run`, `status --json` and the MCP tool `show_run` hold it as `null_values`. See [Which values became null, and why](docs/operations/run-status-and-logs.md#which-values-became-null-and-why).
 - A manifest may list up to 10 example `questions` and name the oldest Clyote that reads it in `min_clyote`. Clyote 0.3.0 and earlier refuse a manifest with either key.
 
 ### Changed
 
 - PostgreSQL change capture with `columns:` stops with `CLY-POSTGRES-CDC-COLUMNS-CHANGED` when a listed column was renamed. Before, its values were left out.
+- A value that was already null in the source is no longer counted as one Clyote replaced: it has its own count. Values that a source or BigQuery could not hold, which were written as null without a count, are now counted, so a run can warn where it did not.
 - A stream with a namespace can be named by its name alone when no other stream has it.
 - Over MCP, `enrich_taxonomy_approve` no longer needs `out`.
 - A change to `protect` or `protect_key` on a stream with written rows is refused unless an overwrite or a state reset takes it. Table destinations are not checked after a reset, and ClickHouse, Kafka, Pub/Sub and Google Sheets destinations are not checked at all. A run that changed it and failed keeps the stream to that `protect` until one commits.
