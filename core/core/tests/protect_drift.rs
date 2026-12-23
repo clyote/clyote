@@ -61,9 +61,10 @@ impl SecretPort for Key {
     }
 }
 
-/// One page of one record, or the refusal of a source that is down.
+/// One page of one record, newer in each run, or the refusal of a source that is down.
 struct Api {
     down: bool,
+    run: u32,
 }
 impl HttpPort for Api {
     fn send(
@@ -75,8 +76,13 @@ impl HttpPort for Api {
         Ok(HttpResponse {
             status: if self.down { 400 } else { 200 },
             headers: BTreeMap::new(),
-            body: serde_json::to_vec(&json!({"items": [{"id": "1", "email": EMAIL, "score": 7}]}))
-                .unwrap(),
+            body: serde_json::to_vec(&json!({"items": [{
+                "id": "1",
+                "email": EMAIL,
+                "score": 7,
+                "updated_at": format!("2026-11-{:02}T00:00:00Z", self.run)
+            }]}))
+            .unwrap(),
         })
     }
 }
@@ -127,6 +133,16 @@ impl CommitControlPort for Store {
 
     fn verify_output(&mut self, _: &ObjectRef, _: Duration) -> Result<(), CommitError> {
         Ok(())
+    }
+
+    /// A deduplicating run reads what was committed; the sink here does not look at it.
+    fn read_output(
+        &mut self,
+        object: &ObjectRef,
+        _: usize,
+        _: Duration,
+    ) -> Result<Vec<u8>, CommitError> {
+        Ok(vec![0; object.bytes as usize])
     }
 }
 
@@ -180,7 +196,9 @@ fn pipeline(label: &str, name: &str, write_mode: &str, protect: Value) -> Valida
     let directory =
         PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("protect-drift-{label}"));
     std::fs::create_dir_all(&directory).unwrap();
-    let source = json!({
+    // This write mode takes only an incremental stream.
+    let incremental = write_mode == "append_deduped";
+    let mut source = json!({
         "api_version": "clyote/v1",
         "kind": "manifest",
         "id": "protect-drift",
@@ -197,11 +215,24 @@ fn pipeline(label: &str, name: &str, write_mode: &str, protect: Value) -> Valida
             "schema": {"type": "object", "properties": {
                 "id": {"type": "string"},
                 "email": {"type": "string"},
-                "score": {"type": "integer"}
+                "score": {"type": "integer"},
+                "updated_at": {"type": "string", "format": "date-time"}
             }}
         }]
     });
-    let mut stream = json!({"name": name, "sync_mode": "full_refresh"});
+    if incremental {
+        source["streams"][0]["incremental"] = json!({
+            "cursor_field": "updated_at",
+            "format": "%Y-%m-%dT%H:%M:%SZ",
+            "start": "2026-10-01T00:00:00Z"
+        });
+    }
+    let sync_mode = if incremental {
+        "incremental"
+    } else {
+        "full_refresh"
+    };
+    let mut stream = json!({"name": name, "sync_mode": sync_mode});
     let mut settings = json!({"id": "protect-drift", "config": {}});
     if let Some(fields) = protect.as_object().filter(|fields| !fields.is_empty()) {
         if fields.values().any(|action| action == "hash") {
@@ -269,7 +300,10 @@ impl World {
             )
             .unwrap(),
             &NeverCancelled,
-            &mut Api { down },
+            &mut Api {
+                down,
+                run: self.runs,
+            },
             &mut Key(key),
             &mut StepClock::default(),
             sink,
