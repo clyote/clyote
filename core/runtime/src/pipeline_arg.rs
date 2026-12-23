@@ -135,10 +135,11 @@ pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, Exit
         } else {
             String::new()
         };
-        eprintln!(
+        let message = format!(
             "error: `{} {command}` needs a pipeline: name one, or give its file.{several}",
             clyote_core::product::command::CLI
         );
+        eprintln!("{}", crate::view::refusal(&message));
         ExitCode::from(EXIT_USAGE)
     })
 }
@@ -147,7 +148,8 @@ pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, Exit
 /// pipeline is named with `--pipeline`.
 pub fn require_option(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, ExitCode> {
     pipeline.ok_or_else(|| {
-        eprintln!("error: {}", option_needed(&Places::of_process(), command));
+        let message = option_needed(&Places::of_process(), command);
+        eprintln!("{}", crate::view::refusal(&format!("error: {message}")));
         ExitCode::from(EXIT_USAGE)
     })
 }
@@ -251,7 +253,7 @@ fn refuse_unknown(name: &str, names: &[String], json: bool) {
             serde_json::json!({"error": "usage", "message": message, "pipelines": names})
         );
     } else {
-        eprintln!("error: {message}");
+        eprintln!("{}", crate::view::refusal(&format!("error: {message}")));
     }
 }
 

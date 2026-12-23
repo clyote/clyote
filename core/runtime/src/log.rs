@@ -104,8 +104,8 @@ pub fn enabled_at(level: LogLevel, severity: &str) -> bool {
 }
 
 /// Prints one structured event as a line on stderr when its severity passes the process's level.
-/// Where a person reads the process (see [`crate::view`]) the line is the short one for people, or
-/// none; the telemetry export is the same either way.
+/// Where a person reads the process (see [`crate::view`]) the line is a log line, or for steps the
+/// short one for people, or none; the telemetry export is the same either way.
 ///
 /// Ensures both `severity` (GCP standard) and `level` (`INFO|WARN|ERROR|DEBUG`) are set, preserves
 /// the machine event name in `event`, and enriches `message` with a concise, secret-safe summary
@@ -113,7 +113,9 @@ pub fn enabled_at(level: LogLevel, severity: &str) -> bool {
 pub fn emit(event: &serde_json::Value) {
     if enabled(event["severity"].as_str().unwrap_or_default()) {
         let formatted = format_event(event);
-        if !crate::view::for_people() {
+        if crate::view::for_logs() {
+            eprintln!("{}", crate::view::log_line(&formatted));
+        } else if !crate::view::for_people() {
             eprintln!("{formatted}");
         } else if let Some(line) = crate::view::line_of(&formatted) {
             eprintln!("{line}");
@@ -128,7 +130,12 @@ pub fn emit(event: &serde_json::Value) {
 /// own trace context, so a second export here would reach the collector twice.
 pub fn emit_relayed(event: &serde_json::Value) {
     if enabled(event["severity"].as_str().unwrap_or_default()) {
-        eprintln!("{}", format_event(event));
+        let formatted = format_event(event);
+        if crate::view::for_logs() {
+            eprintln!("{}", crate::view::log_line(&formatted));
+        } else {
+            eprintln!("{formatted}");
+        }
     }
 }
 

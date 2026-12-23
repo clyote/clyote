@@ -492,10 +492,20 @@ fn format_check_report(
     if json {
         return serde_json::to_string(report).expect("report serializes");
     }
-    let mut summary = format!(
-        "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s).",
-        report.requests, report.pages, report.records, report.schemas_validated
-    );
+    let mut summary = if view::steps_on_stdout() {
+        let counts = [
+            view::counted(report.requests as u64, "request"),
+            view::counted(report.pages as u64, "page"),
+            view::counted(report.records as u64, "record"),
+        ]
+        .join(", ");
+        view::step_line_out("Check", &format!("source passed: {counts}"), "")
+    } else {
+        format!(
+            "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s).",
+            report.requests, report.pages, report.records, report.schemas_validated
+        )
+    };
     // A recording keeps what the source returned.
     if !recorded {
         summary.push_str(" No data persisted.");
@@ -603,7 +613,14 @@ fn table_sample_report(outcome: &Exercised, width: usize) -> String {
         let (columns, rows) = table::of_records(&records);
         lines.extend(table::boxed(&columns, &rows, width));
     }
-    lines.extend(sample_summary(outcome));
+    let mut summary = sample_summary(outcome);
+    if view::steps_on_stdout()
+        && let Some(first) = summary.first_mut()
+    {
+        let read = first.strip_prefix("Read ").unwrap_or(first);
+        *first = view::step_line_out("Read", read.trim_end_matches('.'), "");
+    }
+    lines.extend(summary);
     lines.join("\n")
 }
 

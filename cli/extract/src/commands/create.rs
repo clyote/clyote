@@ -107,7 +107,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
             });
             eprintln!("{refusal}");
         } else {
-            eprintln!("{message}");
+            eprintln!("{}", clyote_runtime::view::refusal(&message));
         }
         ExitCode::from(EXIT_USAGE)
     };
@@ -167,6 +167,6 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
 }
 
 fn refused(message: &str) -> ExitCode {
-    eprintln!("{message}");
+    eprintln!("{}", clyote_runtime::view::refusal(message));
     ExitCode::from(EXIT_NOT_STARTED)
 }

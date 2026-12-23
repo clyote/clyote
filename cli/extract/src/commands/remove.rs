@@ -167,7 +167,10 @@ fn fail(message: &str, json: bool) -> ExitCode {
     if json {
         eprintln!("{}", json!({"error": "refused", "message": message}));
     } else {
-        eprintln!("error: {message}");
+        eprintln!(
+            "{}",
+            clyote_runtime::view::refusal(&format!("error: {message}"))
+        );
     }
     ExitCode::from(EXIT_NOT_STARTED)
 }

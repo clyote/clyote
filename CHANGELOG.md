@@ -20,6 +20,9 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Changed
 
+- A person at a terminal reads finished steps, one a line, from `create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run`, and no JSON events from any command but `serve`. An error starts with `✗ error:`.
+- At a terminal, `--log-level`, `CLYOTE_LOG_LEVEL` or `--log-format human` print log lines, `HH:MM:SS [LEVEL] event   key=value`, not JSON lines. Without a terminal, with `--json` or with `--log-format json`, every byte is as before. See [What a person at a terminal reads](docs/reference/cli.md#what-a-person-at-a-terminal-reads).
+- Colour is violet for a finished step and `[INFO]`, red for an error, dim for details and `[DEBUG]`, and bold for a warning. No green or yellow. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.
 - `clyote validate NAME` and `clyote validate FILE` still run and print one line with the new form. They go away in a later release.
 - `--stage`, `--step`, `--stream` and `--pipeline` still run where they did, and print one line with the new form. They go away in a later release. On `create stage`, `remove stage`, `show run`, `detect pagination` and `infer schema`, `--pipeline` stays, and `--stream` stays where it declares a stream or picks a table of a stage.
 - `clyote ops repartition` and `clyote ops attachments` take `--memory-limit-bytes`, the name the other commands use. `--memory-bytes` still works and prints one line with the new name; it goes away in a later release.

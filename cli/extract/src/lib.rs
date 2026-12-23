@@ -97,8 +97,8 @@ pub(crate) struct Cli {
     /// Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_QUIET=1`).
     #[arg(long, short = 'q', global = true)]
     quiet: bool,
-    /// How events and errors are written: `auto` writes short lines for people when `run`,
-    /// `sample` or `validate` is read at a terminal, and JSON lines otherwise.
+    /// How events and errors are written: `auto` writes steps for a person at a terminal, log
+    /// lines there when a level is named, and JSON lines otherwise.
     #[arg(
         long,
         global = true,
@@ -858,20 +858,21 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     dispatch(cli)
 }
 
-/// Who reads this process: `run`, `sample`, `check` and `validate` have a view for a person at a
-/// terminal.
+/// Who reads this process: every command but `serve`, whose events are its output, and the words
+/// another surface answers, has steps for a person at a terminal.
 fn settle_view(cli: &Cli) {
-    let (has_view, json) = match &cli.command {
-        Command::Run { args, .. } => (true, args.json),
-        Command::Sample { args, .. } => (true, args.execution.json),
-        Command::Check { args, .. } => (true, args.execution.json),
-        Command::Validate(args) => (true, args.json()),
-        _ => (false, false),
-    };
+    let has_view = !matches!(
+        cli.command,
+        Command::Serve { .. }
+            | Command::Transform { .. }
+            | Command::Enrich { .. }
+            | Command::Ops { .. }
+            | Command::Mcp { .. }
+    );
     view::settle(view::Asked {
         format: cli.log_format,
         has_view,
-        json: json || cli.json,
+        json: cli.json || view::program_asked(),
         level_named: cli.log_level.is_some()
             || std::env::var_os(clyote_core::product::env::LOG_LEVEL).is_some(),
         verbose: cli.verbose,

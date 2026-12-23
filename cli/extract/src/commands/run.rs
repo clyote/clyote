@@ -351,7 +351,13 @@ impl Tail {
             destination: (kind, place),
         }) = self.summary
         {
-            for line in summary_lines(&rows, elapsed, (&kind, &place), next) {
+            let steps = view::steps_on_stdout();
+            let lines = summary_lines(&rows, elapsed, (&kind, &place), next);
+            for line in if steps {
+                summary_steps(&rows, lines)
+            } else {
+                lines
+            } {
                 console.out(&line);
             }
         }
@@ -945,6 +951,29 @@ fn summary_lines(
         lines.push(format!("Next: {next}"));
     }
     lines
+}
+
+/// [`summary_lines`] as finished steps at a terminal: one line a stream, the time and the
+/// destination, then the command to run next.
+fn summary_steps(rows: &BTreeMap<String, u64>, lines: Vec<String>) -> Vec<String> {
+    let mut steps: Vec<String> = rows
+        .iter()
+        .map(|(stream, count)| {
+            let stream = clyote_runtime::table::clean(stream);
+            view::step_line_out(&stream, &view::counted(*count, "row"), "")
+        })
+        .collect();
+    for line in lines.into_iter().skip(rows.len()) {
+        if let Some(finished) = line.strip_prefix("Finished ") {
+            let finished = finished.trim_end_matches('.');
+            steps.push(view::step_line_out("Finished", finished, ""));
+        } else if let Some(next) = line.strip_prefix("Next: ") {
+            steps.push(view::next_block(next));
+        } else {
+            steps.push(line);
+        }
+    }
+    steps
 }
 
 /// `place` as a person standing in `current` would type it: relative when it is a directory

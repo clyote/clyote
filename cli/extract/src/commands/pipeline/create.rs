@@ -27,6 +27,7 @@ use clyote_core::{
     valid_document_id,
 };
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::view;
 use serde_json::{Map, Value, json};
 use std::{
     io::IsTerminal,
@@ -163,6 +164,7 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                 }
                 match &done.planned {
                     Some(document) => print!("{}", plan_summary(&done, document)),
+                    None if view::steps_on_stdout() => print!("{}", summary_steps(&done)),
                     None => print!("{}", summary(&done)),
                 }
             }
@@ -246,6 +248,41 @@ fn summary(done: &Done) -> String {
     );
     if done.destination.is_some() {
         text.push_str(&format!("  {CLI} run {name}\n"));
+    }
+    text
+}
+
+/// [`summary`] as finished steps: each file written, then the commands to run next.
+fn summary_steps(done: &Done) -> String {
+    let Done {
+        name,
+        source,
+        pipeline,
+        ..
+    } = done;
+    let joins = match &done.destination {
+        Some(destination) => format!("connects {source} to {destination}"),
+        None => format!("reads {source}; it has no destination yet"),
+    };
+    let manifest = format!("manifests/{source}/manifest.yaml");
+    let mut text = format!(
+        "{}\n{}\n",
+        view::step_line_out("Wrote", &manifest, "(the source)"),
+        view::step_line_out("Wrote", pipeline, &format!("({joins})"))
+    );
+    for line in chosen_lines(done).lines() {
+        text.push_str(&format!("    {line}\n"));
+    }
+    let place = if done.dir == Path::new(".") {
+        String::new()
+    } else {
+        format!(" in {}", done.dir.display())
+    };
+    text.push_str(&format!(
+        "\n  Next{place}, after a look at the values and secret references:\n    {CLI} sample {name}\n"
+    ));
+    if done.destination.is_some() {
+        text.push_str(&format!("    {CLI} run {name}\n"));
     }
     text
 }

@@ -1020,6 +1020,9 @@ fn execute(
 fn for_a_person(line: &str) -> Option<String> {
     match serde_json::from_str::<Value>(line) {
         Ok(event) if event["severity"].is_string() => {
+            if view::for_logs() {
+                return Some(view::log_line(&event));
+            }
             let name = event["event"]
                 .as_str()
                 .or_else(|| event["message"].as_str());

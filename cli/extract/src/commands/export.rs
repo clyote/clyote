@@ -73,7 +73,10 @@ fn refuse_neither(json: bool) -> ExitCode {
             serde_json::json!({"error": "usage", "message": message})
         );
     } else {
-        eprintln!("error: {message}");
+        eprintln!(
+            "{}",
+            clyote_runtime::view::refusal(&format!("error: {message}"))
+        );
     }
     ExitCode::from(EXIT_USAGE)
 }

@@ -113,7 +113,7 @@ fn refusal(answer: Answer, command: &str, json: bool) -> (String, u8) {
     let line = if json {
         serde_json::json!({"error": error, "message": message}).to_string()
     } else if answer == Answer::NoTerminal {
-        format!("error: {message}")
+        crate::view::refusal(&format!("error: {message}"))
     } else {
         message
     };

@@ -107,7 +107,7 @@ pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
     let ids = match pipeline_folders(&args.dir) {
         Ok(ids) => ids,
         Err(message) => {
-            eprintln!("{message}");
+            eprintln!("{}", clyote_runtime::view::refusal(&message));
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };

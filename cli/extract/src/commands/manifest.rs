@@ -24,7 +24,7 @@ pub(super) fn finish(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(message) => {
-            eprintln!("{message}");
+            eprintln!("{}", clyote_runtime::view::refusal(&message));
             ExitCode::from(EXIT_NOT_STARTED)
         }
     }
@@ -183,7 +183,10 @@ pub(super) fn already_declared(stream: &str, what: &str) -> String {
 /// The last line of `detect` and `infer`: the file written, or that nothing was.
 pub(super) fn say_written(written: Option<std::path::PathBuf>) {
     match written {
-        Some(path) => eprintln!("Wrote {}", path.display()),
+        Some(path) => {
+            let shown = path.display().to_string();
+            clyote_runtime::view::step("Wrote", &shown, "", &format!("Wrote {shown}"));
+        }
         None => eprintln!("Nothing was written."),
     }
 }

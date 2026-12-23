@@ -598,22 +598,51 @@ requests use the same egress allow-list and hardened HTTP client as `clyote run`
 
 ## What a person at a terminal reads
 
-`run`, `sample` and `validate`, read at a terminal, print short lines for people and no JSON events: the
-progress of each stream, warnings, and for an error the cause with its file and key, what to do, then the
-code. A stage that calls a model says every few seconds how many rows are done and, when
-`rate.requests_per_minute` or `rate.tokens_per_minute` holds it, which. A run ends with the rows of each
-stream, the time, the destination and the next command. Anywhere
-else, such as a pipe, a scheduler or with `--json`, standard error carries the same JSON lines as before.
+There are two views for a person. Both need standard error to be a terminal.
+
+A command, with no level named, prints steps and no JSON events. One finished step is one line: a
+mark, a short label, the value, and details.
+
+```
+  ✓ Records      under results
+  ✓ Pagination   next_url (1 request)
+  ✓ Schema       2 fields from 60 records; the source may have more
+  ✓ Wrote        manifests/poke/manifest.yaml
+
+  Next: clyote create pipeline poke --source poke
+```
+
+`create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run` report steps.
+A run also prints the progress of each stream. A warning is one line. An error starts with
+`✗ error:`, then says the cause with its file and key, what to do, and the code. A stage that calls a
+model says every few seconds how many rows are done and, when `rate.requests_per_minute` or
+`rate.tokens_per_minute` holds it, which.
+
+With `--log-level` or `CLYOTE_LOG_LEVEL` named, or with `--log-format human`, the events are log
+lines, one for each event:
+
+```
+14:02:11 [INFO] run_lifecycle  outcome=succeeded pipeline_id=orders
+```
+
+The levels are `[ERROR]`, `[WARN]`, `[INFO]` and `[DEBUG]`. A log line holds what the JSON event
+holds and nothing more, after the same redaction. Without `--verbose` it leaves out the `clyote_`
+prefix of the event name and the trace IDs, and shows the first eight characters of each hash.
+
+Anywhere else, such as a pipe, a scheduler, with `--json` or with `--log-format json`, standard error
+carries the same JSON lines and the output the same text as before.
 
 At a terminal the answers are for reading too: `sample` shows the first 10 rows of each stream as a
 table (`--show N` chooses how many) and `export` without `--jsonl` or `--out` prints one; both leave
 out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `status`, `list` and
 `show pipeline` print tables and short lines, with times to the second.
 
-- `--log-format auto|human|json` chooses. `auto`, the default, also stays with JSON when a level of
-  events is named (`--log-level` or `CLYOTE_LOG_LEVEL`).
+- `--log-format auto|human|json` chooses. `auto` is the default. `human` without a terminal, or with
+  `--json`, writes the short lines for people without colour.
 - `--verbose` adds the hashes and memory estimates, which a program always gets.
-- Success, warning and error are words. Colour only repeats them, and `NO_COLOR` turns it off.
+- Colour only repeats a word or a mark: violet for a finished step and `[INFO]`, red for an error,
+  dim for details and `[DEBUG]`, bold for `Warning`. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.
+  Without a UTF-8 locale the mark `✓` is written `ok` and `✗` is left out.
 
 ## Run output
 

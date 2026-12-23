@@ -38,7 +38,7 @@
       "default": "auto",
       "required": false,
       "repeatable": false,
-      "help": "How events and errors are written: `auto` writes short lines for people when `run`, `sample` or `validate` is read at a terminal, and JSON lines otherwise"
+      "help": "How events and errors are written: `auto` writes steps for a person at a terminal, log lines there when a level is named, and JSON lines otherwise"
     },
     {
       "long": "--verbose",

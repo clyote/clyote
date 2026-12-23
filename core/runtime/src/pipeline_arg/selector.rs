@@ -94,7 +94,7 @@ fn say(message: &str, json: bool) {
             serde_json::json!({"error": "usage", "message": message})
         );
     } else {
-        eprintln!("error: {message}");
+        eprintln!("{}", crate::view::refusal(&format!("error: {message}")));
     }
 }
 

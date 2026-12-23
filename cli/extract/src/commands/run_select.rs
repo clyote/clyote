@@ -164,7 +164,12 @@ fn several(chosen: &[Chosen], args: &RunArgs) -> ExitCode {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(error) => {
-            eprintln!("error: cannot find this executable to run each pipeline: {error}");
+            eprintln!(
+                "{}",
+                clyote_runtime::view::refusal(&format!(
+                    "error: cannot find this executable to run each pipeline: {error}"
+                ))
+            );
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
@@ -236,7 +241,12 @@ fn wait(mut command: Command) -> u8 {
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
-            eprintln!("error: cannot run the next pipeline: {error}");
+            eprintln!(
+                "{}",
+                clyote_runtime::view::refusal(&format!(
+                    "error: cannot run the next pipeline: {error}"
+                ))
+            );
             return EXIT_NOT_STARTED;
         }
     };
@@ -258,7 +268,12 @@ fn wait(mut command: Command) -> u8 {
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(error) => {
-                eprintln!("error: cannot wait for the run: {error}");
+                eprintln!(
+                    "{}",
+                    clyote_runtime::view::refusal(&format!(
+                        "error: cannot wait for the run: {error}"
+                    ))
+                );
                 return EXIT_NOT_STARTED;
             }
         }

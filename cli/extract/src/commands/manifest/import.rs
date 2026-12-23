@@ -93,7 +93,11 @@ fn import_openapi(args: &ImportArgs) -> Result<(), Refusal> {
     });
     // Said after the reading, which fills some of them.
     for gap in &gaps {
-        eprintln!("openapi gap: {gap}");
+        if clyote_runtime::view::for_steps() {
+            eprintln!("{}", clyote_runtime::view::skipped_line("Gap", gap, ""));
+        } else {
+            eprintln!("openapi gap: {gap}");
+        }
     }
     let looked = looked.map_err(Refusal::Flags)?;
     let yaml = looked.as_ref().map_or(&yaml, |found| &found.yaml);
@@ -110,11 +114,11 @@ fn import_openapi(args: &ImportArgs) -> Result<(), Refusal> {
         }
         eprintln!("{report}");
     } else if let Some(found) = &looked {
-        eprintln!("{}", found.last_line(&target, &id, flags.force, args.plan));
+        eprintln!("{}", found.closing(&target, &id, flags.force, args.plan));
     } else if args.plan {
         eprintln!("{}", super::create::planned(&target, flags.force));
     } else {
-        eprintln!("{}", next_step(&target, &id));
+        eprintln!("{}", closing(&target, &id));
     }
     Ok(())
 }
@@ -136,6 +140,25 @@ pub(crate) fn bundle_words(target: &Path, id: &str) -> Option<String> {
 
 /// The last line of `create manifest --offline`: where the manifest is and the command that makes a
 /// Pipeline of it. A run reads one page of it, so the line also says how to find the rest.
+pub(crate) fn closing(target: &Path, id: &str) -> String {
+    if !clyote_runtime::view::for_steps() {
+        return next_step(target, id);
+    }
+    let shown = target.display().to_string();
+    let next = match bundle_words(target, id) {
+        Some(dir) => format!("{CLI} create pipeline {id} --source {id}{dir}"),
+        None => format!(
+            "copy it to manifests/{id}/manifest.yaml of a bundle, then run {CLI} create pipeline {id} --source {id}"
+        ),
+    };
+    format!(
+        "{}\n{}",
+        clyote_runtime::view::step_line("Wrote", &shown, ""),
+        clyote_runtime::view::next_block(&next)
+    )
+}
+
+/// The one line that says what was written and what to run next.
 pub(crate) fn next_step(target: &Path, id: &str) -> String {
     let (copy, dir) = bundle_words(target, id).map_or_else(
         || {

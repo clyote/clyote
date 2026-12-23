@@ -40,7 +40,10 @@ pub(crate) fn options_before(word: &str, json: bool) -> ExitCode {
             })
         );
     } else {
-        eprintln!("error: {message}");
+        eprintln!(
+            "{}",
+            clyote_runtime::view::refusal(&format!("error: {message}"))
+        );
     }
     ExitCode::from(EXIT_USAGE)
 }

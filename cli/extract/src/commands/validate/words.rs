@@ -161,7 +161,10 @@ fn usage(message: &str, json: bool) -> u8 {
             serde_json::json!({"error": "usage", "message": message})
         );
     } else {
-        eprintln!("error: {message}");
+        eprintln!(
+            "{}",
+            clyote_runtime::view::refusal(&format!("error: {message}"))
+        );
     }
     EXIT_USAGE
 }
@@ -490,7 +493,8 @@ fn list(
                     } else {
                         String::new()
                     };
-                    println!("{}{notes}", checked_line(Some(path), &checked.loaded));
+                    let line = checked_line(Some(path), &checked.loaded);
+                    println!("{}{notes}", super::said("Pipeline", &line));
                 } else {
                     println!("Pipeline {name} is not valid.");
                 }
@@ -522,7 +526,7 @@ fn list(
                 if json {
                     report["report"] = manifest_report(&manifest);
                 } else {
-                    println!("{}", manifest_line(&manifest));
+                    println!("{}", super::said("Manifest", &manifest_line(&manifest)));
                 }
                 true
             }

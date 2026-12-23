@@ -282,8 +282,13 @@ pub(crate) fn run(mut args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Re
     let named = stream_from_url(&mut args);
     let manifest = build(&args).map_err(|problems| render(&problems, report_json))?;
     if let Some(name) = named.filter(|_| !report_json) {
-        eprintln!(
-            "The stream is named `{name}`, after the path of --url; --stream NAME=PATH gives another."
+        clyote_runtime::view::step(
+            "Stream",
+            &name,
+            "(after the path of --url; --stream NAME=PATH gives another)",
+            &format!(
+                "The stream is named `{name}`, after the path of --url; --stream NAME=PATH gives another."
+            ),
         );
     }
     let yaml = manifest_yaml(&manifest);
@@ -321,11 +326,11 @@ pub(crate) fn run(mut args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Re
         }
         eprintln!("{report}");
     } else if let Some(found) = &looked {
-        eprintln!("{}", found.last_line(&target, id, args.force, plan));
+        eprintln!("{}", found.closing(&target, id, args.force, plan));
     } else if plan {
         eprintln!("{}", planned(&target, args.force));
     } else {
-        eprintln!("{}", super::import::next_step(&target, id));
+        eprintln!("{}", super::import::closing(&target, id));
     }
     Ok(())
 }

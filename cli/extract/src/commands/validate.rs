@@ -204,7 +204,7 @@ fn validate_manifest(path: &Path, json: bool) -> u8 {
     if json {
         println!("{}", manifest_report(&manifest));
     } else {
-        println!("{}", manifest_line(&manifest));
+        println!("{}", said("Manifest", &manifest_line(&manifest)));
         println!("Not checked: {MANIFEST_NOT_CHECKED}.");
     }
     EXIT_SUCCESS
@@ -214,6 +214,16 @@ fn validate_manifest(path: &Path, json: bool) -> u8 {
 fn manifest_counts(manifest: &serde_json::Value) -> (usize, usize) {
     let count = |key: &str| manifest[key].as_array().map_or(0, Vec::len);
     (count("streams"), count("dynamic_streams"))
+}
+
+/// `line`, which begins with `kind`, as a person at a terminal reads a finished step.
+pub(super) fn said(kind: &str, line: &str) -> String {
+    if !view::steps_on_stdout() {
+        return line.to_owned();
+    }
+    let rest = line.strip_prefix(kind).map_or(line, str::trim_start);
+    let label = kind.strip_prefix("Serve ").map_or(kind, |_| "Project");
+    view::step_line_out(label, rest.trim_end_matches('.'), "")
 }
 
 /// The line of a valid manifest.
@@ -419,7 +429,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             document,
             ..
         }) => {
-            println!("{}", checked_line(pipeline, &loaded));
+            println!("{}", said("Pipeline", &checked_line(pipeline, &loaded)));
             let protected = [
                 super::protected::lines(&loaded),
                 super::protected::warnings(&loaded),
@@ -608,7 +618,8 @@ fn check_stages(
             ToolValidation::Passed => match passed {
                 Passed::Stderr => eprintln!("Stage {id} ({}): valid.", tool.key()),
                 Passed::Stdout => {
-                    println!("Stage {id} ({}): valid.", tool.key());
+                    let line = format!("Stage {id} ({}): valid.", tool.key());
+                    println!("{}", said("Stage", &line));
                     for line in super::stages::label_steps_of(path, id) {
                         println!("{line}");
                     }
@@ -687,11 +698,12 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
         );
         return EXIT_SUCCESS;
     }
-    println!(
+    let line = format!(
         "Serve project is valid ({} pipeline(s), at most {} run(s) at once).",
         project.entries.len(),
         project.limits.max_concurrent_runs
     );
+    println!("{}", said("Serve project", &line));
     for entry in &project.entries {
         let group = entry
             .budget_group()

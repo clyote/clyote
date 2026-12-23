@@ -308,7 +308,7 @@ pub fn command_not_compiled(binary: &str, command: &str, feature: &str, json: bo
             })
         );
     } else {
-        eprintln!("{message}");
+        eprintln!("{}", crate::view::refusal(&message));
     }
     ExitCode::from(EXIT_NOT_STARTED)
 }

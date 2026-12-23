@@ -247,7 +247,10 @@ pub(crate) fn refusal(args: &[OsString]) -> Option<ExitCode> {
             serde_json::json!({"error": "usage", "message": message, "help": ["help", kind]})
         );
     } else {
-        eprintln!("error: {message}");
+        eprintln!(
+            "{}",
+            clyote_runtime::view::refusal(&format!("error: {message}"))
+        );
     }
     Some(ExitCode::from(EXIT_USAGE))
 }

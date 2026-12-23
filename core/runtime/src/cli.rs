@@ -194,6 +194,11 @@ pub fn start_logging(
     } else {
         level
     });
+    // A person at a terminal who names a level reads log lines, on every surface.
+    crate::view::settle_logs(
+        flag.is_some()
+            || std::env::var_os(environment.level).is_some_and(|value| !value.is_empty()),
+    );
     clyote_core::commit::set_run_index_warning_sink(log::emit);
     Ok(())
 }

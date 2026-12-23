@@ -153,12 +153,21 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                 if let Some(warning) = &done.warning {
                     eprintln!("warning: {warning}");
                 }
-                println!(
-                    "Added stage {} to {}.\n{}",
-                    done.stage,
-                    done.pipeline.display(),
-                    next_step(&done)
-                );
+                if clyote_runtime::view::steps_on_stdout() {
+                    let added = format!("stage {} to {}", done.stage, done.pipeline.display());
+                    println!(
+                        "{}\n\n  {}",
+                        clyote_runtime::view::step_line_out("Added", &added, ""),
+                        next_step(&done).replace('\n', "\n  ")
+                    );
+                } else {
+                    println!(
+                        "Added stage {} to {}.\n{}",
+                        done.stage,
+                        done.pipeline.display(),
+                        next_step(&done)
+                    );
+                }
                 if done.replaces_tables {
                     println!("{REPLACED_TABLES}");
                 }
