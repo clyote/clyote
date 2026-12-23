@@ -1009,6 +1009,40 @@ fn a_bucket_origin_names_the_prefix_its_commit_pointer_lies_under() {
 }
 
 #[test]
+fn a_bucket_origin_carries_the_control_block_its_records_are_read_from() {
+    let control = json!({"type": "gcs", "bucket": "records-bucket"});
+    let mut document = valid_document();
+    document["origin"]["control"] = control.clone();
+    let plan = compile_document(&document).unwrap();
+    assert_eq!(plan.adapter_plan["origin"]["control"], control);
+    assert_eq!(
+        origin_plan(&plan.adapter_plan).unwrap().location,
+        OriginLocation::ControlledBucket {
+            bucket: "raw-bucket".into(),
+            prefix: String::new(),
+            control: json!({"control": control}),
+        }
+    );
+    // A block that is not one, a secret without a block, and a local origin are refused.
+    for (field, value) in [
+        ("control", json!("records-bucket")),
+        ("control", json!({"type": "gcs"})),
+        ("control_secret", json!("env:RECORDS_PASSWORD")),
+    ] {
+        let mut wrong = valid_document();
+        wrong["origin"][field] = value;
+        let error = compile_document(&wrong).expect_err("not a control block");
+        assert_eq!(error.code, "CLY-VIEW-ORIGIN-INVALID");
+    }
+    let mut local = local_document();
+    local["origin"]["control"] = control;
+    assert_eq!(
+        compile_document(&local).expect_err("local origin").path,
+        "/origin/control"
+    );
+}
+
+#[test]
 fn origin_failures_preserve_inner_commit_and_decode_error_codes() {
     let _ = clyote_core::sources::failure::take_failure();
     let err = origin_read_failure(CommitError::ConcurrentModification);

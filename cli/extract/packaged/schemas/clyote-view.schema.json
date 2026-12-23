@@ -62,6 +62,23 @@
           "maxLength": 2048,
           "pattern": "^/[^/\\\\]"
         },
+        "control": {
+          "description": "With bucket: the control block of the origin Pipeline's destination, when it has one. Without it the commit pointer is looked for in the origin bucket.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string"
+            }
+          }
+        },
+        "control_secret": {
+          "description": "With control: the secret reference that the control block's store needs, as the origin destination writes it.",
+          "type": "string",
+          "maxLength": 512
+        },
         "format": {
           "description": "The format of the origin's objects.",
           "enum": [

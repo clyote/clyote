@@ -209,20 +209,32 @@ fn open_origin(
 {
     use clyote_core::destinations::{StoreAccess, StoreRefusal, StoreRequest};
     use clyote_core::execution::ExecutionError;
-    let (destination_type, bucket, prefix) = match origin {
+    // The document of the store holds the `control` block of an origin whose records are kept
+    // elsewhere, and nothing else.
+    let (destination_type, bucket, prefix, document) = match origin {
         clyote_view::OriginLocation::Bucket { bucket, prefix } => {
-            ("gcs", bucket.as_str(), prefix.as_str())
+            ("gcs", bucket.as_str(), prefix.as_str(), "{}".to_owned())
         }
-        clyote_view::OriginLocation::Directory(path) => ("local", path.as_str(), ""),
+        clyote_view::OriginLocation::ControlledBucket {
+            bucket,
+            prefix,
+            control,
+        } => ("gcs", bucket.as_str(), prefix.as_str(), control.to_string()),
+        clyote_view::OriginLocation::Directory(path) => {
+            ("local", path.as_str(), "", "{}".to_owned())
+        }
     };
     let runtime =
         clyote_core::destinations::runtime(destination_type).ok_or(ExecutionError::Unsupported)?;
-    // An origin is read with the ambient credentials of its store; it names no secret.
+    // An origin is read with the ambient credentials of its store. The only secret it can name is
+    // the one of its control location.
     let secrets = || -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str> {
-        Err("secret_unavailable")
+        clyote_runtime::composition::secrets()
+            .map(|secrets| Box::new(secrets) as Box<dyn clyote_core::execution::SecretBackend>)
+            .map_err(|_| "secret_unavailable")
     };
     match runtime.open_store(StoreRequest {
-        destination_bytes: b"{}",
+        destination_bytes: document.as_bytes(),
         bucket,
         prefix,
         access: StoreAccess::ExistingOnly,

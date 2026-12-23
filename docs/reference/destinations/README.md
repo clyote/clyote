@@ -27,7 +27,7 @@ One page per destination type. Each page opens with the same fact table. The leg
 
 A run keeps control records: the commit pointer with the cursors, the run lease, run records and the rest of the history. By default they are where they have always been. `gcs`, `s3` and `azure_blob` keep them in the destination bucket, under `[<prefix>/]_clyote/control/`. `bigquery` and `databricks` keep them in the bucket `CLYOTE_CONTROL_BUCKET` names.
 
-A `control` block in the destination names another place for them: a bucket of `gcs`, `s3` or `azure_blob`, or `postgres`. It has the settings of the [Pub/Sub control location](pubsub.md#incremental-streams-and-the-control-location), and `control_secret` under `secrets` when that store needs a credential. A directory on this machine is refused.
+A `control` block in the destination names another place for them: a bucket of `gcs`, `s3` or `azure_blob`, or `postgres`. It takes `type` and `prefix` (optional); `bucket` for `gcs` and `s3`; `container` for `azure_blob`; `region` and `endpoint` for `s3`; `account`, `endpoint`, `auth` and `client_id` for `azure_blob`. The settings of `postgres` are those of the control location in PostgreSQL on the Pub/Sub page. `control_secret` goes under `secrets` when the store needs a credential. A directory on this machine is refused.
 
 ```yaml
 destination:

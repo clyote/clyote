@@ -103,6 +103,12 @@ fn store_of(pipeline: &Value) -> Option<&Value> {
     config.get("bucket").or_else(|| config.get("path"))
 }
 
+/// The place `pipeline`, or a stage with a destination of its own, keeps its control records in,
+/// when its destination names one.
+fn control_of(pipeline: &Value) -> Option<&Value> {
+    pipeline.pointer("/destination/config/control")
+}
+
 /// Whether `named`, a Pipeline of the bundle or an output `<stage>--<table>` of one, commits
 /// `stream` where the committed view of `pipeline` is read: the same store and the same prefix.
 fn reads_same_store(
@@ -118,10 +124,13 @@ fn reads_same_store(
                 stage.pointer("/destination/manifest") == pipeline.pointer("/destination/manifest")
                     && store_of(stage).is_some()
                     && store_of(stage) == store_of(pipeline)
+                    && control_of(stage) == control_of(pipeline)
             }
             None => {
                 std::ptr::eq(other, pipeline)
-                    || (store_of(other).is_some() && store_of(other) == store_of(pipeline))
+                    || (store_of(other).is_some()
+                        && store_of(other) == store_of(pipeline)
+                        && control_of(other) == control_of(pipeline))
             }
         };
         same_store && prefix == prefix_of(pipeline)
@@ -169,6 +178,7 @@ fn declares_destinations(pipeline: &Value) -> bool {
 struct Place<'a> {
     manifest: Option<&'a Value>,
     store: Option<&'a Value>,
+    control: Option<&'a Value>,
     prefix: Option<&'a Value>,
     format: &'a str,
 }
@@ -183,6 +193,7 @@ fn place_of<'a>(pipeline: &'a Value, writer: Option<Entry<'a>>) -> Place<'a> {
     Place {
         manifest: destination.and_then(|destination| destination.get("manifest")),
         store: value("bucket").or_else(|| value("path")),
+        control: value("control"),
         prefix: match writer {
             Some(writer) => writer.value.pointer("/output/prefix"),
             None => prefix_of(pipeline),

@@ -1110,6 +1110,17 @@ pub fn companion(
     {
         location.insert("prefix".to_owned(), prefix.clone());
     }
+    // The input's committed state is read where its destination keeps it.
+    for field in [
+        crate::destinations::CONTROL_FIELD,
+        crate::destinations::CONTROL_SECRET_FIELD,
+    ] {
+        if let Some(value) = origin.get(field)
+            && origin.get("bucket").is_some()
+        {
+            location.insert(field.to_owned(), value.clone());
+        }
+    }
     location.insert(
         "format".to_owned(),
         origin
