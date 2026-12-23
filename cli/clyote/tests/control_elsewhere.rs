@@ -269,6 +269,8 @@ fn every_command_of_a_pipeline_with_its_records_elsewhere_writes_none_beside_the
         "2026-02-01",
         "--dedup",
         "replace",
+        "--step",
+        "P10D",
         "--client-side-range",
     ];
     let mut plan = vec!["repair", PIPELINE, "--plan", "--json"];
