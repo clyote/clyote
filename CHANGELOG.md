@@ -46,6 +46,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- `create pipeline` into a destination that takes one schema, such as BigQuery, PostgreSQL or DuckDB, writes `output.schema` with the columns of every chosen stream when the manifest declares different ones. Before, the Pipeline was refused for a missing schema. BigQuery now says that this is what is missing, and names the column it cannot take.
 - `clyote detect pagination` no longer proposes a parameter that the API ignores. A score or a time that changes between two requests made the same page pass for another one. Records are now told apart by the primary key of the stream, else by an `id` field, else by the fields that do not change. When that proves nothing it writes no paginator and says why, and with `--max-requests 1` it no longer writes a paginator it did not try.
 - `clyote infer schema` declares a `format` only when every sampled value of the column has it, so a column with dates and date-times has none. It declares no `format` inside an object or an array, where a value without it failed the whole run.
 - In the SQL of `clyote query` and of transform stages, `->>` and the other JSON operators bind more tightly than `||`, arithmetic and comparisons. `doc->>'name' = 'x'` and `JOIN … ON a.doc->>'k' = b.doc->>'k'` no longer need parentheses, and `doc->>'name' || '!'` no longer gives null by reading the key `name!`. An error found while the query is optimized or planned, before a row is read, now shows the engine's message.

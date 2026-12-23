@@ -145,8 +145,12 @@ impl DestinationConfig {
             .get("schema")
             .cloned()
             .ok_or_else(|| invalid("/schema"))?;
-        let output = output_schema(&schema)?;
-        project_schema(&output)?;
+        // Their paths are below the schema: say so.
+        let in_schema = |error: SchemaError| SchemaError {
+            path: format!("/schema{}", error.path.trim_end_matches('/')),
+        };
+        let output = output_schema(&schema).map_err(in_schema)?;
+        project_schema(&output).map_err(in_schema)?;
         Ok(Self {
             project_id,
             dataset_id,

@@ -1028,6 +1028,8 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
     success(&sources);
     let sources: Value = serde_json::from_slice(&sources.stdout).unwrap();
     let mut pairs = 0;
+    // Every pair is tried before the test fails, so one run names all that are refused.
+    let mut refused = Vec::new();
     for source in sources["sources"].as_array().unwrap() {
         if source["origin"] != "shipped" {
             continue;
@@ -1078,21 +1080,18 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
             }
             let workspace = Workspace::new();
             let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
-            let created = workspace.create(&flags);
-            assert!(
-                created.status.success(),
-                "{source} into {id}: {}",
-                String::from_utf8_lossy(&created.stderr)
-            );
-            let checked = validate(&workspace.repo().join("pipelines/pair/pipeline.yaml"));
-            assert!(
-                checked.status.success(),
-                "{source} into {id}: {}",
-                String::from_utf8_lossy(&checked.stderr)
-            );
+            let mut done = workspace.create(&flags);
+            if done.status.success() {
+                done = validate(&workspace.repo().join("pipelines/pair/pipeline.yaml"));
+            }
+            if !done.status.success() {
+                let said = String::from_utf8_lossy(&done.stderr);
+                refused.push(format!("{source} into {id}: {said}"));
+            }
             pairs += 1;
         }
     }
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
     assert!(pairs >= 2, "pokeapi into local and into gcs at least");
 }
 

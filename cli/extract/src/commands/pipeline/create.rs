@@ -12,6 +12,7 @@ use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems, yaml};
 mod database;
 mod guided;
+mod one_schema;
 pub(crate) use guided::{split_url, stream_name_of};
 
 use crate::commands::{
@@ -1055,22 +1056,34 @@ fn create(
         }
     });
     // A stream is written with the schema its manifest declares, so the Pipeline repeats none; a
-    // stream the manifest gives no schema is written as an open object, which the Pipeline has to say.
+    // stream the manifest gives no schema is written as an open object, which the Pipeline has to
+    // say. A destination of one schema for streams that declare several is given it, below.
+    let declared: Vec<Option<&Value>> = chosen
+        .iter()
+        .map(|item| {
+            let found = discovered.iter().find(|found| {
+                found.name == item.stream.name && found.namespace == item.stream.namespace
+            });
+            found.and_then(|found| found.json_schema.as_ref())
+        })
+        .collect();
+    let shared = match &destination_side {
+        Some(side) if !built_in => one_schema::for_destination(&side.id, &declared)?,
+        _ => None,
+    };
     let streams: Vec<Value> = chosen
         .iter()
+        .zip(&declared)
         .zip(&read_plan.tables)
-        .map(|(item, read): (&Chosen, _)| {
+        .map(|((item, declared), read): ((&Chosen, _), _)| {
             let mut stream = json!({"name": item.stream.name, "sync_mode": item.mode});
             if let Some(namespace) = &item.stream.namespace {
                 stream["namespace"] = json!(namespace);
             }
-            let declared = discovered.iter().find(|found| {
-                found.name == item.stream.name && found.namespace == item.stream.namespace
-            });
             // A built-in source kind declares no schema for a stream it learns by reading the
             // source: its Pipeline says so once, in `output.schema`, below, because the loader
             // takes no per-stream schema of a built-in kind into an object store.
-            if !built_in && declared.is_none_or(|found| found.json_schema.is_none()) {
+            if !built_in && shared.is_none() && declared.is_none() {
                 stream["schema"] = json!({"type": "object"});
             }
             read.write(&mut stream);
@@ -1103,6 +1116,9 @@ fn create(
         if !read_plan.key_columns.is_empty() {
             extract["output"]["schema"]["properties"] = Value::Object(read_plan.key_columns);
         }
+    }
+    if let Some(schema) = shared {
+        extract["output"]["schema"] = schema;
     }
     let pipeline_relative = format!("pipelines/{id}/pipeline.yaml");
 
