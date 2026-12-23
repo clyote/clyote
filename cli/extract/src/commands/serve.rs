@@ -68,6 +68,7 @@ pub(crate) struct ServeArgs {
     /// Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`.
     #[arg(long)]
     bind: Option<String>,
+    /// The port the service listens on.
     #[arg(long, default_value_t = 8080)]
     port: u16,
     /// Extraction runs this process executes at once; a request beyond it is answered 503.

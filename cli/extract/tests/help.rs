@@ -579,3 +579,36 @@ fn exported_argument_ranges_match_the_parser_boundaries() {
     }
     assert!(checked.contains(&(vec!["serve"], "--max-active-runs")));
 }
+
+/// Every argument a person can give to any of the five binaries says what it is for. The goldens
+/// are what each binary's own tests compare its parser with.
+#[test]
+fn every_argument_of_every_binary_is_explained() {
+    let cli = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut unexplained = Vec::new();
+    for golden in [
+        "extract/tests/fixtures/help/clyote-help.golden.json",
+        "transform/tests/fixtures/help/transform-help.golden.json",
+        "enrich/tests/fixtures/help/enrich-help.golden.json",
+        "ops/tests/fixtures/help/clyote-ops-help.golden.json",
+        "mcp/tests/fixtures/help/clyote-mcp-help.golden.json",
+    ] {
+        let tree: Value =
+            serde_json::from_slice(&std::fs::read(cli.join(golden)).expect(golden)).expect(golden);
+        for command in tree["commands"].as_array().expect("commands") {
+            for argument in command["arguments"].as_array().into_iter().flatten() {
+                let explained = argument["help"]
+                    .as_str()
+                    .is_some_and(|help| !help.is_empty());
+                if !explained {
+                    let name = argument["long"]
+                        .as_str()
+                        .or_else(|| argument["positional"].as_str())
+                        .unwrap_or_default();
+                    unexplained.push(format!("{golden}: {} {name}", command["path"]));
+                }
+            }
+        }
+    }
+    assert!(unexplained.is_empty(), "{}", unexplained.join("\n"));
+}

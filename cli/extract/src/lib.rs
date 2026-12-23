@@ -250,6 +250,7 @@ enum Command {
     },
     /// Explain a diagnostic code and how to resolve it.
     Explain {
+        /// The code as a refusal prints it, such as `CLY-CLI-PIPELINE-REQUIRED`.
         #[arg(value_name = "CODE")]
         code: String,
     },

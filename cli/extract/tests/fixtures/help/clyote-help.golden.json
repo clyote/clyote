@@ -2093,7 +2093,8 @@
           "value_type": "integer",
           "default": "8080",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "The port the service listens on"
         },
         {
           "long": "--max-active-runs",
@@ -2737,7 +2738,8 @@
           "value_name": "CODE",
           "value_type": "string",
           "required": true,
-          "repeatable": false
+          "repeatable": false,
+          "help": "The code as a refusal prints it, such as `CLY-CLI-PIPELINE-REQUIRED`"
         }
       ]
     },
