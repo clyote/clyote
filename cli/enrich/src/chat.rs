@@ -129,7 +129,13 @@ impl ChatModel {
         if let Some(authorization) = authorization {
             request = request.header(AUTHORIZATION, authorization);
         }
-        let mut response = request.send().map_err(|_| transport())?;
+        let mut response = request.send().map_err(|error| {
+            if error.is_connect() {
+                ModelError::new(ModelErrorKind::Unreachable)
+            } else {
+                transport()
+            }
+        })?;
         let retry_after = response
             .headers()
             .get(RETRY_AFTER)

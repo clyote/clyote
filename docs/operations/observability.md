@@ -1552,8 +1552,8 @@ names it in the [diagnostics reference](../reference/diagnostics.md).
 | `enrich.limit_reached` | `WARNING` (was unset, read as `INFO`) | `pipeline_id`, `run_id`, `limit` | The run stopped at a token total. It is not a failure: exit code 0. |
 
 `reason` of `clyote_enrich_stopped` is one of: `cancelled`, `calls_exhausted`, `token_limit`,
-`ledger_unreachable`, `circuit_open` (the model failed too many calls in a row), `auth_failed`, `model_not_found`,
-`request_rejected`,
+`ledger_unreachable`, `circuit_open` (the model failed too many calls in a row), `unreachable` (nothing answers at the
+model's address), `auth_failed`, `model_not_found`, `request_rejected`,
 `cache_failed`, `spend_failed`, `checkpoint_failed`, `worker_panic`, `refused` (a refusal; `code` says which),
 `input_failed` (the input could not be read or estimated), `batch_failed` and `not_started` (a command that could not
 start). `step` is a closed token such as `validate`, `plan`, `estimate`, `backfill`, `output_schema`,

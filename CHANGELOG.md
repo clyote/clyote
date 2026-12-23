@@ -35,6 +35,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- An enrich stage whose model server does not run says that nothing answers at that address (`ENR-MODEL-UNREACHABLE`), and with Ollama how to start it, in place of `ENR-CIRCUIT-OPEN`.
 - An enrich stage whose model does not exist ended as succeeded and put empty rows in place of the answers in its table. Now an answer that every row would get stops the stage at the first call, with exit code 3 and nothing committed: `ENR-MODEL-NOT-FOUND` (404), `ENR-MODEL-REQUEST-REFUSED` (400 about the model or the form of the request) and `ENR-MODEL-AUTH-FAILED` (401 or 403). The result and standard error say which model and what to do.
 - An enrich run in which every row that was asked failed is no success, whatever the reason (`ENR-ROWS-ALL-FAILED`), in batch mode too. A run in which only some rows failed commits as before and says how many (`rows_failed`, and "8 of 10 row(s), 2 failed").
 - A secret of a Pipeline with `dynamic_streams` whose environment variable is not set now says which secret and which variable, not that the resolution failed within its bounds.

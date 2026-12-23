@@ -261,7 +261,10 @@ impl Shared<'_, '_> {
                     state.consecutive_failures >= exec.options.breaker_threshold
                 });
                 if tripped {
-                    self.stop(StopReason::CircuitOpen);
+                    self.stop(match error.kind {
+                        ModelErrorKind::Unreachable => StopReason::Unreachable,
+                        _ => StopReason::CircuitOpen,
+                    });
                     return None;
                 }
                 attempts += 1;

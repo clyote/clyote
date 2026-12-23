@@ -132,6 +132,8 @@ greatest `order_by` wins; `_clyote_enrich_enriched_at` by default). The origin c
   `ENR-MODEL-NOT-FOUND`), it refuses the key (401 or 403, `ENR-MODEL-AUTH-FAILED`), or it refuses the model or a
   field every request holds (400, `ENR-MODEL-REQUEST-REFUSED`). A 400 about one text, such as one that is too long,
   fails that row only.
+- When nothing answers at the model's address, the run says so (`ENR-MODEL-UNREACHABLE`) and ends the same way: nothing
+  is committed. It applies to `chat_completions` and `ollama`.
 - A run in which no row was answered is not a success either: every row that was asked failed, whatever the reason
   (`ENR-ROWS-ALL-FAILED`). The tables stay as they were, also with `write_mode: overwrite`. In batch mode the
   recorded failures are forgotten, so the next run submits those calls again.

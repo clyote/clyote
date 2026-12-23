@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use clyote_enrich::{Provider, StopReason};
+use clyote_enrich::{ModelConfig, Provider, StopReason};
 
 /// Said at the end of each sentence: what the failure left behind.
 const KEPT: &str = "Nothing was committed: the tables stay as they were.";
@@ -19,9 +19,10 @@ pub(crate) struct Failure {
 
 impl Failure {
     /// The failure of a stop that says no row can succeed; `None` for every other stop.
-    pub(crate) fn of_stop(stop: &StopReason, provider: Provider) -> Option<Self> {
-        let chat = provider == Provider::ChatCompletions;
+    pub(crate) fn of_stop(stop: &StopReason, model: &ModelConfig) -> Option<Self> {
+        let chat = model.provider == Provider::ChatCompletions;
         let (code, said) = match stop {
+            StopReason::Unreachable => return Some(Self::unreachable(model)),
             StopReason::ModelNotFound(model) => (
                 "ENR-MODEL-NOT-FOUND",
                 if chat {
@@ -54,6 +55,17 @@ impl Failure {
             code,
             message: format!("{said} {KEPT}"),
         })
+    }
+
+    /// Nothing listens at the model's address. Only a chat-completions client says so.
+    pub(crate) fn unreachable(model: &ModelConfig) -> Self {
+        let address = model.endpoint.as_deref().unwrap_or_default();
+        Self {
+            code: "ENR-MODEL-UNREACHABLE",
+            message: format!(
+                "Nothing answers at {address}: the connection failed. With Ollama: start it with `ollama serve` or open its app. Otherwise check model.endpoint. {KEPT}"
+            ),
+        }
     }
 
     /// Every row of `table` that was asked failed. `codes` are the codes its rows hold.

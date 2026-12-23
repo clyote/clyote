@@ -429,6 +429,10 @@ fn stop_diagnostic(stop: &StopReason, stage: &str) -> Diagnostic {
             "ENR-CIRCUIT-OPEN",
             "The model failed too many calls in a row, so the evaluation stopped.",
         ),
+        StopReason::Unreachable => (
+            "ENR-MODEL-UNREACHABLE",
+            "Nothing answers at the model's address, so the evaluation stopped.",
+        ),
         StopReason::Auth => (
             "ENR-MODEL-AUTH-FAILED",
             "The model refused the credentials, so the evaluation stopped.",

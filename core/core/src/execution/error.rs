@@ -1067,6 +1067,8 @@ pub fn retry_class(
         Some("ENR-MODEL-AUTH-FAILED" | "ENR-MODEL-NOT-FOUND" | "ENR-MODEL-REQUEST-REFUSED") => {
             "config"
         }
+        // The server may be started again.
+        Some("ENR-MODEL-UNREACHABLE") => "transient",
         // No row was answered: the same rows get the same answers.
         Some("ENR-ROWS-ALL-FAILED") => "input",
         // The stage's refusals: a deadline or a cancellation may pass the next time; a limit or a

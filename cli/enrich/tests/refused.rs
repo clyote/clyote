@@ -189,4 +189,17 @@ fn an_answer_no_row_can_pass_leaves_the_table_and_says_what_to_do() {
             .any(|row| row["memo_id"] == "r-long" && row["_clyote_enrich_status"] == "failed"),
         "{rows:?}"
     );
+
+    // Nothing listens at the address: the run says so, and the table stays as it was.
+    let kept = committed(&world.destination());
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed = format!("http://{}/v1", free.local_addr().unwrap());
+    drop(free);
+    let file = pipeline(&world, &closed, "other-model");
+    let (code, refused, stderr) = world.run(&file, "key-6");
+    assert_ne!(code, Some(0), "{refused} {stderr}");
+    assert_eq!(refused["code"], "ENR-MODEL-UNREACHABLE", "{refused}");
+    assert_eq!(refused["retryable"], true, "{refused}");
+    assert!(stderr.contains("`ollama serve`"), "{stderr}");
+    assert_eq!(committed(&world.destination()), kept);
 }

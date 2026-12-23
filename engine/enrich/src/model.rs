@@ -165,6 +165,8 @@ pub enum ModelErrorKind {
     Unavailable,
     /// Timeout or connection failure. Retryable.
     Transport,
+    /// No connection to the address: refused, or the name does not resolve. Retryable.
+    Unreachable,
     /// A safety or prohibited-content block. Not retryable.
     Blocked,
     /// A `RECITATION` block. Not retryable like the others, but the executor asks once more: the
@@ -208,6 +210,7 @@ impl ModelError {
             ModelErrorKind::RateLimited => "rate_limited",
             ModelErrorKind::Unavailable => "unavailable",
             ModelErrorKind::Transport => "transport",
+            ModelErrorKind::Unreachable => "unreachable",
             ModelErrorKind::Blocked => "blocked",
             ModelErrorKind::Recitation => "recitation",
             ModelErrorKind::OutputTruncated => "output_truncated",
@@ -218,7 +221,10 @@ impl ModelError {
     pub fn retryable(&self) -> bool {
         matches!(
             self.kind,
-            ModelErrorKind::RateLimited | ModelErrorKind::Unavailable | ModelErrorKind::Transport
+            ModelErrorKind::RateLimited
+                | ModelErrorKind::Unavailable
+                | ModelErrorKind::Transport
+                | ModelErrorKind::Unreachable
         )
     }
 }

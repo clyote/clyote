@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-970 codes in 116 families.
+971 codes in 116 families.
 
 ## adapter
 
@@ -857,6 +857,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `ENR-MODEL-AUTH-FAILED` | The model refused the credentials (401 or 403), so the run stopped and committed nothing. | Check model.api_key_secret, or grant the caller the Vertex AI user role in the project, then run again. |
 | `ENR-MODEL-NOT-FOUND` | The server has no model of this name (404), so the run stopped and committed nothing. | Fix enrich.<stage>.model.name or model.endpoint; with Ollama, `ollama pull <name>`. Then run again. |
 | `ENR-MODEL-REQUEST-REFUSED` | The server refuses the model or a field every request holds (400), so the run stopped and committed nothing. | Use a chat model that takes a JSON schema, then run again. |
+| `ENR-MODEL-UNREACHABLE` | Nothing answers at the model's address, so the stage stopped and committed nothing. | Start the model server (with Ollama: ollama serve) or check model.endpoint, then run again. |
 
 ## mssql
 

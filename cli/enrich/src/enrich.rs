@@ -544,7 +544,7 @@ impl EnrichProducer {
                             window_items.saturating_sub(done_items),
                         ));
                     }
-                    if let Some(found) = Failure::of_stop(&stop, self.block.model.provider) {
+                    if let Some(found) = Failure::of_stop(&stop, &self.block.model) {
                         self.failed.set(found);
                     }
                     return Err(stopped(&stop));
@@ -578,6 +578,15 @@ impl EnrichProducer {
                 batches.extend(to_batches(&self.pipeline, target, &table, &rows)?);
             }
             if visited && all_retryable {
+                if codes.iter().eq(["unreachable"]) {
+                    self.failed.set(Failure::unreachable(&self.block.model));
+                    return Err(refuse(
+                        &self.pipeline,
+                        "ENR-MODEL-UNREACHABLE",
+                        &format!("/enrich/outputs/{table}"),
+                        "Nothing answers at the model's address, so the run committed nothing. The paid results are cached.",
+                    ));
+                }
                 return Err(refuse(
                     &self.pipeline,
                     "ENR-CIRCUIT-OPEN",
@@ -823,6 +832,7 @@ pub(crate) fn stopped(stop: &StopReason) -> ExecutionError {
         StopReason::Ledger(_) => stop_with_code(reason, "ENR-TOKEN-LEDGER-UNREACHABLE"),
         // The model failed too many calls in a row. The paid results are cached.
         StopReason::CircuitOpen => stop_with_code(reason, "ENR-CIRCUIT-OPEN"),
+        StopReason::Unreachable => stop_with_code(reason, "ENR-MODEL-UNREACHABLE"),
         StopReason::Auth => stop_with_code(reason, "ENR-MODEL-AUTH-FAILED"),
         StopReason::ModelNotFound(_) => stop_with_code(reason, "ENR-MODEL-NOT-FOUND"),
         StopReason::RequestRejected(_) => stop_with_code(reason, "ENR-MODEL-REQUEST-REFUSED"),
