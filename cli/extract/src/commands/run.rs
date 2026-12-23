@@ -37,7 +37,7 @@ use super::log;
 use super::resources::{self, ResourceArgs};
 use super::telemetry::{Telemetry, Timeline};
 use super::{configured_pipeline_digest, valid_idempotency_key};
-use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::pipeline_arg::{Part, PipelineName};
 use clyote_runtime::view;
 use std::collections::BTreeMap;
 
@@ -47,17 +47,6 @@ pub(crate) enum RunStep {
     Extract,
     Transform,
     Enrich,
-}
-
-impl RunStep {
-    /// The tool whose stages the step runs; `None` for the extraction.
-    pub(super) fn tool(self) -> Option<Tool> {
-        match self {
-            Self::Extract => None,
-            Self::Transform => Some(Tool::Transform),
-            Self::Enrich => Some(Tool::Enrich),
-        }
-    }
 }
 
 #[derive(clap::Args)]
@@ -85,21 +74,37 @@ pub(crate) struct RunArgs {
     pub(super) parallel: Option<u32>,
     /// Run one step alone: the extraction, or every stage of one tool over what is committed.
     /// The enrich step calls a model, which costs money, and needs --with-enrich.
-    #[arg(long, value_enum, value_name = "STEP", conflicts_with = "stage")]
+    #[arg(
+        long,
+        value_enum,
+        value_name = "STEP",
+        conflicts_with = "stage",
+        hide = true
+    )]
     pub(super) step: Option<RunStep>,
     /// Also run the enrich stages, which call a model and cost money.
     #[arg(long)]
     pub(super) with_enrich: bool,
     /// Run one stage alone, over what is committed: no extraction.
-    #[arg(long, value_name = "NAME")]
+    #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stage: Option<String>,
+    /// Run every pipeline of the bundle, one after the other. Asks at a terminal and needs --yes
+    /// elsewhere.
+    #[arg(long, conflicts_with_all = ["name", "select", "pipeline"])]
+    pub(super) all: bool,
+    /// With --all: run without asking.
+    #[arg(long, requires = "all")]
+    pub(super) yes: bool,
+    /// The parts `-s` or a former option named; none is the whole pipeline.
+    #[arg(skip)]
+    pub(super) parts: Vec<Part>,
     /// Say what would run and the most the enrich stages may cost. Nothing is written and no
     /// model is called.
     #[arg(long, conflicts_with = "idempotency_key")]
     pub(super) plan: bool,
-    /// With --stage, fill these analysis fields or classifications (comma-separated) of an
-    /// enrich stage, from the start of its input.
-    #[arg(long, value_name = "FIELDS", value_delimiter = ',', requires = "stage")]
+    /// For one enrich stage, fill these analysis fields or classifications (comma-separated),
+    /// from the start of its input.
+    #[arg(long, value_name = "FIELDS", value_delimiter = ',')]
     pub(super) backfill: Vec<String>,
     /// Set by `clyote serve`: run the enrich stages that say `serve: true`, and take a stage
     /// that another run holds as no failure.
@@ -133,7 +138,7 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
         telemetry.shutdown();
         return ExitCode::from(code);
     }
-    if let Err(code) = name.apply(&mut args.pipeline, "run", args.json) {
+    if let Err(code) = super::run_select::settle(&name, &mut args) {
         telemetry.shutdown();
         return code;
     }
@@ -218,6 +223,9 @@ pub(crate) fn hosted_run_args(
         step: None,
         with_enrich: false,
         stage: None,
+        all: false,
+        yes: false,
+        parts: Vec::new(),
         plan: false,
         backfill: Vec::new(),
         serve_stages: true,
@@ -230,18 +238,21 @@ pub(crate) fn hosted_run_args(
 impl RunArgs {
     /// Why these options do not go together, when they do not.
     fn usage_refusal(&self) -> Option<&'static str> {
-        let stages_only =
-            self.stage.is_some() || self.step.is_some_and(|step| step.tool().is_some());
-        if self.parallel.is_some() && stages_only {
+        let extracts = self.parts.is_empty() || self.parts.contains(&Part::Extract);
+        let enriches = !self
+            .parts
+            .iter()
+            .all(|part| matches!(part, Part::Extract | Part::Tool(Tool::Transform)));
+        if self.parallel.is_some() && !extracts {
             Some(
-                "`--parallel` sets how the extraction runs: --stage and --step transform or enrich extract nothing.",
+                "`--parallel` sets how the extraction runs: a transform or enrich part alone extracts nothing.",
             )
-        } else if self.with_enrich
-            && matches!(self.step, Some(RunStep::Extract | RunStep::Transform))
-        {
+        } else if self.with_enrich && !self.parts.is_empty() && !enriches {
             Some(
-                "`--with-enrich` goes with a whole run or with --step enrich: the other steps call no model.",
+                "`--with-enrich` goes with a whole run or with an enrich part: the other parts call no model.",
             )
+        } else if !self.backfill.is_empty() && !matches!(self.parts.as_slice(), [Part::Stage(_)]) {
+            Some("`--backfill` fills fields of one enrich stage: name it as PIPELINE.STAGE.")
         } else {
             None
         }
@@ -268,7 +279,7 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
 }
 
 fn dispatch(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
-    if args.plan || args.stage.is_some() || args.step.is_some() {
+    if args.plan || !args.parts.is_empty() {
         return match super::stages::of(args) {
             Some(stages) => super::stages::asked(&stages, args, console, host),
             None => super::stages::unreadable(args, console, host),
@@ -340,7 +351,13 @@ impl Tail {
             destination: (kind, place),
         }) = self.summary
         {
-            for line in summary_lines(&rows, elapsed, (&kind, &place), next) {
+            let steps = view::steps_on_stdout();
+            let lines = summary_lines(&rows, elapsed, (&kind, &place), next);
+            for line in if steps {
+                summary_steps(&rows, lines)
+            } else {
+                lines
+            } {
                 console.out(&line);
             }
         }
@@ -934,6 +951,29 @@ fn summary_lines(
         lines.push(format!("Next: {next}"));
     }
     lines
+}
+
+/// [`summary_lines`] as finished steps at a terminal: one line a stream, the time and the
+/// destination, then the command to run next.
+fn summary_steps(rows: &BTreeMap<String, u64>, lines: Vec<String>) -> Vec<String> {
+    let mut steps: Vec<String> = rows
+        .iter()
+        .map(|(stream, count)| {
+            let stream = clyote_runtime::table::clean(stream);
+            view::step_line_out(&stream, &view::counted(*count, "row"), "")
+        })
+        .collect();
+    for line in lines.into_iter().skip(rows.len()) {
+        if let Some(finished) = line.strip_prefix("Finished ") {
+            let finished = finished.trim_end_matches('.');
+            steps.push(view::step_line_out("Finished", finished, ""));
+        } else if let Some(next) = line.strip_prefix("Next: ") {
+            steps.push(view::next_block(next));
+        } else {
+            steps.push(line);
+        }
+    }
+    steps
 }
 
 /// `place` as a person standing in `current` would type it: relative when it is a directory

@@ -24,7 +24,7 @@ pub(super) fn run(
         .transpose()?;
     // `--quiet` keeps the progress events of the run out of the result; errors still come.
     let mut argv = words(&["run", "--json", "--quiet"]);
-    for name in ["stage", "step", "backfill", "parallel"] {
+    for name in ["backfill", "parallel"] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
     // `step: enrich` names the stages that spend and is confirmed as `with_enrich` is, so the
@@ -38,7 +38,7 @@ pub(super) fn run(
         arguments.flag("max_runs", "--max-runs", &mut argv);
         arguments.flag("idempotency_key", "--idempotency-key", &mut argv);
     }
-    name_pipeline(&mut argv, admitted);
+    name_part(&mut argv, arguments, admitted, &["stage", "step"]);
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Clyote);
     name_stage_tools(server, &mut command);
     if let Some(pin) = &pinned {
@@ -78,13 +78,13 @@ pub(super) fn taxonomy_propose(
         .then(|| approved_enrich(server, admitted.pipeline()))
         .transpose()?;
     let mut argv = words(&["taxonomy", "propose", "--json"]);
-    for name in ["stage", "operation", "name", "version", "sample_size"] {
+    for name in ["operation", "name", "version", "sample_size"] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
     if plan {
         argv.push("--plan".into());
     }
-    name_pipeline(&mut argv, admitted);
+    name_part(&mut argv, arguments, admitted, &["stage"]);
     let captured = companion_run(
         server,
         id,
@@ -123,7 +123,6 @@ pub(super) fn reset_state(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["reset", "state"]);
-    arguments.flag("stream", "--stream", &mut argv);
     argv.push(
         if arguments.value("plan") == Some(&Value::Bool(true)) {
             "--plan"
@@ -132,7 +131,7 @@ pub(super) fn reset_state(
         }
         .into(),
     );
-    name_pipeline(&mut argv, admitted);
+    name_part(&mut argv, arguments, admitted, &["stream"]);
     Ok(report(
         clyote(server, id, admitted, argv)?,
         Shape::Text("output"),

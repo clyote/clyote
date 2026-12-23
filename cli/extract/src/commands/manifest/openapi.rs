@@ -469,7 +469,7 @@ fn no_stream(gaps: &[String]) -> String {
     const SHOWN: usize = 20;
     let cli = clyote_core::product::command::CLI;
     let mut text = format!(
-        "Write the manifest from the address of one list instead: `{cli} create manifest NAME --url URL --stream NAME=PATH`."
+        "Write the manifest from the address of one list instead: `{cli} create manifest MANIFEST --url URL --stream NAME=PATH`."
     );
     let skipped: Vec<&String> = gaps
         .iter()

@@ -37,7 +37,7 @@ creates a Scheduler job or a role for an orchestrator.
 
 Batch jobs without an HTTP endpoint: [`deploy/gcp/cloud-run-job.yaml`](../../deploy/gcp/cloud-run-job.yaml) runs
 `clyote run` as a Cloud Run Job, and [`deploy/gcp/cloud-run-job-stages.yaml`](../../deploy/gcp/cloud-run-job-stages.yaml)
-runs one Pipeline as three jobs, `--step extract`, `--step transform` and `--step enrich` (example only, not run; see
+runs one Pipeline as three jobs, `run PIPELINE.extract`, `.transform` and `.enrich` (example only, not run; see
 [One job or three](transform.md#one-job-or-three)). Cloud Run reads
 Artifact Registry, not ghcr.io: [`deploy/resolve-image.sh --mirror`](deployment-contract.md#resolve-a-release-image)
 verifies the release image and copies it to a registry you name.
@@ -362,12 +362,12 @@ pipelines:
   budget to export the final metrics and traces.
 - A change to the serve project or to a listed document takes effect on restart. Pin a document with
   the `sha256` of its entry; `CLYOTE_PIPELINE_CONFIG_SHA256` is refused with a serve project.
-- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote run --stage` child, holding a slot and one run's
+- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote run PIPELINE.STAGE` child, holding a slot and one run's
   share of the memory like any run; `after: <pipeline_id>` runs an entry once after each run of that
   pipeline that committed new rows, instead of on a timer, one at a time with one follow-up held. See
   [transform stages in a serve project](transform.md#transform-stages-in-a-serve-project).
 
-Check a serve project offline with `clyote validate serve.yaml`. Without
+Check a serve project offline with `clyote validate project serve.yaml`. Without
 `--serve-project`, `clyote serve` is unchanged. The design and a local load test are in
 [multi-pipeline serve](../architecture/multi-pipeline-serve-2026-11-21.md).
 

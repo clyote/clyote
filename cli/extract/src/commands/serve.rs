@@ -1,7 +1,7 @@
 //! `clyote serve`: authenticated on-demand HTTP run requests for a Cloud Run
 //! Service. Each accepted request runs a child `clyote run`.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::pipeline_arg::{PipelineName, Refused, Takes};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -68,6 +68,7 @@ pub(crate) struct ServeArgs {
     /// Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`.
     #[arg(long)]
     bind: Option<String>,
+    /// The port the service listens on.
     #[arg(long, default_value_t = 8080)]
     port: u16,
     /// Extraction runs this process executes at once; a request beyond it is answered 503.
@@ -85,11 +86,28 @@ pub(crate) struct ServeArgs {
 impl ServeArgs {
     /// Takes the pipeline as every command does: by position, or the only one there is. A serve
     /// project lists its own.
-    pub(crate) fn name_pipeline(&mut self, name: PipelineName, json: bool) -> Result<(), ExitCode> {
+    pub(crate) fn name_pipeline(
+        &mut self,
+        name: PipelineName,
+        events: &mut events::CommitEvents,
+        json: bool,
+    ) -> Result<(), ExitCode> {
         if self.serve_project.is_some() {
-            return Ok(());
+            return match name.selector.select.first() {
+                None => Ok(()),
+                Some(_) => Err(Refused::Said(
+                    "`--serve-project` lists its pipelines: leave `-s` out.".to_owned(),
+                )
+                .print(json)),
+            };
         }
-        name.apply(&mut self.pipeline, "serve", json)
+        // A stage is what `--rules` listens for.
+        let takes = if events.asked() {
+            Takes::Stage(&mut events.stage)
+        } else {
+            Takes::Whole
+        };
+        name.apply_to(&mut self.pipeline, takes, "serve", json)
     }
 }
 
@@ -382,7 +400,7 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     ExitCode::from(EXIT_SUCCESS)
 }
 
-/// What a person who starts `serve NAME` reads about runs this process will not start: it answers
+/// What a person who starts `serve PIPELINE` reads about runs this process will not start: it answers
 /// requests and keeps no timer. `None` for a Pipeline with neither `interval_seconds` (`interval`)
 /// nor `schedule`.
 fn unkept_cadence(pipeline: &serde_json::Value, interval: bool) -> Option<String> {

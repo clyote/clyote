@@ -66,11 +66,30 @@ pub(crate) struct SampleArgs {
     #[arg(long, value_name = "FILE", requires = "all")]
     pub(crate) state: Option<std::path::PathBuf>,
     /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
-    #[arg(long, value_name = "NAME", conflicts_with_all = ["pages", "all", "record", "replay"])]
-    stage: Option<String>,
-    /// With --stage, run its SQL over this local file instead of the committed rows.
-    #[arg(long, value_name = "FILE", requires = "stage")]
+    #[arg(long, value_name = "NAME", hide = true, conflicts_with_all = ["pages", "all", "record", "replay"])]
+    pub(crate) stage: Option<String>,
+    /// For a stage, run its SQL over this local file instead of the committed rows.
+    #[arg(long, value_name = "FILE")]
     input: Option<std::path::PathBuf>,
+}
+
+impl SampleArgs {
+    /// Why what was asked does not go with the stage it names, or with none: `-s` names a stage
+    /// where clap cannot see it.
+    pub(crate) fn stage_refusal(&self) -> Option<&'static str> {
+        let source = self.all || self.pages != 1;
+        let recorded = self.execution.record.is_some() || self.execution.replay.is_some();
+        if self.stage.is_none() {
+            return self
+                .input
+                .is_some()
+                .then_some("`--input` goes with a stage: name it as PIPELINE.STAGE.");
+        }
+        (source || recorded).then_some(
+            "`--pages`, `--all`, `--record` and `--replay` read the source: leave them out for a \
+             stage.",
+        )
+    }
 }
 
 /// What the two commands differ in once their arguments are read.
@@ -473,12 +492,23 @@ fn format_check_report(
     if json {
         return serde_json::to_string(report).expect("report serializes");
     }
-    let mut summary = format!(
-        "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s).",
-        report.requests, report.pages, report.records, report.schemas_validated
-    );
+    let mut summary = if view::steps_on_stdout() {
+        let counts = [
+            view::counted(report.requests as u64, "request"),
+            view::counted(report.pages as u64, "page"),
+            view::counted(report.records as u64, "record"),
+        ]
+        .join(", ");
+        let kept = if recorded { "" } else { "(no data persisted)" };
+        view::step_line_out("Check", &format!("source passed: {counts}"), kept)
+    } else {
+        format!(
+            "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s).",
+            report.requests, report.pages, report.records, report.schemas_validated
+        )
+    };
     // A recording keeps what the source returned.
-    if !recorded {
+    if !recorded && !view::steps_on_stdout() {
         summary.push_str(" No data persisted.");
     }
     if reader.details && !report.source_schema_observations.is_empty() {
@@ -584,7 +614,14 @@ fn table_sample_report(outcome: &Exercised, width: usize) -> String {
         let (columns, rows) = table::of_records(&records);
         lines.extend(table::boxed(&columns, &rows, width));
     }
-    lines.extend(sample_summary(outcome));
+    let mut summary = sample_summary(outcome);
+    if view::steps_on_stdout()
+        && let Some(first) = summary.first_mut()
+    {
+        let read = first.strip_prefix("Read ").unwrap_or(first);
+        *first = view::step_line_out("Read", read.trim_end_matches('.'), "");
+    }
+    lines.extend(summary);
     lines.join("\n")
 }
 

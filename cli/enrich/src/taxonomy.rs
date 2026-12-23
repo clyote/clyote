@@ -71,7 +71,7 @@ pub struct Documents {
     pub pipeline: Option<PathBuf>,
     /// The stage of the Pipeline: its key under `enrich`. Needed only when the Pipeline holds
     /// more than one.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub stage: Option<String>,
 }
 

@@ -16,7 +16,7 @@
 # live cursor (CLY-REPAIR-TO-AHEAD-OF-CURSOR) and a `from` before the stream's start date
 # (CLY-REPAIR-BEFORE-START-DATE).
 #
-# Keys and retries: a repair has no idempotency key. The same pipeline, `--stream`, `--from`,
+# Keys and retries: a repair has no idempotency key. The same pipeline, stream, `--from`,
 # `--to` and `--dedup` name the same repair, so running the same command again CONTINUES it from the
 # windows it already committed and reports `complete` when nothing is left. A task retry is therefore
 # safe. A different range or `--dedup` is a different repair. Run `clyote repair --plan` first and copy
@@ -74,9 +74,7 @@ with DAG(
                 {
                     "args": [
                         "repair",
-                        PIPELINE_PATH,
-                        "--stream",
-                        "{{ params.stream }}",
+                        PIPELINE_PATH + ".{{ params.stream }}",
                         "--from",
                         "{{ params.from_instant }}",
                         "--to",

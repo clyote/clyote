@@ -289,7 +289,7 @@ fn fail_text(text: String) -> Exit {
 }
 
 fn fail(message: String) -> Exit {
-    eprintln!("{message}");
+    eprintln!("{}", clyote_runtime::view::refusal(&message));
     Exit::code(EXIT_NOT_STARTED)
 }
 

@@ -25,7 +25,7 @@ fn the_refusal_says_what_to_do_and_then_one_reason_on_each_line() {
     let text = no_stream(&gaps);
     let lines: Vec<&str> = text.lines().collect();
     assert!(
-        lines[0].contains("create manifest NAME --url URL"),
+        lines[0].contains("create manifest MANIFEST --url URL"),
         "{text}"
     );
     assert_eq!(lines[2], "  skipped GET /a0: deprecated");

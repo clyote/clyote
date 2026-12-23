@@ -156,23 +156,23 @@ enrich:
             from: input.name
 ```
 
-Every table goes to the destination of `extract`, unless a stage names a `destination` of its own, for example another bucket. `clyote export --out DIR` writes the extracted ones as plain files, one folder for each table, and `--stage pokeapi-transform` or `--stage pokeapi-enrich` those of a stage. Stages run on a `local` or `gcs` destination; other destinations take the extraction alone.
+Every table goes to the destination of `extract`, unless a stage names a `destination` of its own, for example another bucket. `clyote export --out DIR` writes the extracted ones as plain files, one folder for each table, and `clyote export PIPELINE.pokeapi-transform --out DIR` those of a stage. Stages run on a `local` or `gcs` destination; other destinations take the extraction alone.
 
 | Command | What it does with that file |
 |---|---|
-| `clyote validate` | Checks it offline |
+| `clyote validate pipeline` | Checks it offline |
 | `clyote run` | Loads the source, then runs the [`transform`](docs/operations/transform.md) stages over what it committed |
 | `clyote run --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages: each row goes to a model, which costs money. `clyote run --plan` says the most it can cost first. Experimental |
-| `clyote run --step transform` | Runs one step alone: `extract`, `transform` or `enrich` |
+| `clyote run orders.transform` | Runs one part alone: `extract`, `transform`, `enrich` or a stage |
 | `clyote serve` | Keeps running and starts the pipeline when a request asks. With a [serve project](docs/operations/cloud-run-scheduling.md#several-pipelines-in-one-service), starts each pipeline on its `schedule` |
 | `clyote status` | Shows the last runs, stage by stage |
 
 One command runs the steps in turn, in one job. To give each step a job of its own, for example three Cloud Run Jobs, start the same file three times, one after the other:
 
 ```sh
-clyote run pokeapi-raw --step extract
-clyote run pokeapi-raw --step transform
-clyote run pokeapi-raw --step enrich --with-enrich
+clyote run pokeapi-raw.extract
+clyote run pokeapi-raw.transform
+clyote run pokeapi-raw.enrich --with-enrich
 ```
 
 Separate jobs share no disk, so their destination is a bucket. [One job or three](docs/operations/transform.md#one-job-or-three) has the files for Cloud Run, and [Orchestrators](docs/operations/orchestrators.md#one-task-for-each-step) has the same as a DAG for Airflow, Dagster, Prefect, Argo, Kestra and Google Workflows. If your team models data with dbt, run `dbt build` [after the load](docs/operations/dbt.md).

@@ -16,7 +16,7 @@ Your data and state stay as they are, and your documents are still read: the out
 
 ### Check your schedules first
 
-1. **`run` and `serve` now run the `transform:` stages.** Remove a job that starts `transform run` after them, or pass `--step extract` to `run` to keep the two apart. While both exist, a stage started twice at once commits once; the other start exits 75 (`pipeline_active`).
+1. **`run` and `serve` now run the `transform:` stages.** Remove a job that starts `transform run` after them, or run `PIPELINE.extract` to keep the two apart. While both exist, a stage started twice at once commits once; the other start exits 75 (`pipeline_active`).
 2. **Enrich stages still wait for you.** `run` starts them only with `--with-enrich`, and `serve` only when the stage says `serve: true`.
 3. **Add `--yes` to jobs that delete or rewrite committed data:** `repair` (also with `--abandon`), `reset state`, `ops clean`, `ops iceberg`, `ops migrate`, `ops repartition --from-plan`, `ops history index --collect`, `enrich ledger release`, and `ops flat-parts` with `--prune` or `--compact`. They ask first; without a terminal they stop with exit 64 and change nothing.
 4. **`ops clean` deletes.** `ops gc` only listed unless you gave `--delete`. Write `ops clean --plan` for the list, and `ops clean --yes` to delete in a job.
@@ -95,19 +95,19 @@ An old command does not run. It prints the new one and exits 64. The one excepti
 | `destination check` | `check` |
 | `dry-run` | `sample` |
 | `read` | `sample --all` |
-| `transform run`, `enrich run` | `run --stage ID`, and with `--with-enrich` for an enrich stage. Without `--stage`, `run` also extracts and loads |
+| `transform run`, `enrich run` | `run PIPELINE.STAGE`, and with `--with-enrich` for an enrich stage. Without a stage, `run` also extracts and loads |
 | `transform validate`, `enrich validate` | `validate` |
-| `transform describe`, `enrich describe` | `show pipeline --stage ID` |
-| `transform develop`, `transform sample` | `sample --stage ID` |
+| `transform describe`, `enrich describe` | `show pipeline PIPELINE.STAGE` |
+| `transform develop`, `transform sample` | `sample PIPELINE.STAGE` |
 | `transform serve` | `serve --rules` |
 | `enrich plan` | `run --plan` |
-| `enrich status` | `status --stage ID` |
+| `enrich status` | `status PIPELINE.STAGE` |
 | `ops gc`, `ops gc --delete` | `ops clean --plan`, `ops clean` |
 | `enrich cache prune` | `ops clean --cache` |
 | `repair plan`, `repair run` | `repair --plan`, `repair` |
 | `repair list`, `repair abandon` | `list repairs`, `repair --abandon ID` |
 | `state show` | `show state` |
-| `state reset --stream-key S --confirm S` | `reset state --stream S`, with `--yes` in a job |
+| `state reset --stream-key S --confirm S` | `reset state PIPELINE.S`, with `--yes` in a job |
 | `ops export` | `export` |
 | `ops repartition plan`, `ops repartition apply` | `ops repartition --plan --out FILE`, `ops repartition --from-plan FILE` |
 | `ops migrate --dry-run` | `ops migrate --plan` |
@@ -116,7 +116,7 @@ An old command does not run. It prints the new one and exits 64. The one excepti
 | `status --limit N` | `list runs NAME --limit N` |
 | `validate --serve-project FILE` | `validate FILE` |
 | `check --sample-pages N` | removed; `sample NAME` reads a page and shows its rows |
-| `enrich describe --with-usage` | removed; `status --stage ID` says what the stage has spent |
+| `enrich describe --with-usage` | removed; `status PIPELINE.STAGE` says what the stage has spent |
 <!-- command-check: on -->
 
 ### Scripts that read output or write files
@@ -135,7 +135,7 @@ The repository moved from `clyote/clyote-cli` to `clyote/clyote`. GitHub redirec
 Rows that 0.2 wrote with an empty classification are not picked up by themselves. After you approve the taxonomy, run this once:
 
 ```sh
-clyote run <pipeline> --stage <stage> --with-enrich --backfill <operation>
+clyote run <pipeline>.<stage> --with-enrich --backfill <operation>
 ```
 
 It writes the rows of the stage again and pays only for results that are not cached. From 0.3.0 on, the first run after the approval classifies the rows that waited.

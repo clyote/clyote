@@ -20,6 +20,7 @@ use crate::commands::{
     source::{self, SourceManifest},
     values::{Role, values_of},
 };
+use clyote_runtime::view;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -66,7 +67,7 @@ fn confirm(prompter: &mut dyn Prompter, question: &str) -> bool {
         .is_some_and(|answer| matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
 }
 
-/// The Pipeline's name, from `NAME` or the terminal.
+/// The Pipeline's name, from `PIPELINE` or the terminal.
 pub(super) fn name(
     args: &CreateArgs,
     prompter: &mut dyn Prompter,
@@ -78,13 +79,13 @@ pub(super) fn name(
     if !asking {
         return Err(missing(
             "/id",
-            "Give the Pipeline's name, as `create pipeline NAME`.",
+            "Give the Pipeline's name, as `create pipeline PIPELINE`.",
         ));
     }
     let given = ask(
         prompter,
         "Name of the pipeline (its folder under pipelines/):",
-        "NAME",
+        "PIPELINE",
         |answer| {
             if clyote_core::valid_document_id(answer) {
                 Ok(answer.to_owned())
@@ -567,7 +568,10 @@ fn look_at_the_api(
     scratch
         .write_pipeline(&block.config, &block.secrets, streams)
         .map_err(refused)?;
-    prompter.tell(&format!("Reading one page of stream {first}"));
+    // A person at a terminal reads finished steps only.
+    if !view::for_steps() {
+        prompter.tell(&format!("Reading one page of stream {first}"));
+    }
     let page = match read_page(&scratch.pipeline, first) {
         Ok(page) => page,
         Err(message) => return without_sample(first, &message, prompter, asking),
@@ -600,12 +604,17 @@ fn look_at_the_api(
             }
         };
         if let Some(field) = field {
-            prompter.tell(&format!("The records are under `{field}`"));
+            if view::for_steps() {
+                prompter.tell(&view::step_line("Records", &format!("under {field}"), ""));
+            } else {
+                prompter.tell(&format!("The records are under `{field}`"));
+            }
             probe::set_records_path(scratch, first, &field).map_err(refused)?;
         }
     }
     for stream in streams.iter().take(MAX_PROBED_STREAMS) {
         probe::complete_stream(scratch, stream, false, &mut |told| match told {
+            Told::Step(_) if view::for_steps() => {}
             Told::Step(line) | Told::NoPagination(line) | Told::NoSchema(line) => {
                 prompter.tell(&line);
             }
@@ -653,11 +662,20 @@ fn show_sample(stream: &str, page: &Page, prompter: &mut dyn Prompter, asking: b
     } else {
         String::new()
     };
-    prompter.tell(&format!(
-        "Sample of stream {stream}: {} record(s) from one page{more}. Fields: {}{rest}",
-        page.records.len(),
-        fields[..shown].join(", ")
-    ));
+    if view::for_steps() {
+        let records = view::counted(page.records.len() as u64, "record");
+        prompter.tell(&view::step_line(
+            "Sample",
+            &format!("{records} from one page{more}"),
+            &format!("(fields: {}{rest})", fields[..shown].join(", ")),
+        ));
+    } else {
+        prompter.tell(&format!(
+            "Sample of stream {stream}: {} record(s) from one page{more}. Fields: {}{rest}",
+            page.records.len(),
+            fields[..shown].join(", ")
+        ));
+    }
     if asking
         && let Some(record) = page.records.first()
         && confirm(prompter, "Show the first record?")

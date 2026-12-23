@@ -914,6 +914,15 @@ pub fn print_run_error_in_chain(
     let said = details
         .as_ref()
         .is_some_and(|failure| failure.0.iter().any(|diagnostic| diagnostic.code == code));
+    // A command that was given no Pipeline has one thing to say, and the diagnostic says it. With
+    // `json` the code of the run stays beside it, as the object on standard output holds it.
+    let unnamed = details.as_ref().is_some_and(|failure| {
+        !failure.0.is_empty()
+            && failure
+                .0
+                .iter()
+                .all(|diagnostic| diagnostic.code == "CLY-CLI-PIPELINE-REQUIRED")
+    });
     let details_text = details.as_ref().map(|failure| {
         if people {
             view::diagnostics_text(&failure.0)
@@ -943,7 +952,7 @@ pub fn print_run_error_in_chain(
     }
     if let Some(id) = run_id {
         console.err(&format!("Run {id}: {code}"));
-    } else if !said {
+    } else if !said && (json || !unnamed) {
         console.err(code);
     }
     // The registry action of the code and the command that explains it, under the code. A commit
@@ -953,7 +962,7 @@ pub fn print_run_error_in_chain(
         if let Some(line) = clyote_core::diagnostic_explain_line(&[code]) {
             console.err(&line);
         }
-    } else if !said {
+    } else if !said && !unnamed {
         for line in clyote_core::diagnostic_hint_lines(code) {
             console.err(&line);
         }

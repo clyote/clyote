@@ -168,7 +168,7 @@ pub(crate) fn print_problems(problems: &[Problem], json: bool) {
         eprintln!("{}", Value::Array(all));
     } else {
         for problem in problems {
-            eprintln!("{}", problem.text());
+            eprintln!("{}", clyote_runtime::view::refusal(&problem.text()));
         }
     }
 }

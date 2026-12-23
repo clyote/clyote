@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 
 use super::PipelineArgs;
 use super::shared::{
-    READ_TIMEOUT, open_refusal_detail, open_store, refuse, rfc, snapshot_pipeline,
+    PIPELINE_NOT_FOUND, READ_TIMEOUT, never_ran_detail, open_refusal_detail, open_store, refuse,
+    rfc, snapshot_pipeline,
 };
 use clyote_core::destinations::ControlAccess;
 
@@ -38,6 +39,7 @@ pub(crate) fn run(args: ListArgs) -> ExitCode {
 
 fn execute(mut args: ListArgs, console: &mut dyn Console) -> u8 {
     let json = args.json;
+    let given = args.target.pipeline.clone();
     let _snapshot = match snapshot_pipeline(&mut args.target.pipeline) {
         Ok(snapshot) => snapshot,
         Err(error) => {
@@ -65,12 +67,16 @@ fn execute(mut args: ListArgs, console: &mut dyn Console) -> u8 {
     let mut store = match open_store(&*runtime, &loaded, ControlAccess::ReadOnly) {
         Ok(store) => store,
         Err(code) => {
-            return refuse(console, json, code, &open_refusal_detail(code, &loaded));
+            let detail = open_refusal_detail(code, &loaded, given.as_deref());
+            return refuse(console, json, code, &detail);
         }
     };
     let pointer = match read_pointer_snapshot(&mut store, &loaded.pipeline_id, READ_TIMEOUT) {
         Ok(Some(pointer)) => pointer,
-        Ok(None) => return refuse(console, json, "pipeline_not_found", ""),
+        Ok(None) => {
+            let detail = never_ran_detail(&loaded.pipeline_id, given.as_deref());
+            return refuse(console, json, PIPELINE_NOT_FOUND, &detail);
+        }
         Err(error) => return refuse(console, json, safe_commit_error(&error), ""),
     };
     let entries: Vec<&RepairEntry> = pointer

@@ -10,7 +10,7 @@ the extract and load code has no dependency on `clyote-transform` or DataFusion 
 child processes (see [`clyote run` runs the stages](#clyote-run-runs-the-stages)), and so does a serve
 project (see [transform stages in a serve project](#transform-stages-in-a-serve-project)).
 
-The `clyote-transform-cli` package (`cli/transform`) holds the stage: `clyote run`, `clyote validate`, `clyote sample --stage` and
+The `clyote-transform-cli` package (`cli/transform`) holds the stage: `clyote run`, `clyote validate`, `clyote sample PIPELINE.STAGE` and
 `clyote serve --rules` run it, each in a child process. It depends on the
 [`clyote-transform` library](../../engine/transform/README.md) (named Arrow batches and one SQL query per output table in, Arrow
 batches out; DataFusion 52.5.0 on Arrow 57), on `clyote-core`, `clyote-runtime`, `clyote-formats`, `clyote-iceberg`,
@@ -277,8 +277,8 @@ transform:
   of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the bundle
   (`CLY-STAGE-ID-TAKEN`). Editing a stage does not change what identifies the extraction.
 
-`clyote run`, `clyote validate`, `clyote sample`, `clyote status`, `clyote show pipeline` and `clyote serve --rules` take `--stage ID`,
-which narrows them to one stage. A name that is no stage is refused (`CLY-STAGE-NOT-FOUND`). `clyote validate`
+`clyote run`, `clyote validate pipeline`, `clyote sample`, `clyote status`, `clyote show pipeline` and `clyote serve --rules` take one
+stage as `PIPELINE.STAGE`, which narrows them to one stage. A name that is no stage is refused (`CLY-STAGE-NOT-FOUND`). `clyote validate`
 checks every stage, with the tool's own offline check as a child for each when the tool is installed.
 `clyote create stage --pipeline FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
 stage's lines, keeps every other byte, writes one starter SQL file for each table, and writes nothing when a check
@@ -315,10 +315,10 @@ refused with `CLY-STAGE-BELONGS-IN-ORIGIN`: the stage is written in the Pipeline
   (`pipeline_active` in `--json`). A run of `clyote serve` succeeds all the same, with the stage listed as `busy`: the
   run that holds it, or the next one, does its work.
 - **Enrich stages** call a model, which costs money, so they run only with `--with-enrich`. Without it the run ends by
-  naming them and the `clyote run --plan --stage ID` command that counts their calls.
-- **`--step`** runs one step alone: `extract`, `transform` or `enrich`. See
+  naming them and the `clyote run PIPELINE.STAGE --plan` command that counts their calls.
+- **One step alone** is `run PIPELINE.extract`, `PIPELINE.transform` or `PIPELINE.enrich`. See
   [One job or three](#one-job-or-three). A `view` or `files` source has no extraction: `clyote run` runs its stages over
-  the source as it is, and `--step extract` is refused (`CLY-RUN-NO-EXTRACTION`).
+  the source as it is, and `run PIPELINE.extract` is refused (`CLY-RUN-NO-EXTRACTION`).
 - **`--json`** prints one object: the extraction's fields, unchanged, and `stages`, one entry for each stage with
   `stage`, `tool` and `status` (`succeeded`, `failed`, `cancelled`, `busy`, `skipped` for a stage whose input stage did not
   finish, `pending` for an enrich stage that was not run, `waiting` for a stage that reads one
@@ -406,16 +406,16 @@ The same Pipeline file also runs as three commands, for example as three Cloud R
 memory, time limit and service account:
 
 ```sh
-clyote run orders --step extract
-clyote run orders --step transform
-clyote run orders --step enrich --with-enrich
+clyote run orders.extract
+clyote run orders.transform
+clyote run orders.enrich --with-enrich
 ```
 
 - **Order is yours.** A step reads what is committed when it starts, so start it after the one before it succeeded.
 - **One key.** Give the three the same `--idempotency-key`: the runs then have the keys that one whole run gives them.
 - **A shared store.** Three jobs have no disk in common. The destination of each step must be a store that the next one
   reaches, such as a bucket. Local folders work only when the commands run on the same machine.
-- **Paying is still asked for.** `--step enrich` without `--with-enrich` is refused (`CLY-RUN-ENRICH-NOT-ALLOWED`).
+- **Paying is still asked for.** `run PIPELINE.enrich` without `--with-enrich` is refused (`CLY-RUN-ENRICH-NOT-ALLOWED`).
 
 Ready files, not run: [the three Cloud Run Jobs](../../deploy/gcp/cloud-run-job-stages.yaml) and
 [a Google Workflows definition](../../deploy/orchestrators/google-workflows/clyote-steps.yaml) that starts them in order.
@@ -423,10 +423,10 @@ Ready files, not run: [the three Cloud Run Jobs](../../deploy/gcp/cloud-run-job-
 ## Running one stage
 
 ```sh
-clyote run pipelines/pokeapi-derived/pipeline.yaml --stage pokeapi-derived --idempotency-key "pokeapi-derived-${RUN_DATE}" --json
+clyote run pipelines/pokeapi-derived/pipeline.yaml.pokeapi-derived --idempotency-key "pokeapi-derived-${RUN_DATE}" --json
 ```
 
-`run --stage` runs one stage over what is committed, without extracting. It takes the same document as `clyote run`: a Pipeline whose `source` and `destination` blocks name
+`run PIPELINE.STAGE` runs one stage over what is committed, without extracting. It takes the same document as `clyote run`: a Pipeline whose `source` and `destination` blocks name
 their manifests in the bundle. The Pipeline must hold a
 `transform` stage, and the stage must write to a `gcs` or `local` destination.
 
@@ -466,7 +466,7 @@ The `clyote` executable of a default build holds the transform stage.
 
 ```sh
 clyote run pipelines/pokeapi-derived/pipeline.yaml --json        # extraction, then stages
-clyote validate pipelines/pokeapi-derived/pipeline.yaml --json   # offline, stages included
+clyote validate pipeline pipelines/pokeapi-derived/pipeline.yaml --json   # offline, stages included
 ```
 
 The extract and load code (`clyote-extract`) has no dependency on `clyote-transform`, `clyote-transform-cli` or DataFusion;
@@ -546,7 +546,7 @@ pipelines:
   block and that the transform executable is found; the stage reaches its own secrets and control store when it runs.
   `GET /status` answers `501 status_unavailable` for a transform pipeline. `POST /run?pipeline=<id>` runs it now,
   under the same admission.
-- **Validation.** `clyote validate serve.yaml` checks each such pipeline with the stage's own check in a child, offline. A refusal is `CLY-SERVE-TRANSFORM-INVALID` for the entry, followed by
+- **Validation.** `clyote validate project serve.yaml` checks each such pipeline with the stage's own check in a child, offline. A refusal is `CLY-SERVE-TRANSFORM-INVALID` for the entry, followed by
   the stage's own diagnostics with the entry's place in their path. Without a transform executable the check is skipped
   with the warning `CLY-SERVE-TRANSFORM-MISSING` (exit `0`); `clyote serve` refuses to start instead, and runs the same
   check before it listens.
@@ -622,8 +622,8 @@ that header.
 ## Checking a stage
 
 ```sh
-clyote validate pipelines/orders-derived/pipeline.yaml
-clyote validate pipelines/orders-derived/pipeline.yaml --stage orders-derived --json
+clyote validate pipeline pipelines/orders-derived/pipeline.yaml
+clyote validate pipeline pipelines/orders-derived/pipeline.yaml.orders-derived --json
 ```
 
 `clyote validate` is the check for a CI job that must reject a bad pipeline or SQL before a deploy. It takes the
@@ -707,7 +707,7 @@ join the two inside a transform stage: a survey and its survey_memos usually arr
 Join the two derived tables on the survey id in a BigQuery view. Select no names or
 attributes in either query.
 
-Run `clyote validate <pipeline document>` in the project to plan it offline. Append
+Run `clyote validate pipeline <pipeline document>` in the project to plan it offline. Append
 deduplication keeps the newest row per key and does not retract rows.
 
 ## Post-commit publications and build features
@@ -728,12 +728,12 @@ output) and domain events (`events` in the stage's `output`) after each output r
 
 ## Trying a stage on a local file
 
-`clyote sample --stage` runs one stage's SQL and prints the result. Nothing is written. With `--input` it reads a local
+`clyote sample PIPELINE.STAGE` runs one stage's SQL and prints the result. Nothing is written. With `--input` it reads a local
 Parquet file (every common codec, brotli included) in place of the committed input, and touches no cloud storage.
 
 ```sh
-clyote sample pipelines/orders-derived/pipeline.yaml --stage orders-derived
-clyote sample pipelines/orders-derived/pipeline.yaml --stage orders-derived --input raw.parquet
+clyote sample pipelines/orders-derived/pipeline.yaml.orders-derived
+clyote sample pipelines/orders-derived/pipeline.yaml.orders-derived --input raw.parquet
 ```
 
 ## A transform stage

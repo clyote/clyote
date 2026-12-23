@@ -344,6 +344,7 @@ fn status_refuses_a_pipeline_with_no_pointer_under_the_given_prefix() {
         "gs://example-bucket/other-prefix/_clyote/",
         "missing-pipeline",
         "run-1",
+        None,
         &clyote_core::execution::NeverCancelled,
     );
     assert_eq!(exit_code, 2, "{value}");
@@ -360,6 +361,7 @@ fn status_refuses_a_pipeline_with_no_pointer_under_the_given_prefix() {
         "gs://example-bucket/_clyote/",
         "conn",
         "run-unknown",
+        None,
         &clyote_core::execution::NeverCancelled,
     );
     assert_ne!(value["code"], "pipeline_not_found", "{exit_code} {value}");

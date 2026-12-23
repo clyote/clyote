@@ -22,7 +22,7 @@ clyote create pipeline pokeapi-raw --source pokeapi \
   --write-mode append --yes
 
 # 2. Validate offline: no network, nothing written.
-clyote validate pipelines/pokeapi-raw/pipeline.yaml
+clyote validate pipeline pipelines/pokeapi-raw/pipeline.yaml
 ```
 
 Step 2 prints `Pipeline pokeapi-raw is valid. Source pokeapi and destination local are valid too.`, `1 stream selected.` and `Source type: api`; through a pipe, or with `--verbose`, the digests of the documents follow. The file the first command wrote is `pipelines/pokeapi-raw/pipeline.yaml`:
@@ -86,7 +86,7 @@ clyote export pipelines/pokeapi-raw/pipeline.yaml --out ./exported
 
 ## Derived: a transform stage reads that directory and writes more tables
 
-A `transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run --stage ID` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table.
+A `transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run PIPELINE.STAGE` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table.
 
 ```sh
 # 4. Add a transform stage to the Pipeline. The default is one output table for the one selected stream.
@@ -135,10 +135,10 @@ FROM pokemon
 
 ```sh
 # 5. After step 3 has committed, transform what it committed.
-clyote run pipelines/pokeapi-raw/pipeline.yaml --stage pokeapi-raw-transform --idempotency-key pokeapi-raw-transform-1
+clyote run pipelines/pokeapi-raw/pipeline.yaml.pokeapi-raw-transform --idempotency-key pokeapi-raw-transform-1
 ```
 
-The default build of `clyote` holds the transform stage ([transform stages](transform.md#stages-in-the-pipeline) describes them, `--stage` and the stage's output pipeline). Each run of the stage reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
+The default build of `clyote` holds the transform stage ([transform stages](transform.md#stages-in-the-pipeline) describes them, `run PIPELINE.STAGE` and the stage's output pipeline). Each run of the stage reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
 
 ## Quickstart into a DuckDB file
 
@@ -178,7 +178,7 @@ extract:
 EOF
 
 # 3. Validate the Pipeline and the manifest offline.
-./target/release/clyote validate target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
+./target/release/clyote validate pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
 
 # 4. Read a few sample pages and check them against the schema. Writes nothing.
 ./target/release/clyote sample target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml

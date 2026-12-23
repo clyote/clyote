@@ -209,13 +209,13 @@ clyote_example:
 
 ## An Airflow DAG
 
-[`airflow/clyote_dbt_dag.py`](../../deploy/orchestrators/airflow/clyote_dbt_dag.py) is the warehouse form as two tasks, in one image that holds `clyote` and dbt. `--step extract` loads and runs no stage of the Pipeline.
+[`airflow/clyote_dbt_dag.py`](../../deploy/orchestrators/airflow/clyote_dbt_dag.py) is the warehouse form as two tasks, in one image that holds `clyote` and dbt. `.extract` after the Pipeline loads and runs no stage of the Pipeline.
 
 ```python
 extract = BashOperator(
     task_id="extract",
     bash_command=(
-        "clyote run pipelines/pokeapi/pipeline.yaml --step extract "
+        "clyote run pipelines/pokeapi/pipeline.yaml.extract "
         '--idempotency-key "$CLYOTE_KEY" --json'
     ),
     cwd=PROJECT_DIR,

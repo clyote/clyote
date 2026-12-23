@@ -22,7 +22,7 @@ use std::{
 #[derive(clap::Args, Debug)]
 pub(crate) struct AddArgs {
     /// The stage id. Default `<pipeline id>-transform` or `<pipeline id>-enrich`.
-    #[arg(value_name = "NAME")]
+    #[arg(value_name = "STAGE")]
     name: Option<String>,
     /// The pipeline to add the stage to, by name or file; not needed when there is only one.
     #[arg(long)]
@@ -103,10 +103,10 @@ struct Done {
 }
 
 pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
-    use clyote_runtime::pipeline_arg::{require, resolve_flag};
+    use clyote_runtime::pipeline_arg::{require_option, resolve_flag};
     const COMMAND: &str = "create stage";
     let pipeline = match resolve_flag(&mut args.pipeline, COMMAND, json)
-        .and_then(|()| require(args.pipeline.clone(), COMMAND))
+        .and_then(|()| require_option(args.pipeline.clone(), COMMAND))
     {
         Ok(path) => path,
         Err(code) => return code,
@@ -153,12 +153,21 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                 if let Some(warning) = &done.warning {
                     eprintln!("warning: {warning}");
                 }
-                println!(
-                    "Added stage {} to {}.\n{}",
-                    done.stage,
-                    done.pipeline.display(),
-                    next_step(&done)
-                );
+                if clyote_runtime::view::steps_on_stdout() {
+                    let added = format!("stage {} to {}", done.stage, done.pipeline.display());
+                    println!(
+                        "{}\n\n  {}",
+                        clyote_runtime::view::step_line_out("Added", &added, ""),
+                        next_step(&done).replace('\n', "\n  ")
+                    );
+                } else {
+                    println!(
+                        "Added stage {} to {}.\n{}",
+                        done.stage,
+                        done.pipeline.display(),
+                        next_step(&done)
+                    );
+                }
                 if done.replaces_tables {
                     println!("{REPLACED_TABLES}");
                 }
@@ -219,11 +228,11 @@ fn next_step(done: &Done) -> String {
         .collect();
     if sql.is_empty() {
         format!(
-            "Next: run `{cli} validate {pipeline}`, then `{cli} run {pipeline} --plan --stage {stage}` to see what it would call."
+            "Next: run `{cli} validate pipeline {pipeline}`, then `{cli} run {pipeline}.{stage} --plan` to see what it would call."
         )
     } else {
         format!(
-            "Next: edit {}, then run `{cli} validate {pipeline}`. After a run, `{cli} sample {pipeline} --stage {stage}` shows what the stage gives.",
+            "Next: edit {}, then run `{cli} validate pipeline {pipeline}`. After a run, `{cli} sample {pipeline}.{stage}` shows what the stage gives.",
             sql.join(" and ")
         )
     }

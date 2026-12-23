@@ -77,7 +77,7 @@ pub(crate) fn say(
     process_context: bool,
     pipeline_id: &str,
 ) {
-    if view::for_people() && process_context {
+    if view::for_people() && !view::for_logs() && process_context {
         console.err(&format!("Notice: {}", held.text));
     } else {
         log::emit(&json!({
@@ -101,7 +101,7 @@ pub(crate) fn usage_code(console: &mut dyn Console, json: bool, message: &str) -
     if json {
         console.err(&json!({"error": "usage", "message": message}).to_string());
     } else {
-        console.err(&format!("error: {message}"));
+        console.err(&clyote_runtime::view::refusal(&format!("error: {message}")));
     }
     EXIT_USAGE
 }

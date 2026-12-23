@@ -9,6 +9,7 @@ use crate::commands::pipeline::{
 };
 use crate::commands::values::ValueDescription;
 use clyote_core::product::command::CLI;
+use clyote_runtime::view;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -134,6 +135,10 @@ fn look(api: &Api, id: &str, yaml: &str, report: bool) -> Result<Looked, Vec<Pro
         .write_pipeline(&config, &secrets, &names)
         .map_err(unstaged)?;
     for name in names.iter().take(MAX_PROBED_STREAMS) {
+        // With one stream the steps need not say which they are about.
+        if !report && names.len() > 1 && view::for_steps() && log::enabled("INFO") {
+            eprintln!("{}", view::step_line("Stream", name, ""));
+        }
         let documented = api.documented.get(name).copied();
         looked
             .streams
@@ -163,8 +168,10 @@ fn read(
 ) -> Result<Found, String> {
     // `--quiet` leaves out the steps, never what failed.
     let steps = !report && log::enabled("INFO");
+    // A step that starts, and the line that says where the records are. A person at a terminal
+    // reads finished steps only.
     let step = |line: &str| {
-        if steps {
+        if steps && !view::for_steps() {
             eprintln!("{line}");
         }
     };
@@ -199,6 +206,10 @@ fn read(
         if declared.is_some_and(|declared| declared.get("records_path").is_none()) {
             match records_field(&page.body) {
                 Ok(Some(field)) => {
+                    if steps && view::for_steps() {
+                        let value = format!("under {field}");
+                        eprintln!("{}", view::step_line("Records", &value, ""));
+                    }
                     step(&format!("The records are under `{field}`"));
                     probe::set_records_path(scratch, name, &field)?;
                 }
@@ -406,6 +417,46 @@ impl Looked {
             left.push(format!("Finish it with {}.", commands(&self.given)));
         }
         left
+    }
+
+    /// What `create manifest` ends with: [`Looked::last_line`], or for a person at a terminal the
+    /// file written and the command to run next.
+    pub(crate) fn closing(&self, target: &Path, id: &str, force: bool, plan: bool) -> String {
+        let line = self.last_line(target, id, force, plan);
+        if !view::for_steps() || plan {
+            return line;
+        }
+        let shown = target.display().to_string();
+        let bundle = super::import::bundle_words(target, id);
+        let file = quote(&shown);
+        let (name, dir) = bundle
+            .as_ref()
+            .map_or((file.as_str(), ""), |dir| (id, dir.as_str()));
+        let left = self.to_do(name, dir);
+        if !left.is_empty() {
+            let wrote = view::step_line("Wrote", &shown, "(a draft)");
+            return format!("{wrote}\n\n  To finish it:\n  - {}", left.join("\n  - "));
+        }
+        let copy = match bundle {
+            Some(_) => String::new(),
+            None => format!("copy it to manifests/{id}/manifest.yaml of a bundle, then run "),
+        };
+        let next = view::next_block(&format!(
+            "{copy}{CLI} create pipeline {id} --source {id}{dir}{}",
+            self.given
+        ));
+        let unpaged: Vec<&str> = self
+            .streams
+            .iter()
+            .filter(|found| found.pagination.is_null())
+            .map(|found| &*found.name)
+            .collect();
+        let wrote = view::step_line("Wrote", &shown, "");
+        if unpaged.is_empty() {
+            return format!("{wrote}\n{next}");
+        }
+        let none = view::skipped_line("Pagination", "none found", &unpaged.join(", "));
+        format!("{none}\n{wrote}\n{next}")
     }
 
     /// The last line of `create manifest`. It calls the manifest a draft while something is left.

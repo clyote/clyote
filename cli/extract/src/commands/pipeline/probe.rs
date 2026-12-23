@@ -204,6 +204,7 @@ pub(crate) fn complete_stream(
             max_requests: detect_pagination::MAX_REQUESTS_CAP,
             force: false,
             plan: false,
+            print_unchanged: false,
             out: None,
             quiet,
         });
@@ -222,6 +223,7 @@ pub(crate) fn complete_stream(
             max_records: 500,
             force: false,
             plan: false,
+            print_unchanged: false,
             out: None,
             quiet,
         });

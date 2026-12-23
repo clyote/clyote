@@ -1,0 +1,162 @@
+use std::path::PathBuf;
+
+use clyote_core::transform::Tool;
+use serde_json::json;
+
+use super::{Part, Places, Refused, choose, part, split};
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let directory =
+            std::env::temp_dir().join(format!("selector-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        Self(directory)
+    }
+
+    fn pipeline(&self, name: &str, document: &str) -> PathBuf {
+        let path = self
+            .0
+            .join(format!("project/pipelines/{name}/pipeline.yaml"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, document).unwrap();
+        path
+    }
+
+    fn places(&self) -> Places {
+        Places {
+            project: self.0.join("project"),
+            config: self.0.join("config-root"),
+        }
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const ORDERS: &str = "kind: pipeline
+streams:
+  - name: items
+  - name: both
+  - name: daily
+    namespace: public
+transform:
+  orders_clean:
+    inputs:
+      - items
+  both:
+    inputs:
+      - items
+";
+
+#[test]
+fn a_value_is_split_at_the_longest_pipeline_name() {
+    let scratch = Scratch::new("split");
+    scratch.pipeline("orders", ORDERS);
+    scratch.pipeline("orders.v2", ORDERS);
+    let places = scratch.places();
+    let known = places.pipelines();
+    for (value, expected) in [
+        ("orders", ("orders", None)),
+        ("orders.items", ("orders", Some("items"))),
+        ("orders.v2", ("orders.v2", None)),
+        ("orders.v2.items", ("orders.v2", Some("items"))),
+        ("orders.extract.a.b", ("orders", Some("extract.a.b"))),
+        ("orders.public/daily", ("orders", Some("public/daily"))),
+        // A file that is not there stays a file, and a name nobody has stays whole.
+        ("orders.yaml", ("orders.yaml", None)),
+        ("ordres.items", ("ordres.items", None)),
+    ] {
+        assert_eq!(split(&places, &known, value), expected, "{value}");
+    }
+}
+
+#[test]
+fn a_word_names_a_step_a_stage_or_a_stream() {
+    let document = json!({
+        "streams": [{"name": "items"}, {"name": "both"}, {"name": "daily", "namespace": "public"}],
+        "transform": {"orders_clean": {}, "both": {}},
+    });
+    let named = |text| part(&document, "orders", text);
+    assert_eq!(named("extract"), Ok(Part::Extract));
+    assert_eq!(named("transform"), Ok(Part::Tool(Tool::Transform)));
+    assert_eq!(named("enrich"), Ok(Part::Tool(Tool::Enrich)));
+    assert_eq!(
+        named("orders_clean"),
+        Ok(Part::Stage("orders_clean".to_owned()))
+    );
+    assert_eq!(named("items"), Ok(Part::Stream("items".to_owned())));
+    assert_eq!(
+        named("public/daily"),
+        Ok(Part::Stream("public/daily".to_owned()))
+    );
+    assert_eq!(named("other"), Ok(Part::Word("other".to_owned())));
+    assert_eq!(named("extract.both"), Ok(Part::Stream("both".to_owned())));
+    assert_eq!(named("transform.both"), Ok(Part::Stage("both".to_owned())));
+    assert_eq!(
+        named("both"),
+        Err(
+            "`orders.both` is a stage and a stream: write `orders.transform.both` for the stage \
+             or `orders.extract.both` for the stream."
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_stage_named_like_a_step_is_said_in_full_unless_it_is_the_whole_step() {
+    let alone = json!({"transform": {"transform": {}}});
+    assert_eq!(
+        part(&alone, "orders", "transform"),
+        Ok(Part::Tool(Tool::Transform))
+    );
+    let beside = json!({"transform": {"transform": {}, "other": {}}});
+    assert_eq!(
+        part(&beside, "orders", "transform"),
+        Err(
+            "`orders.transform` is a stage and a step: write `orders.transform.transform` for \
+             the stage."
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_pipeline_is_chosen_once_with_each_part_once() {
+    let scratch = Scratch::new("choose");
+    scratch.pipeline("orders", ORDERS);
+    scratch.pipeline("customers", "kind: pipeline\n");
+    let values: Vec<String> = [
+        "orders.orders_clean",
+        "customers",
+        "orders.orders_clean",
+        "orders.extract",
+        "customers.items",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let chosen = choose(&scratch.places(), &values).unwrap();
+    let names: Vec<&str> = chosen.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(names, ["orders", "customers"]);
+    let parts: Vec<&Part> = chosen[0].parts.iter().map(|(part, _)| part).collect();
+    assert_eq!(
+        parts,
+        [&Part::Stage("orders_clean".to_owned()), &Part::Extract]
+    );
+    // The whole pipeline, named beside a part of it, is the whole.
+    assert!(chosen[1].parts.is_empty());
+
+    let unknown = choose(&scratch.places(), &["ordres".to_owned()]).unwrap_err();
+    assert_eq!(
+        unknown,
+        Refused::Unknown {
+            name: "ordres".to_owned(),
+            names: vec!["customers".to_owned(), "orders".to_owned()],
+        }
+    );
+}

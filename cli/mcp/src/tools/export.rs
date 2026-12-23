@@ -3,12 +3,13 @@
 //! unless the call asks for them (by the rule of the command's tables, so
 //! `_clyote_enrich_status` stays), and says how many of how many are here.
 use std::ffi::{OsStr, OsString};
+use std::path::Path;
 
 use clyote_core::output_contract::{COLUMN_PREFIX, PAYLOAD_COLUMN};
 use clyote_runtime::table::leave_out_control_columns;
 use serde_json::{Map, Value};
 
-use super::{Admitted, Arguments, Reply, Server, Stop, clyote, command_report, words};
+use super::{Admitted, Arguments, Reply, Server, Stop, clyote, command_report, part_words, words};
 
 /// The rows asked of the command when the call names no number.
 const DEFAULT_ROWS: u64 = 20;
@@ -40,12 +41,13 @@ pub(super) fn export(
 /// The words of the `clyote export` that answers a call.
 fn command(arguments: &Arguments<'_>, pipeline: &OsStr) -> Vec<OsString> {
     let mut argv = words(&["export", "--jsonl", "--json"]);
-    arguments.flag("stage", "--stage", &mut argv);
+    // `--stream` names one table of the stage that the position names.
     arguments.flag("stream", "--stream", &mut argv);
     let rows = arguments.number("max_records").unwrap_or(DEFAULT_ROWS);
     argv.push(OsString::from(format!("--max-records={rows}")));
     argv.push("--".into());
-    argv.push(pipeline.into());
+    let mut named = part_words(arguments, Path::new(pipeline), &["stage"]);
+    argv.push(named.pop().unwrap_or_else(|| pipeline.into()));
     argv
 }
 
@@ -200,11 +202,10 @@ mod tests {
                 "export",
                 "--jsonl",
                 "--json",
-                "--stage=facts",
                 "--stream=items",
                 "--max-records=20",
                 "--",
-                "pipeline.yaml",
+                "pipeline.yaml.transform.facts",
             ])
         );
     }

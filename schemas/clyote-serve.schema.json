@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Clyote serve project",
-  "description": "A serve project (kind: serve) for clyote serve --serve-project: the Pipeline documents one process hosts, each on its own cadence (interval_seconds, else the uniform period of its schedule) or after another pipeline, and the limits of the whole process. The listed documents are Pipeline documents; an entry with a stage runs that stage as a child, as `clyote run --stage` does. Keys not listed here are rejected. This schema checks shape only; clyote validate FILE stays authoritative.",
+  "description": "A serve project (kind: serve) for clyote serve --serve-project: the Pipeline documents one process hosts, each on its own cadence (interval_seconds, else the uniform period of its schedule) or after another pipeline, and the limits of the whole process. The listed documents are Pipeline documents; an entry with a stage runs that stage as a child, as `clyote run --stage` does. Keys not listed here are rejected. This schema checks shape only; clyote validate project FILE stays authoritative.",
   "type": "object",
   "required": ["api_version", "kind", "limits", "pipelines"],
   "additionalProperties": false,

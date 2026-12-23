@@ -13,7 +13,7 @@ pub fn required_pipeline(pipeline: Option<&Path>) -> Result<&Path, ValidationFai
             "CLY-CLI-PIPELINE-REQUIRED",
             "pipeline",
             "",
-            "Name the pipeline.",
+            crate::pipeline_arg::required_message(&crate::pipeline_arg::Places::of_process()),
         )])
     })
 }

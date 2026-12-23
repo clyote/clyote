@@ -12,13 +12,11 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("pipeline create", "create pipeline"),
     ("pipeline add", "create stage"),
     ("pipeline list", "list pipelines"),
-    ("pipeline", "create pipeline"),
     ("manifest create", "create manifest"),
     ("manifest import", "create manifest --from-openapi"),
     ("manifest infer-schema", "infer schema"),
     ("manifest detect-pagination", "detect pagination"),
     ("manifest config-schema", "show manifest"),
-    ("manifest", "create manifest"),
     ("source list", "list manifests"),
     ("source describe", "show manifest"),
     ("source pull", "create manifest --from-registry"),
@@ -36,18 +34,18 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("state show", "show state"),
     ("state reset", "reset state"),
     ("state", "show state"),
-    ("transform run", "run --stage"),
+    ("transform run", "run -s PIPELINE.STAGE"),
     ("transform serve", "serve --rules"),
-    ("transform develop", "sample --stage"),
-    ("transform sample", "sample --stage"),
+    ("transform develop", "sample -s PIPELINE.STAGE"),
+    ("transform sample", "sample -s PIPELINE.STAGE"),
     ("transform validate", "validate"),
-    ("transform describe", "show pipeline --stage"),
-    ("transform", "run --stage"),
+    ("transform describe", "show pipeline -s PIPELINE.STAGE"),
+    ("transform", "run -s PIPELINE.STAGE"),
     ("enrich run", "run --with-enrich"),
     ("enrich plan", "run --plan"),
     ("enrich validate", "validate"),
-    ("enrich describe", "show pipeline --stage"),
-    ("enrich status", "status --stage"),
+    ("enrich describe", "show pipeline -s PIPELINE.STAGE"),
+    ("enrich status", "status -s PIPELINE.STAGE"),
     ("repair plan", "repair --plan"),
     ("repair run", "repair"),
     ("repair list", "list repairs"),
@@ -74,19 +72,33 @@ pub const RENAMED: &[(&str, &str)] = &[
 /// 0.4.0. It stays in the help of the commands whose `[NAME]` is something other than the pipeline.
 pub const HIDDEN_OPTION: &str = "--pipeline";
 
+/// The options that named a part before `-s PIPELINE[.PART]`. A command that took one still takes
+/// it for one release, hidden and marked as deprecated as [`HIDDEN_OPTION`] is, and says the new
+/// form on stderr. On a command where the word means something else, the option is visible.
+pub const HIDDEN_PART_OPTIONS: &[&str] = &["--stage", "--step", "--stream"];
+
+/// What `ops` called the memory budget before every command said `--memory-limit-bytes`. Hidden
+/// and deprecated for one release, as the others are.
+pub const HIDDEN_MEMORY_OPTION: &str = "--memory-bytes";
+
 /// Every old option of a command, by the command's words: the option and its name now.
 pub const RENAMED_OPTIONS: &[(&str, &str, &str)] = &[
     ("ops history index", "--apply", "--collect"),
     ("ops migrate", "--dry-run", "--plan"),
 ];
 
+/// The kinds `clyote help <kind>` lists the commands of. `clyote pipeline …` and `clyote manifest …`
+/// are answered by that binary, with the command to write.
+pub const KINDS: &[&str] = &["pipeline", "manifest", "stage", "destination"];
+
 /// The most words an old name has.
 const LONGEST: usize = 3;
 
 /// The words that select the command in `args`, the program name first: the leading ones, past the
-/// global options and `help`.
-fn leading_words(args: &[OsString]) -> Vec<&str> {
+/// global options and `help`; and whether `help` was among them.
+fn leading_words(args: &[OsString]) -> (bool, Vec<&str>) {
     let mut words = Vec::new();
+    let mut help = false;
     let mut rest = args.iter().skip(1).map(|argument| argument.to_str());
     while let Some(Some(argument)) = rest.next() {
         match argument {
@@ -94,7 +106,7 @@ fn leading_words(args: &[OsString]) -> Vec<&str> {
             "--log-level" | "--log_level" | "--log-format" => {
                 let _ = rest.next();
             }
-            "help" if words.is_empty() => {}
+            "help" if words.is_empty() => help = true,
             _ if ["--log-level=", "--log_level=", "--log-format="]
                 .iter()
                 .any(|flag| argument.starts_with(flag)) => {}
@@ -107,13 +119,17 @@ fn leading_words(args: &[OsString]) -> Vec<&str> {
             }
         }
     }
-    words
+    (help, words)
 }
 
 /// The old command `args` start with, and its name now; the longest match wins.
 #[must_use]
 pub fn find(args: &[OsString]) -> Option<(&'static str, &'static str)> {
-    let words = leading_words(args);
+    let (help, words) = leading_words(args);
+    // `help <kind>` lists the commands that work on one.
+    if help && matches!(words[..], [word] if KINDS.contains(&word)) {
+        return None;
+    }
     (1..=words.len()).rev().find_map(|length| {
         let typed = words[..length].join(" ");
         RENAMED.iter().find(|(old, _)| *old == typed).copied()
@@ -124,7 +140,7 @@ pub fn find(args: &[OsString]) -> Option<(&'static str, &'static str)> {
 /// are named now.
 #[must_use]
 pub fn find_option(args: &[OsString]) -> Option<(String, String)> {
-    let words = leading_words(args).join(" ");
+    let words = leading_words(args).1.join(" ");
     RENAMED_OPTIONS.iter().find_map(|(command, old, new)| {
         let of_command = words
             .strip_prefix(command)
@@ -167,10 +183,11 @@ pub fn refusal(args: &[OsString]) -> Option<ExitCode> {
             serde_json::json!({"error": "usage", "message": message, "help": path})
         );
     } else {
-        eprintln!(
+        let text = format!(
             "error: {message}\n\nRun '{}' for its arguments.",
             help_of(&path)
         );
+        eprintln!("{}", crate::view::refusal(&text));
     }
     Some(ExitCode::from(EXIT_USAGE))
 }

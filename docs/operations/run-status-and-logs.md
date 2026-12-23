@@ -590,8 +590,7 @@ value.
 
 ```sh
 cargo run --locked -p clyote -- reset state \
-  PIPELINE_FILE \
-  --stream items \
+  PIPELINE_FILE.items \
   --yes
 ```
 

@@ -125,7 +125,7 @@ fn emit_error(
 fn stage_not_run(args: &ExportArgs, json: bool, stage: &str) -> Exit {
     let message = format!("Stage {stage} has not run: there is nothing to export yet.");
     let hint = format!(
-        "Run `{} run <pipeline> --stage {stage}` (over MCP, `run` with `stage`); an enrich stage also needs --with-enrich.",
+        "Run `{} run <pipeline>.{stage}` (over MCP, `run` with `stage`); an enrich stage also needs --with-enrich.",
         clyote_core::product::command::CLI
     );
     if json {
@@ -244,10 +244,10 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
             if let Some(stage) = &args.stage {
                 return Err(stage_not_run(args, json, stage));
             }
-            let message = format!(
-                "No commit found for pipeline '{}' (store directory {} does not exist yet).",
-                loaded.pipeline_id,
-                root.display()
+            let message = clyote_runtime::pipeline_arg::never_ran(
+                &loaded.pipeline_id,
+                Some(&root.display().to_string()),
+                Some(&args.pipeline),
             );
             return Err(emit_error(
                 args,
@@ -414,7 +414,11 @@ fn export_from_store<S: CommitControlPort>(
         if let Some(stage) = &args.stage {
             return Err(stage_not_run(args, json, stage));
         }
-        let message = format!("No commit found for pipeline '{}'.", loaded.pipeline_id);
+        let message = clyote_runtime::pipeline_arg::never_ran(
+            &loaded.pipeline_id,
+            None,
+            Some(&args.pipeline),
+        );
         return Err(emit_error(
             args,
             json,

@@ -9,16 +9,36 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Added
 
+- `clyote validate` says what it checks: `validate pipeline [PIPELINE]`, `validate manifest [MANIFEST]` and `validate project FILE`. See [`clyote validate`](docs/reference/cli.md#clyote-validate).
+- `clyote validate` alone checks everything in the bundle: every pipeline with what it names and every manifest, one line each, and exit code 2 when any is invalid. With `--json` and more than one document it prints a list of reports. An empty folder is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.
+- `clyote help pipeline`, `help manifest`, `help stage` and `help destination` list every command that works on that kind, as lines ready to copy.
+- `clyote pipeline …` and `clyote manifest …` are answered with the command to write, such as `clyote run orders` for `clyote pipeline run orders`.
+- The MCP tool `validate` takes `manifest` beside `pipeline` and `serve_project`.
 - The MCP tools `create_manifest`, `detect_pagination` and `infer_schema` take `write`. With it, and on a server started with `--allow-effects`, they write the manifest file as the commands of the same names do, so an agent with no file tools can go from an API to a run. Without it they answer as before. See [Writing the manifest](docs/operations/mcp.md#writing-the-manifest).
+- `-s` (`--select`) names what a command works on, on every command that takes a pipeline: `-s orders`, or one part of it as `-s orders.transform`, `-s orders.enrich`, `-s orders.extract`, a stage (`-s orders.orders_clean`) or a stream (`-s orders.items`). The position stays as the short form: `clyote run orders` and `clyote run orders.orders_clean`. See [Naming a pipeline and a part](docs/reference/cli.md#naming-a-pipeline-and-a-part).
+- `clyote run -s orders customers` runs several pipelines, one after the other, each with its own run ID, report and exit status. It stops at the first that does not succeed and names the ones that did not run. `clyote run --all` runs every pipeline; it asks at a terminal and needs `--yes` elsewhere.
 
 ### Changed
 
+- A person at a terminal reads finished steps, one a line, from `create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run`, and no JSON events from any command but `serve`. An error starts with `✗ error:`.
+- At a terminal, `--log-level`, `CLYOTE_LOG_LEVEL` or `--log-format human` print log lines, `HH:MM:SS [LEVEL] event   key=value`, not JSON lines. Without a terminal, with `--json` or with `--log-format json`, every byte is as before. See [What a person at a terminal reads](docs/reference/cli.md#what-a-person-at-a-terminal-reads).
+- Colour is violet for a finished step and `[INFO]`, red for an error, dim for details and `[DEBUG]`, and bold for a warning. No green or yellow. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.
+- `clyote validate NAME` and `clyote validate FILE` still run and print one line with the new form. They go away in a later release.
+- `--stage`, `--step`, `--stream` and `--pipeline` still run where they did, and print one line with the new form. They go away in a later release. On `create stage`, `remove stage`, `show run`, `detect pagination` and `infer schema`, `--pipeline` stays, and `--stream` stays where it declares a stream or picks a table of a stage.
+- `clyote ops repartition` and `clyote ops attachments` take `--memory-limit-bytes`, the name the other commands use. `--memory-bytes` still works and prints one line with the new name; it goes away in a later release.
+- `clyote create manifest --json` gives the JSON report that `--report-json` gave. `--report-json` still works and prints one line with the new name; it goes away in a later release.
+- Help names what a position takes: `[PIPELINE]`, `[MANIFEST]`, `[STAGE]` or `[DESTINATION]`, not `[NAME]`.
+- A command that needs a pipeline and finds several says so in one message, with their names.
+- Every command that reads the committed state of a pipeline that never ran, `status`, `list runs`, `show run`, `show state`, `list repairs`, `repair`, `reset state`, `export` and `ops clean`, says that nothing is committed and gives the `clyote run` command. The code is still `pipeline_not_found`.
 - `clyote create manifest NAME`, with `--url` or `--from-openapi`, refuses the name of a manifest the binary ships (`CLY-MANIFEST-ID-AMBIGUOUS`). Before, it wrote a manifest that `clyote create pipeline` then refused.
 - Over MCP, on a server started with `--allow-pipeline`, `create_manifest` with `from_registry` is refused when a listed Pipeline reads that manifest.
 
 ### Fixed
 
 - A secret of a Pipeline with `dynamic_streams` whose environment variable is not set now says which secret and which variable, not that the resolution failed within its bounds.
+- `clyote detect pagination --plan` and `clyote infer schema --plan` print no manifest when there is nothing to add to it.
+- The former `--pipeline` option takes a pipeline name, as the position does. Before, `clyote run --pipeline orders` read `orders` as a file.
+- `clyote show run` with several pipelines asks for `--pipeline NAME`, and a value that is no run ID is answered with where the IDs are.
 
 ## [0.3.1] - 2026-12-23
 

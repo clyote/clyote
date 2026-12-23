@@ -31,6 +31,7 @@ fn args() -> InventoryArgs {
         bucket: "bucket".into(),
         prefix: String::new(),
         pipeline_id: "pipeline".into(),
+        given_stream: None,
         stream: "[null,\"contacts\"]".into(),
         pointer_generation: 5,
         descriptor: PathBuf::from("unused"),
@@ -40,6 +41,7 @@ fn args() -> InventoryArgs {
         max_input_bytes: 4096,
         max_rows: 10,
         memory_bytes: 4_194_304,
+        former_memory_bytes: None,
         max_summary_bytes: 4096,
         timeout_seconds: 10,
     }

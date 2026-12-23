@@ -39,7 +39,7 @@ pub(crate) struct ManifestArgs {
         conflicts_with = "from_registry"
     )]
     from_openapi: Option<String>,
-    /// Download the published manifest NAME, or NAME@VERSION, into the bundle.
+    /// Download the published manifest MANIFEST, or MANIFEST@VERSION, into the bundle.
     #[arg(
         long = "from-registry",
         conflicts_with_all = [
@@ -83,7 +83,7 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
 
 fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     let ManifestArgs {
-        flags,
+        mut flags,
         from_openapi,
         from_registry,
         dir,
@@ -96,7 +96,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         let cli = clyote_core::product::command::CLI;
         let help = format!("{cli} help create manifest");
         let message = format!(
-            "error: `{cli} create manifest` needs a NAME{of}.\n\nRun '{help}' for its arguments."
+            "error: `{cli} create manifest` needs a MANIFEST{of}.\n\nRun '{help}' for its arguments."
         );
         if json {
             let refusal = serde_json::json!({
@@ -107,10 +107,14 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
             });
             eprintln!("{refusal}");
         } else {
-            eprintln!("{message}");
+            eprintln!("{}", clyote_runtime::view::refusal(&message));
         }
         ExitCode::from(EXIT_USAGE)
     };
+    if flags.report_json {
+        eprintln!("`--report-json` is now `--json`; the old name goes away in a later release.");
+    }
+    flags.report_json |= json;
     if flags.id.is_none() && from_openapi.is_none() {
         return needs_name("");
     }
@@ -126,7 +130,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     };
     let written = match from_openapi {
         Some(location) => {
-            // A file names the manifest when NAME is not given; an address has no name of its own.
+            // A file names the manifest when MANIFEST is not given; an address has no name of its own.
             let fetched = if manifest::openapi::is_address(&location) {
                 if api.offline {
                     return refused(
@@ -163,6 +167,6 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
 }
 
 fn refused(message: &str) -> ExitCode {
-    eprintln!("{message}");
+    eprintln!("{}", clyote_runtime::view::refusal(message));
     ExitCode::from(EXIT_NOT_STARTED)
 }

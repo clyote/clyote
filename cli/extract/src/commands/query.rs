@@ -7,17 +7,20 @@ use std::process::ExitCode;
 
 use clyote_runtime::companion::{self, TRANSFORM, forward};
 use clyote_runtime::exit::EXIT_NOT_STARTED;
-use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector};
 
 #[derive(clap::Args)]
 pub(crate) struct QueryArgs {
     /// Its name or its file.
-    #[arg(value_name = "NAME")]
-    name: String,
+    #[arg(value_name = "PIPELINE", required_unless_present = "select")]
+    name: Option<String>,
+    /// The pipeline, as the position does; one value, so that the SQL after it stays the SQL.
+    #[arg(short = 's', long = "select", value_name = "PIPELINE[.PART]")]
+    select: Option<String>,
     /// One SELECT over the committed tables.
     #[arg(
         value_name = "SQL",
-        required_unless_present = "file",
+        required_unless_present_any = ["file", "select"],
         conflicts_with = "file"
     )]
     sql: Option<String>,
@@ -62,10 +65,34 @@ fn words(args: &QueryArgs, pipeline: PathBuf, globals: &Globals<'_>) -> Vec<OsSt
     words
 }
 
-pub(crate) fn run(args: QueryArgs, globals: &Globals<'_>) -> ExitCode {
+/// With `-s`, the one word without an option is the SQL: clap reads it in the place of the
+/// pipeline.
+fn after_select(args: &mut QueryArgs) -> Result<(), &'static str> {
+    if args.select.is_none() {
+        return Ok(());
+    }
+    if args.sql.is_none() && args.file.is_none() {
+        args.sql = args.name.take();
+    }
+    if args.name.is_some() {
+        return Err("`-s` and the position both name the pipeline: give one.");
+    }
+    if args.sql.is_none() && args.file.is_none() {
+        return Err("`query` needs one SELECT, after the pipeline or in `--file`.");
+    }
+    Ok(())
+}
+
+pub(crate) fn run(mut args: QueryArgs, globals: &Globals<'_>) -> ExitCode {
+    if let Err(message) = after_select(&mut args) {
+        return Refused::Said(message.to_owned()).print(globals.json);
+    }
     let mut pipeline = None;
     let name = PipelineName {
-        name: Some(args.name.clone()),
+        name: args.name.clone(),
+        selector: Selector {
+            select: args.select.clone().into_iter().collect(),
+        },
     };
     if let Err(code) = name.apply(&mut pipeline, "query", globals.json) {
         return code;

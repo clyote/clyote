@@ -257,7 +257,7 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
             "https://docs.example.test/orders-api",
             "--out",
             MANIFEST,
-            "--report-json",
+            "--json",
         ],
     );
     let text = succeeded(&created, "create manifest");
@@ -428,7 +428,7 @@ fn a_refusal_writes_nothing_and_names_the_field() {
             "orders=orders",
             "--out",
             MANIFEST,
-            "--report-json",
+            "--json",
         ],
     );
     assert_eq!(refused.status.code(), Some(2), "{}", rendered(&refused));
@@ -459,7 +459,7 @@ fn a_refusal_writes_nothing_and_names_the_field() {
     );
     assert!(!workspace.path(MANIFEST).exists());
 
-    // Without --report-json the same refusals are text lines, and stdout stays empty.
+    // Without --json the same refusals are text lines, and stdout stays empty.
     let text = clyote(
         &workspace,
         &[
@@ -720,6 +720,27 @@ fn infer_schema_completes_a_manifest_and_replaces_only_when_told() {
     assert!(output.contains("Nothing to do"), "{output}");
     assert_eq!(server.requests().len(), requests);
     assert_eq!(workspace.read(MANIFEST), after);
+
+    // A plan with nothing to add prints no manifest, unless it is asked for.
+    let planned = clyote(&workspace, &["infer", "schema", "orders-api", "--plan"]);
+    succeeded(&planned, "infer schema --plan");
+    assert!(planned.stdout.is_empty(), "{}", rendered(&planned));
+    let asked = clyote(
+        &workspace,
+        &[
+            "infer",
+            "schema",
+            "orders-api",
+            "--plan",
+            "--print-unchanged",
+        ],
+    );
+    succeeded(&asked, "infer schema --plan --print-unchanged");
+    assert!(
+        String::from_utf8_lossy(&asked.stdout).contains("name: archive"),
+        "{}",
+        rendered(&asked)
+    );
 }
 
 #[test]

@@ -22,18 +22,18 @@ RETRY = {"retries": 2, "retry_delay_seconds": 60, "retry_condition_fn": retry_on
 
 @task(**RETRY)
 def extract() -> dict:
-    return run_once("--step", "extract")
+    return run_once(step="extract")
 
 
 @task(**RETRY)
 def transform() -> dict:
-    return run_once("--step", "transform")
+    return run_once(step="transform")
 
 
 # `--with-enrich` calls a model, which costs money: no retry.
 @task
 def enrich() -> dict:
-    return run_once("--step", "enrich", "--with-enrich")
+    return run_once("--with-enrich", step="enrich")
 
 
 @flow

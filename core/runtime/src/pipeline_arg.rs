@@ -1,6 +1,6 @@
-//! The pipeline a command works on: the `[NAME]` argument, or the only pipeline there is. Every
-//! command that acts on a pipeline takes it this way, and takes the hidden `--pipeline` of 0.2.0
-//! too ([`crate::renamed::HIDDEN_OPTION`]).
+//! The pipeline a command works on: the `[PIPELINE]` argument, or the only pipeline there is.
+//! Every command that acts on a pipeline takes it this way, and takes the hidden `--pipeline` of
+//! 0.2.0 too ([`crate::renamed::HIDDEN_OPTION`]).
 //!
 //! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
 //! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`
@@ -13,15 +13,26 @@ use std::process::ExitCode;
 
 use crate::exit::EXIT_USAGE;
 
+mod selector;
+pub use selector::{
+    Chosen, Part, Refused, Selector, Takes, announce_old_options, choose, part, say_old,
+    say_old_memory_option, split,
+};
+
 /// The folder of the Pipeline documents, in a project and in a configuration bundle.
 pub const PIPELINES: &str = "pipelines";
 
-/// The `[NAME]` argument of a command, beside its hidden `--pipeline`.
+/// The folder of the manifests, in a project and in a configuration bundle.
+pub const MANIFESTS: &str = "manifests";
+
+/// The `[PIPELINE]` argument of a command, beside its hidden `--pipeline`.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct PipelineName {
     /// Its name or its file; not needed when there is only one pipeline.
-    #[arg(id = "name", value_name = "NAME", conflicts_with = "pipeline")]
+    #[arg(id = "name", value_name = "PIPELINE", conflicts_with = "pipeline")]
     pub name: Option<String>,
+    #[command(flatten)]
+    pub selector: Selector,
 }
 
 impl PipelineName {
@@ -36,30 +47,30 @@ impl PipelineName {
         command: &str,
         json: bool,
     ) -> Result<(), ExitCode> {
-        self.select_into(pipeline, command, json)?;
-        // The command refuses a document of another kind; this says which kind it is.
-        if !json
-            && let Some(path) = pipeline.as_deref()
-            && let Some(kind) = declared_kind(path)
-            && let Some(advice) = other_kind(&kind, path)
-        {
-            eprintln!(
-                "{advice} `{} {command}` takes a pipeline.",
-                clyote_core::product::command::CLI
-            );
+        self.apply_to(pipeline, Takes::Whole, command, json)
+    }
+
+    /// [`apply`](Self::apply) for a command that works on a part of the pipeline too.
+    pub fn apply_to(
+        &self,
+        pipeline: &mut Option<PathBuf>,
+        takes: Takes<'_>,
+        command: &str,
+        json: bool,
+    ) -> Result<(), ExitCode> {
+        self.choose_into(pipeline, takes, command, json)?;
+        if let Some(path) = pipeline.as_deref() {
+            say_other_kind(path, command, json);
         }
         Ok(())
     }
 
     /// [`apply`](Self::apply) for a command that reads more than pipelines: it says nothing about
     /// the kind of the document.
-    pub fn select_into(
-        &self,
-        pipeline: &mut Option<PathBuf>,
-        command: &str,
-        json: bool,
-    ) -> Result<(), ExitCode> {
-        if pipeline.is_some() {
+    pub fn select_into(&self, pipeline: &mut Option<PathBuf>, json: bool) -> Result<(), ExitCode> {
+        if let Some(given) = pipeline.as_mut() {
+            // The former `--pipeline` takes a name as the position does.
+            name_to_file(&Places::of_process(), given);
             return Ok(());
         }
         match select(&Places::of_process(), self.name.as_deref()) {
@@ -70,23 +81,25 @@ impl PipelineName {
                 }
                 *pipeline = Some(path);
             }
-            Selection::Several(names) => {
-                if !json {
-                    eprintln!(
-                        "There are several pipelines: {}. Name one, as in `{} {command} {}`.",
-                        names.join(", "),
-                        clyote_core::product::command::CLI,
-                        names[0]
-                    );
-                }
-            }
-            Selection::None => {}
+            // The command's refusal says which there are, so that it is one message.
+            Selection::Several(_) | Selection::None => {}
             Selection::Unknown { name, names } => {
                 refuse_unknown(&name, &names, json);
                 return Err(ExitCode::from(EXIT_USAGE));
             }
         }
         Ok(())
+    }
+}
+
+/// Turns `given` into the file of the pipeline it names; a file, or a text that is no name of one,
+/// stays as it is.
+pub fn name_to_file(places: &Places, given: &mut PathBuf) {
+    if let Some(text) = given.to_str()
+        && !is_file_spelling(&places.project, text)
+        && let Some(path) = places.pipelines().remove(text)
+    {
+        *given = path;
     }
 }
 
@@ -103,6 +116,7 @@ pub fn resolve_flag(
             .as_deref()
             .and_then(Path::to_str)
             .map(str::to_owned),
+        ..PipelineName::default()
     };
     if pipeline.is_some() && name.name.is_none() {
         // A path that is not text is a file.
@@ -115,12 +129,70 @@ pub fn resolve_flag(
 /// The pipeline of a command that cannot go on without one, after [`PipelineName::apply`].
 pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, ExitCode> {
     pipeline.ok_or_else(|| {
-        eprintln!(
-            "error: `{} {command}` needs a pipeline: name one, or give its file.",
+        let names: Vec<String> = Places::of_process().pipelines().into_keys().collect();
+        let several = if names.len() > 1 {
+            format!(" There are several: {}.", names.join(", "))
+        } else {
+            String::new()
+        };
+        let message = format!(
+            "error: `{} {command}` needs a pipeline: name one, or give its file.{several}",
             clyote_core::product::command::CLI
         );
+        eprintln!("{}", crate::view::refusal(&message));
         ExitCode::from(EXIT_USAGE)
     })
+}
+
+/// [`require`] for a command whose position names something else, such as a stage or a run: the
+/// pipeline is named with `--pipeline`.
+pub fn require_option(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, ExitCode> {
+    pipeline.ok_or_else(|| {
+        let message = option_needed(&Places::of_process(), command);
+        eprintln!("{}", crate::view::refusal(&format!("error: {message}")));
+        ExitCode::from(EXIT_USAGE)
+    })
+}
+
+/// What [`require_option`] says.
+#[must_use]
+pub fn option_needed(places: &Places, command: &str) -> String {
+    let names: Vec<String> = places.pipelines().into_keys().collect();
+    let several = if names.len() > 1 {
+        format!(" There are several: {}.", names.join(", "))
+    } else {
+        String::new()
+    };
+    format!(
+        "`{} {command}` needs a pipeline: name it with `--pipeline NAME`, or give its file \
+         there.{several}",
+        clyote_core::product::command::CLI
+    )
+}
+
+/// The message of a command that was given no Pipeline and cannot pick one: with several, it says
+/// which there are.
+#[must_use]
+pub fn required_message(places: &Places) -> &'static str {
+    /// The longest message a diagnostic carries.
+    const LONGEST: usize = 160;
+    const GENERIC: &str = "Name the pipeline.";
+    let names: Vec<String> = places.pipelines().into_keys().collect();
+    if names.len() < 2 {
+        return GENERIC;
+    }
+    let mut text = format!(
+        "Name the pipeline: there are several ({}).",
+        names.join(", ")
+    );
+    if text.chars().count() > LONGEST {
+        text = format!(
+            "Name the pipeline: there are {}, as `{} list pipelines` shows.",
+            names.len(),
+            clyote_core::product::command::CLI
+        );
+    }
+    clyote_core::dynamic_message(text, GENERIC)
 }
 
 /// The `kind` the document at `path` declares; `None` when it cannot be read or declares none.
@@ -128,6 +200,19 @@ pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, Exit
 pub fn declared_kind(path: &Path) -> Option<String> {
     let document = clyote_core::documents::read_document_value(path, "pipeline").ok()?;
     Some(document.get("kind")?.as_str()?.to_owned())
+}
+
+/// For a command that refuses a document of another kind: which kind the document at `path` is.
+pub fn say_other_kind(path: &Path, command: &str, json: bool) {
+    if !json
+        && let Some(kind) = declared_kind(path)
+        && let Some(advice) = other_kind(&kind, path)
+    {
+        eprintln!(
+            "{advice} `{} {command}` takes a pipeline.",
+            clyote_core::product::command::CLI
+        );
+    }
 }
 
 /// What to say of a document of `kind`, when it is not a pipeline: which kind it is and the
@@ -138,7 +223,8 @@ fn other_kind(kind: &str, path: &Path) -> Option<String> {
     match kind {
         "pipeline" => None,
         "manifest" => Some(format!(
-            "{path} is a manifest (`kind: manifest`): check it with `{cli} validate {path}`."
+            "{path} is a manifest (`kind: manifest`): check it with \
+             `{cli} validate manifest {path}`."
         )),
         "serve" => Some(format!(
             "{path} is a serve project (`kind: serve`): run it with \
@@ -167,7 +253,7 @@ fn refuse_unknown(name: &str, names: &[String], json: bool) {
             serde_json::json!({"error": "usage", "message": message, "pipelines": names})
         );
     } else {
-        eprintln!("error: {message}");
+        eprintln!("{}", crate::view::refusal(&format!("error: {message}")));
     }
 }
 
@@ -225,6 +311,24 @@ impl Places {
         }
         found
     }
+
+    /// The manifests under `manifests/`, by name. As with [`pipelines`](Self::pipelines), one in
+    /// the project hides one of the same name in the configuration directory.
+    #[must_use]
+    pub fn manifests(&self) -> BTreeMap<String, PathBuf> {
+        let bundle = self
+            .config
+            .join(clyote_core::commit::hidden_area::CONFIG_DIR)
+            .join(MANIFESTS);
+        [bundle, self.project.join(MANIFESTS)]
+            .iter()
+            .flat_map(|directory| entries(directory))
+            .filter_map(|(entry, name)| {
+                let path = entry.join("manifest.yaml");
+                path.is_file().then_some((name, path))
+            })
+            .collect()
+    }
 }
 
 /// The entries of `directory` with a UTF-8 name that is not hidden; none when it cannot be read.
@@ -257,7 +361,40 @@ pub fn shown(path: &Path) -> String {
     shown_in(&Places::of_process(), path)
 }
 
-/// What a command's `[NAME]` argument, or its absence, selects.
+/// `argument` as a shell word: bare when it needs no quoting, else in single quotes.
+#[must_use]
+pub fn shell_word(argument: &str) -> String {
+    let plain = !argument.is_empty()
+        && argument
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c));
+    if plain {
+        argument.to_owned()
+    } else {
+        format!("'{}'", argument.replace('\'', "'\\''"))
+    }
+}
+
+/// What every command says of a Pipeline that never ran: nothing is committed, and the command
+/// that runs it. `location` is where the commit pointer was looked for, when a store was opened;
+/// `pipeline` is the document the command was given.
+#[must_use]
+pub fn never_ran(pipeline_id: &str, location: Option<&str>, pipeline: Option<&Path>) -> String {
+    let cli = clyote_core::product::command::CLI;
+    let name = shell_word(&pipeline.map_or_else(|| pipeline_id.to_owned(), shown));
+    match location {
+        Some(location) => format!(
+            "nothing is committed yet for pipeline {pipeline_id}: no run has written to \
+             {location}. Run `{cli} run {name}` first, or check the destination in the Pipeline."
+        ),
+        None => format!(
+            "nothing is committed yet for pipeline {pipeline_id}: no run has written to its \
+             destination. Run `{cli} run {name}` first."
+        ),
+    }
+}
+
+/// What a command's `[PIPELINE]` argument, or its absence, selects.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Selection {
     /// The argument names this document.
@@ -308,7 +445,9 @@ pub fn select(places: &Places, argument: Option<&str>) -> Selection {
     }
 }
 
-fn is_file_spelling(project: &Path, argument: &str) -> bool {
+/// Whether `argument` is written as a file, or is one: then it is no name.
+#[must_use]
+pub fn is_file_spelling(project: &Path, argument: &str) -> bool {
     argument.contains('/')
         || argument.contains(std::path::MAIN_SEPARATOR)
         || [".yaml", ".yml", ".json"]

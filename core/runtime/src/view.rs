@@ -1,13 +1,23 @@
-//! What a person at a terminal reads, beside what a program reads. A command that has a view for
-//! people settles it once, at its start: at a terminal the structured events become short lines (or
-//! nothing, where the command's own output already says it), errors say the cause first, and
-//! technical details wait for `--verbose`. Everywhere else the events are the same JSON lines and
-//! the output the same text.
+//! What a person at a terminal reads, beside what a program reads. A process has one view,
+//! settled once at its start:
 //!
-//! Success, warning and error are words; colour only repeats them, and `NO_COLOR` turns it off.
+//! - **Program**: standard error is not a terminal, or `--json` or `--log-format json` was given.
+//!   Events are JSON lines and every byte of the output is what a scheduler or a collector reads.
+//! - **Steps**: a person uses a command at a terminal and named no level. Finished steps are one
+//!   line each, without log tags; errors say the cause first; technical details wait for
+//!   `--verbose`.
+//! - **Logs**: a person at a terminal named `--log-level`, or gave `--log-format human`. One line
+//!   for each event: `HH:MM:SS [LEVEL] event   key=value`.
+//! - **Short**: `--log-format human` where the logs are not for this reader (not a terminal, or
+//!   with `--json`): the short lines for people, without colour unless it is a terminal.
+//!
+//! Colour only repeats what a word or a mark says: violet for a finished step and `[INFO]`, red for
+//! an error, dim for details and `[DEBUG]`, bold for the word of a warning. `NO_COLOR`,
+//! `TERM=dumb` and a pipe turn it off, and without a UTF-8 locale the marks are plain.
 
+use std::ffi::OsString;
 use std::io::IsTerminal;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use clyote_core::product::event::{
     CURSOR_WARNING, MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES,
@@ -19,16 +29,27 @@ use serde_json::Value;
 /// How the events on standard error are written.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
 pub enum LogFormat {
-    /// Lines for people when standard error is a terminal, JSON otherwise.
+    /// Steps for a person when standard error is a terminal, log lines there when a level is
+    /// named, JSON otherwise.
     #[default]
     Auto,
-    /// Lines for people.
+    /// Log lines at a terminal; short lines without colour elsewhere.
     Human,
     /// One JSON object for each event.
     Json,
 }
 
-static PEOPLE: AtomicBool = AtomicBool::new(false);
+/// How the process is read.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum View {
+    Program,
+    Short,
+    Steps,
+    Logs,
+}
+
+static VIEW: AtomicU8 = AtomicU8::new(View::Program as u8);
 static VERBOSE: AtomicBool = AtomicBool::new(false);
 static ATTENDED: AtomicBool = AtomicBool::new(false);
 
@@ -36,7 +57,7 @@ static ATTENDED: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Asked {
     pub format: LogFormat,
-    /// Whether the command has a view for people that `auto` may choose.
+    /// Whether the command has steps for a person that `auto` may choose.
     pub has_view: bool,
     /// Whether `--json` was given: a program is reading.
     pub json: bool,
@@ -48,27 +69,116 @@ pub struct Asked {
 /// Settles the view of the process. Without a call, everything is as a program reads it.
 pub fn settle(asked: Asked) {
     let terminal = std::io::stderr().is_terminal();
-    PEOPLE.store(chooses_people(asked, terminal), Ordering::Relaxed);
-    let with_view = Asked {
-        has_view: true,
-        ..asked
-    };
-    ATTENDED.store(chooses_people(with_view, terminal), Ordering::Relaxed);
+    VIEW.store(chooses(asked, terminal) as u8, Ordering::Relaxed);
+    ATTENDED.store(attended(asked, terminal), Ordering::Relaxed);
     VERBOSE.store(asked.verbose, Ordering::Relaxed);
 }
 
-fn chooses_people(asked: Asked, terminal: bool) -> bool {
-    match asked.format {
-        LogFormat::Human => true,
-        LogFormat::Json => false,
-        LogFormat::Auto => asked.has_view && terminal && !asked.json && !asked.level_named,
+/// [`settle`] from the words of the command line, before they are parsed, so that a refusal of
+/// them is worded for whoever reads it. `level_variable` names the level of events too.
+pub fn settle_words(args: &[OsString], level_variable: &str) {
+    let words: Vec<String> = args
+        .iter()
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let asked = asked_by(&words);
+    let level = std::env::var_os(level_variable).is_some_and(|value| !value.is_empty());
+    settle(Asked {
+        level_named: asked.level_named || level,
+        ..asked
+    });
+}
+
+/// The value of `option` among `words`, as `option=value` or as the word after it.
+fn value_of<'a>(words: &'a [String], option: &str) -> Option<&'a str> {
+    words.iter().enumerate().find_map(|(at, word)| {
+        if word == option {
+            return words.get(at + 1).map(String::as_str);
+        }
+        word.strip_prefix(option)?.strip_prefix('=')
+    })
+}
+
+/// What the words of a command line ask, as far as the view goes.
+fn asked_by(words: &[String]) -> Asked {
+    Asked {
+        format: match value_of(words, "--log-format") {
+            Some("json") => LogFormat::Json,
+            Some("human") => LogFormat::Human,
+            _ => LogFormat::Auto,
+        },
+        has_view: true,
+        json: words
+            .iter()
+            .any(|word| word == "--json" || word == "--report-json"),
+        level_named: ["--log-level", "--log_level"]
+            .iter()
+            .any(|option| value_of(words, option).is_some()),
+        verbose: words.iter().any(|word| word == "--verbose"),
     }
 }
 
-/// Whether a person reads this process.
+/// Whether an option on the command line asks for output a program reads.
+#[must_use]
+pub fn program_asked() -> bool {
+    std::env::args_os().any(|word| word == "--json" || word == "--report-json")
+}
+
+/// [`settle`] for a command that has no steps of its own: a person at a terminal who named a
+/// level reads log lines, and everything else is as a program reads it.
+pub fn settle_logs(level_named: bool) {
+    let asked = Asked {
+        level_named,
+        json: program_asked(),
+        ..Asked::default()
+    };
+    VIEW.store(
+        chooses(asked, std::io::stderr().is_terminal()) as u8,
+        Ordering::Relaxed,
+    );
+}
+
+fn chooses(asked: Asked, terminal: bool) -> View {
+    match asked.format {
+        LogFormat::Human if asked.json || !terminal => View::Short,
+        LogFormat::Human => View::Logs,
+        LogFormat::Json => View::Program,
+        LogFormat::Auto if !terminal || asked.json => View::Program,
+        LogFormat::Auto if asked.level_named => View::Logs,
+        LogFormat::Auto if asked.has_view => View::Steps,
+        LogFormat::Auto => View::Program,
+    }
+}
+
+/// Whether a person is at the terminal and asked for nothing a program or a log reader reads.
+fn attended(asked: Asked, terminal: bool) -> bool {
+    match asked.format {
+        LogFormat::Human => true,
+        LogFormat::Json => false,
+        LogFormat::Auto => terminal && !asked.json && !asked.level_named,
+    }
+}
+
+fn view() -> u8 {
+    VIEW.load(Ordering::Relaxed)
+}
+
+/// Whether the events are written for a person and not as JSON lines.
 #[must_use]
 pub fn for_people() -> bool {
-    PEOPLE.load(Ordering::Relaxed)
+    view() != View::Program as u8
+}
+
+/// Whether a person reads finished steps.
+#[must_use]
+pub fn for_steps() -> bool {
+    view() == View::Steps as u8
+}
+
+/// Whether a person reads the events as log lines.
+#[must_use]
+pub fn for_logs() -> bool {
+    view() == View::Logs as u8
 }
 
 /// Whether a person is at the terminal of standard error and asked for nothing a program reads. A
@@ -130,31 +240,287 @@ pub fn mismatch_sentences<'a>(
 /// What a word says, which its colour repeats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
+    /// A finished step, or a run that succeeded.
     Success,
+    /// An event of level `INFO`.
+    Info,
     Warning,
     Error,
+    /// A detail, or an event of level `DEBUG`.
+    Dim,
+}
+
+/// What the terminal of one stream can show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    pub colour: bool,
+    /// More than 16 colours.
+    pub rich: bool,
+    /// The marks can be written.
+    pub utf8: bool,
+}
+
+/// The look of a stream that `terminal` says is a terminal or not, from the environment `var`
+/// reads.
+fn look_of(terminal: bool, var: impl Fn(&str) -> Option<String>) -> Look {
+    let set = |name: &str| var(name).filter(|value| !value.is_empty());
+    let term = set("TERM").unwrap_or_default();
+    let locale = set("LC_ALL")
+        .or_else(|| set("LC_CTYPE"))
+        .or_else(|| set("LANG"))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    Look {
+        colour: terminal && set("NO_COLOR").is_none() && term != "dumb",
+        rich: set("COLORTERM").is_some() || term.contains("256color"),
+        utf8: locale.contains("utf-8") || locale.contains("utf8"),
+    }
+}
+
+/// The look of this process's stream; no colour unless a person reads it.
+fn look(terminal: bool) -> Look {
+    let look = look_of(terminal, |name| std::env::var(name).ok());
+    Look {
+        colour: look.colour && for_people(),
+        ..look
+    }
 }
 
 /// `word`, coloured when a person reads it on a terminal that takes colour. `terminal` says
 /// whether the stream the word goes to is one.
 #[must_use]
 pub fn painted(word: &str, tone: Tone, terminal: bool) -> String {
-    let colour = for_people()
-        && terminal
-        && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty());
-    paint(word, tone, colour)
+    paint(word, tone, look(terminal))
 }
 
-fn paint(word: &str, tone: Tone, colour: bool) -> String {
-    if !colour {
+fn paint(word: &str, tone: Tone, look: Look) -> String {
+    if !look.colour {
         return word.to_owned();
     }
-    let number = match tone {
-        Tone::Success => 32,
-        Tone::Warning => 33,
-        Tone::Error => 31,
+    let code = match tone {
+        // A violet that reads on a dark and on a light background; magenta with 16 colours.
+        Tone::Success | Tone::Info if look.rich => "38;5;98",
+        Tone::Success | Tone::Info => "35",
+        Tone::Warning => "1",
+        Tone::Error => "31",
+        Tone::Dim => "2",
     };
-    format!("\x1b[{number}m{word}\x1b[0m")
+    format!("\x1b[{code}m{word}\x1b[0m")
+}
+
+/// `error:` as a line begins with it: after `✗` for a person at a terminal, where the mark can
+/// be written.
+#[must_use]
+pub fn error_label() -> String {
+    error_text(
+        for_steps() || for_logs(),
+        look(std::io::stderr().is_terminal()),
+    )
+}
+
+fn error_text(people: bool, look: Look) -> String {
+    let word = if people && look.utf8 {
+        "✗ error:"
+    } else {
+        "error:"
+    };
+    paint(word, Tone::Error, look)
+}
+
+/// One finished step as a person reads it: a mark, a short label, the value, and dim details.
+fn step_text(label: &str, value: &str, detail: &str, look: Look) -> String {
+    let mark = if look.utf8 { "✓" } else { "ok" };
+    let mut line = format!(
+        "  {} {label:<12} {}",
+        paint(mark, Tone::Success, look),
+        crate::table::clean(value)
+    );
+    if !detail.is_empty() {
+        line.push(' ');
+        line.push_str(&paint(&crate::table::clean(detail), Tone::Dim, look));
+    }
+    line
+}
+
+/// [`step_text`] for standard error.
+#[must_use]
+pub fn step_line(label: &str, value: &str, detail: &str) -> String {
+    step_text(label, value, detail, look(std::io::stderr().is_terminal()))
+}
+
+/// [`step_text`] for standard output.
+#[must_use]
+pub fn step_line_out(label: &str, value: &str, detail: &str) -> String {
+    step_text(label, value, detail, look(std::io::stdout().is_terminal()))
+}
+
+/// What was not done, in the columns of [`step_text`] and with a mark of its own.
+fn skipped_text(label: &str, value: &str, detail: &str, look: Look) -> String {
+    let line = step_text(
+        label,
+        value,
+        detail,
+        Look {
+            colour: false,
+            ..look
+        },
+    );
+    let mark = if look.utf8 { "✓" } else { "ok" };
+    paint(&line.replacen(mark, "-", 1), Tone::Dim, look)
+}
+
+/// [`skipped_text`] for standard error.
+#[must_use]
+pub fn skipped_line(label: &str, value: &str, detail: &str) -> String {
+    skipped_text(label, value, detail, look(std::io::stderr().is_terminal()))
+}
+
+/// Whether a person reads standard output in steps too, as well as standard error.
+#[must_use]
+pub fn steps_on_stdout() -> bool {
+    for_steps() && std::io::stdout().is_terminal()
+}
+
+/// `message`, a refusal, as a person at a terminal reads it: it begins with `✗ error:`, and its
+/// names are in backticks. It is unchanged for everyone else.
+#[must_use]
+pub fn refusal(message: &str) -> String {
+    if !for_steps() && !for_logs() {
+        return message.to_owned();
+    }
+    let said = message.strip_prefix("error: ").unwrap_or(message);
+    format!("{} {}", error_label(), ticked(said))
+}
+
+/// `text` with each name in single quotes in backticks. A name is one word of letters, digits and
+/// `_./:-`, so an apostrophe and a quoted value of a shell are left as they are.
+#[must_use]
+pub fn ticked(text: &str) -> String {
+    let name = |word: &str| {
+        !word.is_empty()
+            && word
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_./:-".contains(c))
+    };
+    let mut parts = text.split('\'');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    let mut rest: Vec<&str> = parts.collect();
+    rest.reverse();
+    while let Some(word) = rest.pop() {
+        let opens = out.is_empty() || out.ends_with([' ', '(', '\n']);
+        let closes = rest.last().is_some_and(|after| {
+            after.is_empty() || after.starts_with([' ', '.', ',', ';', ':', ')', '\n'])
+        });
+        if opens && closes && name(word) {
+            out.push('`');
+            out.push_str(word);
+            out.push('`');
+            out.push_str(rest.pop().unwrap_or_default());
+        } else {
+            out.push('\'');
+            out.push_str(word);
+        }
+    }
+    out
+}
+
+/// Says that a step finished: in the step form to a person who reads steps, and as `plain`, the
+/// line everyone else gets. Both go to standard error.
+pub fn step(label: &str, value: &str, detail: &str, plain: &str) {
+    if for_steps() {
+        eprintln!("{}", step_line(label, value, detail));
+    } else {
+        eprintln!("{plain}");
+    }
+}
+
+/// The command to run next, as the last block of the steps.
+#[must_use]
+pub fn next_block(next: &str) -> String {
+    format!("\n  Next: {next}")
+}
+
+/// Events that are one line each, for a person who asked for the logs:
+/// `HH:MM:SS [LEVEL] event   key=value key=value`. It says what the JSON line says and nothing
+/// more; without `--verbose` the `clyote_` prefix, the trace IDs and most of each hash are left
+/// out.
+#[must_use]
+pub fn log_line(event: &Value) -> String {
+    let time = chrono::Local::now().format("%H:%M:%S").to_string();
+    log_text(
+        event,
+        &time,
+        VERBOSE.load(Ordering::Relaxed),
+        look(std::io::stderr().is_terminal()),
+    )
+}
+
+/// The keys the start of a log line already says.
+const SAID_AT_THE_START: [&str; 4] = ["severity", "level", "event", "message"];
+
+fn log_text(event: &Value, time: &str, verbose: bool, look: Look) -> String {
+    let (tag, tone) = match event["severity"].as_str() {
+        Some("ERROR") => ("[ERROR]", Tone::Error),
+        Some("WARNING") => ("[WARN]", Tone::Warning),
+        Some("DEBUG") => ("[DEBUG]", Tone::Dim),
+        _ => ("[INFO]", Tone::Info),
+    };
+    let named = event["event"].as_str();
+    let name = named
+        .or_else(|| event["message"].as_str())
+        .unwrap_or("event");
+    let name = name
+        .strip_prefix(PREFIX)
+        .filter(|_| !verbose)
+        .unwrap_or(name);
+    let mut fields = String::new();
+    for (key, value) in event.as_object().into_iter().flatten() {
+        if SAID_AT_THE_START.contains(&key.as_str())
+            || value.is_null()
+            || (!verbose && (key == "trace_id" || key == "span_id"))
+        {
+            continue;
+        }
+        let value = match value {
+            Value::String(text) => word(text, verbose),
+            other => other.to_string(),
+        };
+        fields.push_str(&format!(" {key}={value}"));
+    }
+    if !fields.is_empty() {
+        fields.insert_str(0, "  ");
+    }
+    let line = format!("{}{fields}", crate::table::clean(name));
+    if tone == Tone::Dim {
+        return paint(&format!("{time} {tag} {line}"), tone, look);
+    }
+    format!(
+        "{} {} {line}",
+        paint(time, Tone::Dim, look),
+        paint(tag, tone, look)
+    )
+}
+
+/// A text value of a log line: quoted when it is more than one word.
+fn word(text: &str, verbose: bool) -> String {
+    let text = crate::table::clean(text);
+    let text = if verbose { text } else { short_hash(&text) };
+    if text.is_empty() || text.contains([' ', '"', '=']) {
+        return Value::String(text).to_string();
+    }
+    text
+}
+
+/// The first eight characters of a text that is a hash, with or without `sha256:`.
+fn short_hash(text: &str) -> String {
+    let (kind, digits) = match text.strip_prefix("sha256:") {
+        Some(digits) => ("sha256:", digits),
+        None => ("", text),
+    };
+    if digits.len() >= 32 && digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return format!("{kind}{}...", &digits[..8]);
+    }
+    text.to_owned()
 }
 
 /// The events whose content the command's own output already says.
@@ -186,11 +552,10 @@ pub fn line_of(event: &Value) -> Option<String> {
             count("elapsed_seconds")
         ));
     }
-    let (label, tone) = match text("severity") {
-        Some("ERROR") => ("Error:", Tone::Error),
-        Some("WARNING") => ("Warning:", Tone::Warning),
-        _ => return None,
-    };
+    let severity = text("severity");
+    if !matches!(severity, Some("ERROR" | "WARNING")) {
+        return None;
+    }
     if SAID_BY_THE_COMMAND.contains(&name) {
         return None;
     }
@@ -202,7 +567,12 @@ pub fn line_of(event: &Value) -> Option<String> {
         .into_iter()
         .filter_map(text)
         .collect();
-    let label = painted(label, tone, std::io::stderr().is_terminal());
+    let terminal = std::io::stderr().is_terminal();
+    let label = match severity {
+        Some("ERROR") if for_steps() => error_label(),
+        Some("ERROR") => painted("Error:", Tone::Error, terminal),
+        _ => painted("Warning:", Tone::Warning, terminal),
+    };
     let mut line = if why.is_empty() {
         format!("{label} {what}")
     } else {
@@ -229,7 +599,7 @@ pub fn counted(count: u64, noun: &str) -> String {
 /// do, then the code.
 #[must_use]
 pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
-    let label = painted("error:", Tone::Error, std::io::stderr().is_terminal());
+    let label = error_label();
     let mut text = String::new();
     for diagnostic in diagnostics {
         text.push_str(&format!("{label} {}\n", diagnostic.message));
@@ -260,7 +630,7 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
 /// A failure known by its code alone, in the same order.
 #[must_use]
 pub fn code_text(code: &str) -> String {
-    let label = painted("error:", Tone::Error, std::io::stderr().is_terminal());
+    let label = error_label();
     let Some(entry) = diagnostic_registry::lookup(code) else {
         return format!("{label} {code}\n");
     };

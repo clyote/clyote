@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 
 use clyote_core::transform::Step;
 use clyote_runtime::exit::EXIT_SUCCESS;
+use clyote_runtime::pipeline_arg::Part;
 use clyote_runtime::result::Console;
 use serde_json::{Value, json};
 
@@ -144,7 +145,7 @@ pub(super) fn plan(
     });
     // What the extraction protects and which rows it reads, also where the plan names no
     // extraction step (`files`).
-    let protected = (args.stage.is_none() && args.step.is_none_or(|one| one.tool().is_none()))
+    let protected = (args.parts.is_empty() || args.parts.contains(&Part::Extract))
         .then(|| crate::commands::load_selected_pipeline(Some(pipeline)).ok())
         .flatten();
     let id = document["id"].as_str().unwrap_or_default();
@@ -328,7 +329,7 @@ fn as_text(
                 lines.extend(text.lines().map(|line| format!("    {line}")));
             }
             Some(Err(_)) => lines.push(format!(
-                "  Its calls cannot be counted yet: see the message above, or run `{} run {shown} --step extract` first.",
+                "  Its calls cannot be counted yet: see the message above, or run `{} run {shown}.extract` first.",
                 clyote_core::product::binary::CLI
             )),
             None => {}

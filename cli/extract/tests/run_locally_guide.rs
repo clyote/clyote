@@ -188,8 +188,11 @@ fn every_command_of_the_local_sections_names_the_one_pipeline() {
                     continue;
                 }
                 seen += 1;
+                // The Pipeline, alone or with one of its parts after a dot.
                 assert!(
-                    command.split_whitespace().any(|word| word == PIPELINE),
+                    command.split_whitespace().any(|word| word
+                        .strip_prefix(PIPELINE)
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))),
                     "{command}"
                 );
             }
@@ -327,7 +330,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     // The whole Pipeline, stage included, validates offline.
     let stdout = succeeded(&scratch.run_with(
         &scratch.bundle(),
-        &format!("clyote validate {PIPELINE}\n"),
+        &format!("clyote validate pipeline {PIPELINE}\n"),
         &scratch.accepting_transform(),
     ));
     assert!(stdout.contains("1 stream selected."), "{stdout}");
@@ -338,7 +341,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     assert_eq!(
         commands(run, "clyote"),
         [format!(
-            "clyote run {PIPELINE} --stage pokeapi-raw-transform --idempotency-key pokeapi-raw-transform-1"
+            "clyote run {PIPELINE}.pokeapi-raw-transform --idempotency-key pokeapi-raw-transform-1"
         )
         .as_str()]
     );

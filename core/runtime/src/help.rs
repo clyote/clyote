@@ -12,7 +12,7 @@ use clap::{Arg, ArgAction, Command};
 use serde::{Deserialize, Serialize};
 
 use crate::exit::{EXIT_SUCCESS, EXIT_USAGE, format_help_command};
-use crate::renamed::HIDDEN_OPTION;
+use crate::renamed::{HIDDEN_MEMORY_OPTION, HIDDEN_OPTION, HIDDEN_PART_OPTIONS};
 
 /// Schema version of the JSON document emitted by `<binary> help --json`.
 pub const HELP_SCHEMA_VERSION: u32 = 1;
@@ -513,10 +513,11 @@ pub fn run_help_command_with_companions(
             }
             Err(error) => {
                 let help_cmd = format_help_command(binary, &error.valid_prefix);
-                eprintln!(
+                let text = format!(
                     "error: unrecognized subcommand '{}'\n\nRun '{help_cmd}' for its arguments.",
                     error.unknown
                 );
+                eprintln!("{}", crate::view::refusal(&text));
                 ExitCode::from(EXIT_USAGE)
             }
         }
@@ -529,12 +530,16 @@ fn visible_subcommands(cmd: &Command) -> Vec<&Command> {
         .collect()
 }
 
-/// Whether `arg` is the hidden [`HIDDEN_OPTION`], which `help --json` still lists.
+/// Whether `arg` is a hidden old option ([`HIDDEN_OPTION`], [`HIDDEN_PART_OPTIONS`]), which
+/// `help --json` still lists.
 fn is_deprecated_arg(arg: &Arg) -> bool {
     arg.is_hide_set()
-        && arg
-            .get_long()
-            .is_some_and(|long| HIDDEN_OPTION.strip_prefix("--") == Some(long))
+        && arg.get_long().is_some_and(|long| {
+            [HIDDEN_OPTION, HIDDEN_MEMORY_OPTION]
+                .iter()
+                .chain(HIDDEN_PART_OPTIONS)
+                .any(|old| old.strip_prefix("--") == Some(long))
+        })
 }
 
 /// Whether `help --json` lists `arg`.

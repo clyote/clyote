@@ -16,9 +16,9 @@ use clyote_runtime::cli::{
     REASON_CONTROL_STORE, REASON_DUCKDB_PATH, REASON_PIPELINE_ID, RemovedFlag,
 };
 use clyote_runtime::help::is_experimental;
-use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector, Takes};
 use clyote_runtime::view::{self, LogFormat};
-use std::{ffi::OsString, path::PathBuf, process::ExitCode};
+use std::{ffi::OsString, process::ExitCode};
 
 use clap::{CommandFactory, Parser, Subcommand};
 use commands::check::CheckArgs;
@@ -38,6 +38,7 @@ use commands::run::RunArgs;
 use commands::serve::ServeArgs;
 use commands::show::ShowArgs;
 use commands::status::StatusArgs;
+use commands::validate::ValidateArgs;
 
 /// The headings of `clyote --help` and the commands under each, in order.
 pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
@@ -96,8 +97,8 @@ pub(crate) struct Cli {
     /// Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_QUIET=1`).
     #[arg(long, short = 'q', global = true)]
     quiet: bool,
-    /// How events and errors are written: `auto` writes short lines for people when `run`,
-    /// `sample` or `validate` is read at a terminal, and JSON lines otherwise.
+    /// How events and errors are written: `auto` writes steps for a person at a terminal, log
+    /// lines there when a level is named, and JSON lines otherwise.
     #[arg(
         long,
         global = true,
@@ -128,24 +129,13 @@ enum Command {
     Detect(DetectArgs),
     /// Infer each stream's schema, and write it to the manifest.
     Infer(InferArgs),
-    /// Check a pipeline with source and destination, or one file, offline.
+    /// Check a pipeline, a manifest, a project or everything, offline.
     ///
-    /// The `kind` of the file decides what is checked: a pipeline with the source and destination it
-    /// names, a manifest alone, or a serve project with every pipeline it lists. A name is a
-    /// pipeline. Nothing is read from the network or a cloud.
-    Validate {
-        #[command(flatten)]
-        name: PipelineName,
-        /// Pipeline document; it names its source and destination.
-        #[arg(long, hide = true)]
-        pipeline: Option<PathBuf>,
-        /// Emit the report/diagnostics as JSON.
-        #[arg(long)]
-        json: bool,
-        /// Check the tool of one stage only, beside the Pipeline's documents.
-        #[arg(long, value_name = "NAME")]
-        stage: Option<String>,
-    },
+    /// The word after `validate` says what is checked: a pipeline with the source and destination
+    /// it names, a manifest alone, or a serve project with every pipeline it lists. Without a word,
+    /// every pipeline and every manifest under manifests/ is checked. Nothing is read from the
+    /// network or a cloud.
+    Validate(ValidateArgs),
     /// Reach a pipeline's source and destination, writing nothing.
     Check {
         #[command(flatten)]
@@ -169,10 +159,10 @@ enum Command {
     },
     /// Run pipelines on requests, or on schedules with --serve-project.
     ///
-    /// `serve NAME` answers requests and starts no run on a timer: a scheduler outside, such as
+    /// `serve PIPELINE` answers requests and starts no run on a timer: a scheduler outside, such as
     /// cron or an orchestrator, calls `POST /run`. `serve --serve-project FILE` hosts the
     /// pipelines the file lists and starts their runs itself, from `schedule` or
-    /// `interval_seconds`. `serve NAME --rules FILE` runs a transform stage when an upstream
+    /// `interval_seconds`. `serve PIPELINE --rules FILE` runs a transform stage when an upstream
     /// pipeline commits.
     #[command(args_conflicts_with_subcommands = true)]
     Serve {
@@ -181,10 +171,12 @@ enum Command {
         /// Its name or its file; not needed when there is only one pipeline.
         #[arg(
             id = "name",
-            value_name = "NAME",
+            value_name = "PIPELINE",
             conflicts_with_all = ["pipeline", "serve_project"]
         )]
         name: Option<String>,
+        #[command(flatten)]
+        selector: Selector,
         #[command(flatten)]
         args: Box<ServeArgs>,
         #[command(flatten)]
@@ -230,7 +222,7 @@ enum Command {
     },
     /// Evaluate models, propose labels and release budget.
     Enrich {
-        /// Arguments of `clyote enrich`, as `clyote enrich eval NAME` passes `eval NAME`
+        /// Arguments of `clyote enrich`, as `clyote enrich eval PIPELINE` passes `eval PIPELINE`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,
@@ -260,6 +252,7 @@ enum Command {
     },
     /// Explain a diagnostic code and how to resolve it.
     Explain {
+        /// The code as a refusal prints it, such as `CLY-CLI-PIPELINE-REQUIRED`.
         #[arg(value_name = "CODE")]
         code: String,
     },
@@ -269,7 +262,7 @@ enum Command {
         #[arg(value_name = "SHELL")]
         shell: String,
     },
-    /// Print help for a command, or the command tree as JSON.
+    /// Print help for a command or a kind, or the command tree as JSON.
     Help(HelpArgs),
 }
 
@@ -454,6 +447,30 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
         Ann {
             path: &["validate"],
             takes_documents: &["pipeline:reads", "serve_project:reads", "manifest:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["validate", "pipeline"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["validate", "manifest"],
+            takes_documents: &["manifest:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["validate", "project"],
+            takes_documents: &["serve_project:reads"],
             effect: Effect::None,
             effect_flags: &[],
             reaches: &[],
@@ -645,6 +662,27 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
             start_failure_class: "validation",
         },
     ),
+    (
+        &["validate", "pipeline"],
+        CommandTelemetry::Observed {
+            operation: clyote_core::product::telemetry::VALIDATE_PIPELINE,
+            start_failure_class: "validation",
+        },
+    ),
+    (
+        &["validate", "manifest"],
+        CommandTelemetry::Observed {
+            operation: clyote_core::product::telemetry::VALIDATE_MANIFEST,
+            start_failure_class: "validation",
+        },
+    ),
+    (
+        &["validate", "project"],
+        CommandTelemetry::Observed {
+            operation: clyote_core::product::telemetry::VALIDATE_PROJECT,
+            start_failure_class: "validation",
+        },
+    ),
     (&["check"], observed("clyote.check")),
     (&["sample"], observed("clyote.sample")),
     (&["run"], CommandTelemetry::Own),
@@ -768,7 +806,12 @@ const REMOVED_FLAGS: &[RemovedFlag] = &[
 pub fn run(args: Vec<OsString>) -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     clyote_runtime::panic_hook::install();
+    // A refusal of the words themselves is worded for whoever reads it.
+    view::settle_words(&args, clyote_core::product::env::LOG_LEVEL);
     if let Some(code) = clyote_runtime::renamed::refusal(&args) {
+        return code;
+    }
+    if let Some(code) = commands::kinds::refusal(&args) {
         return code;
     }
     let args = clyote_runtime::cli::named(args, clyote_core::product::binary::CLI);
@@ -817,20 +860,21 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     dispatch(cli)
 }
 
-/// Who reads this process: `run`, `sample`, `check` and `validate` have a view for a person at a
-/// terminal.
+/// Who reads this process: every command but `serve`, whose events are its output, and the words
+/// another surface answers, has steps for a person at a terminal.
 fn settle_view(cli: &Cli) {
-    let (has_view, json) = match &cli.command {
-        Command::Run { args, .. } => (true, args.json),
-        Command::Sample { args, .. } => (true, args.execution.json),
-        Command::Check { args, .. } => (true, args.execution.json),
-        Command::Validate { json, .. } => (true, *json),
-        _ => (false, false),
-    };
+    let has_view = !matches!(
+        cli.command,
+        Command::Serve { .. }
+            | Command::Transform { .. }
+            | Command::Enrich { .. }
+            | Command::Ops { .. }
+            | Command::Mcp { .. }
+    );
     view::settle(view::Asked {
         format: cli.log_format,
         has_view,
-        json: json || cli.json,
+        json: cli.json || view::program_asked(),
         level_named: cli.log_level.is_some()
             || std::env::var_os(clyote_core::product::env::LOG_LEVEL).is_some(),
         verbose: cli.verbose,
@@ -889,7 +933,11 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Sample { name, mut args } => {
             let json = args.execution.json || cli.json;
-            match name.apply(&mut args.execution.pipeline, "sample", json) {
+            let taken = Takes::Stage(&mut args.stage);
+            match name.apply_to(&mut args.execution.pipeline, taken, "sample", json) {
+                Ok(()) if let Some(message) = args.stage_refusal() => {
+                    Refused::Said(message.to_owned()).print(json)
+                }
                 Ok(()) if args.all => commands::read::read(ReadArgs {
                     pipeline: args.execution.pipeline,
                     state: args.state,
@@ -903,13 +951,15 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Reset(args) => commands::reset::run(args, cli.json),
         Command::Status { name, mut args } => {
             let json = args.json || cli.json;
-            match name.apply(&mut args.pipeline, "status", json) {
+            let taken = Takes::Stage(&mut args.stage);
+            match name.apply_to(&mut args.pipeline, taken, "status", json) {
                 Ok(()) => commands::status::status(args),
                 Err(code) => code,
             }
         }
         Command::Export { name, mut args } => {
-            match name.apply(&mut args.pipeline, "export", cli.json) {
+            let taken = Takes::StageOrStream(&mut args.stage, &mut args.stream);
+            match name.apply_to(&mut args.pipeline, taken, "export", cli.json) {
                 Ok(()) => commands::export::run(
                     args,
                     &commands::export::Globals {
@@ -931,10 +981,11 @@ fn dispatch(cli: Cli) -> ExitCode {
         ),
         Command::Serve {
             name,
+            selector,
             mut args,
-            events,
+            mut events,
             ..
-        } => match args.name_pipeline(PipelineName { name }, cli.json) {
+        } => match args.name_pipeline(PipelineName { name, selector }, &mut events, cli.json) {
             Ok(()) if events.asked() => commands::serve::events::listen(&args, &events),
             Ok(()) => commands::serve::serve(*args),
             Err(code) => code,
@@ -956,22 +1007,6 @@ fn dispatch(cli: Cli) -> ExitCode {
                 &names,
             )
         }
-        Command::Validate {
-            name,
-            mut pipeline,
-            json,
-            stage,
-        } => {
-            let json_asked = json || cli.json;
-            match name.select_into(&mut pipeline, "validate", json_asked) {
-                Ok(()) => match pipeline.as_deref().filter(|_| name.name.is_some()) {
-                    Some(path) => commands::validate::validate_named(path, json, stage.as_deref()),
-                    None => {
-                        commands::validate::validate(pipeline.as_deref(), json, stage.as_deref())
-                    }
-                },
-                Err(code) => code,
-            }
-        }
+        Command::Validate(args) => commands::validate::run(args, cli.json),
     }
 }

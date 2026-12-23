@@ -84,12 +84,12 @@ fn a_table_never_committed_names_the_command_that_commits_it() {
     assert_eq!(stream("orders").command("shop"), "`clyote run shop`");
     assert_eq!(
         staged(Tool::Transform, "clean", "t").command("shop"),
-        "`clyote run shop --stage clean`"
+        "`clyote run shop.clean`"
     );
     assert!(
         staged(Tool::Enrich, "notes", "t")
             .command("shop")
-            .starts_with("`clyote run shop --stage notes --with-enrich`")
+            .starts_with("`clyote run shop.notes --with-enrich`")
     );
 }
 

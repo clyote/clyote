@@ -41,9 +41,7 @@ spec:
               image: "<artifact-registry-image>@sha256:<image-digest>"
               args:
                 - run
-                - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml
-                - --step
-                - extract
+                - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml.extract
                 - --json
               resources:
                 limits:
@@ -70,9 +68,7 @@ spec:
               image: "<artifact-registry-image>@sha256:<image-digest>"
               args:
                 - run
-                - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml
-                - --step
-                - transform
+                - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml.transform
                 - --json
               resources:
                 limits:
@@ -99,9 +95,7 @@ spec:
               image: "<artifact-registry-image>@sha256:<image-digest>"
               args:
                 - run
-                - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml
-                - --step
-                - enrich
+                - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml.enrich
                 - --with-enrich
                 - --json
               resources:

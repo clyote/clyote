@@ -331,7 +331,7 @@ fn with_the_reference_the_api_is_read_and_the_report_says_what_was_found() {
             "bearer",
             "--source-secret",
             "api_token=env:ORDERS_API_TOKEN",
-            "--report-json",
+            "--json",
         ],
     ));
     // Standard error is the report alone.

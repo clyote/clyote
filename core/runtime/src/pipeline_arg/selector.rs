@@ -1,0 +1,462 @@
+//! `-s PIPELINE[.PART]`: which pipeline a command works on, and which part of it. This is the one
+//! parser and the one resolver of the selector. The position of a command is its short form.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use clyote_core::transform::{Tool, stages};
+use serde_json::Value;
+
+use super::{PipelineName, Places, Selection, refuse_unknown, select, shown_in};
+use crate::exit::EXIT_USAGE;
+
+const CLI: &str = clyote_core::product::command::CLI;
+
+/// The `-s` option of a command, beside its position.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct Selector {
+    /// The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream.
+    #[arg(
+        short = 's',
+        long = "select",
+        value_name = "PIPELINE[.PART]",
+        num_args = 1..,
+        action = clap::ArgAction::Append,
+        conflicts_with = "name"
+    )]
+    pub select: Vec<String>,
+}
+
+/// What a command takes of a selection, with the option it had for that part before `-s`.
+pub enum Takes<'a> {
+    /// The whole pipeline.
+    Whole,
+    /// One stage: the slot of `--stage`.
+    Stage(&'a mut Option<String>),
+    /// One stream: the slot of `--stream`.
+    Stream(&'a mut Option<String>),
+    /// One stage or one stream. A stream beside a stage is a table of that stage.
+    StageOrStream(&'a mut Option<String>, &'a mut Option<String>),
+}
+
+/// A part of a pipeline.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The extraction.
+    Extract,
+    /// Every stage of one tool.
+    Tool(Tool),
+    /// A stage, by its id.
+    Stage(String),
+    /// A stream, by its name.
+    Stream(String),
+    /// A word that is no stage and no stream the pipeline lists: a stream of the manifest, or a
+    /// mistake.
+    Word(String),
+}
+
+/// One pipeline of a selection: its document, and the parts named. No part is the whole.
+#[derive(Debug)]
+pub struct Chosen {
+    /// The pipeline as it was written: its name, or its file.
+    pub name: String,
+    pub path: PathBuf,
+    /// Each part, with the selector that named it.
+    pub parts: Vec<(Part, String)>,
+}
+
+/// Why a selection is refused.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// No pipeline has the name.
+    Unknown { name: String, names: Vec<String> },
+    /// What to say.
+    Said(String),
+}
+
+impl Refused {
+    /// Prints the refusal as a usage error and returns its exit code.
+    pub fn print(&self, json: bool) -> ExitCode {
+        match self {
+            Self::Unknown { name, names } => refuse_unknown(name, names, json),
+            Self::Said(message) => say(message, json),
+        }
+        ExitCode::from(EXIT_USAGE)
+    }
+}
+
+fn say(message: &str, json: bool) {
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::json!({"error": "usage", "message": message})
+        );
+    } else {
+        eprintln!("{}", crate::view::refusal(&format!("error: {message}")));
+    }
+}
+
+static ANNOUNCE: AtomicBool = AtomicBool::new(false);
+
+/// Turns on the line that gives the new form of an old option. The executable calls it when a
+/// person or a program typed the command, not when another command of it did.
+pub fn announce_old_options() {
+    ANNOUNCE.store(true, Ordering::Relaxed);
+}
+
+/// The line that gives the new form of `old`, on standard error. With `--json` nothing is added
+/// there.
+pub fn say_old(old: &str, new: &str, json: bool) {
+    if !json && ANNOUNCE.load(Ordering::Relaxed) {
+        eprintln!("`{old}` is now `{new}`; the old option goes away in a later release.");
+    }
+}
+
+/// [`say_old`] for `--memory-bytes`, which `ops` took before every command said
+/// `--memory-limit-bytes`.
+pub fn say_old_memory_option(bytes: usize, json: bool) {
+    say_old(
+        &format!("--memory-bytes {bytes}"),
+        &format!("--memory-limit-bytes {bytes}"),
+        json,
+    );
+}
+
+/// One value of the selector: the pipeline as it is written, and the part after it. The longest
+/// pipeline name the value starts with wins, so a name with a dot is read whole.
+#[must_use]
+pub fn split<'a>(
+    places: &Places,
+    known: &BTreeMap<String, PathBuf>,
+    value: &'a str,
+) -> (&'a str, Option<&'a str>) {
+    if known.contains_key(value) || places.project.join(value).is_file() {
+        return (value, None);
+    }
+    let named = known
+        .keys()
+        .filter(|name| {
+            value
+                .strip_prefix(name.as_str())
+                .and_then(|rest| rest.strip_prefix('.'))
+                // `orders.yaml` is a file that is not there, not a part of `orders`.
+                .is_some_and(|part| !["yaml", "yml", "json"].contains(&part))
+        })
+        .map(String::len)
+        .max();
+    if let Some(end) = named {
+        return (&value[..end], Some(&value[end + 1..]));
+    }
+    // A file with a part after it.
+    for extension in [".yaml.", ".yml.", ".json."] {
+        if let Some(at) = value.find(extension) {
+            let end = at + extension.len() - 1;
+            if places.project.join(&value[..end]).is_file() {
+                return (&value[..end], Some(&value[end + 1..]));
+            }
+        }
+    }
+    (value, None)
+}
+
+/// Whether the pipeline `document` lists the stream `text`, by name or `namespace/name`.
+fn lists_stream(document: &Value, text: &str) -> bool {
+    [
+        document.get("streams"),
+        document.pointer("/extract/streams"),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_array)
+    .flatten()
+    .any(|stream| {
+        let name = stream.get("name").and_then(Value::as_str);
+        let namespace = stream.get("namespace").and_then(Value::as_str);
+        name == Some(text)
+            || namespace
+                .zip(name)
+                .is_some_and(|(namespace, name)| text == format!("{namespace}/{name}"))
+    })
+}
+
+/// What the word `text` after `pipeline.` names. A word with two meanings is refused with a way
+/// to say each.
+pub fn part(document: &Value, pipeline: &str, text: &str) -> Result<Part, String> {
+    let ids = |tool: Tool| -> Vec<&str> {
+        stages(document, tool)
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect()
+    };
+    let staged = Tool::ALL
+        .into_iter()
+        .find(|tool| ids(*tool).contains(&text));
+    let tool = Tool::ALL.into_iter().find(|tool| tool.key() == text);
+    if text == "extract" || tool.is_some() {
+        // A stage with the name of a step means the step only when it is all of it.
+        if let Some(staged) = staged
+            && tool.is_none_or(|tool| tool != staged || ids(tool).len() > 1)
+        {
+            return Err(format!(
+                "`{pipeline}.{text}` is a stage and a step: write `{pipeline}.{}.{text}` for the \
+                 stage.",
+                staged.key()
+            ));
+        }
+        return Ok(tool.map_or(Part::Extract, Part::Tool));
+    }
+    if let Some(stream) = text.strip_prefix("extract.") {
+        return Ok(Part::Stream(stream.to_owned()));
+    }
+    for tool in Tool::ALL {
+        if let Some(stage) = text
+            .strip_prefix(tool.key())
+            .and_then(|rest| rest.strip_prefix('.'))
+        {
+            return Ok(Part::Stage(stage.to_owned()));
+        }
+    }
+    match (staged, lists_stream(document, text)) {
+        (Some(tool), true) => Err(format!(
+            "`{pipeline}.{text}` is a stage and a stream: write `{pipeline}.{}.{text}` for the \
+             stage or `{pipeline}.extract.{text}` for the stream.",
+            tool.key()
+        )),
+        (Some(_), false) => Ok(Part::Stage(text.to_owned())),
+        (None, true) => Ok(Part::Stream(text.to_owned())),
+        (None, false) => Ok(Part::Word(text.to_owned())),
+    }
+}
+
+/// The pipelines the selector values name, each once, in the order they were first named.
+pub fn choose(places: &Places, values: &[String]) -> Result<Vec<Chosen>, Refused> {
+    let known = places.pipelines();
+    let mut chosen: Vec<(Chosen, bool)> = Vec::new();
+    for value in values {
+        let (written, text) = split(places, &known, value);
+        let path = match select(places, Some(written)) {
+            Selection::Named(path) => path,
+            Selection::Unknown { name, names } => return Err(Refused::Unknown { name, names }),
+            _ => unreachable!("an argument selects a file or a name"),
+        };
+        let at = chosen
+            .iter()
+            .position(|(one, _)| one.path == path)
+            .unwrap_or_else(|| {
+                chosen.push((
+                    Chosen {
+                        name: written.to_owned(),
+                        path: path.clone(),
+                        parts: Vec::new(),
+                    },
+                    false,
+                ));
+                chosen.len() - 1
+            });
+        let (one, whole) = &mut chosen[at];
+        match text {
+            None => *whole = true,
+            Some(text) => {
+                // A document that cannot be read is reported by the load of the command.
+                let document = document_of(&path);
+                let found = part(&document, written, text).map_err(Refused::Said)?;
+                if !one.parts.iter().any(|(known, _)| *known == found) {
+                    one.parts.push((found, value.clone()));
+                }
+            }
+        }
+    }
+    Ok(chosen
+        .into_iter()
+        .map(|(mut one, whole)| {
+            if whole {
+                one.parts.clear();
+            }
+            one
+        })
+        .collect())
+}
+
+fn document_of(path: &Path) -> Value {
+    clyote_core::documents::read_document_value(path, "pipeline").unwrap_or(Value::Null)
+}
+
+/// Puts the one part of `chosen` where `takes` wants it.
+fn fill(takes: Takes<'_>, chosen: &Chosen, command: &str) -> Result<(), String> {
+    let [(found, written)] = chosen.parts.as_slice() else {
+        if chosen.parts.is_empty() {
+            return Ok(());
+        }
+        let named: Vec<&str> = chosen
+            .parts
+            .iter()
+            .map(|(_, written)| written.as_str())
+            .collect();
+        return Err(format!(
+            "`{CLI} {command}` takes one part at a time: {} were named.",
+            named.join(", ")
+        ));
+    };
+    let put = |slot: &mut Option<String>, value: &str| {
+        if slot.is_some() {
+            return Err(format!(
+                "name the part once: `{written}` already names it, without the option."
+            ));
+        }
+        *slot = Some(value.to_owned());
+        Ok(())
+    };
+    let only = |tool: Tool| -> Result<String, String> {
+        let document = document_of(&chosen.path);
+        let ids: Vec<&str> = stages(&document, tool)
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
+        match ids.as_slice() {
+            [one] => Ok((*one).to_owned()),
+            [] => Err(format!(
+                "pipeline {} has no {} stage.",
+                chosen.name,
+                tool.key()
+            )),
+            many => Err(format!(
+                "`{written}` names {} stages: name one ({}).",
+                many.len(),
+                many.iter()
+                    .map(|id| format!("{}.{id}", chosen.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    };
+    let no_stage = || format!("`{CLI} {command}` works on a stage: `{written}` is not one.");
+    let no_stream = || format!("`{CLI} {command}` works on a stream: `{written}` is not one.");
+    match takes {
+        Takes::Whole => Err(format!(
+            "`{CLI} {command}` works on a whole pipeline: `{written}` names a part of it."
+        )),
+        Takes::Stage(slot) => match found {
+            Part::Stage(id) | Part::Word(id) => put(slot, id),
+            Part::Tool(tool) => put(slot, &only(*tool)?),
+            Part::Extract | Part::Stream(_) => Err(no_stage()),
+        },
+        Takes::Stream(slot) => match found {
+            Part::Stream(name) | Part::Word(name) => put(slot, name),
+            Part::Extract | Part::Tool(_) | Part::Stage(_) => Err(no_stream()),
+        },
+        Takes::StageOrStream(stage, stream) => match found {
+            Part::Stage(id) => put(stage, id),
+            Part::Tool(tool) => put(stage, &only(*tool)?),
+            Part::Stream(name) | Part::Word(name) => {
+                if stage.is_some() {
+                    return Err(format!(
+                        "name the part once: `--stage` is there beside `{written}`."
+                    ));
+                }
+                put(stream, name)
+            }
+            // The extraction is what is there without a stage.
+            Part::Extract => Ok(()),
+        },
+    }
+}
+
+/// The part an old option of `takes` named, with the option.
+fn old_part(takes: &Takes<'_>) -> Option<(&'static str, String)> {
+    let (option, value) = match takes {
+        Takes::Whole => return None,
+        Takes::Stage(slot) => ("--stage", slot.as_ref()?),
+        Takes::Stream(slot) => ("--stream", slot.as_ref()?),
+        Takes::StageOrStream(stage, stream) => match (stage.as_ref(), stream.as_ref()) {
+            (Some(stage), _) => ("--stage", stage),
+            (None, Some(stream)) => ("--stream", stream),
+            (None, None) => return None,
+        },
+    };
+    Some((option, value.clone()))
+}
+
+impl PipelineName {
+    /// What the command line wrote of the selector: the values of `-s`, or the position.
+    #[must_use]
+    pub fn values(&self) -> Vec<String> {
+        if self.selector.select.is_empty() {
+            self.name.iter().cloned().collect()
+        } else {
+            self.selector.select.clone()
+        }
+    }
+
+    /// Sets `pipeline` from `-s`, the position or the former `--pipeline`, or from the only
+    /// pipeline there is, and puts the part that was named where `takes` says. `command` is the
+    /// command's words, such as `run` or `ops repartition`.
+    pub fn choose_into(
+        &self,
+        pipeline: &mut Option<PathBuf>,
+        takes: Takes<'_>,
+        command: &str,
+        json: bool,
+    ) -> Result<(), ExitCode> {
+        let places = Places::of_process();
+        let former = pipeline.as_ref().map(|path| path.display().to_string());
+        if former.is_some() && !self.selector.select.is_empty() {
+            return Err(Refused::Said(
+                "`--pipeline` and `-s` both name the pipeline: give one.".to_owned(),
+            )
+            .print(json));
+        }
+        let mut old = old_part(&takes);
+        let values = if former.is_some() {
+            Vec::new()
+        } else {
+            self.values()
+        };
+        if values.is_empty() {
+            self.select_into(pipeline, json)?;
+        } else {
+            let mut chosen = choose(&places, &values).map_err(|refused| refused.print(json))?;
+            if chosen.len() > 1 {
+                let named: Vec<&str> = chosen.iter().map(|one| one.name.as_str()).collect();
+                return Err(Refused::Said(format!(
+                    "`{CLI} {command}` works on one pipeline at a time: {} were named.",
+                    named.join(", ")
+                ))
+                .print(json));
+            }
+            let one = chosen.remove(0);
+            // Beside a stage, `--stream` names one of its tables and is not the former form.
+            if !one.parts.is_empty()
+                && matches!(takes, Takes::StageOrStream(..))
+                && matches!(old, Some(("--stream", _)))
+            {
+                old = None;
+            }
+            fill(takes, &one, command).map_err(|message| Refused::Said(message).print(json))?;
+            *pipeline = Some(one.path);
+        }
+        let shown = pipeline
+            .as_deref()
+            .map_or_else(|| "PIPELINE".to_owned(), |path| shown_in(&places, path));
+        if let Some(former) = former {
+            say_old(
+                &format!("--pipeline {former}"),
+                &format!("-s {shown}"),
+                json,
+            );
+        }
+        if let Some((option, value)) = old {
+            say_old(
+                &format!("{option} {value}"),
+                &format!("-s {shown}.{value}"),
+                json,
+            );
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/pipeline_arg/selector.rs"]
+mod tests;

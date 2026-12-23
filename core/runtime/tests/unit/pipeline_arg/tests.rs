@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use super::{Places, Selection, select, shown_in};
+use super::{
+    Places, Selection, name_to_file, never_ran, required_message, select, shell_word, shown_in,
+};
 
 struct Scratch(PathBuf);
 
@@ -108,4 +110,75 @@ fn a_hint_names_a_pipeline_by_its_name_when_that_finds_the_file() {
 
     assert_eq!(shown_in(&places, &named), "orders");
     assert_eq!(shown_in(&places, &other), other.display().to_string());
+}
+
+#[test]
+fn manifests_are_listed_and_a_missing_name_says_which_pipelines_there_are() {
+    let scratch = Scratch::new("kinds");
+    let places = scratch.places();
+    assert!(places.manifests().is_empty());
+    assert_eq!(required_message(&places), "Name the pipeline.");
+    let manifest = scratch.write("project/manifests/orders/manifest.yaml");
+    scratch.write("config-root/config/manifests/orders/manifest.yaml");
+    let bundled = scratch.write("config-root/config/manifests/users/manifest.yaml");
+    assert_eq!(
+        places.manifests().into_iter().collect::<Vec<_>>(),
+        [
+            ("orders".to_owned(), manifest),
+            ("users".to_owned(), bundled)
+        ]
+    );
+    scratch.write("project/pipelines/orders/pipeline.yaml");
+    assert_eq!(required_message(&places), "Name the pipeline.");
+    scratch.write("project/pipelines/users/pipeline.yaml");
+    assert_eq!(
+        required_message(&places),
+        "Name the pipeline: there are several (orders, users)."
+    );
+    // A list past the length of a diagnostic gives the count and the command.
+    for number in 0..20 {
+        scratch.write(&format!(
+            "project/pipelines/pipeline-{number:02}/pipeline.yaml"
+        ));
+    }
+    assert_eq!(
+        required_message(&places),
+        "Name the pipeline: there are 22, as `clyote list pipelines` shows."
+    );
+}
+
+#[test]
+fn a_name_given_to_the_former_option_becomes_its_file() {
+    let scratch = Scratch::new("former");
+    let path = scratch.write("project/pipelines/orders/pipeline.yaml");
+    let places = scratch.places();
+    let mut given = PathBuf::from("orders");
+    name_to_file(&places, &mut given);
+    assert_eq!(given, path);
+    for kept in [
+        "ordres",
+        "gs://bucket/pipeline.yaml",
+        "pipelines/orders.yaml",
+    ] {
+        let mut given = PathBuf::from(kept);
+        name_to_file(&places, &mut given);
+        assert_eq!(given, PathBuf::from(kept));
+    }
+}
+
+#[test]
+fn a_pipeline_that_never_ran_has_one_sentence() {
+    assert_eq!(
+        never_ran("orders", None, None),
+        "nothing is committed yet for pipeline orders: no run has written to its destination. \
+         Run `clyote run orders` first."
+    );
+    assert_eq!(
+        never_ran("orders", Some("gs://bucket/_clyote/"), None),
+        "nothing is committed yet for pipeline orders: no run has written to \
+         gs://bucket/_clyote/. Run `clyote run orders` first, or check the destination in the \
+         Pipeline."
+    );
+    assert_eq!(shell_word("a b"), "'a b'");
+    assert_eq!(shell_word("it's"), "'it'\\''s'");
 }

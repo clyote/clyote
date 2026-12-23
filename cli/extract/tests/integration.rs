@@ -48,6 +48,8 @@ mod failure_streams;
 mod features;
 #[path = "files_source_cli.rs"]
 mod files_source_cli;
+#[path = "first_answers.rs"]
+mod first_answers;
 #[path = "help.rs"]
 mod help;
 #[path = "http_manifest_features.rs"]
@@ -112,6 +114,8 @@ mod repository_hygiene;
 mod sample_shows_rows;
 #[path = "schema_drift_local.rs"]
 mod schema_drift_local;
+#[path = "select.rs"]
+mod select;
 #[path = "serve_multi.rs"]
 mod serve_multi;
 #[path = "serve_otlp.rs"]
@@ -134,6 +138,8 @@ mod toolchain_agreement;
 mod transform_block;
 #[path = "usage_exit.rs"]
 mod usage_exit;
+#[path = "validate_words.rs"]
+mod validate_words;
 // `vocabulary.rs` declares a module `vocabulary` itself; a module of the same name
 // inside it would trip `clippy::module_inception`, so this one is named differently.
 #[path = "vocabulary.rs"]

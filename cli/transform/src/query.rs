@@ -139,12 +139,12 @@ impl Table {
             Place::Stage {
                 tool: Tool::Transform,
                 id,
-            } => format!("`{CLI} run {pipeline} --stage {id}`"),
+            } => format!("`{CLI} run {pipeline}.{id}`"),
             Place::Stage {
                 tool: Tool::Enrich,
                 id,
             } => format!(
-                "`{CLI} run {pipeline} --stage {id} --with-enrich`, which calls a model and costs money,"
+                "`{CLI} run {pipeline}.{id} --with-enrich`, which calls a model and costs money,"
             ),
         }
     }

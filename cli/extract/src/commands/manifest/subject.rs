@@ -16,7 +16,7 @@ use std::process::ExitCode;
 #[derive(clap::Args, Debug, Clone)]
 pub(crate) struct SubjectArgs {
     /// The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`.
-    #[arg(value_name = "NAME", required_unless_present = "pipeline")]
+    #[arg(value_name = "MANIFEST", required_unless_present = "pipeline")]
     pub(crate) name: Option<String>,
     /// A Pipeline that reads the manifest: its values, secrets and network settings are used.
     #[arg(long)]
@@ -123,11 +123,14 @@ fn readers(dir: &Path, id: &str) -> Vec<PathBuf> {
     found
 }
 
-/// The words a hint puts after `detect pagination` for the Pipeline at `pipeline`, `NAME` when
-/// there is none.
+/// The words a hint puts after `detect pagination` for the Pipeline at `pipeline`, `MANIFEST`
+/// when there is none.
 pub(crate) fn detect_words(pipeline: Option<&Path>) -> String {
     let here = std::env::current_dir().unwrap_or_default();
-    pipeline.map_or_else(|| "NAME".to_owned(), |pipeline| words_for(&here, pipeline))
+    pipeline.map_or_else(
+        || "MANIFEST".to_owned(),
+        |pipeline| words_for(&here, pipeline),
+    )
 }
 
 /// The manifest the Pipeline reads, by position, with `--dir` when its bundle is not `here`.

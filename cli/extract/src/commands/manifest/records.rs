@@ -141,6 +141,13 @@ pub(crate) fn complete_records_path(
     match records_field(body) {
         Ok(Some(field)) => {
             set_records_path(manifest.get_mut("streams")?.get_mut(position)?, &field);
+            if clyote_runtime::view::for_steps() {
+                return Some(clyote_runtime::view::step_line(
+                    "Records",
+                    &format!("under {field}"),
+                    &format!("(stream {stream})"),
+                ));
+            }
             Some(format!(
                 "the records of stream '{stream}' are under `{field}`: records_path says so"
             ))

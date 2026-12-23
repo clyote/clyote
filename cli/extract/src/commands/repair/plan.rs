@@ -19,8 +19,9 @@ use clyote_runtime::result::{Console, Process};
 
 use super::report::{CountReport, PartitionsReport, PlanDisposition, PlanReport};
 use super::shared::{
-    READ_TIMEOUT, RunArguments, dedup_refusal_detail, name_stream_in_full, open_failed,
-    open_refusal_detail, open_store, refuse, rfc, snapshot_pipeline,
+    READ_TIMEOUT, RunArguments, dedup_refusal_detail, name_stream_in_full, never_ran_detail,
+    open_failed, open_refusal_detail, open_store, refuse, refuse_resolution, rfc,
+    snapshot_pipeline,
 };
 use super::{DedupArg, PipelineArgs};
 use crate::commands::open::{Open, Opened, open_pipeline};
@@ -117,7 +118,8 @@ fn execute(mut args: PlanArgs, console: &mut dyn Console) -> u8 {
     let mut store = match open_store(&*runtime, &loaded, ControlAccess::ReadOnly) {
         Ok(store) => Some(store),
         Err(code) => {
-            return refuse(console, json, code, &open_refusal_detail(code, &loaded));
+            let detail = open_refusal_detail(code, &loaded, given.as_deref());
+            return refuse(console, json, code, &detail);
         }
     };
     let pointer = match store.as_mut() {
@@ -135,8 +137,11 @@ fn execute(mut args: PlanArgs, console: &mut dyn Console) -> u8 {
         None => None,
     };
     let now = clyote_core::execution::Clock::now(&SystemClock::default());
+    let never_ran = pointer
+        .is_none()
+        .then(|| never_ran_detail(&loaded.pipeline_id, given.as_deref()));
     let refused = |console: &mut dyn Console, refusal: RepairRefusal| {
-        refuse(console, json, refusal.code.code(), &refusal.detail)
+        refuse_resolution(console, json, &refusal, never_ran.clone())
     };
 
     let defaults = match loaded

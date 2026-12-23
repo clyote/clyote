@@ -158,7 +158,7 @@ fn the_quickstart_has_the_commands_the_tests_run() {
     assert_eq!(
         commands,
         [
-            "./target/release/clyote validate target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
+            "./target/release/clyote validate pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
             "./target/release/clyote sample target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
             "./target/release/clyote run target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
         ]

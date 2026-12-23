@@ -445,8 +445,8 @@ makes its `clyote.run` span a child of `clyote-mcp.tool.call`. Pass collector se
 child with the server's existing environment options. Use `--secret-env` for header values.
 
 `clyote run` sets the same variables on each stage it starts, from its `clyote.run` span, so the run
-and its stages are one trace. An invocation with no such span (`--step transform`, `--step enrich`,
-`--stage`, or one that exports nothing) passes on the parent it received, the sampled flag included;
+and its stages are one trace. An invocation with no such span (`run PIPELINE.transform`, `PIPELINE.enrich`,
+`PIPELINE.STAGE`, or one that exports nothing) passes on the parent it received, the sampled flag included;
 in the service that parent is the context of the request.
 
 When domain events publish through `providers/gcp/pubsub`, the binary CloudEvents message carries
@@ -1422,7 +1422,7 @@ The commands that reach a network or a destination run inside the span, so the s
 | `clyote.list.pipelines`, `clyote.list.manifests`, `clyote.list.destinations`, `clyote.list.streams`, `clyote.list.runs`, `clyote.list.repairs` | `clyote list` of the same thing |
 | `clyote.show.pipeline`, `clyote.show.manifest`, `clyote.show.destination`, `clyote.show.state`, `clyote.show.run` | `clyote show` of the same thing |
 | `clyote.detect.pagination`, `clyote.infer.schema` | `clyote detect pagination`, `clyote infer schema` |
-| `clyote.validate`, `clyote.check`, `clyote.sample`, `clyote.status` | the command of that name |
+| `clyote.validate`, `clyote.validate.pipeline`, `clyote.validate.manifest`, `clyote.validate.project`, `clyote.check`, `clyote.sample`, `clyote.status` | the command of that name |
 | `clyote.repair` | `clyote repair`, with `--plan` and `--abandon` too |
 | `clyote.reset.state` | `clyote reset state` |
 | `clyote.serve.token_digest` | `clyote serve token-digest` |
@@ -1444,7 +1444,7 @@ The command starts the OpenTelemetry providers like `run`, `check`, `sample` and
 | `clyote ops` | `clyote-ops.clean`, `clyote-ops.repartition`, `clyote-ops.export`, `clyote-ops.history`, `clyote-ops.migrate`, `clyote-ops.iceberg`, `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts`, and the child span `clyote.migrate` | `outcome`, and `code` for a failure of `attachments` and `flat-parts`; `clyote.migrate` is a child span of `clyote-ops.migrate` (see below) |
 | `clyote mcp` | `clyote-mcp.tool.call` | `tool.name` (registered name or `unknown`), `tool.effect` (registered effect or `unknown`), `outcome`, `refusal.code` (see below) |
 
-**The parent of a stage's span.** The `transform.run` or `enrich.run` of a stage that `clyote run` started after its extraction is a child of that run's `clyote.run` span, in the same trace; in a `--max-runs` chain, of the last run. The parent has ended by then. A stage run alone (`--step transform`, `--step enrich`, `--stage`) takes the parent the process received in `CLYOTE_TRACEPARENT`, or in `clyote serve` the context of the request; with neither it starts a trace. The `transform.validate` and `enrich.validate` spans of the checks that precede a run are not children of `clyote.run`, which has not started: they take the received parent, and without one each is a trace of its own.
+**The parent of a stage's span.** The `transform.run` or `enrich.run` of a stage that `clyote run` started after its extraction is a child of that run's `clyote.run` span, in the same trace; in a `--max-runs` chain, of the last run. The parent has ended by then. A stage run alone (`run PIPELINE.transform`, `PIPELINE.enrich`, `PIPELINE.STAGE`) takes the parent the process received in `CLYOTE_TRACEPARENT`, or in `clyote serve` the context of the request; with neither it starts a trace. The `transform.validate` and `enrich.validate` spans of the checks that precede a run are not children of `clyote.run`, which has not started: they take the received parent, and without one each is a trace of its own.
 
 | Meter | Name | Type | Unit | Attributes |
 | --- | --- | --- | --- | --- |

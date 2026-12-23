@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, NaiveDate};
 use clyote_core::execution::Limits;
 use clyote_core::read_document_value;
+use clyote_runtime::view;
 use serde_json::{Map, Value, json};
 
 const MAX_PAGES_CAP: usize = 10;
@@ -30,6 +31,9 @@ pub(crate) struct InferSchemaArgs {
     /// Say what would be written, and write nothing. The manifest goes to standard output.
     #[arg(long)]
     pub(crate) plan: bool,
+    /// With `--plan`, print the manifest even when there is nothing to add to it.
+    #[arg(long, requires = "plan")]
+    pub(crate) print_unchanged: bool,
     /// Write the completed manifest to this file, not over the manifest read.
     #[arg(long, conflicts_with = "plan")]
     pub(crate) out: Option<PathBuf>,
@@ -90,7 +94,13 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
         if args.stream.is_some() {
             return Err(super::already_declared(&label, "a schema"));
         }
-        if !args.quiet {
+        if !args.quiet && view::for_steps() {
+            let detail = format!("(stream {label}; no request was sent)");
+            eprintln!(
+                "{}",
+                view::skipped_line("Schema", "already declared", &detail)
+            );
+        } else if !args.quiet {
             eprintln!(
                 "stream '{label}' already declares a schema: left as it is, and no request was sent for it"
             );
@@ -110,6 +120,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
                 after: &before,
                 header: "",
                 notes: &[],
+                print_unchanged: args.print_unchanged,
             },
             &pipeline,
         );
@@ -271,15 +282,38 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
             after: &manifest,
             header: "",
             notes: &guessed,
+            print_unchanged: args.print_unchanged,
         },
         &pipeline,
     )?;
 
     for said in guessed.iter().filter(|_| !args.quiet) {
-        eprintln!("{said}");
+        if view::for_steps() {
+            eprintln!("  {}", view::ticked(said));
+        } else {
+            eprintln!("{said}");
+        }
     }
+    let several = summaries.len() > 1;
     for (name, record_count, prop_count, at_limit) in summaries.into_iter().filter(|_| !args.quiet)
     {
+        if view::for_steps() {
+            let mut value = format!(
+                "{} from {}",
+                view::counted(prop_count as u64, "field"),
+                view::counted(record_count as u64, "record")
+            );
+            if at_limit {
+                value.push_str("; the source may have more");
+            }
+            let detail = if several {
+                format!("({name})")
+            } else {
+                String::new()
+            };
+            eprintln!("{}", view::step_line("Schema", &value, &detail));
+            continue;
+        }
         let more = if at_limit {
             "; the sample stopped at its limit, so the source may have more"
         } else {

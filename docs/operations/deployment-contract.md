@@ -35,9 +35,9 @@ The script is an example that was not run (see its header). It needs `docker` (f
 
 ### Scheduled transform and enrich jobs
 
-A step runs as its own job with `clyote run --step transform` or `--step enrich --with-enrich` ([One job or three](transform.md#one-job-or-three)), and one stage with `clyote run --stage ID` (with `--with-enrich` for an enrich stage). It takes the same document and flags as `clyote run` (the pipeline, `--idempotency-key`, `--json`), exits with the same codes, and is scheduled the same way: one Job or CronJob execution is one run. The container runs the same executable, with the command as its arguments:
+A step runs as its own job with `clyote run PIPELINE.transform` or `PIPELINE.enrich --with-enrich` ([One job or three](transform.md#one-job-or-three)), and one stage with `clyote run PIPELINE.STAGE` (with `--with-enrich` for an enrich stage). It takes the same document and flags as `clyote run` (the pipeline, `--idempotency-key`, `--json`), exits with the same codes, and is scheduled the same way: one Job or CronJob execution is one run. The container runs the same executable, with the command as its arguments:
 
-- the image's own entrypoint starts `clyote`, so the arguments start with `run`: they are `args` in Kubernetes and in Cloud Run, and follow the image name with `docker run <image> run --stage <id> ...`. A definition that sets `command` replaces the entrypoint and must name `/usr/bin/tini -- /usr/local/bin/clyote`;
+- the image's own entrypoint starts `clyote`, so the arguments start with `run`: they are `args` in Kubernetes and in Cloud Run, and follow the image name with `docker run <image> run <pipeline>.<id> ...`. A definition that sets `command` replaces the entrypoint and must name `/usr/bin/tini -- /usr/local/bin/clyote`;
 - the pipeline of a stage is a file path, not a `gs://` address: the `gs://` and `CLYOTE_PIPELINE_CONFIG_SHA256` forms of the Cloud Run Job example for `clyote run` are not shown for stages, and the document is a file in the image or in a mounted volume (read from the argument types, not run);
 - the stage reads what the extractor committed, so run it after the extractor. Chain the two in your orchestrator (see [Orchestrators](orchestrators.md)) with one idempotency key, or put them on separate schedules, each with its own;
 - `clyote enrich` calls the model with the job's Application Default Credentials (see [`clyote enrich`](enrich.md#the-model)), so the job's service account needs access to the model, and it needs `CLYOTE_TOKEN_LEDGER` when `CLYOTE_TOKEN_LIMIT` is set.
@@ -194,7 +194,7 @@ Procedure:
 
 1. Edit the pipeline document. Keep the file Terraform reads as `pipeline_config_file` byte-identical to the object the runtime reads.
 2. Publish the bundle under `_clyote/config/`, or mount it in the configuration directory.
-3. Run `clyote validate <selector>` and take the `Pipeline SHA-256:` line. Or run `sha256sum <pipeline file>`. Both give the same value.
+3. Run `clyote validate pipeline <selector>` and take the `Pipeline SHA-256:` line. Or run `sha256sum <pipeline file>`. Both give the same value.
 4. Set `CLYOTE_PIPELINE_CONFIG_SHA256` to that value and deploy the revision. Plan and apply.
 
 ## Secret references

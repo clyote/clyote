@@ -428,7 +428,7 @@ fn a_run_without_the_flag_names_the_enrich_stage_it_left() {
         stdout.contains("Not run: enrich stage species-notes"),
         "{stdout}"
     );
-    assert!(stdout.contains("--plan --stage species-notes"), "{stdout}");
+    assert!(stdout.contains("items.species-notes --plan"), "{stdout}");
 
     let (code, alone, stderr) = bundle.run("key-2", &["--step", "extract"]);
     assert_eq!(code, Some(0), "{alone} {stderr}");
@@ -518,8 +518,7 @@ fn a_failed_stage_leaves_the_extraction_committed_and_says_how_to_run_it_again()
     );
     assert!(
         stderr.contains("The extraction committed and is not undone.")
-            && stderr.contains("clyote run ")
-            && stderr.contains("--stage species-stage"),
+            && stderr.contains("clyote run items.species-stage"),
         "{stderr}"
     );
     // The stage names its own refusal, and no repeat of the same rows is offered.
@@ -902,7 +901,10 @@ fn the_chat_completions_stage_that_create_writes_passes_its_own_check() {
 fn the_old_words_of_a_stage_answer_with_the_new_command() {
     let bundle = Bundle::new("old", "SELECT id, name FROM items", "string", "");
     for (old, new) in [
-        (["transform", "run"], "`transform run` is now `run --stage`"),
+        (
+            ["transform", "run"],
+            "`transform run` is now `run -s PIPELINE.STAGE`",
+        ),
         (["enrich", "plan"], "`enrich plan` is now `run --plan`"),
     ] {
         let (code, _, stderr) = bundle.clyote(&old);

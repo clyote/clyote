@@ -123,6 +123,7 @@ fn a_pipeline_without_a_pointer_is_not_found() {
         &mut store,
         "memory://",
         "orders",
+        None,
         false,
         &clyote_core::execution::NeverCancelled,
     );

@@ -95,7 +95,7 @@ fn manifest_import_writes_file_and_reports_on_stderr() {
     let path = dir.join("subdirectory/native.yaml");
     let output = import(
         &spec(&dir, "creatures.json"),
-        &["--out", path.to_str().unwrap(), "--report-json"],
+        &["--out", path.to_str().unwrap(), "--json"],
     );
     assert!(
         output.status.success(),
@@ -167,4 +167,28 @@ fn manifest_import_refuses_an_id_the_manifest_schema_does_not_accept() {
         );
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The former name of `--json` here still gives the report, after one line with the new name.
+#[test]
+fn the_former_report_option_still_gives_the_report() {
+    let dir = temp_dir("former-report");
+    let path = dir.join("native.yaml");
+    let output = import(
+        &spec(&dir, "creatures.json"),
+        &["--out", path.to_str().unwrap(), "--report-json"],
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        said.lines().next(),
+        Some("`--report-json` is now `--json`; the old name goes away in a later release.")
+    );
+    // The `openapi gap:` lines come before the report, as they did.
+    let report: serde_json::Value = serde_json::from_str(said.lines().last().unwrap()).unwrap();
+    assert_eq!(report["status"], "ok");
 }

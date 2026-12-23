@@ -4,7 +4,7 @@
 //! payload/inventory, retained-summary, and output-serialization workspaces; it
 //! is an allocation estimate, not a process RSS limit.
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
-use clyote_runtime::pipeline_arg::{self, PipelineName};
+use clyote_runtime::pipeline_arg::{self, PipelineName, Refused, Takes};
 use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
@@ -29,18 +29,22 @@ enum AttachmentsCommand {
 struct SyncArgs {
     #[command(flatten)]
     inventory: InventoryArgs,
+    /// The bucket the attachments are copied to.
     #[arg(long)]
     target_bucket: String,
+    /// The prefix in that bucket under which the copies and their records are written.
     #[arg(long)]
     target_prefix: String,
     /// Independently reviewed HTTPS origin. Repeat for each permitted origin.
     #[arg(long, required = true)]
     allowed_origin: Vec<String>,
+    /// The most copies this call tries, failed ones included, from 1 to 100000.
     #[arg(long, default_value_t = 1000)]
     max_attempts: usize,
     /// Reserve the full per-item limit for each attempted transfer, including failures.
     #[arg(long, default_value_t = 1_073_741_824)]
     max_transfer_bytes: u64,
+    /// The longest the copy of one attachment may take, in seconds, from 1 to 3600.
     #[arg(long, default_value_t = 120)]
     item_timeout_seconds: u64,
 }
@@ -64,7 +68,16 @@ struct InventoryArgs {
     #[arg(skip)]
     pipeline_id: String,
     /// The stream: its name, or `namespace/name` for a stream with a namespace.
-    #[arg(long)]
+    #[arg(
+        long = "stream",
+        id = "stream",
+        value_name = "STREAM",
+        required_unless_present_any = ["select", "name"],
+        hide = true
+    )]
+    given_stream: Option<String>,
+    /// The stream named, by `--stream` or as PIPELINE.STREAM.
+    #[arg(skip)]
     stream: String,
     /// Exact generation captured from the pipeline's commit pointer.
     #[arg(long)]
@@ -75,20 +88,32 @@ struct InventoryArgs {
     /// Physical format of the committed stream; checked against its identity.
     #[arg(long, value_parser = ["parquet", "avro", "csv", "orc", "jsonl"])]
     format: String,
+    /// The most data objects of the stream that are read, from 1 to 100000.
     #[arg(long, default_value_t = 1024)]
     max_objects: usize,
+    /// The most bytes one of those objects may have, from 1 to 67108864.
     #[arg(long, default_value_t = 33_554_432)]
     max_object_bytes: usize,
+    /// The most bytes all of those objects together may have.
     #[arg(long, default_value_t = 268_435_456)]
     max_input_bytes: u64,
+    /// The most records that are read, from 1 to 1000000.
     #[arg(long, default_value_t = 10_000)]
     max_rows: usize,
     /// Estimated total workspace, divided among decoding, inventory, retained summaries and output (not an RSS limit).
-    #[arg(long, default_value_t = 134_217_728)]
+    #[arg(
+        long = "memory-limit-bytes",
+        value_name = "MEMORY_LIMIT_BYTES",
+        default_value_t = 134_217_728
+    )]
     memory_bytes: usize,
+    /// The former name of --memory-limit-bytes.
+    #[arg(long = "memory-bytes", hide = true, conflicts_with = "memory_bytes")]
+    former_memory_bytes: Option<usize>,
     /// Maximum serialized size of retained parent summaries.
     #[arg(long, default_value_t = 16_777_216)]
     max_summary_bytes: usize,
+    /// The longest the whole command may take, in seconds, from 1 to 86400.
     #[arg(long, default_value_t = 900)]
     timeout_seconds: u64,
 }
@@ -96,8 +121,22 @@ struct InventoryArgs {
 impl InventoryArgs {
     /// Settles the pipeline, by position or the only one there is.
     fn locate(&mut self, command: &str, json: bool) -> Result<(), ExitCode> {
-        self.name.apply(&mut self.pipeline, command, json)?;
+        if let Some(bytes) = self.former_memory_bytes {
+            self.memory_bytes = bytes;
+            pipeline_arg::say_old_memory_option(bytes, json);
+        }
+        let taken = Takes::Stream(&mut self.given_stream);
+        self.name
+            .apply_to(&mut self.pipeline, taken, command, json)?;
         self.pipeline = Some(pipeline_arg::require(self.pipeline.take(), command)?);
+        let Some(stream) = self.given_stream.take() else {
+            let message = format!(
+                "`{} {command}` needs a stream: name it as PIPELINE.STREAM.",
+                clyote_core::product::command::CLI
+            );
+            return Err(Refused::Said(message).print(json));
+        };
+        self.stream = stream;
         Ok(())
     }
 }

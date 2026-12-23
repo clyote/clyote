@@ -14,7 +14,7 @@ use clyote_core::{
 };
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::pipeline_arg::{self, Places, Selection};
+use clyote_runtime::pipeline_arg::{self, Places, Refused, Selection, Selector};
 use serde_json::{Value, json};
 
 use super::{
@@ -34,8 +34,14 @@ enum RemoveCommand {
     /// Remove a pipeline's file. Its data and state at the destination stay.
     Pipeline {
         /// The pipeline, by name or file.
-        #[arg(id = "name", value_name = "NAME")]
-        target: String,
+        #[arg(
+            id = "name",
+            value_name = "PIPELINE",
+            required_unless_present = "select"
+        )]
+        target: Option<String>,
+        #[command(flatten)]
+        selector: Selector,
         /// The bundle: the directory that holds `manifests/` and `pipelines/`.
         #[arg(long, default_value = ".")]
         dir: PathBuf,
@@ -45,7 +51,7 @@ enum RemoveCommand {
     /// Remove a manifest of the bundle that no pipeline uses.
     Manifest {
         /// The id of a manifest under `manifests/`.
-        #[arg(id = "name", value_name = "NAME")]
+        #[arg(id = "name", value_name = "MANIFEST")]
         id: String,
         /// The bundle: the directory that holds `manifests/` and `pipelines/`.
         #[arg(long, default_value = ".")]
@@ -56,7 +62,7 @@ enum RemoveCommand {
     /// Remove one transform or enrich stage from a pipeline, without reformatting its file.
     Stage {
         /// The id of the stage.
-        #[arg(id = "name", value_name = "NAME")]
+        #[arg(id = "name", value_name = "STAGE")]
         id: String,
         /// The pipeline of the stage, by name or file; not needed when there is only one.
         #[arg(long)]
@@ -105,9 +111,23 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
     let (planned, consent) = match args.command {
         RemoveCommand::Pipeline {
             target,
+            selector,
             dir,
             consent,
-        } => (plan_pipeline(&dir, &target), consent),
+        } => {
+            // One pipeline, whole: the file is what is removed.
+            let target = match (target, selector.select.as_slice()) {
+                (Some(target), _) => target,
+                (None, [one]) => one.clone(),
+                (None, _) => {
+                    let cli = clyote_core::product::command::CLI;
+                    let message =
+                        format!("`{cli} remove pipeline` removes one pipeline: name one.");
+                    return Refused::Said(message).print(json);
+                }
+            };
+            (plan_pipeline(&dir, &target), consent)
+        }
         RemoveCommand::Manifest { id, dir, consent } => (plan_manifest(&dir, &id), consent),
         RemoveCommand::Stage {
             id,
@@ -116,7 +136,7 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
         } => {
             const COMMAND: &str = "remove stage";
             let path = match pipeline_arg::resolve_flag(&mut pipeline, COMMAND, json)
-                .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
+                .and_then(|()| pipeline_arg::require_option(pipeline, COMMAND))
             {
                 Ok(path) => path,
                 Err(code) => return code,
@@ -147,7 +167,10 @@ fn fail(message: &str, json: bool) -> ExitCode {
     if json {
         eprintln!("{}", json!({"error": "refused", "message": message}));
     } else {
-        eprintln!("error: {message}");
+        eprintln!(
+            "{}",
+            clyote_runtime::view::refusal(&format!("error: {message}"))
+        );
     }
     ExitCode::from(EXIT_NOT_STARTED)
 }

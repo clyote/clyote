@@ -82,7 +82,12 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             println!("{text}");
         }
         if reached {
-            println!("Destination: reachable.");
+            if clyote_runtime::view::steps_on_stdout() {
+                let line = clyote_runtime::view::step_line_out("Destination", "reachable", "");
+                println!("{line}");
+            } else {
+                println!("Destination: reachable.");
+            }
         }
         if matches!(notified, Some(Ok(()))) {
             println!("Notify: the test notice was accepted.");

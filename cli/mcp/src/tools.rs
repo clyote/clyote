@@ -435,6 +435,8 @@ impl<'a> Arguments<'a> {
                 &[("source_value", "manifest"), ("source_secret", "manifest")]
             }
             "run" => &[("backfill", "stage")],
+            // A stage belongs to a Pipeline.
+            "validate" => &[("stage", "pipeline")],
             "ops_clean" => &[("keep", "cache"), ("retention_days", "cache")],
             // `--from-plan` takes what the plan file says.
             "ops_repartition" => &[("stream", "out"), ("timeout_seconds", "out")],
@@ -1066,13 +1068,27 @@ fn validate(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["validate", "--json"]);
-    arguments.flag("stage", "--stage", &mut argv);
+    // The word after `validate` says which kind the call named.
     let project = admitted.path("serve_project");
-    if project.as_os_str().is_empty() {
-        name_pipeline(&mut argv, admitted);
+    let manifest = admitted.path("manifest");
+    let (word, file) = if !project.as_os_str().is_empty() {
+        ("project", Some(project))
+    } else if !manifest.as_os_str().is_empty() {
+        ("manifest", Some(manifest))
     } else {
-        argv.push(project.into());
+        ("pipeline", None)
+    };
+    let mut argv = words(&["validate", word, "--json"]);
+    // A stage belongs to a Pipeline: the guard refuses it with the other two.
+    if word == "pipeline" {
+        arguments.flag("stage", "--stage", &mut argv);
+    }
+    match file {
+        Some(file) => {
+            argv.push("--".into());
+            argv.push(file.into());
+        }
+        None => name_pipeline(&mut argv, admitted),
     }
     let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
     Ok(report(captured, Shape::Json))
@@ -1103,6 +1119,65 @@ fn explain(_: &Server, arguments: &Arguments<'_>, _: &Value, _: &Admitted) -> Re
 pub(super) fn name_pipeline(argv: &mut Vec<OsString>, admitted: &Admitted) {
     argv.push("--".into());
     argv.push(admitted.pipeline().into());
+}
+
+/// [`name_pipeline`] with the part of the Pipeline that the arguments `named` give: `stage`,
+/// `step` or `stream`.
+pub(super) fn name_part(
+    argv: &mut Vec<OsString>,
+    arguments: &Arguments<'_>,
+    admitted: &Admitted,
+    named: &[&str],
+) {
+    let parts = part_words(arguments, admitted.pipeline(), named);
+    match parts.as_slice() {
+        [] => name_pipeline(argv, admitted),
+        [one] => {
+            argv.push("--".into());
+            argv.push(one.clone());
+        }
+        // Two parts are more than one position says. The command is given both and refuses them.
+        several => argv.extend(several.iter().map(|part| {
+            let mut word = OsString::from("--select=");
+            word.push(part);
+            word
+        })),
+    }
+}
+
+/// The Pipeline `file` and one part as one word, for each argument of `named` that the call gives:
+/// `FILE.extract.STREAM`, `FILE.TOOL.STAGE` or `FILE.STEP`, the forms that cannot be read as
+/// anything else.
+fn part_words(arguments: &Arguments<'_>, file: &Path, named: &[&str]) -> Vec<OsString> {
+    named
+        .iter()
+        .filter_map(|name| {
+            let text = arguments.text(name)?;
+            let mut word = file.as_os_str().to_owned();
+            word.push(match *name {
+                "stream" => format!(".extract.{text}"),
+                "stage" => format!(".{}.{text}", stage_tool(file, text)),
+                _ => format!(".{text}"),
+            });
+            Some(word)
+        })
+        .collect()
+}
+
+/// The step that declares the stage `stage`. A stage that no step declares is written as a
+/// transform stage, and the command says that there is none.
+fn stage_tool(file: &Path, stage: &str) -> &'static str {
+    use clyote_core::transform::{Tool, stages};
+    let document = clyote_core::read_document_value(file, "pipeline").unwrap_or(Value::Null);
+    Tool::ALL
+        .into_iter()
+        .find(|tool| {
+            stages(&document, *tool)
+                .iter()
+                .any(|entry| entry.id == stage)
+        })
+        .unwrap_or(Tool::Transform)
+        .key()
 }
 
 /// A command that takes `--json` and the Pipeline, and reads from the source.
@@ -1163,14 +1238,14 @@ fn sample(
         .into());
     }
     let mut argv = words(&["sample", "--json"]);
-    for name in ["pages", "show", "stage"] {
+    for name in ["pages", "show"] {
         arguments.flag(name, &format!("--{name}"), &mut argv);
     }
     let input = admitted.path("input");
     if !input.as_os_str().is_empty() {
         argv.push(path_flag("--input", input));
     }
-    name_pipeline(&mut argv, admitted);
+    name_part(&mut argv, arguments, admitted, &["stage"]);
     let environment = stage_environment(arguments, ChildEnvironment::Clyote);
     let captured = clyote_with(server, id, admitted, environment, argv)?;
     let mut reply = report(captured, Shape::Json);
@@ -1261,9 +1336,7 @@ fn show_pipeline(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["show", "pipeline", "--json"]);
-    arguments.flag("stage", "--stage", &mut argv);
-    argv.push("--".into());
-    argv.push(admitted.pipeline().into());
+    name_part(&mut argv, arguments, admitted, &["stage"]);
     let environment = stage_environment(arguments, ChildEnvironment::Probe);
     let captured = clyote_with(server, id, admitted, environment, argv)?;
     Ok(report(captured, Shape::Json))
@@ -1307,8 +1380,7 @@ fn status(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["status", "--json"]);
-    arguments.flag("stage", "--stage", &mut argv);
-    name_pipeline(&mut argv, admitted);
+    name_part(&mut argv, arguments, admitted, &["stage"]);
     let environment = stage_environment(arguments, ChildEnvironment::Status { cloud: true });
     let captured = clyote_with(server, id, admitted, environment, argv)?;
     Ok(report(captured, Shape::Json))
@@ -1696,6 +1768,18 @@ mod tests {
         (
             "clyote remove stage",
             "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote validate pipeline",
+            "The `validate` tool does this with `pipeline`.",
+        ),
+        (
+            "clyote validate manifest",
+            "The `validate` tool does this with `manifest`.",
+        ),
+        (
+            "clyote validate project",
+            "The `validate` tool does this with `serve_project`.",
         ),
         (
             "clyote completions",

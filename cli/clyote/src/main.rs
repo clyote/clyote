@@ -104,6 +104,9 @@ fn main() -> ExitCode {
         args.remove(1);
     } else if let Some(code) = clyote_runtime::renamed::refusal(&args) {
         return code;
+    } else {
+        // Typed, so an old option is answered with its new form.
+        clyote_runtime::pipeline_arg::announce_old_options();
     }
     match route(args, |word| entry(word).is_some(), overridden) {
         Route::Surface(word, args) => match entry(word) {

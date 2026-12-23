@@ -1,4 +1,4 @@
-//! `clyote create manifest NAME --url URL`: write a valid native manifest from flags.
+//! `clyote create manifest MANIFEST --url URL`: write a valid native manifest from flags.
 //!
 //! The flags give the keys a first manifest needs (`id`, `version`, `base_url`, `auth`,
 //! `config_schema`, `check`, `streams`). The API is then read for how it pages and what a record
@@ -27,7 +27,7 @@ const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
     /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name.
-    #[arg(id = "name", value_name = "NAME")]
+    #[arg(id = "name", value_name = "MANIFEST")]
     pub(crate) id: Option<String>,
     /// The base URL of the API, `https://` only, without user information, query or fragment.
     /// Without --stream it may be the address of one list: see --stream. With --from-openapi it
@@ -71,15 +71,15 @@ pub(crate) struct CreateArgs {
     /// opened or fetched. Repeatable.
     #[arg(long, value_name = "REFERENCE")]
     pub(crate) documentation: Vec<String>,
-    /// Write the manifest to this file, not to `manifests/NAME/manifest.yaml` of the bundle.
+    /// Write the manifest to this file, not to `manifests/MANIFEST/manifest.yaml` of the bundle.
     #[arg(short = 'o', long)]
     pub(crate) out: Option<PathBuf>,
     /// Replace the manifest when its file exists.
     #[arg(long)]
     pub(crate) force: bool,
-    /// Emit a JSON report to stderr, keeping stdout available for the YAML of `--plan`. A refusal is
-    /// one JSON array of diagnostics, each with `code`, `document`, `path` and `message`.
-    #[arg(long)]
+    /// The name `--json` had here: the report on standard error, and a refusal as one JSON array
+    /// of diagnostics, each with `code`, `document`, `path` and `message`.
+    #[arg(long, hide = true)]
     pub(crate) report_json: bool,
 }
 
@@ -138,7 +138,7 @@ pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
         "CLY-MANIFEST-ID-AMBIGUOUS",
         "/id",
         format!(
-            "{id} is a manifest this binary ships: choose another name, or read it with `{CLI} create pipeline NAME --source {id}`."
+            "{id} is a manifest this binary ships: choose another name, or read it with `{CLI} create pipeline PIPELINE --source {id}`."
         ),
     )])
 }
@@ -214,7 +214,7 @@ pub(crate) fn planned(target: &Path, force: bool) -> String {
     }
 }
 
-/// The refusals as `create manifest` prints them: one line each, or with `--report-json` one JSON
+/// The refusals as `create manifest` prints them: one line each, or with `--json` one JSON
 /// array.
 pub(super) fn render(problems: &[Problem], report_json: bool) -> String {
     if report_json {
@@ -282,8 +282,13 @@ pub(crate) fn run(mut args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Re
     let named = stream_from_url(&mut args);
     let manifest = build(&args).map_err(|problems| render(&problems, report_json))?;
     if let Some(name) = named.filter(|_| !report_json) {
-        eprintln!(
-            "The stream is named `{name}`, after the path of --url; --stream NAME=PATH gives another."
+        clyote_runtime::view::step(
+            "Stream",
+            &name,
+            "(after the path of --url; --stream NAME=PATH gives another)",
+            &format!(
+                "The stream is named `{name}`, after the path of --url; --stream NAME=PATH gives another."
+            ),
         );
     }
     let yaml = manifest_yaml(&manifest);
@@ -321,11 +326,11 @@ pub(crate) fn run(mut args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Re
         }
         eprintln!("{report}");
     } else if let Some(found) = &looked {
-        eprintln!("{}", found.last_line(&target, id, args.force, plan));
+        eprintln!("{}", found.closing(&target, id, args.force, plan));
     } else if plan {
         eprintln!("{}", planned(&target, args.force));
     } else {
-        eprintln!("{}", super::import::next_step(&target, id));
+        eprintln!("{}", super::import::closing(&target, id));
     }
     Ok(())
 }

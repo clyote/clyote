@@ -53,7 +53,8 @@ macro_rules! command_tool {
                 let positional: &[&str] = &[$($positional),*];
                 for property in &[$($property),*] as &[Property] {
                     let name = property.name;
-                    if matches!(property.kind, Kind::Confirm) || positional.contains(&name) || name == DETAILS {
+                    // A stage or a stream is said in the position of the Pipeline.
+                    if matches!(property.kind, Kind::Confirm) || positional.contains(&name) || name == DETAILS || name == "stage" || name == "stream" {
                         continue;
                     }
                     let flag = format!("--{}", name.replace('_', "-"));
@@ -69,6 +70,11 @@ macro_rules! command_tool {
                     argv.push("--".into());
                     // A value that is a file is named by the path the guard resolved.
                     argv.extend(positional.iter().filter_map(|name| {
+                        if *name == "pipeline"
+                            && let Some(part) = part_words(arguments, admitted.pipeline(), &["stage", "stream"]).pop()
+                        {
+                            return Some(part);
+                        }
                         let file = admitted.path(name);
                         if file.as_os_str().is_empty() {
                             arguments.text(name).map(OsString::from)
@@ -667,19 +673,16 @@ pub(crate) const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "validate",
-        title: "Validate a pipeline",
-        description: "`clyote validate`: check a pipeline, its stages and linked documents, offline. Each diagnostic names a code, a document and a field path.",
+        title: "Validate",
+        description: "`clyote validate`: check a pipeline or manifest, offline.",
         class: Class::Read,
         network: false,
         companion: None,
-        one_of: &["pipeline", "serve_project"],
+        one_of: &["pipeline", "manifest", "serve_project"],
         properties: &[
             optional("pipeline", Kind::Pipeline(Use::Validate), PIPELINE),
-            optional(
-                "serve_project",
-                Kind::ServeProject,
-                "Serve project file inside the working directory.",
-            ),
+            optional("manifest", Kind::NameOrFile, "Manifest id or file."),
+            optional("serve_project", Kind::ServeProject, "Serve project file."),
             STAGE,
             DETAILED,
         ],

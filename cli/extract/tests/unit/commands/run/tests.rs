@@ -4313,6 +4313,9 @@ fn extract_selects_configured_parquet_while_dry_run_and_check_never_write() {
 fn a_run_limit_is_its_flag_else_the_pipelines_else_the_default() {
     #[derive(clap::Parser)]
     struct Cli {
+        /// `--all` conflicts with a named pipeline, so both are read as `run` reads them.
+        #[command(flatten)]
+        name: clyote_runtime::pipeline_arg::PipelineName,
         #[command(flatten)]
         run: RunArgs,
     }
@@ -4343,6 +4346,9 @@ fn a_run_limit_is_its_flag_else_the_pipelines_else_the_default() {
 fn run_limit_pipeline_block_and_run_defaults_fill_all_nine_fields() {
     #[derive(clap::Parser)]
     struct Cli {
+        /// `--all` conflicts with a named pipeline, so both are read as `run` reads them.
+        #[command(flatten)]
+        name: clyote_runtime::pipeline_arg::PipelineName,
         #[command(flatten)]
         run: RunArgs,
     }

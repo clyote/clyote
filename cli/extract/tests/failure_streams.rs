@@ -19,7 +19,7 @@ const ROWS: &[Row] = &[
     Row {
         args: &["validate"],
         exit: 2,
-        code: "CLY-CLI-PIPELINE-REQUIRED",
+        code: "CLY-VALIDATE-BUNDLE-EMPTY",
     },
     Row {
         args: &["validate", "--pipeline", "missing.yaml"],

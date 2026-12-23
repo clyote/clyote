@@ -76,7 +76,7 @@ The same hash needs the same text. Upper and lower case differ. A number is hash
 A change to `protect` on a stream with written rows is refused with `CLY-PROTECT-CHANGED`, except in these two cases:
 
 - A run with `write_mode: overwrite` or `overwrite_deduped` into files replaces the rows. Earlier versions of the table keep the original values.
-- After `clyote reset state <pipeline> --stream <stream>`, a run into files takes the change in any write mode. The rows written before keep the original values.
+- After `clyote reset state <pipeline>.<stream>`, a run into files takes the change in any write mode. The rows written before keep the original values.
 
 A run that changed `protect` may have written rows before it failed. Until a run commits, the stream takes only the same `protect`, an overwrite into files, or a change made after another reset.
 

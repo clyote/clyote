@@ -23,8 +23,8 @@ pub(crate) struct StatusArgs {
     pub(crate) json: bool,
     /// Narrow to one stage of the Pipeline: its last run, and what an enrich stage holds (batch
     /// jobs, token use).
-    #[arg(long, value_name = "NAME")]
-    stage: Option<String>,
+    #[arg(long, value_name = "NAME", hide = true)]
+    pub(crate) stage: Option<String>,
 }
 
 impl StatusArgs {
@@ -57,7 +57,14 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         Some(text) => match Uuid::parse_str(text) {
             Ok(id) => Some(id.to_string()),
             Err(_) => {
-                print_status_error(args.json, "CLY-STATUS-RUN-ID-INVALID");
+                if args.json {
+                    print_status_error(true, "CLY-STATUS-RUN-ID-INVALID");
+                } else {
+                    eprintln!(
+                        "{}",
+                        not_a_run_id(text, args.pipeline.as_deref().map(shown_path).as_deref())
+                    );
+                }
                 return ExitCode::from(EXIT_NOT_STARTED);
             }
         },
@@ -72,6 +79,17 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
     }
     let cancellation = super::cancellation::HistoryCancellation;
     let (exit_code, value) = match open_read_only(args.pipeline.as_deref()) {
+        // The argument of `show run` is the run, so its pipeline is named with the option.
+        Err((code, value))
+            if run_id.is_some() && !args.json && value["code"] == "CLY-CLI-PIPELINE-REQUIRED" =>
+        {
+            let places = clyote_runtime::pipeline_arg::Places::of_process();
+            eprintln!(
+                "Status unavailable: {PIPELINE_REQUIRED}: {}",
+                clyote_runtime::pipeline_arg::option_needed(&places, "show run")
+            );
+            return ExitCode::from(code);
+        }
         Err(refusal) => refusal,
         Ok((loaded, mut control)) => {
             let location = control.location().to_owned();
@@ -82,6 +100,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
                         &location,
                         &loaded.pipeline_id,
                         run_id,
+                        args.pipeline.as_deref(),
                         &cancellation,
                     );
                     if code == EXIT_SUCCESS {
@@ -101,6 +120,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
                         &location,
                         &loaded.pipeline_id,
                         args.limit as usize,
+                        args.pipeline.as_deref(),
                         &cancellation,
                     );
                     // `status` shows the newest run: with what it wrote as null. A longer list
@@ -448,6 +468,24 @@ fn stage_line(stage: &serde_json::Value) -> String {
     }
 }
 
+/// How a hint names the Pipeline at `path`.
+fn shown_path(path: &std::path::Path) -> String {
+    clyote_runtime::pipeline_arg::shell_word(&clyote_runtime::pipeline_arg::shown(path))
+}
+
+const PIPELINE_REQUIRED: &str = "CLY-CLI-PIPELINE-REQUIRED";
+const NOT_A_RUN_ID: &str = "CLY-STATUS-RUN-ID-INVALID";
+
+/// The line of `show run` with something that is no run ID, and where the IDs are.
+fn not_a_run_id(text: &str, pipeline: Option<&str>) -> String {
+    let pipeline = pipeline.map_or_else(String::new, |name| format!(" {name}"));
+    format!(
+        "Status unavailable: {NOT_A_RUN_ID}: `{text}` is not a run ID. `{} list \
+         runs{pipeline}` lists them.",
+        clyote_core::product::command::CLI
+    )
+}
+
 /// The most runs one listing returns: the limit of the core read.
 const MAX_LISTED_RUNS: u64 = clyote_core::commit::MAX_RECENT_RUNS as u64;
 
@@ -489,10 +527,7 @@ pub(super) fn open_read_only(
             EXIT_NOT_STARTED,
             serde_json::json!({
                 "code": PIPELINE_NOT_FOUND,
-                "message": format!(
-                    "nothing is committed yet for pipeline {}: no run has written to this destination",
-                    loaded.pipeline_id
-                ),
+                "message": clyote_runtime::pipeline_arg::never_ran(&loaded.pipeline_id, None, path),
             }),
         )),
         Err(clyote_core::destinations::ControlOpenError::Unsupported) => Err((
@@ -579,6 +614,14 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
         }
         return ExitCode::from(exit_code);
     }
+    // The diagnostic says which pipelines there are; the bare code would not.
+    if !json
+        && value["code"] == "CLY-CLI-PIPELINE-REQUIRED"
+        && let Err(failure) = clyote_runtime::load::required_pipeline(None)
+    {
+        eprint!("{}", failure.stderr_text());
+        return ExitCode::from(exit_code);
+    }
     let code = match value["code"].as_str() {
         Some("CLY-STATUS-RUN-NOT-FOUND") => "CLY-STATUS-RUN-NOT-FOUND",
         Some("CLY-STATUS-RUN-ID-INVALID") => "CLY-STATUS-RUN-ID-INVALID",
@@ -637,20 +680,13 @@ fn status_of_existing(
     location: &str,
     pipeline_id: &str,
     run_id: &str,
+    pipeline: Option<&std::path::Path>,
     cancellation: &impl clyote_core::execution::CancellationPort,
 ) -> (u8, serde_json::Value) {
     let pointer = clyote_core::commit::pointer_path(pipeline_id);
     match control.read(&pointer, Duration::from_secs(10)) {
         Ok(Some(_)) => status_with(control, pipeline_id, run_id, cancellation),
-        Ok(None) => (
-            EXIT_NOT_STARTED,
-            serde_json::json!({
-                "code": PIPELINE_NOT_FOUND,
-                "message": format!(
-                    "no commit pointer for pipeline {pipeline_id} under {location}; check the destination in the Pipeline"
-                ),
-            }),
-        ),
+        Ok(None) => missing_pointer(pipeline_id, location, pipeline),
         Err(_) => (
             EXIT_NOT_STARTED,
             serde_json::json!({"code":"CLY-STATUS-UNAVAILABLE"}),
@@ -730,6 +766,7 @@ fn runs_of_existing(
     location: &str,
     pipeline_id: &str,
     limit: usize,
+    pipeline: Option<&std::path::Path>,
     cancellation: &impl clyote_core::execution::CancellationPort,
 ) -> (u8, serde_json::Value) {
     if let Err(message) = crate::register_destinations() {
@@ -763,21 +800,21 @@ fn runs_of_existing(
             }
             (EXIT_SUCCESS, value)
         }
-        Ok(None) => missing_pointer(pipeline_id, location),
+        Ok(None) => missing_pointer(pipeline_id, location, pipeline),
         Err(error) => status_error(error),
     }
 }
 
 /// The refusal for a pipeline with no commit pointer under `location`.
-pub(super) fn missing_pointer(pipeline_id: &str, location: &str) -> (u8, serde_json::Value) {
+pub(super) fn missing_pointer(
+    pipeline_id: &str,
+    location: &str,
+    pipeline: Option<&std::path::Path>,
+) -> (u8, serde_json::Value) {
+    let message = clyote_runtime::pipeline_arg::never_ran(pipeline_id, Some(location), pipeline);
     (
         EXIT_NOT_STARTED,
-        serde_json::json!({
-            "code": PIPELINE_NOT_FOUND,
-            "message": format!(
-                "no commit pointer for pipeline {pipeline_id} under {location}; check the destination in the Pipeline"
-            ),
-        }),
+        serde_json::json!({"code": PIPELINE_NOT_FOUND, "message": message}),
     )
 }
 

@@ -22,8 +22,8 @@ pub(crate) struct CommitEvents {
           conflicts_with_all = ["serve_project", "max_active_runs", "memory_limit_bytes"])]
     rules: Option<PathBuf>,
     /// With --rules: the stage that listens. Needed only when the pipeline has several.
-    #[arg(long, value_name = "NAME", requires = "rules")]
-    stage: Option<String>,
+    #[arg(long, value_name = "NAME", requires = "rules", hide = true)]
+    pub(super) stage: Option<String>,
 }
 
 impl CommitEvents {

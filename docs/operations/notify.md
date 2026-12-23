@@ -51,7 +51,7 @@ It sends one notice marked as a test to each target and says whether it was acce
 | `recovery` | The first run that succeeds after a failure. |
 | `schema_change` | The run accepted, reported or refused a [schema change](../reference/schema-drift.md). |
 
-One command sends at most one notice for each event to each target. When the extraction and its stages run together, a failure of any of them is one `failure`. When they run as separate jobs, with `--step` or `--stage`, each job sends its own.
+One command sends at most one notice for each event to each target. When the extraction and its stages run together, a failure of any of them is one `failure`. When they run as separate jobs, one part each, each job sends its own.
 
 `recovery` is read from the run history. A destination that keeps none cannot send it for the extraction, and `clyote validate` says so. A failure that left no record, such as a secret that was missing, is not followed by a `recovery`.
 

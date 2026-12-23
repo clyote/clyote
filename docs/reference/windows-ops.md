@@ -39,14 +39,14 @@ enrichment, configure the credentials and access required by the pipeline.
 ## Validate and run
 
 ```powershell
-& $clyote validate $raw
+& $clyote validate pipeline $raw
 & $clyote run $raw --idempotency-key 'pokemon-2026-11-28' --json
 $runExit = $LASTEXITCODE
 
-& $clyote validate $project
+& $clyote validate pipeline $project
 & $clyote run $project --idempotency-key 'pokemon-transform-2026-11-28' --json
 
-& $clyote validate $enrich
+& $clyote validate pipeline $enrich
 & $clyote run $enrich --plan --json
 & $clyote run $enrich --with-enrich --idempotency-key 'calls-2026-11-28' --json
 ```

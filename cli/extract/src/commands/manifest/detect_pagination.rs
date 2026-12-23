@@ -8,6 +8,7 @@ use clyote_core::execution::{
 };
 use clyote_core::more_pages::{Signs, next_address, signs};
 use clyote_core::read_document_value;
+use clyote_runtime::view;
 use serde_json::{Value, json};
 
 /// The first page, the second one asked for, and the first one asked for by its number.
@@ -30,6 +31,9 @@ pub(crate) struct DetectPaginationArgs {
     /// Say what would be written, and write nothing. The manifest goes to standard output.
     #[arg(long)]
     pub(crate) plan: bool,
+    /// With `--plan`, print the manifest even when there is nothing to add to it.
+    #[arg(long, requires = "plan")]
+    pub(crate) print_unchanged: bool,
     /// Write the completed manifest to this file, not over the manifest read.
     #[arg(long, conflicts_with = "plan")]
     pub(crate) out: Option<PathBuf>,
@@ -77,9 +81,17 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
         } else if args.stream.is_some() {
             return Err(super::already_declared(target, "a pagination"));
         } else if !args.quiet {
-            eprintln!(
-                "stream '{target}' already declares pagination: left as it is, and no request was sent for it"
-            );
+            if view::for_steps() {
+                let detail = format!("(stream {target}; no request was sent)");
+                eprintln!(
+                    "{}",
+                    view::skipped_line("Pagination", "already declared", &detail)
+                );
+            } else {
+                eprintln!(
+                    "stream '{target}' already declares pagination: left as it is, and no request was sent for it"
+                );
+            }
         }
     }
     if wanted.is_empty() && !targets.is_empty() && !args.quiet {
@@ -95,13 +107,14 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             args.max_requests,
             target,
             &mut manifest,
-            args.quiet,
+            // Whether to say nothing, and whether a line has to say its stream.
+            (args.quiet, wanted.len() > 1),
         ) {
             Ok(Some(gap)) => gap_header.push_str(&gap),
             Ok(None) => {}
             // With one stream the failure is the command's; with several, the others are tried.
             Err(message) if wanted.len() > 1 => {
-                eprintln!("{message}");
+                eprintln!("{}", view::refusal(&message));
                 failures.push(message);
             }
             Err(message) => return Err(message),
@@ -120,6 +133,7 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             after: &manifest,
             header: &gap_header,
             notes: &[],
+            print_unchanged: args.print_unchanged,
         },
         &selected,
     )
@@ -145,7 +159,7 @@ fn detect_stream(
     max_requests: usize,
     target: &str,
     manifest: &mut Value,
-    quiet: bool,
+    (quiet, several): (bool, bool),
 ) -> Result<Option<String>, String> {
     let (namespace, stream_name, position) = super::locate_stream(manifest, target)?;
     ensure_get_only_stream(manifest, position, &stream_name)?;
@@ -247,7 +261,10 @@ fn detect_stream(
             match absorb_params(&mut completed) {
                 Ok(absorbed) => moved.extend(absorbed),
                 Err(why) => {
-                    if !quiet {
+                    if !quiet && view::for_steps() {
+                        let detail = format!("(stream {target}: {why})");
+                        eprintln!("{}", view::skipped_line("Pagination", "not added", &detail));
+                    } else if !quiet {
                         eprintln!(
                             "pagination '{}' was detected for stream '{target}', and {why}: the stream was left as it is",
                             found.label
@@ -258,20 +275,51 @@ fn detect_stream(
                     )));
                 }
             }
+            let kind = completed["pagination"]["type"]
+                .as_str()
+                .unwrap_or("found")
+                .to_owned();
             *stream_obj = completed;
-            if !quiet {
+            if !quiet && view::for_steps() {
+                let requests = view::counted(http.requests_sent as u64, "request");
+                let detail = if several {
+                    format!("({target}, {requests})")
+                } else {
+                    format!("({requests})")
+                };
+                eprintln!("{}", view::step_line("Pagination", &kind, &detail));
+            } else if !quiet {
                 eprintln!(
                     "detected pagination '{}' for stream '{target}' using {} GET request(s)",
                     found.label, http.requests_sent
                 );
             }
             for name in moved.iter().filter(|_| !quiet) {
-                eprintln!("parameter '{name}' of stream '{target}' is now sent by its pagination");
+                view::step(
+                    "Parameter",
+                    name,
+                    "is now sent by the pagination",
+                    &format!(
+                        "parameter '{name}' of stream '{target}' is now sent by its pagination"
+                    ),
+                );
             }
             Ok(None)
         }
         None => {
-            if !quiet {
+            if !quiet && view::for_steps() {
+                let requests = view::counted(http.requests_sent as u64, "request");
+                let detail = format!(
+                    "(stream {target}, {requests}; tried a next link, a next URL or cursor in the body, offset and page numbers)"
+                );
+                eprintln!(
+                    "{}",
+                    view::skipped_line("Pagination", "not detected", &detail)
+                );
+                if let Some(seen) = seen(&signs(&body_json, &records), items) {
+                    eprintln!("{}", by_hand(target, &seen));
+                }
+            } else if !quiet {
                 eprintln!(
                     "pagination for stream '{target}' was not detected after {} GET request(s); tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages",
                     http.requests_sent
