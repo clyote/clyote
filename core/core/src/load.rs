@@ -56,9 +56,8 @@ pub use pipeline_document::{
 };
 pub(crate) use schema_files::hydrate_json_file_schemas;
 use source_documents::{
-    Original, compile_failure_code, compile_failure_message, compile_failure_path,
-    has_http_dynamic_streams, normalize_manifest_config, prepare_source_documents,
-    read_source_documents, refuse_uncompilable,
+    Original, compile_failure_diagnostics, has_http_dynamic_streams, normalize_manifest_config,
+    prepare_source_documents, read_source_documents, refuse_uncompilable,
 };
 
 /// Validated source execution state for roles that emit records instead of
@@ -503,12 +502,13 @@ fn compile_source_execution_documents(
         )
     }
     .map_err(|error| {
-        ValidationFailure(vec![diagnostic(
-            compile_failure_code(&error),
-            "source",
-            compile_failure_path(&source, &pipeline, failed_stream, native),
-            compile_failure_message(&error),
-        )])
+        ValidationFailure(compile_failure_diagnostics(
+            &error,
+            &source,
+            &pipeline,
+            failed_stream,
+            native,
+        ))
     })?;
     plan.bind_protection(protected, &source, &pipeline, None)
         .map_err(ValidationFailure)?;
@@ -932,12 +932,13 @@ fn load_resolved_documents(
         )
     }
     .map_err(|error| {
-        ValidationFailure(vec![diagnostic(
-            compile_failure_code(&error),
-            "source",
-            compile_failure_path(&source, &pipeline, failed_stream, native),
-            compile_failure_message(&error),
-        )])
+        ValidationFailure(compile_failure_diagnostics(
+            &error,
+            &source,
+            &pipeline,
+            failed_stream,
+            native,
+        ))
     })?;
     schema_drift::bind(
         &mut plan,
