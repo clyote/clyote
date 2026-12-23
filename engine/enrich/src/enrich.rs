@@ -989,10 +989,15 @@ fn read_budget(reader: &mut Reader, value: Option<&Value>) -> Option<BudgetConfi
 fn read_limits(reader: &mut Reader, value: Option<&Value>) -> Option<LimitsConfig> {
     let at = "/enrich/limits";
     let map = reader.object(value?, at)?;
-    reader.only(map, &["max_calls_per_run", "max_items_per_run"], at);
+    reader.only(
+        map,
+        &["max_calls_per_run", "max_items_per_run", "deadline_seconds"],
+        at,
+    );
     let limits = LimitsConfig {
         max_calls_per_run: reader.integer(map, "max_calls_per_run", at, 1, 1 << 32),
         max_items_per_run: reader.integer(map, "max_items_per_run", at, 1, 1 << 32),
+        deadline_seconds: reader.integer(map, "deadline_seconds", at, 20, 86_400),
     };
     if map.is_empty() {
         reader.invalid(at, "at least one limit");

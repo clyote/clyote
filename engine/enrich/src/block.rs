@@ -299,7 +299,7 @@ pub struct BudgetConfig {
     pub period: Option<Period>,
 }
 
-/// What sizes one run of the stage: neither limit is a spend limit.
+/// What sizes one run of the stage: no limit here is a spend limit.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LimitsConfig {
     /// The most model calls one run may make. A run whose window needs more stops before the call
@@ -308,6 +308,9 @@ pub struct LimitsConfig {
     pub max_calls_per_run: Option<u64>,
     /// Override the memory-derived maximum number of captured input rows per run.
     pub max_items_per_run: Option<u64>,
+    /// The time limit of one run of the stage, 600 when left out. A run that reaches it commits
+    /// nothing; the next one reads the answers already received from the cache.
+    pub deadline_seconds: Option<u64>,
 }
 
 /// One output table.

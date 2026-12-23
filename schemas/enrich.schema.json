@@ -520,6 +520,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 4294967296
+            },
+            "deadline_seconds": {
+              "description": "The time limit of one run of the stage, in seconds: 600 when left out. A run that reaches it commits nothing and keeps the answers it received in the result cache, so the next run asks only for the rest. A slow model, such as a local one on a CPU, needs more.",
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 86400
             }
           }
         },
