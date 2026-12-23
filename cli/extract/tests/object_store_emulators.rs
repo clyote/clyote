@@ -44,6 +44,8 @@ use tiny_http::{Header, Response, Server};
 mod companion_binary;
 #[path = "support/contract_version_two.rs"]
 mod contract_version_two;
+#[path = "support/notify_harness.rs"]
+mod notify_harness;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -1340,6 +1342,33 @@ mod gcs_proof {
                 }
             },
         );
+    }
+
+    #[test]
+    #[ignore = "needs the floci-gcp emulator"]
+    fn gcs_notify_tells_a_failure_and_the_recovery_after_it() {
+        if std::env::var_os("CLYOTE_TEST_FLOCI_GCP").is_none() {
+            return;
+        }
+        let endpoint = std::env::var("CLYOTE_FLOCI_GCP_ENDPOINT")
+            .unwrap_or_else(|_| "http://127.0.0.1:4588".to_owned());
+        let bucket = create_bucket(&endpoint);
+        let mut workspace = notify_harness::Workspace::new("gcs", |_| {
+            format!(
+                "destination:
+  manifest: gcs
+  config:
+    bucket: {bucket}
+    format: parquet
+{}  prefix: notify
+",
+                notify_harness::TYPED_OUTPUT
+            )
+        });
+        workspace
+            .variables
+            .push(("CLYOTE_GCS_LOOPBACK_ENDPOINT", endpoint));
+        notify_harness::tells_one_failure_and_one_recovery(&workspace);
     }
 }
 
