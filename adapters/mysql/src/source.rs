@@ -16,6 +16,7 @@ use clyote_core::execution::{
     check_cursor_nulls, parse_cursor_time,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
+use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition, TableSample,
@@ -43,6 +44,10 @@ impl SourceAdapter for MysqlSource {
 
     fn record_shape(&self) -> clyote_core::sources::RecordShape {
         clyote_core::sources::RecordShape::Table
+    }
+
+    fn where_rules(&self) -> Option<clyote_core::sources::row_filter::WhereRules> {
+        Some(crate::where_rules::RULES)
     }
 
     fn reads_oldest_first(&self) -> bool {
@@ -680,6 +685,12 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         .get("replication_method")
         .and_then(Value::as_str)
         == Some("cdc");
+    // A `where` only chooses rows, and the session that runs it cannot write either.
+    if row_filter::in_use(&plan) {
+        runtime
+            .block_on(conn.query_drop("SET SESSION TRANSACTION READ ONLY"))
+            .map_err(|_| ExecutionError::Http)?;
+    }
 
     if matches!(context.mode, Mode::Check) {
         for selected in &context.selected_streams {
@@ -710,6 +721,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let column = cursor_column(&runtime, &mut conn, database, table, field)?;
                 let shown = format!("{database}.{table}");
                 check_cursor_column(datetime, column.class, &shown, field)?;
+            }
+            if !cdc_enabled {
+                try_where(&runtime, &mut conn, database, table, query)?;
             }
             outcome.report.checked_streams += 1;
         }
@@ -821,6 +835,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
         let table_sql = format!("{}.{}", sql::quote(database), sql::quote(table));
         let shown = format!("{database}.{table}");
+        try_where(&runtime, &mut conn, database, table, query)?;
+        let condition = row_filter::condition(query);
+        if condition.is_some() && committed_cursor.is_some() {
+            row_filter::note_resumed(&shown);
+        }
         let mut date_column = false;
         if incremental {
             let field = cursor_field.ok_or(ExecutionError::Configuration)?;
@@ -834,8 +853,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             if column.nullable {
                 let rows: Option<u64> = runtime
                     .block_on(conn.query_first(format!(
-                        "SELECT COUNT(*) FROM {table_sql} WHERE {} IS NULL",
-                        sql::quote(field)
+                        "SELECT COUNT(*) FROM {table_sql}{}",
+                        row_filter::clause(
+                            condition,
+                            Some(&format!("{} IS NULL", sql::quote(field)))
+                        )
                     )))
                     .map_err(|_| ExecutionError::Http)?;
                 check_cursor_nulls(rows.unwrap_or(0), &shown, field)?;
@@ -851,7 +873,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             match &committed_cursor {
                 Some(CursorValue::Integer(n)) => (
                     format!(
-                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} > ? ORDER BY {cursor_col} ASC"
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(condition, Some(&format!("{cursor_col} > ?")))
                     ),
                     vec![MysqlValue::Int(*n)],
                 ),
@@ -859,17 +882,27 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 // written since, and the ones delivered are dropped.
                 Some(CursorValue::Datetime(dt)) => (
                     format!(
-                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} >= ? ORDER BY {cursor_col} ASC"
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(condition, Some(&format!("{cursor_col} >= ?")))
                     ),
                     vec![MysqlValue::Bytes(time_bound(*dt, date_column).into_bytes())],
                 ),
                 None => (
-                    format!("SELECT {select_list} FROM {table_sql} ORDER BY {cursor_col} ASC"),
+                    format!(
+                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                        row_filter::clause(condition, None)
+                    ),
                     Vec::new(),
                 ),
             }
         } else {
-            (format!("SELECT {select_list} FROM {table_sql}"), Vec::new())
+            (
+                format!(
+                    "SELECT {select_list} FROM {table_sql}{}",
+                    row_filter::clause(condition, None)
+                ),
+                Vec::new(),
+            )
         };
 
         let mut sample = TableSample::of(context.mode, context.limits);
@@ -1028,6 +1061,31 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
     let _ = runtime.block_on(conn.disconnect());
     Ok(outcome)
+}
+
+/// Try the stream's `where` on no row, so a column or a value the server refuses stops here.
+fn try_where(
+    runtime: &tokio::runtime::Runtime,
+    conn: &mut Conn,
+    database: &str,
+    table: &str,
+    query: &Value,
+) -> Result<(), ExecutionError> {
+    let Some(condition) = row_filter::condition(query) else {
+        return Ok(());
+    };
+    let sql = format!(
+        "SELECT 1 FROM {}.{}{} LIMIT 0",
+        sql::quote(database),
+        sql::quote(table),
+        row_filter::clause(Some(condition), None)
+    );
+    runtime
+        .block_on(conn.query_drop(sql))
+        .map_err(|error| match error {
+            mysql_async::Error::Server(_) => row_filter::refused(&format!("{database}.{table}")),
+            _ => ExecutionError::Http,
+        })
 }
 
 /// What the cursor column of a table is, as `information_schema` says.

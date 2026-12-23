@@ -14,6 +14,7 @@ use clyote_core::execution::{
 use clyote_core::postgres_contract::{
     CursorKind, CursorValue, PostgresJsonKind, PostgresSslMode, valid_identifier,
 };
+use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition, TableSample,
@@ -43,6 +44,7 @@ mod connect;
 pub mod destination;
 mod document_fields;
 mod json;
+mod where_rules;
 
 use connect::{connect_client, parse_client_auth};
 
@@ -59,6 +61,10 @@ impl SourceAdapter for PostgresSource {
 
     fn record_shape(&self) -> clyote_core::sources::RecordShape {
         clyote_core::sources::RecordShape::Table
+    }
+
+    fn where_rules(&self) -> Option<clyote_core::sources::row_filter::WhereRules> {
+        Some(crate::where_rules::RULES)
     }
 
     fn reads_oldest_first(&self) -> bool {
@@ -737,8 +743,14 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
     outcome.secret_pins.extend(secret_pins);
     options.connect_timeout(bounded_timeout(&context, configured_connect_timeout)?);
     let statement_timeout = bounded_timeout(&context, configured_statement_timeout)?;
+    // A `where` only chooses rows, and the session that runs it cannot write either.
+    let read_only = if row_filter::in_use(plan) {
+        " -c default_transaction_read_only=on"
+    } else {
+        ""
+    };
     options.options(&format!(
-        "-c statement_timeout={}ms",
+        "-c statement_timeout={}ms{read_only}",
         statement_timeout.as_millis().max(1)
     ));
     check_run_control(&mut context)?;
@@ -808,6 +820,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     &shown_table(query_plan),
                 )?;
             }
+            if !cdc_enabled {
+                try_where(&mut client, query_plan)?;
+            }
             outcome.report.checked_streams += 1;
         }
         return Ok(outcome);
@@ -848,8 +863,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .map_err(|_| ExecutionError::Http)?;
             ensure_columns_exist(all.columns(), wanted)?;
         }
-        let from_sql = if selected_columns.is_some() {
-            format!("(SELECT {select_list} FROM {table_sql})")
+        try_where(&mut client, query_plan)?;
+        let condition = row_filter::condition(query_plan);
+        let from_sql = if selected_columns.is_some() || condition.is_some() {
+            let kept = row_filter::clause(condition, None);
+            format!("(SELECT {select_list} FROM {table_sql}{kept})")
         } else {
             table_sql.clone()
         };
@@ -885,6 +903,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         } else {
             None
         };
+        if condition.is_some() && committed_cursor.is_some() {
+            row_filter::note_resumed(&shown_table(query_plan));
+        }
         if pages_used >= page_limit || records_used >= context.limits.records {
             return Err(ExecutionError::Budget);
         }
@@ -1133,6 +1154,32 @@ fn ensure_columns_exist(
     } else {
         Err(ExecutionError::Configuration)
     }
+}
+
+/// Try the stream's `where` on no row, so a column or a value the server refuses stops here.
+fn try_where(client: &mut postgres::Client, query_plan: &Value) -> Result<(), ExecutionError> {
+    let Some(condition) = row_filter::condition(query_plan) else {
+        return Ok(());
+    };
+    let name = |key: &str| {
+        query_plan[key]
+            .as_str()
+            .map(quote_identifier)
+            .ok_or(ExecutionError::Configuration)
+    };
+    let sql = format!(
+        "SELECT 1 FROM {}.{}{} LIMIT 0",
+        name("schema")?,
+        name("table")?,
+        row_filter::clause(Some(condition), None)
+    );
+    client.prepare(&sql).map(drop).map_err(|error| {
+        if error.as_db_error().is_some() {
+            row_filter::refused(&shown_table(query_plan))
+        } else {
+            ExecutionError::Http
+        }
+    })
 }
 
 /// `schema.table` of a stream, as a refusal names it.

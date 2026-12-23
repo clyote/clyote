@@ -9,6 +9,7 @@ mod runtime;
 pub mod source;
 mod sql;
 mod staging;
+mod where_rules;
 
 pub use config::{DestinationConfig, MssqlDestinationContract, destination_config, register};
 pub use run::run;
