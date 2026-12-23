@@ -9,7 +9,8 @@ case $(uname -m) in
 esac
 output=${1:?destination directory required}
 mkdir -p "$output"
-curl --fail --silent --show-error --location --retry 3 \
+# GitHub answers a release download with a 403 now and then, and --retry alone does not repeat one.
+curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 5 \
   "https://github.com/duckdb/duckdb/releases/download/v1.5.6/libduckdb-linux-$architecture.zip" \
   -o "$output/libduckdb.zip"
 printf '%s  %s\n' "$digest" "$output/libduckdb.zip" | sha256sum --check
