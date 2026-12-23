@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aes",
  "base64",
@@ -267,6 +267,7 @@ dependencies = [
  "serde_json",
  "serde_json_canonicalizer",
  "sha2",
+ "sqlparser",
  "url",
  "uuid",
  "zip",
@@ -1357,6 +1358,15 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "sqlparser"
+version = "0.62.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13c6d1b651dc4edf07eead2a0c6c78016ce971bc2c10da5266861b13f25e7cec"
+dependencies = [
+ "log",
+]
 
 [[package]]
 name = "stable_deref_trait"

@@ -38,20 +38,20 @@ postgres = ["clyote-destinations/postgres"]
 postgres-destination = ["clyote-destinations/postgres-destination"]
 
 [dependencies]
-clyote-enrich-engine = { path = "../../engine/enrich", version = "=0.3.0" }
-clyote-core = { path = "../../core/core", version = "=0.3.0" }
-clyote-destinations = { path = "../../core/destinations", version = "=0.3.0", default-features = false, features = ["gcs", "localfs", "view", "files"] }
-clyote-runtime = { path = "../../core/runtime", version = "=0.3.0", default-features = false, features = ["gcs", "localfs", "derived", "secrets"] }
-clyote-formats = { path = "../../core/formats", version = "=0.3.0" }
+clyote-enrich-engine = { path = "../../engine/enrich", version = "=0.3.1" }
+clyote-core = { path = "../../core/core", version = "=0.3.1" }
+clyote-destinations = { path = "../../core/destinations", version = "=0.3.1", default-features = false, features = ["gcs", "localfs", "view", "files"] }
+clyote-runtime = { path = "../../core/runtime", version = "=0.3.1", default-features = false, features = ["gcs", "localfs", "derived", "secrets"] }
+clyote-formats = { path = "../../core/formats", version = "=0.3.1" }
 # No default features: the Iceberg table rules validate offline; no REST or BigLake client.
-clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.3.0", default-features = false }
-clyote-files = { path = "../../adapters/files", version = "=0.3.0" }
-clyote-local = { path = "../../adapters/local", version = "=0.3.0" }
+clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.3.1", default-features = false }
+clyote-files = { path = "../../adapters/files", version = "=0.3.1" }
+clyote-local = { path = "../../adapters/local", version = "=0.3.1" }
 # No default features: `bigquery`, `pubsub` and `biglake` pull in `clyote-http` and are gated.
-clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.3.0", default-features = false }
-clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.3.0" }
-clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", version = "=0.3.0" }
-clyote-http = { path = "../../core/http", version = "=0.3.0" }
+clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.3.1", default-features = false }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.3.1" }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", version = "=0.3.1" }
+clyote-http = { path = "../../core/http", version = "=0.3.1" }
 reqwest.workspace = true
 clap.workspace = true
 serde.workspace = true

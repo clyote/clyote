@@ -8,9 +8,9 @@ rust-version.workspace = true
 description = "The Cloud Storage destination and control store of Clyote."
 
 [dependencies]
-clyote-core = { path = "../../../core/core", version = "=0.3.0" }
-clyote-gcs-client = { path = "../../../providers/gcp/gcs-client", version = "=0.3.0" }
-clyote-object-store = { path = "../../../core/object-store", version = "=0.3.0" }
+clyote-core = { path = "../../../core/core", version = "=0.3.1" }
+clyote-gcs-client = { path = "../../../providers/gcp/gcs-client", version = "=0.3.1" }
+clyote-object-store = { path = "../../../core/object-store", version = "=0.3.1" }
 serde.workspace = true
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
 chrono.workspace = true
