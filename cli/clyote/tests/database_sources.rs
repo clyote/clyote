@@ -264,6 +264,40 @@ impl Bundle {
         );
         std::fs::write(self.pipeline(), edited).expect("write");
     }
+
+    /// Gives the stream `condition` as its `where`, in place of the one it has.
+    fn keep_where(&self, condition: &str) {
+        let written = self.written();
+        let scalar = serde_json::to_string(condition).expect("a string");
+        let mut lines = Vec::new();
+        for line in written.lines() {
+            if line.trim_start().starts_with("where:") {
+                continue;
+            }
+            let indent = &line[..line.len() - line.trim_start().len()];
+            lines.push(line.to_owned());
+            if line.trim_start().starts_with("sync_mode:") {
+                lines.push(format!("{indent}where: {scalar}"));
+            }
+        }
+        let edited = lines.join("\n") + "\n";
+        assert!(edited.contains("where: "), "{written}");
+        std::fs::write(self.pipeline(), edited).expect("write");
+    }
+}
+
+/// Whether a file under `dir` holds `text`.
+fn holds(dir: &std::path::Path, text: &str) -> bool {
+    std::fs::read_dir(dir).expect("a folder").any(|entry| {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            return holds(&path, text);
+        }
+        let bytes = std::fs::read(path).expect("a file");
+        bytes
+            .windows(text.len())
+            .any(|part| part == text.as_bytes())
+    })
 }
 
 fn id(row: &Value) -> i64 {
@@ -332,6 +366,36 @@ fn by_cursor(server: &mut dyn Orders) {
     ));
     bundle.run();
     assert_eq!(ids(&bundle.rows()), [1, 2, 3, 4]);
+}
+
+/// A `where` reads the rows it keeps and no other, on a first read and past the cursor. Its text
+/// is in nothing a run prints or writes, and `check` refuses a column the server does not know.
+fn filtered(server: &mut dyn Orders) {
+    let bundle = Bundle::create("where", server, &[]);
+    bundle.read_by_id();
+    // An OR beside the cursor condition: without its parentheses a second run would read again.
+    bundle.keep_where("status = 'new' OR status = 'sent' OR status = 'canary-7f3'");
+    bundle.clyote(&["check", "shop"]);
+    let run = || {
+        let output = bundle.output(&["run", "shop"]);
+        let printed = format!("{}{}", text(&output.stdout), text(&output.stderr));
+        assert!(output.status.success(), "{printed}");
+        assert!(!printed.contains("canary-7f3"), "{printed}");
+    };
+    run();
+    assert_eq!(ids(&bundle.rows()), [1, 3]);
+    let table = server.table();
+    server.sql(&format!(
+        "INSERT INTO {table} (id, status) VALUES (4, 'paid'), (5, 'new')"
+    ));
+    run();
+    assert_eq!(ids(&bundle.rows()), [1, 3, 5]);
+    assert!(!holds(&bundle.dir.join("data"), "canary-7f3"));
+
+    bundle.keep_where("missing_column = 'canary-7f3'");
+    let printed = bundle.refused(&["check", "shop"]);
+    assert!(printed.contains("CLY-WHERE-REFUSED-BY-SOURCE"), "{printed}");
+    assert!(!printed.contains("canary-7f3"), "{printed}");
 }
 
 /// A run reads the rows at or past the last date it read and leaves out those it delivered, and
@@ -614,7 +678,7 @@ mod mysql {
     use mysql_async::{Conn, Opts, OptsBuilder, prelude::Queryable};
 
     use super::{
-        Bundle, Column, Orders, by_cursor, by_date, changes, disposable_port, hashed_key,
+        Bundle, Column, Orders, by_cursor, by_date, changes, disposable_port, filtered, hashed_key,
         keeps_values, operations, required, whole_tables,
     };
     use serde_json::Value;
@@ -728,6 +792,12 @@ mod mysql {
     #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
     fn mysql_reads_by_cursor() {
         by_cursor(&mut Mysql::new("cursor"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_reads_filtered_rows() {
+        filtered(&mut Mysql::new("where"));
     }
 
     #[test]
@@ -891,8 +961,8 @@ mod mssql {
     use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
     use super::{
-        Column, Orders, by_cursor, by_date, changes, disposable_port, hashed_key, keeps_values,
-        required, whole_tables,
+        Column, Orders, by_cursor, by_date, changes, disposable_port, filtered, hashed_key,
+        keeps_values, required, whole_tables,
     };
 
     /// A database of the test's own with Change Tracking and snapshot isolation, dropped whatever
@@ -1036,6 +1106,12 @@ mod mssql {
 
     #[test]
     #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
+    fn mssql_reads_filtered_rows() {
+        filtered(&mut Mssql::new("where"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
     fn mssql_reads_by_date() {
         // Seven fraction digits, one more than the state keeps.
         let last = "2026-01-02 10:00:00.1234567";
@@ -1068,8 +1144,8 @@ mod postgresql {
     use serde_json::{Value, json};
 
     use super::{
-        Bundle, Column, Orders, Relation, by_cursor, by_date, changes, disposable_port, hashed_key,
-        keeps_values, required, whole_tables,
+        Bundle, Column, Orders, Relation, by_cursor, by_date, changes, disposable_port, filtered,
+        hashed_key, keeps_values, required, whole_tables,
     };
 
     /// 10 KB of text the server cannot compress into the row, so it stores it out of line.
@@ -1263,6 +1339,12 @@ transform:
     #[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
     fn postgres_reads_by_cursor() {
         by_cursor(&mut Postgres::shared("cursor"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
+    fn postgres_reads_filtered_rows() {
+        filtered(&mut Postgres::shared("where"));
     }
 
     #[test]

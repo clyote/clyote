@@ -15,6 +15,7 @@ pub(crate) mod discover;
 pub(crate) mod execute;
 pub(crate) mod explain;
 pub(crate) mod export;
+mod filtered;
 pub(crate) mod help;
 pub(crate) mod infer;
 mod insecure_transport;

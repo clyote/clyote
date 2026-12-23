@@ -142,7 +142,8 @@ pub(super) fn plan(
     let kept = crate::commands::validate::kept_rows_notice(&document, |id| {
         planned.iter().any(|planned| planned.step.id == id)
     });
-    // What the extraction protects, also where the plan names no extraction step (`files`).
+    // What the extraction protects and which rows it reads, also where the plan names no
+    // extraction step (`files`).
     let protected = (args.stage.is_none() && args.step.is_none_or(|one| one.tool().is_none()))
         .then(|| crate::commands::load_selected_pipeline(Some(pipeline)).ok())
         .flatten();
@@ -157,6 +158,7 @@ pub(super) fn plan(
         }
         if let Some(loaded) = &protected {
             crate::commands::protected::mark(&mut value, loaded);
+            crate::commands::filtered::mark(&mut value, loaded);
         }
         console.out(&value.to_string());
     } else {
@@ -176,6 +178,9 @@ pub(super) fn plan(
         }
         if !lines.is_empty() {
             console.out(crate::commands::protected::UNCHANGED_ROWS);
+        }
+        for line in protected.iter().flat_map(crate::commands::filtered::lines) {
+            console.out(&line);
         }
     }
     EXIT_SUCCESS
