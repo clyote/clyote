@@ -156,6 +156,10 @@ MySQL binlog, SQL Server change tracking joins the listed columns only, BigQuery
 Clyote drops the unlisted columns once it has decoded them; this narrows the output, not the work
 the server does for a change.
 
+A column that is renamed in PostgreSQL while change capture reads it stops the run with
+`CLY-POSTGRES-CDC-COLUMNS-CHANGED`, because its values would otherwise be left out without a word.
+Write the new name in `columns`, and reset the state of the stream to take a new snapshot.
+
 Selecting is not erasing. A table that already exists in the destination keeps a column that is no
 longer listed: new rows carry null there, under the destination's schema-drift `removal` policy
 (default `keep`; see [schema drift](../schema-drift.md)). Adding a column to the list later is a

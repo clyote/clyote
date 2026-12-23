@@ -432,7 +432,7 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
 - `clyote infer schema NAME` reads a bounded sample from the API of a manifest, infers each stream's
   JSON Schema and writes it to the manifest. `NAME` is its id under `manifests/`, or its file; `--plan`
   prints the manifest and writes nothing, and `--out` writes another file. A stream is keyed by namespace
-  and name: `--stream` takes `NAME` or `NAMESPACE/NAME`, and streams of one name in different namespaces
+  and name: `--stream` takes `NAME` or `NAMESPACE/NAME` (here and in every command that names a stream, `NAME` alone is enough when one stream has it), and streams of one name in different namespaces
   each get the schema of their own records. Each stream is sampled on its own: `--max-pages` bounds its
   pages, and `--max-records` is shared among the streams. A sample that reaches a bound uses what it
   read and says that the source may have more. A stream that already declares a schema (a file, a
