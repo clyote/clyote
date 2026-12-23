@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use clyote_core::product::event::{
     CURSOR_WARNING, MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES,
-    RUN_START_FAILED, RUN_TERMINAL,
+    RUN_START_FAILED, RUN_TERMINAL, SECRET_EXPIRING,
 };
 use clyote_core::{Diagnostic, diagnostic_explain_line, diagnostic_registry};
 use serde_json::Value;
@@ -558,6 +558,13 @@ pub fn line_of(event: &Value) -> Option<String> {
     }
     if SAID_BY_THE_COMMAND.contains(&name) {
         return None;
+    }
+    // Written for a person already.
+    if name == SECRET_EXPIRING
+        && let Some(notice) = text("notice")
+    {
+        let label = painted("Warning:", Tone::Warning, std::io::stderr().is_terminal());
+        return Some(format!("{label} {}", crate::table::clean(notice)));
     }
     let what = name
         .strip_prefix(PREFIX)

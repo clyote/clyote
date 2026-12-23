@@ -4,6 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clyote_core::ValidatedConfiguration;
+use clyote_core::secrets::expiry::Expiring;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::table;
 use serde_json::Value;
@@ -87,12 +88,15 @@ fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
     match read {
         Ok((loaded, document)) => {
             let secrets = secret_names(&document);
+            let expiring = clyote_core::secrets::expiry::of_file(file);
             if json {
-                println!("{}", summary(&loaded, &document, &secrets));
+                let mut summary = summary(&loaded, &document, &secrets);
+                mark_expiry(&mut summary, &expiring);
+                println!("{summary}");
             } else if table::at_terminal() {
                 match terminal_lines(&document, &loaded, &secrets) {
                     Ok(lines) => {
-                        for line in lines {
+                        for line in lines.into_iter().chain(expiry_lines(&expiring)) {
                             println!("{line}");
                         }
                     }
@@ -103,6 +107,9 @@ fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
                 }
             } else {
                 for line in program_lines(&loaded, &secrets) {
+                    println!("{line}");
+                }
+                for line in expiry_lines(&expiring) {
                     println!("{line}");
                 }
                 for line in super::notify::lines(&document, Some(&loaded)) {
@@ -372,6 +379,34 @@ fn overview_lines(
         lines.extend(indented(&stages));
     }
     Ok(lines)
+}
+
+/// The date of each secret that has one, under `secret_expiry`.
+fn mark_expiry(summary: &mut Value, expiring: &[Expiring]) {
+    if !expiring.is_empty() {
+        summary["secret_expiry"] = expiring
+            .iter()
+            .map(|secret| {
+                serde_json::json!({
+                    "owner": secret.owner,
+                    "secret_name": secret.name,
+                    "expires_on": secret.expires_on.to_string(),
+                })
+            })
+            .collect();
+    }
+}
+
+fn expiry_lines(expiring: &[Expiring]) -> Vec<String> {
+    expiring
+        .iter()
+        .map(|secret| {
+            table::clean(&format!(
+                "expires: {} ({}) on {}",
+                secret.name, secret.owner, secret.expires_on
+            ))
+        })
+        .collect()
 }
 
 /// The names the Pipeline gives its secrets, of the source and of the destination, never the

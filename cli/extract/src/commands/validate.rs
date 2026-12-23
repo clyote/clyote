@@ -417,6 +417,7 @@ impl Checked {
 /// `clyote validate pipeline`: the Pipeline's documents, then its stages, or the one stage `stage`
 /// names.
 fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
+    super::expiry::warn(pipeline);
     match load(pipeline, stage) {
         Ok(checked) if json => {
             println!("{}", checked.json());
@@ -663,6 +664,11 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
             return EXIT_NOT_STARTED;
         }
     };
+    for entry in &project.entries {
+        if !entry.is_transform() {
+            super::expiry::warn(Some(&entry.pipeline));
+        }
+    }
     let checks = super::serve::transform::check_transforms(&project);
     if !checks.failures.is_empty() {
         if json {

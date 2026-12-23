@@ -8,6 +8,8 @@
 //! Backends: `EnvSecrets` reads `env:NAME` references from the process environment and, for a
 //! local command, from the project's `.env` (`dotenv`); `LocalSecrets` reads a bounded local
 //! JSON file.
+//!
+//! A secret of a Pipeline can also say when it expires (`expiry`).
 
 use std::{
     ops::Deref,
@@ -16,6 +18,7 @@ use std::{
 
 pub mod dotenv;
 mod env;
+pub mod expiry;
 mod local;
 mod slash_path;
 

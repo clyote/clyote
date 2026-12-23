@@ -325,6 +325,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--destination <id>` | An id `list destinations` shows as available. Without it, without a terminal, the Pipeline has no destination and cannot `run`. |
 | `--source-value NAME=VALUE`, `--destination-value NAME=VALUE` | A non-secret value. `NAME` is the property name, dotted for a nested property. The text is read as the schema's `type` says, so numbers and booleans keep their type. Repeatable. |
 | `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
+| `--source-secret-expires NAME=YYYY-MM-DD`, `--destination-secret-expires NAME=YYYY-MM-DD` | The day that secret expires: it is written as a block of `from` and `expires_on`, and commands warn from 14 days before. See [when a key expires](../operations/pipeline-keys.md#when-a-key-expires). Repeatable. |
 | `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
 | `--all` | Select every static stream. This is also the default when no `--stream` is given. |
 | `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. |
@@ -667,6 +668,7 @@ directory for a Pipeline kept there.
 
 When a source answers 401 or 403, the message names the secrets the source used and their references,
 never a value. For a manifest that sends no credential, it says that none is registered and how to add one.
+On a 401, a secret whose `expires_on` has come is said to have probably expired.
 
 ## Run output
 

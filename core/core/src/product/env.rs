@@ -137,6 +137,8 @@ pub const TEST_HOLD_AT: &str = "CLYOTE_TEST_HOLD_AT";
 pub const TEST_CA_CERT: &str = "CLYOTE_TEST_CA_CERT";
 /// Set to make a debug build's source client refuse private, loopback and metadata destinations.
 pub const TEST_EGRESS_STRICT: &str = "CLYOTE_TEST_EGRESS_STRICT";
+/// The day a debug build counts the expiry of a secret from, as `YYYY-MM-DD`, in place of today.
+pub const TEST_TODAY: &str = "CLYOTE_TEST_TODAY";
 
 /// What the crash point variable `variable` ([`TEST_ABORT_AT`] or [`TEST_HOLD_AT`]) holds in a
 /// test build: a debug build, or one with the `crash-points` feature.
@@ -199,6 +201,7 @@ pub const ALL: &[&str] = &[
     TEST_HOLD_AT,
     TEST_CA_CERT,
     TEST_EGRESS_STRICT,
+    TEST_TODAY,
 ];
 
 #[cfg(test)]

@@ -13,7 +13,10 @@ use super::{Files, Problem, print_problems, yaml};
 mod database;
 mod fill;
 mod guided;
-use fill::{ToFill, ask_value, fallback, fill_secrets, put_answer, suggestion, to_fill_lines};
+use fill::{
+    ToFill, ask_value, fallback, fill_secrets, put_answer, read_expiries, suggestion,
+    to_fill_lines, unmatched_expiries, written_secrets,
+};
 pub(crate) use guided::{split_url, stream_name_of};
 
 use crate::commands::{
@@ -31,6 +34,7 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::view;
 use serde_json::{Map, Value, json};
 use std::{
+    collections::BTreeMap,
     io::IsTerminal,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -78,12 +82,18 @@ pub(crate) struct CreateArgs {
     /// A secret of the source, given as a reference: NAME=env:VARIABLE or NAME=projects/P/secrets/S/versions/V. Repeatable.
     #[arg(long = "source-secret", value_name = "NAME=REFERENCE")]
     source_secret: Vec<String>,
+    /// The day a secret of the source expires: NAME=YYYY-MM-DD. A warning starts 14 days before. Repeatable.
+    #[arg(long = "source-secret-expires", value_name = "NAME=YYYY-MM-DD")]
+    source_secret_expires: Vec<String>,
     /// A non-secret value of the destination, NAME=VALUE; NAME is dotted for a nested property. Repeatable.
     #[arg(long = "destination-value", value_name = "NAME=VALUE")]
     destination_value: Vec<String>,
     /// A secret of the destination, given as a reference, NAME=REFERENCE. Repeatable.
     #[arg(long = "destination-secret", value_name = "NAME=REFERENCE")]
     destination_secret: Vec<String>,
+    /// The day a secret of the destination expires, NAME=YYYY-MM-DD. Repeatable.
+    #[arg(long = "destination-secret-expires", value_name = "NAME=YYYY-MM-DD")]
+    destination_secret_expires: Vec<String>,
     /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With --url, NAME=PATH also says
     /// where the list is under it.
     #[arg(long = "stream", value_name = "NAME[:MODE]")]
@@ -328,6 +338,8 @@ fn refused(message: impl Into<String>) -> Vec<Problem> {
 struct Block {
     config: Map<String, Value>,
     secrets: Map<String, Value>,
+    /// The day each of those secrets that has one expires, by name.
+    expires: BTreeMap<String, String>,
 }
 
 impl Block {
@@ -773,7 +785,9 @@ fn create(
         }
     };
     if args.destination.is_none()
-        && (!args.destination_value.is_empty() || !args.destination_secret.is_empty())
+        && !(args.destination_value.is_empty()
+            && args.destination_secret.is_empty()
+            && args.destination_secret_expires.is_empty())
     {
         return Err(vec![Problem::new(
             "CLY-VALUE-UNKNOWN",
@@ -807,6 +821,18 @@ fn create(
             )
         })
         .unwrap_or_default();
+    read_expiries(
+        Role::Source,
+        &args.source_secret_expires,
+        &mut source_block,
+        &mut problems,
+    );
+    read_expiries(
+        Role::Destination,
+        &args.destination_secret_expires,
+        &mut destination_block,
+        &mut problems,
+    );
     if !problems.is_empty() {
         return Err(problems);
     }
@@ -879,6 +905,7 @@ fn create(
         );
         let (found, missing) = check_block(role, &side.id, &side.schema, &side.descriptions, block);
         problems.extend(found);
+        problems.extend(unmatched_expiries(role, block));
         missing_all.extend(missing.iter().map(|value| missing_problem(&side.id, value)));
     }
     problems.extend(missing_all);
@@ -1042,7 +1069,7 @@ fn create(
             value["config"] = Value::Object(block.config.clone());
         }
         if !block.secrets.is_empty() {
-            value["secrets"] = Value::Object(block.secrets.clone());
+            value["secrets"] = Value::Object(written_secrets(block));
         }
         value
     };
@@ -1390,6 +1417,14 @@ fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) ->
         }
         for text in texts {
             parts.push(format!("{flag} {}", quote(&text)));
+        }
+        if secrets {
+            for (name, date) in &block.expires {
+                parts.push(format!(
+                    "{flag}-expires {}",
+                    quote(&format!("{name}={date}"))
+                ));
+            }
         }
     }
     for stream in &args.stream {

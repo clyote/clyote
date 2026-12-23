@@ -30,6 +30,7 @@ pub(crate) struct ReadResult {
 }
 
 pub(crate) fn read(args: ReadArgs) -> ExitCode {
+    super::expiry::warn(args.pipeline.as_deref());
     match checked_read(args) {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(exit) => exit.0,

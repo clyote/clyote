@@ -183,6 +183,7 @@ key. The record's event name is the `event` field.
 | `file_key` | `file_key` | the run did not stop in a raw-file landing, the key is not 1 to 256 bytes of printable ASCII (the event keeps no key then), or the key reaching the exporter is longer than 256 bytes (the attribute is dropped, the event is exported whole) |
 | `step` | `step` | the event is not a failed run event |
 | `component` | `component` | the event is not a failed run event |
+| `secret_name`, `expires_on`, `days_left` | the same names | the event is not `clyote_secret_expiring` |
 | `trace_id`, `span_id` | `trace_id`, `span_id` | no valid span is active when the event is emitted |
 
 A field that is `null`, a list or an object produces no attribute; the body keeps it as it is.
@@ -255,7 +256,7 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_raw_folder_refused`, `clyote_flat_parts_publication_pending`,
 `clyote_store_etag_unreadable`, `clyote_partition_states_evicted`,
 `clyote_partition_state_budget_exceeded`, `clyote_cursor_beyond_ceiling`, `clyote_response_ignored`,
-`clyote_more_pages`, `clyote_cursor_warning`, `clyote_parallel_adjusted`,
+`clyote_more_pages`, `clyote_cursor_warning`, `clyote_parallel_adjusted`, `clyote_secret_expiring`,
 `clyote_file_retry`,
 `clyote_secret_rotation_failed`, `clyote_telemetry_exporter_failed`,
 `clyote_destination_retry`, `clyote_destination_cleanup_failed`, `clyote_step_failed`,
@@ -293,7 +294,8 @@ partition-state events; `signal`, `failures`, `items_lost`, `dropped` and `suppr
 `missing`, `weak` or `unknown form`. On every other event `reason` stays a closed token. A free-text
 `reason`, such as the one of `clyote_raw_folder_refused`, is dropped. The fields of the existing
 list (`run_id`, `pipeline_id`, `error_code`, `component`, `step`, `file_key` and the others) are
-unchanged.
+unchanged. `owner`, `secret_name`, `expires_on`, `days_left` and `notice` are kept only on
+`clyote_secret_expiring`.
 
 **Events through the shared emitter.** These events now pass the level filter and the log export
 like every other event. Before, each was written straight to stderr and never exported.
@@ -303,6 +305,7 @@ like every other event. Before, each was written straight to stderr and never ex
 | `clyote_serve_stage_not_run` | `NOTICE` | `pipeline_id`, `stage` | `clyote serve` will not run an enrich stage, which does not say `serve: true`; once for each, at start |
 | `clyote_parallel_adjusted` | `WARNING` | `pipeline_id`, `reason`, `notice` | a run with `extract.parallel` or `--parallel` reads or writes something one at a time, or fewer at once than asked; `reason` is a closed token and `notice` the sentence. `clyote serve` forwards `pipeline_id` and `reason` |
 | `clyote_notify_not_delivered` | `WARNING` | `pipeline_id`, `run_id`, `operation`, `code` (`CLY-NOTIFY-NOT-DELIVERED`), `reason`, `remedy` | a `notify` target did not get its notice, or the run history could not be read for `recovery`; `operation` is the event and `reason` a closed token. The address is never written. The run is unchanged |
+| `clyote_secret_expiring` | `WARNING` | `pipeline_id`, `owner`, `secret_name`, `expires_on`, `days_left`, `notice` | `validate`, `check`, `sample` or `run` found a secret whose `expires_on` is at most 14 days away or has passed, once for each such secret of the Pipeline; `owner` is `source`, `destination` or `transform.ID` and `enrich.ID`, `notice` is the line a person reads, and `days_left` is negative after the date. No value and no reference is written. The exit code is unchanged |
 | `clyote_serve_listening` | `NOTICE` | `address`, `port` | `clyote serve` bound its listener, once per process; with `--port 0` it holds the port the system chose |
 | `clyote_serve_unauthorized` | `WARNING` | `method`, `route`, `reason` (`token_rejected`), `suppressed` | a request failed the token check |
 | `clyote_store_etag_unreadable` | `ERROR` | `provider`, `operation`, `object`, `reason` | an object store client refused an ETag; the line goes to the process's event sink, the one the run index warnings use |

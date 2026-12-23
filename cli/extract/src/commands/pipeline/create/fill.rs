@@ -1,10 +1,11 @@
 //! The values nobody gave on the command line: the question at a terminal, the reference written
 //! for a required secret, and the lines that say what is left to set.
 use super::super::interactive::{Prompter, ask_with_attempts};
-use super::{Block, Done, check_block, choices, plain, typed};
+use super::{Block, Done, Problem, check_block, choices, plain, typed};
 use crate::commands::values::{Role, ValueDescription};
 use clyote_core::execution::valid_secret_reference;
-use serde_json::{Value, json};
+use clyote_core::secrets::expiry;
+use serde_json::{Map, Value, json};
 use std::path::Path;
 
 /// One reference `create pipeline` wrote for the person to give a value.
@@ -160,6 +161,79 @@ pub(super) fn ask_value(
             _ => Ok(Some(given)),
         }
     })
+}
+
+/// Read the `--*-secret-expires` flags of one block.
+pub(super) fn read_expiries(
+    role: Role,
+    given: &[String],
+    block: &mut Block,
+    problems: &mut Vec<Problem>,
+) {
+    for text in given {
+        let read = text
+            .split_once('=')
+            .filter(|(name, day)| !name.is_empty() && expiry::date(day).is_some());
+        let repeated = match read {
+            Some((name, day)) => block
+                .expires
+                .insert(name.to_owned(), day.to_owned())
+                .is_some(),
+            None => false,
+        };
+        if read.is_none() || repeated {
+            problems.push(expiry_problem(
+                role,
+                format!(
+                    "{}-expires expects NAME=YYYY-MM-DD, once for each name.",
+                    role.secret_flag()
+                ),
+            ));
+        }
+    }
+}
+
+/// An expiry whose name no secret of the block has.
+pub(super) fn unmatched_expiries(role: Role, block: &Block) -> Vec<Problem> {
+    block
+        .expires
+        .keys()
+        .filter(|name| !block.secrets.contains_key(*name))
+        .map(|name| {
+            expiry_problem(
+                role,
+                format!(
+                    "{}-expires names {name}, and no secret of that name is given or required.",
+                    role.secret_flag()
+                ),
+            )
+        })
+        .collect()
+}
+
+fn expiry_problem(role: Role, message: String) -> Problem {
+    Problem::new(
+        "CLY-VALUE-INVALID",
+        "pipeline",
+        format!("/extract/{}/secrets", role.as_str()),
+        message,
+    )
+}
+
+/// The `secrets` of a block as the file writes them: one line each, or a block of `from` and
+/// `expires_on` for a secret with a date.
+pub(super) fn written_secrets(block: &Block) -> Map<String, Value> {
+    block
+        .secrets
+        .iter()
+        .map(|(name, reference)| {
+            let written = match block.expires.get(name) {
+                Some(day) => json!({"from": reference, "expires_on": day}),
+                None => reference.clone(),
+            };
+            (name.clone(), written)
+        })
+        .collect()
 }
 
 /// What a person still has to set, and where: the last lines of the answer.

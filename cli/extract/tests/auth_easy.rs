@@ -79,6 +79,11 @@ impl Project {
     /// A project whose Pipeline `orders` reads `api`, made with the commands: no flag names the
     /// secret. `auth` is what `create manifest` is told of the API's authentication.
     fn new(api: &Api, auth: &str) -> (Self, String) {
+        Self::with(api, auth, &[])
+    }
+
+    /// [`Self::new`] with more flags for `create pipeline`.
+    fn with(api: &Api, auth: &str, flags: &[&str]) -> (Self, String) {
         let path = std::env::temp_dir().join(format!(
             "clyote-auth-easy-{}-{}",
             std::process::id(),
@@ -109,23 +114,22 @@ impl Project {
             &[],
         ));
         let store = format!("path={}", project.0.join("data").display());
-        let created = succeeded(&project.run(
-            &[
-                "create",
-                "pipeline",
-                "orders",
-                "--source",
-                "orders-api",
-                "--destination",
-                "local",
-                "--destination-value",
-                &store,
-                "--destination-value",
-                "format=jsonl",
-                "--yes",
-            ],
-            &[],
-        ));
+        let mut create = vec![
+            "create",
+            "pipeline",
+            "orders",
+            "--source",
+            "orders-api",
+            "--destination",
+            "local",
+            "--destination-value",
+            &store,
+            "--destination-value",
+            "format=jsonl",
+            "--yes",
+        ];
+        create.extend_from_slice(flags);
+        let created = succeeded(&project.run(&create, &[]));
         // The test API is plain HTTP on loopback: the manifest names it, the Pipeline lists it.
         let text = std::fs::read_to_string(project.0.join(manifest)).unwrap();
         let local = format!("http://127.0.0.1:{}/v1/", api.port);
@@ -162,6 +166,7 @@ impl Project {
             .env("no_proxy", "127.0.0.1,localhost")
             .env_remove("CLYOTE_DOTENV")
             .env_remove("CLYOTE_CONTROL_BUCKET")
+            .env_remove("CLYOTE_TEST_TODAY")
             .env_remove(VARIABLE)
             .envs(environment.iter().copied())
             .output()
@@ -302,5 +307,98 @@ fn a_403_of_a_source_with_no_key_says_how_to_register_one() {
             text.contains("This source has no key registered, and the API seems to ask for one (a 403 can have other reasons)."),
             "{arguments:?}: {text}"
         );
+    }
+}
+
+#[test]
+fn a_secret_that_expires_is_warned_about_from_fourteen_days_before_and_the_command_goes_on() {
+    let api = Api::start(401);
+    let (project, _) = Project::with(
+        &api,
+        "bearer",
+        &["--source-secret-expires", "api_token=2031-03-15"],
+    );
+    let document: Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(project.0.join(PIPELINE)).unwrap())
+            .unwrap();
+    assert_eq!(
+        document["extract"]["source"]["secrets"]["api_token"],
+        json!({"from": format!("env:{VARIABLE}"), "expires_on": "2031-03-15"})
+    );
+    let event = "\"event\":\"clyote_secret_expiring\"";
+    let near: &[(&str, &str)] = &[(VARIABLE, KEY), ("CLYOTE_TEST_TODAY", "2031-03-06")];
+    for arguments in [
+        &["validate", "orders"][..],
+        &["check", "orders"],
+        &["sample", "orders"],
+        &["sample", "orders", "--all"],
+        &["run", "orders"],
+    ] {
+        let text = succeeded(&project.run(arguments, near));
+        assert_eq!(text.matches(event).count(), 1, "{arguments:?}: {text}");
+        assert!(
+            text.contains("\"severity\":\"WARNING\""),
+            "{arguments:?}: {text}"
+        );
+        assert!(text.contains("\"days_left\":9"), "{arguments:?}: {text}");
+        no_key_in(&text);
+    }
+    let text = succeeded(&project.run(&["validate", "orders", "--log-format", "human"], near));
+    assert!(
+        text.contains("Warning: api_token expires in 9 days"),
+        "{text}"
+    );
+    let early = [("CLYOTE_TEST_TODAY", "2031-02-28")];
+    let text = succeeded(&project.run(&["validate", "orders"], &early));
+    assert!(!text.contains(event), "{text}");
+
+    // After the date the run still tries.
+    let past = [(VARIABLE, KEY), ("CLYOTE_TEST_TODAY", "2031-03-20")];
+    let before = api.requests();
+    let text = succeeded(&project.run(&["run", "orders", "--log-format", "human"], &past));
+    assert!(api.requests() > before, "{text}");
+    assert!(
+        text.contains("Warning: api_token expired 5 days ago"),
+        "{text}"
+    );
+    let probably = "`api_token` has `expires_on` 2031-03-15: the key has probably expired.";
+    let refused = [(VARIABLE, WRONG_KEY), ("CLYOTE_TEST_TODAY", "2031-03-20")];
+    for arguments in [&["check", "orders"][..], &["run", "orders"]] {
+        let text = failed(&project.run(arguments, &refused));
+        assert!(text.contains(probably), "{arguments:?}: {text}");
+        no_key_in(&text);
+    }
+    let refused = [(VARIABLE, WRONG_KEY), ("CLYOTE_TEST_TODAY", "2031-03-06")];
+    let text = failed(&project.run(&["check", "orders"], &refused));
+    assert!(!text.contains("probably expired"), "{text}");
+
+    let shown = succeeded(&project.run(&["show", "pipeline", "orders"], &[]));
+    assert!(
+        shown.contains("expires: api_token (source) on 2031-03-15"),
+        "{shown}"
+    );
+    let shown = succeeded(&project.run(&["show", "pipeline", "orders", "--json"], &[]));
+    assert!(shown.contains("\"secret_expiry\""), "{shown}");
+}
+
+#[test]
+fn an_expiry_of_a_secret_that_is_not_there_is_refused() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    for given in ["nothing=2031-03-15", "api_token=15/03/2031"] {
+        let text = failed(&project.run(
+            &[
+                "create",
+                "pipeline",
+                "again",
+                "--source",
+                "orders-api",
+                "--source-secret-expires",
+                given,
+                "--yes",
+            ],
+            &[],
+        ));
+        assert!(text.contains("CLY-VALUE-INVALID"), "{given}: {text}");
     }
 }

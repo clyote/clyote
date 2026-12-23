@@ -39,6 +39,7 @@ fn names_destination(path: Option<&Path>) -> bool {
 
 pub(crate) fn run(args: CheckArgs) -> ExitCode {
     let execution = &args.execution;
+    super::expiry::warn(execution.pipeline.as_deref());
     let source = (args.only != Some(Side::Destination)).then(|| execute::check(execution));
     // A replay reads a recording and reaches nothing. A pipeline used only to read names no
     // destination, unless one is asked for.

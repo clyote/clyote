@@ -13,6 +13,7 @@ pub(crate) mod destination;
 pub(crate) mod detect;
 pub(crate) mod discover;
 pub(crate) mod execute;
+mod expiry;
 pub(crate) mod explain;
 pub(crate) mod export;
 mod filtered;

@@ -41,7 +41,17 @@ fn words(status: u16, references: &BTreeMap<String, SecretRef>, no_auth: bool) -
         .iter()
         .map(|(name, reference)| format!("`{name}` ({reference})"))
         .collect();
-    Some(format!("Secrets the source used: {}.", used.join(", ")))
+    let mut note = format!("Secrets the source used: {}.", used.join(", "));
+    if status == 401 {
+        for (name, reference) in references {
+            if let Some(date) = crate::secrets::expiry::past(reference) {
+                note.push_str(&format!(
+                    " `{name}` has `expires_on` {date}: the key has probably expired."
+                ));
+            }
+        }
+    }
+    Some(note)
 }
 
 /// What to say beside `diagnostic`, the evidence of a source's refusal.

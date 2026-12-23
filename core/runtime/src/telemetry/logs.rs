@@ -130,7 +130,7 @@ pub(crate) fn exportable(event: &Value) -> Value {
 /// The fields of an event that are also attributes of its OTLP log record, so a collector can
 /// filter on them without reading the body. The keys are the field names as they are: the stderr
 /// line carries the same names at the top level, and the body stays the whole event.
-const ATTRIBUTE_FIELDS: [&str; 11] = [
+const ATTRIBUTE_FIELDS: [&str; 14] = [
     "event",
     "reason",
     "error_code",
@@ -140,6 +140,9 @@ const ATTRIBUTE_FIELDS: [&str; 11] = [
     "file_key",
     "step",
     "component",
+    "secret_name",
+    "expires_on",
+    "days_left",
     "trace_id",
     "span_id",
 ];

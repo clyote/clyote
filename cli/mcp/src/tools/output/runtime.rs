@@ -802,6 +802,7 @@ fn inspect() -> Value {
                 "selected_streams": counter(),
                 "config": {"type": "object"},
                 "secrets": {"type": "array", "items": string()},
+                "secret_expiry": {"type": "array", "items": {"type": "object"}},
                 "quality": {"type": "object"}
             }),
             &["kind", "selected_streams"],
