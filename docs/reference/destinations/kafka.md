@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Full refresh ran against a Redpanda broker; the rest against stand-ins. |
 | Stability | Experimental |
-| Cargo feature | `kafka` |
+| Cargo feature | `kafka` (in the `clyote` executable by default) |
 | Full refresh write modes | `append` |
 | Incremental write modes | `append` (needs a `control` location) |
 | Deduplication | No. A consumer deduplicates on the key of the message plus the control columns in its value: `_clyote_raw_id` is the same for a record in every attempt of one run. |

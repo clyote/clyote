@@ -20,7 +20,7 @@ use clyote_core::sources::{
     SourceRunContext, SourceStreamDefinition, TableSample,
 };
 use duckdb::types::{TimeUnit, ValueRef};
-use duckdb::{AccessMode, Config as DuckConfig, Connection};
+use duckdb::{AccessMode, Connection};
 use serde_json::{Map, Value, json};
 
 use crate::{quote_identifier, valid_local_database_path};
@@ -541,7 +541,9 @@ fn parse_selection(
     Ok(selected)
 }
 
-fn open_source_connection(config: &Map<String, Value>) -> Result<Connection, ExecutionError> {
+pub(crate) fn open_source_connection(
+    config: &Map<String, Value>,
+) -> Result<Connection, ExecutionError> {
     let path = config
         .get("path")
         .and_then(Value::as_str)
@@ -551,7 +553,7 @@ fn open_source_connection(config: &Map<String, Value>) -> Result<Connection, Exe
         .get("read_only")
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    let mut cfg = DuckConfig::default();
+    let mut cfg = crate::connection_config().map_err(|_| ExecutionError::Configuration)?;
     if read_only {
         cfg = cfg
             .access_mode(AccessMode::ReadOnly)

@@ -4,11 +4,16 @@
 #
 #   deploy/build-binaries.sh <output-directory>
 #
+# The `clyote` of a release is the package's default features and `duckdb`, whose engine is linked
+# from the static library that deploy/build-duckdb.sh compiles.
+#
 # Environment:
-#   CLYOTE_FEATURES      replaces the default features of the `clyote` package (see
-#                        docs/operations/build-features.md); empty keeps the package default. A
-#                        list leaves out what it does not name, the command surfaces included:
-#                        name `full`, or a surface, to keep it.
+#   CLYOTE_FEATURES      replaces the features of the release for the `clyote` package (see
+#                        docs/operations/build-features.md); empty keeps them. A list leaves out
+#                        what it does not name, the command surfaces included: name `full`, or a
+#                        surface, to keep it.
+#   DUCKDB_LIB_DIR       the output directory of deploy/build-duckdb.sh; needed when the build
+#                        holds DuckDB
 #   BINARY_LIST          the list file; defaults to release-binaries.txt beside this script.
 #   CARGO                the cargo command; defaults to `cargo`. The tests replace it.
 #   CARGO_TARGET_DIR     where cargo writes; defaults to `target` under the repository root.
@@ -36,6 +41,26 @@ list=${BINARY_LIST:-$here/release-binaries.txt}
 cargo=${CARGO:-cargo}
 target_dir=${CARGO_TARGET_DIR:-$repository/target}
 [[ -f $list ]] || { echo "build-binaries: no binary list at $list" >&2; exit 2; }
+
+# Whether a `clyote` of this feature list (empty: the release) holds DuckDB.
+holds_duckdb() {
+  local listed=",${1// /,},"
+  [[ -z $1 || $listed == *,duckdb,* || $listed == *,local,* ]]
+}
+
+# DuckDB is linked statically: nothing is installed beside the executable.
+link_duckdb() {
+  if [[ -z ${DUCKDB_LIB_DIR:-} || ! -f $DUCKDB_LIB_DIR/libduckdb_static.a ]]; then
+    echo "build-binaries: this build holds DuckDB: run deploy/build-duckdb.sh <directory> and set DUCKDB_LIB_DIR to it, or name a list without \`duckdb\` in CLYOTE_FEATURES" >&2
+    exit 2
+  fi
+  DUCKDB_LIB_DIR=$(cd "$DUCKDB_LIB_DIR" && pwd)
+  export DUCKDB_LIB_DIR DUCKDB_STATIC=1
+  # On Linux the C++ standard library is inside libduckdb_static.a. macOS has its own, linked here.
+  if [[ $(uname -s) == Darwin ]]; then
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-lc++"
+  fi
+}
 
 features_of() {
   case $1 in
@@ -67,6 +92,11 @@ while read -r package binary names; do
   build=("$cargo" build --locked --release --package "$package")
   if [[ -n $features ]]; then
     build+=(--no-default-features --features "$features")
+  elif [[ $package == clyote ]]; then
+    build+=(--features duckdb)
+  fi
+  if [[ $package == clyote ]] && holds_duckdb "$features"; then
+    link_duckdb
   fi
   settings=$(release_settings_of "$package" "$features")
   if [[ -n $settings ]]; then

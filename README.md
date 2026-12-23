@@ -43,7 +43,7 @@ The script checks the download against its SHA-256, puts one executable in `~/.l
 
 - **Archive.** Take the one for your platform from a [release](https://github.com/clyote/clyote/releases), check it with its `.sha256` file and unpack it.
 - **Container image.** `ghcr.io/clyote/clyote:X.Y.Z`, signed; there is no `latest` tag. [Verify it](docs/operations/release.md#verify-a-published-image) before you pin it.
-- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles everything, which took 48 minutes on a machine with 2 cores. This is also how you [add features](docs/operations/build-features.md).
+- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles everything but DuckDB, which takes long: an earlier, smaller build took 48 minutes on a machine with 2 cores. This is also how you [choose the adapters](docs/operations/build-features.md) of your own build.
 
 </details>
 
@@ -344,13 +344,12 @@ For [local directories and GCS](docs/reference/delivery-guarantees.md#what-a-com
 
 <a id="sources"></a>
 
-**The default build**, which the archives and the image hold, reads HTTP APIs, files and the databases marked below, and writes to every stable destination but DuckDB. The rest are [Cargo features](docs/operations/build-features.md) you add when you build from source.
+**The release archives, Homebrew and the container image hold every source and destination below**, so using one takes no build. `cargo install clyote` builds all of them but DuckDB, and a build of your own can leave adapters out ([build features](docs/operations/build-features.md)).
 
-| | Default build | With a feature |
+| | Stable | Experimental |
 |---|---|---|
-| **[Destinations](docs/reference/destinations/README.md)**, stable | Local directory, GCS, S3, Azure Blob Storage, BigQuery, PostgreSQL, MySQL, SQL Server; `devnull`, which discards records | DuckDB |
-| **Destinations**, experimental | none | ClickHouse, Databricks, Snowflake, Redshift, Google Sheets, Pub/Sub, Kafka; Iceberg tables on object storage |
-| **[Sources](docs/reference/sources/README.md)** | HTTP APIs; [files](docs/reference/sources/files.md) in a local directory, GCS, S3 or Azure; PostgreSQL, MySQL, SQL Server, BigQuery. SQL Server and BigQuery are experimental | DuckDB; Google Sheets, experimental |
+| **[Destinations](docs/reference/destinations/README.md)** | Local directory, GCS, S3, Azure Blob Storage, BigQuery, PostgreSQL, MySQL, SQL Server, DuckDB; `devnull`, which discards records | ClickHouse, Databricks, Snowflake, Redshift, Google Sheets, Pub/Sub, Kafka; Iceberg tables on object storage |
+| **[Sources](docs/reference/sources/README.md)** | HTTP APIs; [files](docs/reference/sources/files.md) in a local directory, GCS, S3 or Azure; PostgreSQL, MySQL, DuckDB | SQL Server, BigQuery, Google Sheets |
 
 `clyote list destinations` shows what your build holds. The index pages state two separate facts for each type:
 

@@ -38,6 +38,8 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'deploy/Dockerfile'
+      - 'deploy/build-binaries.sh'
+      - 'deploy/build-duckdb.sh'
       - '.github/workflows/memory-gate.yml'
 defaults:
   run:
@@ -113,6 +115,7 @@ jobs:
             target/memory-gate/evidence-512
             target/memory-gate/evidence-1024
             target/memory-gate/build-clyote.log
+            target/memory-gate/build-duckdb.log
             target/memory-gate/build.jsonl
             target/memory-gate/ci
           if-no-files-found: warn

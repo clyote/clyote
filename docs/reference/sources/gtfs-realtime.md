@@ -9,7 +9,7 @@ alerts. It is an `api` source, so a Pipeline names it by id like any manifest; t
 | Fact | gtfs-realtime |
 |---|---|
 | Status | Experimental. |
-| Cargo feature | `protobuf` (not in the default build; `grpc` includes it). |
+| Cargo feature | `protobuf` (in the `clyote` executable by default; `grpc` includes it). |
 | Sync modes | `full_refresh`, `incremental` (the cursor is the time in the feed header). |
 | Change capture | No. |
 | What a stream is | One feed URL of the publisher: `vehicle_positions`, `trip_updates` or `alerts`. A record is one entity of the feed. |

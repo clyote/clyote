@@ -11,7 +11,7 @@ The `bigquery` source type reads tables of a BigQuery dataset. A stream with a `
 | Fact | bigquery |
 |---|---|
 | Status | Experimental. |
-| Cargo feature | `bigquery` |
+| Cargo feature | `bigquery` (in the `clyote` executable by default) |
 | Sync modes | `full_refresh`; `incremental` when the stream declares a `cursor_field` (or uses change capture). |
 | Change capture | Yes. `replication_method: cdc`, by `CHANGES()` (table option `enable_change_history`). Experimental. |
 | What a stream is | One table. |

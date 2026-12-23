@@ -92,6 +92,6 @@ answers `304` is not known from here: it is unverified until a run against it sh
 
 ## Reading it
 
-The decoder needs the `protobuf` Cargo feature, which is not in the default build:
-`cargo build -p clyote --features protobuf` (the `grpc` feature includes it). A build without it
+The decoder is in the `protobuf` Cargo feature, which `clyote` holds by default (the `grpc` feature includes
+it). A build without it
 loads and validates the manifest and refuses to read a feed with `CLY-EXECUTION-UNSUPPORTED`.

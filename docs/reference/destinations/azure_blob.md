@@ -35,10 +35,11 @@ this destination as unproven until it runs against a real storage account.
 
 ## Build
 
-The destination exists only in a build with the `azure` feature:
+The destination is in the `azure` feature, which the `clyote` executable holds by default. A build of your
+own without the defaults names it:
 
 ```sh
-cargo build --locked -p clyote --features azure
+cargo build --locked -p clyote --no-default-features --features http,azure
 ```
 
 The feature turns on `http` (the client runs on the workspace HTTP stack, with rustls) and the

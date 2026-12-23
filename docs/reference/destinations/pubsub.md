@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Stand-ins only. Not run against the live service. |
 | Stability | Experimental |
-| Cargo feature | `pubsub` |
+| Cargo feature | `pubsub` (in the `clyote` executable by default) |
 | Full refresh write modes | `append` |
 | Incremental write modes | `append` (needs a `control` location) |
 | Deduplication | No. A subscriber deduplicates on the `_clyote_raw_id` attribute, which is the same for a record in every attempt of one run. |

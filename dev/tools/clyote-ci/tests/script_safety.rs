@@ -696,6 +696,8 @@ fn every_package_with_features_is_built_and_tested_with_all_features_and_with_it
     // The default features, where a test gated on the absence of a feature runs. `clyote-runtime`
     // has no default features and the matrix names that as `--no-default-features`.
     assert_eq!(actions_with(&calls, "clyote-extract", &[]), full);
+    // The operator commands alone: what they say without an adapter the binary holds.
+    assert_eq!(actions_with(&calls, "clyote-ops", &[]), full);
     // The product binary: every surface in it, and the slim build without them.
     assert_eq!(actions_with(&calls, "clyote", &[]), full);
     assert_eq!(
