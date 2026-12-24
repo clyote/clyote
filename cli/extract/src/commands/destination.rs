@@ -289,6 +289,14 @@ fn reach(
     if let Some(registered) = clyote_core::destinations::registered(destination_type) {
         let document = super::selected_pipeline(pipeline)
             .map_err(|failure| failure.to_string().trim_end().to_owned())?;
+        // A stage's local destination without a `path` takes the one the load gives it.
+        if let Ok(written) = clyote_core::read_document_value(&document, "pipeline")
+            && let Some(id) = written.get("id").and_then(serde_json::Value::as_str)
+        {
+            registered
+                .contract
+                .default_settings(id, Some(&document), &mut destination);
+        }
         registered
             .contract
             .resolve_document(&document, &mut destination)

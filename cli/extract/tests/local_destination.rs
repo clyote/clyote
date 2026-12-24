@@ -179,17 +179,17 @@ fn validate_accepts_an_absolute_path_and_touches_no_file() {
 }
 
 #[test]
-fn validate_refuses_a_missing_path_with_a_clear_diagnostic() {
+fn validate_refuses_a_missing_path_when_no_root_can_be_derived() {
     let workspace = Workspace::new("validate-missing");
-    // With no home folder there is no default, and `path` is required.
+    // A relative `CLYOTE_CONFIG_DIR` names no root, and it wins over the project.
     let (code, report) = validate_in(&workspace, &destination_document(""), |command| {
-        command.env_remove("HOME").env_remove("CLYOTE_CONFIG_DIR");
+        command.env("CLYOTE_CONFIG_DIR", "relative");
     });
     assert_eq!(code, Some(2), "{report}");
     assert_eq!(
         codes(&report),
         [(
-            "CLY-VALUE-REQUIRED".to_owned(),
+            "CLY-DESTINATION-PATH-REQUIRED".to_owned(),
             "/destination/config/path".to_owned()
         )]
     );
@@ -207,9 +207,14 @@ fn at_home(command: &mut Command, home: &Path) {
         .env_remove("CLYOTE_TEST_EGRESS_STRICT");
 }
 
-/// `clyote run` of the Pipeline `local-test`, whose local destination names no `path`.
+/// `clyote run` of the Pipeline `local-test`, whose local destination names no `path`, in the
+/// environment `adjust` leaves the command in.
 #[cfg(unix)]
-fn run_without_path(workspace: &Workspace, home: &Path, api_port: u16) -> Output {
+fn run_without_path(
+    workspace: &Workspace,
+    api_port: u16,
+    adjust: impl FnOnce(&mut Command),
+) -> Output {
     let source = workspace.write("source.yaml", &api_source(api_port));
     let pipeline = workspace.write(
         "pipeline.yaml",
@@ -232,22 +237,88 @@ fn run_without_path(workspace: &Workspace, home: &Path, api_port: u16) -> Output
         "--destination".to_owned(),
         destination.to_string_lossy().into_owned(),
     ]));
-    at_home(&mut command, home);
+    adjust(&mut command);
     command.output().expect("run clyote")
+}
+
+/// The files of one readable folder, by name, without the one that names its owner.
+fn table_files(folder: &Path) -> Vec<String> {
+    let mut names = std::fs::read_dir(folder)
+        .unwrap_or_else(|error| panic!("{}: {error}", folder.display()))
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name != ".owner.json")
+        .collect::<Vec<_>>();
+    names.sort();
+    names
 }
 
 #[cfg(unix)]
 #[test]
-fn a_destination_without_a_path_writes_under_the_home_folder_for_its_owner_alone() {
+fn a_destination_without_a_path_writes_control_and_data_in_the_project() {
+    let workspace = Workspace::new("project");
+    let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
+    let output = run_without_path(&workspace, api.port, |_| {});
+    succeeded(&output);
+    let (_, pipeline) = document_args::last_documents().expect("the composed Pipeline");
+    let project = pipeline
+        .parent()
+        .and_then(Path::parent)
+        .expect("the Pipeline is in pipelines/")
+        .canonicalize()
+        .unwrap();
+    assert!(project.join("control/local-test/objects").is_dir());
+    assert_eq!(
+        table_files(&project.join("data/local-test/items")),
+        ["part-00000000.parquet"],
+        "{}",
+        rendered(&output)
+    );
+}
+
+/// A run killed between its commit and the publication of its table leaves the table as it was;
+/// the next run publishes it, and a later view replaces its file under a new number.
+#[cfg(unix)]
+#[test]
+fn a_table_follows_the_commit_and_the_next_run_repairs_it() {
+    let workspace = Workspace::new("crash");
+    let root = workspace.0.join("root");
+    let table = root.join("data/local-test/items");
+    let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
+    let configured = |command: &mut Command| {
+        command.env("CLYOTE_CONFIG_DIR", &root);
+    };
+    let output = run_without_path(&workspace, api.port, |command| {
+        configured(command);
+        command.env("CLYOTE_TEST_ABORT_AT", "before_flat_parts");
+    });
+    assert!(!output.status.success(), "{}", rendered(&output));
+    assert!(root.join("control/local-test/objects").is_dir());
+    assert!(table_files(&table).is_empty(), "{}", rendered(&output));
+
+    succeeded(&run_without_path(&workspace, api.port, configured));
+    assert_eq!(table_files(&table), ["part-00000000.parquet"]);
+
+    // A person's file stays through the replacement of the view.
+    std::fs::write(table.join("notes.txt"), "mine").unwrap();
+    *api.rows.lock().unwrap() = vec![row(2, "b", "2026-01-03T00:00:00Z")];
+    succeeded(&run_without_path(&workspace, api.port, configured));
+    assert_eq!(table_files(&table), ["notes.txt", "part-00000001.parquet"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_folders_of_the_configuration_root_are_for_their_owner_alone() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let workspace = Workspace::new("home");
     let home = workspace.0.join("home");
     std::fs::create_dir(&home).unwrap();
-
-    let (code, report) = validate_in(&workspace, &destination_document(""), |command| {
+    let configured = |command: &mut Command| {
         at_home(command, &home);
-    });
+        command.env("CLYOTE_CONFIG_DIR", home.join(".clyote"));
+    };
+
+    let (code, report) = validate_in(&workspace, &destination_document(""), configured);
     assert_eq!(code, Some(0), "{report}");
     assert_eq!(
         std::fs::read_dir(&home).unwrap().count(),
@@ -256,13 +327,16 @@ fn a_destination_without_a_path_writes_under_the_home_folder_for_its_owner_alone
     );
 
     let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
-    let output = run_without_path(&workspace, &home, api.port);
+    let output = run_without_path(&workspace, api.port, configured);
     succeeded(&output);
-    let store = home.join(".clyote/data/local-test");
-    assert!(store.join("objects").is_dir(), "{}", rendered(&output));
-    for folder in [".clyote", ".clyote/data", ".clyote/data/local-test"] {
+    for folder in [
+        ".clyote",
+        ".clyote/control/local-test",
+        ".clyote/data",
+        ".clyote/data/local-test/items",
+    ] {
         let mode = std::fs::metadata(home.join(folder))
-            .unwrap()
+            .unwrap_or_else(|error| panic!("{folder}: {error}: {}", rendered(&output)))
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o700, "{folder}");
@@ -271,16 +345,18 @@ fn a_destination_without_a_path_writes_under_the_home_folder_for_its_owner_alone
 
 #[cfg(unix)]
 #[test]
-fn a_link_that_leaves_the_home_folder_is_not_written_through() {
+fn a_link_that_leaves_the_configuration_root_is_not_written_through() {
     let workspace = Workspace::new("link");
-    let home = workspace.0.join("home");
+    let root = workspace.0.join("root");
     let outside = workspace.0.join("outside");
-    std::fs::create_dir_all(home.join(".clyote")).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir(&outside).unwrap();
-    std::os::unix::fs::symlink(&outside, home.join(".clyote/data")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("data")).unwrap();
 
     let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
-    let output = run_without_path(&workspace, &home, api.port);
+    let output = run_without_path(&workspace, api.port, |command| {
+        command.env("CLYOTE_CONFIG_DIR", &root);
+    });
     assert_ne!(output.status.code(), Some(0), "{}", rendered(&output));
     assert!(
         rendered(&output).contains("a symbolic link takes"),
@@ -360,8 +436,8 @@ fn the_destination_description_is_the_local_one() {
     let named = |name: &str| values.iter().find(|value| value["name"] == name);
     assert!(named("bucket").is_none());
     assert_eq!(
-        named("path").expect("local asks for a path")["required"],
-        true
+        named("path").expect("local takes a path")["required"],
+        false
     );
 }
 
