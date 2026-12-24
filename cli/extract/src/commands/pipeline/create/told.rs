@@ -87,7 +87,12 @@ pub(super) fn called<'a>(
 }
 
 /// Said among the next commands of a destination that holds rows only.
-const CONTROL_PLACE: &str = "Before the first run, name the place of the control records: a `control` block, or CLYOTE_CONTROL_BUCKET.";
+fn control_place() -> String {
+    format!(
+        "Before the first run, name the place of the control records: a `control` block, or {}.",
+        env::CONTROL_BUCKET
+    )
+}
 
 /// Which file is which, and the commands that come next.
 pub(super) fn summary(done: &Done) -> String {
@@ -118,7 +123,7 @@ pub(super) fn summary(done: &Done) -> String {
         text.push_str(&format!("  {CLI} run {target}\n"));
     }
     if done.needs_control_place {
-        text.push_str(&format!("{CONTROL_PLACE}\n"));
+        text.push_str(&format!("{}\n", control_place()));
     }
     if let Some(why) = why {
         text.push_str(&format!("{why}\n"));
@@ -171,7 +176,7 @@ pub(super) fn summary_steps(done: &Done) -> String {
         text.push_str(&format!("    {CLI} run {target}\n"));
     }
     if done.needs_control_place {
-        text.push_str(&format!("    {CONTROL_PLACE}\n"));
+        text.push_str(&format!("    {}\n", control_place()));
     }
     if let Some(why) = why {
         text.push_str(&format!("    {why}\n"));

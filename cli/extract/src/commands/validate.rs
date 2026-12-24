@@ -134,10 +134,11 @@ fn load_warnings(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> {
             .ok()
             .as_deref(),
     ) {
-        warnings.push(
-            "No place for the control records is given: write a `control` block, or set CLYOTE_CONTROL_BUCKET where it runs (CLY-CONTROL-PLACE-REQUIRED)."
-                .to_owned(),
-        );
+        warnings.push(format!(
+            "No place for the control records is given: write a `control` block, or set {} where it runs ({}).",
+            clyote_core::product::env::CONTROL_BUCKET,
+            clyote_core::destinations::CONTROL_PLACE_REQUIRED
+        ));
     }
     warnings
 }
