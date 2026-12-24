@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::result_shapes::enrich::example_in;
 use super::source::{BEARER_TOKEN, MockSource};
-use super::{Session, companion_binary, install, scenario_dir};
+use super::{Session, codes, companion_binary, install, scenario_dir};
 
 #[test]
 fn a_failed_run_says_why_and_explain_answers_its_code() {
@@ -83,4 +83,61 @@ fn a_pipeline_given_by_name_keeps_the_enrich_guidance() {
     assert_eq!(next, &by_file["structuredContent"]["next"], "{by_name}");
     let next = next.as_str().unwrap_or_default();
     assert!(!next.contains("Call sample"), "{by_name}");
+}
+
+/// `pipeline` takes NAME.PART as `clyote` does, and the call is the one that gives the part by its
+/// argument. A part the tool does not take is refused with the words that say why.
+#[test]
+fn the_pipeline_argument_takes_a_part_as_the_command_line_does() {
+    let dir = scenario_dir("name-part");
+    example_in(&dir.join("work"));
+    let enrich = companion_binary("clyote-enrich");
+    let mut session = Session::start(
+        &dir,
+        &[],
+        &[("CLYOTE_ENRICH_BIN", enrich.to_str().unwrap())],
+    );
+    let named = "herbarium-memos-enriched";
+    let by_argument = session.call("validate", json!({"pipeline": named, "stage": named}));
+    for part in [named, "enrich"] {
+        let dotted = format!("{named}.{part}");
+        let by_part = session.call("validate", json!({"pipeline": dotted}));
+        assert_eq!(by_part["isError"], false, "{by_part}");
+        assert_eq!(
+            by_part["structuredContent"], by_argument["structuredContent"],
+            "{dotted}"
+        );
+    }
+    for (tool, arguments, words) in [
+        (
+            "check",
+            json!({"pipeline": format!("{named}.enrich")}),
+            "whole Pipeline",
+        ),
+        (
+            "validate",
+            json!({"pipeline": format!("{named}.enrich"), "stage": named}),
+            "Name the part once",
+        ),
+        (
+            "run",
+            json!({"pipeline": format!("{named}.no_such_part"), "plan": true}),
+            "cannot run one stream alone",
+        ),
+    ] {
+        let result = session.call(tool, arguments);
+        assert_eq!(result["isError"], true, "{result}");
+        assert_eq!(codes(&result), ["CLY-MCP-ARGUMENT-INVALID"], "{result}");
+        assert!(result.to_string().contains(words), "{result}");
+    }
+    // A call that may spend still says so: a part is not an allowance.
+    let dotted = session.call(
+        "run",
+        json!({"pipeline": format!("{named}.enrich"), "plan": true}),
+    );
+    let by_step = session.call(
+        "run",
+        json!({"pipeline": named, "step": "enrich", "plan": true}),
+    );
+    assert_eq!(codes(&dotted), codes(&by_step), "{dotted} {by_step}");
 }

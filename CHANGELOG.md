@@ -20,6 +20,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 
 ### Added
 
+- The `pipeline` argument of an MCP tool takes NAME.PART, such as `orders.transform` or `orders.items`, wherever the command takes a part, under the same guards as `stage`, `step` and `stream`.
 - A command on your machine reads an `env:NAME` secret from the `.env` of the project when the variable is not set. Only the names the Pipeline references are taken, a set variable wins, `serve` never reads the file, and with the run's state elsewhere it takes `--dotenv`. Under `clyote mcp`, only the names listed with `--secret-env` are taken. See [Secrets from `.env`](docs/reference/cli.md#secrets-from-env).
 - `clyote create pipeline` no longer refuses a required secret nobody gave: it writes `env:<MANIFEST>_<FIELD>`, adds `.env` to `.gitignore` and says what to set. `--json` and MCP list the references as `references_to_fill`.
 - A 401 or 403 from a source names the secrets the source used and their references. For a manifest with no authentication it says that none is registered and how to add one. `run --json` has it as `credentials`.

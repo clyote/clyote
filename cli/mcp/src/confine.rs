@@ -9,7 +9,7 @@ use crate::guard::{env_file_refused, names_env_file};
 
 /// A call the server refuses before it runs anything: a registered code, the JSON Pointer of the
 /// argument at fault, a message and, where the code's own action does not fit, what to do.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Refusal {
     pub(crate) code: &'static str,
     pub(crate) path: String,

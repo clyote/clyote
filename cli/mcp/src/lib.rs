@@ -9,6 +9,7 @@ mod companion;
 mod confine;
 mod guard;
 mod install;
+mod part;
 mod prompts;
 mod protocol;
 mod redact;

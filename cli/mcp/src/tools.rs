@@ -15,6 +15,7 @@ use crate::child::{Captured, Ended, Running};
 use crate::companion::{self, Companion, Executables};
 use crate::confine::{ARGUMENT_INVALID, Refusal, Use, Workdir};
 use crate::guard::{self, Admitted, Class, Policy};
+use crate::part;
 use crate::redact::Mask;
 use crate::report::{Shape, output_codes, report};
 
@@ -740,11 +741,16 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         );
         return called;
     };
-    let (mut called, refusal) = match malformed {
-        Some(reason) => (Called::Invalid(reason), ARGUMENT_INVALID),
-        None => dispatch(server, name, arguments, id),
+    // `pipeline` as NAME.PART: the call is read as one that gives the part by its argument.
+    let parts = tool.map_or(Ok(None), |tool| part::arguments(server, tool, arguments));
+    let split = parts.as_ref().ok().and_then(Option::as_ref);
+    let read = split.unwrap_or(arguments);
+    let (mut called, refusal) = match (malformed, &parts) {
+        (Some(reason), _) => (Called::Invalid(reason), ARGUMENT_INVALID),
+        (None, Err(refusal)) => refuse(refusal.clone()),
+        (None, Ok(_)) => dispatch(server, name, read, id),
     };
-    described(server, tool, arguments, &mut called);
+    described(server, tool, read, &mut called);
     operation.finish_with(
         match &called {
             Called::Reply(reply) if !reply.is_error => "succeeded",
