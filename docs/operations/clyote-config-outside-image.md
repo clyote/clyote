@@ -1,8 +1,8 @@
 # Supplying Clyote configuration outside the image
 
 The release image contains the binaries and the official manifests. A Pipeline names its
-manifest by id, and `clyote create pipeline --source pokeapi` copies the shipped manifest into
-`manifests/pokeapi/` of the bundle and pins it in `product.lock`. Publish a Pipeline
+manifest by id, and `clyote create pipeline --source github` copies the shipped manifest into
+`manifests/github/` of the bundle and pins it in `product.lock`. Publish a Pipeline
 outside the image and deploy a service with this command (all names are placeholders):
 
 ```sh
@@ -31,7 +31,7 @@ mirrors the bucket's hidden area: `config/` holds the bundle (`pipelines/` and
 selector resolves there:
 
 ```sh
-clyote run pokeapi        # ~/.config/clyote/config/pipelines/pokeapi.yaml
+clyote run orders         # ~/.config/clyote/config/pipelines/orders.yaml
 ```
 
 A `clyote create pipeline` repository is the `config/` bundle: place it at `<root>/config/` locally, or
