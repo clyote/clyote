@@ -7,11 +7,11 @@ pub(super) fn not_started_for(policy: &Policy, tool: &str) -> Option<(&'static s
     match tool {
         "publish_config" if policy.publish_to.is_none() => Some((
             "A person can start this server with --publish-to to offer it.",
-            "Ask the person to start clyote mcp with `--publish-to` and the address to publish to, beside `--allow-effects`.",
+            "Ask the person to start this server with `--publish-to` and the address to publish to, beside `--allow-effects`.",
         )),
         "list_config_versions" if policy.versions_address().is_none() => Some((
             "A person can start this server with --config-location or --publish-to, naming an address that keeps versions, to offer it.",
-            "Ask the person to start clyote mcp with `--config-location` or `--publish-to` and a gs://, s3://, az:// or postgres:// address.",
+            "Ask the person to start this server with `--config-location` or `--publish-to` and a gs://, s3://, az:// or postgres:// address.",
         )),
         _ => None,
     }

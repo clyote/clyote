@@ -646,10 +646,8 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
     if value["code"] == "CLY-CONFIGURATION-INVALID"
         && let Some(message) = value["message"].as_str()
     {
-        say_unavailable(
-            "CLY-CONFIGURATION-INVALID",
-            format!("Status unavailable: CLY-CONFIGURATION-INVALID\n{message}"),
-        );
+        let code = "CLY-CONFIGURATION-INVALID";
+        say_unavailable(code, format!("Status unavailable: {code}\n{message}"));
         if json {
             outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         }
