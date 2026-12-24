@@ -44,8 +44,11 @@ docker compose down --volumes     # removes the database and the bundle
 
 ## A local model (optional)
 
-The load above calls no model. To [enrich](enrich.md#enrich-with-a-local-model-experimental) the table with a model that
-stays on the Compose network, start the `ollama` service and pull a model into its volume:
+The load above calls no model. An [enrich](enrich.md#enrich-with-a-local-model-experimental) stage needs a Pipeline that
+writes to a `gcs` or `local` destination, and a build that has `enrich`: neither is true of the example above, which
+writes to PostgreSQL with `CLYOTE_FEATURES=http,postgres-destination`. For such a Pipeline, with the published image or a
+build without `CLYOTE_FEATURES`, the `ollama` service keeps the model on the Compose network. Start it and pull a model
+into its volume:
 
 ```sh
 docker compose --profile ollama up --detach ollama

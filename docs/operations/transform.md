@@ -13,7 +13,7 @@ project (see [transform stages in a serve project](#transform-stages-in-a-serve-
 The `clyote-transform-cli` package (`cli/transform`) holds the stage: `clyote run`, `clyote validate`, `clyote sample PIPELINE.STAGE` and
 `clyote serve --rules` run it, each in a child process. It depends on the
 [`clyote-transform` library](../../engine/transform/README.md) (named Arrow batches and one SQL query per output table in, Arrow
-batches out; DataFusion 52.5.0 on Arrow 57), on `clyote-core`, `clyote-runtime`, `clyote-formats`, `clyote-iceberg`,
+batches out; DataFusion 55.3.0 on Arrow 59.3.3), on `clyote-core`, `clyote-runtime`, `clyote-formats`, `clyote-iceberg`,
 `clyote-view`, `clyote-files`, `clyote-gcs`, `clyote-gcs-client` and `clyote-secret-manager` (GCS and Secret Manager). It never depends on the `clyote` or `clyote-extract` package,
 so it carries no manifest engine; it pulls `clyote-http` only behind the opt-in `events` (Pub/Sub) and
 `iceberg` (REST/BigLake) publication features. `dev/scripts/check-transform-tree.sh` and

@@ -67,9 +67,9 @@ sudo journalctl -u clyote.service -n 100 --no-pager
 ```
 
 Take the run ID from the journal. For a GCS destination, confirm the stored
-outcome with the destination bucket and prefix. Omit `--prefix` when the
-destination has none. For BigQuery, use the bucket named by `CLYOTE_CONTROL_BUCKET`
-and omit `--prefix`. The operator running this command needs read access to the
+outcome with `clyote show run RUN_ID --pipeline PIPELINE`, which reads the bucket and
+the prefix from the Pipeline. For BigQuery, the control bucket is the one named by
+`CLYOTE_CONTROL_BUCKET`. The operator running this command needs read access to the
 pipeline's control objects; the service account's grants do not automatically
 grant access to an operator using different credentials.
 [Run status and required read access](../operations/run-status-and-logs.md)

@@ -12,10 +12,10 @@ To add the server to Claude Code, Codex, Antigravity CLI, OpenCode, VS Code, Git
 
 `clyote mcp` is part of the one executable listed in [`deploy/release-binaries.txt`](../../deploy/release-binaries.txt), so the release workflow (`.github/workflows/release.yml`) ships it in both:
 
-- the GitHub Release tarballs for Linux `amd64` and Linux `arm64` (`clyote-<version>-linux-<arch>.tar.gz`), and
+- the GitHub Release archives for Linux `amd64`, Linux `arm64` and macOS with Apple silicon (`clyote-<version>-linux-<arch>.tar.gz`, `clyote-<version>-darwin-arm64.tar.gz`), which [`install.sh` and Homebrew](install.md) install, and
 - the container image built from `deploy/Dockerfile` (`/usr/local/bin/clyote`, started with the argument `mcp`).
 
-On macOS, or to build from source on any platform:
+To build from source on any platform:
 
 ```sh
 cargo build --release --locked -p clyote

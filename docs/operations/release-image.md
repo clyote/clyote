@@ -1,6 +1,6 @@
 # Release image and release binaries
 
-The [release workflow](../../.github/workflows/release.yml) builds the [product Dockerfile](../../deploy/Dockerfile) on native Linux amd64 and arm64 runners. It publishes one image, which starts `clyote` under `tini`. A job that runs a transform, an enrichment, an operator command or the MCP server passes `transform`, `enrich`, `ops` or `mcp` as the first argument (see [scheduled transform and enrich jobs](deployment-contract.md#scheduled-transform-and-enrich-jobs)).
+The [release workflow](../../.github/workflows/release.yml) builds the [product Dockerfile](../../deploy/Dockerfile) on native Linux amd64 and arm64 runners. It publishes one image, which starts `clyote` under `tini`. The first argument is the command: `run` for a load, its transform and enrich stages included (`clyote run -s PIPELINE.transform`, `clyote run --with-enrich`), `ops` for an operator command and `mcp` for the MCP server (see [scheduled transform and enrich jobs](deployment-contract.md#scheduled-transform-and-enrich-jobs)).
 
 ## Image contents
 
@@ -14,6 +14,6 @@ The builder checks each manifest against the [SHA-256 allowlist](../../sources/i
 
 ## Release assets
 
-Each release has one `clyote-<version>-linux-<arch>.tar.gz` per architecture. It contains the executable extracted from the runtime image, `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES`. The release includes a SHA-256 checksum for each archive. The same documents are available as release assets and under `/usr/share/doc/clyote/` in the image. Clyote is licensed under Apache-2.0.
+Each release has one `clyote-<version>-linux-<arch>.tar.gz` per Linux architecture, with the executable extracted from the runtime image, one `clyote-<version>-darwin-arm64.tar.gz` for macOS with Apple silicon, and [`install.sh`](install.md). Each archive also contains `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES`. The release includes a SHA-256 checksum for each archive. The same documents are available as release assets and under `/usr/share/doc/clyote/` in the image. Clyote is licensed under Apache-2.0.
 
 See the [release procedure](release.md) for tagging, signatures, digests, SBOMs and provenance.

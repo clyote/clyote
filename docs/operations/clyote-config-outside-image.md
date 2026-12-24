@@ -68,15 +68,15 @@ pipeline with one eligible incremental stream in `append` defaults to
 window. Set `commit_granularity: run` to publish once after a successful run. Full refresh,
 overwrite, deduplicating writes, and pipelines with multiple streams default to run-level
 commits. `files.reuse_existing` is also a Pipeline setting. Log level remains a process setting via `--log-level` or
-`CLYOTE_LOG_LEVEL`, and structured logs are JSON lines. Independent backfill `--from` and `--to`
-arguments are not implemented yet; use only supported, validated window configuration.
+`CLYOTE_LOG_LEVEL`, and `--log-format json` writes structured logs as JSON lines. To read a past period again, use
+[`clyote repair`](../reference/repair.md) with `--from` and `--to`.
 
 For the Herbarium example, upload your reviewed manifest under `_clyote/config/manifests/<id>/manifest.yaml` and name `<id>` in the `source` block of the Pipeline.
 
 Current command-only operational settings include `--max-active-runs`,
 `--max-runs`, `--bind`, `--port`, `--idempotency-key` and `--json`. They are not yet Pipeline
-fields. These include process, listener and per-invocation settings as well as the run-chain cap;
-there is no selectable text log format in the current CLI.
+fields. These include process, listener and per-invocation settings as well as the run-chain cap.
+`--log-format` chooses the form of the log: `auto`, `human` or `json`.
 
 ## GCS control objects
 

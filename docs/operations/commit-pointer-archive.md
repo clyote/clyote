@@ -9,7 +9,7 @@ reaches through its `archive_head`. Nothing is dropped.
 Control paths on this page (`pipelines/...`, `runs/...`, `commits/...`, `outcomes/...`,
 `maintenance/...`) are logical. In a GCS bucket each is the object `[<prefix>/]_clyote/<path>`, under
 the hidden root of the destination's prefix; every tool takes that prefix from the pipeline
-documents or from `--prefix`, and refuses with `pipeline_not_found` when no commit pointer is
+documents, and refuses with `pipeline_not_found` when no commit pointer is
 there (see [BigQuery-readable raw data](../architecture/bigquery-readable-raw-layout-2026-11-20.md#layout)).
 
 ## Where segments live
