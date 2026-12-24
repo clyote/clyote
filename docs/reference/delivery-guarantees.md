@@ -661,12 +661,12 @@ writer clears the marker. Test
 ## GCS raw files and events
 
 With `layout: flat_parts`, Clyote copies the committed view to
-`<prefix>/raw/<raw_path>/<raw_name>/` after the pointer commit. `raw_path` is a
+`<prefix>/data/<raw_path>/<raw_name>/` after the pointer commit (a stream that an earlier release published stays in `<prefix>/raw/...`; where this section says `data/`, read `raw/` for it). `raw_path` is a
 field of the destination and defaults to the pipeline ID. `raw_name` is a
 field of the pipeline's stream entry and defaults to the stream name. The
-pointer stays the authority: the `raw/` prefix trails it.
+pointer stays the authority: the `data/` prefix trails it.
 
-- A reader that globs the `raw/` prefix during publication can see a partial
+- A reader that globs the `data/` prefix during publication can see a partial
   copy.
 - During an overwrite, Clyote copies the new parts before it removes the
   superseded ones. A glob can see both generations from the first new copy
@@ -686,17 +686,17 @@ copy that fails after a checkpoint logs `clyote_flat_parts_publication_pending`,
 and the run result can lack a `publication_warnings` entry for it.
 
 A domain event announces rows that a commit made visible. It does not reference
-a raw snapshot, and it does not say which parts of `raw/` hold those rows.
+a raw snapshot, and it does not say which parts of `data/` hold those rows.
 
-- The `raw/` folder of an `overwrite` stream holds the latest completed view of
+- The `data/` folder of an `overwrite` stream holds the latest completed view of
   the stream. It does not hold one folder per run.
-- While a publication runs, `raw/` trails the commit pointer, and it can hold
+- While a publication runs, `data/` trails the commit pointer, and it can hold
   parts of two generations at once.
 - A publication that catches up after a failed copy can release the events of
-  earlier runs after `raw/` already holds a newer view. The rows that such an
-  event announces can be replaced in `raw/` by then.
+  earlier runs after `data/` already holds a newer view. The rows that such an
+  event announces can be replaced in `data/` by then.
 
-Treat an event as a signal to read `raw/` again in full. The view that you read
+Treat an event as a signal to read `data/` again in full. The view that you read
 is the latest completed one, not the view of the run that sent the event.
 
 ## Raw file landing
@@ -967,7 +967,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   `a_split_after_a_delivered_page_is_refused_by_a_real_deduplicating_sink_and_publishes_nothing`
   and `a_reused_failed_key_says_that_a_retry_with_it_does_not_run_again`.
 - **Raw readers driven by events.** See [GCS raw files and events](#gcs-raw-files-and-events)
-  for what an event announces and what `raw/` holds when the event arrives.
+  for what an event announces and what `data/` holds when the event arrives.
 - **Databricks has not run against a workspace.** Its statements and the
   recovery rules are written and type-checked, but no test has run them on a
   warehouse. In `separate` mode, readers can see a partial publication until the

@@ -53,7 +53,7 @@ For GKE Workload Identity:
 
 1. Ensure Workload Identity is enabled on the GKE cluster and node pool.
 2. Create the Google service account (`clyote-worker@<project-id>.iam.gserviceaccount.com`) and grant it only the runtime roles required by the [deployment contract](deployment-contract.md#runtime-identities-and-permissions):
-   - `roles/storage.objectAdmin` on the pipeline's managed folders (`_clyote/control/pipelines/<id>/`, `commits/<id>/`, `outcomes/<id>/`, `runs/<id>/`, `<prefix>/_clyote/staging/<id>/`, `<prefix>/raw/<id>/`) in the destination/control bucket (not bucket-wide).
+   - `roles/storage.objectAdmin` on the pipeline's managed folders (`_clyote/control/pipelines/<id>/`, `commits/<id>/`, `outcomes/<id>/`, `runs/<id>/`, `<prefix>/_clyote/staging/<id>/`, `<prefix>/data/<id>/`, and `<prefix>/raw/<id>/` for what an earlier release published) in the destination/control bucket (not bucket-wide).
    - `roles/secretmanager.secretAccessor` on each exact Secret Manager secret named in the Pipeline's `source.secrets` and `destination.secrets` (plus `roles/secretmanager.secretVersionAdder` and conditioned `roles/storage.objectAdmin` on `oauth-rotations/<sha256>/guard.json` only for rotating OAuth refresh tokens).
    - For BigQuery destinations only: `roles/bigquery.jobUser` on the project, `roles/bigquery.metadataViewer` on the dataset, and table write access (such as `roles/bigquery.dataEditor` on the target dataset).
 3. Bind the Kubernetes `ServiceAccount` (`clyote-workload-identity` in `<namespace>`) to the Google service account:

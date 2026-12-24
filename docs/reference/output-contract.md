@@ -278,7 +278,7 @@ strictly, per stream, in the order units become visible:
 A reader of the commit pointer or an Iceberg snapshot sees whole units. It can save the highest
 value it has read and next ask for rows above it, and misses no unit.
 
-A reader of a GCS raw prefix (`layout: flat_parts`) sees each copied part as soon as it exists, so
+A reader of the published prefix of a GCS destination (`layout: flat_parts`) sees each copied part as soon as it exists, so
 a part of a unit, or the success of its run, does not show that the rest of the unit is visible.
 Such a reader advances its cursor only to the values of a completed flat-parts publication: the
 stream's record `pipelines/<pipeline>/flat-parts/<stream>.json` whose verified count equals its
