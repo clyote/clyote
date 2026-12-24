@@ -231,6 +231,8 @@ pub(crate) fn open(args: &SubjectArgs, quiet: bool) -> Result<Subject, String> {
         .as_deref()
         .ok_or_else(|| not_found("Give the manifest's id or its file.".to_owned()))?;
     let manifest = manifest_file(name, &args.dir)?;
+    // The secrets of the flags are looked for before anything is loaded: the `.env` is this one's.
+    clyote_core::secrets::dotenv::manifest_at(&manifest);
     let document =
         read_document_value(&manifest, "source").map_err(|failure| failure.to_string())?;
     let id = document["id"].as_str().unwrap_or(name).to_owned();

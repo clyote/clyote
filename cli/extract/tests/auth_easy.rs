@@ -657,6 +657,33 @@ fn detect_pagination_takes_an_oauth_grant() {
     no_key_in(&text);
 }
 
+/// The commands `create manifest` ends by naming: a manifest with no Pipeline, and the key in
+/// `.env`.
+#[test]
+fn a_manifest_alone_takes_its_key_from_the_env_file() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    std::fs::remove_dir_all(project.0.join("pipelines")).unwrap();
+    let secret = format!("api_token=env:{VARIABLE}");
+    for command in [["detect", "pagination"], ["infer", "schema"]] {
+        let arguments = [
+            command[0],
+            command[1],
+            "orders-api",
+            "--source-secret",
+            &secret,
+        ];
+        let _ = std::fs::remove_file(project.0.join(".env"));
+        let text = failed(&project.run(&arguments, &[]));
+        assert!(text.contains("CLY-EXECUTION-SECRET"), "{text}");
+        project.dot_env(&format!("{VARIABLE}={KEY}\n"));
+        let output = project.run(&arguments, &[]);
+        let text = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(!text.contains("CLY-EXECUTION-SECRET"), "{text}");
+        no_key_in(&text);
+    }
+}
+
 /// Replaces the list of streams of the manifest by one stream that a request resolves.
 #[cfg(all(feature = "pubsub", feature = "sheets"))]
 fn resolve_streams_by_request(project: &Project, api: &Api) {

@@ -10,6 +10,11 @@
 //! links the extract-and-load runtime (the `clyote` package), pulling
 //! `clyote-http` only behind its opt-in `events` or `iceberg-rest` features.
 
+// A closed standard error is not a failure (`errln!`). Before every `mod`, so each has it.
+macro_rules! eprintln {
+    ($($arg:tt)*) => { clyote_core::errln!($($arg)*) };
+}
+
 mod app;
 pub mod command;
 pub mod describe;

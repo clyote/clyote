@@ -447,6 +447,10 @@ struct Said {
     action: Option<String>,
 }
 
+/// The codes a run stops with because of the status the source answered: refused at once, or
+/// retried until the next wait no longer fitted the budget.
+const ANSWERED: [&str; 2] = ["CLY-SOURCE-HTTP", "CLY-EXECUTION-WAIT-EXCEEDS-BUDGET"];
+
 /// Reads `block`, a failure of `code` as a program gets it: the line that holds the code, then
 /// the lines under it.
 fn said(code: &str, block: &str) -> Said {
@@ -530,7 +534,7 @@ fn said(code: &str, block: &str) -> Said {
     let action = action
         .or_else(|| {
             status
-                .filter(|_| code == "CLY-SOURCE-HTTP")
+                .filter(|_| ANSWERED.contains(&code))
                 .and_then(http_action)
                 .map(str::to_owned)
         })

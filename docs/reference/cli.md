@@ -630,8 +630,8 @@ mark, a short label, the value, and details.
 
 `create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run` report steps.
 A run also prints the progress of each stream. A warning is one line. An error starts with
-`✗ error:`, then says the cause with its file and key, what to do, and the code. Every command
-words a failure this way; a failed run adds, dim, the step it stopped in and its outcome code. A stage that calls a
+`✗ error:`, then says the cause with its file and key, what to do, and the code. Some
+commands, such as `export`, `serve` and `explain`, print lines of their own. A failed run adds, dim, the step it stopped in and its outcome code. A stage that calls a
 model says every few seconds how many rows are done and, when `rate.requests_per_minute` or
 `rate.tokens_per_minute` holds it, which.
 

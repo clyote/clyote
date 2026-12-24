@@ -1,6 +1,14 @@
 //! The `clyote ops` command surface: operator commands that are no part of the extract-and-load
 //! runtime, which carries no staged-object collection and no archive audit. The `clyote ops`
 //! executable and `clyote ops` both call [`run`].
+// A closed standard error is not a failure (`errln!`). Before every `mod`, so each has it.
+macro_rules! eprintln {
+    ($($arg:tt)*) => { clyote_core::errln!($($arg)*) };
+}
+macro_rules! eprint {
+    ($($arg:tt)*) => { clyote_core::err!($($arg)*) };
+}
+
 mod cancellation;
 #[cfg(test)]
 #[path = "../tests/unit/command_telemetry.rs"]

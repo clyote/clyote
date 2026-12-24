@@ -155,8 +155,12 @@ pub fn require_compiled_adapters_for_source(
     }
 }
 
+/// The DuckDB database of the Pipeline is in the current folder, where releases before 0.3.2 looked.
+/// The first command after an update may be one that only inspects, so each of them says it.
+pub const DATABASE_ELSEWHERE: &str = "CLY-DUCKDB-PATH-ELSEWHERE";
+
 /// The operator's validation refusal. A compiled-out type has its own diagnostic, which names
-/// the Cargo feature. Other validation failures direct the operator to the full validation report.
+/// the Cargo feature. A database in another folder has one too, which names both places. Other validation failures direct the operator to the full validation report.
 pub fn operator_configuration_code(failure: &ValidationFailure) -> &'static str {
     if failure
         .0
@@ -170,6 +174,12 @@ pub fn operator_configuration_code(failure: &ValidationFailure) -> &'static str 
         .any(|diagnostic| diagnostic.code == "CLY-PIPELINE-DESTINATION-REQUIRED")
     {
         "CLY-PIPELINE-DESTINATION-REQUIRED"
+    } else if failure
+        .0
+        .iter()
+        .any(|diagnostic| diagnostic.code == DATABASE_ELSEWHERE)
+    {
+        DATABASE_ELSEWHERE
     } else {
         "CLY-CONFIGURATION-INVALID"
     }

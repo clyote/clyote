@@ -337,6 +337,22 @@ fn a_diagnostic_says_its_file_and_key_and_a_line_without_a_code_stays_with_it() 
     assert_eq!(text.matches("✗ error:").count(), 1, "{text}");
 }
 
+/// With the default limits, a source that keeps answering 500 ends at the wait budget: more retries
+/// would not help it.
+#[test]
+fn a_status_that_outlasts_the_retries_keeps_its_action() {
+    for status in [500, 429] {
+        let text = failures(&[(
+            "CLY-EXECUTION-WAIT-EXCEEDS-BUDGET",
+            &format!(
+                "CLY-EXECUTION-WAIT-EXCEEDS-BUDGET: Source retry wait does not fit the remaining budget or time. status={status} category=transient_error action=RETRY attempts=5 retry_exhausted=false\n"
+            ),
+        )]);
+        let action = super::http_action(status).unwrap();
+        assert!(text.contains(&format!("What to do: {action}")), "{text}");
+    }
+}
+
 #[test]
 fn a_host_that_did_not_answer_is_the_cause_whatever_limit_stopped_the_run() {
     let text = failures(&[(

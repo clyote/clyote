@@ -70,7 +70,7 @@ fn a_manifest_alone_is_read_with_the_values_of_the_flags() {
     let bundle = Bundle::new();
     let mut args = bundle.args("orders");
     args.source_secret = vec!["api_token=env:ORDERS_API_TOKEN".to_owned()];
-    let subject = open(&args).unwrap();
+    let subject = open(&args, false).unwrap();
     assert!(subject.pipeline_file.is_none());
     assert_eq!(
         subject.pipeline,
@@ -86,16 +86,16 @@ fn a_manifest_alone_is_read_with_the_values_of_the_flags() {
     );
     let file = bundle.0.join("manifests/orders/manifest.yaml");
     args.name = Some(file.display().to_string());
-    assert_eq!(open(&args).unwrap().manifest, file);
+    assert_eq!(open(&args, false).unwrap().manifest, file);
 }
 
 #[test]
 fn a_missing_secret_names_its_flag_and_a_missing_manifest_its_file() {
     let bundle = Bundle::new();
-    let message = open(&bundle.args("orders")).err().unwrap();
+    let message = open(&bundle.args("orders"), false).err().unwrap();
     assert!(message.contains("CLY-VALUE-REQUIRED"), "{message}");
     assert!(message.contains("--source-secret api_token"), "{message}");
-    let message = open(&bundle.args("absent")).err().unwrap();
+    let message = open(&bundle.args("absent"), false).err().unwrap();
     assert!(message.contains("CLY-MANIFEST-NOT-FOUND"), "{message}");
     assert!(message.contains("manifest.yaml"), "{message}");
 }
@@ -106,7 +106,7 @@ fn a_missing_secret_names_its_flag_and_a_missing_manifest_its_file() {
 fn the_one_pipeline_that_reads_the_manifest_gives_its_values() {
     let bundle = Bundle::new();
     bundle.pipeline("shop");
-    let subject = open(&bundle.args("orders")).unwrap();
+    let subject = open(&bundle.args("orders"), false).unwrap();
     assert_eq!(
         subject.pipeline_file,
         Some(bundle.0.join("pipelines/shop/pipeline.yaml"))
@@ -118,7 +118,7 @@ fn the_one_pipeline_that_reads_the_manifest_gives_its_values() {
     assert_eq!(subject.pipeline["streams"].as_array().unwrap().len(), 2);
     // With two, neither is picked for the reader.
     bundle.pipeline("other");
-    let message = open(&bundle.args("orders")).err().unwrap();
+    let message = open(&bundle.args("orders"), false).err().unwrap();
     assert!(message.contains("CLY-VALUE-REQUIRED"), "{message}");
 }
 
@@ -135,13 +135,13 @@ fn a_file_that_only_has_the_id_gets_no_value_of_the_pipeline() {
     )
     .unwrap();
     // Nothing is borrowed, so the secret it declares is asked for.
-    let message = open(&bundle.args(elsewhere.to_str().unwrap()))
+    let message = open(&bundle.args(elsewhere.to_str().unwrap()), false)
         .err()
         .unwrap();
     assert!(message.contains("CLY-VALUE-REQUIRED"), "{message}");
     let mut args = bundle.args(elsewhere.to_str().unwrap());
     args.source_secret = vec!["api_token=env:ITS_OWN_TOKEN".to_owned()];
-    let subject = open(&args).unwrap();
+    let subject = open(&args, false).unwrap();
     assert!(subject.pipeline_file.is_none());
     assert_eq!(
         subject.pipeline["secrets"],
@@ -177,7 +177,7 @@ fn the_more_pages_hint_names_the_manifest_by_position_and_finds_the_same_file() 
     assert_eq!(words_for(&bundle.0, &pipeline), "orders");
     let words = words_for(&bundle.0.join("elsewhere"), &pipeline);
     assert_eq!(words, format!("orders --dir {}", bundle.0.display()));
-    let subject = open(&detected(&words)).unwrap();
+    let subject = open(&detected(&words), false).unwrap();
     assert_eq!(
         subject.manifest,
         bundle.0.join("manifests/orders/manifest.yaml")
@@ -198,7 +198,7 @@ fn the_more_pages_hint_names_the_manifest_by_position_and_finds_the_same_file() 
     let words = words_for(&bundle.0, &pipeline);
     assert_eq!(words, format!("--pipeline {}", pipeline.display()));
     assert_eq!(
-        open(&detected(&words)).unwrap().pipeline_file,
+        open(&detected(&words), false).unwrap().pipeline_file,
         Some(pipeline)
     );
     assert_eq!(detect_words(None), "MANIFEST");

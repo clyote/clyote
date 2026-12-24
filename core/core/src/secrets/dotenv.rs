@@ -92,7 +92,7 @@ pub(crate) fn pipeline_of(root: Option<&Path>) {
 }
 
 /// A manifest was read, with or without a Pipeline: with none yet, its bundle is the project.
-pub(crate) fn manifest_at(manifest: &Path) {
+pub fn manifest_at(manifest: &Path) {
     let root = std::path::absolute(manifest).ok().and_then(|path| {
         path.ancestors()
             .find(|directory| {

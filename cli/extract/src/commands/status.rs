@@ -1,6 +1,7 @@
 //! `clyote status`: inspect one logical run through its pipeline-scoped
 //! commit pointer, or, with no run id, list the newest runs of the pipeline.
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::load::{DATABASE_ELSEWHERE, operator_configuration_refusal};
 use clyote_runtime::outln;
 use clyote_runtime::table;
 use std::{path::PathBuf, process::ExitCode, time::Duration};
@@ -514,7 +515,7 @@ pub(super) fn open_read_only(
         // With no Pipeline named there is nothing to validate: say that one is missing.
         let refusal = match path {
             None => serde_json::json!({"code": "CLY-CLI-PIPELINE-REQUIRED"}),
-            Some(_) => clyote_runtime::load::operator_configuration_refusal(&failure),
+            Some(_) => operator_configuration_refusal(&failure),
         };
         (EXIT_NOT_STARTED, refusal)
     })?;
@@ -592,7 +593,10 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
         }
         return ExitCode::from(exit_code);
     }
-    if value["code"] == "CLY-TYPE-NOT-COMPILED" {
+    if let Some(code) = ["CLY-TYPE-NOT-COMPILED", DATABASE_ELSEWHERE]
+        .into_iter()
+        .find(|code| value["code"] == *code)
+    {
         if json {
             // The document is the result on stdout; the diagnostic and its code are on stderr.
             eprintln!(
@@ -602,9 +606,9 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
             outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
             say_unavailable(
-                "CLY-TYPE-NOT-COMPILED",
+                code,
                 format!(
-                    "Status unavailable: CLY-TYPE-NOT-COMPILED\n{}",
+                    "Status unavailable: {code}\n{}",
                     value["message"].as_str().unwrap_or_default()
                 ),
             );

@@ -4868,6 +4868,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "template_engine",
     "time",
     "transform",
+    "stderr",
 ];
 
 /// Modules of `clyote-core` that stay in the manifest interpreter. `load`, `validation` and
@@ -5013,6 +5014,8 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::digest",
     "clyote_core::downstream_trigger",
     "clyote_core::dynamic_message",
+    "clyote_core::err",
+    "clyote_core::errln",
     "clyote_core::events",
     "clyote_core::execution",
     "clyote_core::file_download",
@@ -6701,6 +6704,60 @@ fn no_command_writes_to_standard_output_with_println() {
             });
             if bare && !line.trim_start().starts_with("//") {
                 found.push(format!("{relative}: {}", line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// `eprintln!` of the standard library panics when the reader of standard error left (`2>&1 | head`),
+/// in the middle of a run too. Each crate root puts one that does not in its place, before its
+/// modules, and code outside those crates calls `errln!` by name.
+#[test]
+fn no_message_on_standard_error_can_stop_a_command() {
+    let root = workspace_root();
+    let shadowed = [
+        "cli/enrich/src/lib.rs",
+        "cli/extract/src/lib.rs",
+        "cli/mcp/src/lib.rs",
+        "cli/ops/src/lib.rs",
+        "cli/transform/src/lib.rs",
+        "core/core/src/lib.rs",
+        "core/runtime/src/lib.rs",
+    ];
+    for relative in shadowed {
+        let source = fs::read_to_string(root.join(relative)).unwrap();
+        let own = source
+            .find("macro_rules! eprintln")
+            .unwrap_or_else(|| panic!("{relative} has no `eprintln!` of its own"));
+        let first = source
+            .lines()
+            .find(|line| line.starts_with("mod ") || line.starts_with("pub mod "))
+            .unwrap();
+        assert!(own < source.find(first).unwrap(), "{relative}");
+    }
+    let mut found = Vec::new();
+    for folder in ["cli", "core", "adapters"] {
+        for member in fs::read_dir(root.join(folder)).unwrap() {
+            let sources = member.unwrap().path().join("src");
+            if !sources.is_dir() {
+                continue;
+            }
+            let library = sources.join("lib.rs");
+            let mut files = Vec::new();
+            source_files(&sources, &mut files);
+            for file in files {
+                let relative = file.strip_prefix(&root).unwrap().display().to_string();
+                let covered = shadowed
+                    .iter()
+                    .any(|own| library == root.join(own) && !relative.ends_with("src/main.rs"));
+                let source = fs::read_to_string(&file).unwrap();
+                for line in non_test_source(&source) {
+                    let bare = line.contains("eprintln!(") || line.contains("eprint!(");
+                    if bare && !covered && !line.trim_start().starts_with("//") {
+                        found.push(format!("{relative}: {}", line.trim()));
+                    }
+                }
             }
         }
     }

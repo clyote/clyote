@@ -1,6 +1,14 @@
 //! The `clyote` command surface for extract and load: argument parsing, adapter composition,
 //! destination registration, and command dispatch. Each command lives in `commands`, and [`run`] is
 //! the whole of it.
+// A closed standard error is not a failure (`errln!`). Before every `mod`, so each has it.
+macro_rules! eprintln {
+    ($($arg:tt)*) => { clyote_core::errln!($($arg)*) };
+}
+macro_rules! eprint {
+    ($($arg:tt)*) => { clyote_core::err!($($arg)*) };
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/command_grammar.rs"]
 mod command_grammar_tests;

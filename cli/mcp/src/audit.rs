@@ -170,36 +170,83 @@ fn arguments_of(mask: &Mask, call: &Call<'_>) -> Value {
 }
 
 /// The arguments without what carries a secret or its reference, whatever the tool, a name no
-/// tool has included: every argument named after a secret, whole, and the value of an entry of a
-/// `NAME=VALUE` list whose NAME is one of a secret, where someone pasted it as a plain value.
+/// tool has included: every argument named after a secret, whole; the value of an entry of a
+/// `NAME=VALUE` list whose NAME is one of a credential, where someone pasted it as a plain value;
+/// and in every text the user, password and credential parameters of an address.
 fn redacted(arguments: &Map<String, Value>) -> Map<String, Value> {
-    let secret_entry = |entry: &Value| -> Option<Value> {
-        let (name, _) = entry.as_str()?.split_once('=')?;
-        let key = name.to_ascii_lowercase();
-        (key.contains("secret")
-            || key.contains("password")
-            || key.ends_with("token")
-            || (key.ends_with("_key") && key != "primary_key"))
-            .then(|| Value::from(format!("{name}={MASK}")))
-    };
     arguments
         .iter()
         .map(|(argument, value)| {
-            let value = if argument.contains("secret") {
-                Value::from(MASK)
-            } else if argument.ends_with("_value")
-                && let Value::Array(entries) = value
-            {
-                let entries = entries.iter();
-                entries
-                    .map(|entry| secret_entry(entry).unwrap_or_else(|| entry.clone()))
-                    .collect()
-            } else {
-                value.clone()
+            let value = match value {
+                _ if argument.contains("secret") => Value::from(MASK),
+                Value::Array(entries) => entries.iter().map(redacted_entry).collect(),
+                Value::String(text) => Value::from(redacted_address(text)),
+                value => value.clone(),
             };
             (argument.clone(), value)
         })
         .collect()
+}
+
+/// One entry of a list, with its value redacted when it is `NAME=VALUE` and NAME is a credential's.
+fn redacted_entry(entry: &Value) -> Value {
+    let Some(text) = entry.as_str() else {
+        return entry.clone();
+    };
+    match text.split_once('=') {
+        Some((name, _)) if carries_credential(name) => Value::from(format!("{name}={MASK}")),
+        _ => Value::from(redacted_address(text)),
+    }
+}
+
+fn carries_credential(name: &str) -> bool {
+    let key = name.to_ascii_lowercase();
+    key != "primary_key"
+        && (clyote_core::authoring::credential_name(name)
+            || ["secret", "password", "credential", "signature"]
+                .iter()
+                .any(|word| key.contains(word))
+            || key.ends_with("token")
+            || key.ends_with("_key"))
+}
+
+/// `text` with `user:password` of each address in it, and the value of each query parameter named
+/// like a credential, redacted. The rest is kept as it was written.
+fn redacted_address(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (before, after) = rest.split_at(at + 3);
+        kept.push_str(before);
+        let authority = after.find(['/', '?', '#', ' ']).unwrap_or(after.len());
+        rest = match after[..authority].rfind('@') {
+            Some(user) => {
+                kept.push_str(MASK);
+                &after[user..]
+            }
+            None => after,
+        };
+    }
+    kept.push_str(rest);
+    if !kept.contains('?') {
+        return kept;
+    }
+    let mut out = String::with_capacity(kept.len());
+    // The first part has no parameter; each other one starts after a `?`, a `&` or a `#`.
+    for (index, part) in kept.split_inclusive(['?', '&', '#']).enumerate() {
+        let (body, mark) = match part.char_indices().last() {
+            Some((at, '?' | '&' | '#')) => part.split_at(at),
+            _ => (part, ""),
+        };
+        match body.split_once('=') {
+            Some((name, _)) if index > 0 && carries_credential(name) => {
+                out.push_str(&format!("{name}={MASK}"));
+            }
+            _ => out.push_str(body),
+        }
+        out.push_str(mark);
+    }
+    out
 }
 
 /// What the line says of the call itself.
@@ -394,6 +441,10 @@ mod tests {
             "secrets": "madeup-misspelled",
             "source_value": ["host=db.example.com", "password=madeup-password", "api_key=madeup"],
             "primary_key": "id",
+            "header": ["Authorization=Bearer madeup-key", "X-Api-Key=madeup-key", "Accept=text/csv"],
+            "param": ["api_key=madeup-key", "status=open"],
+            "stream": ["orders=/orders?status=open&api_key=madeup-key"],
+            "url": "https://madeup-user:madeup-pass@api.example.test/v1?token=madeup-key&page=2#top",
         });
         let kept = Value::Object(redacted(arguments.as_object().unwrap()));
         assert_eq!(
@@ -408,6 +459,14 @@ mod tests {
                     format!("api_key={MASK}"),
                 ],
                 "primary_key": "id",
+                "header": [
+                    format!("Authorization={MASK}"),
+                    format!("X-Api-Key={MASK}"),
+                    "Accept=text/csv",
+                ],
+                "param": [format!("api_key={MASK}"), "status=open"],
+                "stream": [format!("orders=/orders?status=open&api_key={MASK}")],
+                "url": format!("https://{MASK}@api.example.test/v1?token={MASK}&page=2#top"),
             })
         );
     }

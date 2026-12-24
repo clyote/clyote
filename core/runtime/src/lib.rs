@@ -12,6 +12,14 @@ pub const EVENTS_COMPILED: bool = cfg!(feature = "events");
 /// Whether `clyote-runtime` was compiled with Iceberg field ID and snapshot publication (`iceberg-rest` feature).
 pub const ICEBERG_COMPILED: bool = cfg!(feature = "iceberg-rest");
 
+// A closed standard error is not a failure (`errln!`). Before every `mod`, so each has it.
+macro_rules! eprintln {
+    ($($arg:tt)*) => { clyote_core::errln!($($arg)*) };
+}
+macro_rules! eprint {
+    ($($arg:tt)*) => { clyote_core::err!($($arg)*) };
+}
+
 pub mod budget;
 pub mod cancellation;
 pub mod cli;

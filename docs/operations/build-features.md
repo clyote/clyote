@@ -274,13 +274,10 @@ no version. A change to the variable during one run is not detected, and no
 rotation applies to these references. Restart the process with the new value to
 rotate it.
 
-Clyote does not open a `.env` file. To keep the values in one, add it to `.gitignore` and load it in the
-shell that starts the run:
-
-```sh
-set -a; . ./.env; set +a
-clyote run orders
-```
+On your machine Clyote also looks for the names a Pipeline references in the `.env` of the project, the
+folder that holds `pipelines/`. A variable that is set wins. `clyote serve` never reads the file, and
+`CLYOTE_DOTENV=off` turns it off. The rules are in
+[secrets from `.env`](../reference/cli.md#secrets-from-env).
 
 ## Picking features
 

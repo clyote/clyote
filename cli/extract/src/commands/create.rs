@@ -133,6 +133,8 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         let id = flags.id.as_deref().unwrap_or_default();
         return source::pull_command(id, &dir, flags.force, plan, json);
     }
+    // The look at the API reads the `.env` of the project written to.
+    clyote_core::secrets::dotenv::pin(&dir);
     let api = manifest::look::Api {
         offline,
         source_value,

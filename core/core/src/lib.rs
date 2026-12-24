@@ -12,6 +12,11 @@
 //! - `components`: the runtime component allowlist and per-component semantic rules.
 //! - `validation`: source, pipeline, and destination configuration checks.
 //! - `load`: `load_pipeline`, which yields a `ValidatedConfiguration`.
+// A closed standard error is not a failure (`errln!`). Before every `mod`, so each has it.
+macro_rules! eprintln {
+    ($($arg:tt)*) => { crate::errln!($($arg)*) };
+}
+
 pub mod adapters;
 pub mod attachments;
 pub mod authoring;
@@ -75,6 +80,7 @@ pub mod serve_auth;
 pub mod serve_contract;
 mod source_identity;
 pub mod sources;
+pub mod stderr;
 mod stream_refusal;
 pub mod streaming;
 mod strict_json;

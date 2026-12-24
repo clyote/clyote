@@ -95,8 +95,13 @@ output:
     }
 
     fn run(&self, folder: &Path, pipeline: &str) -> Output {
+        self.command(folder, &["run"], pipeline)
+    }
+
+    fn command(&self, folder: &Path, words: &[&str], pipeline: &str) -> Output {
         Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["run", self.0.join(pipeline).to_str().unwrap()])
+            .args(words)
+            .arg(self.0.join(pipeline))
             .current_dir(folder)
             .env("HOME", &self.0)
             .env_remove("XDG_CONFIG_HOME")
@@ -137,15 +142,55 @@ fn a_relative_database_follows_the_pipelines_folder() {
     // As an earlier build left it: the database in the current folder, none beside the Pipeline.
     let left = root.join("users.duckdb");
     std::fs::rename(&own, &left).unwrap();
-    let stderr = exits(&bundle.run(&root, "pipelines/users/pipeline.yaml"), 2);
-    assert!(stderr.contains("CLY-DUCKDB-PATH-ELSEWHERE"), "{stderr}");
-    for place in [&own, &left] {
-        assert!(stderr.contains(&place.display().to_string()), "{stderr}");
+    // A command that only inspects may be the first one after an update: it says the same.
+    for words in [
+        &["run"][..],
+        &["status"],
+        &["list", "runs"],
+        &["show", "state"],
+    ] {
+        let output = bundle.command(&root, words, "pipelines/users/pipeline.yaml");
+        let stderr = exits(&output, 2);
+        assert!(
+            stderr.contains("CLY-DUCKDB-PATH-ELSEWHERE"),
+            "{words:?}: {stderr}"
+        );
+        for place in [&own, &left] {
+            assert!(
+                stderr.contains(&place.display().to_string()),
+                "{words:?}: {stderr}"
+            );
+        }
     }
     assert!(!own.exists(), "nothing was made beside the Pipeline");
     // Moved, it goes on where it was.
     std::fs::rename(&left, &own).unwrap();
     exits(&bundle.run(&root, "pipelines/users/pipeline.yaml"), 0);
+}
+
+/// `clyote run users 2>&1 | head -1`: the reader takes one line and leaves. The run goes on to its
+/// end, and the next one finds no lease held.
+#[test]
+fn a_reader_that_leaves_standard_error_does_not_stop_a_run() {
+    let bundle = Bundle::new();
+    let root = bundle.0.clone();
+    for _ in 0..2 {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .arg("run")
+            .arg(root.join("pipelines/users/pipeline.yaml"))
+            .current_dir(&root)
+            .env("HOME", &root)
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove(clyote_core::product::env::CONFIG_DIR)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stderr.take());
+        assert_eq!(child.wait().unwrap().code(), Some(0));
+    }
+    assert!(root.join("pipelines/users/users.duckdb").is_file());
 }
 
 #[test]

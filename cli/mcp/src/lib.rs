@@ -3,6 +3,11 @@
 //! pipeline. It runs `clyote` as a child process for every command and holds no extraction or
 //! validation logic. The `clyote mcp` executable and `clyote mcp` both call [`run`]. See
 //! docs/operations/mcp.md.
+// A closed standard error is not a failure (`errln!`). Before every `mod`, so each has it.
+macro_rules! eprintln {
+    ($($arg:tt)*) => { clyote_core::errln!($($arg)*) };
+}
+
 mod audit;
 mod child;
 mod companion;

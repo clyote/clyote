@@ -40,14 +40,21 @@ pub(super) struct GcArgs {
 const MAX_OBJECTS_LIMIT: usize = 5_000_000;
 
 fn fail(json: bool, code: &str) -> Exit {
+    refuse(json, serde_json::json!({ "code": code }))
+}
+
+/// Says the refusal `value`: its code and, when it has one, its message.
+fn refuse(json: bool, value: serde_json::Value) -> Exit {
+    let code = value["code"].as_str().unwrap_or_default();
+    let mut plain = format!("Garbage collection failed: {code}");
+    if let Some(message) = value["message"].as_str() {
+        plain.push_str(&format!("\n{message}"));
+    }
     // The diagnostic with its code is on stderr in both modes; with `--json` stdout also holds the
     // document.
-    eprintln!(
-        "{}",
-        clyote_runtime::view::failure_lines(code, format!("Garbage collection failed: {code}"))
-    );
+    eprintln!("{}", clyote_runtime::view::failure_lines(code, plain));
     if json {
-        clyote_runtime::outln!("{}", with_hint(serde_json::json!({ "code": code })));
+        clyote_runtime::outln!("{}", with_hint(value));
     }
     Exit::code(EXIT_NOT_STARTED)
 }
@@ -74,9 +81,9 @@ fn gc_backend(args: GcArgs) -> Result<ExitCode, Exit> {
 #[cfg(any(feature = "gcs", feature = "local"))]
 fn gc_backend(args: GcArgs) -> Result<ExitCode, Exit> {
     let loaded = super::load_pipeline(args.pipeline.as_deref()).map_err(|failure| {
-        fail(
+        refuse(
             args.json,
-            clyote_runtime::load::operator_configuration_code(&failure),
+            clyote_runtime::load::operator_configuration_refusal(&failure),
         )
     })?;
     // Read before the collection, which takes the arguments; said after what it found.

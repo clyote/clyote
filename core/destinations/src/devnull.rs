@@ -367,7 +367,7 @@ impl DestinationRuntime for DevNullRuntime {
             .map_err(|_| RunFailure::Execution("source_execution_failed"))?;
         if sink.logging {
             for (idx, count) in &sink.records_by_stream {
-                eprintln!("devnull stream={idx} records={count}");
+                clyote_core::errln!("devnull stream={idx} records={count}");
             }
         }
         let total_records: u64 = sink.records_by_stream.values().sum();
