@@ -1067,6 +1067,7 @@ name = "clyote"
 version = "0.3.3"
 dependencies = [
  "base64 0.23.1",
+ "chrono",
  "clyote-core",
  "clyote-enrich-cli",
  "clyote-extract",
