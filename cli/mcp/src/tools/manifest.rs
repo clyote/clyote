@@ -8,22 +8,54 @@ use super::*;
 use crate::child::STDOUT_CAP;
 use crate::report::leading_code;
 
-/// The reply of a command that prints a manifest and, with `--json`, one JSON object on
-/// standard error: the manifest text, and that object as `report`. Any other structured event of
-/// standard error, such as a telemetry warning, stays under `events`.
+/// The reply of a command that prints a manifest and, with `--json`, a report: the manifest text,
+/// and that report as `report`. The report is the one JSON document of standard output, which holds
+/// the manifest as `content`, or one JSON object of standard error beside the text of the manifest.
+/// Any other structured event of standard error, such as a telemetry warning, stays under `events`.
 pub(super) fn manifest_with_report(captured: Captured) -> Reply {
     let mut reply = report(captured, Shape::Text("manifest"));
-    if let Some(body) = reply.body.as_object_mut()
-        && let Some(Value::Array(mut events)) = body.remove("events")
-    {
-        if let Some(at) = events.iter().position(is_command_report) {
+    let Some(body) = reply.body.as_object_mut() else {
+        return reply;
+    };
+    take_document(body);
+    if let Some(Value::Array(mut events)) = body.remove("events") {
+        if !body.contains_key("report")
+            && let Some(at) = events.iter().position(is_command_report)
+        {
             body.insert("report".to_owned(), events.remove(at));
         }
         if !events.is_empty() {
             body.insert("events".to_owned(), Value::Array(events));
         }
     }
+    // A refusal that carries its code is read as a diagnostic, and it is the report too.
+    let refused = body
+        .get("diagnostics")
+        .and_then(Value::as_array)
+        .and_then(|items| items.iter().find(|item| is_command_report(item)))
+        .cloned();
+    if let Some(refused) = refused {
+        body.entry("report").or_insert(refused);
+    }
     reply
+}
+
+/// Where standard output is one JSON document with the manifest as `content`: put that text under
+/// `manifest` and the rest under `report`. `plan` is the argument of the call, not of the report.
+fn take_document(body: &mut Map<String, Value>) {
+    let Some(Value::Object(mut document)) = body
+        .get("manifest")
+        .and_then(Value::as_str)
+        .and_then(|text| serde_json::from_str(text).ok())
+    else {
+        return;
+    };
+    let Some(Value::String(content)) = document.remove("content") else {
+        return;
+    };
+    document.remove("plan");
+    body.insert("manifest".to_owned(), Value::from(content));
+    body.insert("report".to_owned(), Value::Object(document));
 }
 
 /// The report of a manifest command by its contract: an object with a `status` of `ok` or `error`

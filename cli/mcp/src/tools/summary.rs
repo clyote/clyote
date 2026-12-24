@@ -3,11 +3,14 @@
 use std::path::Path;
 
 use clyote_core::commit::stream_label;
+use clyote_core::execution::SourceHttpDiagnostic;
 use clyote_core::transform::{Tool, stages as stages_of, unlabelled};
 use clyote_runtime::exit::EXIT_RETRY_LATER;
 use serde_json::{Map, Value, json};
 
-use super::{Reply, WRITE};
+use super::{Called, Reply, Server, Tool as ServerTool, WRITE, run};
+use crate::confine::ARGUMENT_INVALID;
+use crate::guard;
 use crate::report::output_codes;
 
 /// The keys that lead the text of a result, in this order.
@@ -15,6 +18,10 @@ pub(crate) const LEADING: [&str; 6] = ["status", "rows", "rows_total", "cause", 
 
 /// The argument that keeps the digests and estimates of a result.
 pub(super) const DETAILS: &str = "details";
+
+/// The advice to sample, which [`for_the_person`] replaces where `sample` refuses the source.
+const VALIDATE_THEN_SAMPLE: &str = "Call validate, then sample.";
+const SAMPLE_NEXT: &str = "Call sample.";
 
 /// The code of a run whose extraction committed and a stage failed.
 const RUN_STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
@@ -24,12 +31,20 @@ const NOTHING_COMMITTED: &str = "pipeline_not_found";
 const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
 /// The codes of a secret that the command could not read.
 const SECRET_UNREAD: [&str; 2] = ["CLY-SECRET-BACKEND-UNAVAILABLE", "CLY-EXECUTION-SECRET"];
+/// The next step after a run.
+const RUN_THEN: &str = "Call status to see what is committed, or export to read the rows.";
+/// The same where `export` and `query` do not read the destination.
+const RUN_THEN_IN_PLACE: &str = "Call status to see what is committed. `export` and `query` read only a `local` or `gcs` destination: the person reads the rows in the destination itself, such as the tables of the DuckDB file or database it names.";
+/// The next step after a failure that has a cause.
+const FIX_THE_CAUSE: &str = "Fix the cause, then call this tool again.";
+/// The code of a request to the source that failed.
+const SOURCE_HTTP: &str = "CLY-SOURCE-HTTP";
 /// The code a failed `sample` of a stage gets when its command names none.
 const STAGE_SAMPLE_FAILED: &str = "CLY-MCP-STAGE-SAMPLE-FAILED";
 
 /// What the Pipeline of a call says about its enrich stages, for the `next` of its result.
 #[derive(Default)]
-pub(super) struct EnrichStages {
+struct EnrichStages {
     /// The enrich stages the call is about: the one it names, or every one.
     ids: Vec<String>,
     /// Each classification of those whose labels are not written: the stage and the operation.
@@ -40,33 +55,23 @@ pub(super) struct EnrichStages {
 }
 
 impl EnrichStages {
-    /// Read them from the Pipeline of a call of tool `name`, a file below `root`; `pin` is the
+    /// Read them from the Pipeline file `path` of a call of tool `name`; `pin` is the
     /// digest the server has as the operator's approval. None for a tool whose `next` does not
     /// depend on them, or a Pipeline that cannot be read.
-    pub(super) fn of(
-        name: &str,
-        root: &Path,
-        arguments: &Map<String, Value>,
-        pin: Option<&str>,
-    ) -> Self {
+    fn of(name: &str, path: &Path, arguments: &Map<String, Value>, pin: Option<&str>) -> Self {
         let pays = matches!(name, "run" | "enrich_taxonomy_propose");
         let wanted = (pays || matches!(name, "validate" | "create_stage"))
             && !matches!(
                 arguments.get("step").and_then(Value::as_str),
                 Some("extract" | "transform")
             );
-        let path = arguments
-            .get("pipeline")
-            .and_then(Value::as_str)
-            .filter(|_| wanted)
-            .map(|path| root.join(path));
-        let Some((path, document)) = path.and_then(|path| {
-            let document = clyote_core::read_document_value(&path, "pipeline").ok()?;
-            Some((path, document))
-        }) else {
+        let Some(document) = wanted
+            .then(|| clyote_core::read_document_value(path, "pipeline").ok())
+            .flatten()
+        else {
             return Self::default();
         };
-        let directory = path.parent().unwrap_or(root);
+        let directory = path.parent().unwrap_or(Path::new("."));
         // `stage` of the other tools is the one stage they are about.
         let named = (name != "create_stage")
             .then(|| arguments.get("stage")?.as_str())
@@ -85,7 +90,7 @@ impl EnrichStages {
         }
         found.unapproved = pays
             && !found.ids.is_empty()
-            && !std::fs::read(&path).is_ok_and(|bytes| {
+            && !std::fs::read(path).is_ok_and(|bytes| {
                 let digest = clyote_core::digest::sha256_hex(&bytes);
                 pin.is_some_and(|pin| pin.eq_ignore_ascii_case(&digest))
             });
@@ -121,9 +126,133 @@ impl EnrichStages {
     }
 }
 
+/// Lead the reply of a call of `tool` with what the agent needs to decide.
+pub(super) fn described(
+    server: &Server,
+    tool: Option<&ServerTool>,
+    arguments: &Map<String, Value>,
+    called: &mut Called,
+) {
+    let (Some(tool), Called::Reply(reply)) = (tool, called) else {
+        return;
+    };
+    let detailed = tool
+        .properties
+        .iter()
+        .any(|property| property.name == DETAILS);
+    // The Pipeline by its file, also where the call names it.
+    let pipeline = arguments
+        .get("pipeline")
+        .and_then(Value::as_str)
+        .map(|text| guard::pipeline_path(server, text));
+    let enrich = match &pipeline {
+        Some(file) if !reply.is_error => {
+            EnrichStages::of(tool.name, file, arguments, run::approved_pin(server))
+        }
+        _ => EnrichStages::default(),
+    };
+    summarize(
+        tool.name,
+        detailed,
+        server.allow_effects,
+        arguments,
+        &enrich,
+        reply,
+    );
+    let pipeline = pipeline.or_else(|| {
+        let wrote = tool.name == "create_pipeline"
+            && !reply.is_error
+            && arguments.get("plan") != Some(&Value::Bool(true));
+        let folder = arguments.get("dir").and_then(Value::as_str).unwrap_or("");
+        let file = reply.body["output"]["pipeline"].as_str()?;
+        wrote.then(|| server.workdir.root().join(folder).join(file))
+    });
+    if let Some(file) = &pipeline {
+        for_the_person(file, arguments, reply);
+    }
+    if matches!(tool.name, "create_stage" | "repair") {
+        in_argument_words(tool, arguments, &mut reply.body);
+    }
+}
+
+/// Write what the command of `tool` says about its options with the arguments of the tool, in the
+/// parts of the result that say what failed: the agent gives arguments, not flags.
+fn in_argument_words(tool: &ServerTool, arguments: &Map<String, Value>, body: &mut Value) {
+    let kind = arguments.get("kind").and_then(Value::as_str);
+    let stream = match kind {
+        Some("enrich") => "enrich_stream",
+        Some("transform") => "transform_input",
+        _ => "stream",
+    };
+    let words = |value: &mut Value| rewrite(value, &|text| with_arguments(text, tool, stream));
+    for key in ["cause", "diagnostics", "messages"] {
+        if let Some(value) = body.get_mut(key) {
+            words(value);
+        }
+    }
+    if let Some(output) = body.get_mut("output") {
+        for key in ["message", "diagnostics"] {
+            if let Some(value) = output.get_mut(key) {
+                words(value);
+            }
+        }
+    }
+}
+
+/// Every string under `value`, rewritten.
+fn rewrite(value: &mut Value, words: &dyn Fn(&str) -> String) {
+    match value {
+        Value::String(text) => *text = words(text),
+        Value::Array(items) => items.iter_mut().for_each(|item| rewrite(item, words)),
+        Value::Object(map) => map.values_mut().for_each(|item| rewrite(item, words)),
+        _ => {}
+    }
+}
+
+/// `text` with each option that is an argument of `tool` written as that argument; `--stream` is
+/// the argument `stream`.
+fn with_arguments(text: &str, tool: &ServerTool, stream: &str) -> String {
+    let text = text
+        .replace("create stage --kind enrich also", "An enrich stage also")
+        .replace(
+            "create stage --kind transform also",
+            "A transform stage also",
+        )
+        .replace(
+            "fix the flag, and run the command again",
+            "correct the argument it names, and call create_stage again",
+        );
+    let mut written = String::new();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("--") {
+        written.push_str(&rest[..at]);
+        let from = &rest[at..];
+        let end = from[2..]
+            .find(|c: char| !(c.is_ascii_lowercase() || c == '-'))
+            .map_or(from.len(), |length| length + 2);
+        let (flag, after) = from.split_at(end);
+        let name = match &flag[2..] {
+            "stream" => stream.to_owned(),
+            option => option.replace('-', "_"),
+        };
+        if tool.properties.iter().any(|property| property.name == name) {
+            if written.ends_with('`') {
+                written.push_str(&name);
+            } else {
+                written.push_str(&format!("`{name}`"));
+            }
+        } else {
+            written.push_str(flag);
+        }
+        rest = after;
+    }
+    written.push_str(rest);
+    written
+}
+
 /// Add the leading keys to `reply`, the result of tool `name`, and leave out what only `details`
 /// asks for. `detailed` is whether the tool takes that argument.
-pub(super) fn summarize(
+fn summarize(
     name: &str,
     detailed: bool,
     effects_allowed: bool,
@@ -177,6 +306,20 @@ pub(super) fn summarize(
         &reply.body,
         enrich,
     );
+    // Data that was lost or changed, and what a new Pipeline still waits for, is said first.
+    let told = lost(name, status, &reply.body).or_else(|| waiting(name, status, &reply.body));
+    let next = match told {
+        Some(told) => Some(next.map_or_else(|| told.clone(), |next| format!("{told} {next}"))),
+        None => next,
+    };
+    // No cause is pointed at where none was found.
+    let next = next.map(|next| {
+        if cause.is_none() && next == FIX_THE_CAUSE {
+            "Read `messages` and `output` for what failed, then call this tool again.".to_owned()
+        } else {
+            next
+        }
+    });
     let next = match enrich.approval_first(status, arguments) {
         Some(first) => Some(next.map_or_else(|| first.clone(), |next| format!("{first} {next}"))),
         None => next,
@@ -199,38 +342,78 @@ pub(super) fn summarize(
     }
 }
 
-/// Where `next` sends the agent to `status` and that tool does not read the destination, name the
-/// command the person runs instead.
-pub(super) fn status_for_the_person(
-    root: &Path,
-    arguments: &Map<String, Value>,
-    reply: &mut Reply,
-) {
-    let Some(pipeline) = arguments.get("pipeline").and_then(Value::as_str) else {
+/// Where `next` sends the agent to a tool that does not read the destination of the Pipeline in
+/// `file`, say what the person does instead: `export` reads a `local` or `gcs` destination, and
+/// `status` a few more.
+fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply) {
+    let Some(pipeline) = arguments
+        .get("pipeline")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| guard::pipeline_id(file))
+    else {
         return;
     };
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
-    let asks_status = body
-        .get("next")
-        .and_then(Value::as_str)
-        .is_some_and(|next| next.contains("Call status"));
-    if !asks_status || !crate::confine::status_refuses(&root.join(pipeline)) {
+    let Some(mut next) = body.get("next").and_then(Value::as_str).map(str::to_owned) else {
         return;
-    }
-    let first = if body.get("status") == Some(&Value::from("timed_out")) {
-        "Do not run again yet, as the run may have written. The person checks it"
-    } else {
-        "The person sees what is committed"
     };
-    let cli = clyote_core::product::binary::CLI;
-    body.insert(
-        "next".to_owned(),
-        Value::from(format!(
+    // `sample` of a whole Pipeline reads only an `api` source. With `stage` it reads what the
+    // stage reads, so that advice stays.
+    let sampled = [VALIDATE_THEN_SAMPLE, SAMPLE_NEXT]
+        .into_iter()
+        .find(|said| next.contains(said))
+        .filter(|said| *said != SAMPLE_NEXT || !arguments.contains_key("stage"));
+    if let Some(said) = sampled
+        && let Some((kind, in_place)) = crate::confine::other_source(file)
+    {
+        let first = if said == VALIDATE_THEN_SAMPLE {
+            "Call validate. "
+        } else {
+            ""
+        };
+        let cli = clyote_core::product::binary::CLI;
+        let then = if in_place {
+            format!(
+                "`sample` reads only an `api` source, and this one is `{kind}`: call run with `plan`."
+            )
+        } else {
+            format!(
+                "`sample`, `check`, `run` and `list_streams` read only an `api` source, and this one is `{kind}`: give the person `{cli} sample {pipeline}`, `{cli} check {pipeline}` and `{cli} run {pipeline}`, to run in a shell from the project directory."
+            )
+        };
+        next = next.replace(said, &format!("{first}{then}"));
+    }
+    if next.contains(RUN_THEN) && !crate::confine::export_reads(file) {
+        next = next.replace(RUN_THEN, RUN_THEN_IN_PLACE);
+    }
+    if next.contains("Call status") && crate::confine::status_refuses(file) {
+        let first = if body.get("status") == Some(&Value::from("timed_out")) {
+            "Do not run again yet, as the run may have written. The person checks it"
+        } else {
+            "The person sees what is committed"
+        };
+        let cli = clyote_core::product::binary::CLI;
+        let person = format!(
             "{first} with `{cli} status {pipeline}`: the `status` tool does not read this destination."
-        )),
-    );
+        );
+        // Only the sentence that names the tool: what else `next` says stays.
+        next = next
+            .split_inclusive(". ")
+            .map(|sentence| {
+                if !sentence.contains("Call status") {
+                    sentence.to_owned()
+                } else if sentence.ends_with(' ') {
+                    format!("{person} ")
+                } else {
+                    person.clone()
+                }
+            })
+            .collect();
+    }
+    body.insert("next".to_owned(), Value::from(next));
 }
 
 /// Name each stream of a run or a sample as `stream` arguments take it, in place of the key its
@@ -348,14 +531,26 @@ fn rows(name: &str, body: &Map<String, Value>) -> Option<u64> {
             .get("records_read")
             .or_else(|| output?.get("records"))?
             .as_u64(),
-        "run" => Some(
-            output?
-                .get("outputs")?
-                .as_array()?
-                .iter()
-                .filter_map(|item| item.get("records")?.as_u64())
-                .sum(),
-        ),
+        "run" => {
+            let output = output?.as_object()?;
+            let records = |list: &Value| -> u64 {
+                let items = list.as_array().into_iter().flatten();
+                items.filter_map(|item| item["records"].as_u64()).sum()
+            };
+            let files = output.get("outputs")?;
+            if files.as_array().is_some_and(|files| !files.is_empty()) {
+                return Some(records(files));
+            }
+            // A table destination writes no object: its rows are what its tables took, listed
+            // under the key of its type, as `clyote run` counts them.
+            Some(
+                output
+                    .iter()
+                    .filter(|(key, _)| key.ends_with("_outputs") && *key != "checkpoint_outputs")
+                    .map(|(_, tables)| records(tables))
+                    .sum(),
+            )
+        }
         "export" | "query" => Some(body.get("records")?.as_array()?.len() as u64),
         "list_runs" | "show_run" | "status" => {
             let output = output?;
@@ -388,24 +583,32 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         .chain(body["output"]["diagnostics"].as_array())
         .flatten()
         .find(|item| item["code"].is_string());
-    let diagnostic = match listed {
-        Some(diagnostic) => diagnostic.clone(),
+    let diagnostic = match listed.cloned() {
+        Some(diagnostic) => diagnostic,
         None => match output_codes(body).first() {
             Some(code) => json!({"code": code, "message": body["output"]["message"]}),
-            // A stage is sampled by its own program, which may fail without a code.
-            None if name == "sample"
-                && arguments.contains_key("stage")
-                && body["exit_code"].is_number() =>
-            {
-                json!({"code": STAGE_SAMPLE_FAILED})
-            }
-            None => return None,
+            None => match told_in_messages(body) {
+                Some(diagnostic) => diagnostic,
+                // A stage is sampled by its own program, which may fail without a code.
+                None if name == "sample"
+                    && arguments.contains_key("stage")
+                    && body["exit_code"].is_number() =>
+                {
+                    json!({"code": STAGE_SAMPLE_FAILED})
+                }
+                // A failure in words alone.
+                None => return told_without_code(body).map(|message| json!({"message": message})),
+            },
         },
     };
     let code = diagnostic["code"].as_str()?;
     let mut cause = json!({"code": code});
+    let mut told = None;
     if let Some(message) = diagnostic["message"].as_str() {
         cause["message"] = Value::from(message);
+    } else if let Some((message, fix)) = outcome(code, body) {
+        cause["message"] = Value::from(message);
+        told = Some(fix);
     }
     let path = diagnostic["path"].as_str().filter(|path| !path.is_empty());
     // A refusal of the server points at an argument of the call; a command points into one of the
@@ -439,6 +642,16 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
             "The stage calls a model, which costs money, and this call did not allow it.",
         );
     }
+    // A refused argument is named, not left to the schema.
+    let named = path
+        .filter(|_| code == ARGUMENT_INVALID)
+        .and_then(|path| path.strip_prefix("/arguments/"))
+        .and_then(|argument| argument.split('/').next())
+        .map(|argument| {
+            format!(
+                "Correct the argument `{argument}`: the message says why, and the tool's input schema declares what it takes."
+            )
+        });
     let fix = match code {
         ENRICH_NOT_ALLOWED => Some(
             "Call run again with `with_enrich` and no `confirm`: it answers with what the stage would call and cost.",
@@ -447,9 +660,14 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         RUN_STAGE_FAILED => Some(
             "`messages` names the stage and says why: fix it, then call run with `stage` naming it.",
         ),
-        _ => diagnostic["hint"].as_str().or_else(|| {
-            clyote_core::diagnostic_registry::lookup(code).map(|entry| entry.action.as_ref())
-        }),
+        // What this failure said holds before what the registry says of its code.
+        _ => diagnostic["hint"]
+            .as_str()
+            .or(told.as_deref())
+            .or(named.as_deref())
+            .or_else(|| {
+                clyote_core::diagnostic_registry::lookup(code).map(|entry| entry.action.as_ref())
+            }),
     };
     if let Some(fix) = fix {
         // The server gives its children only the variables its start names.
@@ -462,6 +680,144 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         };
     }
     Some(cause)
+}
+
+/// A failure that a command told a person alone: the first line of `messages` that holds a
+/// registered code, as a diagnostic, with the place it points at.
+fn told_in_messages(body: &Value) -> Option<Value> {
+    body["messages"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|line| !line.starts_with("Warning:"))
+        .find_map(|line| {
+            let code = line.split_whitespace().find_map(|word| {
+                let code = word.trim_end_matches(':');
+                // A code with no prefix is told as `code:`, and no word of a sentence is.
+                let shaped = clyote_core::product::diagnostic::has_prefix(code)
+                    || code.starts_with("ENR-")
+                    || (word.ends_with(':') && code.contains('_'));
+                (shaped && clyote_core::diagnostic_registry::lookup(code).is_some()).then_some(code)
+            })?;
+            let mut diagnostic = json!({"code": code, "message": line});
+            if let Some((_, path)) = line.rsplit_once(" at ")
+                && path.starts_with('/')
+            {
+                diagnostic["path"] = Value::from(path);
+            }
+            Some(diagnostic)
+        })
+}
+
+/// What a command said of a failure that names no code: the message of its report, else the first
+/// line of `messages` that is no warning.
+fn told_without_code(body: &Value) -> Option<&str> {
+    body["report"]["message"].as_str().or_else(|| {
+        body["messages"]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|line| !line.starts_with("Warning:") && !line.starts_with(char::is_whitespace))
+    })
+}
+
+/// The message and the fix of a failure whose output holds a code and no message, such as that of
+/// `run`: what the source answered, by its status, else the diagnostic the run's events name, else
+/// what the registry says of the code. They are texts of this program and the names of the secrets
+/// the source used: no value and no byte of a response.
+fn outcome(code: &str, body: &Value) -> Option<(String, String)> {
+    let lookup = clyote_core::diagnostic_registry::lookup;
+    let output = &body["output"];
+    if let Ok(http) = serde_json::from_value::<SourceHttpDiagnostic>(output["http_error"].clone()) {
+        let mut message = http.canonical_message().to_owned();
+        if let Some(status) = http.status {
+            message.push_str(&format!(" status={status}"));
+        }
+        if let Some(note) = output["credentials"].as_str() {
+            message.push('\n');
+            message.push_str(note);
+        }
+        return Some((message, lookup(SOURCE_HTTP)?.action.to_string()));
+    }
+    let named = body["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .filter_map(|event| event["diagnostic"].as_str())
+        .find(|named| *named != code && lookup(named).is_some());
+    let entry = lookup(named.unwrap_or(code))?;
+    let message = match named {
+        Some(named) => format!("{named}: {}", entry.summary),
+        None => entry.summary.to_string(),
+    };
+    Some((message, entry.action.to_string()))
+}
+
+/// What of the data of a call that succeeded is missing or is not as the source sent it, in one
+/// sentence: a `run`, `sample` or `check` says it in `warnings`, `null_values` or the nulled rows of
+/// `schema_validation`.
+fn lost(name: &str, status: &str, body: &Value) -> Option<String> {
+    if status != "ok" || !matches!(name, "run" | "sample" | "check") {
+        return None;
+    }
+    let output = &body["output"];
+    let warnings = output["warnings"].as_array().into_iter().flatten();
+    let warnings: Vec<&str> = warnings.filter_map(Value::as_str).collect();
+    let mut said = Vec::new();
+    if warnings
+        .iter()
+        .any(|warning| warning.contains("more pages"))
+    {
+        said.push("a stream stopped although its source has more pages (`output.warnings`)");
+    } else if !warnings.is_empty() {
+        said.push("the command warns about the data (`output.warnings`)");
+    }
+    let some = |value: &Value| value.as_object().is_some_and(|map| !map.is_empty());
+    let nulled_rows = output["schema_validation"].as_object();
+    if some(&output["null_values"]) {
+        said.push("values became null (`output.null_values`)");
+    } else if nulled_rows.is_some_and(|streams| {
+        streams
+            .values()
+            .any(|stream| stream["rows_with_nulled_values"].as_u64() > Some(0))
+    }) {
+        said.push("values became null (`output.schema_validation`)");
+    }
+    (!said.is_empty()).then(|| format!("Tell the person first: {}.", said.join(", and ")))
+}
+
+/// What the Pipeline that `create_pipeline` wrote, or would write, still waits for, in one
+/// sentence: a secret in `references_to_fill`, and what `warnings` says about its write mode.
+fn waiting(name: &str, status: &str, body: &Value) -> Option<String> {
+    if status != "ok" || name != "create_pipeline" {
+        return None;
+    }
+    let output = &body["output"];
+    let references: Vec<String> = output["references_to_fill"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|value| value["reference"].as_str())
+        .map(|reference| format!("`{}`", reference.trim_start_matches("env:")))
+        .collect();
+    let mut said = Vec::new();
+    if !references.is_empty() {
+        said.push(format!(
+            "before a run, {} must be set, as a variable or a `NAME=value` line of `.env` (`output.references_to_fill`)",
+            references.join(" and ")
+        ));
+    }
+    if output["warnings"]
+        .as_array()
+        .is_some_and(|warnings| !warnings.is_empty())
+    {
+        said.push(
+            "the write mode adds rows again on each run of some stream (`output.warnings`)"
+                .to_owned(),
+        );
+    }
+    (!said.is_empty()).then(|| format!("Tell the person first: {}.", said.join(", and ")))
 }
 
 /// Whether an export or a query holds fewer rows than there are, or cannot say how many there are.
@@ -593,7 +949,7 @@ fn usual_next(
         {
             "Nothing is committed yet: no run has written to this destination. A run writes: validate and sample first, then ask the person."
         }
-        ("failed", _) => "Fix the cause, then call this tool again.",
+        ("failed", _) => FIX_THE_CAUSE,
         ("ok", "export") if body["not_reached"].is_array() => {
             "Not every row is here, and the streams in `not_reached` have none: call export with `stream` naming one of them."
         }
@@ -653,14 +1009,17 @@ fn usual_next(
             "Nothing was written. `content` holds the lines: the person, or your file tools, add them."
         }
         ("ok", "create_pipeline") if planned && effects_allowed => {
-            "Nothing was written. Call again without `plan` to create the pipeline."
+            "Nothing was written. Call again without `plan` to create the pipeline, with `force` only to replace one that exists."
         }
         ("ok", "create_pipeline") if planned => {
             "Nothing was written. `content` holds the Pipeline: save it yourself with your file tools as pipelines/<name>/pipeline.yaml, or the person creates it with create pipeline."
         }
-        ("ok", "create_pipeline" | "create_stage") => "Call validate, then sample.",
+        ("ok", "create_pipeline" | "create_stage") => VALIDATE_THEN_SAMPLE,
         ("ok", "validate") if arguments.contains_key("manifest") => "Call create_pipeline.",
-        ("ok", "validate") => "Call sample.",
+        ("ok", "validate") if arguments.contains_key("serve_project") => {
+            "Call sample with `pipeline`, one of those in `output.pipelines`."
+        }
+        ("ok", "validate") => SAMPLE_NEXT,
         ("ok", "sample") if effects_allowed => {
             "Compare the rows with the API. run writes: ask the person first."
         }
@@ -679,7 +1038,7 @@ fn usual_next(
         ("ok", "run") if any_stage(body, "pending") => {
             "The enrich stages did not run: they cost money. Call run with `with_enrich` and no `confirm` to see what they may cost."
         }
-        ("ok", "run") => "Call status to see what is committed, or export to read the rows.",
+        ("ok", "run") => RUN_THEN,
         _ => return None,
     })
 }
@@ -795,6 +1154,17 @@ mod tests {
     }
 
     #[test]
+    fn a_run_into_tables_counts_the_rows_they_took() {
+        let body = json!({"exit_code": 0, "output": {
+            "outputs": [],
+            "bigquery_outputs": [],
+            "duckdb_outputs": [{"records": 50, "table": "a"}, {"records": 40, "table": "b"}],
+        }});
+        let result = summarized("run", json!({}), body, false);
+        assert_eq!(result["rows"], 90, "{result}");
+    }
+
+    #[test]
     fn a_run_leads_with_its_stages_and_what_continues_them() {
         let body = json!({"exit_code": 1, "output": {
             "code": "CLY-RUN-NO-PROGRESS",
@@ -852,6 +1222,118 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_run_says_why_and_what_to_do() {
+        let note = "Secrets the source used: `api_token` (env:ORDERS_TOKEN).";
+        let body = json!({"exit_code": 3, "output": {
+            "code": "execution_failed", "credentials": note,
+            "http_error": {"action": "FAIL", "attempts": 1, "category": "config_error",
+                           "retry_exhausted": false, "status": 401},
+        }});
+        let cause = summarized("run", json!({}), body, true)["cause"].clone();
+        assert_eq!(cause["code"], "execution_failed");
+        assert_eq!(
+            cause["message"],
+            format!("Source HTTP authentication failed. status=401\n{note}")
+        );
+        assert!(cause["fix"].as_str().unwrap().contains("401"), "{cause}");
+
+        for code in ["execution_failed", "empty_overwrite_rejected"] {
+            let body = json!({"exit_code": 3, "output": {"code": code}});
+            let cause = summarized("run", json!({}), body, true)["cause"].clone();
+            let entry = clyote_core::diagnostic_registry::lookup(code).unwrap();
+            assert_eq!(cause["message"], entry.summary.to_string(), "{cause}");
+            assert_eq!(cause["fix"], entry.action.to_string(), "{cause}");
+        }
+
+        // The diagnostic of the events says more than the outcome code.
+        let body = json!({"exit_code": 3, "output": {"code": "execution_failed"},
+            "events": [{"diagnostic": "CLY-SOURCE-HTTP"}]});
+        let cause = summarized("run", json!({}), body, true)["cause"].clone();
+        assert!(
+            cause["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("CLY-SOURCE-HTTP: "),
+            "{cause}"
+        );
+    }
+
+    #[test]
+    fn a_failure_told_in_words_has_a_cause() {
+        let warning = "Warning: plain HTTP is enabled.";
+        let enrich =
+            "ENR-FIELD-REQUIRED [pipeline] A required field is missing. at /enrich/tag/model";
+        let body = json!({"exit_code": 2, "messages": [warning, "Stage tag (enrich) is not valid:", enrich]});
+        let result = summarized("validate", json!({"pipeline": "p.yaml"}), body, true);
+        assert_eq!(result["cause"]["code"], "ENR-FIELD-REQUIRED", "{result}");
+        assert_eq!(result["cause"]["message"], enrich);
+        assert_eq!(result["cause"]["key"], "/enrich/tag/model");
+        assert_eq!(result["cause"]["file"], "p.yaml");
+        assert!(result["cause"]["fix"].is_string(), "{result}");
+
+        for (message, code) in [
+            (
+                "State reset failed: CLY-STATE-RESET-STREAM-UNKNOWN: the pipeline does not select stream `nope`.",
+                "CLY-STATE-RESET-STREAM-UNKNOWN",
+            ),
+            (
+                "State reset failed: pipeline_not_found: nothing is committed yet.",
+                "pipeline_not_found",
+            ),
+        ] {
+            let body = json!({"exit_code": 2, "messages": [message]});
+            let result = summarized("reset_state", json!({}), body, true);
+            assert_eq!(result["cause"]["code"], code, "{result}");
+        }
+
+        let body = json!({"exit_code": 2, "messages": [warning, "Read-state file must be JSON."]});
+        let result = summarized("sample", json!({}), body, true);
+        assert_eq!(
+            result["cause"],
+            json!({"message": "Read-state file must be JSON."})
+        );
+        assert_eq!(result["next"], FIX_THE_CAUSE);
+
+        let body = json!({"exit_code": 2, "messages": [warning]});
+        let result = summarized("list_streams", json!({}), body, true);
+        assert!(result.get("cause").is_none(), "{result}");
+        assert!(
+            result["next"]
+                .as_str()
+                .unwrap()
+                .starts_with("Read `messages`")
+        );
+    }
+
+    #[test]
+    fn lost_data_leads_the_next_step() {
+        let body = json!({"exit_code": 0, "output": {
+            "outputs": [],
+            "warnings": ["The response of stream `orders` shows more pages and only one was read."],
+            "schema_validation": {"orders": {"rows_with_nulled_values": 2}},
+        }});
+        let result = summarized("run", json!({}), body, false);
+        let next = result["next"].as_str().unwrap();
+        assert!(next.starts_with("Tell the person first: "), "{next}");
+        assert!(next.contains("more pages (`output.warnings`)"), "{next}");
+        assert!(next.contains("became null"), "{next}");
+        assert!(next.ends_with(RUN_THEN), "{next}");
+
+        let body = json!({"exit_code": 0, "output": {"null_values": {"orders": {"fields": []}}}});
+        let result = summarized("check", json!({}), body, false);
+        assert_eq!(
+            result["next"],
+            "Tell the person first: values became null (`output.null_values`)."
+        );
+
+        let clean = json!({"exit_code": 0, "output": {
+            "schema_validation": {"orders": {"rows_with_nulled_values": 0}},
+        }});
+        let result = summarized("run", json!({}), clean, false);
+        assert_eq!(result["next"], RUN_THEN);
+    }
+
+    #[test]
     fn a_held_stage_is_busy_and_not_failed() {
         let body = |exit_code: u8| {
             json!({"exit_code": exit_code, "output": {"stages": [
@@ -894,7 +1376,7 @@ mod tests {
                 is_error: false,
             };
             let arguments = json!({ "pipeline": file });
-            status_for_the_person(&dir, arguments.as_object().unwrap(), &mut reply);
+            for_the_person(&dir.join(file), arguments.as_object().unwrap(), &mut reply);
             reply.body["next"].as_str().unwrap().to_owned()
         };
         let refused = after("remote.yaml", "timed_out");
@@ -903,6 +1385,30 @@ mod tests {
         assert_eq!(
             after("local.yaml", "ok"),
             "Call status before running again."
+        );
+        // After a run, `export` is not offered where it reads nothing.
+        let ran = |file: &str| {
+            let mut reply = Reply {
+                body: json!({"status": "ok", "next": format!("{RUN_THEN} Labels wait.")}),
+                is_error: false,
+            };
+            let arguments = json!({ "pipeline": "orders" });
+            for_the_person(&dir.join(file), arguments.as_object().unwrap(), &mut reply);
+            reply.body["next"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(ran("local.yaml"), format!("{RUN_THEN} Labels wait."));
+        let refused_by_both = ran("remote.yaml");
+        assert!(
+            refused_by_both.contains("`clyote status orders`"),
+            "{refused_by_both}"
+        );
+        assert!(
+            refused_by_both.contains("read only a `local`"),
+            "{refused_by_both}"
+        );
+        assert!(
+            refused_by_both.ends_with("Labels wait."),
+            "{refused_by_both}"
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -954,6 +1460,107 @@ mod tests {
         }
         let added = summarized("create_stage", json!({}), body, false);
         assert_eq!(added["next"], "Call validate, then sample.");
+    }
+
+    #[test]
+    fn a_new_pipeline_says_first_what_it_waits_for() {
+        let body = json!({"exit_code": 0, "output": {
+            "pipeline": "pipelines/shop/pipeline.yaml",
+            "references_to_fill": [{"role": "source", "name": "password", "reference": "env:SHOP_DB_PASSWORD"}],
+            "warnings": ["Stream `orders` is appended whole on every run."],
+        }});
+        let created = summarized("create_pipeline", json!({}), body.clone(), false);
+        let next = created["next"].as_str().unwrap();
+        assert!(next.starts_with("Tell the person first: "), "{next}");
+        assert!(next.contains("`SHOP_DB_PASSWORD` must be set"), "{next}");
+        assert!(next.contains("`output.warnings`"), "{next}");
+        assert!(next.ends_with(VALIDATE_THEN_SAMPLE), "{next}");
+        let plain = json!({"exit_code": 0, "output": {"pipeline": "pipelines/shop/pipeline.yaml"}});
+        let plain = summarized("create_pipeline", json!({}), plain, false);
+        assert_eq!(plain["next"], VALIDATE_THEN_SAMPLE);
+    }
+
+    #[test]
+    fn a_source_sample_refuses_is_run_by_the_person() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-source-{}", std::process::id()));
+        for folder in ["pipelines", "manifests/shop", "manifests/api"] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+        }
+        std::fs::write(dir.join("manifests/shop/manifest.yaml"), "kind: mysql\n").unwrap();
+        std::fs::write(dir.join("manifests/api/manifest.yaml"), "kind: manifest\n").unwrap();
+        for name in ["shop", "api"] {
+            std::fs::write(
+                dir.join(format!("pipelines/{name}.yaml")),
+                format!("id: {name}\nsource: {{manifest: {name}}}\n"),
+            )
+            .unwrap();
+        }
+        let after = |name: &str, arguments: Value, said: &str| {
+            let mut reply = Reply {
+                body: json!({"status": "ok", "next": said}),
+                is_error: false,
+            };
+            let file = dir.join(format!("pipelines/{name}.yaml"));
+            for_the_person(&file, arguments.as_object().unwrap(), &mut reply);
+            reply.body["next"].as_str().unwrap().to_owned()
+        };
+        // `create_pipeline` names no Pipeline: the one it wrote gives its id.
+        let created = after("shop", json!({}), VALIDATE_THEN_SAMPLE);
+        assert!(created.starts_with("Call validate. "), "{created}");
+        assert!(created.contains("`clyote sample shop`"), "{created}");
+        assert!(created.contains("`clyote run shop`"), "{created}");
+        let validated = after("shop", json!({"pipeline": "shop"}), SAMPLE_NEXT);
+        assert!(!validated.contains("Call sample"), "{validated}");
+        assert!(validated.contains("`mysql`"), "{validated}");
+        for name in ["api", "shop"] {
+            let arguments = if name == "api" {
+                json!({"pipeline": name})
+            } else {
+                json!({"pipeline": name, "stage": "clean"})
+            };
+            assert_eq!(after(name, arguments, SAMPLE_NEXT), SAMPLE_NEXT);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_refused_argument_is_named_by_the_fix() {
+        let body = json!({"diagnostics": [{"code": ARGUMENT_INVALID, "path": "/arguments/manifest",
+            "message": "No file with this name is in the working directory."}]});
+        let result = summarized("detect_pagination", json!({"manifest": "shop"}), body, true);
+        let fix = result["cause"]["fix"].as_str().unwrap();
+        assert!(fix.starts_with("Correct the argument `manifest`"), "{fix}");
+        assert!(!fix.contains("help install"), "{fix}");
+    }
+
+    #[test]
+    fn a_refusal_of_a_command_names_arguments_not_flags() {
+        let tool = |name: &str| {
+            let tools = crate::tools::TOOLS.iter();
+            tools.into_iter().find(|tool| tool.name == name).unwrap()
+        };
+        let mut body = json!({"diagnostics": [{"message": "create stage --kind enrich also needs: --stream NAME; --enrich-max-tokens N."}],
+            "cause": {"fix": "Read the message, fix the flag, and run the command again."}});
+        let arguments = json!({"kind": "enrich"});
+        in_argument_words(
+            tool("create_stage"),
+            arguments.as_object().unwrap(),
+            &mut body,
+        );
+        assert_eq!(
+            body["diagnostics"][0]["message"],
+            "An enrich stage also needs: `enrich_stream` NAME; `enrich_max_tokens` N."
+        );
+        assert_eq!(
+            body["cause"]["fix"],
+            "Read the message, correct the argument it names, and call create_stage again."
+        );
+        let said = with_arguments(
+            "add `--client-side-range`, or see `--help`.",
+            tool("repair"),
+            "stream",
+        );
+        assert_eq!(said, "add `client_side_range`, or see `--help`.");
     }
 
     #[test]
@@ -1077,8 +1684,13 @@ mod tests {
                 .unwrap()
                 .contains("`messages`")
         );
+        // A call that samples no stage takes the words alone, and no stage code.
         let result = summarized("sample", json!({}), body, true);
-        assert!(result.get("cause").is_none(), "{result}");
+        assert_eq!(
+            result["cause"],
+            json!({"message": "transform output a: no table columns"}),
+            "{result}"
+        );
         let body = json!({"exit_code": 3, "output": {"code": "CLY-RUN-STAGE-FAILED"}});
         let result = summarized("run", json!({}), body, true);
         let fix = result["cause"]["fix"].as_str().unwrap();
@@ -1107,7 +1719,8 @@ mod tests {
                 body,
                 is_error: false,
             };
-            let enrich = EnrichStages::of(name, &dir, &arguments, pin);
+            let file = dir.join(arguments["pipeline"].as_str().unwrap_or_default());
+            let enrich = EnrichStages::of(name, &file, &arguments, pin);
             summarize(name, true, true, &arguments, &enrich, &mut reply);
             reply.body["next"].as_str().unwrap_or_default().to_owned()
         };

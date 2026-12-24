@@ -11,8 +11,19 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 Every connector in the release, keys from `.env`, a local model for `enrich`, and one way to name a pipeline and its parts.
 
+### Security
+
+- **0.3.1 and earlier print files that hold secrets.** Over MCP, `show_manifest`, `show_destination`, `show_pipeline` and `show_run` print any YAML or JSON file under the working directory, such as `.env` or a service account key, and `clyote show` does the same for a person. Upgrade, and replace a key an agent may have read.
+- `clyote show` prints only a Pipeline, a manifest, a destination manifest and a run record, each recognised by its whole shape. Any other file is refused with `CLY-INSPECT-DOCUMENT-UNKNOWN` and nothing of it is printed. The text of a run record now says `kind: run record`, not `kind: unknown`.
+- No MCP tool takes a `.env` or `.env.*` file, by an argument, a link or a document that names it.
+- `create manifest --from-openapi` no longer repeats the `openapi` value of a file that is not an OpenAPI version.
+- Under `clyote mcp`, an `env:` reference reads only a name listed with `--secret-env`: before, a document could name a `--pass-env` variable or the list of names and have it sent to the address it chose, unmasked. A command that reads no source, such as `status`, `query` or a stage's, no longer gets the secrets of the project's `.env`.
+- Over MCP, a key of the project's `.env` is masked before the first line of the audit log, and the mask also covers the `user:password` of a `Basic` header and a key written percent-encoded or escaped in JSON.
+- The MCP audit log redacts a secret given to any tool: before, one pasted in `source_secret` of `detect_pagination` or `infer_schema`, or in `enrich_api_key_secret` of `create_stage`, stayed in the log. 0.3.1 and earlier have it.
+
 ### Added
 
+- The `pipeline` argument of an MCP tool takes NAME.PART, such as `orders.transform` or `orders.items`, wherever the command takes a part, under the same guards as `stage`, `step` and `stream`.
 - A command on your machine reads an `env:NAME` secret from the `.env` of the project when the variable is not set. Only the names the Pipeline references are taken, a set variable wins, `serve` never reads the file, and with the run's state elsewhere it takes `--dotenv`. Under `clyote mcp`, only the names listed with `--secret-env` are taken. See [Secrets from `.env`](docs/reference/cli.md#secrets-from-env).
 - `clyote create pipeline` no longer refuses a required secret nobody gave: it writes `env:<MANIFEST>_<FIELD>`, adds `.env` to `.gitignore` and says what to set. `--json` and MCP list the references as `references_to_fill`.
 - A 401 or 403 from a source names the secrets the source used and their references. For a manifest with no authentication it says that none is registered and how to add one. `run --json` has it as `credentials`.
@@ -55,6 +66,21 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 
 ### Fixed
 
+- When a `run`, `sample` or `check` over MCP succeeds and data is missing or changed, such as a stream that stopped although the source has more pages or values written as null, `next` says so first.
+- A `run` into DuckDB or another table destination over MCP says the rows its tables took, not `rows: 0`, and `next` no longer suggests `export` where it reads nothing.
+- Over MCP, a Pipeline given by name has the same enrich guidance as one given by file.
+- The MCP tool `create_pipeline` needs no `force` for a second Pipeline of a project, nor with `plan`: only replacing a Pipeline or a manifest does.
+- On a server with effects, the MCP annotations of `check` and `ops_clean` no longer say read-only: `check` sends a notice with `notify`, and `ops_clean` deletes with `delete`.
+- `clyote mcp install --force` keeps the `--secret-env` and `--pass-env` names the entry already lists, so adding a second key drops none.
+- `clyote mcp install codex` refuses a broken TOML file in place of saying it added the entry, and `--plan` for a client that is not installed ends like the command, with exit code 2.
+- A refused `create_stage` or `repair` over MCP names the tool's arguments, such as `enrich_max_tokens`, in place of command-line flags.
+- The `fix` of a refused MCP argument names the argument to correct, in place of pointing at `clyote mcp help install`.
+- After `create_pipeline`, `next` says first which secret must still be set and what `warnings` says. For a database or another source that `sample` does not read, `next` and the agent skill give the person the commands to run, in place of "Call sample".
+- Over MCP a failure has a `cause` where `next` says to fix it: an invalid enrich stage in `validate`, a missing key in `list_streams` and a refused `reset_state` among them. `clyote list streams` names the variable of a missing key.
+- `detect pagination` and `infer schema` name the secret, the variable and, under `clyote mcp`, `--secret-env` when a key is missing, as `sample` and `run` do.
+- A failed `run` over MCP says why: `cause` has a `message`, such as `Source HTTP authentication failed. status=401` with the names of the secrets used, and a `fix`. `explain`, `clyote explain` and the `diagnose_run` prompt answer the outcome codes a run ends with, such as `execution_failed` and `empty_overwrite_rejected`.
+- `clyote mcp --secret-env NAME=value` printed the value when it started. It is refused now, like `--pass-env`, and nothing of the argument is printed. `mcp install` already refused it.
+- Over MCP, a key that is only in the project's `.env` is found with the entry `mcp install` writes for VS Code, Cursor and Gemini CLI: a `--secret-env` name that is empty or still holds `$NAME`, `${NAME}` or `${env:NAME}` counts as not set. `CLY-MCP-SECRET-UNMASKABLE` no longer advises `--pass-env` for a secret.
 - The progress line and the events of a run name the stream that was read when a stream before it in the manifest is not selected. Before, they gave its number, or the name of another stream.
 - A run into DuckDB names the committed table as a query takes it, `clyote_orders`; before, it printed `clyote.clyote_orders`, a schema the file does not have.
 - The result of `run` says what was read where the stream holds more: `755 records` after reading one record is now `1 record read, 755 in the table` (or `in the files written`).

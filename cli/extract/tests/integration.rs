@@ -126,6 +126,8 @@ mod serve_otlp;
 mod serve_readiness;
 #[path = "serve_token_digest.rs"]
 mod serve_token_digest;
+#[path = "show_refuses.rs"]
+mod show_refuses;
 #[path = "sigterm_exit.rs"]
 mod sigterm_exit;
 #[path = "source_conformance.rs"]

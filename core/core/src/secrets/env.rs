@@ -58,8 +58,15 @@ fn variable_of(text: &str) -> Option<&str> {
 }
 
 /// The value of the variable `name`: the process's, which wins even when empty, else the one of
-/// the project's `.env`.
+/// the project's `.env`. A process that `clyote mcp` started reads only the names it was given
+/// (`--secret-env`), whatever else is in its environment: an agent writes both the name and the
+/// address the value is sent to.
 fn value_of(name: &str) -> Option<std::ffi::OsString> {
+    let withheld = std::env::var_os(crate::product::env::DOTENV_NAMES)
+        .is_some_and(|names| !names.to_string_lossy().split(',').any(|each| each == name));
+    if withheld {
+        return None;
+    }
     std::env::var_os(name).or_else(|| dotenv::value(name).map(Into::into))
 }
 

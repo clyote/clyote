@@ -25,6 +25,12 @@ mod pinned_stages;
 // `write` on the manifest tools, up to a run over MCP alone.
 #[path = "manifest_write/mod.rs"]
 mod manifest_write;
+// What no tool prints or takes: a file that holds secrets.
+#[path = "secret_files/mod.rs"]
+mod secret_files;
+// What an agent reads of a failure, of a result that lost data and of what comes next.
+#[path = "findings/mod.rs"]
+mod findings;
 
 use serde_json::{Value, json};
 use source::{BEARER_TOKEN, Fault, MockSource, URL_KEY};
@@ -1764,6 +1770,36 @@ fn a_name_of_the_env_file_is_used_only_when_the_server_lists_it() {
     assert!(!sample.to_string().contains(BEARER_TOKEN), "{sample}");
 }
 
+/// What a client's entry gives the server when the person's environment has no value: nothing, or
+/// the reference itself. Both leave the name to the project's `.env`.
+#[test]
+fn a_listed_name_with_an_unresolved_reference_is_read_from_the_env_file() {
+    let dir = scenario_dir("dotenv-reference");
+    let source = MockSource::start();
+    install(&dir.join("work"), "bearer", &source);
+    write(
+        &dir.join("work"),
+        ".env",
+        &format!("FASE1_SECRET={BEARER_TOKEN}\n"),
+    );
+    for value in [
+        "",
+        "$FASE1_SECRET",
+        "${FASE1_SECRET}",
+        "${env:FASE1_SECRET}",
+    ] {
+        let mut session = Session::start(
+            &dir,
+            &["--secret-env", "FASE1_SECRET"],
+            &[("FASE1_SECRET", value)],
+        );
+        let sample = session.call("sample", json!({"pipeline": "pipelines/pipeline.yaml"}));
+        assert_eq!(sample["isError"], false, "{value:?}: {sample}");
+        assert!(!sample.to_string().contains(BEARER_TOKEN), "{sample}");
+    }
+    assert_eq!(source.request_count(), 4);
+}
+
 #[test]
 fn a_cancelled_request_ends_its_child_and_gets_no_response() {
     let dir = scenario_dir("cancel");
@@ -1848,6 +1884,19 @@ fn start_up_refuses_a_missing_directory_a_wrong_clyote_and_a_short_secret() {
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.starts_with("CLY-MCP-SECRET-UNMASKABLE"), "{stderr}");
     assert!(!stderr.contains("abc"), "{stderr}");
+    assert!(!stderr.contains("--pass-env"), "{stderr}");
+
+    // A value in the place of a name is refused, and none of it is printed.
+    for flag in ["--secret-env", "--pass-env"] {
+        let (code, stdout, stderr) = server(
+            &["--workdir", work, flag, "API_TOKEN=madeup-value-91bc"],
+            &[("CLYOTE_BIN", clyote)],
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.starts_with("CLY-MCP-ARGUMENT-INVALID"), "{stderr}");
+        assert!(!stderr.contains("madeup-value-91bc"), "{stderr}");
+        assert!(stdout.is_empty());
+    }
 
     // A tool could read every file of the root of the file system, and one with effects takes the
     // directory it may change by name.

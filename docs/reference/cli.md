@@ -235,7 +235,10 @@ when the error holds more than one code). A code that is not registered gets nei
 do not carry these lines: a JSON error keeps its fields, and its `hint` is the same next step.
 
 `clyote show` prints what a file holds, offline: `show manifest <path>` a manifest that `validate`
-accepts, `show pipeline <path>` a Pipeline and `show run <path>` a run record. For a
+accepts, `show pipeline <path>` a Pipeline, `show destination <path>` a destination manifest and
+`show run <path>` a run record. `show manifest` takes the manifest of a source type too. Each document is
+recognised by its whole shape. Any other file, such as `.env` or a key file, is refused with
+`CLY-INSPECT-DOCUMENT-UNKNOWN`, and nothing of it is printed. For a
 Pipeline it prints the number of selected streams, the config as the source manifest's
 `config_normalization` leaves it (the normalized form that the checks and the run read, with every
 value that the manifest's `config_schema` marks secret shown as `[redacted]`) and the names of the
@@ -671,7 +674,7 @@ directory for a Pipeline kept there.
   `always` does what `--dotenv` does, also for `clyote enrich` and `clyote ops`, which have no such
   option.
 - A file that other users can read is warned about.
-- A command started by `clyote mcp` takes only the names the server was given with `--secret-env`.
+- A command started by `clyote mcp` takes only the names the server was given with `--secret-env`, from `.env` as from the environment.
 
 When a source answers 401 or 403, the message names the secrets the source used and their references,
 never a value. For a manifest that sends no credential, it says that none is registered and how to add one.

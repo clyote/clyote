@@ -1,16 +1,29 @@
-//! `clyote show` of a document: a pipeline, a manifest or a run record.
+//! `clyote show` of a document: a pipeline, a manifest, a destination manifest or a run record.
+//! Nothing else is printed: the file a person or an agent names can be a `.env`, a credentials
+//! file or any other document that holds a secret.
 use clyote_runtime::outln;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
 
 use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::RunManifest;
+use clyote_core::product::document::{API_VERSION, VIEW_KIND};
 use clyote_core::secrets::expiry::Expiring;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::table;
 use serde_json::Value;
 
-/// `clyote show` of a file: a pipeline, a manifest or a run record.
+/// The code of a file that is none of the documents `show` knows.
+const DOCUMENT_UNKNOWN: &str = "CLY-INSPECT-DOCUMENT-UNKNOWN";
+
+/// The endings of the names of the packaged schemas of the manifests `show` checks: a destination
+/// manifest, and the manifest of a `files` or `view` source.
+const DESTINATION_SCHEMA: &str = "-destination-manifest.schema.json";
+const FILES_SCHEMA: &str = "-files.schema.json";
+const VIEW_SCHEMA: &str = "-view.schema.json";
+
+/// `clyote show` of a file: a pipeline, a manifest, a destination manifest or a run record.
 pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
     let Ok(bytes) = std::fs::read(path) else {
         eprintln!("CLY-INSPECT-READ-FAILED: cannot read {}", path.display());
@@ -25,27 +38,31 @@ pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    if value.get("kind").and_then(|v| v.as_str()) == Some("pipeline") {
-        return inspect_pipeline(path, json);
+    match value.get("kind").and_then(Value::as_str) {
+        Some("pipeline") => return inspect_pipeline(path, json),
+        // A manifest that `validate` refuses is not shown as if it were one.
+        Some("manifest") => {
+            if let Err(failure) = super::validate::checked_manifest(path) {
+                return super::validate::refuse(&failure, json);
+            }
+        }
+        _ => {}
     }
-    // A manifest that `validate` refuses is not shown as if it were one.
-    if value.get("kind").and_then(|v| v.as_str()) == Some("manifest")
-        && let Err(failure) = super::validate::checked_manifest(path)
-    {
-        return super::validate::refuse(&failure, json);
-    }
+    // The message holds no byte of the file, nor its name.
+    let Some((kind, shown)) = recognised(value) else {
+        eprintln!(
+            "{DOCUMENT_UNKNOWN}: The file is not a Pipeline, a manifest, a destination manifest or a run record, so nothing of it is shown."
+        );
+        return ExitCode::from(EXIT_NOT_STARTED);
+    };
     if json {
         outln!(
             "{}",
-            serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string())
+            serde_json::to_string_pretty(&shown).unwrap_or_else(|_| "{}".to_string())
         );
     } else {
-        let kind = value
-            .get("kind")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown");
         outln!("kind: {kind}");
-        if let Some(streams) = value.get("streams").and_then(|v| v.as_array()) {
+        if let Some(streams) = shown.get("streams").and_then(|v| v.as_array()) {
             outln!("streams: {}", streams.len());
             for s in streams {
                 if let Some(name) = s.get("name").and_then(|v| v.as_str()) {
@@ -53,10 +70,84 @@ pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
                 }
             }
         }
-        super::source::print_questions(&clyote_core::native_manifest::questions(&value));
-        print_run_progress(&value);
+        super::source::print_questions(&clyote_core::native_manifest::questions(&shown));
+        print_run_progress(&shown);
     }
     ExitCode::from(EXIT_SUCCESS)
+}
+
+/// What `value` is, by its whole shape, and what is printed of it. The word of the kind is one of
+/// this program's, never a text of the file. `None` for anything else. A `manifest` was checked by
+/// the caller, as `validate` checks it.
+fn recognised(value: Value) -> Option<(&'static str, Value)> {
+    let Some(kind) = value.as_object()?.get("kind") else {
+        // A run record declares no kind: it is what the type of one reads, and it is written again
+        // from that type, so a key the type does not know is not printed.
+        let record: RunManifest = serde_json::from_value(value).ok()?;
+        return Some(("run record", serde_json::to_value(record).ok()?));
+    };
+    let kind = match kind.as_str()? {
+        "manifest" => "manifest",
+        "destination_manifest" => {
+            follows(DESTINATION_SCHEMA, &value).then_some("destination_manifest")?
+        }
+        other => source_manifest_kind(other, &value)?,
+    };
+    Some((kind, value))
+}
+
+/// The kind of the manifest of a source type, of a `files` or `view` source or of a table source:
+/// the keys the type takes and no other, no credential written as a value, and the type's schema
+/// where the project has one.
+fn source_manifest_kind(kind: &str, value: &Value) -> Option<&'static str> {
+    let (kind, own): (&'static str, &[&str]) = if kind == VIEW_KIND {
+        (VIEW_KIND, &["origin", "streams"])
+    } else {
+        let entry = super::source::source_type(kind)?;
+        (entry.id, entry.document_keys)
+    };
+    let object = value.as_object()?;
+    if object.get("api_version").and_then(Value::as_str) != Some(API_VERSION)
+        || !object.keys().all(|key| {
+            ["api_version", "kind", "config_schema"].contains(&key.as_str())
+                || own.contains(&key.as_str())
+        })
+        || object
+            .get("config_schema")
+            .is_some_and(|schema| !schema.is_object())
+    {
+        return None;
+    }
+    // As the loader reads it: `config_schema` declares values and holds none.
+    let mut document = value.clone();
+    document.as_object_mut()?.remove("config_schema");
+    if clyote_core::source_holds_literal_credential(&document) {
+        return None;
+    }
+    let shaped = match kind {
+        VIEW_KIND => follows(VIEW_SCHEMA, &document),
+        "files" => follows(FILES_SCHEMA, &document),
+        _ => ["streams", "sheets"].iter().all(|key| {
+            document.get(*key).is_none_or(|list| {
+                list.as_array()
+                    .is_some_and(|items| items.iter().all(|item| item["name"].is_string()))
+            })
+        }),
+    };
+    shaped.then_some(kind)
+}
+
+/// Whether `value` follows the bundled `schema`. A validation error quotes the value, so none is
+/// read.
+fn follows(ending: &str, value: &Value) -> bool {
+    let (_, schema) = super::assets::SCHEMAS
+        .iter()
+        .find(|(name, _)| name.ends_with(ending))
+        .expect("the schema is packaged");
+    let schema: Value = serde_json::from_slice(schema).expect("a bundled schema is JSON");
+    jsonschema::validator_for(&schema)
+        .expect("a bundled schema is valid")
+        .is_valid(value)
 }
 
 /// What a run record says its run moved, in text. A record without `run_progress` was written

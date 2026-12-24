@@ -5,9 +5,11 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::guard::{env_file_refused, names_env_file};
+
 /// A call the server refuses before it runs anything: a registered code, the JSON Pointer of the
 /// argument at fault, a message and, where the code's own action does not fit, what to do.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Refusal {
     pub(crate) code: &'static str,
     pub(crate) path: String,
@@ -42,6 +44,8 @@ const COMPANION_SOURCES: [&str; 3] = ["view", "files", "derived"];
 /// The destination types `clyote-transform` and `clyote enrich` write in this build. Iceberg is left out: its catalog is
 /// a host the document names, and no tool here reaches one.
 const COMPANION_DESTINATIONS: [&str; 2] = ["gcs", "local"];
+/// The destination types `export` and `query` read.
+const EXPORT_DESTINATIONS: [&str; 2] = ["gcs", "local"];
 /// The destination types `status`, `list_runs`, `show_state` and `show_run` read. Their command
 /// gets no secret value and only the Google Cloud credential settings, so a store that needs more
 /// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself. A `kafka`,
@@ -84,9 +88,40 @@ fn holds_stages(document: &Value) -> bool {
         .any(|tool| !stages(document, tool).is_empty())
 }
 
+/// The source type of a manifest: its `kind`, where the `view` type reads `kind: clyote-view`.
+fn source_type(manifest: &Value) -> &str {
+    match manifest.get("kind").and_then(Value::as_str) {
+        None | Some("manifest") => "api",
+        Some(clyote_core::product::document::VIEW_KIND) => "view",
+        Some(kind) => kind,
+    }
+}
+
+/// The type of the source of the Pipeline at `path` when it is not `api`, and whether `run` reads
+/// it all the same, in place through its stages. None for a file that cannot be read.
+pub(crate) fn other_source(path: &Path) -> Option<(String, bool)> {
+    let document = clyote_core::read_document_value(path, "pipeline").ok()?;
+    let manifest = clyote_core::resolve_pipeline_blocks(path, &document)?.source_manifest_path?;
+    let manifest = clyote_core::read_document_value(&manifest, "manifest").ok()?;
+    let kind = source_type(&manifest);
+    let in_place = matches!(kind, "view" | "files") && holds_stages(&document);
+    (kind != "api").then(|| (kind.to_owned(), in_place))
+}
+
+/// Whether `export` reads every destination of the Pipeline at `path`. `true` for a file that
+/// cannot be read.
+pub(crate) fn export_reads(path: &Path) -> bool {
+    !names_a_destination_outside(path, &EXPORT_DESTINATIONS)
+}
+
 /// Whether `status` refuses a destination of the Pipeline at `path`: one of a type that is not in
 /// [`STATUS_DESTINATIONS`]. `false` for a file that cannot be read.
 pub(crate) fn status_refuses(path: &Path) -> bool {
+    names_a_destination_outside(path, &STATUS_DESTINATIONS)
+}
+
+/// Whether a destination of the Pipeline at `path` is of a type that is not in `types`.
+fn names_a_destination_outside(path: &Path, types: &[&str]) -> bool {
     let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
         return false;
     };
@@ -98,7 +133,7 @@ pub(crate) fn status_refuses(path: &Path) -> bool {
             let holder = serde_json::json!({ "destination": block });
             clyote_core::resolve_pipeline_blocks(path, &holder)
                 .and_then(|blocks| blocks.destination_type)
-                .is_some_and(|kind| !STATUS_DESTINATIONS.contains(&kind.as_str()))
+                .is_some_and(|kind| !types.contains(&kind.as_str()))
         })
 }
 
@@ -269,11 +304,46 @@ impl Workdir {
             return Err(outside());
         }
         let path = resolved(&base.join(text)).ok_or_else(outside)?;
-        if path.starts_with(&self.root) {
-            Ok(path)
-        } else {
-            Err(outside())
+        if !path.starts_with(&self.root) {
+            return Err(outside());
         }
+        // By the name given and by the file it leads to: a link can have another name.
+        if path != self.root && (names_env_file(Path::new(text)) || names_env_file(&path)) {
+            return Err(env_file_refused(argument));
+        }
+        Ok(path)
+    }
+
+    /// Refuse a manifest whose descriptor file is an env file: `clyote` reads the bytes of that
+    /// file, named beside the manifest in `folder`.
+    pub(crate) fn no_env_descriptor(
+        &self,
+        document: &Value,
+        folder: &Path,
+        argument: &str,
+    ) -> Result<(), Refusal> {
+        match document {
+            Value::Object(map) => {
+                for (key, child) in map {
+                    if ["descriptor", "descriptor_file"].contains(&key.as_str())
+                        && let Some(name) = child.as_str()
+                        && (names_env_file(Path::new(name))
+                            || resolved(&folder.join(name))
+                                .is_some_and(|path| names_env_file(&path)))
+                    {
+                        return Err(env_file_refused(argument));
+                    }
+                    self.no_env_descriptor(child, folder, argument)?;
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    self.no_env_descriptor(item, folder, argument)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     /// A path argument that must name an existing file inside the working directory.
@@ -337,13 +407,9 @@ impl Workdir {
                     }
                     if let Ok(manifest_doc) = clyote_core::read_document_value(&checked, "manifest")
                     {
-                        // The manifest's `kind` selects the source type; the `view` type reads
-                        // `kind: clyote-view`.
-                        let source_type = match manifest_doc.get("kind").and_then(Value::as_str) {
-                            None | Some("manifest") => "api",
-                            Some(clyote_core::product::document::VIEW_KIND) => "view",
-                            Some(kind) => kind,
-                        };
+                        let folder = checked.parent().unwrap_or(&self.root);
+                        self.no_env_descriptor(&manifest_doc, folder, argument)?;
+                        let source_type = source_type(&manifest_doc);
                         // The stages of a `view` or `files` source read it in place, without
                         // an extraction, and `run` is how they run.
                         let in_place = staged && matches!(source_type, "view" | "files");

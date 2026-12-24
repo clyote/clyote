@@ -2,13 +2,14 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-971 codes in 116 families.
+990 codes in 116 families.
 
 ## adapter
 
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `adapter_not_compiled` | The selected destination type is not compiled into this build. | Use a clyote ops build with the feature of that type enabled. |
+| `adapter_setup_failed` | The source or destination of the run could not be set up. | Check the pipeline with check, then run again. |
 
 ## allow
 
@@ -234,6 +235,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `commit_failed` | The commit operation failed. | Check the operation logs and control store before retrying. |
 | `commit_outcome_unknown` | The commit may have landed, but its result could not be verified. | Verify the run with `clyote status` before retrying. |
 | `commit_pointer_too_large` | The control pointer would exceed its size limit. | Reduce the streams or retained history of the pipeline; see the commit pointer archive guide. |
+| `terminal_outcome_mismatch` | The run ended with another outcome than the one its attempt had recorded. | Check status before running again, and investigate the control state. |
 
 ## companion
 
@@ -380,7 +382,14 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-UNSUPPORTED` | The destination type is not registered in this build. | Set destination type to one of the supported types the message names. |
 | `CLY-DESTINATION-WRITE-MODE-INVALID` | Destination write_mode is invalid. | Set write_mode to a mode the destination supports; clyote show destination <id> lists them. |
 | `CLY-DESTINATION-WRITE-MODE-UNSUPPORTED` | The requested operation does not support this destination write mode. | Run the operation on a pipeline whose write_mode supports it; clyote show destination <id> lists the modes. |
+| `clickhouse_http_error` | The ClickHouse server answered a request of the run with an HTTP error status. | Check the database, the user's rights and the server's log, then run again. |
+| `destination_adapter_unavailable` | This build or process has no destination of the type the pipeline names. | Check the destination type, and use a build that has it. |
+| `destination_invalid` | The destination block of the pipeline cannot be used to open the destination. | Fix the destination config, such as its path, and validate the pipeline. |
 | `destination_not_gcs` | The operation requires a GCS destination. | Select a pipeline with a GCS destination. |
+| `destination_secret_pin` | The destination secret of the run is not the version that an unfinished run of the same stream used. | Finish or reconcile that run before the secret is changed, then run again. |
+| `destination_write_failed` | The destination refused a write of the run. | Check the destination, its rights and its limits, then run again. |
+| `http_transport_failed` | A request of the run to the destination got no response. | Check the destination address and the network, then run again. |
+| `incremental_unsupported` | The destination does not take an incremental stream. | Use full_refresh for the stream, or a destination that keeps a cursor. |
 
 ## devnull
 
@@ -543,6 +552,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-WAIT-EXCEEDS-BUDGET` | A backoff or API-budget wait does not fit the retry-delay budget or the time left before the run deadline. | Raise limits.max_retry_delay_seconds or limits.deadline_seconds, or run again after the rate limit of the source has reset. |
 | `CLY-EXECUTION-WAIT-EXCEEDS-MAXIMUM` | A server-directed wait reached the strategy's max_waiting_time_in_seconds, so the run stops instead of waiting. | Raise max_waiting_time_in_seconds of the strategy, or run again after the wait the source asks for. |
 | `CLY-EXECUTION-XML-NAME-COLLISION` | An xml decoder with namespaces: strip met two names that become equal once their prefixes are dropped (a:id and b:id), so it refuses the body. | Set namespaces: keep to read the names as written, or ask the endpoint for a response whose names differ without their prefixes. A retry fails the same way. |
+| `empty_overwrite_rejected` | A run that replaces data read no record for a selected stream, so nothing was changed. | Check the source and its filters. To allow an empty overwrite, set reject_empty_overwrite to false in the destination. |
+| `enrich_invalid` | The enrich stage was refused before it started. | Run validate on the pipeline and fix the diagnostics of the stage. |
+| `execution_failed` | The run failed while it ran. Its cause, events and run record name the component, the diagnostic and any HTTP status. | Fix what the diagnostic and the status name, then run again. |
+| `transform_invalid` | The transform stage was refused before it started. | Run validate on the pipeline and fix the diagnostics of the stage. |
 
 ## export
 
@@ -687,6 +700,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-ICEBERG-PUBLICATION-STALE` | The catalog holds a different snapshot than the publication expected, so it is refused and not merged. | Run again; the next publication reads the snapshot the catalog holds now. |
 | `CLY-ICEBERG-PUBLICATION-STORAGE` | The publication could not write its metadata objects to the table storage. | Check that the storage of the table accepts writes with the credentials of the destination, then run again. |
 | `CLY-ICEBERG-PUBLICATION-VIEW-MISMATCH` | The catalog already holds this origin generation with another view, so the publication is refused. | Check that the table is the one this pipeline published before; publish a different view to a new table. |
+| `iceberg_catalog` | The Iceberg catalog of the destination could not be opened. | Check the catalog config, its secrets and its address, then run again. |
 
 ## inline
 
@@ -706,6 +720,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
+| `CLY-INSPECT-DOCUMENT-UNKNOWN` | show was given a file that is no Pipeline, manifest, destination manifest or run record; nothing of it is printed. | Name one of those files. A file that holds secrets, such as .env or a key file, is never shown. |
 | `CLY-INSPECT-PARSE-FAILED` | The inspect command could not parse the input document. | Correct the YAML or JSON syntax. The message does not quote the document, because it can hold a credential. |
 | `CLY-INSPECT-READ-FAILED` | The inspect command could not read the input file. | Check that the file path exists and that you have permission to read it. |
 
@@ -813,7 +828,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-MCP-ALLOW-LIST-INVALID` | An --allow-pipeline of clyote mcp is not a path inside the working directory, or an --allow-destination-location is empty. | Give --allow-pipeline a path from the working directory, and --allow-destination-location a bucket, a directory or a host and schema. |
-| `CLY-MCP-ARGUMENT-INVALID` | A tool, `install` or `remove` of clyote mcp was given an argument that is unknown, missing, of the wrong type, out of range, or that names no file. | Send what the tool's input schema declares (the path names the argument at fault), or read `clyote mcp help install`. |
+| `CLY-MCP-ARGUMENT-INVALID` | A tool, `install` or `remove` of clyote mcp was given an argument that is unknown, missing, of the wrong type, out of range, or that names no file. | Correct the argument that the path names, as the message says and the input schema declares. For `install` and `remove`: `clyote mcp help install`. |
 | `CLY-MCP-AUDIO-REFUSED` | A clyote mcp run with enrich was given a pipeline with an `audio` block, which lets the enrich stage read audio files that its rows name. | Remove the `audio` block; run a pipeline that reads audio files yourself, with clyote run --with-enrich. |
 | `CLY-MCP-AUDIT-LOG-EXPOSED` | The --audit-log file of clyote mcp is where a tool could reach it: inside the working directory or an allow-listed path, or named as a tool argument. | Give --audit-log a path outside the working directory and outside every --allow-destination-location, in a directory only the operator can change. |
 | `CLY-MCP-AUDIT-LOG-FAILED` | clyote mcp could not append a line to its audit log, so it refuses every tool with an effect until it is started again. | Free the disk or fix the permissions of the file given to --audit-log, then restart clyote mcp. |
@@ -834,7 +849,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MCP-INSTALL-CONFLICT` | An entry of the same name in the client's configuration differs from the one `clyote mcp install` would write, or is not this server. | Compare the two commands in the message; add --force to replace the entry, or choose another --name. |
 | `CLY-MCP-NOT-ALLOWED` | A tool of clyote mcp was given a Pipeline that is not on --allow-pipeline, or whose destination is not at an --allow-destination-location. | Use a Pipeline or a destination the operator listed; a person adds it when starting clyote mcp. |
 | `CLY-MCP-PATH-OUTSIDE-WORKDIR` | A path given to a tool, or a file a pipeline names (a linked document, a companion's file or a CA file), leaves the working directory of the server. | Keep the documents inside the directory given to --workdir and name them by a path inside it. |
-| `CLY-MCP-SECRET-UNMASKABLE` | A variable named with --secret-env holds a value shorter than 6 bytes or one that is not UTF-8, which cannot be masked. | Use a longer secret, or name the variable with --pass-env to hand it to clyote unmasked. |
+| `CLY-MCP-SECRET-UNMASKABLE` | A variable named with --secret-env holds a value shorter than 6 bytes or one that is not UTF-8, which cannot be masked. | Give a longer value, of at least 6 bytes of UTF-8. --pass-env hands a value over unmasked: it is only for a variable that holds no secret. |
 | `CLY-MCP-SOURCE-TYPE-REFUSED` | A clyote mcp tool was given a source type it does not read: tools that read a source take only api; tools for stages take view, files and derived. | Give a pipeline whose source has a type the tool takes, or run the clyote command yourself for another type. |
 | `CLY-MCP-STAGE-SAMPLE-FAILED` | The sample tool of clyote mcp failed on a stage whose program named no code of its own. | Read `messages`, fix the stage's SQL or schema, then call validate and sample again. |
 | `CLY-MCP-WORKDIR-INVALID` | The working directory of clyote mcp is not a directory, is the home directory or `/`, or was not named although --allow-effects was given. | Give --workdir a project directory, or start clyote mcp in one. |
@@ -1287,6 +1302,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SECRET-REFERENCE-INVALID` | An entry of secrets is not a reference that can be read under that key. | Write each secret as a reference, such as env:NAME, under its config field name. The message says what is wrong with this one. |
 | `CLY-SECRET-REFERENCE-REQUIRED` | API key authentication must take its config field from secrets. | Take the config field of the API key from secrets, not from a plain config value. |
 | `CLY-SECRET-WRITER-UNAVAILABLE` | The plan needs coordinated secret rotation, which the local secret backend cannot write. | Use a secret backend that can be written, or rotate the secrets by hand and run again. |
+| `secret_unavailable` | A secret of the destination could not be read. | Set the variable the reference names, or check the access to the secret backend. |
+| `secrets_unused` | A store was opened that takes no secret, and one was asked of it. | Remove the secret from the destination block, then run again. |
 
 ## serve
 
@@ -1356,6 +1373,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SOURCE-PULL-WRITE-FAILED` | create manifest --from-registry could not write the files of the version: a link or a file is in the way, the folder is not writable or the disk is full. | Remove what is in the way, or choose another --dir, and run it again. |
 | `CLY-SOURCE-TYPE-UNSUPPORTED` | Selected source type is not registered in this build. | Choose a source type this build includes, or install a build that includes the one the pipeline names. |
 | `CLY-SOURCE-VERSION-INVALID` | The version of the manifest must be a string. | Write the version of the manifest as a string, for example 1.0.0. |
+| `source_adapter_unavailable` | This build or process has no source of the type the pipeline names. | Check the source type, and use a build that has it. |
+| `source_execution_failed` | Reading the source failed during the run. | Run sample on the pipeline to see the cause, then run again. |
 
 ## spend
 

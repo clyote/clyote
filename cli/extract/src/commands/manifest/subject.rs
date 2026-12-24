@@ -12,6 +12,19 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// Why stream `target` could not be probed, when a secret it reads is not set: the key that names
+/// the secret, its reference and what sets it. Both are names, never a value.
+pub(super) fn unset_secret(
+    plan: &clyote_core::execution::ExecutionPlan,
+    target: &str,
+) -> Option<String> {
+    let failure = crate::commands::composition::unset_env_secret(plan, "CLY-EXECUTION-SECRET")?;
+    Some(format!(
+        "{} Stream '{target}' could not be probed.",
+        failure.to_string().trim_end()
+    ))
+}
+
 /// The manifest a command was given: by name or file, or through a Pipeline.
 #[derive(clap::Args, Debug, Clone)]
 pub(crate) struct SubjectArgs {

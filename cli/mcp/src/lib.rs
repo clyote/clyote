@@ -9,6 +9,7 @@ mod companion;
 mod confine;
 mod guard;
 mod install;
+mod part;
 mod prompts;
 mod protocol;
 mod redact;
@@ -231,6 +232,18 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
             variables.push((OsString::from(name), value));
         }
     }
+    // Before any name is printed.
+    for (flag, names) in [
+        ("--secret-env", &cli.server.secret_env),
+        ("--pass-env", &cli.server.pass_env),
+    ] {
+        if !names.iter().all(|name| install::is_variable_name(name)) {
+            return Err(refusal(
+                confine::ARGUMENT_INVALID,
+                &install::not_a_name(flag),
+            ));
+        }
+    }
     for name in &cli.server.pass_env {
         match std::env::var_os(name) {
             Some(value) => variables.push((OsString::from(name), value)),
@@ -238,7 +251,7 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
         }
     }
     for name in &cli.server.secret_env {
-        let Some(value) = std::env::var_os(name) else {
+        let Some(value) = std::env::var_os(name).filter(|value| !unresolved(name, value)) else {
             eprintln!(
                 "clyote mcp: --secret-env {name}: the variable is not set; a line of a project's `.env` can give it"
             );
@@ -250,7 +263,7 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
                 return Err(refusal(
                     SECRET_UNMASKABLE,
                     &format!(
-                        "the value of {name} is shorter than {MIN_SECRET_BYTES} bytes or is not UTF-8, so it cannot be masked. Name it with --pass-env to give it to clyote unmasked."
+                        "the value of {name} is shorter than {MIN_SECRET_BYTES} bytes or is not UTF-8, so it cannot be masked. Give a longer value."
                     ),
                 ));
             }
@@ -259,18 +272,24 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
     }
     // A name of a project's `.env` is taken only when it is listed, as a variable is. Last, so
     // that it wins over anything passed on.
-    let listed: Vec<String> = cli
-        .server
-        .secret_env
-        .iter()
-        .filter(|name| !name.contains(','))
-        .cloned()
-        .collect();
+    let listed = cli.server.secret_env.clone();
     variables.push((
         OsString::from(clyote_core::product::env::DOTENV_NAMES),
         OsString::from(listed.join(",")),
     ));
     Ok((variables, Mask::new(&secrets).listing(listed)))
+}
+
+/// Whether `value` gives `name` no value: it is empty, or it is the reference that `mcp install`
+/// writes in a client's entry, which the client passed on without resolving it. The name is then
+/// looked for where an unset one is.
+fn unresolved(name: &str, value: &std::ffi::OsStr) -> bool {
+    value.to_str().is_some_and(|value| {
+        value.is_empty()
+            || value == format!("${name}")
+            || value == format!("${{{name}}}")
+            || value == format!("${{env:{name}}}")
+    })
 }
 
 /// Verify installed executables under a smaller deadline than tool requests.

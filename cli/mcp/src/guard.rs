@@ -28,6 +28,52 @@ pub(crate) const DESTRUCTIVE_LIMIT: &str = "CLY-MCP-DESTRUCTIVE-LIMIT";
 pub(crate) const DOCUMENT_CHANGED: &str = "CLY-MCP-DOCUMENT-CHANGED";
 pub(crate) const AUDIT_LOG_EXPOSED: &str = "CLY-MCP-AUDIT-LOG-EXPOSED";
 
+/// Whether `path` names a `.env` file or one of its variants, such as `.env.local`: the files that
+/// hold a project's keys. The case is not looked at, as some file systems do not look at it.
+pub(crate) fn names_env_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy().to_ascii_lowercase();
+        name == ".env" || name.starts_with(".env.")
+    })
+}
+
+/// The refusal of a path that names an env file. No tool takes one, by an argument, by a name a
+/// document holds or through a link.
+pub(crate) fn env_file_refused(argument: &str) -> Refusal {
+    Refusal::new(
+        ARGUMENT_INVALID,
+        argument,
+        "This names a `.env` file, which holds secrets: no tool takes one.",
+    )
+    .with_hint(
+        "Change the argument `path` names, or the file name in the document it gives. A secret is given as an `env:NAME` reference.",
+    )
+}
+
+/// Refuse a call whose arguments name an env file, whatever the tool: a path, an entry of a list
+/// or the value of a `NAME=VALUE` entry. The text of `sql` is no path, and an address is not one.
+fn no_env_file(tool: &Tool, arguments: &Arguments<'_>) -> Result<(), Refusal> {
+    for property in tool.properties {
+        if matches!(property.kind, Kind::Confirm) || property.name == "sql" {
+            continue;
+        }
+        let texts: Vec<&str> = match arguments.value(property.name) {
+            Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).collect(),
+            Some(Value::String(text)) => vec![text],
+            _ => continue,
+        };
+        for text in texts {
+            let value = text.split_once('=').map_or(text, |(_, value)| value);
+            if !value.contains("://")
+                && (names_env_file(Path::new(text)) || names_env_file(Path::new(value)))
+            {
+                return Err(env_file_refused(&pointer(property.name)));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What a tool does to what is committed, from the help tree's `effect`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Class {
@@ -499,14 +545,19 @@ fn manifest_alone(
     };
     not_the_audit_log(server, &file, argument)?;
     let path = server.workdir.file(&file, argument)?;
-    let kind = clyote_core::read_document_value(&path, "source")
-        .ok()
-        .and_then(|document| {
-            document
-                .get("kind")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        });
+    let document = clyote_core::read_document_value(&path, "source").ok();
+    if let Some(document) = &document {
+        let folder = path.parent().unwrap_or(server.workdir.root());
+        server
+            .workdir
+            .no_env_descriptor(document, folder, argument)?;
+    }
+    let kind = document.and_then(|document| {
+        document
+            .get("kind")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    });
     if kind.is_some_and(|kind| kind != "manifest") {
         return Err(Refusal::new(
             SOURCE_TYPE_REFUSED,
@@ -961,13 +1012,6 @@ fn create_paths(
             "The new Pipeline is not on the allow-list.",
         ));
     }
-    if dir.join("product.lock").exists() && arguments.value("force") != Some(&Value::Bool(true)) {
-        return Err(Refusal::new(
-            "CLY-PIPELINE-WRITE-REFUSED",
-            at,
-            "Set force to update an existing product.lock.",
-        ));
-    }
     // The destination as the new Pipeline will hold it: a dotted name is a nested value.
     let mut config = serde_json::Map::new();
     let mut secrets = serde_json::Map::new();
@@ -1171,6 +1215,13 @@ fn pipeline_file(server: &Server, text: &str, argument: &str) -> Result<String, 
         })
 }
 
+/// The file of the `pipeline` argument `text` of a call, a name or a file, for what reads the
+/// Pipeline once the call is admitted.
+pub(crate) fn pipeline_path(server: &Server, text: &str) -> PathBuf {
+    let root = server.workdir.root();
+    pipeline_file(server, text, "").map_or_else(|_| root.join(text), |file| root.join(file))
+}
+
 /// The ways a call uses its Pipeline. A call about one stage reads and writes as its stage tool
 /// does; a run that may spend is judged as both.
 fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {
@@ -1259,6 +1310,7 @@ pub(crate) fn admit(
     arguments: &Arguments<'_>,
     class: Class,
 ) -> Result<Admitted, Refusal> {
+    no_env_file(tool, arguments)?;
     let mut admitted = Admitted::none();
     for property in tool.properties {
         if matches!(property.kind, Kind::Bundle) {

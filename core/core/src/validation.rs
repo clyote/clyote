@@ -234,6 +234,14 @@ fn is_model_key(pointer: &str) -> bool {
     })
 }
 
+/// Whether a source manifest writes a credential as a value, which the loader refuses. For a
+/// caller that only has the document, such as one that decides whether to print it.
+pub fn source_holds_literal_credential(document: &Value) -> bool {
+    let mut errors = Vec::new();
+    inspect_inline_secrets(document, "source", "", &mut errors);
+    !errors.is_empty()
+}
+
 pub(crate) fn inspect_inline_secrets(
     value: &Value,
     document: &'static str,
