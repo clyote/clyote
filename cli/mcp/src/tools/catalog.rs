@@ -921,7 +921,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "reset_state",
         title: "Reset the state of one stream",
-        description: "`clyote reset state`: delete one stream's saved state (`gcs`, `local` or `bigquery`), or with `start_over` start over a Pipeline whose `control` moved. Needs `confirm`, or `plan`.",
+        description: "`clyote reset state`: delete one stream's saved state (`gcs`, `local` or `bigquery`), or with `start_over` start over a Pipeline whose `control` moved or was lost. Needs `confirm`, or `plan`.",
         class: Class::Deletes {
             effect: "state_reset",
             scope: Some("stream"),

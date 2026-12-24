@@ -8,9 +8,9 @@ rust-version.workspace = true
 description = "Google Secret Manager access with version pins, the secret reference syntax and the credential rotation guard."
 
 [dependencies]
-clyote-core = { path = "../../../core/core", version = "=0.3.3" }
-clyote-gcp-auth = { path = "../gcp-auth", version = "=0.3.3" }
-clyote-gcs-client = { path = "../gcs-client", version = "=0.3.3" }
+clyote-core = { path = "../../../core/core", version = "=0.4.0" }
+clyote-gcp-auth = { path = "../gcp-auth", version = "=0.4.0" }
+clyote-gcs-client = { path = "../gcs-client", version = "=0.4.0" }
 google-cloud-secretmanager-v1.workspace = true
 google-cloud-gax.workspace = true
 tokio.workspace = true

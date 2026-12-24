@@ -7,6 +7,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
 ### Added
 
 - **Readable folders.** A `local` destination writes the committed rows of each table as files in `data/<pipeline id>/<table>/`, which any tool can read, and keeps its own store in `control/<pipeline id>/`, both in your project (the folder above `pipelines/`). With a `path`, `layout: flat_parts` gives the same folders under `<path>/data/`. `overwrite` replaces the files, `append` adds them, and Clyote removes only files it wrote. The table of a `transform` or `enrich` stage is in `data/<pipeline id>/<table>/` too, or in `data/<pipeline id>/<stage id>/<table>/` when a stream or a table of another stage has that name. See [Where the files are](docs/reference/destinations/local.md#where-the-files-are).
