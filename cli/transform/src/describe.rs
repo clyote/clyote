@@ -190,7 +190,7 @@ fn load(args: &DescribeArgs) -> Result<Vec<Stage>, Failure> {
         return Err(Failure(vec![Finding::new(
             STAGE_NOT_FOUND,
             "/transform".to_owned(),
-            "--stage names a stage the pipeline does not hold.",
+            "The stage named is not one the pipeline holds.",
             format!(
                 "stage `{named}`; the pipeline's stage is `{}`",
                 ids.join("`, `")

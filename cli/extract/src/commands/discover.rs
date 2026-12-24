@@ -21,12 +21,11 @@ pub(crate) fn discover(args: DiscoverArgs) -> ExitCode {
         Ok(catalog) => {
             if !args.json && table::at_terminal() {
                 for line in stream_lines(&catalog) {
-                    println!("{line}");
+                    clyote_runtime::result::print_line(&line);
                 }
             } else {
-                println!(
-                    "{}",
-                    serde_json::to_string(&catalog).expect("catalog serializes")
+                clyote_runtime::result::print_line(
+                    &serde_json::to_string(&catalog).expect("catalog serializes"),
                 );
             }
             ExitCode::from(EXIT_SUCCESS)
@@ -91,6 +90,9 @@ pub(crate) fn discover_catalog(
     args: &DiscoverArgs,
 ) -> Result<serde_json::Value, SourceOperationError> {
     use clyote_core::execution::SystemClock;
+    if let Some(failure) = super::needed::to_discover(args.pipeline.as_deref()) {
+        return Err(SourceOperationError::from(failure));
+    }
     let limits = limits::probe_limits(&clyote_core::read_pipeline_limits(args.pipeline.as_deref()));
     let mut http = super::source_client(clyote_core::read_pipeline_transport(
         args.pipeline.as_deref(),

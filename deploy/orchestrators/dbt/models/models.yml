@@ -1,17 +1,17 @@
 version: 2
 models:
-  - name: stg_pokemon
+  - name: stg_orders
     columns:
-      - name: name
+      - name: id
         data_tests:
           - unique
           - not_null
-  - name: pokemon_by_first_letter
+  - name: orders_by_day
     columns:
-      - name: first_letter
+      - name: order_day
         data_tests:
           - unique
           - not_null
-      - name: pokemon
+      - name: orders
         data_tests:
           - not_null

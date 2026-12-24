@@ -25,6 +25,7 @@ The test holds every workflow to these rules:
 - Every job that runs steps has `timeout-minutes`. A job that calls a reusable workflow has neither a runner nor a timeout; the called file is checked on its own.
 - `runs-on` is `ubuntu-24.04`, `ubuntu-24.04-arm` or `macos-15`. `-latest` aliases are refused.
 - No `run:` script interpolates `github.event` or `github.head_ref`, and none pipes `curl` or `wget` into `sh`, `bash` or `sudo`.
+- Every `actions/checkout` step says `persist-credentials: false`, so the token does not stay in the git configuration for later steps. `KEEPS_CREDENTIALS` in the test names the jobs that run `git fetch` afterwards and keep it.
 
 Existing violations are listed in `KNOWN_GAPS` in the test, with a reason. The test fails on any violation not in that list and on any listed gap that no longer occurs, so a fixed gap must be removed from the list. Do not add a gap to hide a new violation. Fix the workflow, or get an owner decision recorded in the change.
 
@@ -102,6 +103,11 @@ updates and one API migration:
 | `yoke`, `yoke-derive` | 0.8.3 to 0.8.4 | yanked crate warning |
 | `quick-xml` | 0.38.4 to 0.41.0, with `XmlVersion::Implicit1_0` passed to `xml_content` and the attribute read moved to `decoded_and_normalized_value` | RUSTSEC-2026-0194, -0195 |
 | `zip` (runtime decoder) | 4.6.1 to 9.8.2 | RUSTSEC-2026-0367, -0368, -0369, -0429, -0545, -0547, -0548 |
+
+**DuckDB** reaches the release as C++ source, which `cargo deny` and `cargo audit` do not read.
+`deploy/build-duckdb.sh` fetches the release tag from `github.com/duckdb/duckdb` and stops unless it is the pinned
+commit. An advisory against DuckDB or the code its source carries has to be watched at the DuckDB project. The
+license files of that source are in `THIRD_PARTY_NOTICES` of each archive and image.
 
 What remains is recorded with a reason and a review date in `deny.toml` and
 `.cargo/audit.toml`:

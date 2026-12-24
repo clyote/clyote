@@ -1,7 +1,8 @@
 //! `clyote reset state`: release the committed state of one stream.
 use clyote_core::commit::CommitPointer;
 use clyote_core::destinations::{ControlAccess, ControlHandle};
-use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
+use clyote_runtime::outln;
 use std::{borrow::Cow, collections::BTreeSet, path::PathBuf, process::ExitCode};
 
 use std::time::Duration;
@@ -13,13 +14,7 @@ pub(crate) struct ResetStateArgs {
     #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     /// The stream to reset: its name, or `namespace/name` for a stream with a namespace.
-    #[arg(
-        long = "stream",
-        id = "stream",
-        value_name = "STREAM",
-        required_unless_present_any = ["select", "name"],
-        hide = true
-    )]
+    #[arg(long = "stream", id = "stream", value_name = "STREAM", hide = true)]
     pub(crate) given: Option<String>,
     /// The stream named, by `--stream` or as PIPELINE.STREAM.
     #[arg(skip)]
@@ -46,12 +41,30 @@ fn typed_back(stream: &str) -> Option<bool> {
     }
 }
 
-pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
+/// What a reset says of the data that may be read again.
+const REPLAY_WARNING: &str =
+    "source data may replay until a complete selected-stream commit advances state.";
+
+/// The reset, or with `--plan` what it would be. With `json`, one object on stdout, and a failure
+/// is one object on stderr.
+pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
     if args.plan {
         // The plan is refused where the reset would be: it reads the pointer and writes nothing.
         return match scope(&args).and_then(|()| open_stream_state(&args, ControlAccess::ReadOnly)) {
+            Ok((pipeline_id, _, stream)) if json => {
+                outln!(
+                    "{}",
+                    serde_json::json!({
+                        "pipeline_id": pipeline_id,
+                        "stream": clyote_core::commit::stream_label(&stream),
+                        "plan": true,
+                        "reset": false,
+                    })
+                );
+                ExitCode::from(EXIT_SUCCESS)
+            }
             Ok((_, _, stream)) => {
-                println!(
+                outln!(
                     "Would reset the state of stream {}: its cursor and committed identity are \
                      released, and its source data may be read and written again. Nothing was \
                      written.",
@@ -59,10 +72,17 @@ pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
                 );
                 ExitCode::from(EXIT_SUCCESS)
             }
-            Err(error) => failed(&error),
+            Err(error) => failed(&error, json),
         };
     }
-    let confirmed = args.yes || typed_back(&args.stream) == Some(true);
+    let answer = if args.yes {
+        Some(true)
+    } else {
+        typed_back(&args.stream)
+    };
+    let Some(confirmed) = answer else {
+        return unasked(json);
+    };
     let result = reset_state_with(&args, confirmed, || {
         let (pipeline_id, mut control, stream) =
             open_stream_state(&args, ControlAccess::ReadWrite)?;
@@ -78,21 +98,89 @@ pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
         .map_err(|error| state_commit_error(&error))
     });
     match result {
+        Ok(receipt) if json => {
+            outln!("{}", reset_json(&receipt));
+            ExitCode::from(EXIT_SUCCESS)
+        }
         Ok(receipt) => {
-            eprintln!(
-                "Warning: source data may replay until a complete selected-stream commit advances state."
-            );
+            eprintln!("Warning: {REPLAY_WARNING}");
             for line in reset_report(&receipt) {
-                println!("{line}");
+                outln!("{line}");
             }
             ExitCode::from(EXIT_SUCCESS)
         }
-        Err(error) => failed(&error),
+        Err(error) => failed(&error, json),
     }
 }
 
-fn failed(error: &str) -> ExitCode {
-    eprintln!("State reset failed: {error}");
+/// A reset with no `--yes` and no terminal to ask at: a usage error that names the option, as for
+/// every command that asks first.
+fn unasked(json: bool) -> ExitCode {
+    const CODE: &str = "CLY-STATE-RESET-CONFIRMATION-REQUIRED";
+    let message = format!(
+        "`{} reset state` asks first, and there is no terminal to ask at: pass --yes, or --plan \
+         to see what it would do.",
+        clyote_core::product::command::CLI
+    );
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::json!({"error": "usage", "code": CODE, "message": message})
+        );
+    } else {
+        eprintln!(
+            "{}",
+            clyote_runtime::view::refusal(&format!("error: {message} ({CODE})"))
+        );
+    }
+    ExitCode::from(EXIT_USAGE)
+}
+
+/// The receipt of a reset as `--json` says it. `cleared` is null when the reset had already been
+/// applied under this audit ID.
+fn reset_json(receipt: &clyote_core::commit::StateResetReceipt) -> serde_json::Value {
+    let cleared = receipt.cleared.as_ref().map(|cleared| {
+        serde_json::json!({
+            "cursor": cleared.cursor,
+            "external_table": cleared.external_table,
+            "identity": cleared.identity.as_ref().map(|identity| serde_json::json!({
+                "schema": identity.schema,
+                "format": identity.format,
+            })),
+        })
+    });
+    serde_json::json!({
+        "pipeline_id": receipt.audit.pipeline_id,
+        "stream": clyote_core::commit::stream_label(&receipt.audit.stream_key),
+        "reset": true,
+        "pointer_generation": receipt.pointer_generation,
+        "reset_id": receipt.audit.reset_id,
+        "cleared": cleared,
+        "warning": REPLAY_WARNING,
+    })
+}
+
+/// The code a refusal starts with, and what follows it.
+fn code_and_message(error: &str) -> (&str, &str) {
+    let (first, rest) = error.split_once(char::is_whitespace).unwrap_or((error, ""));
+    let code = first.trim_end_matches(':');
+    (code, rest.trim())
+}
+
+fn failed(error: &str, json: bool) -> ExitCode {
+    let (code, message) = code_and_message(error);
+    if json {
+        let mut value = serde_json::json!({ "code": code });
+        if !message.is_empty() {
+            value["message"] = serde_json::json!(message);
+        }
+        eprintln!("{}", clyote_core::diagnostic_registry::with_hint(value));
+    } else {
+        eprintln!(
+            "{}",
+            clyote_runtime::view::failure_lines(code, format!("State reset failed: {error}"))
+        );
+    }
     ExitCode::from(EXIT_NOT_STARTED)
 }
 

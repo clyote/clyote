@@ -16,10 +16,23 @@ enum InferCommand {
     Schema(manifest::infer_schema::InferSchemaArgs),
 }
 
-pub(crate) fn run(args: InferArgs) -> ExitCode {
+pub(crate) fn run(args: InferArgs, json: bool) -> ExitCode {
     let InferCommand::Schema(mut args) = args.command;
-    if let Err(code) = args.subject.name_pipeline("infer schema") {
+    if let Err(code) = args.subject.name_pipeline("infer schema", json) {
         return code;
     }
-    manifest::finish(manifest::infer_schema::run(args).map(manifest::say_written))
+    if !json {
+        return manifest::finish(manifest::infer_schema::run(args).map(manifest::say_written));
+    }
+    // The document says it all: no line of a step goes beside it.
+    args.quiet = true;
+    let (stream, plan) = (args.stream.clone(), args.plan);
+    let mut said = manifest::Said::default();
+    let result = manifest::infer_schema::run_keeping(args, Some(&mut said));
+    manifest::finish_json(result, &said, stream.as_deref(), plan, |before, after| {
+        serde_json::json!({
+            "fields": after["schema"]["properties"].as_object().map(serde_json::Map::len),
+            "added": before.get("schema") != after.get("schema"),
+        })
+    })
 }

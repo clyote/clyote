@@ -1,5 +1,23 @@
 # Upgrading
 
+## From 0.3.1 to 0.3.2
+
+Your data, state and documents stay as they are, and the commands you use still run. A former spelling prints one line on standard error with the new one: `clyote validate NAME` is `clyote validate pipeline NAME`, and `--stage`, `--step` and `--stream` are now part of the name, as in `orders.transform`. Thirteen things behave differently:
+
+- **An enrich stage that got no answer fails.** A model that does not exist, a request it refuses, a wrong key, or a run in which every row asked failed fails the run and commits nothing. Before, it could end as succeeded with empty rows.
+- **A command on your machine reads the `.env` of the project** for the names the Pipeline references. A variable that is set wins, and `serve` never reads the file. `CLYOTE_DOTENV=off` turns it off.
+- **Under `clyote mcp`, an `env:` reference reads only the names listed with `--secret-env`,** from the environment and from the `.env` file. A key you gave with `--pass-env` has to be listed with `--secret-env` now.
+- **`clyote mcp --allow-pipeline` covers what a Pipeline reads too.** A listed Pipeline whose stage takes rows of another one is refused with `CLY-MCP-NOT-ALLOWED` until the other is on the list as well: add an `--allow-pipeline` for it. A stage that reads a Pipeline of another bundle cannot be allowed: leave the list out, or put both in one bundle.
+- **A relative DuckDB `path` is read from the folder of the Pipeline file,** not from the folder you run the command in. When the database is only in the current folder, the command stops with `CLY-DUCKDB-PATH-ELSEWHERE`: move the file beside the Pipeline, or write its absolute path.
+- **`clyote show` prints only a Pipeline, a manifest, a destination manifest or a run record.** Before, it printed any YAML or JSON file, also one that holds secrets, and so did the `show_*` tools over MCP. Replace a key an agent may have read.
+- **A `basic` password that the manifest declares needs its secret.** Before, the request went out with an empty password. In a manifest for an API with no password, leave `password` out.
+- **`clyote create manifest --json` prints one JSON document on standard output,** with the manifest under `content`. A refused argument, such as an unknown name in `remove pipeline` or `reset state` without `--yes`, exits with 64, not 2.
+- **Redshift connects directly.** A proxy set in `HTTPS_PROXY` no longer applies to it, as to the other destinations: the job needs a route to the Redshift Data API, such as a VPC endpoint. The errors of Redshift and Snowflake give the status and not the text of the service, which can hold values of your rows: read that text in the query history of the service.
+- **DuckDB neither downloads nor loads an extension by itself.** A view in a DuckDB file that needs `httpfs` or `fts` fails now.
+- **The executable is larger and takes more memory to start,** because it holds every source and destination. Compared with 0.3.1, a load uses about 10 to 16 MiB more resident memory: check a job that runs close to its limit.
+- **What a person reads at a terminal is new.** Without a terminal, with `--json` or with `--log-format json`, the events are as before. In plain text through a pipe, the line of a stream can now read `1 record read, 755 in the table`: take the numbers from `--json`.
+- **A Pipeline that uses a new form** (a secret written as `from` and `expires_on`, `provider: ollama`, `allow_private_http`, `limits.deadline_seconds`) is refused by 0.3.1. Write the former one before you go back.
+
 ## From 0.3.0 to 0.3.1
 
 Your data, state and documents stay as they are. Five things behave differently:
@@ -77,7 +95,7 @@ The state works in both directions: 0.2.0 goes on from what 0.3.0 committed. Kee
 
 ### Old and new names
 
-An old command does not run. It prints the new one and exits 64. The one exception is `--pipeline PATH`: it still works, hidden from the help, until 0.4.0. Write the name instead: `clyote run orders`.
+An old command does not run. It prints the new one and exits 64. The one exception is `--pipeline PATH`: it still works, hidden from the help, until a later release removes it. Write the name instead: `clyote run orders`.
 
 <!-- command-check: off -->
 | 0.2.0 | 0.3.0 |

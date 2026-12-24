@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Stand-ins only. Never run against a workspace. |
 | Stability | Experimental |
-| Cargo feature | `databricks` |
+| Cargo feature | `databricks` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. By a primary key with exactly one path, comparable exactly (not a float, object or array column), in the warehouse by SQL. |
@@ -22,7 +22,7 @@
 
 > **Status: written against the published API description and has not been run against the live service.** The crate and the CLI build with the `databricks` feature type-check. The offline unit tests cover statement text, the planner, the token client, the SQL client against a loopback server, and the recovery decision table. They are written but have not been run. The live check in `adapters/databricks/tests/integration.rs` is ignored and has not been run.
 
-The `databricks` destination writes a Unity Catalog Delta table through a Databricks SQL warehouse. It stages Parquet files in a Cloud Storage bucket, loads them with `COPY INTO`, and publishes them with one SQL transaction or with journaled statements. The runtime exists only in a build with the `databricks` feature. A document with `type: databricks` in a build without it is refused with `CLY-TYPE-NOT-COMPILED`.
+The `databricks` destination writes a Unity Catalog Delta table through a Databricks SQL warehouse. It stages Parquet files in a Cloud Storage bucket, loads them with `COPY INTO`, and publishes them with one SQL transaction or with journaled statements. The runtime is in the `databricks` feature, which the `clyote` executable holds by default. A document with `type: databricks` in a build without it is refused with `CLY-TYPE-NOT-COMPILED`.
 
 ## Pipeline settings
 

@@ -20,6 +20,11 @@ use serde_json::Value;
 use crate::confine::{
     ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, stage_destinations,
 };
+#[cfg(test)]
+use crate::places::within;
+use crate::places::{
+    destination_allowed, destination_kind, locations_allowed, unlisted_destination,
+};
 use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
@@ -27,6 +32,52 @@ pub(crate) const CONFIRM_REQUIRED: &str = "CLY-MCP-CONFIRM-REQUIRED";
 pub(crate) const DESTRUCTIVE_LIMIT: &str = "CLY-MCP-DESTRUCTIVE-LIMIT";
 pub(crate) const DOCUMENT_CHANGED: &str = "CLY-MCP-DOCUMENT-CHANGED";
 pub(crate) const AUDIT_LOG_EXPOSED: &str = "CLY-MCP-AUDIT-LOG-EXPOSED";
+
+/// Whether `path` names a `.env` file or one of its variants, such as `.env.local`: the files that
+/// hold a project's keys. The case is not looked at, as some file systems do not look at it.
+pub(crate) fn names_env_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy().to_ascii_lowercase();
+        name == ".env" || name.starts_with(".env.")
+    })
+}
+
+/// The refusal of a path that names an env file. No tool takes one, by an argument, by a name a
+/// document holds or through a link.
+pub(crate) fn env_file_refused(argument: &str) -> Refusal {
+    Refusal::new(
+        ARGUMENT_INVALID,
+        argument,
+        "This names a `.env` file, which holds secrets: no tool takes one.",
+    )
+    .with_hint(
+        "Change the argument `path` names, or the file name in the document it gives. A secret is given as an `env:NAME` reference.",
+    )
+}
+
+/// Refuse a call whose arguments name an env file, whatever the tool: a path, an entry of a list
+/// or the value of a `NAME=VALUE` entry. The text of `sql` is no path, and an address is not one.
+fn no_env_file(tool: &Tool, arguments: &Arguments<'_>) -> Result<(), Refusal> {
+    for property in tool.properties {
+        if matches!(property.kind, Kind::Confirm) || property.name == "sql" {
+            continue;
+        }
+        let texts: Vec<&str> = match arguments.value(property.name) {
+            Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).collect(),
+            Some(Value::String(text)) => vec![text],
+            _ => continue,
+        };
+        for text in texts {
+            let value = text.split_once('=').map_or(text, |(_, value)| value);
+            if !value.contains("://")
+                && (names_env_file(Path::new(text)) || names_env_file(Path::new(value)))
+            {
+                return Err(env_file_refused(&pointer(property.name)));
+            }
+        }
+    }
+    Ok(())
+}
 
 /// What a tool does to what is committed, from the help tree's `effect`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -203,6 +254,13 @@ impl Admitted {
             .unwrap_or_else(|| Path::new(""))
     }
 
+    /// Every file and folder the call was let to name.
+    pub(crate) fn every_path(&self) -> impl Iterator<Item = &Path> {
+        (self.pipelines.iter().map(|(path, _)| path.as_path()))
+            .chain(self.paths.iter().map(|(_, path)| path.as_path()))
+            .chain(self.kept())
+    }
+
     /// The other Pipelines of the call, after its own.
     pub(crate) fn kept(&self) -> impl Iterator<Item = &Path> {
         self.kept.iter().map(PathBuf::as_path)
@@ -246,179 +304,16 @@ impl Admitted {
     }
 }
 
-/// The settings by which a destination sends to an address of its own, in place of its provider's.
-const ADDRESS_SETTINGS: [&str; 6] = [
-    "endpoint",
-    "api_root",
-    "url",
-    "control.endpoint",
-    "iceberg.catalog.uri",
-    "iceberg.catalog.auth.token_uri",
-];
-
-/// The BigLake catalog is its provider's own, and validation lets such a catalog name no other.
-const BIGLAKE: (&str, &str) = ("iceberg.catalog.uri", "https://biglake.googleapis.com");
-
-/// `scheme://host[:port]` of an http or https address, as the client that sends to it reads it.
-fn origin(address: &str) -> Option<String> {
-    let url = url::Url::parse(address).ok()?;
-    matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
+/// Check the Pipeline of a call against the lists, and what it reads of other Pipelines.
+pub(crate) fn allowed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> {
+    listed(server, path, argument)?;
+    crate::reads::check(server, path, argument)
 }
 
-/// A list entry that is an address, its origin written as [`origin`] writes one.
-fn address_entry(entry: &str) -> Option<String> {
-    let url = url::Url::parse(entry).ok()?;
-    let path = url.path().trim_end_matches('/');
-    Some(format!("{}{path}", origin(entry)?))
-}
-
-/// The first address setting of a destination block whose origin no entry names. A setting filled
-/// from `secrets` cannot be compared, so no entry names it.
-fn unlisted_address(entries: &[String], block: &Value) -> Option<&'static str> {
-    let fields = block.get("config").unwrap_or(block);
-    let value_of = |holder: &Value, setting: &str| {
-        setting
-            .split('.')
-            .try_fold(holder, |node, part| node.get(part))
-            .cloned()
-    };
-    ADDRESS_SETTINGS.into_iter().find(|setting| {
-        if block
-            .get("secrets")
-            .is_some_and(|secrets| secrets.get(setting).is_some())
-        {
-            return true;
-        }
-        let Some(value) = value_of(fields, setting) else {
-            return false;
-        };
-        let Some(origin) = value.as_str().and_then(origin) else {
-            return true;
-        };
-        (*setting, origin.as_str()) != BIGLAKE
-            && !entries
-                .iter()
-                .filter_map(|entry| address_entry(entry))
-                .any(|entry| within(&entry, &origin))
-    })
-}
-
-/// Whether the list `entries` allow the destination block `block`, of the type `kind`. The refusal
-/// names the address setting that no entry names, when that is why.
-fn destination_allowed(
-    workdir: &Workdir,
-    entries: &[String],
-    directory: &Path,
-    kind: &str,
-    block: &Value,
-) -> Result<(), Option<&'static str>> {
-    if let Some(setting) = unlisted_address(entries, block) {
-        return Err(Some(setting));
-    }
-    let fields = block.get("config").unwrap_or(block);
-    location_values(workdir, directory, kind, fields)
-        .filter(|places| locations_allowed(workdir, entries, places))
-        .map(|_| ())
-        .ok_or(None)
-}
-
-/// The places a Destination document names: a bucket, a directory, or a database host and schema.
-/// A list entry allows a place when it equals one of these, or names a directory above it. A
-/// bucket behind an endpoint of its own is a place of that origin only, not of its provider.
-fn location_values(
-    workdir: &Workdir,
-    directory: &Path,
-    kind: &str,
-    fields: &Value,
-) -> Option<Vec<String>> {
-    let text = |name: &str| fields.get(name).and_then(Value::as_str);
-    let mut places = Vec::new();
-    if let Some(bucket) = text("bucket") {
-        let bucket = match fields.get("endpoint") {
-            Some(endpoint) => format!("{}/{bucket}", origin(endpoint.as_str()?)?),
-            None => {
-                match kind {
-                    "gcs" => places.push(format!("gs://{bucket}")),
-                    "s3" => places.push(format!("s3://{bucket}")),
-                    _ => {}
-                }
-                bucket.to_owned()
-            }
-        };
-        if let Some(prefix) = text("path") {
-            places.push(format!("{bucket}/{}", prefix.trim_matches('/')));
-        }
-        places.push(bucket);
-    } else if let Some(path) = text("path") {
-        let from_document = workdir.inside(directory, path, "").ok()?;
-        let from_root = workdir.inside(workdir.root(), path, "").ok()?;
-        // A relative path may be consumed from either directory. The caller must allow both.
-        places.push(from_document.display().to_string());
-        if from_root != from_document {
-            places.push(from_root.display().to_string());
-        }
-        return Some(places);
-    }
-    if let Some(host) = text("host") {
-        let schema = text("target_schema").or_else(|| text("database"))?;
-        places.push(format!("{host}/{schema}"));
-        if let Some(port) = fields.get("port").and_then(Value::as_u64) {
-            places.push(format!("{host}:{port}/{schema}"));
-        }
-    }
-    (!places.is_empty()).then_some(places)
-}
-
-/// The type of the destination of `holder`, a document with a `destination` block.
-fn destination_kind(pipeline: &Path, holder: &Value) -> String {
-    clyote_core::resolve_pipeline_blocks(pipeline, holder)
-        .and_then(|blocks| blocks.destination_type)
-        .unwrap_or_default()
-}
-
-/// The refusal of a destination that the list does not allow.
-fn unlisted_destination(argument: &str, setting: Option<&str>, what: &str) -> Refusal {
-    let message = match setting {
-        Some(setting) => format!(
-            "The destination sets `{setting}`, an address that no --allow-destination-location entry names. An operator can add one as https://host[:port], with /bucket after it for a bucket behind its own endpoint."
-        ),
-        None => what.to_owned(),
-    };
-    Refusal::new(NOT_ALLOWED, argument, message)
-}
-
-fn within(place: &str, entry: &str) -> bool {
-    let entry = entry.trim_end_matches('/');
-    place == entry
-        || place
-            .strip_prefix(entry)
-            .is_some_and(|rest| rest.starts_with('/'))
-}
-
-fn locations_allowed(workdir: &Workdir, entries: &[String], places: &[String]) -> bool {
-    let allows = |place: &str| {
-        entries.iter().any(|entry| {
-            if Path::new(place).is_absolute() {
-                workdir
-                    .inside(workdir.root(), entry, "")
-                    .is_ok_and(|normalized| within(place, normalized.to_str().unwrap_or_default()))
-            } else {
-                within(place, entry)
-                    || address_entry(entry).is_some_and(|entry| within(place, &entry))
-            }
-        })
-    };
-    if places.iter().all(|place| Path::new(place).is_absolute()) {
-        places.iter().all(|place| allows(place))
-    } else {
-        places.iter().any(|place| allows(place))
-    }
-}
-
-/// Check the Pipeline of a call against the lists. Nothing is learned that the call would not
-/// read anyway: the document is read here once, and a document that cannot be read is not allowed
-/// when a list is set.
-fn allowed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> {
+/// Check the Pipeline itself against the lists. Nothing is learned that the call would not read
+/// anyway: the document is read here once, and a document that cannot be read is not allowed when
+/// a list is set.
+pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> {
     let policy = &server.policy;
     let refuse = |what: &str| {
         Refusal::new(
@@ -492,14 +387,19 @@ fn manifest_alone(
     };
     not_the_audit_log(server, &file, argument)?;
     let path = server.workdir.file(&file, argument)?;
-    let kind = clyote_core::read_document_value(&path, "source")
-        .ok()
-        .and_then(|document| {
-            document
-                .get("kind")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        });
+    let document = clyote_core::read_document_value(&path, "source").ok();
+    if let Some(document) = &document {
+        let folder = path.parent().unwrap_or(server.workdir.root());
+        server
+            .workdir
+            .no_env_descriptor(document, folder, argument)?;
+    }
+    let kind = document.and_then(|document| {
+        document
+            .get("kind")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    });
     if kind.is_some_and(|kind| kind != "manifest") {
         return Err(Refusal::new(
             SOURCE_TYPE_REFUSED,
@@ -736,7 +636,10 @@ fn bundle(
             if path.is_file() {
                 not_the_audit_log(server, path.to_str().unwrap_or_default(), at)?;
                 if listing_pipelines {
-                    allowed(server, &path, at)?;
+                    // A Pipeline off the lists is not given, and is none of the call's.
+                    if listed(server, &path, at).is_err() {
+                        continue;
+                    }
                     for linked in workdir.bundle_documents(&path) {
                         admitted.pins.push(Pinned::take(linked));
                     }
@@ -954,13 +857,6 @@ fn create_paths(
             "The new Pipeline is not on the allow-list.",
         ));
     }
-    if dir.join("product.lock").exists() && arguments.value("force") != Some(&Value::Bool(true)) {
-        return Err(Refusal::new(
-            "CLY-PIPELINE-WRITE-REFUSED",
-            at,
-            "Set force to update an existing product.lock.",
-        ));
-    }
     // The destination as the new Pipeline will hold it: a dotted name is a nested value.
     let mut config = serde_json::Map::new();
     let mut secrets = serde_json::Map::new();
@@ -1072,6 +968,7 @@ fn serve_project(
             };
         workdir.pipeline(&written, at, usage)?;
         allowed(server, &resolved, at)?;
+        crate::reads::check(server, &written, at)?;
         admitted.pins.push(Pinned::take(written.clone()));
         admitted.pins.extend(
             workdir
@@ -1164,6 +1061,13 @@ fn pipeline_file(server: &Server, text: &str, argument: &str) -> Result<String, 
         })
 }
 
+/// The file of the `pipeline` argument `text` of a call, a name or a file, for what reads the
+/// Pipeline once the call is admitted.
+pub(crate) fn pipeline_path(server: &Server, text: &str) -> PathBuf {
+    let root = server.workdir.root();
+    pipeline_file(server, text, "").map_or_else(|_| root.join(text), |file| root.join(file))
+}
+
 /// The ways a call uses its Pipeline. A call about one stage reads and writes as its stage tool
 /// does; a run that may spend is judged as both.
 fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {
@@ -1252,6 +1156,7 @@ pub(crate) fn admit(
     arguments: &Arguments<'_>,
     class: Class,
 ) -> Result<Admitted, Refusal> {
+    no_env_file(tool, arguments)?;
     let mut admitted = Admitted::none();
     for property in tool.properties {
         if matches!(property.kind, Kind::Bundle) {
@@ -1350,6 +1255,10 @@ pub(crate) fn admit(
                         .map_err(|refusal| no_stage(&path, arguments, refusal))?;
                 }
                 allowed(server, &path, &argument)?;
+                if tool.name == "create_stage" {
+                    let inputs = arguments.value("transform_input");
+                    crate::reads::check_added(server, inputs, &path, &argument)?;
+                }
                 if asks_a_model(tool, arguments) {
                     let document =
                         clyote_core::read_document_value(&path, "pipeline").map_err(|_| {
@@ -1524,6 +1433,58 @@ mod tests {
             "config": {"bucket": "acme-lake"}, "secrets": {"endpoint": "reference"}
         });
         assert_eq!(check(&listed, secret), Err(Some("endpoint")));
+    }
+
+    #[test]
+    fn a_dataset_and_a_container_are_places_a_list_can_name() {
+        let (_, workdir) = sandbox("datasets");
+        let allows = |entry: &str, kind: &str, config: Value| {
+            let entries = vec![entry.to_owned()];
+            let block = serde_json::json!({"manifest": kind, "config": config});
+            destination_allowed(&workdir, &entries, workdir.root(), kind, &block).is_ok()
+        };
+        let dataset = serde_json::json!({"project_id": "acme", "dataset_id": "sales"});
+        for (entry, allowed) in [
+            ("bigquery://acme/sales", true),
+            ("bigquery://acme", true),
+            ("bigquery://acme/other", false),
+            // A bucket or a directory of the same name is another place.
+            ("acme/sales", false),
+            ("acme", false),
+        ] {
+            assert_eq!(
+                allows(entry, "bigquery", dataset.clone()),
+                allowed,
+                "{entry}"
+            );
+        }
+        let container = serde_json::json!({"account": "acme", "container": "lake", "path": "raw"});
+        for (entry, allowed) in [
+            ("azure://acme/lake", true),
+            ("azure://acme", true),
+            ("azure://acme/lake/raw", true),
+            ("azure://acme/lake/curated", false),
+            ("acme/lake", false),
+            // The prefix in the container is no directory of this machine.
+            ("raw", false),
+            (".", false),
+        ] {
+            assert_eq!(
+                allows(entry, "azure_blob", container.clone()),
+                allowed,
+                "{entry}"
+            );
+        }
+        // Behind an endpoint of its own the place is of that origin.
+        let own = serde_json::json!(
+            {"account": "acme", "container": "lake", "endpoint": "https://store.example"}
+        );
+        assert!(allows(
+            "https://store.example/acme/lake",
+            "azure_blob",
+            own.clone()
+        ));
+        assert!(!allows("azure://acme/lake", "azure_blob", own));
     }
 
     #[test]

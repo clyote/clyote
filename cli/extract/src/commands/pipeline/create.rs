@@ -7,12 +7,21 @@
 //! while the files are held in memory at their paths, and only then are they installed. With
 //! `--plan` nothing is written.
 use super::install;
-use super::interactive::{Prompter, Terminal, ask_with_attempts};
+use super::interactive::{Prompter, Terminal};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems, yaml};
 mod database;
+mod fill;
 mod guided;
+mod one_schema;
+mod repeats;
+mod told;
+use fill::{
+    ToFill, ask_value, fallback, fill_secrets, put_answer, read_expiries, suggestion,
+    unmatched_expiries, written_secrets,
+};
 pub(crate) use guided::{split_url, stream_name_of};
+use told::{plan_summary, summary, summary_steps};
 
 use crate::commands::{
     assets,
@@ -22,14 +31,13 @@ use crate::commands::{
 use clyote_core::{
     ValueRole,
     digest::{BodyDigest, sha256_hex},
-    execution::valid_secret_reference,
-    product::binary::CLI,
     valid_document_id,
 };
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::view;
 use serde_json::{Map, Value, json};
 use std::{
+    collections::BTreeMap,
     io::IsTerminal,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -77,12 +85,18 @@ pub(crate) struct CreateArgs {
     /// A secret of the source, given as a reference: NAME=env:VARIABLE or NAME=projects/P/secrets/S/versions/V. Repeatable.
     #[arg(long = "source-secret", value_name = "NAME=REFERENCE")]
     source_secret: Vec<String>,
+    /// The day a secret of the source expires: NAME=YYYY-MM-DD. A warning starts 14 days before. Repeatable.
+    #[arg(long = "source-secret-expires", value_name = "NAME=YYYY-MM-DD")]
+    source_secret_expires: Vec<String>,
     /// A non-secret value of the destination, NAME=VALUE; NAME is dotted for a nested property. Repeatable.
     #[arg(long = "destination-value", value_name = "NAME=VALUE")]
     destination_value: Vec<String>,
     /// A secret of the destination, given as a reference, NAME=REFERENCE. Repeatable.
     #[arg(long = "destination-secret", value_name = "NAME=REFERENCE")]
     destination_secret: Vec<String>,
+    /// The day a secret of the destination expires, NAME=YYYY-MM-DD. Repeatable.
+    #[arg(long = "destination-secret-expires", value_name = "NAME=YYYY-MM-DD")]
+    destination_secret_expires: Vec<String>,
     /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With --url, NAME=PATH also says
     /// where the list is under it.
     #[arg(long = "stream", value_name = "NAME[:MODE]")]
@@ -135,8 +149,12 @@ struct Done {
     by_column: bool,
     /// What is left for a person to do in the files.
     notes: Vec<String>,
+    /// What the command's own choices will do that a person may not want.
+    warnings: Vec<String>,
     /// With `--plan`: the Pipeline document that was not written.
     planned: Option<String>,
+    /// The references written for required secrets nobody gave.
+    to_fill: Vec<ToFill>,
 }
 
 pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
@@ -150,22 +168,36 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                     "files": done.files,
                     "equivalent_command": done.equivalent,
                 });
+                if !done.warnings.is_empty() {
+                    report["warnings"] = json!(done.warnings);
+                }
                 if let Some(document) = &done.planned {
                     report["plan"] = json!(true);
                     report["content"] = json!(document);
                 }
-                println!(
+                if !done.to_fill.is_empty() {
+                    report["references_to_fill"] = done
+                        .to_fill
+                        .iter()
+                        .map(|value| {
+                            json!({"role": value.role.as_str(), "name": value.name, "reference": value.reference})
+                        })
+                        .collect();
+                }
+                clyote_runtime::outln!(
                     "{}",
                     serde_json::to_string_pretty(&report).expect("a creation result serializes")
                 );
             } else {
                 if let Some(command) = &done.equivalent {
-                    println!("{command}");
+                    clyote_runtime::outln!("{command}");
                 }
                 match &done.planned {
-                    Some(document) => print!("{}", plan_summary(&done, document)),
-                    None if view::steps_on_stdout() => print!("{}", summary_steps(&done)),
-                    None => print!("{}", summary(&done)),
+                    Some(document) => clyote_runtime::out!("{}", plan_summary(&done, document)),
+                    None if view::steps_on_stdout() => {
+                        clyote_runtime::out!("{}", summary_steps(&done))
+                    }
+                    None => clyote_runtime::out!("{}", summary(&done)),
                 }
             }
             ExitCode::from(EXIT_SUCCESS)
@@ -177,117 +209,7 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     }
 }
 
-/// The files `--plan` would write, and the Pipeline among them.
-fn plan_summary(done: &Done, document: &str) -> String {
-    let place = if done.dir == Path::new(".") {
-        String::new()
-    } else {
-        format!(" in {}", done.dir.display())
-    };
-    let files: String = done
-        .files
-        .iter()
-        .map(|file| format!("  {file}\n"))
-        .collect();
-    format!(
-        "Nothing was written. Without --plan this writes{place}:\n{files}{}\n{}:\n{document}",
-        chosen_lines(done),
-        done.pipeline
-    )
-}
-
-/// What the command chose by itself, or was told, that a person should know: how rows are
-/// written, and which values were the destination's suggestion.
-fn chosen_lines(done: &Done) -> String {
-    let mut lines = String::new();
-    if let Some(mode) = &done.write_mode {
-        let effect = match mode.as_str() {
-            "overwrite" => ": each run replaces the rows",
-            "append" if done.changes => ": each change is a row",
-            "append" if done.by_column => ": each run adds the new and updated rows",
-            "append" => ": each run adds rows",
-            _ => "",
-        };
-        lines.push_str(&format!("Write mode {mode}{effect}\n"));
-    }
-    if !done.suggested.is_empty() {
-        lines.push_str(&format!(
-            "Taken from what the destination suggests: {}\n",
-            done.suggested.join(", ")
-        ));
-    }
-    for note in &done.notes {
-        lines.push_str(note);
-        lines.push('\n');
-    }
-    lines
-}
-
-/// Which file is which, and the commands that come next.
-fn summary(done: &Done) -> String {
-    let Done {
-        name,
-        source,
-        pipeline,
-        ..
-    } = done;
-    let manifest = format!("manifests/{source}/manifest.yaml");
-    let width = manifest.len().max(pipeline.len());
-    let joins = match &done.destination {
-        Some(destination) => format!("connects {source} to {destination}"),
-        None => format!("reads {source}; it has no destination yet"),
-    };
-    let place = if done.dir == Path::new(".") {
-        String::new()
-    } else {
-        format!(" in {}", done.dir.display())
-    };
-    let chosen = chosen_lines(done);
-    let mut text = format!(
-        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{chosen}Next{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
-    );
-    if done.destination.is_some() {
-        text.push_str(&format!("  {CLI} run {name}\n"));
-    }
-    text
-}
-
-/// [`summary`] as finished steps: each file written, then the commands to run next.
-fn summary_steps(done: &Done) -> String {
-    let Done {
-        name,
-        source,
-        pipeline,
-        ..
-    } = done;
-    let joins = match &done.destination {
-        Some(destination) => format!("connects {source} to {destination}"),
-        None => format!("reads {source}; it has no destination yet"),
-    };
-    let manifest = format!("manifests/{source}/manifest.yaml");
-    let mut text = format!(
-        "{}\n{}\n",
-        view::step_line_out("Wrote", &manifest, "(the source)"),
-        view::step_line_out("Wrote", pipeline, &format!("({joins})"))
-    );
-    for line in chosen_lines(done).lines() {
-        text.push_str(&format!("    {line}\n"));
-    }
-    let place = if done.dir == Path::new(".") {
-        String::new()
-    } else {
-        format!(" in {}", done.dir.display())
-    };
-    text.push_str(&format!(
-        "\n  Next{place}, after a look at the values and secret references:\n    {CLI} sample {name}\n"
-    ));
-    if done.destination.is_some() {
-        text.push_str(&format!("    {CLI} run {name}\n"));
-    }
-    text
-}
-
-const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
+const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nBefore running a pipeline, set the secrets it references as environment variables or as `NAME=value` lines of `.env`, which Git ignores.\n";
 
 /// The refusal of a source type this build lacks; `message` names its Cargo feature.
 fn type_not_compiled(message: String) -> Vec<Problem> {
@@ -313,6 +235,8 @@ fn refused(message: impl Into<String>) -> Vec<Problem> {
 struct Block {
     config: Map<String, Value>,
     secrets: Map<String, Value>,
+    /// The day each of those secrets that has one expires, by name.
+    expires: BTreeMap<String, String>,
 }
 
 impl Block {
@@ -535,14 +459,6 @@ fn missing_problem(manifest_id: &str, value: &ValueDescription) -> Problem {
     problem
 }
 
-/// What a destination suggests for a value it cannot do without.
-fn suggestion(role: Role, value: &ValueDescription) -> Option<&Value> {
-    value
-        .suggestion
-        .as_ref()
-        .filter(|_| role == Role::Destination && value.required && !value.secret)
-}
-
 /// The values `enum` allows, as one says them: `a, b or c`.
 fn choices(value: &ValueDescription) -> Option<String> {
     let allowed: Vec<String> = value
@@ -564,62 +480,6 @@ fn plain(value: &Value) -> String {
     value
         .as_str()
         .map_or_else(|| value.to_string(), str::to_owned)
-}
-
-/// Ask for one value; a secret is asked as a reference.
-fn ask_value(
-    prompter: &mut dyn Prompter,
-    role: Role,
-    value: &ValueDescription,
-) -> Result<Option<Value>, String> {
-    let choices = choices(value);
-    let what = if value.secret {
-        "reference to the secret (env:NAME or projects/P/secrets/S/versions/V)"
-    } else {
-        choices.as_deref().unwrap_or(&value.kind)
-    };
-    let need = if value.required {
-        "required"
-    } else {
-        "optional, empty skips"
-    };
-    let title = value
-        .title
-        .as_ref()
-        .map_or_else(String::new, |title| format!(", {title}"));
-    let suggested = suggestion(role, value);
-    let shown = suggested.map_or_else(String::new, |found| format!(" [{}]", plain(found)));
-    let question = format!(
-        "{} {}{title} ({what}; {need}){shown}:",
-        role.as_str(),
-        value.name
-    );
-    let eof = format!(
-        "input ended before {} was answered; give {}",
-        value.name, value.flag
-    );
-    ask_with_attempts(prompter, &question, &eof, |answer| {
-        if answer.is_empty() {
-            return match suggested {
-                Some(found) => Ok(Some(found.clone())),
-                None if value.required => Err(format!("{} is required", value.name)),
-                None => Ok(None),
-            };
-        }
-        if value.secret {
-            return if valid_secret_reference(answer) {
-                Ok(Some(Value::String(answer.to_owned())))
-            } else {
-                Err("a secret is a reference, never the secret itself".to_owned())
-            };
-        }
-        let given =
-            typed(&value.kind, answer).map_err(|expected| format!("expected {expected}"))?;
-        match value.rules.get("enum").and_then(Value::as_array) {
-            Some(allowed) if !allowed.contains(&given) => Err(format!("expected {what}")),
-            _ => Ok(Some(given)),
-        }
-    })
 }
 
 struct Resolved {
@@ -664,6 +524,8 @@ fn create(
         )]);
     }
     args.name = Some(id.clone());
+    // The look at the API reads the `.env` of the project written to, never that of a scratch one.
+    clyote_core::secrets::dotenv::pin(&args.dir);
     // Refused before any question, as the installation would refuse it at the end.
     if args.dir.join("pipelines").join(&id).exists() && !args.force {
         return Err(refused(format!(
@@ -683,6 +545,7 @@ fn create(
     // is refused until one is renamed.
     let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
     asked |= chosen_at_terminal;
+    let mut to_fill = Vec::new();
     let (source_id, manifests) = match &origin {
         guided::Origin::Manifest(source_id) => (
             source_id.clone(),
@@ -691,6 +554,7 @@ fn create(
         drafted => {
             let drafted = guided::draft(&mut args, &id, drafted, prompter, asking)?;
             asked |= drafted.asked;
+            to_fill.extend(drafted.to_fill);
             (id.clone(), vec![drafted.manifest])
         }
     };
@@ -701,11 +565,19 @@ fn create(
         .ok_or_else(|| {
             source::not_built(&source_id).map_or_else(
                 || {
+                    // Only a well-formed id is repeated in a command to copy.
+                    let named = if valid_document_id(&source_id) {
+                        source_id.as_str()
+                    } else {
+                        "ID"
+                    };
                     vec![Problem::new(
                         "CLY-MANIFEST-NOT-FOUND",
                         "source",
                         "/extract/source",
-                        "No manifest has this id: run `clyote list manifests` to see the ids.",
+                        format!(
+                            "No manifest has this id: run `clyote list manifests` to see the ids, or `clyote create manifest {named} --from-registry` to download it from the registry."
+                        ),
                     )]
                 },
                 type_not_compiled,
@@ -818,7 +690,9 @@ fn create(
         }
     };
     if args.destination.is_none()
-        && (!args.destination_value.is_empty() || !args.destination_secret.is_empty())
+        && !(args.destination_value.is_empty()
+            && args.destination_secret.is_empty()
+            && args.destination_secret_expires.is_empty())
     {
         return Err(vec![Problem::new(
             "CLY-VALUE-UNKNOWN",
@@ -852,6 +726,18 @@ fn create(
             )
         })
         .unwrap_or_default();
+    read_expiries(
+        Role::Source,
+        &args.source_secret_expires,
+        &mut source_block,
+        &mut problems,
+    );
+    read_expiries(
+        Role::Destination,
+        &args.destination_secret_expires,
+        &mut destination_block,
+        &mut problems,
+    );
     if !problems.is_empty() {
         return Err(problems);
     }
@@ -880,8 +766,11 @@ fn create(
             .collect();
         if asking && (!wanted.is_empty()) && (args.interactive || !missing.is_empty()) {
             for value in wanted {
-                if let Some(given) = ask_value(prompter, role, value).map_err(refused)? {
-                    block.put(value, given);
+                let fallback = fallback(role, &side.id, value, &missing);
+                if let Some(given) =
+                    ask_value(prompter, role, value, fallback.as_ref()).map_err(refused)?
+                {
+                    put_answer(role, &side.id, value, given, block, &mut to_fill);
                     asked = true;
                 }
             }
@@ -901,18 +790,28 @@ fn create(
     }
     let mut missing_all = Vec::new();
     for (role, side, block) in [
-        (Role::Source, Some(&source_side), &source_block),
+        (Role::Source, Some(&source_side), &mut source_block),
         (
             Role::Destination,
             destination_side.as_ref(),
-            &destination_block,
+            &mut destination_block,
         ),
     ] {
         let Some(side) = side else {
             continue;
         };
+        fill_secrets(
+            role,
+            &side.id,
+            if role == Role::Source { kind } else { &side.id },
+            &side.schema,
+            &side.descriptions,
+            block,
+            &mut to_fill,
+        );
         let (found, missing) = check_block(role, &side.id, &side.schema, &side.descriptions, block);
         problems.extend(found);
+        problems.extend(unmatched_expiries(role, block));
         missing_all.extend(missing.iter().map(|value| missing_problem(&side.id, value)));
     }
     problems.extend(missing_all);
@@ -1021,6 +920,12 @@ fn create(
             )]
         })?
     };
+    database::read_streaming_incrementally(
+        &document,
+        &args.stream,
+        args.mode.as_deref(),
+        &mut chosen,
+    );
     let reads = database::Reads {
         kind,
         changes,
@@ -1047,22 +952,34 @@ fn create(
         }
     });
     // A stream is written with the schema its manifest declares, so the Pipeline repeats none; a
-    // stream the manifest gives no schema is written as an open object, which the Pipeline has to say.
+    // stream the manifest gives no schema is written as an open object, which the Pipeline has to
+    // say. A destination of one schema for streams that declare several is given it, below.
+    let declared: Vec<Option<&Value>> = chosen
+        .iter()
+        .map(|item| {
+            let found = discovered.iter().find(|found| {
+                found.name == item.stream.name && found.namespace == item.stream.namespace
+            });
+            found.and_then(|found| found.json_schema.as_ref())
+        })
+        .collect();
+    let shared = match &destination_side {
+        Some(side) if !built_in => one_schema::for_destination(&side.id, &declared)?,
+        _ => None,
+    };
     let streams: Vec<Value> = chosen
         .iter()
+        .zip(&declared)
         .zip(&read_plan.tables)
-        .map(|(item, read): (&Chosen, _)| {
+        .map(|((item, declared), read): ((&Chosen, _), _)| {
             let mut stream = json!({"name": item.stream.name, "sync_mode": item.mode});
             if let Some(namespace) = &item.stream.namespace {
                 stream["namespace"] = json!(namespace);
             }
-            let declared = discovered.iter().find(|found| {
-                found.name == item.stream.name && found.namespace == item.stream.namespace
-            });
             // A built-in source kind declares no schema for a stream it learns by reading the
             // source: its Pipeline says so once, in `output.schema`, below, because the loader
             // takes no per-stream schema of a built-in kind into an object store.
-            if !built_in && declared.is_none_or(|found| found.json_schema.is_none()) {
+            if !built_in && shared.is_none() && declared.is_none() {
                 stream["schema"] = json!({"type": "object"});
             }
             read.write(&mut stream);
@@ -1076,7 +993,7 @@ fn create(
             value["config"] = Value::Object(block.config.clone());
         }
         if !block.secrets.is_empty() {
-            value["secrets"] = Value::Object(block.secrets.clone());
+            value["secrets"] = Value::Object(written_secrets(block));
         }
         value
     };
@@ -1095,6 +1012,9 @@ fn create(
         if !read_plan.key_columns.is_empty() {
             extract["output"]["schema"]["properties"] = Value::Object(read_plan.key_columns);
         }
+    }
+    if let Some(schema) = shared {
+        extract["output"]["schema"] = schema;
     }
     let pipeline_relative = format!("pipelines/{id}/pipeline.yaml");
 
@@ -1151,6 +1071,9 @@ fn create(
         &[
             format!("{}/", clyote_core::product::PROJECT_DIRECTORY),
             "pipelines/*/data/".to_owned(),
+            // A relative DuckDB path is beside the Pipeline; the last `*` takes its write-ahead log.
+            "pipelines/*/*.duckdb*".to_owned(),
+            clyote_core::secrets::dotenv::FILE.to_owned(),
         ],
     );
     files.insert(PathBuf::from(".gitignore"), ignored);
@@ -1188,15 +1111,21 @@ fn create(
         None
     };
     let equivalent = asked.then(|| equivalent_command(&args, &source_block, &destination_block));
-    let notes =
-        if manifest.path.is_none() && !database::declared_streams(kind, &document).is_empty() {
-            vec![format!(
-                "The streams in {} are an example: replace them with yours",
-                manifest_relative.display()
-            )]
-        } else {
-            Vec::new()
-        };
+    let example = database::example_note(kind, &document, &manifest_relative);
+    let notes = example
+        .filter(|_| manifest.path.is_none())
+        .into_iter()
+        .collect();
+    // Only of a mode this command chose: one given with `--write-mode` is what was asked for.
+    let warnings = destination_side
+        .as_ref()
+        .filter(|_| args.write_mode.is_none() && replaces_rows && write_mode == "append")
+        .and_then(|side| {
+            let file = (!built_in).then_some(pipeline_relative.as_str());
+            repeats::warning(&side.id, &chosen, file)
+        })
+        .into_iter()
+        .collect();
     Ok(Done {
         name: id,
         source: source_id,
@@ -1210,7 +1139,9 @@ fn create(
         changes,
         by_column: !args.cursor.is_empty(),
         notes,
+        warnings,
         planned,
+        to_fill,
     })
 }
 
@@ -1422,6 +1353,14 @@ fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) ->
         }
         for text in texts {
             parts.push(format!("{flag} {}", quote(&text)));
+        }
+        if secrets {
+            for (name, date) in &block.expires {
+                parts.push(format!(
+                    "{flag}-expires {}",
+                    quote(&format!("{name}={date}"))
+                ));
+            }
         }
     }
     for stream in &args.stream {

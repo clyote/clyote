@@ -30,6 +30,7 @@ pub(crate) struct ReadResult {
 }
 
 pub(crate) fn read(args: ReadArgs) -> ExitCode {
+    super::expiry::warn(args.pipeline.as_deref());
     match checked_read(args) {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(exit) => exit.0,
@@ -38,6 +39,9 @@ pub(crate) fn read(args: ReadArgs) -> ExitCode {
 
 fn checked_read(args: ReadArgs) -> Result<(), Exit> {
     let cursor_states = read_state(args.state.as_deref()).map_err(fail)?;
+    if let Some(failure) = super::needed::to_read(args.pipeline.as_deref()) {
+        return Err(fail_text(failure.stderr_text()));
+    }
     let limits = limits::probe_limits(&clyote_core::read_pipeline_limits(args.pipeline.as_deref()));
     let mut http = super::source_client(clyote_core::read_pipeline_transport(
         args.pipeline.as_deref(),
@@ -103,22 +107,20 @@ fn checked_read(args: ReadArgs) -> Result<(), Exit> {
     super::protected::print_noted(false);
     for (key, record) in result.records {
         let (namespace, name) = decode_stream_key(&key);
-        println!(
-            "{}",
-            serde_json::to_string(&serde_json::json!({
+        clyote_runtime::result::print_line(
+            &serde_json::to_string(&serde_json::json!({
                 "record": {
                     "stream": name,
                     "namespace": namespace,
                     "data": record
                 }
             }))
-            .expect("record serializes")
+            .expect("record serializes"),
         );
     }
-    println!(
-        "{}",
-        serde_json::to_string(&serde_json::json!({"state":{"streams":result.state}}))
-            .expect("state serializes")
+    clyote_runtime::result::print_line(
+        &serde_json::to_string(&serde_json::json!({"state":{"streams":result.state}}))
+            .expect("state serializes"),
     );
     Ok(())
 }

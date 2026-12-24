@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use clyote_core::product::event::{
     CURSOR_WARNING, MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES,
-    RUN_START_FAILED, RUN_TERMINAL,
+    RUN_START_FAILED, RUN_TERMINAL, SECRET_EXPIRING,
 };
 use clyote_core::{Diagnostic, diagnostic_explain_line, diagnostic_registry};
 use serde_json::Value;
@@ -51,6 +51,16 @@ enum View {
 
 static VIEW: AtomicU8 = AtomicU8::new(View::Program as u8);
 static VERBOSE: AtomicBool = AtomicBool::new(false);
+std::thread_local! {
+    /// Whether the query of this thread came on the command line, so that there is no query file.
+    static INLINE_QUERY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The SQL of `query` was typed on the command line: its refusals name no file.
+pub fn query_is_inline() {
+    INLINE_QUERY.set(true);
+}
+
 static ATTENDED: AtomicBool = AtomicBool::new(false);
 
 /// What a command was asked, as far as its view goes.
@@ -71,6 +81,10 @@ pub fn settle(asked: Asked) {
     let terminal = std::io::stderr().is_terminal();
     VIEW.store(chooses(asked, terminal) as u8, Ordering::Relaxed);
     ATTENDED.store(attended(asked, terminal), Ordering::Relaxed);
+    // Every text failure a person reads at a terminal has one shape.
+    clyote_core::word_stderr_for_people(failures_for_people);
+    // A person who waits is told that a request without an answer is tried again.
+    clyote_core::execution::say_unanswered_retries(attended(asked, terminal));
     VERBOSE.store(asked.verbose, Ordering::Relaxed);
 }
 
@@ -385,11 +399,191 @@ pub fn steps_on_stdout() -> bool {
 /// names are in backticks. It is unchanged for everyone else.
 #[must_use]
 pub fn refusal(message: &str) -> String {
-    if !for_steps() && !for_logs() {
+    if !errors_for_people() || message.starts_with(&error_label()) {
         return message.to_owned();
     }
     let said = message.strip_prefix("error: ").unwrap_or(message);
     format!("{} {}", error_label(), ticked(said))
+}
+
+/// Whether a failure is worded for a person: at a terminal, in the steps or the log lines.
+#[must_use]
+pub fn errors_for_people() -> bool {
+    for_steps() || for_logs()
+}
+
+/// A failure a command words itself: `plain` for everyone but a person at a terminal, who reads
+/// the cause, what to do and the code.
+#[must_use]
+pub fn failure_lines(code: &str, plain: String) -> String {
+    failures_for_people(&[(code, plain.clone())]).map_or(plain, |text| text.trim_end().to_owned())
+}
+
+/// What to do when the source answered `status`, which the action of one code for every status
+/// cannot say.
+#[must_use]
+pub fn http_action(status: u16) -> Option<&'static str> {
+    Some(match status {
+        401 | 403 => {
+            "Check the secrets the Pipeline names for the source: their values, and that they have not expired."
+        }
+        404 => "Check `base_url` and the path of the stream in the manifest.",
+        429 => "Wait for the rate limit of the source to reset, then run again.",
+        500..=599 => "The source failed on its side: run again later.",
+        _ => return None,
+    })
+}
+
+fn failures_for_people(items: &[(&str, String)]) -> Option<String> {
+    errors_for_people()
+        .then(|| failure_text(items, &error_label(), look(std::io::stderr().is_terminal())))
+}
+
+/// One failure read apart, from the text a program gets.
+struct Said {
+    cause: String,
+    place: Option<String>,
+    details: Vec<String>,
+    action: Option<String>,
+}
+
+/// The codes a run stops with because of the status the source answered: refused at once, or
+/// retried until the next wait no longer fitted the budget.
+const ANSWERED: [&str; 2] = ["CLY-SOURCE-HTTP", "CLY-EXECUTION-WAIT-EXCEEDS-BUDGET"];
+
+/// Reads `block`, a failure of `code` as a program gets it: the line that holds the code, then
+/// the lines under it.
+fn said(code: &str, block: &str) -> Said {
+    let mut action = None;
+    let mut lines: Vec<&str> = Vec::new();
+    for line in block.lines().filter(|line| !line.trim().is_empty()) {
+        match line.trim_start().strip_prefix("Action: ") {
+            Some(named) => action = Some(named.to_owned()),
+            None => lines.push(line),
+        }
+    }
+    let first = if lines.is_empty() {
+        code
+    } else {
+        lines.remove(0)
+    };
+    let mut details = Vec::new();
+    // `<command> failed: CODE` and `CODE [document] message at /key` alike.
+    let (before, mut cause) = match first.find(code).filter(|_| !code.is_empty()) {
+        Some(at) => (
+            &first[..at],
+            first[at + code.len()..].trim_start_matches(':').trim(),
+        ),
+        None => (
+            "",
+            first
+                .split_once("failed: ")
+                .or_else(|| first.split_once("unavailable: "))
+                .map_or(first, |(_, rest)| rest),
+        ),
+    };
+    let mut place = None;
+    if let Some((document, rest)) = cause
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once("] "))
+    {
+        cause = rest;
+        place = Some(match cause.rsplit_once(" at /") {
+            Some((message, path)) => {
+                cause = message;
+                format!("In the {document} file, at /{path}.")
+            }
+            None => format!("In the {document} file."),
+        });
+    }
+    if let Some((message, status)) = cause.split_once(" status=") {
+        cause = message;
+        details.push(format!("status={status}"));
+    }
+    let mut cause = cause.to_owned();
+    if cause.is_empty() {
+        if lines
+            .first()
+            .is_some_and(|line| !line.starts_with("History progress"))
+        {
+            cause = lines.remove(0).to_owned();
+        } else {
+            cause = diagnostic_registry::lookup(code)
+                .map_or_else(|| first.to_owned(), |entry| entry.summary.to_owned());
+            // What the command's own line said beside the code is kept.
+            let own = before.trim_end_matches([' ', ':']);
+            if !own.is_empty() && !own.ends_with("failed") && !own.ends_with("unavailable") {
+                details.push(first.to_owned());
+            }
+        }
+    }
+    details.extend(lines.iter().map(|line| (*line).to_owned()));
+    // A host that did not answer is the cause, whatever limit then stopped the run.
+    if let Some(at) = details
+        .iter()
+        .position(|line| line.starts_with("Nothing answers at "))
+    {
+        let note = details.remove(at);
+        details.insert(0, std::mem::replace(&mut cause, note));
+        action = Some(clyote_core::execution::UNANSWERED_ACTION.to_owned());
+    }
+    let status: Option<u16> = details
+        .iter()
+        .find_map(|line| line.strip_prefix("status="))
+        .and_then(|rest| rest.split(' ').next()?.parse().ok());
+    let action = action
+        .or_else(|| {
+            status
+                .filter(|_| ANSWERED.contains(&code))
+                .and_then(http_action)
+                .map(str::to_owned)
+        })
+        .or_else(|| diagnostic_registry::hint(code).map(str::to_owned));
+    Said {
+        cause,
+        place,
+        details,
+        action,
+    }
+}
+
+/// Every failure of `items` as a person reads it, and the line that says how to read the codes.
+fn failure_text(items: &[(&str, String)], label: &str, look: Look) -> String {
+    // A line that names no code of its own belongs to the failure above it.
+    let mut failures: Vec<(&str, String)> = Vec::new();
+    for (word, block) in items {
+        let code = Some(*word).filter(|word| {
+            clyote_core::product::diagnostic::has_prefix(word)
+                || diagnostic_registry::lookup(word).is_some()
+        });
+        if code.is_none()
+            && let Some((_, above)) = failures.last_mut()
+        {
+            above.push_str(block);
+        } else {
+            failures.push((code.unwrap_or_default(), block.clone()));
+        }
+    }
+    let mut text = String::new();
+    for (code, block) in &failures {
+        let said = said(code, block);
+        text.push_str(&format!("{label} {}\n", said.cause));
+        if let Some(place) = said.place {
+            text.push_str(&format!("  {place}\n"));
+        }
+        for detail in said.details {
+            text.push_str(&format!("  {}\n", paint(&detail, Tone::Dim, look)));
+        }
+        if let Some(action) = said.action {
+            text.push_str(&format!("  What to do: {action}\n"));
+        }
+        if !code.is_empty() {
+            text.push_str(&format!("  Code: {code}\n"));
+        }
+    }
+    let codes: Vec<&str> = failures.iter().map(|(code, _)| *code).collect();
+    push_explain_line(&mut text, &codes);
+    text
 }
 
 /// `text` with each name in single quotes in backticks. A name is one word of letters, digits and
@@ -559,6 +753,13 @@ pub fn line_of(event: &Value) -> Option<String> {
     if SAID_BY_THE_COMMAND.contains(&name) {
         return None;
     }
+    // Written for a person already.
+    if name == SECRET_EXPIRING
+        && let Some(notice) = text("notice")
+    {
+        let label = painted("Warning:", Tone::Warning, std::io::stderr().is_terminal());
+        return Some(format!("{label} {}", crate::table::clean(notice)));
+    }
     let what = name
         .strip_prefix(PREFIX)
         .unwrap_or(name)
@@ -604,7 +805,9 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
     for diagnostic in diagnostics {
         text.push_str(&format!("{label} {}\n", diagnostic.message));
         if diagnostic.path.is_empty() {
-            text.push_str(&format!("  In the {} file.\n", diagnostic.document));
+            if diagnostic.document != "query" || !INLINE_QUERY.get() {
+                text.push_str(&format!("  In the {} file.\n", diagnostic.document));
+            }
         } else {
             text.push_str(&format!(
                 "  In the {} file, at {}.\n",
@@ -614,7 +817,14 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
         if let Some(http_error) = &diagnostic.http_error {
             text.push_str(&format!("  {http_error}\n"));
         }
-        if let Some(action) = diagnostic_registry::hint(diagnostic.code) {
+        let unanswered = clyote_core::execution::unanswered_note(diagnostic.http_error.as_ref());
+        if let Some(note) = &unanswered {
+            text.push_str(&format!("  {note}\n"));
+        }
+        let action = unanswered
+            .map(|_| clyote_core::execution::UNANSWERED_ACTION)
+            .or_else(|| diagnostic_registry::hint(diagnostic.code));
+        if let Some(action) = action {
             text.push_str(&format!("  What to do: {action}\n"));
         }
         text.push_str(&format!("  Code: {}\n", diagnostic.code));

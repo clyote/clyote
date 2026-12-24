@@ -4,7 +4,8 @@
     dev/scripts/check-doc-commands.py <path-to-clyote> [<file>...]
 
 The binary says which commands and options there are: `help --json`, and `<word> help --json` for
-each word that hands its arguments to another surface. Without files, the script reads every tracked
+each word that hands its arguments to another surface. An option it marks `deprecated`, kept for an
+earlier version, is refused too. Without files, the script reads every tracked
 Markdown file except the changelog, and the examples (shell scripts and YAML under `docs/`,
 `deploy/`, `sources/` and the `examples/` directories).
 
@@ -105,10 +106,12 @@ def registry_hints(commands, old_commands, old_flags):
 class Command:
     def __init__(self):
         self.options = {}  # flag -> whether it takes a value
+        self.former = set()  # flags kept for an earlier version, which the documentation leaves out
         self.positionals = []
+        self.refused = []  # global options the command does not take
 
 
-def add_arguments(options, positionals, arguments):
+def add_arguments(options, positionals, arguments, former=None):
     for argument in arguments:
         if "positional" in argument:
             positionals.append(argument["positional"])
@@ -117,6 +120,8 @@ def add_arguments(options, positionals, arguments):
         for key in ("long", "short"):
             if argument.get(key):
                 options[argument[key]] = takes_value
+                if former is not None and argument.get("deprecated"):
+                    former.add(argument[key])
 
 
 def ask(run):
@@ -160,7 +165,12 @@ def load_commands(binary):
             path = prefix + tuple(entry["path"])
             command = Command()
             command.options.update(options)
-            add_arguments(command.options, command.positionals, entry.get("arguments", []))
+            add_arguments(
+                command.options, command.positionals, entry.get("arguments", []), command.former
+            )
+            command.refused = entry.get("refused_global_arguments", [])
+            for flag in command.refused:
+                command.options.pop(flag, None)
             if command.positionals == ["args"] and len(path) == 1:
                 forwarding.append(path)
             commands[path] = command
@@ -222,6 +232,8 @@ def check(tokens, commands, root_options):
     options = dict(root_options)
     for command in complete:
         options.update(command.options)
+        for flag in command.refused:
+            options.pop(flag, None)
     for token in rest:
         if token == "--":
             break
@@ -234,6 +246,9 @@ def check(tokens, commands, root_options):
                     continue
                 where = " ".join(("clyote",) + path)
                 return f"`{where}` has no option `{flag}`"
+            if complete and all(flag in command.former for command in complete):
+                where = " ".join(("clyote",) + path)
+                return f"`{flag}` of `{where}` is a former form; write the one `--help` shows"
     return None
 
 
@@ -261,7 +276,7 @@ def words_of(text):
 def command_in(text):
     """(program name, the text after it) when `text` is a command line that runs Clyote."""
     match = re.match(
-        r"""^\s*(?:-\s+)?(?:run:\s+)?(?:\$\s+)?(?:(?:[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)|sudo|exec|time)\s+)*"""
+        r"""^\s*(?:-\s+)?(?:run:\s+)?(?:\$\s+)?(?:(?:[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*|sudo|exec|time)\s+)*"""
         r"""(?:[\w.$~/{}-]*/)?(clyote(?:-transform|-enrich|-ops|-mcp)?)(?:\s+(.*))?$""",
         text,
     )

@@ -149,3 +149,29 @@ fn a_bare_name_resets_the_only_namespaced_stream_that_has_it() {
         "{refusal}"
     );
 }
+
+#[test]
+fn reset_json_says_what_was_cleared_and_splits_a_refusal_into_code_and_message() {
+    let receipt = receipt_with(Some(clyote_core::commit::StateResetCleared {
+        cursor: true,
+        external_table: false,
+        identity: None,
+    }));
+    let said = reset_json(&receipt);
+    assert_eq!(said["pipeline_id"], "orders-prod");
+    assert_eq!(said["stream"], "items");
+    assert_eq!(said["reset"], true);
+    assert_eq!(said["pointer_generation"], 7);
+    assert_eq!(said["reset_id"], "reset-1");
+    assert_eq!(said["cleared"]["cursor"], true);
+    assert_eq!(said["cleared"]["identity"], serde_json::Value::Null);
+    assert_eq!(
+        reset_json(&receipt_with(None))["cleared"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        code_and_message("pipeline_not_found: nothing ran yet."),
+        ("pipeline_not_found", "nothing ran yet.")
+    );
+    assert_eq!(code_and_message("storage_failed"), ("storage_failed", ""));
+}

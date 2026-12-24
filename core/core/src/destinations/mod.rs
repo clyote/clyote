@@ -166,6 +166,14 @@ pub trait DestinationContract: Send + Sync {
         Ok(())
     }
 
+    /// Whether the loaded bytes of the destination document hold what
+    /// [`Self::resolve_document`] made of it, for an adapter whose runtime reads them again
+    /// without the Pipeline's folder. The digest of a Pipeline with blocks stays that of what
+    /// was written.
+    fn keeps_resolved_document(&self) -> bool {
+        false
+    }
+
     /// Validate the destination document against the selected streams. Called
     /// only after the pipeline itself was checked; diagnostics are appended in
     /// the returned order.
@@ -175,6 +183,17 @@ pub trait DestinationContract: Send + Sync {
     /// # Errors
     /// Returns a safe diagnostic when the configuration cannot be represented.
     fn load(&self, destination: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic>;
+
+    /// The secret this type cannot log in without although its configuration schema cannot mark
+    /// it required, as another way to log in takes its place. `config` is the configuration given,
+    /// and `given` says whether a secret of a name is. `None` (the default): no such secret.
+    fn login_secret(
+        &self,
+        _config: &serde_json::Map<String, Value>,
+        _given: &dyn Fn(&str) -> bool,
+    ) -> Option<&'static str> {
+        None
+    }
 
     /// Whether this destination opens its commit control store through [`Self::open_control`].
     /// Checked offline by `serve` and the operator commands so no command keeps a type list.
@@ -474,6 +493,17 @@ pub(crate) fn not_compiled_prefix(prefix: &str) -> Option<&'static str> {
         .iter()
         .find(|entry| entry.terminal_record_prefix == Some(prefix))
         .map(|entry| entry.message)
+}
+
+/// [`DestinationContract::login_secret`] of the registered type `destination_type`.
+pub fn login_secret(
+    destination_type: &str,
+    config: &serde_json::Map<String, Value>,
+    given: &dyn Fn(&str) -> bool,
+) -> Option<&'static str> {
+    registered(destination_type)?
+        .contract
+        .login_secret(config, given)
 }
 
 /// The registration for a destination type, when one was registered.

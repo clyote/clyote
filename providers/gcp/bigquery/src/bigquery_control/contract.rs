@@ -25,6 +25,17 @@ const DESTINATION_FIELDS: &[&str] = &[
     "reject_empty_overwrite",
 ];
 
+/// What `CLY-BIGQUERY-DESTINATION-INVALID` says of the value at `path`.
+fn refusal(path: &str) -> &'static str {
+    if path == "/schema" {
+        "BigQuery writes every stream with one `output.schema`: declare it, or select streams that share a schema."
+    } else if path.starts_with("/schema/properties/") {
+        "BigQuery cannot take this column: a name is letters, digits and _, and it has one type besides null."
+    } else {
+        "BigQuery destination configuration or schema is invalid or unsupported."
+    }
+}
+
 fn diagnostic(
     code: &'static str,
     document: &'static str,
@@ -194,8 +205,8 @@ impl DestinationContract for BigQueryDestinationContract {
                 errors.push(diagnostic(
                     "CLY-BIGQUERY-DESTINATION-INVALID",
                     "destination",
-                    error.path,
-                    "BigQuery destination configuration or schema is invalid or unsupported.",
+                    error.path.clone(),
+                    refusal(&error.path),
                 ));
                 return errors;
             }
@@ -263,7 +274,7 @@ impl DestinationContract for BigQueryDestinationContract {
                             "CLY-BIGQUERY-PRIMARY-KEY-INVALID",
                             "destination",
                             format!("/schema (pipeline /streams/{index}/primary_key)"),
-                            "BigQuery table schema must contain the selected primary-key columns as non-JSON fields.",
+                            "A primary-key column must be in the BigQuery schema, not JSON; the deduped write modes also need it in `required` and without null.",
                         ));
                     }
                 }
@@ -277,8 +288,8 @@ impl DestinationContract for BigQueryDestinationContract {
             diagnostic(
                 "CLY-BIGQUERY-DESTINATION-INVALID",
                 "destination",
-                error.path,
-                "BigQuery destination configuration or schema is invalid or unsupported.",
+                error.path.clone(),
+                refusal(&error.path),
             )
         })?;
         let (schema, format) = config.output_identity().map_err(|error| {

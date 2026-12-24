@@ -92,6 +92,19 @@ impl SecretSyntax for AwsSecretsSyntax {
     fn latest(&self, reference: &str) -> String {
         self.secret_of(reference)
     }
+
+    fn stand_in_pin(&self, reference: &str) -> String {
+        parts(reference).map_or_else(
+            || reference.to_owned(),
+            |(region, name, version)| {
+                resolved(
+                    region,
+                    name,
+                    version.unwrap_or("00000000-0000-0000-0000-000000000000"),
+                )
+            },
+        )
+    }
 }
 
 /// Register the AWS Secrets Manager syntax with the core. Idempotent.

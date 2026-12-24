@@ -7,9 +7,11 @@ use clyote_core::execution::{
     ExecutionError, ExecutionFailure, InstanceLimits, PARTITION_STATE_EVICTION_WARNING,
     ResourceLimits, SourceHttpDiagnostic,
 };
+use clyote_core::sources::failure::StepFailure;
 use clyote_core::{ValidatedConfiguration, ValidationFailure};
 use serde_json::Value;
-use std::io::IsTerminal;
+use std::cell::RefCell;
+use std::io::{IsTerminal, Write as _};
 
 use crate::{log, resources, view};
 
@@ -29,7 +31,7 @@ pub struct Process;
 
 impl Console for Process {
     fn out(&mut self, line: &str) {
-        println!("{line}");
+        print_line(line);
     }
 
     fn err(&mut self, line: &str) {
@@ -38,6 +40,54 @@ impl Console for Process {
 
     fn err_raw(&mut self, text: &str) {
         eprint!("{text}");
+    }
+}
+
+/// Writes one line to standard output as `println!` does, except that a reader that closed the pipe
+/// (`| head`) is not a failure: the line is dropped, and the command ends with the exit code of what
+/// it did. Any other failure to write panics, as with `println!`.
+pub fn print_line(line: &str) {
+    if let Err(error) = write_line(&mut std::io::stdout().lock(), line) {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+/// `println!` for what a person reads or pipes: a closed pipe is not a failure ([`print_line`]).
+#[macro_export]
+macro_rules! outln {
+    ($($arg:tt)*) => {
+        $crate::result::print_line(&format!($($arg)*))
+    };
+}
+
+/// [`print_line`] for a text that carries its own line breaks: nothing is added to it.
+pub fn print_text(text: &str) {
+    let mut out = std::io::stdout().lock();
+    if let Err(error) = write!(out, "{text}")
+        && !reader_closed(&error)
+    {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+/// `print!` for what a person reads or pipes: a closed pipe is not a failure ([`print_text`]).
+#[macro_export]
+macro_rules! out {
+    ($($arg:tt)*) => {
+        $crate::result::print_text(&format!($($arg)*))
+    };
+}
+
+/// Whether `error` says that the reader of standard output closed it: it asked for no more.
+#[must_use]
+pub fn reader_closed(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::BrokenPipe
+}
+
+fn write_line(out: &mut impl std::io::Write, line: &str) -> std::io::Result<()> {
+    match writeln!(out, "{line}") {
+        Err(error) if reader_closed(&error) => Ok(()),
+        written => written,
     }
 }
 
@@ -109,7 +159,7 @@ pub fn idle_published(manifest: &RunManifest) -> Option<Value> {
 pub fn emit_run_log_events(loaded: &ValidatedConfiguration, event: RunLogEvent<'_>) {
     let raw_names = loaded.raw_names();
     let raw_path = loaded.raw_path();
-    let discovered = loaded.plan.discover_streams();
+    let discovered = loaded.plan.discover_streams_by_index();
     for descriptor in loaded.plan.selected_stream_descriptors() {
         let stream = &descriptor.stream_key;
         let mut value = run_lifecycle_event(
@@ -129,7 +179,7 @@ pub fn emit_run_log_events(loaded: &ValidatedConfiguration, event: RunLogEvent<'
         );
         value["pipeline_id"] = serde_json::json!(loaded.pipeline_id);
         value["stream_index"] = serde_json::json!(descriptor.source_index);
-        if let Some(stream_desc) = discovered.get(descriptor.source_index) {
+        if let Some(stream_desc) = discovered.get(&descriptor.source_index) {
             value["stream"] = serde_json::json!(stream_desc.name);
         }
         value["raw_path"] = serde_json::json!(raw_path);
@@ -515,6 +565,9 @@ pub fn run_result_value_with(
     if let Some(diagnostic) = &manifest.http_error {
         result["http_error"] = serde_json::json!(diagnostic);
     }
+    if let Some(note) = clyote_core::execution::credential_note(manifest.http_error.as_ref()) {
+        result["credentials"] = serde_json::json!(note);
+    }
     if manifest.status == TerminalStatus::Failed {
         add_retry_class(
             &mut result,
@@ -570,7 +623,8 @@ pub fn run_result_value_with(
 }
 
 /// Prints a run's result to `console`, either as JSON (with `mark_json` applied) or human text
-/// (using `output_lines` for succeeded non-idle runs).
+/// (using `output_lines` for succeeded non-idle runs). `read` is what the run read of each stream,
+/// by stream key, empty when not known (see [`stream_counts`]).
 #[allow(clippy::too_many_arguments)]
 pub fn print_run_result_with(
     console: &mut dyn Console,
@@ -579,6 +633,7 @@ pub fn print_run_result_with(
     reused: bool,
     idempotency_key: Option<&str>,
     insecure: bool,
+    read: &std::collections::BTreeMap<String, u64>,
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
     output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
     mark_json: impl FnOnce(&mut Value),
@@ -591,6 +646,7 @@ pub fn print_run_result_with(
         reused,
         idempotency_key,
         insecure,
+        read,
         manifest_uri_fallback,
         output_lines,
         mark_json,
@@ -610,23 +666,196 @@ fn names_no_file(line: &str) -> bool {
             .is_some_and(|(_, path)| !std::path::Path::new(path).exists())
 }
 
-/// The rows a succeeded run committed for each stream.
-fn records_by_stream(manifest: &RunManifest) -> std::collections::BTreeMap<String, u64> {
-    let objects = manifest
-        .outputs
-        .iter()
-        .map(|output| (&output.stream, output.records));
+/// What the line of one stream of a succeeded run counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StreamCount {
+    /// The rows of the run's outputs.
+    pub records: u64,
+    /// The rows the run read, when known.
+    pub read: Option<u64>,
+    /// Where `records` counts the rows of earlier runs too: what holds them.
+    pub holder: Option<&'static str>,
+}
+
+impl StreamCount {
+    /// The count in words: `3 rows`, or `1 row read, 755 in the table`.
+    #[must_use]
+    pub fn said(&self, noun: &str) -> String {
+        match (self.read, self.holder) {
+            (Some(read), Some(holder)) => format!(
+                "{} read, {} in {holder}",
+                view::counted(read, noun),
+                self.records
+            ),
+            _ => view::counted(self.records, noun),
+        }
+    }
+
+    /// Adds a later run of the same command (`--max-runs`). What holds the rows of earlier runs
+    /// counts them in the later number already.
+    pub fn then(&mut self, later: Self) {
+        let holder = later.holder.or(self.holder);
+        self.records = if holder.is_some() {
+            later.records
+        } else {
+            self.records.saturating_add(later.records)
+        };
+        self.read = self
+            .read
+            .zip(later.read)
+            .map(|(one, other)| one.saturating_add(other));
+        self.holder = holder;
+    }
+}
+
+/// The count of each stream of a succeeded run, from its outputs and from `read`, what it read by
+/// stream key. A table kept by a deduplicating write mode counts all it holds, and files merged
+/// with earlier ones hold their rows: there the outputs count more than the run read.
+#[must_use]
+pub fn stream_counts(
+    manifest: &RunManifest,
+    read: &std::collections::BTreeMap<String, u64>,
+) -> std::collections::BTreeMap<String, StreamCount> {
+    use clyote_core::commit::{WriteMode, stream_label};
+    let mut counts = std::collections::BTreeMap::<String, StreamCount>::new();
+    for output in &manifest.outputs {
+        counts
+            .entry(stream_label(&output.stream))
+            .or_default()
+            .records += output.records;
+    }
+    // A table destination writes no object: its rows are what its tables took.
     let tables = manifest
         .external_outputs
         .iter()
-        .map(|output| (&output.stream, output.records));
-    let mut rows = std::collections::BTreeMap::new();
-    for (stream, records) in objects.chain(tables) {
-        *rows
-            .entry(clyote_core::commit::stream_label(stream))
-            .or_default() += records;
+        .filter(|_| manifest.outputs.is_empty());
+    let mut merged_tables = std::collections::BTreeSet::new();
+    for output in tables {
+        let stream = stream_label(&output.stream);
+        if matches!(
+            output.mode,
+            WriteMode::AppendDeduped | WriteMode::OverwriteDeduped
+        ) {
+            merged_tables.insert(stream.clone());
+        }
+        counts.entry(stream).or_default().records += output.records;
     }
-    rows
+    for (key, rows) in read {
+        let stream = stream_label(key);
+        let holder = if !manifest.outputs.is_empty() {
+            Some("the files written")
+        } else {
+            merged_tables.contains(&stream).then_some("the table")
+        };
+        if let Some(count) = counts.get_mut(&stream) {
+            count.read = Some(*rows);
+            count.holder = holder.filter(|_| count.records > *rows);
+        }
+    }
+    counts
+}
+
+thread_local! {
+    /// What the run printed next stopped at, which its record does not hold.
+    static FAILED_AT: RefCell<Option<FailedAt>> = const { RefCell::new(None) };
+}
+
+/// Where a run of this process stopped, and what a component said about it.
+#[derive(Default)]
+struct FailedAt {
+    step: Option<StepFailure>,
+    said: Vec<String>,
+}
+
+/// Keeps what a person at a terminal is told of the failed run whose result is printed next: the
+/// step a component noted and the lines it said, which a program gets as lines of their own.
+pub fn note_failed_at(step: Option<StepFailure>, said: Vec<String>) {
+    FAILED_AT.with(|at| *at.borrow_mut() = Some(FailedAt { step, said }));
+}
+
+/// The failure of `manifest` as a person reads it: the cause, what to do and the code, with the
+/// outcome code and the step as details.
+fn failed_run_text(manifest: &RunManifest) -> String {
+    let at = FAILED_AT
+        .with(|at| at.borrow_mut().take())
+        .unwrap_or_default();
+    let outcome = manifest
+        .safe_error_code
+        .as_deref()
+        .unwrap_or("execution_failed");
+    let http = manifest.http_error.as_ref();
+    let code = at
+        .step
+        .as_ref()
+        .map(|step| step.code.as_str())
+        .filter(|code| clyote_core::product::diagnostic::has_prefix(code))
+        .unwrap_or(match (outcome, http) {
+            ("empty_overwrite_rejected", _) => "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED",
+            (_, Some(_)) => "CLY-SOURCE-HTTP",
+            _ => outcome,
+        });
+    let mut said = at.said;
+    let own = said
+        .iter()
+        .position(|line| line.starts_with(code))
+        .map(|position| said.remove(position));
+    let mut action = None;
+    let cause = if outcome == "empty_overwrite_rejected" {
+        action = Some(empty_overwrite_action(manifest));
+        "A selected stream gave no row, so the overwrite was refused and the destination was left as it was."
+            .to_owned()
+    } else if let Some(line) = own {
+        line[code.len()..].trim_start_matches(':').trim().to_owned()
+    } else if let Some(diagnostic) = http {
+        diagnostic.to_string()
+    } else {
+        clyote_core::diagnostic_registry::lookup(code)
+            .map_or("The run failed.", |entry| entry.summary.as_str())
+            .to_owned()
+    };
+    let mut block = format!("{code}: {cause}\n");
+    said.extend(clyote_core::execution::unanswered_note(http));
+    said.extend(clyote_core::execution::credential_note(http));
+    if let Some(step) = at.step.as_ref().filter(|step| step.step != "unrecorded") {
+        said.push(format!("Stopped in: {} step={}", step.component, step.step));
+        if let Some(record) = &step.record {
+            said.push(format!(
+                "Record: stream={} field={} record={}",
+                record.stream, record.field, record.ordinal
+            ));
+        }
+    }
+    if let Some(failure) = &manifest.execution_failure {
+        said.push(format!(
+            "Execution failure: step={} kind={}",
+            failure.step.as_str(),
+            failure.kind.as_str()
+        ));
+    }
+    said.push(format!("Outcome code: {outcome}"));
+    for line in said {
+        block.push_str(&line);
+        block.push('\n');
+    }
+    if let Some(action) = action {
+        block.push_str(&format!("Action: {action}\n"));
+    }
+    view::failure_lines(code, block)
+}
+
+/// What to do about an overwrite of nothing, by whether the destination can allow it.
+fn empty_overwrite_action(manifest: &RunManifest) -> String {
+    let sample = format!(
+        "See why no row came (`{} sample {}`)",
+        clyote_core::product::command::CLI,
+        manifest.pipeline_id
+    );
+    match manifest.configuration.destination_type.as_str() {
+        "sheets" | "redshift" | "snowflake" => format!("{sample}, then run again."),
+        _ => format!(
+            "{sample}. To let an empty result replace the data, set `reject_empty_overwrite: false` in `destination.config`."
+        ),
+    }
 }
 
 /// [`print_run_result_with`] for the reader named.
@@ -639,6 +868,7 @@ fn print_run_result_to(
     reused: bool,
     idempotency_key: Option<&str>,
     insecure: bool,
+    read: &std::collections::BTreeMap<String, u64>,
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
     output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
     mark_json: impl FnOnce(&mut Value),
@@ -682,11 +912,8 @@ fn print_run_result_to(
         } else if manifest.status == TerminalStatus::Succeeded {
             // A terminal shows these counts in its own summary; a pipe gets them here.
             if !reader.people {
-                for (stream, records) in records_by_stream(manifest) {
-                    console.out(&format!(
-                        "Stream {stream}: {}",
-                        view::counted(records, "record")
-                    ));
+                for (stream, count) in stream_counts(manifest, read) {
+                    console.out(&format!("Stream {stream}: {}", count.said("record")));
                 }
             }
             let mut unnamed = false;
@@ -704,13 +931,31 @@ fn print_run_result_to(
                     clyote_core::product::binary::CLI
                 ));
             }
-        } else if let Some(code) = &manifest.safe_error_code {
+        }
+        // A person at a terminal reads a failure in the one shape of every failure.
+        let worded = manifest.status == TerminalStatus::Failed && view::errors_for_people();
+        if worded {
+            console.err(&failed_run_text(manifest));
+        } else if manifest.idle.is_none()
+            && manifest.status != TerminalStatus::Succeeded
+            && let Some(code) = &manifest.safe_error_code
+        {
             console.err(&format!("Outcome code: {code}"));
         }
-        if let Some(diagnostic) = &manifest.http_error {
+        if let Some(diagnostic) = manifest.http_error.as_ref().filter(|_| !worded) {
             console.err(&ExecutionError::SourceHttp(diagnostic.clone()).to_string());
+            if let Some(note) = clyote_core::execution::unanswered_note(Some(diagnostic)) {
+                console.err(&note);
+                console.err(&format!(
+                    "  Action: {}",
+                    clyote_core::execution::UNANSWERED_ACTION
+                ));
+            }
+            if let Some(note) = clyote_core::execution::credential_note(Some(diagnostic)) {
+                console.err(&note);
+            }
         }
-        if let Some(failure) = &manifest.execution_failure {
+        if let Some(failure) = manifest.execution_failure.as_ref().filter(|_| !worded) {
             console.err(&format!(
                 "Execution failure: step={} kind={}",
                 failure.step.as_str(),

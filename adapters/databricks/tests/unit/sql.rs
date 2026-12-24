@@ -169,3 +169,31 @@ fn every_error_has_a_closed_class() {
     assert_eq!(SqlError::Failed.reason().as_str(), "rejected");
     assert_eq!(SqlError::Stopped.reason().as_str(), "cancelled");
 }
+
+/// A client is built for a host; no request is sent.
+fn built(host: &str) -> Result<SqlApi, SqlError> {
+    SqlApi::new(
+        url::Url::parse(host).unwrap(),
+        "warehouse-1".into(),
+        Auth::Pat("pat".into()),
+        true,
+    )
+}
+
+#[test]
+fn a_private_workspace_is_reached_and_a_metadata_address_is_refused() {
+    for host in [
+        "https://10.20.0.4/",
+        "https://[fd12::4]/",
+        "https://adb-1234567890123456.7.azuredatabricks.net/",
+    ] {
+        assert!(built(host).is_ok(), "{host}");
+    }
+    for host in [
+        "https://169.254.169.254/",
+        "https://[fd00:ec2::254]/",
+        "https://metadata.google.internal/",
+    ] {
+        assert_eq!(built(host).err(), Some(SqlError::InvalidPlan), "{host}");
+    }
+}

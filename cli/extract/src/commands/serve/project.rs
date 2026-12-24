@@ -250,11 +250,17 @@ pub(crate) fn read(
 
 fn read_document(path: &Path) -> Result<Map<String, Value>, ValidationFailure> {
     use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|_| shape(""))?;
+    let file = std::fs::File::open(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            unread(path, "There is no file at")
+        } else {
+            unread(path, "This file could not be read:")
+        }
+    })?;
     let mut text = String::new();
     file.take(MAX_PROJECT_BYTES + 1)
         .read_to_string(&mut text)
-        .map_err(|_| shape(""))?;
+        .map_err(|_| unread(path, "This file could not be read:"))?;
     if text.len() as u64 > MAX_PROJECT_BYTES {
         return Err(shape(""));
     }
@@ -263,6 +269,31 @@ fn read_document(path: &Path) -> Result<Map<String, Value>, ValidationFailure> {
         Value::Object(map) => Ok(map),
         _ => Err(shape("")),
     }
+}
+
+/// The refusal of a file that is not there or cannot be read, naming it.
+fn unread(path: &Path, what: &str) -> ValidationFailure {
+    const GENERIC: &str = "Document file could not be read.";
+    let text = format!("{what} `{}`.", path.display());
+    let message = if text.chars().count() > 160 {
+        GENERIC
+    } else {
+        clyote_core::dynamic_message(text, GENERIC)
+    };
+    ValidationFailure(vec![diagnostic("CLY-FILE-READ", String::new(), message)])
+}
+
+/// The refusal of a document that says it is something else than a serve project.
+fn other_kind(kind: &str) -> ValidationFailure {
+    let message = if ["pipeline", "manifest", "source", "destination"].contains(&kind) {
+        clyote_core::dynamic_message(
+            format!("This file is a {kind} (kind: {kind}); a serve project has kind: serve."),
+            SHAPE_MESSAGE,
+        )
+    } else {
+        SHAPE_MESSAGE
+    };
+    ValidationFailure(vec![diagnostic(SHAPE, "/kind".to_owned(), message)])
 }
 
 /// Keys of `object` outside `allowed`, as a refusal at the first one.
@@ -309,6 +340,11 @@ fn parse(
     document: &Map<String, Value>,
     base: &Path,
 ) -> Result<(ProcessLimits, BTreeMap<String, u32>, Listed), ValidationFailure> {
+    // Before the keys: a Pipeline file is told what it is, not that its first key is unknown.
+    let kind = document.get("kind").and_then(Value::as_str);
+    if let Some(kind) = kind.filter(|kind| *kind != SERVE_KIND) {
+        return Err(other_kind(kind));
+    }
     only(document, &TOP_LEVEL_FIELDS, "")?;
     if document.get("api_version").and_then(Value::as_str) != Some(API_VERSION) {
         return Err(shape("/api_version"));

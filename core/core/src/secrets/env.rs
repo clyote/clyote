@@ -1,9 +1,10 @@
-//! `env:NAME` references: a value read from the process environment at access time.
+//! `env:NAME` references: a value read at access time from the process environment, else from
+//! the project's `.env` when that file is read at all (`super::dotenv`).
 //!
 //! Environment values are not versioned. Every read reports the version `env:NAME@1`, so a
 //! change to the variable between attempts of one run is not detected.
 
-use super::SecretSyntax;
+use super::{SecretSyntax, dotenv};
 use crate::execution::{ExecutionError, SecretValue};
 use std::time::Duration;
 
@@ -56,7 +57,20 @@ fn variable_of(text: &str) -> Option<&str> {
     name_of(text).or_else(|| name_of(text.strip_suffix(RESOLVED_SUFFIX)?))
 }
 
-/// Reads `env:NAME` references. Stateless.
+/// The value of the variable `name`: the process's, which wins even when empty, else the one of
+/// the project's `.env`. A process that `clyote mcp` started reads only the names it was given
+/// (`--secret-env`), whatever else is in its environment: an agent writes both the name and the
+/// address the value is sent to.
+fn value_of(name: &str) -> Option<std::ffi::OsString> {
+    let withheld = std::env::var_os(crate::product::env::DOTENV_NAMES)
+        .is_some_and(|names| !names.to_string_lossy().split(',').any(|each| each == name));
+    if withheld {
+        return None;
+    }
+    std::env::var_os(name).or_else(|| dotenv::value(name).map(Into::into))
+}
+
+/// Reads `env:NAME` references.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EnvSecrets;
 
@@ -67,16 +81,18 @@ impl EnvSecrets {
         reference.starts_with(PREFIX)
     }
 
-    /// Whether the variable `reference` names holds a non-empty value now. The value is not copied,
-    /// kept or returned: this answers readiness, and an unset, empty or malformed reference is
-    /// `false`.
+    /// Whether the variable `reference` names holds a value now. The value is not copied, kept or
+    /// returned: this answers readiness, and an unset, malformed or blank reference is `false`.
     pub fn is_set(reference: &str) -> bool {
-        name_of(reference).is_some_and(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+        name_of(reference).is_some_and(|name| {
+            value_of(name).is_some_and(|value| !value.to_string_lossy().trim().is_empty())
+        })
     }
 
     /// Read the variable named by `reference`, `env:NAME` or the resolved form `env:NAME@1` that a
     /// run records and reads again. A zero `timeout` is a deadline failure. A missing,
-    /// empty, non-Unicode or oversized value is a secret failure.
+    /// empty, non-Unicode or oversized value is a secret failure, and so is one of only spaces
+    /// and line breaks.
     pub fn access(
         &self,
         reference: &str,
@@ -86,8 +102,10 @@ impl EnvSecrets {
             return Err(ExecutionError::Deadline);
         }
         let name = variable_of(reference).ok_or(ExecutionError::Secret)?;
-        let value = std::env::var(name).map_err(|_| ExecutionError::Secret)?;
-        if value.is_empty() || value.len() > MAX_VALUE_BYTES {
+        let value = value_of(name)
+            .and_then(|value| value.into_string().ok())
+            .ok_or(ExecutionError::Secret)?;
+        if value.trim().is_empty() || value.len() > MAX_VALUE_BYTES {
             return Err(ExecutionError::Secret);
         }
         Ok(SecretValue {
@@ -126,6 +144,13 @@ impl SecretSyntax for EnvSyntax {
 
     fn latest(&self, reference: &str) -> String {
         reference.to_owned()
+    }
+
+    fn stand_in_pin(&self, reference: &str) -> String {
+        variable_of(reference).map_or_else(
+            || reference.to_owned(),
+            |name| format!("{PREFIX}{name}{RESOLVED_SUFFIX}"),
+        )
     }
 }
 

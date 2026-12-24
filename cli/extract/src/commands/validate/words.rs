@@ -8,12 +8,12 @@ use std::process::ExitCode;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::pipeline_arg::{
     PipelineName, Places, Selection, Selector, Takes, declared_kind, is_file_spelling,
-    name_to_file, say_old, select, shell_word, split,
+    name_to_file, required_message, say_old, select, shell_word, split,
 };
 
 use super::{
-    Passed, check_stages, checked_line, checked_manifest, load, manifest_line, manifest_report,
-    refuse, validate, validate_manifest, validate_named, validate_serve_project,
+    check_stages, checked_line, checked_manifest, is_manifest_kind, load, manifest_line,
+    manifest_report, refuse, validate, validate_manifest, validate_named, validate_serve_project,
 };
 
 const CLI: &str = clyote_core::product::command::CLI;
@@ -121,8 +121,8 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
         }) => pipeline_word(PipelineName { name, selector }, json, stage.or(args.stage)),
         Some(_) if args.stage.is_some() => Err(usage(
             &format!(
-                "`--stage` names a stage of a pipeline: `{CLI} validate pipeline PIPELINE \
-                 --stage NAME`."
+                "`--stage` names a stage of a pipeline: `{CLI} validate pipeline \
+                 PIPELINE.STAGE`."
             ),
             json,
         )),
@@ -130,6 +130,11 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
         Some(ValidateKind::Project { file, .. }) => project_word(&file, json),
         None => match (args.name, args.pipeline) {
             (Some(name), _) => former(&name, json, args.stage.as_deref()),
+            // As `check` and `run` answer it: neither is left out in silence.
+            (None, Some(_)) if !args.selector.select.is_empty() => Err(usage(
+                "`--pipeline` and `-s` both name the pipeline: give one.",
+                json,
+            )),
             (None, Some(mut path)) => {
                 say_old(
                     &format!("--pipeline {}", path.display()),
@@ -180,6 +185,10 @@ fn pipeline_word(name: PipelineName, json: bool, mut stage: Option<String>) -> R
             return Err(no_pipeline(&places, &name, &names, json));
         }
     }
+    // With several and none named, the answer is the one of `validate manifest`: a usage error.
+    if name.values().is_empty() && matches!(select(&places, None), Selection::Several(_)) {
+        return Err(usage(required_message(&places), json));
+    }
     let mut pipeline = None;
     let taken = Takes::Stage(&mut stage);
     name.choose_into(&mut pipeline, taken, "validate pipeline", json)
@@ -195,8 +204,8 @@ fn pipeline_word(name: PipelineName, json: bool, mut stage: Option<String>) -> R
 fn say_the_kind(path: &Path) {
     let shown = path.display();
     match declared_kind(path).as_deref() {
-        Some("manifest") => eprintln!(
-            "{shown} is a manifest (`kind: manifest`): check it with \
+        Some(kind) if is_manifest_kind(kind) => eprintln!(
+            "{shown} is a manifest (`kind: {kind}`): check it with \
              `{CLI} validate manifest {shown}`."
         ),
         Some("serve") => eprintln!(
@@ -314,8 +323,11 @@ fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
             format!("no manifest named `{id}`.{}", found("Manifests", &listed))
         }
     };
-    let listed: Vec<&str> = pipelines.keys().map(String::as_str).collect();
-    message.push_str(&found("Pipelines", &listed));
+    // A shipped manifest is described by `show`: the pipelines here say nothing of it.
+    if crate::commands::source::shipped(id).is_none() {
+        let listed: Vec<&str> = pipelines.keys().map(String::as_str).collect();
+        message.push_str(&found("Pipelines", &listed));
+    }
     if pipelines.contains_key(id) {
         message.push_str(&format!(
             " There is a pipeline of that name: `{CLI} validate pipeline {id}`."
@@ -358,7 +370,7 @@ fn former(argument: &str, json: bool, stage: Option<&str>) -> Result<u8, u8> {
     let (word, path) = match select(&places, Some(argument)) {
         Selection::Named(path) if is_file_spelling(&places.project, argument) => {
             let word = match declared_kind(&path).as_deref() {
-                Some("manifest") => "manifest",
+                Some(kind) if is_manifest_kind(kind) => "manifest",
                 Some("serve") => "project",
                 _ => "pipeline",
             };
@@ -468,6 +480,7 @@ fn list(
     let mut reports = Vec::new();
     let mut every = true;
     for (name, path) in pipelines {
+        crate::commands::expiry::warn(Some(path));
         let mut report = serde_json::json!({
             "kind": "pipeline",
             "name": name,
@@ -475,12 +488,13 @@ fn list(
         });
         let valid = match load(Some(path), None) {
             Ok(checked) => {
-                let failed = check_stages(
+                let stages = check_stages(
                     &crate::commands::config_dir::resolve_pipeline(path),
-                    Passed::Nowhere,
                     &[],
                     None,
                 );
+                stages.say_refused();
+                let failed = stages.refused.map(|(id, _)| id);
                 if json {
                     report["report"] =
                         serde_json::from_str(&checked.json()).expect("a report is JSON");
@@ -494,9 +508,12 @@ fn list(
                         String::new()
                     };
                     let line = checked_line(Some(path), &checked.loaded);
-                    println!("{}", super::said("Pipeline", &format!("{line}{notes}")));
+                    clyote_runtime::outln!(
+                        "{}",
+                        super::said("Pipeline", &format!("{line}{notes}"))
+                    );
                 } else {
-                    println!("Pipeline {name} is not valid.");
+                    clyote_runtime::outln!("Pipeline {name} is not valid.");
                 }
                 failed.is_none()
             }
@@ -505,7 +522,7 @@ fn list(
                     report["diagnostics"] =
                         serde_json::to_value(&failure.0).expect("diagnostics serialize");
                 } else {
-                    println!("Pipeline {name} is not valid.");
+                    clyote_runtime::outln!("Pipeline {name} is not valid.");
                 }
                 refuse(&failure, json);
                 false
@@ -524,9 +541,12 @@ fn list(
         let valid = match checked_manifest(path) {
             Ok(manifest) => {
                 if json {
-                    report["report"] = manifest_report(&manifest);
+                    report["report"] = manifest_report(&manifest, path);
                 } else {
-                    println!("{}", super::said("Manifest", &manifest_line(&manifest)));
+                    clyote_runtime::outln!(
+                        "{}",
+                        super::said("Manifest", &manifest_line(&manifest, path))
+                    );
                 }
                 true
             }
@@ -535,7 +555,7 @@ fn list(
                     report["diagnostics"] =
                         serde_json::to_value(&failure.0).expect("diagnostics serialize");
                 } else {
-                    println!("Manifest {name} is not valid.");
+                    clyote_runtime::outln!("Manifest {name} is not valid.");
                 }
                 refuse(&failure, json);
                 false
@@ -546,7 +566,7 @@ fn list(
         reports.push(report);
     }
     if json {
-        println!(
+        clyote_runtime::outln!(
             "{}",
             serde_json::to_string_pretty(&reports).expect("reports serialize")
         );

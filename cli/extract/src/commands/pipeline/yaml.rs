@@ -9,7 +9,7 @@ use std::fmt::Write;
 pub(super) type Note = (String, String);
 
 /// The keys of a Pipeline a reader looks for first, in this order; any other key follows, sorted.
-const PIPELINE_ORDER: [&str; 11] = [
+const PIPELINE_ORDER: [&str; 13] = [
     "id",
     "source",
     "destination",
@@ -21,6 +21,8 @@ const PIPELINE_ORDER: [&str; 11] = [
     "name",
     "namespace",
     "sync_mode",
+    "from",
+    "expires_on",
 ];
 
 /// The same for the keys inside a stage.

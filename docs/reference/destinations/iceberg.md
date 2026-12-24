@@ -8,7 +8,7 @@ Iceberg is not a destination type of its own. A `gcs` destination with `table: i
 |---|---|
 | Evidence | Live runs recorded in the [Iceberg destination](../../compatibility/iceberg-destination.md) page. |
 | Stability | Experimental |
-| Cargo feature | `iceberg-rest` (REST catalogs, no Google Cloud code), `biglake` (the BigLake catalog) or `iceberg` (both), with a `gcs`, `s3` or `azure_blob` destination that sets `table: iceberg` |
+| Cargo feature | `iceberg-rest` (REST catalogs, no Google Cloud code), `biglake` (the BigLake catalog) or `iceberg` (both), with a `gcs`, `s3` or `azure_blob` destination that sets `table: iceberg` (all three features are in the `clyote` executable by default) |
 | Full refresh write modes | as the destination |
 | Incremental write modes | as the destination; `append_deduped` only for an incremental stream |
 | Deduplication | Yes. Same as the destination: by the primary key, before the Iceberg snapshot is committed. |

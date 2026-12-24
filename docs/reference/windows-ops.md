@@ -12,9 +12,9 @@ $bin = 'C:\Clyote Tools\bin'
 $clyote = Join-Path $bin 'clyote.exe'
 
 $repo = 'C:\Clyote Projects'
-$raw = Join-Path $repo 'pipelines\pokemon\pipeline.yaml'
-$project = Join-Path $repo 'pipelines\pokemon-transform\pipeline.yaml'
-$enrich = Join-Path $repo 'pipelines\surveys-enriched\pipeline.yaml'
+$raw = Join-Path $repo 'pipelines\orders\pipeline.yaml'
+$project = Join-Path $repo 'pipelines\orders-view\pipeline.yaml'
+$enrich = Join-Path $repo 'pipelines\tickets-enriched\pipeline.yaml'
 ```
 
 For fields that accept native file paths, use YAML single quotes around Windows
@@ -40,15 +40,15 @@ enrichment, configure the credentials and access required by the pipeline.
 
 ```powershell
 & $clyote validate pipeline $raw
-& $clyote run $raw --idempotency-key 'pokemon-2026-11-28' --json
+& $clyote run $raw --idempotency-key 'orders-2026-11-28' --json
 $runExit = $LASTEXITCODE
 
 & $clyote validate pipeline $project
-& $clyote run $project --idempotency-key 'pokemon-transform-2026-11-28' --json
+& $clyote run $project --idempotency-key 'orders-view-2026-11-28' --json
 
 & $clyote validate pipeline $enrich
 & $clyote run $enrich --plan --json
-& $clyote run $enrich --with-enrich --idempotency-key 'calls-2026-11-28' --json
+& $clyote run $enrich --with-enrich --idempotency-key 'tickets-2026-11-28' --json
 ```
 
 Run validation successfully before starting the corresponding run. `clyote run --plan`

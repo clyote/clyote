@@ -1,14 +1,46 @@
 # Changelog
 
 All notable changes to this project are documented in this file.
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and [Which number comes next](docs/operations/release.md#which-number-comes-next) says what each part of a version means.
 
 Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or `vX.Y.Z-rc.N`), move `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (or `## [X.Y.Z-rc.N] - YYYY-MM-DD`) and leave a new `## [Unreleased]` heading above it.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
+Every connector in the release, keys from `.env`, a local model for `enrich`, and one way to name a pipeline and its parts.
+
+### Security
+
+- **0.3.1 and earlier print files that hold secrets.** Over MCP, `show_manifest`, `show_destination`, `show_pipeline` and `show_run` print any YAML or JSON file under the working directory, such as `.env` or a service account key, and `clyote show` does the same for a person. Upgrade, and replace a key an agent may have read.
+- `clyote show` prints only a Pipeline, a manifest, a destination manifest and a run record, each recognised by its whole shape. Any other file is refused with `CLY-INSPECT-DOCUMENT-UNKNOWN` and nothing of it is printed. The text of a run record now says `kind: run record`, not `kind: unknown`.
+- No MCP tool takes a `.env` or `.env.*` file, by an argument, a link or a document that names it.
+- `create manifest --from-openapi` no longer repeats the `openapi` value of a file that is not an OpenAPI version.
+- Under `clyote mcp`, an `env:` reference reads only a name listed with `--secret-env`: before, a document could name a `--pass-env` variable or the list of names and have it sent to the address it chose, unmasked. `status`, `query`, `validate`, `show_state`, `list_runs` and the commands that write a stage or a manifest no longer get the secrets of the project's `.env`.
+- Over MCP, a key of the project's `.env` is masked before the first line of the audit log, and the mask also covers the `user:password` of a `Basic` header and a key written percent-encoded or escaped in JSON.
+- The MCP audit log redacts a secret given to any tool, by the name of what holds it: an argument named after a secret, such as `source_secret` or `enrich_api_key_secret`; an entry of a list, such as `header` or `param`, named like a credential; and in an address, `user:password` and the parameters named like one. Before, all but some entries of `source_value` stayed in the log. 0.3.1 and earlier have it.
+- `clyote mcp --allow-pipeline` could be passed through another Pipeline: a listed one that read it in a stage input, `transform_input` or a `view` origin. Every Pipeline a call reads must be on the list now, and a Pipeline file beside it that links out of the working directory is refused. 0.3.1 and earlier have it.
+- `--allow-destination-location` took the `path` prefix of an `azure_blob` destination for a directory of the machine, so an entry that named that directory allowed any account. 0.3.1 and earlier have it.
+- The `explore_data` prompt no longer reads a Pipeline that the lists of the server refuse to a tool.
+- With `CLYOTE_ENRICH_MCP_PIPELINE_SHA256` set, the MCP tool `check` no longer asks the model server of a Pipeline that was not approved; `output.models` says so.
+- The MCP tools `help`, `show_manifest`, `create_manifest` and `create_stage` no longer give the command they run the secrets of the server.
+- The Redshift client followed redirects and read proxy variables with a signed request, and Snowflake could fall back to a client that did: neither does now, so a proxy set in the environment no longer applies to them. Their errors no longer repeat the text of the service.
+- Databricks, Redshift, the Iceberg REST catalog, Pub/Sub and `enrich` (`chat_completions`, Vertex) refuse a host that is, or resolves to, a cloud metadata or link-local address. Private addresses work as before.
+
 ### Added
 
+- The `pipeline` argument of an MCP tool takes NAME.PART, such as `orders.transform` or `orders.items`, wherever the command takes a part, under the same guards as `stage`, `step` and `stream`.
+- A command on your machine reads an `env:NAME` secret from the `.env` of the project when the variable is not set. Only the names the Pipeline references are taken, a set variable wins, `serve` never reads the file, and with the run's state elsewhere it takes `--dotenv`. Under `clyote mcp`, only the names listed with `--secret-env` are taken. See [Secrets from `.env`](docs/reference/cli.md#secrets-from-env).
+- `clyote create pipeline` no longer refuses a required secret nobody gave: it writes `env:<MANIFEST>_<FIELD>`, adds `.env` to `.gitignore` and says what to set. `--json` and MCP list the references as `references_to_fill`.
+- A 401 or 403 from a source names the secrets the source used and their references. For a manifest with no authentication it says that none is registered and how to add one. `run --json` has it as `credentials`.
+- A secret may say when it expires, as a block of `from` and `expires_on`, or with `create pipeline --source-secret-expires` and `--destination-secret-expires`. From 14 days before, `validate`, `check`, `sample` and `run` warn (`clyote_secret_expiring`), and after the date a 401 adds that the key has probably expired. The exit code does not change. An older release refuses a Pipeline that has the block with `CLY-SECRET-REFERENCE-INVALID`.
+- A new page, [Give a pipeline its keys](docs/operations/pipeline-keys.md).
+- Experimental: `provider: ollama` for `enrich` stages. With `name` alone the stage asks an Ollama server on this machine, with no key and no price, and `create stage --enrich-provider ollama --enrich-model NAME` writes it. An answer to a prompt that Ollama cut to fit the model's context is refused (`context_exceeded`). See [Enrich with a local model](docs/operations/enrich.md#enrich-with-a-local-model-experimental).
+- `enrich.<stage>.model.allow_private_http` accepts plain HTTP to a server on a private network, such as `http://ollama:11434` in Docker Compose, for `ollama` and `chat_completions`. Every address must be private when Clyote connects, and no key goes with it.
+- `enrich.<stage>.limits.deadline_seconds` sets the time limit of one run of the stage, 600 seconds when left out. Before, nothing in a Pipeline set it.
+- `clyote check` asks the model server of an `ollama` or `chat_completions` stage whether it has the model, without a generation.
+- The Compose example has an optional Ollama service.
 - `clyote validate` says what it checks: `validate pipeline [PIPELINE]`, `validate manifest [MANIFEST]` and `validate project FILE`. See [`clyote validate`](docs/reference/cli.md#clyote-validate).
 - `clyote validate` alone checks everything in the bundle: every pipeline with what it names and every manifest, one line each, and exit code 2 when any is invalid. With `--json` and more than one document it prints a list of reports. An empty folder is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.
 - `clyote help pipeline`, `help manifest`, `help stage` and `help destination` list every command that works on that kind, as lines ready to copy.
@@ -16,29 +48,112 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - The MCP tool `validate` takes `manifest` beside `pipeline` and `serve_project`.
 - The MCP tools `create_manifest`, `detect_pagination` and `infer_schema` take `write`. With it, and on a server started with `--allow-effects`, they write the manifest file as the commands of the same names do, so an agent with no file tools can go from an API to a run. Without it they answer as before. See [Writing the manifest](docs/operations/mcp.md#writing-the-manifest).
 - `-s` (`--select`) names what a command works on, on every command that takes a pipeline: `-s orders`, or one part of it as `-s orders.transform`, `-s orders.enrich`, `-s orders.extract`, a stage (`-s orders.orders_clean`) or a stream (`-s orders.items`). The position stays as the short form: `clyote run orders` and `clyote run orders.orders_clean`. See [Naming a pipeline and a part](docs/reference/cli.md#naming-a-pipeline-and-a-part).
+- The `github` manifest ships in the binary: `clyote create pipeline <name> --source github` needs no download first, and a `--source` that no manifest has names the `create manifest --from-registry` command.
 - `clyote run -s orders customers` runs several pipelines, one after the other, each with its own run ID, report and exit status. It stops at the first that does not succeed and names the ones that did not run. `clyote run --all` runs every pipeline; it asks at a terminal and needs `--yes` elsewhere.
 
 ### Changed
 
+- A relative DuckDB `path`, of a destination or a source, is read from the folder of the Pipeline file, as a `local` directory is, not from the current folder. When the database is only in the current folder, the command stops with `CLY-DUCKDB-PATH-ELSEWHERE` and names both places: move the file beside the Pipeline, or write its absolute path.
 - A person at a terminal reads finished steps, one a line, from `create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run`, and no JSON events from any command but `serve`. An error starts with `✗ error:`.
 - At a terminal, `--log-level`, `CLYOTE_LOG_LEVEL` or `--log-format human` print log lines, `HH:MM:SS [LEVEL] event   key=value`, not JSON lines. Without a terminal, with `--json` or with `--log-format json`, every byte is as before. See [What a person at a terminal reads](docs/reference/cli.md#what-a-person-at-a-terminal-reads).
 - Colour is violet for a finished step and `[INFO]`, red for an error, dim for details and `[DEBUG]`, and bold for a warning. No green or yellow. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.
 - `clyote validate NAME` and `clyote validate FILE` still run and print one line with the new form. They go away in a later release.
 - `--stage`, `--step`, `--stream` and `--pipeline` still run where they did, and print one line with the new form. They go away in a later release. On `create stage`, `remove stage`, `show run`, `detect pagination` and `infer schema`, `--pipeline` stays, and `--stream` stays where it declares a stream or picks a table of a stage.
 - `clyote ops repartition` and `clyote ops attachments` take `--memory-limit-bytes`, the name the other commands use. `--memory-bytes` still works and prints one line with the new name; it goes away in a later release.
-- `clyote create manifest --json` gives the JSON report that `--report-json` gave. `--report-json` still works and prints one line with the new name; it goes away in a later release.
+- `clyote create manifest --json` prints one JSON document on standard output: the fields of the report, and the manifest under `content`. `--report-json` still works as it did, with the report on standard error, and prints one line with the new name; it goes away in a later release.
 - Help names what a position takes: `[PIPELINE]`, `[MANIFEST]`, `[STAGE]` or `[DESTINATION]`, not `[NAME]`.
 - A command that needs a pipeline and finds several says so in one message, with their names.
 - Every command that reads the committed state of a pipeline that never ran, `status`, `list runs`, `show run`, `show state`, `list repairs`, `repair`, `reset state`, `export` and `ops clean`, says that nothing is committed and gives the `clyote run` command. The code is still `pipeline_not_found`.
+- **The release archives, Homebrew and the container image hold every source and destination,** so that nobody compiles Clyote to use one. Added to them: `duckdb`, `databricks`, `snowflake`, `redshift`, `clickhouse`, `sheets`, `pubsub`, `kafka`, the `files`, `view` and DuckDB sources, gRPC streaming, the `protobuf` decoder (GTFS Realtime), IAM authentication for PostgreSQL, Iceberg tables, Pub/Sub events, `awssm:` secret references and `ops attachments sync`. An experimental one stays experimental.
+- **`cargo install clyote` builds all of them but DuckDB,** which needs its C++ library. It compiles more than before.
+- **DuckDB is inside the released executable,** compiled from its source and linked statically, with `libstdc++` on Linux. Nothing new is installed.
+- **DuckDB neither downloads nor loads an extension by itself.** A view in a DuckDB file that needs one, such as `httpfs` or `fts`, fails now; before, a build with `duckdb` could download it from the internet and run it. `icu`, `json` and `parquet` are inside the library.
+- **The executable is larger,** and takes more memory to start. Linux x86_64: 221 MB to 294 MB (archive 76 MB to 103 MB). Linux arm64: 196 MB to 261 MB (archive 70 MB to 95 MB). macOS on Apple silicon: 190 MB to 249 MB (archive 68 MB to 89 MB). Compared with 0.3.1, a load uses about 10 to 16 MiB more resident memory, and the memory limits of the release check did not change. On macOS, `clyote --version` takes about 25 ms instead of about 15 ms.
 - `clyote create manifest NAME`, with `--url` or `--from-openapi`, refuses the name of a manifest the binary ships (`CLY-MANIFEST-ID-AMBIGUOUS`). Before, it wrote a manifest that `clyote create pipeline` then refused.
 - Over MCP, on a server started with `--allow-pipeline`, `create_manifest` with `from_registry` is refused when a listed Pipeline reads that manifest.
 
 ### Fixed
 
+- `infer schema --json` and `detect pagination --json` print no `Using the values of …` line beside the JSON.
+- When a `run`, `sample` or `check` over MCP succeeds and data is missing or changed, such as a stream that stopped although the source has more pages or values written as null, `next` says so first.
+- A `run` into DuckDB or another table destination over MCP says the rows its tables took, not `rows: 0`, and `next` no longer suggests `export` where it reads nothing.
+- Over MCP, a Pipeline given by name has the same enrich guidance as one given by file.
+- The MCP tool `create_pipeline` needs no `force` for a second Pipeline of a project, nor with `plan`: only replacing a Pipeline or a manifest does.
+- Over MCP, a `run` or `repair` whose commit outcome is unknown is never told to run again: `next` says to have the destination reconciled first. A stopped `ops_` tool that writes has a `next` too.
+- `--allow-destination-location` can name a BigQuery dataset, `bigquery://project/dataset`, and an Azure container, `azure://account/container`. Before, no entry matched them.
+- With `--allow-pipeline` or `--allow-destination-location`, the MCP tool `list_pipelines` gives the Pipelines that are allowed, in place of failing at the first that is not.
+- On a server with effects, the MCP annotations of `check` and `ops_clean` no longer say read-only: `check` sends a notice with `notify`, and `ops_clean` deletes with `delete`.
+- `clyote mcp install --force` keeps the `--secret-env` and `--pass-env` names the entry already lists, so adding a second key drops none.
+- `clyote mcp install codex` refuses a TOML file with a line it cannot read in place of saying it added the entry, and `--plan` for a client that is not installed ends like the command, with exit code 2.
+- A refused `create_stage` or `repair` over MCP names the tool's arguments, such as `enrich_max_tokens`, in place of command-line flags.
+- The `fix` of a refused MCP argument names the argument to correct, in place of pointing at `clyote mcp help install`.
+- After `create_pipeline`, `next` says first which secret must still be set and what `warnings` says. For a database or another source that `sample` does not read, `next` and the agent skill give the person the commands to run, in place of "Call sample".
+- Over MCP a failure has a `cause` where `next` says to fix it: an invalid enrich stage in `validate`, a missing key in `list_streams` and a refused `reset_state` among them.
+- A failed `run` over MCP says why: `cause` has a `message`, such as `Source HTTP authentication failed. status=401` with the names of the secrets used, and a `fix`. `explain`, `clyote explain` and the `diagnose_run` prompt answer the outcome codes a run ends with, such as `execution_failed` and `empty_overwrite_rejected`.
+- `clyote mcp --secret-env NAME=value` printed the value when it started. It is refused now, like `--pass-env`, and nothing of the argument is printed. `mcp install` already refused it.
+- Over MCP, a key that is only in the project's `.env` is found with the entry `mcp install` writes for VS Code, Cursor and Gemini CLI: a `--secret-env` name that is empty or still holds `$NAME`, `${NAME}` or `${env:NAME}` counts as not set. `CLY-MCP-SECRET-UNMASKABLE` no longer advises `--pass-env` for a secret.
+- `clyote ops history index --remove` no longer leaves a pipeline that every command refuses with `control_state_invalid`, as 0.3.0 and 0.3.1 did after an ordinary run. A pipeline left that way is read again.
+- A host that does not answer is named, with what happened: `Nothing answers at HOST: the name was not found.` (or the connection was refused, or no answer came in time), and the action is to check the host, not to raise a retry limit. At a terminal, the first retry says `Trying again.`
+- At a terminal a failure of `run`, `sample`, `check`, `validate`, `create pipeline` and most other commands has one shape: `✗ error:` with the cause, what to do (for a 401, 404, 429 or 5xx of a source, by the status) and the code. Some, such as `export`, `serve`, `explain` and parts of `ops` and `enrich`, still print their own lines. A failed run no longer prints a `Failure:` line there, and an empty overwrite says that no row came and the destination was left as it was. Pipes, `--json` and `--log-format json` are unchanged.
+- A command piped to a reader that stops early, such as `clyote help --json | head` or `clyote validate | head`, ends as usual instead of panicking with exit code 101.
+- `clyote check` reads a stream the pipeline selects (the manifest's check stream when it is selected, else the first selected) and names it; before, a pipeline of `customers` alone could ask for `/v1/orders`, or fail for a stream it does not read. With `--json` it is in `streams_read`.
+- `clyote repair` and `clyote reset state` with no stream say to write `PIPELINE.STREAM` and list the streams of the pipeline, instead of asking for the retired `--stream`.
+- `clyote help ops clean` and the other commands of `ops`, `enrich` and `mcp` print their help, the same as with `--help`; before, they were refused, and `help ops` showed options that `ops` refuses. `help --json` names those options in `refused_global_arguments`.
+- `clyote reset state --json` answers in JSON, on success, with `--plan` and on a refusal; before, it answered in text.
+- `clyote remove pipeline` answers an unknown name, or a part such as `orders.items`, with exit code 64, and `clyote reset state` with no `--yes` and no terminal exits 64 and names `--yes`; before, both exited 2.
+- The help of `clyote enrich ledger release` names `clyote run --with-enrich`, not `enrich run`, which is gone.
+- `clyote help` marks `query` as experimental. SQL that is not one `SELECT` is refused before anything is read, with exit code 2 instead of 3, and a query typed on the command line no longer answers `In the query file.`
+- `clyote pipeline run … --json` and the like name `clyote help pipeline` in `help` and `help_command`; before, `help` held `help` and `pipeline`.
+- `clyote check --timeout-seconds 0` and `clyote sample --pages 0` are refused as arguments, with exit code 64, before any request; before, `check` asked the source first and `sample` answered `CLY-RUN-BUDGET`.
+- `clyote validate project` and `clyote serve --serve-project` say when the file is not there, or that it is a pipeline or a manifest, instead of describing what a serve project needs.
+- A DuckDB source whose database file or table is not there names it (`CLY-DUCKDB-SOURCE-FILE`, `CLY-DUCKDB-SOURCE-TABLE-MISSING`), instead of asking to check credentials under `CLY-SOURCE-HTTP`.
+- At a terminal, `sample`, `export` and `query` show the columns of each row of a stream with no declared columns, instead of the `_clyote_*` columns it is stored in.
+- `clyote enrich eval` says that `--models` is required (exit 64 without it), and reads a relative `--set` from the current folder first, then from the pipeline's.
+- The progress line and the events of a run name the stream that was read when a stream before it in the manifest is not selected. Before, they gave its number, or the name of another stream.
+- A run into DuckDB names the committed table as a query takes it, `clyote_orders`; before, it printed `clyote.clyote_orders`, a schema the file does not have.
+- The result of `run` says what was read where the stream holds more: `755 records` after reading one record is now `1 record read, 755 in the table` (or `in the files written`).
+- `clyote export --jsonl | head` and other commands whose reader closes the pipe end quietly, with their own exit code, and so does `clyote run orders 2>&1 | head`, where the reader closes standard error. Before, `export` failed with `export_output_failed`, others could end with `clyote_panic`, and a run stopped that way kept its lease for 90 seconds.
+- `clyote create pipeline` warns when the `append` it chose comes with streams read in full, whose rows every run adds again, and names them and what to change. `--json` and MCP have it in `warnings`.
+- The XML reader behind the `xml` decoder and `.xlsx` files is updated (quick-xml 0.42.0, with its fixes for hostile documents), and a workbook with a malformed attribute is now refused; before, the attribute was skipped.
+- `create pipeline` into a destination that takes one schema, such as BigQuery, PostgreSQL or DuckDB, writes `output.schema` with the columns of every chosen stream when the manifest declares different ones. Before, the Pipeline was refused for a missing schema. BigQuery now says that this is what is missing, and names the column it cannot take.
+- `clyote detect pagination` no longer proposes a parameter that the API ignores. A score or a time that changes between two requests made the same page pass for another one. Records are now told apart by the primary key of the stream, else by an `id` field, else by the fields that do not change. When that proves nothing it writes no paginator and says why, and with `--max-requests 1` it no longer writes a paginator it did not try.
+- `clyote infer schema` declares a `format` only when every sampled value of the column has it, so a column with dates and date-times has none. It declares no `format` inside an object or an array, where a value without it failed the whole run.
+- In the SQL of `clyote query` and of transform stages, `->>` and the other JSON operators bind more tightly than `||`, arithmetic and comparisons. `doc->>'name' = 'x'` and `JOIN … ON a.doc->>'k' = b.doc->>'k'` no longer need parentheses, and `doc->>'name' || '!'` no longer gives null by reading the key `name!`. An error found while the query is optimized or planned, before a row is read, now shows the engine's message.
+- `clyote run --plan` and `clyote enrich taxonomy propose` of an enrich stage read their input within the limits the stage's run uses, not the Pipeline's own, which bound the extraction.
+- A run whose work went on past its time limit, such as an enrich stage waiting for a slow model, ended as `lease_lost` and asked you to look for a concurrent operation. It now ends for its time limit (`CLY-EXECUTION-DEADLINE`), and an enrich stage says that the answers it received are kept for the next run.
+- An enrich stage whose model server does not run says that nothing answers at that address (`ENR-MODEL-UNREACHABLE`), and with Ollama how to start it, in place of `ENR-CIRCUIT-OPEN`.
+- An enrich stage whose model does not exist ended as succeeded and put empty rows in place of the answers in its table. Now an answer that every row would get stops the stage at the first call, with exit code 3 and nothing committed: `ENR-MODEL-NOT-FOUND` (404), `ENR-MODEL-REQUEST-REFUSED` (400 about the model or the form of the request) and `ENR-MODEL-AUTH-FAILED` (401 or 403). The result and standard error say which model and what to do.
+- An enrich run in which every row that was asked failed is no success, whatever the reason (`ENR-ROWS-ALL-FAILED`), in batch mode too. A run in which only some rows failed commits as before and says how many (`rows_failed`, and "8 of 10 row(s), 2 failed").
 - A secret of a Pipeline with `dynamic_streams` whose environment variable is not set now says which secret and which variable, not that the resolution failed within its bounds.
 - `clyote detect pagination --plan` and `clyote infer schema --plan` print no manifest when there is nothing to add to it.
 - The former `--pipeline` option takes a pipeline name, as the position does. Before, `clyote run --pipeline orders` read `orders` as a file.
+- A secret with no value is named before any request is sent, and all of them at once: of the source, the destination, `protect`, the model key of an enrich stage and, with `check --notify`, the address of the notice. Before, `check` and `sample` called the API first, and a run could commit the extraction before it said that the model key was missing.
+- `sample --all`, `list streams`, `infer schema` and `detect pagination` name a missing secret, as `run` does, in place of a bare `CLY-EXECUTION-SECRET`, and under `clyote mcp` the `--secret-env` that gives it.
+- `run --json` no longer marks a secret with no value as `retryable`.
+- `clyote check` no longer fails a Pipeline whose destination has no access check, such as DuckDB or PostgreSQL, with `CLY-DESTINATION-TYPE-UNAVAILABLE`. It says that the destination was not checked (`destination.status: "not_checked"` in `--json`).
+- `repair` with a key the source refuses names the secret and its reference, as `run` does, and no longer offers the same command as the way on.
+- An enrich stage whose model key cannot be read says so and sends nothing; before, it said that the server refused the key.
+- A secret in Secret Manager or AWS Secrets Manager that cannot be read is named on standard error, with the cause.
+- A key with a character that a header cannot carry, such as an accented letter or a line break at its end, is reported at once with the name of the secret. Before, nothing was sent and the run blamed a rate limit or the URL.
+- `--replay` works for a source that has a secret, and needs no value for it.
+- `detect pagination` works with the OAuth grants and session login.
+- `serve` logs `clyote_run_start_failed` for a run that could not start, such as one with a missing secret. Before, it answered 502 and logged nothing.
+- A `basic` password read from a field that `config_schema` declares needs its secret; before, the request went out with an empty password. A manifest for an API with no password leaves `password` out.
+- `CLY-SECRET-REFERENCE-REQUIRED` names the fields that have no secret and what to write.
+- A variable that holds only spaces or line breaks counts as missing.
+- A recording made with `--record` removes an echoed `Basic` header and an echoed secret in Base64 without padding.
 - `clyote show run` with several pipelines asks for `--pipeline NAME`, and a value that is no run ID is answered with where the IDs are.
+- `--json` of `detect pagination`, `infer schema` and `ops iceberg` prints one JSON document, also for a refusal. Before, they answered in text.
+- `clyote validate pipeline` no longer says a Pipeline is valid and then refuses one of its stages.
+- A Pipeline over `files` or a `view` with one stage is called by its own name in `validate`; before, by the stage's.
+- A stage with `output.write_mode: overwrite` that read nothing new says the tables it wrote; before, it said `nothing new to read`.
+- `create pipeline` of a webhook source writes `sync_mode: incremental` without being told; before, it was refused without `--mode incremental`.
+- `create pipeline` says that the streams of a manifest are an example only for `files` and `sheets`, not for an API.
+- `catalog.auth.token_uri` of an Iceberg destination takes an address; before, any address was refused with `CLY-INLINE-SECRET`. One with a user, a password or a query is still refused.
+- The action of `CLY-SYNC-DESTINATION-INCOMPATIBLE` says that `overwrite` needs `full_refresh` and that a `files` source takes `append` or `append_deduped`.
+- The refusals of `api_budget` name the fields a manifest has.
+- `show manifest` of a `files` manifest gives both sync modes and says that a schema is declared.
+- `export` of a stage that has not run names the Pipeline in the command to run, and `list runs` that leaves older runs out names `--limit`.
 
 ## [0.3.1] - 2026-12-23
 

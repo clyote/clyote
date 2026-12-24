@@ -333,6 +333,12 @@ pub trait DestinationRuntime: Send + Sync {
         None
     }
 
+    /// Whether a run's state stays on this machine when the document has no `control` block,
+    /// because it is in a file the destination writes.
+    fn state_is_a_local_file(&self) -> bool {
+        false
+    }
+
     /// A local control database that the destination's own document names.
     fn control_database_path(&self, _loaded: &ValidatedConfiguration) -> Option<PathBuf> {
         None
@@ -344,15 +350,25 @@ pub trait DestinationRuntime: Send + Sync {
         Ok(())
     }
 
-    /// Bounded live check. `secrets` builds a backend only when the destination needs one.
+    /// Bounded live check. `secrets` builds a backend only when the destination needs one. A
+    /// type with no check of its own answers [`Access::NotChecked`]: it is not a failure.
     fn check(
         &self,
         _destination: &Value,
         _secrets: SecretSource<'_>,
         _timeout: Duration,
-    ) -> Result<(), &'static str> {
-        Err("CLY-DESTINATION-TYPE-UNAVAILABLE")
+    ) -> Result<Access, &'static str> {
+        Ok(Access::NotChecked)
     }
+}
+
+/// What a check of a destination found, when it refused nothing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Access {
+    /// The destination answered and accepted the access a run needs.
+    Reached,
+    /// This destination type has no access check: nothing was asked, and the first run proves it.
+    NotChecked,
 }
 
 type RuntimeEntry = (&'static str, Arc<dyn DestinationRuntime>);
@@ -412,6 +428,16 @@ impl HttpPort for DynHttp<'_> {
         timeout: Duration,
     ) -> Result<HttpResponse, ExecutionError> {
         self.0.send(request, max_bytes, timeout)
+    }
+
+    // Defaulted in the port: forwarded, so a limit under this handle knows a token request.
+    fn send_for_token(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        self.0.send_for_token(request, max_bytes, timeout)
     }
 
     // Defaulted in the port: forwarded, so a recorder under this handle learns the token.

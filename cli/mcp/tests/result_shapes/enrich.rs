@@ -37,13 +37,12 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-#[test]
-fn the_results_of_the_reads_of_an_enrich_stage_match_their_output_schemas() {
-    let dir = scenario_dir("shapes-enrich");
-    let work = dir.join("work");
+/// Copy the example into `work`, with its destination in a local directory there and without the
+/// `audio` block the server refuses.
+pub(in super::super) fn example_in(work: &Path) {
     copy_tree(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../enrich/examples/herbarium-memos"),
-        &work,
+        work,
     );
     // The example names an object store, which needs a network and credentials: the copy writes
     // its destination to a local directory instead.
@@ -110,6 +109,12 @@ fn the_results_of_the_reads_of_an_enrich_stage_match_their_output_schemas() {
         );
     }
     std::fs::write(&file, text).expect("write the pipeline");
+}
+
+#[test]
+fn the_results_of_the_reads_of_an_enrich_stage_match_their_output_schemas() {
+    let dir = scenario_dir("shapes-enrich");
+    example_in(&dir.join("work"));
 
     let enrich = companion_binary("clyote-enrich");
     let mut session = Session::start(

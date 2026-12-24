@@ -77,7 +77,7 @@ fn run_command(args: &DevelopArgs) -> Result<(), String> {
         Some(path) => write_parquet(path, &batches),
         None => {
             let table = pretty_format_batches(&batches).map_err(|e| e.to_string())?;
-            println!("{table}");
+            clyote_runtime::outln!("{table}");
             Ok(())
         }
     }

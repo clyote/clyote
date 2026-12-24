@@ -1,6 +1,6 @@
 # DuckDB destination
 
-Writes tables into one DuckDB database file. It needs the pinned DuckDB library; see [build features](../../operations/build-features.md).
+Writes tables into one DuckDB database file. The release archives and images have DuckDB inside `clyote`; a build of your own needs the pinned DuckDB library, see [build features](../../operations/build-features.md#duckdb-in-the-release). DuckDB neither downloads nor loads an extension here: what needs one that the library does not hold fails.
 
 ## At a glance
 
@@ -8,7 +8,7 @@ Writes tables into one DuckDB database file. It needs the pinned DuckDB library;
 |---|---|
 | Evidence | Tested. |
 | Stability | Stable |
-| Cargo feature | `duckdb` |
+| Cargo feature | `duckdb` (in the release archives and images; not in a default build from source) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. By the primary key, in the DuckDB transaction; a unique index lets a deduplicating run touch only its own keys. |
@@ -20,6 +20,19 @@ Writes tables into one DuckDB database file. It needs the pinned DuckDB library;
 | Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `path` |
 | Against a live service | Runs against a DuckDB file with the pinned library. No service is involved. |
+
+## The database file
+
+`destination.config.path` names the file. A relative path is read from the folder of the Pipeline file, as the
+directory of a [`local` destination](../../operations/run-locally.md) is, so a command writes the same database from
+whatever folder it runs. An absolute path is used as written, and so is one that starts with `~`, which DuckDB reads
+from the home directory. The folder the file is in must exist.
+
+Releases before 0.3.2 read a relative path from the current folder. When no file is at the path beside the Pipeline and
+one is at the same path of the current folder, every command that loads the Pipeline stops with
+`CLY-DUCKDB-PATH-ELSEWHERE` before it sends a request or writes, and names both places. Move the database file (and its
+`.wal` file, if there is one) to the Pipeline's folder, or write its absolute path. The committed state is inside the
+file, so it moves with it.
 
 ## Size of a deduplicated table
 

@@ -5559,8 +5559,8 @@ fn runtime_describes_duckdb_outputs_as_the_cli_prints_and_returns_them() {
     assert_eq!(
         described.lines,
         [
-            "Committed DuckDB table: analytics.items",
-            "Committed DuckDB table: analytics.orders",
+            "Committed DuckDB table: items",
+            "Committed DuckDB table: orders",
         ]
     );
     assert_eq!(
@@ -5956,7 +5956,14 @@ fn a_redelivered_pubsub_message_gets_the_stored_failure_and_is_acknowledged() {
 
 #[test]
 fn a_run_ends_with_its_rows_time_destination_and_next_command() {
-    let rows = BTreeMap::from([("items".to_owned(), 200), ("users".to_owned(), 1)]);
+    let count = |records| StreamCount {
+        records,
+        ..Default::default()
+    };
+    let rows = BTreeMap::from([
+        ("items".to_owned(), count(200)),
+        ("users".to_owned(), count(1)),
+    ]);
     assert_eq!(
         summary_lines(
             &rows,
@@ -6011,8 +6018,14 @@ fn a_destination_inside_the_current_directory_is_named_from_it() {
 #[test]
 fn the_next_command_after_a_run_shows_the_rows_where_export_can_read_them() {
     let path = std::path::Path::new("orders.yaml");
-    let summary = |kind: &str, rows: u64| Summary {
-        rows: BTreeMap::from([("items".to_owned(), rows)]),
+    let summary = |kind: &str, records: u64| Summary {
+        rows: BTreeMap::from([(
+            "items".to_owned(),
+            StreamCount {
+                records,
+                ..Default::default()
+            },
+        )]),
         elapsed: Duration::ZERO,
         destination: (kind.to_owned(), "data".to_owned()),
     };

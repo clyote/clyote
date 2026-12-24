@@ -2,9 +2,9 @@
 
 Some providers give one allowance to a credential, not to a pipeline. Orbital Herbarium, for
 example, allows an OAuth client 300 requests a minute across all of its tokens. A source's
-`api_budget` (an `RequestBudget` in the manifest, such as a `MovingWindowRate` whose
-limit reads `requests_per_minute` from the source config) caps one run. Two pipelines that use
-the same credential each assume the whole limit unless they share it.
+`api_budget` in the manifest (`max_requests` with `window_seconds`, or `policies` such as
+`type: moving_window`) caps one run. Two pipelines that use the same credential each assume the
+whole limit unless they share it.
 
 The `source` block of a Pipeline can name a request budget group:
 
@@ -16,8 +16,6 @@ id: example-api-orders
 extract:
   source:
     manifest: example-api
-    config:
-      requests_per_minute: 60
     budget_group: example-api-main
   destination:
     manifest: local
@@ -69,10 +67,10 @@ A serve project (`clyote serve --serve-project`, see [Cloud Run
 scheduling](cloud-run-scheduling.md#several-pipelines-in-one-service)) runs the runs of all its
 pipelines inside the serve process, so pipelines whose sources name one group share it there.
 
-For those, set each process's limit by hand so that the shares add up to less than the
-provider's allowance. For example, two Herbarium services on one client that another extractor also
-uses at up to 120 requests a minute can take 80 each (`requests_per_minute: 80`), 280 a minute
-in all.
+For those, set each process's limit by hand, in the `api_budget` of its manifest, so that the shares
+add up to less than the provider's allowance. The limit is a number: it cannot read a value of the
+Pipeline. For example, two Herbarium services on one client that another extractor also uses at up to
+120 requests a minute can take 80 each, 280 a minute in all.
 
 ## Metrics
 
@@ -90,5 +88,5 @@ most 32 group names; later ones report as `other`.
 ## Example
 
 Two Orbital Herbarium Pipelines, one for the dimension lists and one for the short-interval
-surveys, both name `budget_group: herbarium-main` and `requests_per_minute: 30`. In one process their runs draw from one
-30-a-minute window. Deployed as two Cloud Run services they hold 30 each, 60 a minute together.
+surveys, both name `budget_group: herbarium-main`, and their manifests allow 30 requests a minute.
+In one process their runs draw from one 30-a-minute window. Deployed as two Cloud Run services they hold 30 each, 60 a minute together.

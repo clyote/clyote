@@ -977,3 +977,38 @@ fn a_stream_of_a_manifest_refuses_where_by_name() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn the_token_endpoint_of_an_iceberg_catalog_is_an_address_and_nothing_else_named_token_is() {
+    let refused = |value: Value| {
+        let mut errors = Vec::new();
+        inspect_inline_secrets(&value, "destination", "", &mut errors);
+        errors.iter().any(|error| error.code == "CLY-INLINE-SECRET")
+    };
+    let auth = |key: &str, value: &str| json!({"iceberg": {"catalog": {"auth": {key: value}}}});
+    for address in [
+        "https://auth.example.com/oauth/token",
+        "http://127.0.0.1:8181/v1/oauth/tokens",
+    ] {
+        assert!(!refused(auth("token_uri", address)), "{address}");
+    }
+    for carries in [
+        "https://user:do-not-print@auth.example.com/token",
+        "https://user@auth.example.com/token",
+        "https://auth.example.com/token?client_secret=do-not-print",
+        "https://auth.example.com/token?scope=all",
+        "https://auth.example.com/token#do-not-print",
+        "do-not-print",
+        "https:do-not-print",
+    ] {
+        assert!(refused(auth("token_uri", carries)), "{carries}");
+    }
+    let address = "https://auth.example.com/token";
+    for key in ["token", "access_token", "token_url", "bearer_token_uri"] {
+        assert!(refused(auth(key, address)), "{key}");
+    }
+    assert!(refused(json!({"token_uri": address})));
+    assert!(refused(
+        json!({"iceberg": {"auth": {"token_uri": address}}})
+    ));
+}

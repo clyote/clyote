@@ -59,6 +59,15 @@ impl SourceAdapter for PostgresSource {
         SOURCE_TYPE
     }
 
+    fn login_secret(
+        &self,
+        config: &serde_json::Map<String, serde_json::Value>,
+        _given: &dyn Fn(&str) -> bool,
+    ) -> Option<&'static str> {
+        let auth = config.get("auth").and_then(serde_json::Value::as_str);
+        (auth != Some("gcp_iam")).then_some("password")
+    }
+
     fn record_shape(&self) -> clyote_core::sources::RecordShape {
         clyote_core::sources::RecordShape::Table
     }
@@ -96,6 +105,22 @@ impl SourceAdapter for PostgresSource {
                 }
             }
         }))
+    }
+
+    fn stand_in_pipeline(&self, source_document: &Value) -> Value {
+        let mut pipeline = json!({
+            "config": {"host": "host", "database": "database", "username": "username"},
+            "secrets": {"password": "env:PASSWORD"},
+        });
+        // A manifest that declares streams is read for the ones a Pipeline selects.
+        if let Some(streams) = source_document["streams"].as_array() {
+            pipeline["streams"] = streams
+                .iter()
+                .filter_map(|stream| stream["name"].as_str())
+                .map(|name| json!({"name": name, "sync_mode": "full_refresh"}))
+                .collect();
+        }
+        pipeline
     }
 
     fn compile_source_document(

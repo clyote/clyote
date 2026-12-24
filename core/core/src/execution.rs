@@ -44,6 +44,8 @@ mod compile_transformations;
 pub(crate) mod concurrency;
 mod conditional_get;
 pub use conditional_get::take_not_modified;
+pub(crate) mod credentials;
+pub use credentials::credential_note;
 mod continuation;
 mod cursor;
 mod cursor_boundary;
@@ -120,6 +122,11 @@ mod secret_class;
 pub use secret_class::{RotationStage, SecretClass};
 pub(crate) mod response_probe;
 mod retry;
+mod unanswered;
+pub use unanswered::{
+    UNANSWERED_ACTION, last_unanswered, note_unanswered, say_unanswered_retries,
+    unanswered_action_in, unanswered_note,
+};
 mod runner;
 mod safe_url;
 mod schema_fixes;

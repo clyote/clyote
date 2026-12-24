@@ -240,8 +240,20 @@ impl Shared<'_, '_> {
             if !self.record_charge(charge) {
                 return None;
             }
-            if error.kind == ModelErrorKind::Auth {
-                self.stop(StopReason::Auth);
+            // An answer that every other row would get too: no further call is made.
+            let every_row = match error.kind {
+                ModelErrorKind::Auth => Some(StopReason::Auth),
+                ModelErrorKind::KeyUnreadable => Some(StopReason::KeyUnreadable),
+                ModelErrorKind::ModelNotFound => {
+                    Some(StopReason::ModelNotFound(request.model.clone()))
+                }
+                ModelErrorKind::RequestRejected => {
+                    Some(StopReason::RequestRejected(request.model.clone()))
+                }
+                _ => None,
+            };
+            if let Some(stop) = every_row {
+                self.stop(stop);
                 return None;
             }
             if error.retryable() {
@@ -250,7 +262,10 @@ impl Shared<'_, '_> {
                     state.consecutive_failures >= exec.options.breaker_threshold
                 });
                 if tripped {
-                    self.stop(StopReason::CircuitOpen);
+                    self.stop(match error.kind {
+                        ModelErrorKind::Unreachable => StopReason::Unreachable,
+                        _ => StopReason::CircuitOpen,
+                    });
                     return None;
                 }
                 attempts += 1;

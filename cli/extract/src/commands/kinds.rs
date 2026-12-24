@@ -1,6 +1,7 @@
 //! The kinds a person thinks of first: `clyote help pipeline` lists every command that works on
 //! one, as lines ready to copy. A command starts with what to do, so `clyote pipeline run x` is
 //! refused with the command to write.
+use clyote_runtime::outln;
 use std::ffi::OsString;
 use std::process::ExitCode;
 
@@ -70,7 +71,7 @@ pub(crate) const TABLE: &[Row] = &[
     row("pipeline", "ops repartition", "PIPELINE.STREAM --plan", "rewrite a committed stream"),
     row("pipeline", "ops attachments inventory", "PIPELINE.STREAM --pointer-generation N --descriptor FILE --format FORMAT", "list the attachments of a stream"),
     row("pipeline", "ops attachments sync", "PIPELINE.STREAM --pointer-generation N --descriptor FILE --format FORMAT --target-bucket BUCKET --target-prefix PREFIX --allowed-origin URL", "copy the attachments of a stream"),
-    row("pipeline", "enrich eval", "PIPELINE.STAGE --operation NAME --set FILE", "compare models on labelled rows"),
+    row("pipeline", "enrich eval", "PIPELINE.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
     row("pipeline", "enrich taxonomy propose", "PIPELINE.STAGE --plan", "draft a taxonomy"),
     row("pipeline", "enrich taxonomy approve", "PIPELINE.STAGE --draft FILE --by NAME", "approve a draft"),
     row("pipeline", "enrich taxonomy drift", "PIPELINE.STAGE", "whether the taxonomy still covers the rows"),
@@ -92,7 +93,7 @@ pub(crate) const TABLE: &[Row] = &[
     row("stage", "serve", "PIPELINE.STAGE --rules FILE", "run one after an upstream run"),
     row("stage", "status", "PIPELINE.STAGE", "the last run of one"),
     row("stage", "export", "PIPELINE.STAGE --out DIR", "write the tables of one to files"),
-    row("stage", "enrich eval", "PIPELINE.STAGE --operation NAME --set FILE", "compare models on labelled rows"),
+    row("stage", "enrich eval", "PIPELINE.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
     row("stage", "enrich taxonomy propose", "PIPELINE.STAGE --plan", "draft a taxonomy"),
     row("stage", "enrich taxonomy approve", "PIPELINE.STAGE --draft FILE --by NAME", "approve a draft"),
     row("stage", "enrich taxonomy drift", "PIPELINE.STAGE", "whether the taxonomy still covers the rows"),
@@ -153,7 +154,7 @@ pub(crate) fn asked(path: &[String]) -> Option<&'static str> {
 /// `clyote help <kind>`; with `--json`, the command tree with those commands alone.
 pub(crate) fn help(kind: &str, json: bool, surfaces: Vec<(&str, HelpTree)>) -> ExitCode {
     if !json {
-        println!("{}", lines(kind, runs_here).join("\n"));
+        outln!("{}", lines(kind, runs_here).join("\n"));
         return ExitCode::from(EXIT_SUCCESS);
     }
     let mut tree = match build_tree(&crate::Cli::command(), crate::COMMAND_ANNOTATIONS) {
@@ -163,7 +164,7 @@ pub(crate) fn help(kind: &str, json: bool, surfaces: Vec<(&str, HelpTree)>) -> E
     for (word, surface) in surfaces {
         merge_surface(&mut tree, word, surface);
     }
-    println!(
+    outln!(
         "{}",
         serde_json::to_string_pretty(&of_kind(tree, kind)).expect("help tree serializes")
     );
@@ -244,7 +245,12 @@ pub(crate) fn refusal(args: &[OsString]) -> Option<ExitCode> {
     if words.iter().any(|word| word == "--json") {
         eprintln!(
             "{}",
-            serde_json::json!({"error": "usage", "message": message, "help": ["help", kind]})
+            serde_json::json!({
+                "error": "usage",
+                "message": message,
+                "help": [kind],
+                "help_command": format!("{CLI} help {kind}"),
+            })
         );
     } else {
         eprintln!(

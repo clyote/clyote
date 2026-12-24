@@ -21,7 +21,7 @@ use super::{Session, scenario_dir};
 #[path = "authoring.rs"]
 mod authoring;
 #[path = "enrich.rs"]
-mod enrich;
+pub(super) mod enrich;
 #[path = "help.rs"]
 mod help;
 #[path = "ops.rs"]

@@ -5,7 +5,7 @@
 | Fact | postgres |
 |---|---|
 | Status | Tested. Change capture is Experimental. |
-| Cargo feature | `postgres` (in the `clyote` executable by default). `postgres-iam`, IAM database authentication, is opt-in. |
+| Cargo feature | `postgres`, and `postgres-iam` for IAM database authentication (both in the `clyote` executable by default). |
 | Sync modes | `full_refresh`; `incremental` when the stream declares a `cursor_field` (an integer cursor by default, or `cursor_kind: datetime`), or with change capture. |
 | Change capture | Yes. `replication_method: cdc`, by logical replication. Experimental. |
 | What a stream is | One table. |
@@ -77,8 +77,8 @@ extract:
 
 `verify-full` is the default. TLS is required and the system TLS verifier checks
 the certificate chain and server name; `disable` is an explicit option for
-isolated local development. Set `auth: gcp_iam` (in a build with the
-`gcp-iam` feature) to authenticate with a short-lived Application Default
+isolated local development. Set `auth: gcp_iam` (the `postgres-iam` feature)
+to authenticate with a short-lived Application Default
 Credentials token instead of a password; the username is the IAM principal. Credentials are resolved only when an operation
 connects. Mutual TLS is available: add `client_certificate` and `client_key`
 to `secrets`, each a Secret Manager version path or `env:` name

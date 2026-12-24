@@ -7,12 +7,14 @@ use clyote_enrich::{
     TokenCount, Usage,
 };
 use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
-use clyote_http::{HardenedOptions, hardened_blocking_client};
+use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
 use serde_json::{Value, json};
 use std::io::Read;
 use std::time::{Duration, Instant, SystemTime};
 
 pub const MAX_INLINE_AUDIO_BYTES: usize = 15 * 1024 * 1024;
+/// The most of a refused request's answer that is read.
+const MAX_ERROR_BYTES: u64 = 16 * 1024;
 /// The model names that take a thinking level instead of a thinking budget.
 const GEMINI_3_MODEL_PREFIX: &str = "gemini-3";
 /// The lowest thinking level a Gemini 3 model accepts; it stands for a thinking budget of 0.
@@ -213,11 +215,18 @@ impl<A: GoogleTokenPort> VertexModel<A> {
                 })
             })?;
         let transport = || ModelError::new(ModelErrorKind::Transport);
+        // `model.endpoint` may name a proxy on a private network; a cloud metadata or link-local
+        // address is refused, written in the URL or resolved from its name.
+        let egress = EgressPolicy::metadata_refused();
+        if reqwest::Url::parse(&url).is_ok_and(|url| egress.check_url(&url).is_err()) {
+            return Err(transport());
+        }
         if self.client.is_none() {
             self.client = Some(
                 hardened_blocking_client(&HardenedOptions {
                     https_only: !self.loopback,
                     never_retry: true,
+                    egress: Some(egress),
                     ..HardenedOptions::https()
                 })
                 .map_err(|_| transport())?,
@@ -256,7 +265,13 @@ impl<A: GoogleTokenPort> VertexModel<A> {
             .headers()
             .get(reqwest::header::RETRY_AFTER)
             .and_then(|value| value.to_str().ok());
-        if let Some(error) = http_error(status, retry_after, SystemTime::now()) {
+        if let Some(mut error) = http_error(status, retry_after, SystemTime::now()) {
+            // A file of the request can be missing too: only a 404 that names a model is about it.
+            if status == 404
+                && String::from_utf8_lossy(&error_body(&mut response)).contains("/models/")
+            {
+                error.kind = ModelErrorKind::ModelNotFound;
+            }
             return Err(error);
         }
         const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
@@ -368,6 +383,15 @@ pub(crate) fn http_error(
         });
     }
     Some(error)
+}
+
+/// The start of the body of a refused request, to say what kind of refusal it is. None of its text
+/// is kept.
+pub(crate) fn error_body(response: &mut reqwest::blocking::Response) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    // A body cut short, or one that cannot be read, says nothing.
+    let _ = response.take(MAX_ERROR_BYTES).read_to_end(&mut bytes);
+    bytes
 }
 
 /// The schema in standard JSON Schema: lowercase type names, and `nullable` as a null branch.

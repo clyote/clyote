@@ -7,8 +7,9 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -548,6 +549,37 @@ fn jsonl_max_records_returns_exact_count_in_stable_order() {
     assert!(zero.stdout.is_empty());
 }
 
+/// `clyote export --jsonl | head`: the reader takes a few lines and closes the pipe. The export ends
+/// quietly with exit code 0, and the store is as it was.
+#[test]
+fn a_reader_that_closes_the_pipe_ends_the_export_quietly() {
+    let fixture = Fixture::new("closed-pipe", DestinationFormat::Jsonl, &["alpha"]);
+    // Far more than a pipe holds, so the export is still writing when the reader leaves.
+    let items: Vec<Value> = (1..=100)
+        .map(|id| json!({"id": id, "label": "x".repeat(4096), "active": true}))
+        .collect();
+    fixture.commit("run-1", vec![json!({ "items": items })], 100);
+    let before = snapshot_tree(&fixture.store_dir());
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
+        .arg("export")
+        .arg("--pipeline")
+        .arg(fixture.pipeline_path())
+        .args(["--jsonl", "--max-records", "100"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run clyote export");
+    let mut reader = child.stdout.take().unwrap();
+    reader.read_exact(&mut [0; 16]).unwrap();
+    drop(reader);
+    let output = child.wait_with_output().unwrap();
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(snapshot_tree(&fixture.store_dir()), before);
+}
+
 /// `--max-records` is shared by the streams in JSON Lines, and each stream's own in the table, so
 /// no stream goes unseen without being named.
 #[test]
@@ -660,7 +692,10 @@ fn a_stage_that_has_not_run_is_told_to_run() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{stderr}");
         assert!(stderr.contains("Stage tidy has not run"), "{stderr}");
-        assert!(stderr.contains("run <pipeline>.tidy`"), "{stderr}");
+        assert!(
+            stderr.contains(&format!("run {PIPELINE_ID}.tidy`")),
+            "{stderr}"
+        );
         assert!(!stderr.contains("Check the pipeline ID"), "{stderr}");
         LocalObjectStore::new(fixture.store_dir()).unwrap();
     }

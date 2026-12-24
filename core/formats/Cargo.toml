@@ -23,7 +23,7 @@ orc-rust = { version = "0.9.0", default-features = false }
 # committed objects. Brotli is left out on purpose: Clyote never writes or reads it, and
 # `clyote-transform develop` reads brotli on its own (cli/transform/Cargo.toml).
 parquet = { version = "59.2.0", default-features = false, features = ["arrow", "snap", "flate2-zlib-rs", "zstd", "lz4", "simdutf8"] }
-clyote-core = { path = "../core", version = "=0.3.1" }
+clyote-core = { path = "../core", version = "=0.3.2" }
 serde_json = { version = "1.0.145", features = ["arbitrary_precision"] }
 sha2.workspace = true
 snap = "1.1"

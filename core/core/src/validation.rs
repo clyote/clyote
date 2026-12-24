@@ -84,6 +84,22 @@ fn plain_https_address(text: &str) -> bool {
     })
 }
 
+/// Whether `value` at `path` is where a table catalog's OAuth token is asked for: an address,
+/// whatever its name says. This one setting only, and only an `https` or `http` address with no
+/// userinfo, query or fragment, each of which can carry a credential.
+fn catalog_token_address(path: &str, value: &Value) -> bool {
+    path.ends_with("/catalog/auth/token_uri")
+        && value.as_str().is_some_and(|text| {
+            (text.starts_with("https://") || text.starts_with("http://"))
+                && url::Url::parse(text).is_ok_and(|url| {
+                    url.username().is_empty()
+                        && url.password().is_none()
+                        && url.query().is_none()
+                        && url.fragment().is_none()
+                })
+        })
+}
+
 /// `has_config_interpolation`, also for a read whose default is empty
 /// (`config.get('credentials', {}).get('client_secret', '')`): an empty default carries no
 /// credential, and the read is the same one without it.
@@ -216,6 +232,14 @@ fn is_model_key(pointer: &str) -> bool {
             ["model", "api_key_secret"] | [_, "model", "api_key_secret"]
         )
     })
+}
+
+/// Whether a source manifest writes a credential as a value, which the loader refuses. For a
+/// caller that only has the document, such as one that decides whether to print it.
+pub fn source_holds_literal_credential(document: &Value) -> bool {
+    let mut errors = Vec::new();
+    inspect_inline_secrets(document, "source", "", &mut errors);
+    !errors.is_empty()
 }
 
 pub(crate) fn inspect_inline_secrets(
@@ -392,6 +416,7 @@ fn scan_inline_secrets(
                     && !protect_key_reference
                     && !token_metadata
                     && !token_count
+                    && !(!source && catalog_token_address(&child_path, child))
                     && !structural
                     && !affixed_token
                     && !names_a_component

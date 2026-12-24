@@ -1,6 +1,7 @@
 //! The egress policy: which destinations a client may reach. A private, link-local, metadata,
 //! loopback or local-name destination is refused unless the operator names its host. A metadata
-//! destination is refused even then.
+//! destination is refused even then. A client whose service may itself be on a private network
+//! takes [`EgressPolicy::metadata_refused`] instead.
 use std::{
     collections::BTreeSet,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -19,6 +20,7 @@ pub enum RefusalReason {
     Multicast,
     Reserved,
     LocalName,
+    NotPrivate,
 }
 
 impl RefusalReason {
@@ -33,6 +35,7 @@ impl RefusalReason {
             Self::Multicast => "multicast address",
             Self::Reserved => "reserved address",
             Self::LocalName => "local host name",
+            Self::NotPrivate => "address that is not private",
         }
     }
 }
@@ -150,7 +153,8 @@ fn classify_v6(ip: Ipv6Addr) -> Option<RefusalReason> {
 }
 
 /// Which destinations a client may reach. `strict` refuses every non-public destination except
-/// the allowed hosts; `permissive` checks nothing and is for fixtures and debug builds.
+/// the allowed hosts; `metadata_refused` refuses the addresses no service is reached at;
+/// `permissive` checks nothing and is for fixtures and debug builds.
 #[derive(Clone, Debug)]
 pub struct EgressPolicy {
     mode: Mode,
@@ -159,6 +163,8 @@ pub struct EgressPolicy {
 #[derive(Clone, Debug)]
 enum Mode {
     Strict { allow: Arc<BTreeSet<String>> },
+    PrivateOnly,
+    MetadataRefused,
     Permissive,
 }
 
@@ -176,6 +182,25 @@ impl EgressPolicy {
             mode: Mode::Strict {
                 allow: Arc::new(allow),
             },
+        }
+    }
+
+    /// The reverse of `strict`, for a client that speaks plain HTTP: only private-network and
+    /// loopback addresses pass, so that nothing leaves the network unencrypted. Every address a
+    /// name resolves to must be one, and a cloud metadata name or address is refused.
+    pub fn private_only() -> Self {
+        Self {
+            mode: Mode::PrivateOnly,
+        }
+    }
+
+    /// Refuses a cloud metadata name or address and a link-local address, and nothing else: for
+    /// a client that sends a credential to a service whose address a person writes, which may be
+    /// a private endpoint, a host reached over a VPN or a server on the same machine. A private,
+    /// shared-space or loopback address and a local name pass.
+    pub fn metadata_refused() -> Self {
+        Self {
+            mode: Mode::MetadataRefused,
         }
     }
 
@@ -199,13 +224,28 @@ impl EgressPolicy {
 
     /// Checks one bare host: a name, an IPv4 or IPv6 literal (brackets optional).
     pub fn check_host(&self, host: &str) -> Result<(), EgressRefused> {
-        let Mode::Strict { allow } = &self.mode else {
+        if matches!(self.mode, Mode::Permissive) {
             return Ok(());
-        };
+        }
         let key = normalize_host(host);
         if clyote_core::is_metadata_host(&key) {
             return Err(EgressRefused(RefusalReason::Metadata));
         }
+        let allow = match &self.mode {
+            Mode::Strict { allow } => allow,
+            // A name is judged by the addresses it resolves to.
+            Mode::MetadataRefused => {
+                return key.parse::<IpAddr>().map_or(Ok(()), refuse_link_local);
+            }
+            _ => {
+                return match key.parse::<IpAddr>() {
+                    Ok(ip) if !is_private_destination(ip) => {
+                        Err(EgressRefused(RefusalReason::NotPrivate))
+                    }
+                    _ => Ok(()),
+                };
+            }
+        };
         if allow.contains(&key) {
             return Ok(());
         }
@@ -224,15 +264,30 @@ impl EgressPolicy {
         host: &str,
         addrs: Vec<SocketAddr>,
     ) -> Result<Vec<SocketAddr>, EgressRefused> {
-        let Mode::Strict { allow } = &self.mode else {
+        if matches!(self.mode, Mode::Permissive) {
             return Ok(addrs);
-        };
+        }
         if addrs
             .iter()
             .any(|addr| clyote_core::is_metadata_ip(addr.ip()))
         {
             return Err(EgressRefused(RefusalReason::Metadata));
         }
+        let allow = match &self.mode {
+            Mode::Strict { allow } => allow,
+            Mode::MetadataRefused => {
+                for addr in &addrs {
+                    refuse_link_local(addr.ip())?;
+                }
+                return Ok(addrs);
+            }
+            _ => {
+                if addrs.iter().any(|addr| !is_private_destination(addr.ip())) {
+                    return Err(EgressRefused(RefusalReason::NotPrivate));
+                }
+                return Ok(addrs);
+            }
+        };
         if allow.contains(&normalize_host(host)) {
             return Ok(addrs);
         }
@@ -246,7 +301,7 @@ impl EgressPolicy {
 
     /// Whether this policy refuses anything, so a client must resolve names through it.
     pub(crate) fn enforces(&self) -> bool {
-        matches!(self.mode, Mode::Strict { .. })
+        !matches!(self.mode, Mode::Permissive)
     }
 
     /// System resolution, then `filter_resolved`. The blocking lookup runs on the blocking pool.
@@ -254,6 +309,25 @@ impl EgressPolicy {
         Arc::new(EgressResolver {
             policy: self.clone(),
         })
+    }
+}
+
+/// The refusal of a link-local or metadata address, also one that another form embeds.
+fn refuse_link_local(addr: IpAddr) -> Result<(), EgressRefused> {
+    match classify_address(addr) {
+        Some(reason @ (RefusalReason::LinkLocal | RefusalReason::Metadata)) => {
+            Err(EgressRefused(reason))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A private-network or loopback address written as itself. An address that only embeds a private
+/// one (6to4, Teredo, NAT64) is not: it is reached over the public network.
+fn is_private_destination(addr: IpAddr) -> bool {
+    match addr.to_canonical() {
+        IpAddr::V4(ip) => ip.is_private() || ip.is_loopback(),
+        IpAddr::V6(ip) => ip.is_loopback() || ip.segments()[0] & 0xfe00 == 0xfc00,
     }
 }
 

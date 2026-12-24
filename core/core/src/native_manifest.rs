@@ -1478,12 +1478,12 @@ mod tests {
     }
 
     #[test]
-    fn pokeapi_preserves_offset_pagination_and_schema() {
+    fn shop_preserves_offset_pagination_and_schema() {
         let manifest = golden(0);
         let ir = lower(&manifest).unwrap();
         assert_eq!(ir["type"], "ManifestSource");
         assert_eq!(ir["version"], manifest["version"]);
-        assert_eq!(ir["metadata"]["clyote_manifest_id"], "pokeapi");
+        assert_eq!(ir["metadata"]["clyote_manifest_id"], "shop");
         assert_eq!(
             ir["spec"]["connection_specification"],
             manifest["config_schema"]
@@ -1491,13 +1491,13 @@ mod tests {
         let retriever = &ir["streams"][0]["reader"];
         assert_eq!(
             retriever["request"]["url_base"],
-            "https://pokeapi.co/api/v2/"
+            "https://api.example.com/v1/"
         );
-        assert_eq!(retriever["request"]["path"], "pokemon");
+        assert_eq!(retriever["request"]["path"], "orders");
         assert_eq!(retriever["request"]["request_auth"]["type"], "NoAuth");
         assert_eq!(
             retriever["record_select"]["extractor"]["field_path"],
-            json!(["results"])
+            json!(["data"])
         );
         assert_eq!(
             retriever["paging_rule"],
@@ -1520,12 +1520,12 @@ mod tests {
             &ir,
             json!({
                 "config": {"page_size": 200},
-                "streams": [{"name": "pokemon", "sync_mode": "full_refresh"}]
+                "streams": [{"name": "orders", "sync_mode": "full_refresh"}]
             }),
         );
         let streams = plan.discover_streams();
         assert_eq!(streams.len(), 1);
-        assert_eq!(streams[0].name, "pokemon");
+        assert_eq!(streams[0].name, "orders");
         assert_eq!(
             streams[0].json_schema.as_ref(),
             manifest["streams"][0].get("schema")
@@ -2742,7 +2742,7 @@ mod tests {
             &ir,
             json!({
                 "config": {"page_size": 200},
-                "streams": [{"name": "pokemon", "sync_mode": "full_refresh"}]
+                "streams": [{"name": "orders", "sync_mode": "full_refresh"}]
             }),
         );
 
@@ -2780,7 +2780,7 @@ mod tests {
             &ir,
             json!({
                 "config": {"page_size": 200},
-                "streams": [{"name": "pokemon", "sync_mode": "full_refresh"}]
+                "streams": [{"name": "orders", "sync_mode": "full_refresh"}]
             }),
         );
     }
@@ -2808,7 +2808,7 @@ mod tests {
             &ir,
             json!({
                 "config": {"page_size": 200},
-                "streams": [{"name": "pokemon", "sync_mode": "full_refresh"}]
+                "streams": [{"name": "orders", "sync_mode": "full_refresh"}]
             }),
         );
     }

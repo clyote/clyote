@@ -11,7 +11,7 @@ The `mssql` source type reads tables of a SQL Server database. A stream with a `
 | Fact | mssql |
 |---|---|
 | Status | Experimental. |
-| Cargo feature | `mssql` |
+| Cargo feature | `mssql` (in the `clyote` executable by default) |
 | Sync modes | `full_refresh`; `incremental` when the stream declares a `cursor_field` (or uses change capture). |
 | Change capture | Yes. `replication_method: cdc`, by Change Tracking (with `ALLOW_SNAPSHOT_ISOLATION` on). Experimental. |
 | What a stream is | One table. |

@@ -1,6 +1,14 @@
 //! The `clyote` command surface for extract and load: argument parsing, adapter composition,
 //! destination registration, and command dispatch. Each command lives in `commands`, and [`run`] is
 //! the whole of it.
+// A closed standard error is not a failure (`errln!`). Before every `mod`, so each has it.
+macro_rules! eprintln {
+    ($($arg:tt)*) => { clyote_core::errln!($($arg)*) };
+}
+macro_rules! eprint {
+    ($($arg:tt)*) => { clyote_core::err!($($arg)*) };
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/command_grammar.rs"]
 mod command_grammar_tests;
@@ -111,6 +119,10 @@ pub(crate) struct Cli {
     /// Print hashes and memory estimates in the lines for people too.
     #[arg(long, global = true)]
     verbose: bool,
+    /// Read the project's `.env` also when the run's state is not on this machine. `serve` never
+    /// reads it.
+    #[arg(long, global = true)]
+    dotenv: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -196,12 +208,14 @@ enum Command {
         #[command(flatten)]
         args: ExportArgs,
     },
-    /// Ask committed tables a question in SQL, writing nothing.
+    /// Ask committed tables in SQL, writing nothing.
     ///
     /// Experimental: one SELECT over the streams of the pipeline and the tables its stages
     /// write. It reads all of each table it names, or refuses.
     Query(QueryArgs),
     /// Extract a past period of a stream again.
+    ///
+    /// It needs the stream, as PIPELINE.STREAM; only `--abandon` takes the pipeline alone.
     Repair(Box<RepairArgs>),
     /// Give up committed state, so that data is read again.
     Reset(ResetArgs),
@@ -839,6 +853,9 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         return code;
     }
     settle_view(&cli);
+    if cli.dotenv {
+        clyote_core::secrets::dotenv::ask();
+    }
     // The exporters start once per process: through the wrapper for a command it observes, through
     // `create manifest --from-registry` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
@@ -921,8 +938,8 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Remove(args) => commands::remove::run(args, cli.json),
         Command::List(args) => commands::list::run(args.command, cli.json),
         Command::Show(args) => commands::show::run(args.command, cli.json),
-        Command::Detect(args) => commands::detect::run(args),
-        Command::Infer(args) => commands::infer::run(args),
+        Command::Detect(args) => commands::detect::run(args, cli.json),
+        Command::Infer(args) => commands::infer::run(args, cli.json),
         Command::Check { name, mut args } => {
             args.execution.json |= cli.json;
             let json = args.execution.json;
@@ -985,11 +1002,15 @@ fn dispatch(cli: Cli) -> ExitCode {
             mut args,
             mut events,
             ..
-        } => match args.name_pipeline(PipelineName { name, selector }, &mut events, cli.json) {
-            Ok(()) if events.asked() => commands::serve::events::listen(&args, &events),
-            Ok(()) => commands::serve::serve(*args),
-            Err(code) => code,
-        },
+        } => {
+            // A server takes its secrets from where it is deployed, never from a `.env`.
+            clyote_core::secrets::dotenv::forbid();
+            match args.name_pipeline(PipelineName { name, selector }, &mut events, cli.json) {
+                Ok(()) if events.asked() => commands::serve::events::listen(&args, &events),
+                Ok(()) => commands::serve::serve(*args),
+                Err(code) => code,
+            }
+        }
         Command::Transform { .. }
         | Command::Enrich { .. }
         | Command::Ops { .. }

@@ -37,7 +37,7 @@ const RUN_SCOPED_EVENTS: [&str; 27] = [
 
 /// Process-scoped events, with the reason they carry no `run_id`. Retry summaries carry a run ID
 /// and belong to RUN_SCOPED_EVENTS; they need no process-scope exemption here.
-const PROCESS_SCOPED_EVENTS: [(&str, &str); 40] = [
+const PROCESS_SCOPED_EVENTS: [(&str, &str); 41] = [
     (
         "clyote_notify_not_delivered",
         "describes a `notify` notice sent after a command ended, or the test of `check --notify`; it names the pipeline and, when one run is meant, that run",
@@ -195,15 +195,19 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 40] = [
         "clyote_parallel_adjusted",
         "describes what a command reads or writes one at a time under `parallel`, said once before its first run has an identifier; it names the pipeline id, a closed reason and the notice only",
     ),
+    (
+        "clyote_secret_expiring",
+        "describes a secret of a Pipeline near or past its expires_on, said once a command and secret before any run identifier; it names the pipeline id, the secret's name and the date, never a value",
+    ),
 ];
 
 /// Calls of the emitter in non-test CLI and runtime source. A new call site must be reviewed:
 /// its event is run-scoped or listed in `PROCESS_SCOPED_EVENTS`, and this count changes with it.
-/// Four of them name their event with a constant of `product::event`, which the scan of literals
+/// Five of them name their event with a constant of `product::event`, which the scan of literals
 /// below does not see: `MORE_PAGES` and `CURSOR_WARNING` are run-scoped, as
-/// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED` and
-/// `NOTIFY_NOT_DELIVERED` are process-scoped.
-const EMIT_SITES: usize = 61;
+/// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED`,
+/// `NOTIFY_NOT_DELIVERED` and `SECRET_EXPIRING` are process-scoped.
+const EMIT_SITES: usize = 62;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {
@@ -341,6 +345,10 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
             (
                 clyote_core::product::event::NOTIFY_NOT_DELIVERED,
                 "event::NOTIFY_NOT_DELIVERED",
+            ),
+            (
+                clyote_core::product::event::SECRET_EXPIRING,
+                "event::SECRET_EXPIRING",
             ),
         ]
         .iter()

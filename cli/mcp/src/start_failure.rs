@@ -10,9 +10,10 @@ use crate::tools::CLYOTE_UNAVAILABLE;
 pub(crate) fn class_of(message: &str) -> &'static str {
     let code = message.split(':').next().unwrap_or_default();
     match code {
-        crate::WORKDIR_INVALID | crate::ALLOW_LIST_INVALID | crate::AUDIT_LOG_REQUIRED => {
-            "arguments"
-        }
+        crate::WORKDIR_INVALID
+        | crate::ALLOW_LIST_INVALID
+        | crate::AUDIT_LOG_REQUIRED
+        | crate::confine::ARGUMENT_INVALID => "arguments",
         crate::AUDIT_LOG_EXPOSED => "configuration",
         crate::SECRET_UNMASKABLE => "secrets",
         crate::AUDIT_LOG_UNWRITABLE | CLYOTE_UNAVAILABLE | companion::UNAVAILABLE => "environment",
@@ -30,6 +31,7 @@ mod tests {
         let refusals = [
             (crate::WORKDIR_INVALID, "arguments"),
             (crate::ALLOW_LIST_INVALID, "arguments"),
+            (crate::confine::ARGUMENT_INVALID, "arguments"),
             (crate::AUDIT_LOG_REQUIRED, "arguments"),
             (crate::AUDIT_LOG_EXPOSED, "configuration"),
             (crate::SECRET_UNMASKABLE, "secrets"),

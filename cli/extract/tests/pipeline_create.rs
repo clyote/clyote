@@ -400,15 +400,16 @@ fn every_missing_required_value_is_named_with_its_flag() {
         "--yes",
     ]);
     let text = refused(&output);
+    // The required secret is not refused: it would be written as a reference to fill.
+    assert!(!text.contains("--source-secret"), "{text}");
     for expected in [
-        "--source-secret api_key=REFERENCE",
         "--source-value start_date=VALUE",
         "--destination-value bucket=VALUE",
         "--destination-value format=VALUE, one of avro, parquet, csv, orc or jsonl",
     ] {
         assert!(text.contains(expected), "{expected} missing from: {text}");
     }
-    assert_eq!(text.matches("CLY-VALUE-REQUIRED").count(), 4, "{text}");
+    assert_eq!(text.matches("CLY-VALUE-REQUIRED").count(), 3, "{text}");
     assert!(!workspace.repo().join("pipelines").exists());
     // With --json the list has the shape of `show manifest --json` values.
     let output = workspace.create(&[
@@ -422,12 +423,12 @@ fn every_missing_required_value_is_named_with_its_flag() {
     ]);
     let text = refused(&output);
     let diagnostics: Vec<Value> = serde_json::from_str(&text).unwrap();
-    assert_eq!(diagnostics.len(), 4, "{text}");
+    assert_eq!(diagnostics.len(), 3, "{text}");
     let first = &diagnostics[0];
     assert_eq!(first["code"], "CLY-VALUE-REQUIRED");
-    assert_eq!(first["value"]["name"], "api_key");
-    assert_eq!(first["value"]["secret"], true);
-    assert_eq!(first["value"]["flag"], "--source-secret api_key=REFERENCE");
+    assert_eq!(first["value"]["name"], "start_date");
+    assert_eq!(first["value"]["secret"], false);
+    assert_eq!(first["value"]["flag"], "--source-value start_date=VALUE");
 }
 
 #[test]
@@ -442,6 +443,10 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
         "--yes",
     ]));
     assert!(text.contains("CLY-MANIFEST-NOT-FOUND"), "{text}");
+    assert!(
+        text.contains("`clyote create manifest nothing --from-registry`"),
+        "{text}"
+    );
     let text = refused(&workspace.create(&[
         "x",
         "--source",
@@ -640,6 +645,46 @@ fn gcs_matches_the_golden_directory_and_the_modeline_resolves() {
     let second = Workspace::new();
     success(&second.create(&flags));
     assert_eq!(files(&repo), files(&second.repo()));
+}
+
+/// `--all --mode incremental` writes `append`; a stream without a cursor is read in full, so its
+/// rows are added again on every run. The command names those streams and what to change.
+#[test]
+fn streams_read_in_full_beside_appended_ones_are_named() {
+    let workspace = Workspace::new();
+    let data = format!("path={}", workspace.0.join("data").display());
+    let github = |name: &str, more: &[&str]| {
+        let mut flags = vec![
+            name,
+            "--source",
+            "github",
+            "--source-value",
+            "owner=example",
+            "--source-value",
+            r#"repositories=["example"]"#,
+            "--destination",
+            "local",
+            "--destination-value",
+            data.as_str(),
+            "--all",
+            "--mode",
+            "incremental",
+            "--yes",
+        ];
+        flags.extend(more);
+        let output = workspace.create(&flags);
+        success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let warning = "Warning: these streams are read in full, so every run adds all their rows again: repositories, commits, releases. To replace their rows instead, set `write_mode: overwrite` on each of them under `streams` in pipelines/chosen/pipeline.yaml.";
+    assert!(github("chosen", &[]).contains(warning));
+    let report: Value = serde_json::from_str(&github("program", &["--json"])).unwrap();
+    assert_eq!(
+        report["warnings"],
+        serde_json::json!([warning.replace("chosen", "program")])
+    );
+    // A write mode that was asked for is written as asked, without the warning.
+    assert!(!github("asked", &["--write-mode", "append"]).contains("Warning:"));
 }
 
 #[test]
@@ -861,6 +906,8 @@ fn placeholder(value: &Value) -> String {
     }
     match value["name"].as_str().unwrap() {
         "path" => "/var/lib/clyote/store".to_owned(),
+        // The repositories of the `github` manifest: a JSON array of names.
+        "repositories" => r#"["example"]"#.to_owned(),
         "bucket" => "example-bucket".to_owned(),
         "host" => "db.example.invalid".to_owned(),
         "project_id" => "example-project".to_owned(),
@@ -927,7 +974,7 @@ fn unpublished_alternative(destination: &str) -> &'static [&'static str] {
 /// and `shared_key` is the method when `auth` is absent.
 #[cfg(feature = "azure")]
 #[test]
-fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
+fn azure_blob_writes_a_reference_to_fill_unless_an_identity_method_is_chosen() {
     const VALUES: [&str; 13] = [
         "blobs",
         "--source",
@@ -949,20 +996,23 @@ fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
         if let Some(auth) = auth {
             flags.extend(["--destination-value", auth]);
         }
-        let refused = workspace.create(&flags);
-        assert!(!refused.status.success(), "{auth:?}");
-        let text = String::from_utf8_lossy(&refused.stdout).into_owned()
-            + &String::from_utf8_lossy(&refused.stderr);
-        assert!(text.contains("CLY-VALUE-REQUIRED"), "{auth:?}: {text}");
-        assert!(
-            text.contains("/extract/destination/secrets/secret"),
-            "{auth:?}: {text}"
+        let output = workspace.create(&flags);
+        success(&output);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            report["references_to_fill"],
+            serde_json::json!([
+                {"role": "destination", "name": "secret", "reference": "env:AZURE_BLOB_SECRET"}
+            ]),
+            "{auth:?}"
         );
+        let pipeline = workspace.repo().join("pipelines/blobs/pipeline.yaml");
+        let written = std::fs::read_to_string(&pipeline).unwrap();
         assert!(
-            text.contains("--destination-secret secret=REFERENCE"),
-            "{auth:?}: {text}"
+            written.contains("secret: env:AZURE_BLOB_SECRET"),
+            "{written}"
         );
-        assert!(!workspace.repo().join("pipelines").exists(), "{auth:?}");
+        success(&validate(&pipeline));
     }
     for auth in ["auth=managed_identity", "auth=workload_identity"] {
         let workspace = Workspace::new();
@@ -982,9 +1032,125 @@ fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
     ));
 }
 
-/// What a source type is created with: the values its manifest requires, a user and a password
-/// where it takes them, and one table where the manifest declares none.
-fn type_source_flags(source: &str) -> Vec<String> {
+/// A database needs its password although its schema cannot require it, since another way to log
+/// in takes its place: the reference is written and listed, as for a required secret.
+#[test]
+fn a_database_password_nobody_gave_is_written_as_a_reference_to_fill() {
+    for (source, built) in [
+        ("postgres", cfg!(feature = "postgres")),
+        ("mysql", cfg!(feature = "mysql")),
+        ("mssql", cfg!(feature = "mssql")),
+    ] {
+        if !built {
+            continue;
+        }
+        let workspace = Workspace::new();
+        let output = workspace.create(&[
+            "orders",
+            "--source",
+            source,
+            "--source-value",
+            "host=db.example.test",
+            "--source-value",
+            "database=app",
+            "--source-value",
+            "username=reader",
+            "--stream",
+            "orders",
+            "--destination",
+            "local",
+            "--destination-value",
+            "path=data",
+            "--destination-value",
+            "format=parquet",
+            "--yes",
+            "--json",
+        ]);
+        success(&output);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let reference = format!("env:{}_PASSWORD", source.to_uppercase());
+        assert_eq!(
+            report["references_to_fill"],
+            serde_json::json!([{"role": "source", "name": "password", "reference": reference}]),
+            "{source}"
+        );
+        let pipeline = workspace.repo().join("pipelines/orders/pipeline.yaml");
+        let written = std::fs::read_to_string(&pipeline).unwrap();
+        assert!(
+            written.contains(&format!("password: {reference}")),
+            "{written}"
+        );
+        success(&validate(&pipeline));
+    }
+}
+
+/// A webhook stream is read incrementally and no other way, so `create pipeline` writes that mode
+/// without being told.
+#[test]
+fn a_webhook_source_is_read_incrementally_without_being_told() {
+    let workspace = Workspace::new();
+    workspace.manifest(
+        "hooks",
+        "api_version: clyote/v1\nkind: manifest\nid: hooks\nversion: 0.1.0\nbase_url: https://api.example.test/\nauth: {type: none}\nconfig_schema:\n  type: object\n  additionalProperties: false\n  required: [signing_secret]\n  properties:\n    signing_secret: {type: string, secret: true}\nstreams:\n  - name: readings\n    schema: {type: object, properties: {sequence: {type: integer}}}\n    streaming:\n      form: webhook\n      records_path: [readings]\n      batch: {max_records: 500, window_seconds: 5}\n      max_event_bytes: 262144\n      max_duration_seconds: 3600\n      webhook:\n        path: /hooks/readings\n        position_field: [sequence]\n        auth: {scheme: hmac, secret: \"{{ config.signing_secret }}\", header: X-Example-Signature, algorithm: sha256, encoding: hex}\n",
+    );
+    success(&workspace.create(&[
+        "readings",
+        "--source",
+        "hooks",
+        "--destination",
+        "local",
+        "--destination-value",
+        "path=data",
+        "--destination-value",
+        "format=parquet",
+        "--yes",
+    ]));
+    let pipeline = workspace.repo().join("pipelines/readings/pipeline.yaml");
+    let written = std::fs::read_to_string(&pipeline).unwrap();
+    assert!(written.contains("sync_mode: incremental"), "{written}");
+    assert!(written.contains("write_mode: append"), "{written}");
+}
+
+/// `files` is read as incremental and takes no `overwrite`: the action says which modes it takes,
+/// not to change a sync mode that would change nothing.
+#[cfg(feature = "files")]
+#[test]
+fn an_overwrite_of_a_files_source_names_the_write_modes_it_takes() {
+    let workspace = Workspace::new();
+    success(&workspace.create(&[
+        "shop",
+        "--source",
+        "files",
+        "--destination",
+        "local",
+        "--destination-value",
+        "path=data",
+        "--destination-value",
+        "format=parquet",
+        "--yes",
+    ]));
+    let pipeline = workspace.repo().join("pipelines/shop/pipeline.yaml");
+    let written = std::fs::read_to_string(&pipeline).unwrap();
+    assert!(written.contains("write_mode: append"), "{written}");
+    std::fs::write(
+        &pipeline,
+        written.replace("write_mode: append", "write_mode: overwrite"),
+    )
+    .unwrap();
+
+    let output = validate(&pipeline);
+
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("A files source is always incremental: use append or append_deduped."),
+        "{said}"
+    );
+}
+
+/// What a shipped source is created with: the values its manifest requires, a user and a password
+/// where it takes them, and for a source type one table where the manifest declares none.
+fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {
     let described = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["show", "manifest", source, "--json"])
         .output()
@@ -1005,7 +1171,7 @@ fn type_source_flags(source: &str) -> Vec<String> {
             flags.push(format!("{name}={}", placeholder(value)));
         }
     }
-    if !matches!(source, "files" | "sheets") {
+    if !api && !matches!(source, "files" | "sheets") {
         flags.extend(["--stream".to_owned(), "orders".to_owned()]);
     }
     flags
@@ -1022,6 +1188,8 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
     success(&sources);
     let sources: Value = serde_json::from_slice(&sources.stdout).unwrap();
     let mut pairs = 0;
+    // Every pair is tried before the test fails, so one run names all that are refused.
+    let mut refused = Vec::new();
     for source in sources["sources"].as_array().unwrap() {
         if source["origin"] != "shipped" {
             continue;
@@ -1031,11 +1199,7 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
         // `local`, and an API manifest into every destination.
         let api = source["kind"] == "manifest";
         let source = source["id"].as_str().unwrap();
-        let of_source = if api {
-            Vec::new()
-        } else {
-            type_source_flags(source)
-        };
+        let of_source = shipped_source_flags(source, api);
         for destination in listed["destinations"].as_array().unwrap() {
             if destination["available"] != true || (!api && destination["id"] != "local") {
                 continue;
@@ -1076,21 +1240,18 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
             }
             let workspace = Workspace::new();
             let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
-            let created = workspace.create(&flags);
-            assert!(
-                created.status.success(),
-                "{source} into {id}: {}",
-                String::from_utf8_lossy(&created.stderr)
-            );
-            let checked = validate(&workspace.repo().join("pipelines/pair/pipeline.yaml"));
-            assert!(
-                checked.status.success(),
-                "{source} into {id}: {}",
-                String::from_utf8_lossy(&checked.stderr)
-            );
+            let mut done = workspace.create(&flags);
+            if done.status.success() {
+                done = validate(&workspace.repo().join("pipelines/pair/pipeline.yaml"));
+            }
+            if !done.status.success() {
+                let said = String::from_utf8_lossy(&done.stderr);
+                refused.push(format!("{source} into {id}: {said}"));
+            }
             pairs += 1;
         }
     }
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
     assert!(pairs >= 2, "pokeapi into local and into gcs at least");
 }
 
@@ -1346,7 +1507,7 @@ fn a_project_keeps_its_own_files_and_its_gitignore_only_gains_lines() {
     assert_eq!(
         std::fs::read_to_string(repo.join(".gitignore")).unwrap(),
         format!(
-            "target/\n{}/\npipelines/*/data/\n",
+            "target/\n{}/\npipelines/*/data/\npipelines/*/*.duckdb*\n.env\n",
             clyote_core::product::PROJECT_DIRECTORY
         )
     );

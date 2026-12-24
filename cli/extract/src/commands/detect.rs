@@ -16,10 +16,23 @@ enum DetectCommand {
     Pagination(manifest::detect_pagination::DetectPaginationArgs),
 }
 
-pub(crate) fn run(args: DetectArgs) -> ExitCode {
+pub(crate) fn run(args: DetectArgs, json: bool) -> ExitCode {
     let DetectCommand::Pagination(mut args) = args.command;
-    if let Err(code) = args.subject.name_pipeline("detect pagination") {
+    if let Err(code) = args.subject.name_pipeline("detect pagination", json) {
         return code;
     }
-    manifest::finish(manifest::detect_pagination::run(args).map(manifest::say_written))
+    if !json {
+        return manifest::finish(manifest::detect_pagination::run(args).map(manifest::say_written));
+    }
+    // The document says it all: no line of a step goes beside it.
+    args.quiet = true;
+    let (stream, plan) = (args.stream.clone(), args.plan);
+    let mut said = manifest::Said::default();
+    let result = manifest::detect_pagination::run_keeping(args, Some(&mut said));
+    manifest::finish_json(result, &said, stream.as_deref(), plan, |before, after| {
+        serde_json::json!({
+            "pagination": after.get("pagination"),
+            "added": before.get("pagination") != after.get("pagination"),
+        })
+    })
 }

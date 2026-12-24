@@ -188,6 +188,41 @@ fn a_secret_answer_must_be_a_reference_and_is_asked_again_until_it_is_one() {
 
 #[cfg(feature = "localfs")]
 #[test]
+fn a_required_secret_nobody_gave_is_written_as_a_reference_named_after_its_field() {
+    for terminal in [false, true] {
+        let bundle = Bundle::new();
+        // At a terminal, an empty answer takes the reference shown.
+        let mut script = Script::new(&[("api_key", &[""])]);
+        let args = bundle.args(&["--source-value", "start_date=2026-01-01"]);
+        let done = create(args, &mut script, terminal)
+            .map_err(|p| p[0].text())
+            .unwrap();
+        assert_eq!(
+            script.asked.len(),
+            usize::from(terminal),
+            "{:?}",
+            script.asked
+        );
+        assert!(
+            script
+                .asked
+                .iter()
+                .all(|q| q.contains("[env:TICKETS_API_KEY]")),
+            "{:?}",
+            script.asked
+        );
+        assert!(written(&bundle).contains("api_key: env:TICKETS_API_KEY"));
+        let last = fill::to_fill_lines(&done);
+        assert!(
+            last.contains("  TICKETS_API_KEY  (source api_key)\n"),
+            "{last}"
+        );
+        assert!(last.contains("NAME=value lines of `.env`"), "{last}");
+    }
+}
+
+#[cfg(feature = "localfs")]
+#[test]
 fn without_a_terminal_nothing_is_asked_and_every_missing_value_is_named() {
     let bundle = Bundle::new();
     let mut script = Script::new(&[
@@ -198,7 +233,8 @@ fn without_a_terminal_nothing_is_asked_and_every_missing_value_is_named() {
         .err()
         .expect("missing values refuse");
     assert!(script.asked.is_empty());
-    assert_eq!(problems.len(), 2);
+    // The secret is not among them: its reference is written for the person to fill.
+    assert_eq!(problems.len(), 1);
     assert!(
         problems
             .iter()
@@ -219,7 +255,7 @@ fn yes_never_asks_even_on_a_terminal() {
         .err()
         .expect("missing values refuse");
     assert!(script.asked.is_empty());
-    assert_eq!(problems.len(), 2);
+    assert_eq!(problems.len(), 1);
 }
 
 #[cfg(feature = "localfs")]
@@ -358,12 +394,30 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
         text.contains("manifests/tickets/manifest.yaml  the source"),
         "{text}"
     );
+    // The project had the manifest: it is used, and only the Pipeline is said to be written.
+    let steps = summary_steps(&done);
+    let line_of = |path: &str| steps.lines().find(|line| line.contains(path)).unwrap();
+    let manifest = line_of("manifests/tickets/manifest.yaml");
+    assert!(manifest.contains("Uses"), "{steps}");
+    assert!(!manifest.contains("Wrote"), "{steps}");
+    assert!(
+        line_of("pipelines/support/pipeline.yaml").contains("Wrote"),
+        "{steps}"
+    );
     assert!(
         text.contains("pipelines/support/pipeline.yaml  connects tickets to local"),
         "{text}"
     );
     assert!(text.contains(" sample support\n"), "{text}");
-    assert!(text.ends_with(" run support\n"), "{text}");
+    // The reference typed is the one the variable is read from, so it is still to set.
+    assert!(
+        text.contains(" run support\n\nSet before running, as environment variables"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("  TICKETS_API_KEY  (source api_key)\n"),
+        "{text}"
+    );
     let command = done.equivalent.expect("the equivalent command is printed");
     assert!(
         command.starts_with("clyote create pipeline support --source tickets"),

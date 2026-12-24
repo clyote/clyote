@@ -40,6 +40,15 @@ const WRITE_ALLOWED: &[(&str, &str, &str)] = &[
     ("release.yml", "release", "contents"),
 ];
 
+/// Jobs whose checkout leaves the token in the git configuration, because a later step of the job
+/// runs `git fetch`: `(workflow file, job id)`. Every other checkout says
+/// `persist-credentials: false`.
+const KEEPS_CREDENTIALS: &[(&str, &str)] = &[
+    ("full-sweep.yml", "package-tests"),
+    ("gate.yml", "feature-group"),
+    ("gate.yml", "gate-test"),
+];
+
 /// Violations the existing workflows have: `(file, job, rule, reason)`. An empty job means the
 /// workflow itself. Remove an entry once its violation is fixed; the test fails while it is stale.
 const KNOWN_GAPS: &[(&str, &str, &str, &str)] = &[];
@@ -236,6 +245,7 @@ fn check_job(file: &str, job_id: &str, job: &Value, found: &mut Vec<Violation>) 
     for step in steps {
         if let Some(uses) = step.get("uses") {
             check_uses(file, job_id, uses, found);
+            check_checkout(file, job_id, step, found);
         }
         if let Some(script) = step.get("run").and_then(Value::as_str) {
             check_run(file, job_id, script, found);
@@ -262,6 +272,24 @@ fn check_uses(file: &str, job: &str, uses: &Value, found: &mut Vec<Violation>) {
         "pinned-uses",
         format!("{reference} is not pinned to a full commit SHA"),
     ));
+}
+
+/// A checkout does not leave the token behind for the later steps of its job.
+fn check_checkout(file: &str, job: &str, step: &Value, found: &mut Vec<Violation>) {
+    let checkout = step["uses"]
+        .as_str()
+        .is_some_and(|uses| uses.starts_with("actions/checkout@"));
+    let keeps = KEEPS_CREDENTIALS
+        .iter()
+        .any(|(f, j)| *f == file && *j == job);
+    if checkout && !keeps && step["with"]["persist-credentials"].as_bool() != Some(false) {
+        found.push(Violation::new(
+            file,
+            job,
+            "persist-credentials",
+            "checkout does not say persist-credentials: false",
+        ));
+    }
 }
 
 fn is_pinned(reference: &str) -> bool {
@@ -482,6 +510,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - run: cargo test --locked
 ";
 
@@ -520,6 +550,14 @@ fn checker_reports_each_rule_on_a_bad_fixture() {
             variant("  pull_request:\n", "  pull_request_target:\n"),
         ),
         ("timeout", variant("    timeout-minutes: 10\n", "")),
+        (
+            "persist-credentials",
+            variant("        with:\n          persist-credentials: false\n", ""),
+        ),
+        (
+            "persist-credentials",
+            variant("persist-credentials: false", "persist-credentials: true"),
+        ),
         ("runs-on", variant("ubuntu-24.04", "ubuntu-latest")),
         (
             "runs-on",
@@ -772,12 +810,28 @@ fn named_packages(script: &str) -> Vec<String> {
     packages
 }
 
-/// The repository files a script names: words that start with a top-level source directory.
+/// The top-level folders whose files a workflow script may name.
+const NAMED_FILE_FOLDERS: [&str; 10] = [
+    "adapters/",
+    "cli/",
+    "core/",
+    "deploy/",
+    "destinations/",
+    "dev/",
+    "docs/",
+    "engine/",
+    "providers/",
+    "sources/",
+];
+
+/// The repository files a script names: words that start with a top-level source directory, without
+/// the punctuation a comment puts after them.
 fn named_files(script: &str) -> Vec<String> {
     script_words(script)
         .into_iter()
+        .map(|word| word.trim_end_matches([':', ',', '.']).to_owned())
         .filter(|word| {
-            ["dev/", "deploy/", "docs/", "sources/", "destinations/"]
+            NAMED_FILE_FOLDERS
                 .iter()
                 .any(|directory| word.starts_with(directory))
                 && !word.contains(['*', '<', '>', '{', '$'])
@@ -893,6 +947,10 @@ fn the_script_readers_find_packages_and_files_and_skip_shell_variables() {
     assert_eq!(
         named_files(script),
         ["dev/scripts/gate.sh", "deploy/release-binaries.txt"]
+    );
+    assert_eq!(
+        named_files("# the tests of adapters/a/b.rs, providers/c/d/e.rs: run cli/f.rs."),
+        ["adapters/a/b.rs", "providers/c/d/e.rs", "cli/f.rs"]
     );
     assert_eq!(
         package_name("[package]\nname = \"clyote\"\n[[bin]]\nname = \"other\"\n").as_deref(),

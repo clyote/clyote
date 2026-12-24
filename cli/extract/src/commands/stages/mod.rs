@@ -407,6 +407,29 @@ pub(crate) fn run(
             }
         }
     }
+    // Every secret the run and its stages read is looked at before the first request, so that a
+    // stage's missing key does not stop the run after the extraction has committed. A run of a
+    // part reads the committed rows and not the source.
+    let running: Vec<(Tool, &str)> = stages
+        .listed(args)
+        .filter(|step| stages.runs(step, args))
+        .map(|step| (step.tool, step.id.as_str()))
+        .collect();
+    let reads_source = stages.extracts(args) || stages.in_place;
+    if let Some(failure) = super::needed::to_run(Some(pipeline), reads_source, &running) {
+        let code = "CLY-SECRET-BACKEND-UNAVAILABLE";
+        crate::commands::notify::not_started(code);
+        host.telemetry
+            .record_start_failure(result::start_failure_class(code, true));
+        return result::start_failed(
+            console,
+            args.json,
+            None,
+            args.idempotency_key.as_deref(),
+            code,
+            Some(failure),
+        );
+    }
     let mut key = None;
     let mut extraction = None;
     let mut tail = Tail::default();
@@ -731,8 +754,10 @@ fn apply<'a>(
             if answer["outputs_written"] == false {
                 unwritten.insert(&step.id);
             }
-            // The stage's own run commits no row: its tables do, each by a run of its own.
-            if answer["idle"] != true && answer["reused"] != true {
+            // The stage's own run commits no row: its tables do, each by a run of its own. An
+            // `overwrite` stage writes them again on a run that read nothing new.
+            let mut wrote = false;
+            if answer["reused"] != true {
                 let outputs = super::status::stage_outputs(
                     pipeline,
                     step,
@@ -741,6 +766,7 @@ fn apply<'a>(
                     host.cancellation,
                 );
                 if !outputs.is_empty() {
+                    wrote = true;
                     entry.insert("outputs".to_owned(), Value::Array(outputs.clone()));
                     answer["outputs"] = Value::Array(outputs);
                 }
@@ -758,6 +784,7 @@ fn apply<'a>(
                 // A step run alone that read nothing may run before the step it reads.
                 if !args.parts.is_empty()
                     && answer["idle"] == true
+                    && !wrote
                     && answer["reused"] != true
                     && let Some(before) = stages.step_before(step)
                 {
@@ -911,6 +938,8 @@ fn copy(answer: &Value, entry: &mut Map<String, Value>) {
         "retryable",
         "retry_class",
         "limit",
+        "message",
+        "rows_failed",
         "provider_calls",
         "cache_hits",
         "cost_usd",
@@ -939,7 +968,7 @@ fn summary(answer: &Value) -> String {
     }
     let mut text = if answer["reused"] == true {
         "already done with this idempotency key.".to_owned()
-    } else if answer["idle"] == true {
+    } else if answer["idle"] == true && answer["outputs"].as_array().is_none_or(Vec::is_empty) {
         "nothing new to read.".to_owned()
     } else {
         let status = answer["status"].as_str().unwrap_or("succeeded");
@@ -958,6 +987,10 @@ fn summary(answer: &Value) -> String {
             None => format!("{status}."),
         }
     };
+    if let (Some(failed), Some(items)) = (answer["rows_failed"].as_u64(), answer["items"].as_u64())
+    {
+        text.push_str(&format!(" {failed} of {items} rows failed."));
+    }
     if let (Some(calls), Some(cost)) = (
         answer["provider_calls"].as_u64(),
         answer["cost_usd"].as_f64(),

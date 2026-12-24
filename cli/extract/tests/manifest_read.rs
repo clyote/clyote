@@ -323,7 +323,7 @@ fn a_secret_without_its_reference_sends_nothing_and_names_the_commands() {
 fn with_the_reference_the_api_is_read_and_the_report_says_what_was_found() {
     let api = Api::start();
     let workspace = Workspace::new();
-    let text = told(&api.create(
+    let output = api.create(
         &workspace,
         "orders=private",
         &[
@@ -333,9 +333,10 @@ fn with_the_reference_the_api_is_read_and_the_report_says_what_was_found() {
             "api_token=env:ORDERS_API_TOKEN",
             "--json",
         ],
-    ));
-    // Standard error is the report alone.
-    let report: Value = serde_json::from_str(text.trim()).unwrap();
+    );
+    assert_eq!(told(&output), "");
+    // Standard output is the report alone.
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["status"], "ok");
     assert_eq!(report["secrets"], json!(["api_token"]));
     assert_eq!(

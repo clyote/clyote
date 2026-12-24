@@ -48,6 +48,8 @@
 #   transform-features
 #                    `clyote-transform-cli` with `events`, `iceberg-rest`, `iceberg` and all features
 #   enrich           `clyote-enrich-engine` and `clyote-enrich-cli`
+#   ops              `clyote-ops` with its defaults: the `clyote` binary holds it with every
+#                    adapter, so the workspace build never runs what it says without one
 #   runtime-core     `clyote-runtime` and `clyote-core`
 #   product-binary   the `clyote` package: the binary with every surface and the slim build without
 #                    them (full), each surface alone and every feature at once (type-checked)
@@ -379,6 +381,11 @@ group_enrich() {
   check_full clyote-enrich-cli --all-features
 }
 
+group_ops() {
+  echo "== clyote-ops with its defaults: the refusals of the adapters it was built without (full)" >&2
+  check_full clyote-ops
+}
+
 group_runtime_core() {
   echo "== clyote-runtime (default and all features in full; gcs, localfs and iceberg-rest type-checked)" >&2
   check_full clyote-runtime --no-default-features
@@ -412,7 +419,7 @@ group_product_binary() {
 # `-` written as `_`. .github/workflows/gate.yml lists the same names; workflow_policy.rs fails
 # when the two differ.
 group_names=(profiles tested-profiles cloud-crates databases adapters every-feature single-adapters transform transform-features
-  enrich runtime-core product-binary)
+  enrich ops runtime-core product-binary)
 
 usage() {
   local IFS='|'

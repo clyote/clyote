@@ -1639,9 +1639,11 @@ fn feature_closure(table: &BTreeMap<String, Vec<String>>, initial: &[String]) ->
     seen
 }
 
-/// The extract-and-load binaries compile every opt-in adapter out by default, and no default
+/// The libraries of the command surfaces compile every opt-in adapter out by default, and no default
 /// feature pulls another adapter's feature. Before this guard, adding `bigquery` to `default`, or
-/// `dep:clyote-bigquery` to `gcs`, passed every other architecture test.
+/// `dep:clyote-bigquery` to `gcs`, passed every other architecture test. The `clyote` executable
+/// holds every adapter but DuckDB, which the release adds (deploy/build-binaries.sh), and never the
+/// crash points of the tests.
 #[test]
 fn extract_and_load_defaults_keep_opt_in_adapters_off() {
     let members = members();
@@ -1668,34 +1670,44 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
         "snowflake",
         "clickhouse",
     ];
-    // The `clyote` executable ships every stable destination and the database sources; its
-    // libraries stay minimal.
-    let shipped_by_clyote = [
-        "azure",
-        "bigquery",
-        "mssql",
-        "mysql",
-        "postgres",
-        "postgres-destination",
-        "s3",
-    ];
+    // What the `clyote` executable leaves to a feature: DuckDB, whose C++ a build has to link, and
+    // what exists for tests only. `local` is DuckDB under another name.
+    let left_out_of_clyote = ["duckdb", "local", "crash-points"];
     for (name, expected) in [
         (
             "clyote",
             &[
+                "aws-secrets",
                 "azure",
+                "biglake",
                 "bigquery",
+                "clickhouse",
+                "databricks",
+                "events",
+                "files",
                 "full",
                 "gcs",
+                "grpc",
                 "http",
+                "iceberg",
+                "iceberg-rest",
+                "kafka",
                 "localfs",
                 "mssql",
                 "mysql",
+                "ops-http",
                 "otel-otlp",
                 "postgres",
                 "postgres-destination",
+                "postgres-iam",
+                "protobuf",
+                "pubsub",
+                "redshift",
                 "s3",
                 "secrets",
+                "sheets",
+                "snowflake",
+                "view",
             ][..],
         ),
         (
@@ -1719,10 +1731,11 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
             "{name}: the default build must stay the minimal one; an opt-in adapter belongs behind its feature"
         );
         let closure = feature_closure(&table, &default);
-        let opt_in: Vec<&str> = opt_in
-            .into_iter()
-            .filter(|feature| name != "clyote" || !shipped_by_clyote.contains(feature))
-            .collect();
+        let opt_in: Vec<&str> = if name == "clyote" {
+            left_out_of_clyote.to_vec()
+        } else {
+            opt_in.to_vec()
+        };
         for feature in &opt_in {
             assert!(
                 !closure.contains(*feature),
@@ -1737,6 +1750,18 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
                 assert!(
                     !entries.contains(&(*off).to_owned()),
                     "{name}: default feature `{feature}` pulls `{off}`"
+                );
+            }
+        }
+        if name == "clyote" {
+            // Every other feature is in the default build: a new adapter has to be added to it, or
+            // be named above as left out.
+            for feature in table.keys().filter(|feature| *feature != "default") {
+                assert!(
+                    closure.contains(feature)
+                        || left_out_of_clyote.contains(&feature.as_str())
+                        || ["cloud-control", "gcp", "otel"].contains(&feature.as_str()),
+                    "clyote: the default build leaves `{feature}` out"
                 );
             }
         }
@@ -4060,7 +4085,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "diagnostic",
-        39,
+        38,
         "a message that quotes a diagnostic code, or the prefix of the codes (`clyote_core::product::diagnostic`); a whole code is a literal that the registry names and `diagnostic_registry` checks, so it is not counted",
     ),
     (
@@ -4095,7 +4120,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        240,
+        239,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -4805,6 +4830,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "execution::secret_class",
     "execution::secret_refs",
     "execution::stream_outputs",
+    "execution::unanswered",
     "expression",
     "file_download",
     "ignored_streams",
@@ -4842,6 +4868,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "template_engine",
     "time",
     "transform",
+    "stderr",
 ];
 
 /// Modules of `clyote-core` that stay in the manifest interpreter. `load`, `validation` and
@@ -4864,6 +4891,7 @@ const SPLIT_INTERPRETER: &[&str] = &[
     "execution::compile_properties",
     "execution::freshness",
     "execution::compile_recovery",
+    "execution::credentials",
     "execution::compile_router",
     "execution::compile_selection",
     "execution::quality_plan",
@@ -4986,6 +5014,8 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::digest",
     "clyote_core::downstream_trigger",
     "clyote_core::dynamic_message",
+    "clyote_core::err",
+    "clyote_core::errln",
     "clyote_core::events",
     "clyote_core::execution",
     "clyote_core::file_download",
@@ -5012,6 +5042,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::telemetry",
     "clyote_core::time",
     "clyote_core::transform",
+    "clyote_core::word_stderr_for_people",
 ];
 
 /// Crates of [`NEUTRAL_CRATES`] that are planned and may have no directory yet: (crate name,
@@ -6646,4 +6677,89 @@ fn the_companion_dependency_rule_bites_on_a_new_adapter_client_and_spares_the_bo
             "clyote-s3-client".to_owned()
         )])
     );
+}
+
+/// A reader that closes the pipe (`| head`) is not a failure, and `println!` panics on it: what a
+/// command writes to standard output goes through `outln!`, `out!` or `print_line` of the runtime.
+#[test]
+fn no_command_writes_to_standard_output_with_println() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    source_files(&root.join("core/runtime/src"), &mut files);
+    for surface in fs::read_dir(root.join("cli")).unwrap() {
+        let sources = surface.unwrap().path().join("src");
+        if sources.is_dir() {
+            source_files(&sources, &mut files);
+        }
+    }
+    assert!(files.len() > 100, "{}", files.len());
+    let mut found = Vec::new();
+    for file in files {
+        let relative = file.strip_prefix(&root).unwrap().display().to_string();
+        let source = fs::read_to_string(&file).unwrap();
+        for line in non_test_source(&source) {
+            let bare = ["println!", "print!"].iter().any(|call| {
+                line.match_indices(call)
+                    .any(|(at, _)| !line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+            });
+            if bare && !line.trim_start().starts_with("//") {
+                found.push(format!("{relative}: {}", line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// `eprintln!` of the standard library panics when the reader of standard error left (`2>&1 | head`),
+/// in the middle of a run too. Each crate root puts one that does not in its place, before its
+/// modules, and code outside those crates calls `errln!` by name.
+#[test]
+fn no_message_on_standard_error_can_stop_a_command() {
+    let root = workspace_root();
+    let shadowed = [
+        "cli/enrich/src/lib.rs",
+        "cli/extract/src/lib.rs",
+        "cli/mcp/src/lib.rs",
+        "cli/ops/src/lib.rs",
+        "cli/transform/src/lib.rs",
+        "core/core/src/lib.rs",
+        "core/runtime/src/lib.rs",
+    ];
+    for relative in shadowed {
+        let source = fs::read_to_string(root.join(relative)).unwrap();
+        let own = source
+            .find("macro_rules! eprintln")
+            .unwrap_or_else(|| panic!("{relative} has no `eprintln!` of its own"));
+        let first = source
+            .lines()
+            .find(|line| line.starts_with("mod ") || line.starts_with("pub mod "))
+            .unwrap();
+        assert!(own < source.find(first).unwrap(), "{relative}");
+    }
+    let mut found = Vec::new();
+    for folder in ["cli", "core", "adapters"] {
+        for member in fs::read_dir(root.join(folder)).unwrap() {
+            let sources = member.unwrap().path().join("src");
+            if !sources.is_dir() {
+                continue;
+            }
+            let library = sources.join("lib.rs");
+            let mut files = Vec::new();
+            source_files(&sources, &mut files);
+            for file in files {
+                let relative = file.strip_prefix(&root).unwrap().display().to_string();
+                let covered = shadowed
+                    .iter()
+                    .any(|own| library == root.join(own) && !relative.ends_with("src/main.rs"));
+                let source = fs::read_to_string(&file).unwrap();
+                for line in non_test_source(&source) {
+                    let bare = line.contains("eprintln!(") || line.contains("eprint!(");
+                    if bare && !covered && !line.trim_start().starts_with("//") {
+                        found.push(format!("{relative}: {}", line.trim()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
 }

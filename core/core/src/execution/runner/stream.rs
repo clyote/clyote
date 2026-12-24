@@ -615,6 +615,18 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             return Ok(self.empty_rows());
         }
         self.run_stream(&stream, index, parent, false)
+            .inspect_err(|error| {
+                execution::credentials::refused(
+                    error,
+                    self.plan.secret_references(),
+                    stream.auth.is_none(),
+                );
+                execution::credentials::unsendable(
+                    error,
+                    self.plan.secret_references(),
+                    &self.config,
+                );
+            })
     }
 
     pub(super) fn prepare_stream(&mut self, index: usize) -> Result<Stream> {

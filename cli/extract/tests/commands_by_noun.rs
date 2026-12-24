@@ -117,7 +117,7 @@ fn json_of(output: &Output) -> Value {
         .unwrap_or_else(|error| panic!("{error}: {} / {}", stdout(output), stderr(output)))
 }
 
-/// The source types whose manifest this build ships, beside `pokeapi`: those it reads.
+/// The source types whose manifest this build ships, beside `github` and `pokeapi`: those it reads.
 fn built_types() -> Vec<&'static str> {
     [
         ("bigquery", cfg!(feature = "bigquery")),
@@ -137,20 +137,33 @@ fn built_types() -> Vec<&'static str> {
 /// Every id `list manifests` has in a bundle that holds the manifests `local`, in its order.
 fn listed(local: &[&'static str]) -> Vec<&'static str> {
     let mut ids = built_types();
-    ids.push("pokeapi");
+    ids.extend(["github", "pokeapi"]);
     ids.extend(local);
     ids.sort_unstable();
     ids.dedup();
     ids
 }
 
-/// The text of `list manifests`: the header, `rows` for the manifests it names, and a row of a
-/// shipped source type for every other id.
+/// The row of the shipped `github` manifest, which no bundle of these tests changes.
+const GITHUB_ROW: &str = "github\t0.1.0\tmanifest\tshipped\t-\t0.1.0\n";
+
+/// The same for `--json`.
+fn github_json() -> Value {
+    json!({"id": "github", "version": "0.1.0", "kind": "manifest",
+    "origin": "shipped", "path": null, "shadows_shipped": false,
+    "versions": [
+        {"version": "0.1.0", "min_clyote": "0.3.1", "date": "2026-12-22", "supported": true}
+    ]})
+}
+
+/// The text of `list manifests`: the header, `rows` for the manifests it names, the row of
+/// `github`, and a row of a shipped source type for every other id.
 fn listing(rows: &[(&str, &str)], local: &[&'static str]) -> String {
     let mut text = "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\n".to_owned();
     for id in listed(local) {
         match rows.iter().find(|(known, _)| *known == id) {
             Some((_, row)) => text.push_str(row),
+            None if id == "github" => text.push_str(GITHUB_ROW),
             None => text.push_str(&format!("{id}\t-\t{id}\tshipped\t-\t-\n")),
         }
     }
@@ -164,6 +177,9 @@ fn sources_json(rows: &[(&str, Value)], local: &[&'static str]) -> Value {
         .map(|id| {
             rows.iter().find(|(known, _)| *known == id).map_or_else(
                 || {
+                    if id == "github" {
+                        return github_json();
+                    }
                     json!({"id": id, "version": null, "kind": id, "origin": "shipped",
                            "path": null, "shadows_shipped": false, "versions": []})
                 },

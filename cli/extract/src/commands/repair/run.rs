@@ -316,9 +316,18 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
             }
         }
         let committed = committed_attempt(&result);
+        // What the source answered, as `run` reports it: with it a refused key is not reported as
+        // something to run again.
+        let http_error = result
+            .as_ref()
+            .ok()
+            .and_then(|(manifest, _)| manifest.http_error.as_ref());
         emit_run_log_events(
             &loaded,
-            log_event(&run_id, &attempt_id, "run", state, error_code, committed),
+            RunLogEvent {
+                http_error,
+                ..log_event(&run_id, &attempt_id, "run", state, error_code, committed)
+            },
         );
         let records = result
             .as_ref()
@@ -340,7 +349,7 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
                 output_objects,
                 duration_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
                 error_code,
-                http_error: None,
+                http_error,
                 execution_failure: None,
                 step_failure: step_failure.as_ref(),
                 history_error: result

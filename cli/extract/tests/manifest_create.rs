@@ -260,10 +260,21 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
             "--json",
         ],
     );
-    let text = succeeded(&created, "create manifest");
-    let report: Value = serde_json::from_str(text.trim()).unwrap();
+    succeeded(&created, "create manifest");
+    // Standard output is the one document, and standard error holds none.
+    let report: Value = serde_json::from_slice(&created.stdout).unwrap();
+    assert!(
+        !String::from_utf8_lossy(&created.stderr).contains('{'),
+        "{}",
+        rendered(&created)
+    );
     assert_eq!(report["status"], "ok");
+    assert_eq!(report["id"], "orders-api");
+    assert_eq!(report["streams"], 1);
+    assert_eq!(report["auth"], "bearer");
     assert_eq!(report["secrets"], serde_json::json!(["api_token"]));
+    assert_eq!(report["content"], workspace.read(MANIFEST).as_str());
+    assert!(report.get("plan").is_none(), "{report}");
     let manifest = yaml(&workspace.read(MANIFEST));
     assert_eq!(manifest["kind"], "manifest");
     assert_eq!(manifest["auth"]["type"], "bearer");
@@ -342,6 +353,22 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
     .unwrap();
 
     // 3. The commands that add pagination and the schema.
+    // A plan of `--json` holds the manifest in the document and writes nothing.
+    let unwritten = workspace.read(MANIFEST);
+    let planned = clyote(
+        &workspace,
+        &["detect", "pagination", "orders-api", "--plan", "--json"],
+    );
+    succeeded(&planned, "detect pagination --plan --json");
+    let planned: Value = serde_json::from_slice(&planned.stdout).unwrap();
+    assert_eq!(planned["plan"], true);
+    assert_eq!(planned["written"], Value::Null);
+    assert_eq!(planned["streams"][0]["pagination"]["type"], "cursor");
+    assert_eq!(planned["streams"][0]["added"], true);
+    let content = yaml(planned["content"].as_str().unwrap());
+    assert_eq!(content["streams"][0]["pagination"]["type"], "cursor");
+    assert_eq!(workspace.read(MANIFEST), unwritten);
+
     let detected = clyote(
         &workspace,
         &["detect", "pagination", "orders-api", "--stream", "orders"],
@@ -507,6 +534,29 @@ fn a_plan_prints_the_manifest_and_writes_nothing() {
     let manifest = yaml(&String::from_utf8_lossy(&created.stdout));
     assert_eq!(manifest["auth"]["param"], "key");
     assert_eq!(manifest["streams"].as_array().unwrap().len(), 2);
+
+    // With `--json` the plan is in the document, under `content`.
+    let planned = clyote(
+        &workspace,
+        &[
+            "create",
+            "manifest",
+            "--offline",
+            "orders-api",
+            "--url",
+            "https://api.example.test/v1/",
+            "--stream",
+            "orders=orders",
+            "--plan",
+            "--json",
+        ],
+    );
+    succeeded(&planned, "create manifest");
+    let report: Value = serde_json::from_slice(&planned.stdout).unwrap();
+    assert_eq!(report["status"], "ok");
+    assert_eq!(report["plan"], true);
+    let content = yaml(report["content"].as_str().unwrap());
+    assert_eq!(content["streams"][0]["name"], "orders", "{content}");
     assert!(
         std::fs::read_dir(&workspace.0)
             .unwrap()
@@ -741,6 +791,39 @@ fn infer_schema_completes_a_manifest_and_replaces_only_when_told() {
         "{}",
         rendered(&asked)
     );
+
+    // With `--json` the answer is one document: what was found, what was written and the text.
+    let document = clyote(&workspace, &["infer", "schema", "orders-api", "--json"]);
+    succeeded(&document, "infer schema --json");
+    let document: Value = serde_json::from_slice(&document.stdout).unwrap();
+    assert_eq!(document["status"], "ok");
+    assert_eq!(document["written"], Value::Null);
+    assert_eq!(document["streams"][0]["name"], "orders");
+    assert_eq!(document["streams"][0]["added"], false);
+    assert!(
+        document["streams"][0]["fields"].as_u64().unwrap() > 0,
+        "{document}"
+    );
+    assert_eq!(document["content"], after.as_str());
+
+    // A refusal is JSON on standard error, and standard output stays empty.
+    let refused = clyote(
+        &workspace,
+        &[
+            "infer",
+            "schema",
+            "orders-api",
+            "--stream",
+            "archive",
+            "--json",
+        ],
+    );
+    assert_eq!(refused.status.code(), Some(2), "{}", rendered(&refused));
+    assert!(refused.stdout.is_empty(), "{}", rendered(&refused));
+    let diagnostics: Value = serde_json::from_slice(&refused.stderr).unwrap();
+    assert_eq!(diagnostics[0]["code"], "CLY-MANIFEST-STREAM-DECLARED");
+    assert_eq!(diagnostics[0]["document"], "source");
+    assert_eq!(diagnostics[0]["path"], "/streams");
 }
 
 #[test]

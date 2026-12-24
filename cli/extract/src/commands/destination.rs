@@ -1,6 +1,8 @@
 //! The destinations of this build (`list destinations`, `show destination`) and the check of the one
 //! a pipeline names, which `check` runs.
+use clyote_core::destinations::Access;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::outln;
 use clyote_runtime::table;
 use std::process::ExitCode;
 
@@ -74,12 +76,11 @@ fn list(json: bool) -> Result<(), String> {
                 item
             })
             .collect();
-        println!(
-            "{}",
-            serde_json::to_string_pretty(
-                &serde_json::json!({"schema_version": 1, "destinations": destinations})
+        clyote_runtime::result::print_line(
+            &serde_json::to_string_pretty(
+                &serde_json::json!({"schema_version": 1, "destinations": destinations}),
             )
-            .expect("a destination list serializes")
+            .expect("a destination list serializes"),
         );
         return Ok(());
     }
@@ -105,7 +106,7 @@ fn list(json: bool) -> Result<(), String> {
         rows,
         table::at_terminal(),
     ) {
-        println!("{line}");
+        clyote_runtime::result::print_line(&line);
     }
     Ok(())
 }
@@ -167,7 +168,7 @@ fn describe(id: &str, json: bool) -> Result<(), String> {
         if let Some(specification) = clyote_core::destinations::specification(&entry.connector) {
             described["specification"] = specification;
         }
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&described).expect("a destination description serializes")
         );
@@ -182,7 +183,7 @@ fn describe(id: &str, json: bool) -> Result<(), String> {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    println!(
+    outln!(
         "destination {} (type {}, {})",
         entry.id,
         entry.connector,
@@ -192,28 +193,34 @@ fn describe(id: &str, json: bool) -> Result<(), String> {
             (false, None) => "not available".to_owned(),
         }
     );
-    println!("\nstability: {}", stability_of(&entry));
-    println!("write modes: {}", words("write_modes"));
-    println!("formats: {}", words("formats"));
-    println!("dual source: {}", flag("dual_source"));
-    println!("cdc supported: {}", flag("cdc_supported"));
-    println!("\nvalues:");
+    outln!("\nstability: {}", stability_of(&entry));
+    outln!("write modes: {}", words("write_modes"));
+    outln!("formats: {}", words("formats"));
+    outln!("dual source: {}", flag("dual_source"));
+    outln!("cdc supported: {}", flag("cdc_supported"));
+    outln!("\nvalues:");
     if values.is_empty() {
-        println!("  none: the manifest asks for no value");
+        outln!("  none: the manifest asks for no value");
     }
     for value in &values {
-        print!("{}", text_of(value));
+        let text = text_of(value);
+        clyote_runtime::result::print_line(text.strip_suffix('\n').unwrap_or(&text));
     }
     Ok(())
 }
 
+/// The destinations a check asked nothing, because their type has no access check: `None` is the
+/// Pipeline's own, `Some` the one of a stage.
+pub(crate) type NotChecked = Vec<Option<String>>;
+
 /// Check access to the destination of a Pipeline. The Pipeline is loaded as `validate` loads
 /// it, so its values are checked against both manifests before the adapter is asked; the adapter
-/// then checks the merged destination and publishes nothing.
+/// then checks the merged destination and publishes nothing. A destination type with no check is
+/// not a failure: it is named in the answer.
 pub(crate) fn check_destination(
     pipeline: Option<&std::path::Path>,
     timeout: std::time::Duration,
-) -> Result<(), String> {
+) -> Result<NotChecked, String> {
     if timeout.is_zero() {
         return Err("CLY-DESTINATION-CHECK-DEADLINE".to_owned());
     }
@@ -221,14 +228,20 @@ pub(crate) fn check_destination(
         .map_err(|failure| failure.to_string().trim_end().to_owned())?;
     let destination: serde_json::Value = serde_json::from_slice(&loaded.destination_bytes)
         .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID".to_owned())?;
-    reach(pipeline, &loaded.destination_type, destination, timeout)?;
+    let mut not_checked = NotChecked::new();
+    if reach(pipeline, &loaded.destination_type, destination, timeout)? == Access::NotChecked {
+        not_checked.push(None);
+    }
     let path = super::selected_pipeline(pipeline)
         .map_err(|failure| failure.to_string().trim_end().to_owned())?;
     for (stage, destination_type, values) in stage_destinations(&path) {
-        reach(Some(&path), &destination_type, values, timeout)
+        let access = reach(Some(&path), &destination_type, values, timeout)
             .map_err(|code| format!("{code}: the destination of stage {stage}"))?;
+        if access == Access::NotChecked {
+            not_checked.push(Some(stage));
+        }
     }
-    Ok(())
+    Ok(not_checked)
 }
 
 /// The destinations the stages of the Pipeline at `path` name for themselves: each stage's id, the
@@ -270,7 +283,7 @@ fn reach(
     destination_type: &str,
     mut destination: serde_json::Value,
     timeout: std::time::Duration,
-) -> Result<(), String> {
+) -> Result<Access, String> {
     // A relative setting, such as the `path` of a local directory, binds to the Pipeline's
     // directory, as the load of a run binds it.
     if let Some(registered) = clyote_core::destinations::registered(destination_type) {

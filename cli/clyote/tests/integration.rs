@@ -10,6 +10,18 @@ use std::process::{Command, Output, Stdio};
 #[path = "stages.rs"]
 mod stages;
 
+#[cfg(all(feature = "ops", feature = "files", feature = "localfs"))]
+#[path = "history_index_remove.rs"]
+mod history_index_remove;
+
+#[cfg(all(feature = "ops", feature = "localfs"))]
+#[path = "argument_refusals.rs"]
+mod argument_refusals;
+
+#[cfg(feature = "localfs")]
+#[path = "unreachable_host.rs"]
+mod unreachable_host;
+
 // The database sources, read through the binary and read back with `export`.
 #[cfg(all(
     feature = "localfs",
@@ -256,4 +268,48 @@ fn help_json_lists_the_commands_of_every_surface() {
     assert_eq!(one.status.code(), Some(0), "{}", text(&one.stderr));
     let one: serde_json::Value = serde_json::from_slice(&one.stdout).expect("JSON");
     assert_eq!(one["commands"].as_array().expect("commands").len(), 1);
+
+    // The global options a surface does not take are named on its commands, and on no other.
+    let refused = |words: &[&str]| {
+        tree["commands"]
+            .as_array()
+            .expect("commands")
+            .iter()
+            .find(|entry| entry["path"] == serde_json::json!(words))
+            .unwrap_or_else(|| panic!("no command {words:?}"))["refused_global_arguments"]
+            .clone()
+    };
+    assert_eq!(
+        refused(&["ops", "clean"]),
+        serde_json::json!(["--log-format", "--verbose", "--dotenv"])
+    );
+    assert_eq!(refused(&["run"]), serde_json::Value::Null);
+}
+
+/// `help <surface> …` prints what `<surface> … --help` prints, at every depth.
+#[cfg(all(feature = "enrich", feature = "ops", feature = "mcp"))]
+#[test]
+fn help_of_a_surface_command_is_its_own_help() {
+    let directory = scratch("surface-help");
+    let clyote = alone(&directory, "clyote");
+    for words in [
+        &["ops"][..],
+        &["ops", "clean"],
+        &["ops", "history", "audit"],
+        &["enrich"],
+        &["enrich", "eval"],
+        &["enrich", "ledger", "release"],
+        &["mcp"],
+        &["mcp", "install"],
+    ] {
+        let asked = run(&clyote, &[&["help"][..], words].concat(), &[]);
+        assert_eq!(
+            asked.status.code(),
+            Some(0),
+            "{words:?}: {}",
+            text(&asked.stderr)
+        );
+        let own = run(&clyote, &[words, &["--help"][..]].concat(), &[]);
+        assert_eq!(text(&asked.stdout), text(&own.stdout), "{words:?}");
+    }
 }

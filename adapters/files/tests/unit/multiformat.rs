@@ -1294,3 +1294,37 @@ fn a_hashed_column_of_a_text_format_is_read_as_the_file_writes_it() {
         assert_eq!(read(typed)[0], expected, "{format:?}");
     }
 }
+
+#[test]
+fn an_xlsx_cell_with_a_malformed_attribute_is_refused() {
+    for attributes in [
+        r#"r="A2" t=inlineStr"#,
+        r#"r="A2" t"#,
+        r#"r="A2" r="B2""#,
+        r#"r="A2" s="&nbsp;""#,
+    ] {
+        let rows = format!(r#"{XLSX_HEADER}<row r="2"><c {attributes}><v>1</v></c></row>"#);
+        let read = read_bytes(
+            crate::format::Format::Xlsx,
+            xlsx_with_rows(&rows),
+            None,
+            16 << 20,
+        );
+        assert_eq!(read, Err(DecodeError::Unreadable), "{attributes}");
+    }
+}
+
+#[test]
+fn an_xlsx_shared_string_reads_its_references_and_cdata() {
+    let rows = format!(
+        r#"{XLSX_HEADER}<row r="2"><c r="A2"><v>1</v></c><c r="B2" t="s"><v>0</v></c></row>"#
+    );
+    let records = read_bytes(
+        crate::format::Format::Xlsx,
+        xlsx_with_shared_strings(&rows, &["a &amp; b &#65; <![CDATA[<x>]]>"]),
+        None,
+        16 << 20,
+    )
+    .expect("a workbook");
+    assert_eq!(records[0]["name"], json!("a & b A <x>"));
+}

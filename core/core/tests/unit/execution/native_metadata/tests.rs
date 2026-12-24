@@ -307,3 +307,29 @@ fn what_the_source_replaced_is_named_by_the_raw_id_of_the_mapped_row() {
     // The first row came from the source with no `amount`: nothing was replaced there.
     assert_eq!(nulled.null_in_source["amount"], 1);
 }
+
+/// What a run read of each stream is noted apart from what the destination counts.
+#[test]
+fn the_records_read_of_each_stream_are_noted() {
+    let plan = plan(false, false);
+    let stream = plan.selected_stream_descriptors()[0].stream_key.clone();
+    let mut rows = Rows::default();
+    let _ = crate::run_progress::take_read();
+    let mut bridge = NativeMetadataSink::new(&plan, &mut rows, BTreeMap::new());
+    bridge.page(0, &[json!({"id":1}), json!({"id":2})]).unwrap();
+    bridge.owned_page(0, vec![json!({"id":3})]).unwrap();
+    bridge.report_nulled(&mut crate::execution::ExecutionReport::default());
+    assert_eq!(
+        crate::run_progress::take_read(),
+        BTreeMap::from([(stream.clone(), 3)])
+    );
+
+    // A stream that read nothing says 0, and the note is taken once.
+    let mut bridge = NativeMetadataSink::new(&plan, &mut rows, BTreeMap::new());
+    bridge.report_nulled(&mut crate::execution::ExecutionReport::default());
+    assert_eq!(
+        crate::run_progress::take_read(),
+        BTreeMap::from([(stream, 0)])
+    );
+    assert!(crate::run_progress::take_read().is_empty());
+}

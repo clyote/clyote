@@ -2,7 +2,7 @@
 //! one tool: `run`, `validate`, `sample` and `status` cover the stages of a Pipeline too. A tool
 //! checks its arguments, keeps every path inside the working directory, runs the command with its
 //! own flags and hands back what it printed. No tool extracts, validates or writes by itself.
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -15,12 +15,15 @@ use crate::child::{Captured, Ended, Running};
 use crate::companion::{self, Companion, Executables};
 use crate::confine::{ARGUMENT_INVALID, Refusal, Use, Workdir};
 use crate::guard::{self, Admitted, Class, Policy};
+use crate::part;
 use crate::redact::Mask;
 use crate::report::{Shape, output_codes, report};
 
 mod catalog;
+mod environment;
 mod export;
 mod help;
+mod listing;
 mod maintenance;
 mod manifest;
 mod output;
@@ -30,6 +33,8 @@ mod run;
 mod summary;
 pub(crate) use catalog::TOOLS;
 use catalog::path_flag;
+pub(crate) use environment::{ChildEnvironment, command_for};
+use listing::list_pipelines;
 use maintenance::{
     command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_migrate,
     ops_repartition, repair,
@@ -38,9 +43,9 @@ use manifest::{create_manifest, detect_pagination, infer_schema};
 pub(crate) use output::catalog as output_schema_catalog;
 pub(crate) use output::offered as output_schemas_offered;
 use refusal::{Dispatched, NOT_REFUSED, UNKNOWN_TOOL, refuse};
-use run::{approved_enrich, reset_state, run, taxonomy_propose};
+use run::{approved_enrich, reset_state, run, say_unasked, taxonomy_propose, unapproved_models};
 pub(crate) use summary::LEADING;
-use summary::{DETAILS, EnrichStages, summarize};
+use summary::{DETAILS, described};
 
 pub(crate) const EFFECTS_DISABLED: &str = "CLY-MCP-EFFECTS-DISABLED";
 /// The argument by which a tool that drafts or completes a manifest writes its file. Only a server
@@ -269,6 +274,12 @@ impl Tool {
             | "enrich_taxonomy_propose" => Some("plan"),
             _ => None,
         }
+    }
+
+    /// Whether a tool that reads has an argument with an effect: `notify` of `check` sends a
+    /// notice, and `delete` of `ops_clean` removes.
+    fn has_effect_argument(&self) -> bool {
+        matches!(self.name, "check" | "ops_clean")
     }
 
     fn takes_write(&self) -> bool {
@@ -646,9 +657,11 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
         })
         .map(|tool| {
             let mut schema = input_schema(tool, server.allow_effects);
-            // A tool that writes with `write` (`create_manifest` also with `from_registry`).
-            let mut reads =
-                !tool.class.has_effect() && !(server.allow_effects && tool.takes_write());
+            // An annotation holds for the worst the tool can do: a tool that writes with `write`
+            // (`create_manifest` also with `from_registry`), or that has an effect with another
+            // argument, reads only where the server offers no effect.
+            let mut reads = !tool.class.has_effect()
+                && !(server.allow_effects && (tool.takes_write() || tool.has_effect_argument()));
             // A server without effects deletes nothing, whatever a tool can do with them.
             let destructive = server.allow_effects
                 && (tool.class.is_destructive() || tool.accepts_conditional_confirmation());
@@ -730,7 +743,11 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         "clyote-mcp.tool.call",
         &[("tool.effect", span_effect(tool, arguments))],
     );
-    // A call with an effect is recorded before it runs, and does not run when that fails.
+    // A call with an effect is recorded before it runs, and does not run when that fails. The
+    // values of `.env` are masked before any line is written.
+    server
+        .mask
+        .add_dotenv_named(server.workdir.root(), arguments);
     let Ok(intent) = audit::begin(server, &call) else {
         let (mut called, label) = refuse(audit::failure());
         described(server, tool, arguments, &mut called);
@@ -740,11 +757,16 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         );
         return called;
     };
-    let (mut called, refusal) = match malformed {
-        Some(reason) => (Called::Invalid(reason), ARGUMENT_INVALID),
-        None => dispatch(server, name, arguments, id),
+    // `pipeline` as NAME.PART: the call is read as one that gives the part by its argument.
+    let parts = tool.map_or(Ok(None), |tool| part::arguments(server, tool, arguments));
+    let split = parts.as_ref().ok().and_then(Option::as_ref);
+    let read = split.unwrap_or(arguments);
+    let (mut called, refusal) = match (malformed, &parts) {
+        (Some(reason), _) => (Called::Invalid(reason), ARGUMENT_INVALID),
+        (None, Err(refusal)) => refuse(refusal.clone()),
+        (None, Ok(_)) => dispatch(server, name, read, id),
     };
-    described(server, tool, arguments, &mut called);
+    described(server, tool, read, &mut called);
     operation.finish_with(
         match &called {
             Called::Reply(reply) if !reply.is_error => "succeeded",
@@ -763,36 +785,6 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         audit.record(&server.mask, &call, &called, intent.as_deref());
     }
     called
-}
-
-/// Lead a reply with what the agent needs to decide.
-fn described(
-    server: &Server,
-    tool: Option<&Tool>,
-    arguments: &Map<String, Value>,
-    called: &mut Called,
-) {
-    if let (Some(tool), Called::Reply(reply)) = (tool, called) {
-        let detailed = tool
-            .properties
-            .iter()
-            .any(|property| property.name == DETAILS);
-        let enrich = if reply.is_error {
-            EnrichStages::default()
-        } else {
-            let root = server.workdir.root();
-            EnrichStages::of(tool.name, root, arguments, run::approved_pin(server))
-        };
-        summarize(
-            tool.name,
-            detailed,
-            server.allow_effects,
-            arguments,
-            &enrich,
-            reply,
-        );
-        summary::status_for_the_person(server.workdir.root(), arguments, reply);
-    }
 }
 
 fn missing_feature(server: &Server, tool: &Tool) -> Option<&'static str> {
@@ -855,6 +847,9 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
     let result = Arguments::checked(tool, arguments)
         .and_then(|arguments| {
             let admitted = guard::admit(server, tool, &arguments, class)?;
+            server
+                .mask
+                .add_dotenv(server.workdir.root(), admitted.every_path());
             Ok((arguments, admitted))
         })
         .map_err(Stop::from)
@@ -864,68 +859,6 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
         Err(Stop::Refused(refusal)) => refuse(refusal),
         Err(Stop::Cancelled) => (Called::Cancelled, NOT_REFUSED),
     }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum ChildEnvironment {
-    Probe,
-    Clyote,
-    Status { cloud: bool },
-    Companion,
-}
-
-impl ChildEnvironment {
-    fn allows(self, name: &OsStr) -> bool {
-        if crate::BASE_ENVIRONMENT.iter().any(|base| name == *base) {
-            return true;
-        }
-        let name = name.to_str();
-        let cloud = matches!(
-            name,
-            Some("GOOGLE_APPLICATION_CREDENTIALS" | "GOOGLE_CLOUD_QUOTA_PROJECT" | "HOME")
-        );
-        match self {
-            Self::Probe => false,
-            Self::Clyote => true,
-            Self::Status { cloud: enabled } => {
-                enabled && (cloud || name == Some(clyote_core::product::env::CONTROL_BUCKET))
-            }
-            Self::Companion => {
-                cloud
-                    || name.is_some_and(|name| name.starts_with("OTEL_EXPORTER_OTLP_"))
-                    || matches!(
-                        name,
-                        Some(
-                            clyote_core::product::env::PIPELINE_CONFIG_SHA256
-                                | clyote_core::product::env::TOKEN_LIMIT
-                                | clyote_core::product::env::TOKEN_LIMIT_PERIOD
-                                | clyote_core::product::env::TOKEN_LEDGER
-                                | clyote_core::product::env::INSTANCE_MEMORY_BYTES
-                                | clyote_core::product::env::DEDUP_SPILL_DIR
-                                | clyote_core::product::env::DEDUP_SPILL_MAX_BYTES
-                                | "OTEL_SDK_DISABLED"
-                        )
-                    )
-            }
-        }
-    }
-}
-
-/// Run an installed binary in the working directory with only the environment for its command.
-pub(crate) fn command_for(
-    server: &Server,
-    program: &Located,
-    environment: ChildEnvironment,
-) -> Command {
-    let mut command = program.command();
-    command.current_dir(server.workdir.root()).env_clear().envs(
-        server
-            .environment
-            .iter()
-            .filter(|(name, _)| environment.allows(name))
-            .map(|(name, value)| (name, value)),
-    );
-    command
 }
 
 /// Runs `program` with `argv` for request `id` and waits for it. A program that does not start is
@@ -1278,7 +1211,20 @@ fn check(
     if !server.allow_effects {
         extra.push("--only=source".into());
     }
-    source_command(server, id, admitted, &["check"], extra)
+    // A model key goes only to a Pipeline the operator approved by digest, which a check is not.
+    extra.push("--keyless-models".into());
+    // Where the operator approved a Pipeline, the address another one names is not asked.
+    let unasked = if server.allow_effects {
+        unapproved_models(server, admitted.pipeline())
+    } else {
+        Vec::new()
+    };
+    if !unasked.is_empty() {
+        extra.push("--no-models".into());
+    }
+    let mut reply = source_command(server, id, admitted, &["check"], extra)?;
+    say_unasked(&mut reply.body, &unasked);
+    Ok(reply)
 }
 
 fn create_pipeline(
@@ -1305,6 +1251,11 @@ fn create_pipeline(
     ] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
+    // A plan writes nothing, so it needs no `force` to say what a call would write.
+    let planned = arguments.value("plan") == Some(&Value::Bool(true));
+    if planned && arguments.value("force") != Some(&Value::Bool(true)) {
+        argv.push("--force".into());
+    }
     // The name is the command's NAME: after `--`, a text that starts with a dash is never a flag.
     if let Some(name) = arguments.text("name") {
         argv.push("--".into());
@@ -1312,7 +1263,7 @@ fn create_pipeline(
     }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
     // A plan writes nothing in the bundle, its scratch files included.
-    if arguments.value("plan") != Some(&Value::Bool(true)) {
+    if !planned {
         for variable in ["TMPDIR", "TMP", "TEMP"] {
             command.env(variable, admitted.path("dir"));
         }
@@ -1357,7 +1308,8 @@ fn show_manifest(
     } else {
         argv.push(file.into());
     }
-    Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
+    let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
+    Ok(report(captured, Shape::Json))
 }
 
 /// What reads the commit pointer of a destination: the environment has the credentials of the
@@ -1488,7 +1440,8 @@ fn create_stage(
         argv.push("--".into());
         argv.push(name.into());
     }
-    Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
+    let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
+    Ok(report(captured, Shape::Json))
 }
 
 #[cfg(test)]
@@ -1497,6 +1450,7 @@ mod tests {
     use super::refusal::{REFUSAL_CODES, REFUSED_OTHER, refusal_label};
     use super::run::check_enrich_pipeline;
     use super::*;
+    use std::ffi::OsStr;
 
     #[test]
     fn a_span_names_the_effective_effect_of_a_conditional_tool() {
@@ -1552,6 +1506,22 @@ mod tests {
         assert!(!ChildEnvironment::Companion.allows(credential));
         assert!(!ChildEnvironment::Status { cloud: true }.allows(credential));
         assert!(!ChildEnvironment::Probe.allows(credential));
+        // Only the command that reads a source reads `.env` and `env:` variables. The list of
+        // names it is given is one of the variables of the server.
+        let names = clyote_core::product::env::DOTENV_NAMES;
+        assert!(ChildEnvironment::Clyote.allows(OsStr::new(names)));
+        assert!(ChildEnvironment::Clyote.overrides().is_empty());
+        for other in [
+            ChildEnvironment::Probe,
+            ChildEnvironment::Status { cloud: true },
+            ChildEnvironment::Companion,
+        ] {
+            assert!(!other.allows(OsStr::new(names)));
+            assert_eq!(
+                other.overrides(),
+                [(clyote_core::product::env::DOTENV, "off"), (names, "")]
+            );
+        }
         let adc = OsStr::new("GOOGLE_APPLICATION_CREDENTIALS");
         assert!(ChildEnvironment::Companion.allows(adc));
         assert!(ChildEnvironment::Status { cloud: true }.allows(adc));
@@ -1572,6 +1542,141 @@ mod tests {
             );
             assert!(!ChildEnvironment::Probe.allows(OsStr::new(name)), "{name}");
         }
+        // Without the secrets: what the operator passed on stays, such as a proxy.
+        let mut server = plain_server();
+        server.environment = vec![
+            ("SOURCE_API_TOKEN".into(), "value".into()),
+            ("HTTPS_PROXY".into(), "http://proxy.example".into()),
+            (names.into(), "SOURCE_API_TOKEN".into()),
+        ];
+        let program = crate::companion::beside("/bin/sh");
+        let given = |environment| -> Vec<String> {
+            command_for(&server, &program, environment)
+                .get_envs()
+                .filter(|(_, value)| value.is_some_and(|value| !value.is_empty()))
+                .filter_map(|(name, _)| name.to_str().map(str::to_owned))
+                .collect()
+        };
+        let unkeyed = given(ChildEnvironment::Unkeyed);
+        assert!(
+            unkeyed.iter().any(|name| name == "HTTPS_PROXY"),
+            "{unkeyed:?}"
+        );
+        assert!(!unkeyed.iter().any(|name| name == "SOURCE_API_TOKEN"));
+        assert!(!unkeyed.iter().any(|name| name == names));
+        let keyed = given(ChildEnvironment::Clyote);
+        assert!(
+            keyed.iter().any(|name| name == "SOURCE_API_TOKEN"),
+            "{keyed:?}"
+        );
+    }
+
+    /// A server with effects over a fresh directory, whose `clyote` is a shell that runs the file
+    /// named after the first word of each command.
+    #[cfg(unix)]
+    fn shell_server(name: &str, files: &[(&str, &str)]) -> (std::path::PathBuf, Server) {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (file, text) in files {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let mut server = plain_server();
+        server.workdir = Workdir::open(&dir).unwrap();
+        server.allow_effects = true;
+        server.clyote = crate::companion::beside("/bin/sh");
+        (dir, server)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_that_reads_no_source_is_given_no_secret() {
+        let script = "/usr/bin/env >> env.txt\necho '{}'\n";
+        let (dir, mut server) = shell_server(
+            "no-secret",
+            &[
+                ("show", script),
+                ("help", script),
+                ("create", script),
+                (
+                    "pipelines/orders/pipeline.yaml",
+                    "api_version: clyote/v1\nkind: pipeline\nid: orders\n",
+                ),
+            ],
+        );
+        let names = clyote_core::product::env::DOTENV_NAMES;
+        server.environment = vec![
+            ("SOURCE_API_TOKEN".into(), "madeup-source-value".into()),
+            (names.into(), "SOURCE_API_TOKEN".into()),
+        ];
+        for (name, arguments) in [
+            ("show_manifest", json!({"name": "pokeapi"})),
+            ("help", json!({})),
+            (
+                "create_stage",
+                json!({"pipeline": "pipelines/orders/pipeline.yaml", "kind": "transform"}),
+            ),
+            (
+                "create_manifest",
+                json!({"name": "orders-api", "url": "https://api.example/"}),
+            ),
+        ] {
+            let arguments = arguments.as_object().unwrap();
+            let (_, label) = dispatch(&server, name, arguments, &json!(1));
+            assert_eq!(label, NOT_REFUSED, "{name}");
+        }
+        let seen = std::fs::read_to_string(dir.join("env.txt")).unwrap();
+        assert!(!seen.contains("madeup-source-value"), "{seen}");
+        let off = format!("{}=off", clyote_core::product::env::DOTENV);
+        assert_eq!(
+            seen.lines().filter(|line| *line == off).count(),
+            4,
+            "{seen}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn check_asks_no_model_server_of_a_pipeline_that_was_not_approved() {
+        let pipeline = "api_version: clyote/v1\nkind: pipeline\nid: orders\nenrich:\n  notes:\n    model: {provider: chat_completions, endpoint: 'https://model.example/v1'}\n  keyed:\n    model: {provider: ollama, api_key_secret: 'env:MODEL_KEY'}\n  cloud:\n    model: {provider: vertex}\n";
+        let (dir, mut server) = shell_server(
+            "unapproved",
+            &[
+                ("check", "echo \"$@\" >> argv.txt\necho '{\"records\":0}'\n"),
+                ("orders.yaml", pipeline),
+            ],
+        );
+        let file = dir.join("orders.yaml");
+        let approve = |server: &mut Server, pin: &str| {
+            server.environment = vec![(
+                clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256.into(),
+                pin.into(),
+            )];
+        };
+        // No approval in use, and an approved Pipeline: each server is asked, as before.
+        assert!(unapproved_models(&server, &file).is_empty());
+        approve(
+            &mut server,
+            &clyote_core::digest::sha256_hex(pipeline.as_bytes()),
+        );
+        assert!(unapproved_models(&server, &file).is_empty());
+        approve(&mut server, &"0".repeat(64));
+        assert_eq!(unapproved_models(&server, &file), ["notes"]);
+        let arguments = json!({"pipeline": "orders.yaml"});
+        let (called, _) = dispatch(&server, "check", arguments.as_object().unwrap(), &json!(1));
+        let Called::Reply(reply) = called else {
+            panic!("the command answers")
+        };
+        let argv = std::fs::read_to_string(dir.join("argv.txt")).unwrap();
+        assert!(argv.contains("--no-models"), "{argv}");
+        let models = &reply.body["output"]["models"];
+        assert_eq!(models[0]["stage"], "notes", "{}", reply.body);
+        assert_eq!(models[0]["status"], "not_asked");
+        let why = models[0]["message"].as_str().unwrap();
+        assert!(why.contains(clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn captured(exit_code: i32, stdout: &str, stderr: &str) -> Captured {
@@ -1622,6 +1727,28 @@ mod tests {
         let reply = manifest_with_report(captured(0, "kind: manifest\n", warning));
         assert!(reply.body.get("report").is_none(), "{}", reply.body);
         assert_eq!(reply.body["events"][0]["severity"], "WARNING");
+    }
+
+    #[test]
+    fn the_report_and_the_manifest_come_from_one_document_of_standard_output() {
+        let warning =
+            r#"{"severity":"WARNING","level":"WARN","message":"clyote_telemetry_exporter_failed"}"#;
+        let document = r#"{"status":"ok","id":"orders-api","streams":2,"auth":"bearer","secrets":["api_token"],"plan":true,"content":"kind: manifest\n"}"#;
+        let reply = manifest_with_report(captured(0, document, warning));
+        assert_eq!(reply.body["manifest"], "kind: manifest\n");
+        assert_eq!(
+            reply.body["report"],
+            json!({"status":"ok","id":"orders-api","streams":2,"auth":"bearer","secrets":["api_token"]})
+        );
+        assert_eq!(reply.body["events"][0]["severity"], "WARNING");
+        // A refusal with its code is a diagnostic and the report.
+        let refusal = r#"{"status":"error","code":"CLY-MANIFEST-NOT-FOUND","message":"m"}"#;
+        let reply = manifest_with_report(captured(2, "", refusal));
+        assert_eq!(reply.body["report"]["status"], "error", "{}", reply.body);
+        assert_eq!(
+            reply.body["diagnostics"][0]["code"],
+            "CLY-MANIFEST-NOT-FOUND"
+        );
     }
 
     #[test]
@@ -1806,6 +1933,14 @@ mod tests {
             "It starts this server, which no tool can start.",
         ),
         (
+            "clyote mcp install",
+            "It writes the configuration of an AI client on the person's machine: the person runs it.",
+        ),
+        (
+            "clyote mcp remove",
+            "It changes the configuration of an AI client on the person's machine: the person runs it.",
+        ),
+        (
             "clyote transform completions",
             "Shell setup is performed outside MCP.",
         ),
@@ -1823,11 +1958,11 @@ mod tests {
         ),
     ];
 
-    /// The leaf commands of `clyote`, `clyote-transform`, `clyote enrich` and `clyote ops` against
-    /// the catalog and the table of `docs/operations/mcp.md`, in both directions.
+    /// The leaf commands of `clyote`, `clyote-transform`, `clyote enrich`, `clyote ops` and
+    /// `clyote mcp` against the catalog and the table of `docs/operations/mcp.md`, in both directions.
     ///
     /// The binaries are crates of their own with no library, so the server cannot call their
-    /// `Cli::command()`. It reads the four `help --json` goldens instead. Each binary's own help
+    /// `Cli::command()`. It reads the five `help --json` goldens instead. Each binary's own help
     /// test compares its real `help --json` (the walk of its clap tree, hidden commands left out)
     /// with its golden, so a command added to a tree changes the golden, and the golden then
     /// reaches this test. The chain is a gap in a build that turns off the golden comparison
@@ -1839,6 +1974,7 @@ mod tests {
             include_str!("../../transform/tests/fixtures/help/transform-help.golden.json"),
             include_str!("../../enrich/tests/fixtures/help/enrich-help.golden.json"),
             include_str!("../../ops/tests/fixtures/help/clyote-ops-help.golden.json"),
+            include_str!("../tests/fixtures/help/clyote-mcp-help.golden.json"),
         ];
         let doc = include_str!("../../../docs/operations/mcp.md");
         let mut rows = std::collections::BTreeMap::new();
@@ -1868,6 +2004,10 @@ mod tests {
                     .iter()
                     .map(|word| word.as_str().unwrap())
                     .collect();
+                // The server itself has its row in the tree of `clyote`.
+                if path.is_empty() {
+                    continue;
+                }
                 let command = format!("{binary} {}", path.join(" "));
                 let row = rows
                     .remove(command.as_str())
@@ -1878,6 +2018,7 @@ mod tests {
                     "clyote transform" => ("transform_", Some(Companion::Transform)),
                     "clyote enrich" => ("enrich_", Some(Companion::Enrich)),
                     "clyote ops" => ("ops_", Some(Companion::Ops)),
+                    "clyote mcp" => ("mcp_", None),
                     _ => panic!("unexpected binary {binary}"),
                 };
                 let expected = format!("{prefix}{verb}");
@@ -3076,5 +3217,26 @@ mod tests {
         assert_eq!(reply.body["diagnostics"][0]["code"], guard::NOT_ALLOWED);
         let (_, other) = refuse(Refusal::new("CLY-MCP-NEW-CODE", "", "x"));
         assert_eq!(other, REFUSED_OTHER);
+    }
+
+    /// A tool that some argument gives an effect is one the listing does not call read-only.
+    #[test]
+    fn a_tool_that_can_have_an_effect_is_not_listed_as_read_only() {
+        for tool in TOOLS {
+            let all: Map<String, Value> = (tool.properties.iter())
+                .filter(|property| {
+                    matches!(property.kind, Kind::Boolean) && property.name != "plan"
+                })
+                .map(|property| (property.name.to_owned(), json!(true)))
+                .collect();
+            assert!(
+                !tool.class_for(&all).has_effect()
+                    || tool.class.has_effect()
+                    || tool.takes_write()
+                    || tool.has_effect_argument(),
+                "{}",
+                tool.name
+            );
+        }
     }
 }

@@ -24,6 +24,7 @@ pub(super) fn read_source_documents(
 ) -> Result<(Original, Value, ManifestPolicy, Option<OverlayMetadata>), ValidationFailure> {
     let manifest_policy = ManifestPolicy::active();
     let source_bytes = read_config_file(source_path, "source")?;
+    crate::secrets::dotenv::manifest_at(source_path);
     let (original_source, source, applied_overlay) =
         prepare_source_documents(&source_bytes, source_path, manifest_policy, pipeline)?;
     Ok((original_source, source, manifest_policy, applied_overlay))

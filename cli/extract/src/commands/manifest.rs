@@ -78,7 +78,7 @@ pub(super) fn write_or_print_manifest(
         output
     };
     let Some(target_path) = target else {
-        print!("{yaml_text}");
+        clyote_runtime::out!("{yaml_text}");
         return Ok(());
     };
     let temp_path = stage_manifest(target_path, yaml_text)?;
@@ -103,6 +103,19 @@ pub(super) struct Completed<'a> {
     pub(super) print_unchanged: bool,
 }
 
+/// What `detect` and `infer` keep of their work for the document of `--json`, which holds the
+/// manifest instead of printing it.
+#[derive(Default)]
+pub(crate) struct Said {
+    pub(super) manifest: std::path::PathBuf,
+    pub(super) before: Value,
+    pub(super) after: Value,
+    /// The manifest as written, or as it would be.
+    pub(super) content: String,
+    /// The streams that failed while others were completed.
+    pub(super) errors: Vec<String>,
+}
+
 /// Where `detect` and `infer` put the completed manifest: into the file it was read from, in the
 /// file `out` names, or with `plan` on standard output. The file read is not touched when nothing
 /// changed. The manifest is checked against `selected` first. `Ok` names the file written.
@@ -112,6 +125,7 @@ pub(super) fn write_completed(
     plan: bool,
     completed: Completed<'_>,
     selected: &Value,
+    mut said: Option<&mut Said>,
 ) -> Result<Option<std::path::PathBuf>, String> {
     let Completed {
         before,
@@ -120,17 +134,24 @@ pub(super) fn write_completed(
         notes,
         print_unchanged,
     } = completed;
-    let in_place = !plan && out.is_none();
-    if in_place && before == after {
-        return Ok(None);
+    if let Some(said) = said.as_deref_mut() {
+        said.manifest = source_path.to_path_buf();
+        said.before = before.clone();
+        said.after = after.clone();
     }
+    let in_place = !plan && out.is_none();
     // A plan with nothing to add shows no manifest: the file says it already.
     let nothing = before == after && header.is_empty() && notes.is_empty();
-    if plan && !print_unchanged && nothing {
+    let unchanged = (in_place && before == after) || (plan && !print_unchanged && nothing);
+    if unchanged && said.is_none() {
         return Ok(None);
     }
     let text = std::fs::read_to_string(source_path)
         .map_err(|_| format!("{} could not be read again.", source_path.display()))?;
+    if let Some(said) = said.as_deref_mut().filter(|_| unchanged) {
+        said.content = text;
+        return Ok(None);
+    }
     let written = edit::rewrite(source_path, &text, before, after, in_place)?;
     if before != after {
         validate_manifest_offline(source_path, &written, selected)?;
@@ -143,7 +164,13 @@ pub(super) fn write_completed(
     } else {
         format!("{header}{}", annotate(&written, notes))
     };
-    write_or_print_manifest(source_path, out.as_deref(), in_place, &written)?;
+    if let Some(said) = said.as_deref_mut() {
+        said.content.clone_from(&written);
+    }
+    // With `--json` a plan prints nothing of its own: the document holds the manifest.
+    if !(plan && said.is_some()) {
+        write_or_print_manifest(source_path, out.as_deref(), in_place, &written)?;
+    }
     Ok((!plan).then(|| out.unwrap_or_else(|| source_path.to_path_buf())))
 }
 
@@ -189,6 +216,96 @@ pub(super) fn say_written(written: Option<std::path::PathBuf>) {
         }
         None => eprintln!("Nothing was written."),
     }
+}
+
+/// The end of `detect` and `infer` with `--json`: one document on standard output, or the refusal
+/// as JSON on standard error. `found` says of one stream what the manifest holds of it now and
+/// whether the command added it.
+pub(super) fn finish_json(
+    result: Result<Option<std::path::PathBuf>, String>,
+    said: &Said,
+    stream: Option<&str>,
+    plan: bool,
+    found: impl Fn(&Value, &Value) -> Value,
+) -> ExitCode {
+    let written = match result {
+        Ok(written) => written,
+        Err(message) => {
+            eprintln!("{}", refusal_as_json(&message));
+            return ExitCode::from(EXIT_NOT_STARTED);
+        }
+    };
+    let declared = stream
+        .and_then(|stream| locate_streams(&said.after, stream).ok())
+        .unwrap_or_else(|| every_declared_stream(&said.after));
+    let streams: Vec<Value> = declared
+        .into_iter()
+        .map(|(namespace, name, position)| {
+            let mut entry = found(
+                stream_at(&said.before, position),
+                stream_at(&said.after, position),
+            );
+            entry["name"] = Value::from(name);
+            if let Some(namespace) = namespace {
+                entry["namespace"] = Value::from(namespace);
+            }
+            entry
+        })
+        .collect();
+    let mut document = serde_json::json!({
+        "schema_version": 1,
+        "status": "ok",
+        "manifest": said.manifest.display().to_string(),
+        "written": written.map(|path| path.display().to_string()),
+        "streams": streams,
+        "content": said.content,
+    });
+    if plan {
+        document["plan"] = Value::from(true);
+    }
+    if !said.errors.is_empty() {
+        document["errors"] = Value::from(said.errors.clone());
+    }
+    clyote_runtime::outln!(
+        "{}",
+        serde_json::to_string_pretty(&document).expect("a report serializes")
+    );
+    ExitCode::from(EXIT_SUCCESS)
+}
+
+/// A refusal of a manifest command as `--json` writes it: the list of diagnostics other commands
+/// write for a text that begins with a code, and a `status` of `error` for a sentence alone. A text
+/// that is JSON already is left as it is.
+pub(super) fn refusal_as_json(message: &str) -> String {
+    if serde_json::from_str::<Value>(message).is_ok() {
+        return message.to_owned();
+    }
+    let code = message.split([' ', ':']).next().filter(|code| {
+        clyote_core::product::diagnostic::has_prefix(code)
+            && code
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-')
+    });
+    let Some(code) = code else {
+        return serde_json::json!({"status": "error", "message": message}).to_string();
+    };
+    let mut rest = message[code.len()..].trim_start_matches(':').trim();
+    let mut found = serde_json::json!({"code": code});
+    if let Some((document, after)) = rest
+        .strip_prefix('[')
+        .and_then(|after| after.split_once(']'))
+    {
+        found["document"] = Value::from(document);
+        rest = after.trim();
+    }
+    if let Some((before, path)) = rest.rsplit_once(" at /")
+        && !path.contains(char::is_whitespace)
+    {
+        found["path"] = Value::from(format!("/{path}"));
+        rest = before;
+    }
+    found["message"] = Value::from(rest);
+    Value::Array(vec![found]).to_string()
 }
 
 /// Why a manifest was not published to a path that must not be replaced.

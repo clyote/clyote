@@ -6,7 +6,9 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 autotests = false
-description = "The clyote executable: every command of Clyote in one binary, chosen by its first word or by the name it is run under."
+description = "Load APIs, databases and files into your bucket or warehouse: ETL and ELT described in YAML, with SQL transforms, LLM enrichment and an MCP server for AI agents."
+keywords = ["etl", "elt", "data-engineering", "mcp", "cdc"]
+categories = ["command-line-utilities", "database"]
 
 [[bin]]
 name = "clyote"
@@ -16,11 +18,23 @@ path = "src/main.rs"
 # (`clyote-extract`) is always linked, and each other surface is a feature. See
 # docs/operations/build-features.md.
 #
-# `default` is every surface (`full`) with the stable destinations. A slim build
-# leaves `full` out: `--no-default-features --features http,gcs,localfs,secrets,otel-otlp`. A word
-# whose surface is left out runs the executable of that name beside `clyote` when there is one.
+# `default` is every surface (`full`) with every destination and source, `clyote ops attachments
+# sync` included. Two things are left out: `duckdb`, whose engine is C++ that a build has to link
+# (the release adds it, compiled from source: deploy/build-binaries.sh), and `crash-points`, which
+# only tests use. A slim build leaves `full` out:
+# `--no-default-features --features http,gcs,localfs,secrets,otel-otlp`. A word whose surface is left
+# out runs the executable of that name beside `clyote` when there is one.
 [features]
-default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp", "s3", "azure", "bigquery", "postgres", "postgres-destination", "mysql", "mssql"]
+default = [
+    "full", "http", "gcs", "localfs", "secrets", "otel-otlp",
+    # Destinations.
+    "s3", "azure", "bigquery", "postgres-destination", "mysql", "mssql", "databricks", "snowflake",
+    "redshift", "clickhouse", "sheets", "pubsub", "kafka",
+    # Sources, and what reads their answers.
+    "postgres", "postgres-iam", "view", "files", "protobuf", "grpc",
+    # After a commit, secret references and the operator command that fetches over HTTPS.
+    "iceberg", "iceberg-rest", "biglake", "events", "aws-secrets", "ops-http",
+]
 # Every command surface beside extract and load.
 full = ["transform", "enrich", "ops", "mcp"]
 # `clyote-transform`: Clyote Transform, with its SQL engine.
@@ -73,13 +87,15 @@ otel = ["clyote-extract/otel", "clyote-transform-cli?/otel", "clyote-enrich-cli?
 otel-otlp = ["clyote-extract/otel-otlp", "clyote-transform-cli?/otel-otlp", "clyote-enrich-cli?/otel-otlp", "clyote-ops?/otel-otlp", "clyote-mcp?/otel-otlp"]
 
 [dependencies]
-clyote-core = { path = "../../core/core", version = "=0.3.1" }
-clyote-runtime = { path = "../../core/runtime", version = "=0.3.1", default-features = false }
-clyote-extract = { path = "../extract", version = "=0.3.1", default-features = false }
-clyote-transform-cli = { path = "../transform", version = "=0.3.1", default-features = false, optional = true }
-clyote-enrich-cli = { path = "../enrich", version = "=0.3.1", default-features = false, optional = true }
-clyote-ops = { path = "../ops", version = "=0.3.1", default-features = false, optional = true }
-clyote-mcp = { path = "../mcp", version = "=0.3.1", default-features = false, optional = true }
+clyote-core = { path = "../../core/core", version = "=0.3.2" }
+clyote-runtime = { path = "../../core/runtime", version = "=0.3.2", default-features = false }
+clyote-extract = { path = "../extract", version = "=0.3.2", default-features = false }
+clyote-transform-cli = { path = "../transform", version = "=0.3.2", default-features = false, optional = true }
+clyote-enrich-cli = { path = "../enrich", version = "=0.3.2", default-features = false, optional = true }
+clyote-ops = { path = "../ops", version = "=0.3.2", default-features = false, optional = true }
+clyote-mcp = { path = "../mcp", version = "=0.3.2", default-features = false, optional = true }
+# `main` installs the workspace's crypto provider (src/main.rs).
+rustls.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

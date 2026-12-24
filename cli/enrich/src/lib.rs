@@ -16,6 +16,11 @@
 //! threshold ([`taxonomy`]). The library reads the documents and the files they
 //! name, hands them to `clyote-enrich-engine`, and reports what the engine found.
 
+// A closed standard error is not a failure (`errln!`). Before every `mod`, so each has it.
+macro_rules! eprintln {
+    ($($arg:tt)*) => { clyote_core::errln!($($arg)*) };
+}
+
 mod app;
 pub mod batch;
 pub mod cache_prune;
@@ -36,6 +41,8 @@ mod output;
 pub mod plan;
 pub mod plans;
 mod progress;
+mod reach;
+mod refused;
 pub mod run;
 pub mod spend;
 pub mod stats;

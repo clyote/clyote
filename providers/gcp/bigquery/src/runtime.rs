@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use clyote_core::commit::{RunManifest, TerminalStatus};
 use clyote_core::destinations::signals;
 use clyote_core::destinations::{
-    DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RunInvocation,
-    RunOutputs, RunResult, SecretSource,
+    Access, DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
+    RunInvocation, RunOutputs, RunResult, SecretSource,
 };
 
 /// The BigQuery destination runtime.
@@ -71,8 +71,9 @@ impl DestinationRuntime for BigQueryRuntime {
         destination: &Value,
         _secrets: SecretSource<'_>,
         timeout: Duration,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Access, &'static str> {
         crate::bigquery_control::check_destination_document(destination, timeout)
+            .map(|()| Access::Reached)
             .map_err(|_| "CLY-DESTINATION-CHECK-FAILED")
     }
 

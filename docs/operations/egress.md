@@ -36,6 +36,10 @@ An IPv4-mapped or NAT64 IPv6 address is classified by the IPv4 address it embeds
   `{{ config['host'] }}`.
 - Provider-supplied URLs: asynchronous download targets and OAuth endpoints.
 
+Databricks, Redshift, the Iceberg REST catalog, Pub/Sub, BigQuery as a destination and the model of `enrich` are often
+reached through a private link, a VPN or on the same machine, so they accept a private or loopback address. They refuse
+the cloud metadata and link-local addresses, also when a name resolves to one.
+
 A source with no `network.allow_hosts` gets the default refusal for every host in those
 places.
 

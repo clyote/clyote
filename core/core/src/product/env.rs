@@ -50,6 +50,12 @@ pub const OAUTH_COORDINATION_BUCKET: &str = "CLYOTE_OAUTH_COORDINATION_BUCKET";
 pub const CONFIG_DIR: &str = "CLYOTE_CONFIG_DIR";
 /// A file of local secrets, for a run on a developer's machine.
 pub const LOCAL_SECRETS_FILE: &str = "CLYOTE_LOCAL_SECRETS_FILE";
+/// `off` to never read the project's `.env`, `always` to read it even when the run's state is not
+/// on this machine; a server and `--dotenv` set it for the children they start.
+pub const DOTENV: &str = "CLYOTE_DOTENV";
+/// The only names a process may take from a `.env`, separated by commas; set and empty, none.
+/// `clyote mcp` sets it for the children it starts, from its `--secret-env`.
+pub const DOTENV_NAMES: &str = "CLYOTE_DOTENV_NAMES";
 /// The address of the sources index `create manifest --from-registry` reads.
 pub const SOURCES_URL: &str = "CLYOTE_SOURCES_URL";
 
@@ -134,6 +140,8 @@ pub const TEST_HOLD_AT: &str = "CLYOTE_TEST_HOLD_AT";
 pub const TEST_CA_CERT: &str = "CLYOTE_TEST_CA_CERT";
 /// Set to make a debug build's source client refuse private, loopback and metadata destinations.
 pub const TEST_EGRESS_STRICT: &str = "CLYOTE_TEST_EGRESS_STRICT";
+/// The day a debug build counts the expiry of a secret from, as `YYYY-MM-DD`, in place of today.
+pub const TEST_TODAY: &str = "CLYOTE_TEST_TODAY";
 
 /// What the crash point variable `variable` ([`TEST_ABORT_AT`] or [`TEST_HOLD_AT`]) holds in a
 /// test build: a debug build, or one with the `crash-points` feature.
@@ -166,6 +174,8 @@ pub const ALL: &[&str] = &[
     OAUTH_COORDINATION_BUCKET,
     CONFIG_DIR,
     LOCAL_SECRETS_FILE,
+    DOTENV,
+    DOTENV_NAMES,
     SOURCES_URL,
     PIPELINE_CONFIG_SHA256,
     MANIFEST_SHA256,
@@ -195,6 +205,7 @@ pub const ALL: &[&str] = &[
     TEST_HOLD_AT,
     TEST_CA_CERT,
     TEST_EGRESS_STRICT,
+    TEST_TODAY,
 ];
 
 #[cfg(test)]

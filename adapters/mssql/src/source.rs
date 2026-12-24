@@ -45,6 +45,14 @@ impl SourceAdapter for MssqlSource {
         SOURCE_TYPE
     }
 
+    fn login_secret(
+        &self,
+        config: &serde_json::Map<String, serde_json::Value>,
+        given: &dyn Fn(&str) -> bool,
+    ) -> Option<&'static str> {
+        (config.contains_key("username") && !given("access_token")).then_some("password")
+    }
+
     fn record_shape(&self) -> clyote_core::sources::RecordShape {
         clyote_core::sources::RecordShape::Table
     }
@@ -100,6 +108,13 @@ impl SourceAdapter for MssqlSource {
                 }
             }
         }))
+    }
+
+    fn stand_in_pipeline(&self, _source_document: &Value) -> Value {
+        json!({
+            "config": {"host": "host", "database": "source_database", "username": "username"},
+            "secrets": {"password": "env:PASSWORD"},
+        })
     }
 
     fn compile_source_document(

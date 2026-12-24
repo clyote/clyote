@@ -478,7 +478,7 @@ pipeline document to Terraform. Use [Run status and Cloud Run logs](run-status-a
 to inspect a Run after delivery:
 
 ```sh
-cargo run --locked -p clyote -- validate \
+cargo run --locked -p clyote -- validate pipeline \
   ./pipeline.yaml
 
 terraform -chdir=<clyote-deploy>/gcp plan \

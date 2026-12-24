@@ -7,6 +7,7 @@ use super::source_pull;
 use super::values::{Role, text_of, values_of};
 use clyote_core::digest::sha256_hex;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::outln;
 use clyote_runtime::table;
 use serde_json::{Value, json};
 use std::{path::Path, process::ExitCode};
@@ -62,7 +63,9 @@ fn foreign_kind(_document: &Value) -> String {
 /// type.
 pub(crate) struct SourceTypeEntry {
     /// The type, the `kind` of its manifest and the Cargo feature that compiles it.
-    id: &'static str,
+    pub(crate) id: &'static str,
+    /// The keys a manifest of the type takes beside `api_version`, `kind` and `config_schema`.
+    pub(crate) document_keys: &'static [&'static str],
     built: bool,
     manifest: &'static [u8],
     /// Reads the tables of a database, which a Pipeline names by itself.
@@ -80,6 +83,7 @@ pub(crate) struct SourceTypeEntry {
 const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     SourceTypeEntry {
         id: "bigquery",
+        document_keys: &["streams"],
         built: cfg!(feature = "bigquery"),
         manifest: include_bytes!("../../packaged/sources/bigquery/manifest.yaml"),
         tables: true,
@@ -89,6 +93,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "duckdb",
+        document_keys: &["streams"],
         built: cfg!(feature = "duckdb"),
         manifest: include_bytes!("../../packaged/sources/duckdb/manifest.yaml"),
         tables: true,
@@ -98,6 +103,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "files",
+        document_keys: &["format", "delimiter", "sheet", "streams"],
         built: clyote_destinations::READS_FILES,
         manifest: include_bytes!("../../packaged/sources/files/manifest.yaml"),
         tables: false,
@@ -107,6 +113,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "mssql",
+        document_keys: &["streams"],
         built: cfg!(feature = "mssql"),
         manifest: include_bytes!("../../packaged/sources/mssql/manifest.yaml"),
         tables: true,
@@ -116,6 +123,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "mysql",
+        document_keys: &["streams"],
         built: cfg!(feature = "mysql"),
         manifest: include_bytes!("../../packaged/sources/mysql/manifest.yaml"),
         tables: true,
@@ -125,6 +133,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "postgres",
+        document_keys: &["streams"],
         built: cfg!(feature = "postgres"),
         manifest: include_bytes!("../../packaged/sources/postgres/manifest.yaml"),
         tables: true,
@@ -134,6 +143,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "sheets",
+        document_keys: &["sheets"],
         built: cfg!(feature = "sheets"),
         manifest: include_bytes!("../../packaged/sources/sheets/manifest.yaml"),
         tables: false,
@@ -331,7 +341,7 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
                 })
             })
             .collect();
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&json!({"schema_version": 1, "sources": sources}))
                 .expect("a source list serializes")
@@ -370,7 +380,7 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
         rows,
         table::at_terminal(),
     ) {
-        println!("{line}");
+        clyote_runtime::result::print_line(&line);
     }
     Ok(())
 }
@@ -420,6 +430,8 @@ pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
             _ => None,
         }
     };
+    // The modes of a source type's stream are the type's, as `list streams` gives them.
+    let by_type = clyote_core::sources::check_document(document).and_then(Result::ok);
     document
         .get("streams")
         .and_then(Value::as_array)
@@ -432,7 +444,15 @@ pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
                 .or_else(|| stream.get("cursor_field"))
                 .and_then(key_text);
             let mut modes = vec!["full_refresh"];
-            if stream.get("incremental").is_some() || cursor.is_some() {
+            let incremental = by_type.as_ref().is_some_and(|plan| {
+                plan.streams.iter().any(|declared| {
+                    declared.name == name
+                        && declared
+                            .supported_sync_modes
+                            .contains(&clyote_core::execution::SyncMode::Incremental)
+                })
+            });
+            if stream.get("incremental").is_some() || cursor.is_some() || incremental {
                 modes.push("incremental");
             }
             let primary_key: Vec<String> = match stream.get("primary_key") {
@@ -446,8 +466,10 @@ pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
                 "sync_modes": modes,
                 "primary_key": primary_key,
                 "cursor_field": cursor,
+                // A `files` stream declares its schema as `columns`.
                 "schema_declared": stream.get("schema").is_some_and(Value::is_object)
-                    || stream.get("json_schema").is_some_and(Value::is_object),
+                    || stream.get("json_schema").is_some_and(Value::is_object)
+                    || stream.get("columns").is_some_and(Value::is_array),
             }))
         })
         .collect()
@@ -523,14 +545,14 @@ fn pull(
         if plan {
             report["plan"] = json!(true);
         }
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&report).expect("a pull report serializes")
         );
     } else if plan {
-        println!("{}", pulled.plan_text());
+        outln!("{}", pulled.plan_text());
     } else {
-        println!("{}", pulled.text());
+        outln!("{}", pulled.text());
     }
     Ok(())
 }
@@ -538,9 +560,9 @@ fn pull(
 /// The example questions of a manifest, as `show manifest` prints them.
 pub(super) fn print_questions(questions: &[&str]) {
     if !questions.is_empty() {
-        println!("\nquestions (examples from the manifest's author):");
+        outln!("\nquestions (examples from the manifest's author):");
         for question in questions {
-            println!("  - {question}");
+            outln!("  - {question}");
         }
     }
 }
@@ -572,8 +594,9 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
         )
     })?;
     let schema = schema_of(&document)?;
-    // A source kind such as `postgres` is not a manifest `validate` reads; a manifest is.
-    if document["kind"] == "manifest" {
+    // A manifest that `validate` refuses is not described as if it were one.
+    // A type this build lacks is still described: its values are in the document.
+    if document["kind"] == "manifest" || clyote_core::sources::check_document(&document).is_some() {
         super::validate::check_manifest(&document)
             .map_err(|failure| failure.to_string().trim_end().to_owned())?;
     }
@@ -595,13 +618,13 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
         if !questions.is_empty() {
             described["questions"] = json!(questions);
         }
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&described).expect("a source description serializes")
         );
         return Ok(());
     }
-    println!(
+    outln!(
         "source {} (version {}, kind {}, {})",
         manifest.id,
         manifest.version().unwrap_or_else(|| "-".to_owned()),
@@ -611,7 +634,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
             None => "shipped".to_owned(),
         }
     );
-    println!("\nstreams:");
+    outln!("\nstreams:");
     for stream in &streams {
         let list = |key: &str| {
             let items: Vec<&str> = stream[key]
@@ -626,7 +649,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
                 items.join(", ")
             }
         };
-        println!(
+        outln!(
             "  {}  sync modes: {}  primary key: {}  cursor field: {}  schema: {}",
             stream["name"].as_str().unwrap_or("-"),
             list("sync_modes"),
@@ -639,12 +662,13 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
             }
         );
     }
-    println!("\nvalues:");
+    outln!("\nvalues:");
     if values.is_empty() {
-        println!("  none: the manifest asks for no value");
+        outln!("  none: the manifest asks for no value");
     }
     for value in &values {
-        print!("{}", text_of(value));
+        let text = text_of(value);
+        clyote_runtime::result::print_line(text.strip_suffix('\n').unwrap_or(&text));
     }
     print_questions(&questions);
     Ok(())

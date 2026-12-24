@@ -154,7 +154,7 @@ What the tests prove, through `clyote run` and a local destination:
 What is not proven:
 
 - **A real service.** No form ran against a live provider or a conformance server of its protocol. The test servers are written for these tests and speak what the code expects.
-- **gRPC** was tested against a local test server only, and the `grpc` feature is not in the release binary.
+- **gRPC** was tested against a local test server only.
 - **Webhooks:** a listener that checks an HMAC signature reads the whole body first, so a sender with a slow body needs a proxy in front of it ([Webhook streams](reference/streaming-webhooks.md)). The listener speaks plain HTTP, so TLS also belongs to the proxy. The `serve` tests above ran without an orchestrator.
 - **WebSocket token refresh:** one test runs a handshake that is refused with `401` when there is no credential to refresh (`a_websocket_401_with_no_credential_to_refresh_fails_the_run_after_one_handshake`). No end-to-end test refreshes a token and then succeeds.
 - **Order.** The tests compare the rows of a stream as sets. No test asserts the order of rows in a part or across batches, or after a reconnect.

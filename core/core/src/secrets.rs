@@ -5,15 +5,20 @@
 //! before a run. The registry is process-wide, idempotent by `SecretSyntax::name`, and the
 //! first registration of a name wins. Each lookup asks the registered syntaxes in order.
 //!
-//! Backends: `EnvSecrets` reads `env:NAME` references from the process environment,
-//! `LocalSecrets` reads a bounded local JSON file.
+//! Backends: `EnvSecrets` reads `env:NAME` references from the process environment and, for a
+//! local command, from the project's `.env` (`dotenv`); `LocalSecrets` reads a bounded local
+//! JSON file.
+//!
+//! A secret of a Pipeline can also say when it expires (`expiry`).
 
 use std::{
     ops::Deref,
     sync::{Arc, LazyLock, PoisonError, RwLock},
 };
 
+pub mod dotenv;
 mod env;
+pub mod expiry;
 mod local;
 mod slash_path;
 
@@ -75,6 +80,10 @@ pub trait SecretSyntax: Send + Sync + 'static {
 
     /// The reference to the newest version of the same secret.
     fn latest(&self, reference: &str) -> String;
+
+    /// A version that [`Self::check_pin`] accepts for `reference`, for a run that reads no
+    /// secret: it names no version that exists.
+    fn stand_in_pin(&self, reference: &str) -> String;
 }
 
 static REGISTRY: LazyLock<RwLock<Vec<Arc<dyn SecretSyntax>>>> =
@@ -166,6 +175,15 @@ pub fn is_pinned(reference: &str) -> bool {
 /// registered syntax parses `reference`.
 pub fn check_pin(reference: &str, resolved: &str) -> bool {
     first_parsing(reference).is_some_and(|syntax| syntax.check_pin(reference, resolved))
+}
+
+/// The stand-in version of `reference` (see [`SecretSyntax::stand_in_pin`]). The reference is
+/// returned unchanged when no syntax parses it.
+pub fn stand_in_pin(reference: &str) -> String {
+    first_parsing(reference).map_or_else(
+        || reference.to_owned(),
+        |syntax| syntax.stand_in_pin(reference),
+    )
 }
 
 /// `Ok` when `pin` is a version the syntax of `reference` accepts; the secret error otherwise.

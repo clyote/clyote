@@ -1,7 +1,7 @@
 # Example Apache Airflow DAG for a warehouse: Clyote loads, then dbt builds. Two tasks, in one image that has
 # both.
 # Needs: `clyote`, `dbt-core` with `dbt-postgres` or `dbt-bigquery`, and a dbt project at PROJECT_DIR that
-# holds a Pipeline with a `postgres` or `bigquery` destination at pipelines/pokeapi/pipeline.yaml and sources
+# holds a Pipeline with a `postgres` or `bigquery` destination at pipelines/orders/pipeline.yaml and sources
 # that name the tables Clyote writes (docs/operations/dbt.md, "In a warehouse"). There is no export step.
 # The project of `deploy/orchestrators/dbt/` is the laptop form, which reads exported files.
 # Status: a hosted job imports this DAG, checks the order of its tasks and renders the key. It has not run
@@ -38,7 +38,7 @@ with DAG(
     extract = BashOperator(
         task_id="extract",
         bash_command=(
-            "clyote run pipelines/pokeapi/pipeline.yaml.extract "
+            "clyote run pipelines/orders/pipeline.yaml.extract "
             '--idempotency-key "$CLYOTE_KEY" --json'
         ),
         cwd=PROJECT_DIR,

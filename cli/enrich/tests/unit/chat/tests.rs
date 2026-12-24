@@ -26,6 +26,8 @@ fn model(endpoint: &str, api_key_secret: Option<&str>) -> ChatModel {
             output: 2.0,
         },
         request_timeout: Duration::from_secs(5),
+        allow_private_http: false,
+        ollama: false,
     })
     .unwrap();
     model.keys = |_, _| Some(TOKEN.to_owned());
@@ -124,6 +126,147 @@ fn unusable_answers_keep_their_charge_and_a_refused_key_stops() {
         .generate(&request())
         .unwrap_err();
     assert_eq!(error.kind, ModelErrorKind::Auth);
+}
+
+#[test]
+fn an_address_nothing_listens_at_is_told_apart_from_a_slow_answer() {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", free.local_addr().unwrap());
+    drop(free);
+    let error = model(&endpoint, None).generate(&request()).unwrap_err();
+    assert_eq!(error.kind, ModelErrorKind::Unreachable);
+    assert!(error.retryable());
+}
+
+#[test]
+fn an_answer_to_a_prompt_that_ollama_cut_is_refused() {
+    let counted = |tokens: u64| {
+        let mut body = completion(r#"{"label":"grass"}"#, "stop");
+        body["usage"]["prompt_tokens"] = json!(tokens);
+        Reply::json(body)
+    };
+    let loaded = json!({"models": [{"name": "example-model:latest", "context_length": 4096}]});
+    let ollama = |server: &FakeVertex| {
+        let mut model = model(&format!("{}/v1", server.endpoint), None);
+        model.config.ollama = true;
+        model
+    };
+    let text = |words: usize| {
+        let mut request = request();
+        request.parts = vec![ModelPart::Text("grass ".repeat(words))];
+        request
+    };
+
+    // 18,000 bytes counted as half of 4,096 tokens: the server read the end of it only.
+    let server = FakeVertex::start(vec![counted(2_050), Reply::json(loaded)]);
+    let error = ollama(&server).generate(&text(3_000)).unwrap_err();
+    assert_eq!(error.kind, ModelErrorKind::ContextExceeded);
+    assert_eq!(error.charge.unwrap().usage.input_tokens, 2_050);
+    assert_eq!(server.seen()[1].path, "/api/ps");
+
+    // A whole prompt counts as many tokens as its bytes ask for, and nothing more is asked.
+    for (words, tokens) in [(3_000, 4_000), (1_300, 2_050)] {
+        let server = FakeVertex::start(vec![counted(tokens)]);
+        ollama(&server).generate(&text(words)).unwrap();
+        assert_eq!(server.seen().len(), 1);
+    }
+}
+
+#[test]
+fn plain_http_beyond_loopback_needs_the_opt_in_and_takes_no_key() {
+    let built = |endpoint: &str, opted_in: bool, key: bool| {
+        ChatModel::new(ChatConfig {
+            endpoint: endpoint.into(),
+            api_key_secret: key.then(|| "env:EXAMPLE_KEY".to_owned()),
+            pricing: Pricing {
+                input_text: 0.0,
+                input_audio: 0.0,
+                output: 0.0,
+            },
+            request_timeout: Duration::from_secs(5),
+            allow_private_http: opted_in,
+            ollama: false,
+        })
+        .is_ok()
+    };
+    for endpoint in ["http://ollama:11434/v1", "http://192.168.1.20:11434/v1"] {
+        assert!(built(endpoint, true, false), "{endpoint}");
+        assert!(!built(endpoint, false, false), "{endpoint}");
+        assert!(!built(endpoint, true, true), "{endpoint}");
+    }
+    for endpoint in ["http://8.8.8.8:11434/v1", "http://134744072:11434/v1"] {
+        assert!(!built(endpoint, true, false), "{endpoint}");
+    }
+}
+
+#[test]
+fn the_list_of_models_says_whether_the_model_is_there_without_a_generation() {
+    let listed = || Reply::json(json!({"data": [{"id": "example-model:latest"}]}));
+    let no_list = Reply {
+        status: 404,
+        body: "{}".into(),
+        headers: Vec::new(),
+    };
+    let server = FakeVertex::start(vec![listed(), listed(), no_list]);
+    let mut model = model(&format!("{}/v1", server.endpoint), None);
+
+    assert_eq!(model.lists("example-model").unwrap(), Some(true));
+    assert_eq!(model.lists("other").unwrap(), Some(false));
+    assert_eq!(model.lists("other").unwrap(), None);
+    let seen = server.seen();
+    assert!(
+        seen.iter()
+            .all(|seen| seen.method == "GET" && seen.path == "/v1/models")
+    );
+}
+
+#[test]
+fn a_refused_request_is_told_apart_from_a_refused_text() {
+    use ModelErrorKind::{ModelNotFound, Permanent, RequestRejected};
+    for (status, body, kind) in [
+        (404, "{}", ModelNotFound),
+        (
+            400,
+            r#"{"error":{"code":"model_not_found"}}"#,
+            ModelNotFound,
+        ),
+        (
+            400,
+            r#"{"error":{"param":"response_format"}}"#,
+            RequestRejected,
+        ),
+        (
+            400,
+            r#"{"error":{"code":"unsupported_parameter","param":"max_tokens"}}"#,
+            RequestRejected,
+        ),
+        (
+            400,
+            r#"{"error":{"message":"\"example-model\" does not support chat"}}"#,
+            RequestRejected,
+        ),
+        (
+            400,
+            r#"{"error":{"code":"context_length_exceeded","param":"messages"}}"#,
+            Permanent,
+        ),
+        (
+            400,
+            r#"{"error":{"param":"max_tokens","message":"too large"}}"#,
+            Permanent,
+        ),
+        (400, "not json", Permanent),
+    ] {
+        let server = FakeVertex::start(vec![Reply {
+            status,
+            body: body.into(),
+            headers: Vec::new(),
+        }]);
+        let error = model(&server.endpoint, None)
+            .generate(&request())
+            .unwrap_err();
+        assert_eq!(error.kind, kind, "{status} {body}");
+    }
 }
 
 #[test]
@@ -373,4 +516,49 @@ fn a_row_that_does_not_fit_the_table_fails_as_one_that_no_repeat_can_pass() {
     let class = clyote_core::execution::retry_class(None, Some(error.code()));
     assert!(!clyote_core::execution::is_retryable(class), "{class}");
     assert_eq!(run.calls, 2);
+}
+
+/// A key that cannot be read is not a refusal by the server: nothing is sent.
+#[test]
+fn a_key_that_cannot_be_read_sends_nothing_and_is_not_a_refusal() {
+    let reads: [KeyReader; 3] = [
+        |_, _| None,
+        |_, _| Some("  ".to_owned()),
+        |_, _| Some("chavé".to_owned()),
+    ];
+    for read in reads {
+        let server = FakeVertex::start(Vec::new());
+        let mut model = model(&server.endpoint, Some("env:MADE_UP_MODEL_KEY"));
+        model.keys = read;
+        let error = model.generate(&request()).unwrap_err();
+        assert_eq!(error.kind, ModelErrorKind::KeyUnreadable);
+        let error = model.lists("example-model").unwrap_err();
+        assert_eq!(error.kind, ModelErrorKind::KeyUnreadable);
+        assert!(server.seen().is_empty());
+    }
+}
+
+#[test]
+fn a_key_goes_to_a_private_model_server_and_never_to_a_metadata_address() {
+    // Building the client sends nothing.
+    for endpoint in [
+        "https://10.20.0.4/v1",
+        "https://[fd12::4]:8443/v1",
+        "https://models.example.internal/v1",
+    ] {
+        assert!(
+            model(endpoint, Some("env:EXAMPLE_KEY")).client().is_ok(),
+            "{endpoint}"
+        );
+    }
+    for endpoint in [
+        "https://169.254.169.254/v1",
+        "https://[fd00:ec2::254]/v1",
+        "https://metadata.google.internal/v1",
+    ] {
+        let mut model = model(endpoint, Some("env:EXAMPLE_KEY"));
+        let error = model.generate(&request()).unwrap_err();
+        assert_eq!(error.kind, ModelErrorKind::Unreachable, "{endpoint}");
+        assert!(model.client.is_none(), "{endpoint}");
+    }
 }

@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use clyote_enrich::{
     CreateOutcome, DEFAULT_CHUNK_TOKENS, Diagnostic, EnrichBlock, MIN_CHUNK_TOKENS, Period,
-    ProposeRequest, Provider, Reason, TaxonomyLockStore,
+    ProposeRequest, Reason, TaxonomyLockStore,
 };
 use clyote_runtime::limits;
 use clyote_runtime::result::{Console, start_failed};
@@ -217,8 +217,10 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Err(failure) => return refuse(console, json, &failure),
     };
     let (sample_size, max_labels, seed) = settings(args, &target);
-    let limits = limits::run_limits(&clyote_core::read_pipeline_limits(
+    let limits = limits::run_limits(&clyote_core::read_stage_limits(
         args.documents.pipeline.as_deref(),
+        clyote_core::transform::Tool::Enrich,
+        args.documents.stage.as_deref(),
     ));
     let (bucket, prefix) = loaded
         .plan
@@ -460,7 +462,7 @@ fn ceiling(block: &EnrichBlock) -> Option<Value> {
         "max_tokens": max_tokens,
         "period": budget.period.map(Period::name),
         "max_usd": max_usd,
-        "approximate": block.model.provider == Provider::ChatCompletions,
+        "approximate": block.model.provider.is_chat(),
     }))
 }
 

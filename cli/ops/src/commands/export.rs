@@ -105,8 +105,11 @@ fn emit_error(
     }
     if json && !args.prints_rows() {
         // The document is the result on stdout; the diagnostic and its code are on stderr.
-        eprintln!("Export failed: {code}");
-        println!("{}", with_hint(payload));
+        eprintln!(
+            "{}",
+            clyote_runtime::view::failure_lines(code, format!("Export failed: {code}"))
+        );
+        clyote_runtime::outln!("{}", with_hint(payload));
     } else if json && args.prints_rows() {
         eprintln!("{}", with_hint(payload));
     } else {
@@ -122,10 +125,10 @@ fn emit_error(
 /// The refusal of a stage that has committed nothing. The Pipeline was found, so the registry's
 /// hint about its ID and control location does not apply: the stage has to run.
 #[cfg(any(feature = "local", feature = "gcs"))]
-fn stage_not_run(args: &ExportArgs, json: bool, stage: &str) -> Exit {
+fn stage_not_run(args: &ExportArgs, json: bool, pipeline: &str, stage: &str) -> Exit {
     let message = format!("Stage {stage} has not run: there is nothing to export yet.");
     let hint = format!(
-        "Run `{} run <pipeline>.{stage}` (over MCP, `run` with `stage`); an enrich stage also needs --with-enrich.",
+        "Run `{} run {pipeline}.{stage}` (over MCP, `run` with `stage`); an enrich stage also needs --with-enrich.",
         clyote_core::product::command::CLI
     );
     if json {
@@ -135,10 +138,16 @@ fn stage_not_run(args: &ExportArgs, json: bool, stage: &str) -> Exit {
             eprintln!("{payload}");
         } else {
             eprintln!("Export failed: {PIPELINE_NOT_FOUND}");
-            println!("{payload}");
+            clyote_runtime::outln!("{payload}");
         }
     } else {
-        eprintln!("Export failed: {PIPELINE_NOT_FOUND}\n{message}\nAction: {hint}");
+        eprintln!(
+            "{}",
+            clyote_runtime::view::failure_lines(
+                PIPELINE_NOT_FOUND,
+                format!("Export failed: {PIPELINE_NOT_FOUND}\n{message}\nAction: {hint}"),
+            )
+        );
     }
     Exit::code(EXIT_FAILURE)
 }
@@ -167,7 +176,7 @@ fn fail_with_diagnostics(
             eprintln!("{payload}");
         } else {
             eprintln!("Export failed: {code}");
-            println!("{payload}");
+            clyote_runtime::outln!("{payload}");
         }
     } else {
         super::eprint_failure(format!("Export failed: {code}"), code, diagnostics);
@@ -203,6 +212,8 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         fail_with_diagnostics(args, json, code, &failure.0)
     };
     let loaded = super::load_pipeline(Some(&args.pipeline)).map_err(refused)?;
+    // The ID the person named: a stage's own tables are committed under other ones.
+    let pipeline_id = loaded.pipeline_id.clone();
     // The commit pointers to read: the Pipeline's own, or one for each table of a stage.
     let (loaded, pipelines) = match &args.stage {
         None => {
@@ -242,7 +253,7 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         let root = PathBuf::from(&destination.bucket);
         if !root.exists() {
             if let Some(stage) = &args.stage {
-                return Err(stage_not_run(args, json, stage));
+                return Err(stage_not_run(args, json, &pipeline_id, stage));
             }
             let message = clyote_runtime::pipeline_arg::never_ran(
                 &loaded.pipeline_id,
@@ -279,7 +290,8 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
                 None,
             )
         })?;
-        return export_from_store(&mut store, &loaded, &pipelines, destination, args, json);
+        let ids = (pipeline_id.as_str(), pipelines.as_slice());
+        return export_from_store(&mut store, &loaded, ids, destination, args, json);
     }
 
     #[cfg(feature = "gcs")]
@@ -298,7 +310,8 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
             clyote_gcs_client::GoogleStorageClient::default(),
         )
         .in_prefix(&destination.prefix);
-        return export_from_store(&mut store, &loaded, &pipelines, destination, args, json);
+        let ids = (pipeline_id.as_str(), pipelines.as_slice());
+        return export_from_store(&mut store, &loaded, ids, destination, args, json);
     }
 
     Err(unsupported_destination(
@@ -372,7 +385,7 @@ struct SelectedStream {
 fn export_from_store<S: CommitControlPort>(
     store: &mut S,
     loaded: &clyote_core::ValidatedConfiguration,
-    pipelines: &[String],
+    (pipeline_id, pipelines): (&str, &[String]),
     destination: &DestinationConfig,
     args: &ExportArgs,
     json: bool,
@@ -412,7 +425,7 @@ fn export_from_store<S: CommitControlPort>(
     }
     if committed.is_empty() {
         if let Some(stage) = &args.stage {
-            return Err(stage_not_run(args, json, stage));
+            return Err(stage_not_run(args, json, pipeline_id, stage));
         }
         let message = clyote_runtime::pipeline_arg::never_ran(
             &loaded.pipeline_id,
@@ -964,39 +977,38 @@ fn export_to_directory<S: CommitControlPort>(
         }));
     }
 
+    let say = clyote_runtime::result::print_line;
     if json {
-        println!(
-            "{}",
-            serde_json::json!({
-                "out": out.display().to_string(),
-                "streams": stream_reports,
-                "totals": {
-                    "streams": plan.len(),
-                    "parts": total_parts,
-                    "bytes": total_bytes,
-                    "records": total_records,
-                },
-            })
-        );
+        say(&serde_json::json!({
+            "out": out.display().to_string(),
+            "streams": stream_reports,
+            "totals": {
+                "streams": plan.len(),
+                "parts": total_parts,
+                "bytes": total_bytes,
+                "records": total_records,
+            },
+        })
+        .to_string());
     } else {
         for report in &stream_reports {
-            println!(
+            say(&format!(
                 "Stream {}: {} part(s), {} bytes, {} record(s) -> {}",
                 clyote_runtime::table::clean(report["stream"].as_str().unwrap_or_default()),
                 report["parts"],
                 report["bytes"],
                 report["records"],
                 report["directory"].as_str().unwrap_or_default(),
-            );
+            ));
         }
-        println!(
+        say(&format!(
             "Exported {} stream(s), {} part(s), {} bytes, {} record(s) to {}.",
             plan.len(),
             total_parts,
             total_bytes,
             total_records,
             out.display(),
-        );
+        ));
     }
 
     Ok(ExitCode::from(EXIT_SUCCESS))
@@ -1117,6 +1129,7 @@ fn export_to_jsonl<S: CommitControlPort>(
             let mut decoded_in_object: u64 = 0;
             let mut reached_limit = false;
             let mut write_failed = false;
+            let mut reader_gone = false;
 
             let decode = clyote_formats::decode_committed_records_batched(
                 format,
@@ -1133,9 +1146,11 @@ fn export_to_jsonl<S: CommitControlPort>(
                         if emitted < limit {
                             if args.table {
                                 shown.records.push(record.clone());
-                            } else if serde_json::to_writer(&mut stdout, record).is_err()
-                                || writeln!(&mut stdout).is_err()
+                            } else if let Err(error) = serde_json::to_writer(&mut stdout, record)
+                                .map_err(io::Error::from)
+                                .and_then(|()| writeln!(&mut stdout))
                             {
+                                reader_gone = clyote_runtime::result::reader_closed(&error);
                                 write_failed = true;
                                 return Err(ExecutionError::Sink);
                             }
@@ -1168,6 +1183,8 @@ fn export_to_jsonl<S: CommitControlPort>(
                 Err(ExecutionError::Cancelled) if reached_limit => {
                     break;
                 }
+                // A reader that closed the pipe asked for no more rows: the export ends.
+                Err(_) if reader_gone => return Ok(ExitCode::from(EXIT_SUCCESS)),
                 Err(_) if write_failed => {
                     return Err(emit_error(
                         args,
@@ -1190,18 +1207,27 @@ fn export_to_jsonl<S: CommitControlPort>(
         }
     }
 
-    let drawn = !args.table
-        || table_lines(&streams, table::width())
+    let drawn = if args.table {
+        table_lines(&streams, table::width())
             .iter()
-            .all(|line| writeln!(&mut stdout, "{line}").is_ok());
-    if !drawn || stdout.flush().is_err() {
-        return Err(emit_error(
-            args,
-            json,
-            EXIT_FAILURE,
-            "export_output_failed",
-            Some("Could not flush standard output."),
-        ));
+            .try_for_each(|line| writeln!(&mut stdout, "{line}"))
+    } else {
+        Ok(())
+    };
+    match drawn.and_then(|()| stdout.flush()) {
+        Ok(()) => {}
+        Err(error) if clyote_runtime::result::reader_closed(&error) => {
+            return Ok(ExitCode::from(EXIT_SUCCESS));
+        }
+        Err(_) => {
+            return Err(emit_error(
+                args,
+                json,
+                EXIT_FAILURE,
+                "export_output_failed",
+                Some("Could not flush standard output."),
+            ));
+        }
     }
     say_what_was_left(&streams, args.table, json);
 

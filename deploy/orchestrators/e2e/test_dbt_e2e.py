@@ -4,7 +4,7 @@ Run only by `.github/workflows/orchestrators.yml`, which builds `clyote` with th
 published executable), sets `CLYOTE_E2E_BIN` and installs `requirements-dbt.txt`; without them the test
 fails on purpose. The project,
 its Pipeline and its models are the example's, copied to a temporary folder. Two things are replaced: the
-manifest reads a file served on the loopback address instead of PokeAPI, and the Pipeline gets the `network`
+manifest reads a file served on the loopback address instead of the example address, and the Pipeline gets the `network`
 block that allows that one plain HTTP host.
 """
 
@@ -31,8 +31,8 @@ from fixture_server import Handler  # noqa: E402
 MANIFEST = """\
 api_version: clyote/v1
 kind: manifest
-id: pokeapi
-version: 0.1.1
+id: shop
+version: 0.1.0
 config_schema:
   type: object
   additionalProperties: false
@@ -41,25 +41,31 @@ base_url: http://{host}/
 auth:
   type: none
 streams:
-  - name: pokemon
-    path: pokemon.json
+  - name: orders
+    path: orders.json
     method: GET
     records_path:
-      - results
+      - data
     schema:
       type: object
       properties:
-        name:
+        id:
+          type: integer
+        total:
+          type: number
+        status:
           type: string
-        url:
+        created_at:
           type: string
-          format: uri
+          format: date-time
       required:
-        - name
-        - url
+        - id
+        - total
+        - status
+        - created_at
 """
 
-SOURCE_LINE = "    manifest: pokeapi\n"
+SOURCE_LINE = "    manifest: shop\n"
 NETWORK = """\
     network:
       insecure_http_hosts:
@@ -77,9 +83,12 @@ def source(tmp_path: Path):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
-    def serve(*names: str) -> str:
-        results = [{"name": name, "url": f"https://example.com/{name}"} for name in names]
-        (folder / "pokemon.json").write_text(json.dumps({"results": results}))
+    def serve(*ids: int) -> str:
+        orders = [
+            {"id": order, "total": 10.5, "status": "paid", "created_at": "2026-10-01T12:00:00Z"}
+            for order in ids
+        ]
+        (folder / "orders.json").write_text(json.dumps({"data": orders}))
         return f"127.0.0.1:{server.server_address[1]}"
 
     yield serve
@@ -89,8 +98,8 @@ def source(tmp_path: Path):
 def _project(tmp_path: Path, host: str) -> Path:
     project = tmp_path / "dbt"
     shutil.copytree(ROOT / "dbt", project, ignore=shutil.ignore_patterns("data", "export", "warehouse.duckdb*", "target", "logs"))
-    (project / "manifests" / "pokeapi" / "manifest.yaml").write_text(MANIFEST.format(host=host))
-    pipeline = project / "pipelines" / "pokeapi" / "pipeline.yaml"
+    (project / "manifests" / "shop" / "manifest.yaml").write_text(MANIFEST.format(host=host))
+    pipeline = project / "pipelines" / "orders" / "pipeline.yaml"
     text = pipeline.read_text()
     assert text.count(SOURCE_LINE) == 1, "the line of the source manifest"
     pipeline.write_text(text.replace(SOURCE_LINE, SOURCE_LINE + NETWORK.format(host=host), 1))
@@ -107,9 +116,9 @@ def _run(project: Path, *command: str) -> str:
 def _load_and_export(project: Path) -> None:
     """The first two commands of the example's README. `export` writes no file over an earlier one."""
     binary = os.environ["CLYOTE_E2E_BIN"]
-    _run(project, binary, "run", "pipelines/pokeapi/pipeline.yaml", "--json")
+    _run(project, binary, "run", "pipelines/orders/pipeline.yaml", "--json")
     shutil.rmtree(project / "export", ignore_errors=True)
-    _run(project, binary, "export", "pipelines/pokeapi/pipeline.yaml", "--out", "export")
+    _run(project, binary, "export", "pipelines/orders/pipeline.yaml", "--out", "export")
 
 
 def _counts(project: Path) -> tuple[int, int]:
@@ -117,26 +126,26 @@ def _counts(project: Path) -> tuple[int, int]:
         return tuple(
             connection.execute(query).fetchone()[0]
             for query in (
-                "SELECT count(*) FROM stg_pokemon",
-                "SELECT sum(pokemon) FROM pokemon_by_first_letter",
+                "SELECT count(*) FROM stg_orders",
+                "SELECT sum(orders) FROM orders_by_day",
             )
         )
 
 
 def test_dbt_builds_on_what_clyote_loads_and_again_after_a_second_load(tmp_path: Path, source) -> None:
-    host = source("bulbasaur", "ivysaur", "charmander")
+    host = source(1, 2, 3)
     project = _project(tmp_path, host)
     # The `dbt` beside this interpreter.
     dbt = str(Path(sys.executable).parent / "dbt")
 
     _load_and_export(project)
-    assert [path.name for path in (project / "export" / "pokemon").iterdir()] == ["part-00000000.parquet"]
+    assert [path.name for path in (project / "export" / "orders").iterdir()] == ["part-00000000.parquet"]
     _run(project, dbt, "--warn-error", "build")
     _run(project, dbt, "source", "freshness")
     assert _counts(project) == (3, 3)
 
     # The second load replaces what is committed, so the export holds the four rows and not seven.
-    source("bulbasaur", "ivysaur", "charmander", "squirtle")
+    source(1, 2, 3, 4)
     _load_and_export(project)
     _run(project, dbt, "--warn-error", "build")
     assert _counts(project) == (4, 4)

@@ -15,9 +15,8 @@ resolver produces (`dynamic_streams`), each with `name`, `namespace`,
 `supported_sync_modes`, `cursor_field`, `primary_key`, and `json_schema`. A
 Pipeline that selects no stream lists all of them. The list reflects
 the manifest, not an endpoint: Clyote does not probe a bare URL, so a source such
-as `https://pokeapi.co/api/v2/` needs a manifest that names its resources (a static
-list, or a dynamic resolver over the index, which discovers all 51 PokeAPI
-resources in one run).
+as `https://api.example.com/v1/` (an example address) needs a manifest that names its
+resources (a static list, or a dynamic resolver over an index of them).
 
 A native manifest can declare `dynamic_streams`, an experimental feature that makes one
 stream for each item of a list (see [example 16](../reference/clyote-manifest.md#16-dynamic-streams-experimental)).
@@ -31,27 +30,33 @@ the stream in the Pipeline's `streams`. Restore the item, or take the stream out
 Pipeline document. It only accepts static streams and never contacts the source. See the
 [CLI reference](../reference/cli.md#clyote-create-pipeline).
 
+The commands below use the manifest `shop`, of an example shop with the streams `orders`, `customers` and `products`,
+at `./pipelines-repo/manifests/shop/manifest.yaml`. Only `orders` can be read incrementally. A manifest of your own
+goes in that place; [the example's manifest](../examples/shop-transform/manifests/shop/manifest.yaml) is one to copy.
+
 ```sh
 # every stream, full refresh
-clyote create pipeline pokemon --source pokeapi \
-  --destination local --destination-value path=/var/lib/clyote/pokemon \
+clyote create pipeline shop --source shop \
+  --destination local --destination-value path=/var/lib/clyote/shop \
   --destination-value format=parquet --dir ./pipelines-repo --all --yes
 
 # incremental where supported, full refresh elsewhere
-# (a manifest of your own goes under ./pipelines-repo/manifests/<id>/manifest.yaml)
-clyote create pipeline events --source events \
+clyote create pipeline shop-incremental --source shop \
   --destination gcs --destination-value bucket=example-bucket \
   --destination-value format=parquet --dir ./pipelines-repo \
   --all --mode incremental --yes
 
 # named streams, each with its own mode
-clyote create pipeline selected --source events \
+clyote create pipeline selected --source shop \
   --destination local --destination-value path=/var/lib/clyote/selected \
   --destination-value format=parquet --dir ./pipelines-repo \
-  --stream items --stream events:incremental --source-value page_size=50 --yes
+  --stream products --stream orders:incremental --source-value page_size=50 --yes
 
 clyote validate pipeline ./pipelines-repo/pipelines/selected/pipeline.yaml
 ```
+
+The second Pipeline gets write mode `append`, so `customers` and `products`, which are read in full, would have
+all their rows added again on every run. The command warns, names them and says what to change.
 
 An unknown name or unsupported mode is refused before any files are installed.
 `--source-value` and `--destination-value` accept non-secret `NAME=VALUE` pairs. A secret is

@@ -8,22 +8,23 @@ not a production-support claim.
 
 ## Configure a project
 
-Start from `clyote create pipeline pokeapi-bigquery-example --source pokeapi
+The example reads the orders of an example shop, with the manifest `shop` at
+`manifests/shop/manifest.yaml` ([one to copy](../examples/shop-transform/manifests/shop/manifest.yaml), whose
+address `https://api.example.com/v1/` is an example). Start from `clyote create pipeline orders-bigquery --source shop
 --destination bigquery` with `--destination-value` for `project_id`, `dataset_id` and `location`
 (see [`clyote create pipeline`](../reference/cli.md#clyote-create-pipeline)), then set the write
 mode and `output.table_prefix` in the generated `pipeline.yaml` to the intended BigQuery resources.
-The Pipeline below holds the same values. The PokeAPI example
-writes the `name` and `url` fields returned by the list endpoint.
+The Pipeline below holds the same values.
 
 ```yaml
-# pipelines/pokeapi-bigquery-example/pipeline.yaml
+# pipelines/orders-bigquery/pipeline.yaml
 api_version: clyote/v1
 kind: pipeline
-id: pokeapi-bigquery-example
+id: orders-bigquery
 
 extract:
   source:
-    manifest: pokeapi
+    manifest: shop
   destination:
     manifest: bigquery
     config:
@@ -31,14 +32,14 @@ extract:
       dataset_id: clyote
       location: US
   streams:
-    - name: pokemon
+    - name: orders
       sync_mode: full_refresh
   output:
     write_mode: overwrite
     table_prefix: clyote
 ```
 
-The stream is written with the schema its manifest declares (`name` and `url`); add
+The stream is written with the schema its manifest declares; add
 `output.schema` only to write something else.
 
 Configure the

@@ -188,6 +188,11 @@ impl SourceAdapter for FilesSource {
         }))
     }
 
+    fn stand_in_pipeline(&self, _source_document: &Value) -> Value {
+        // An `az://` path takes its storage account from the Pipeline.
+        json!({"config": {"account": "account"}})
+    }
+
     fn compile_source_document(
         &self,
         source_document: &Value,
@@ -251,8 +256,8 @@ pub(crate) fn refuse(
     detail: Option<String>,
 ) {
     match &detail {
-        Some(detail) => eprintln!("files source: {code} at {path}: {message} ({detail})"),
-        None => eprintln!("files source: {code} at {path}: {message}"),
+        Some(detail) => clyote_core::errln!("files source: {code} at {path}: {message} ({detail})"),
+        None => clyote_core::errln!("files source: {code} at {path}: {message}"),
     }
     // The line above is for the operator and names objects and columns. The event is for the log:
     // the step and a closed class of the refusal, never an object, a column or a path.

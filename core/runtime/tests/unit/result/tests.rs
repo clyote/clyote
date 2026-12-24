@@ -89,6 +89,7 @@ fn printed(manifest: &RunManifest, reused: bool) -> Collect {
         reused,
         Some("same-key"),
         false,
+        &Default::default(),
         |_| None,
         |_| Vec::new(),
         |_| {},
@@ -486,6 +487,7 @@ fn a_person_reads_a_short_result_and_a_program_reads_every_line() {
             false,
             Some("same-key"),
             false,
+            &Default::default(),
             |_| None,
             |_| {
                 vec![
@@ -564,6 +566,7 @@ fn a_piped_run_says_the_rows_of_each_stream_and_only_paths_that_exist() {
         false,
         None,
         false,
+        &Default::default(),
         |_| None,
         |_| {
             vec![
@@ -578,6 +581,66 @@ fn a_piped_run_says_the_rows_of_each_stream_and_only_paths_that_exist() {
     assert!(said.contains("Run record: file://"), "{said}");
     assert!(!said.contains("Committed output"), "{said}");
     assert!(said.contains("Stored in: "), "{said}");
+}
+
+/// A second incremental run reads 1 record into a table that holds 755: the line says both.
+#[test]
+fn a_stream_line_tells_what_was_read_from_what_is_held() {
+    use clyote_core::commit::WriteMode;
+    let table = |mode: WriteMode, records: u64| {
+        let mut manifest = terminal_manifest(TerminalStatus::Succeeded);
+        manifest.outputs = Vec::new();
+        manifest.external_outputs = vec![clyote_core::commit::ExternalCommittedOutput {
+            stream: "issues".to_owned(),
+            identity: clyote_core::mapping::OutputIdentity {
+                schema: "1".repeat(64),
+                format: "2".repeat(64),
+            },
+            target: clyote_core::commit::ExternalTableRef {
+                project: "local".to_owned(),
+                dataset: "clyote".to_owned(),
+                table: "clyote_issues".to_owned(),
+            },
+            mode,
+            source_mode: clyote_core::commit::SourceSyncMode::Incremental,
+            records,
+            evolution: None,
+        }];
+        manifest
+    };
+    let read = |rows: u64| std::collections::BTreeMap::from([("issues".to_owned(), rows)]);
+    let said = |manifest: &RunManifest, rows: u64| {
+        stream_counts(manifest, &read(rows))["issues"].said("record")
+    };
+    assert_eq!(
+        said(&table(WriteMode::AppendDeduped, 755), 1),
+        "1 record read, 755 in the table"
+    );
+    assert_eq!(
+        said(&table(WriteMode::AppendDeduped, 755), 755),
+        "755 records"
+    );
+    assert_eq!(said(&table(WriteMode::Append, 1), 1), "1 record");
+    // Without what was read, the number stands alone, as before.
+    let unknown = stream_counts(&table(WriteMode::AppendDeduped, 755), &Default::default());
+    assert_eq!(unknown["issues"].said("record"), "755 records");
+
+    // Two runs of one command: the table's number is the later one, the reads add up.
+    let mut both = stream_counts(&table(WriteMode::AppendDeduped, 100), &read(100))["issues"];
+    both.then(stream_counts(&table(WriteMode::AppendDeduped, 150), &read(60))["issues"]);
+    assert_eq!(both.said("row"), "160 rows read, 150 in the table");
+
+    let mut files = terminal_manifest(TerminalStatus::Succeeded);
+    files.external_outputs = Vec::new();
+    files.outputs = vec![clyote_core::commit::ManifestOutput {
+        stream: "issues".to_owned(),
+        uri: "file:///nowhere/part-00000.parquet".to_owned(),
+        generation: 1,
+        sha256: "3".repeat(64),
+        bytes: 10,
+        records: 755,
+    }];
+    assert_eq!(said(&files, 1), "1 record read, 755 in the files written");
 }
 
 /// A refusal whose diagnostic carries the failure's own code is printed once.
@@ -611,4 +674,66 @@ fn a_table_name_the_query_cannot_take_is_not_retryable() {
         assert_eq!(value["retry_class"], "input", "{value}");
         assert_eq!(value["retryable"], false, "{value}");
     }
+}
+
+/// `| head` closes standard output: the line is dropped without a failure. A full disk is one.
+#[test]
+fn a_reader_that_closed_the_pipe_is_not_a_failure() {
+    struct Refuses(std::io::ErrorKind);
+    impl std::io::Write for Refuses {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(self.0.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    assert!(write_line(&mut Refuses(std::io::ErrorKind::BrokenPipe), "row").is_ok());
+    assert!(write_line(&mut Refuses(std::io::ErrorKind::StorageFull), "row").is_err());
+    let mut written = Vec::new();
+    write_line(&mut written, "row").unwrap();
+    assert_eq!(written, b"row\n");
+}
+
+/// What a person at a terminal reads of a failed run: the cause, the code of what failed, and the
+/// outcome code as a detail. A test's process is a program's, so the lines come unworded.
+#[test]
+fn a_failed_run_names_its_cause_code_and_outcome() {
+    let mut manifest = terminal_manifest(TerminalStatus::Failed);
+    manifest.safe_error_code = Some("empty_overwrite_rejected".into());
+    note_failed_at(None, Vec::new());
+    let empty = failed_run_text(&manifest);
+    assert!(
+        empty.starts_with(
+            "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED: A selected stream gave no row, so the overwrite was refused and the destination was left as it was.\n"
+        ),
+        "{empty}"
+    );
+    assert!(
+        empty.contains("Outcome code: empty_overwrite_rejected"),
+        "{empty}"
+    );
+    assert!(empty.contains("reject_empty_overwrite: false"), "{empty}");
+
+    manifest.safe_error_code = Some("execution_failed".into());
+    note_failed_at(
+        Some(clyote_core::sources::failure::StepFailure {
+            component: "database",
+            step: "read",
+            code: "CLY-SOURCE-HTTP".into(),
+            reason: None,
+            file_key: None,
+            storage_class: None,
+            worker_errors: 0,
+            record: None,
+        }),
+        vec!["CLY-SOURCE-HTTP: the table orders is missing.".into()],
+    );
+    let said = failed_run_text(&manifest);
+    assert!(
+        said.starts_with("CLY-SOURCE-HTTP: the table orders is missing.\n"),
+        "{said}"
+    );
+    assert!(said.contains("Stopped in: database step=read"), "{said}");
+    assert!(said.contains("Outcome code: execution_failed"), "{said}");
 }

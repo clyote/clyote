@@ -81,6 +81,9 @@ pub(crate) struct CreateArgs {
     /// of diagnostics, each with `code`, `document`, `path` and `message`.
     #[arg(long, hide = true)]
     pub(crate) report_json: bool,
+    /// `--json`: the report is one JSON document on standard output, with the manifest in it.
+    #[arg(skip)]
+    pub(crate) document: bool,
 }
 
 /// One refusal in the document the manifest would be.
@@ -182,7 +185,7 @@ pub(crate) fn deliver(
     plan: bool,
 ) -> Result<(), Undelivered> {
     if plan {
-        print!("{yaml}");
+        clyote_runtime::out!("{yaml}");
         return Ok(());
     }
     // The check is early advice; the publication is what decides, atomically.
@@ -307,24 +310,26 @@ pub(crate) fn run(mut args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Re
     let looked = look::before_writing(api, id, &yaml, &target, args.force, plan, report_json)
         .map_err(|problems| render(&problems, report_json))?;
     let yaml = looked.as_ref().map_or(&yaml, |found| &found.yaml);
-    deliver(&target, yaml, args.force, plan).map_err(|undelivered| {
-        match undelivered.problem(&target) {
-            Ok(problem) => render(&[problem], report_json),
-            Err(message) => message,
-        }
-    })?;
+    // A plan of `--json` prints no YAML of its own: the document holds it.
+    if !(plan && args.document) {
+        deliver(&target, yaml, args.force, plan).map_err(|undelivered| {
+            match undelivered.problem(&target) {
+                Ok(problem) => render(&[problem], report_json),
+                Err(message) => message,
+            }
+        })?;
+    }
     if report_json {
-        let mut report = json!({
-            "status": "ok",
-            "id": manifest["id"],
-            "streams": manifest["streams"].as_array().map_or(0, Vec::len),
-            "auth": manifest["auth"]["type"],
-            "secrets": secret_names(&manifest),
-        });
+        let mut report = json!({"status": "ok", "id": manifest["id"]});
+        describe(&mut report, &manifest);
         if let Some(found) = &looked {
             report["looked_at"] = found.report();
         }
-        eprintln!("{report}");
+        if args.document {
+            print_document(report, yaml, plan);
+        } else {
+            eprintln!("{report}");
+        }
     } else if let Some(found) = &looked {
         eprintln!("{}", found.closing(&target, id, args.force, plan));
     } else if plan {
@@ -333,6 +338,27 @@ pub(crate) fn run(mut args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Re
         eprintln!("{}", super::import::closing(&target, id));
     }
     Ok(())
+}
+
+/// The one JSON document of `create manifest --json` on standard output: `report`, and under
+/// `content` the manifest as written, or as it would be.
+pub(super) fn print_document(mut report: Value, yaml: &str, plan: bool) {
+    report["schema_version"] = json!(1);
+    report["content"] = json!(yaml);
+    if plan {
+        report["plan"] = json!(true);
+    }
+    clyote_runtime::outln!(
+        "{}",
+        serde_json::to_string_pretty(&report).expect("a report serializes")
+    );
+}
+
+/// The keys of a report that say what `manifest` holds.
+pub(super) fn describe(report: &mut Value, manifest: &Value) {
+    report["streams"] = json!(manifest["streams"].as_array().map_or(0, Vec::len));
+    report["auth"] = manifest["auth"]["type"].clone();
+    report["secrets"] = json!(secret_names(manifest));
 }
 
 /// The `config_schema` entries the manifest marks secret, in name order.

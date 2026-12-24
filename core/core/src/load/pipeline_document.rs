@@ -624,6 +624,10 @@ fn read_pipeline_blocks(
         &manifest,
         destination.as_ref().map(|(schema, _)| schema),
     )?;
+    // Where this Pipeline's secrets may come from besides the environment. Only a Pipeline read
+    // from a file says so: a document built in memory is read with the folder of the one the
+    // person named.
+    crate::secrets::dotenv::pipeline_of(bundle_root(path).as_deref());
     let destination_type = destination.map(|(_, connector)| {
         resolved
             .and_then(|blocks| blocks.destination_type)
@@ -654,6 +658,7 @@ fn merged_from_blocks(
     let destination_type = destination_type.unwrap_or_default();
     let merged = merge_pipeline_blocks(&pipeline, &destination_type);
     let destination_bytes = canonical(&merged.destination)?;
+    crate::secrets::dotenv::destination(&destination_type, merged.destination.get("control"));
     // The destination's own document does not exist: its relative `path` of a local destination
     // binds to the Pipeline's directory.
     let directory = path.parent().unwrap_or_else(|| Path::new("."));
@@ -942,7 +947,9 @@ fn stage_destination(block: &Value, document_path: &Path) -> Result<Value, Valid
     let (_, connector) =
         destination_manifest(manifest).map_err(|unknown| ValidationFailure(vec![unknown]))?;
     let pipeline = json!({"destination": block});
-    let bytes = canonical(&merge_pipeline_blocks(&pipeline, &connector).destination)?;
+    let merged = merge_pipeline_blocks(&pipeline, &connector).destination;
+    crate::secrets::dotenv::destination(&connector, merged.get("control"));
+    let bytes = canonical(&merged)?;
     super::destination_settings::parse_destination(&bytes, document_path).map_err(|failure| {
         written::Written::of(&Value::Null)
             .with_blocks(destination_secret_names(&pipeline))

@@ -129,16 +129,16 @@ impl BudgetIssue {
     pub(crate) fn message(self) -> &'static str {
         match self {
             Self::Unsupported => {
-                "api_budget must be an RequestBudget with at most 64 policies, RFC 9110 token names for ratelimit_reset_header and ratelimit_remaining_header, at most 64 HTTP status codes in status_codes_for_ratelimit_hit, and no other field."
+                "api_budget takes at most 64 policies, RFC 9110 token names for reset_header and remaining_header, at most 64 HTTP status codes in rate_limit_statuses, and no other field."
             }
             Self::Policy => {
-                "An API budget policy must be a FixedWindowRate (an ISO 8601 period of seconds, minutes, hours, or days, and a call_limit of 1 to 1000000000), a MovingWindowRate (1 to 16 rates, each a limit and an ISO 8601 interval), or an UnlimitedRate, with a matchers list and no other field; no matcher weight may exceed a limit."
+                "An API budget policy is fixed_window (max_requests of 1 to 1000000000, with window_seconds or window), moving_window (1 to 16 rates, each a limit and a window) or unlimited, with matchers and no other field; no matcher weight may exceed a limit."
             }
             Self::Matcher => {
-                "An API budget request matcher may declare only a method token, a url_base that is an https origin (scheme and host, no path, query, userinfo, or fragment), a url_path_pattern, literal string params and headers, and a weight of 1 to 1000000000."
+                "An API budget request matcher may declare only a method token, a url_base that is an https origin (scheme and host, no path, query, userinfo, or fragment), a path_pattern, literal string params and headers, and a weight of 1 to 1000000000."
             }
             Self::Regex => {
-                "An API budget url_path_pattern must compile with the Rust regex engine (no look-around or backreferences) within 512 bytes of pattern and Clyote's compiled size limit."
+                "An API budget path_pattern must compile with the Rust regex engine (no look-around or backreferences) within 512 bytes of pattern and Clyote's compiled size limit."
             }
             Self::Template => {
                 "An API budget rate limit or matcher weight template may read only non-secret pipeline config (no clock, stream, or secret values) and must render to a positive integer."

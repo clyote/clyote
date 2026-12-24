@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "binary": "clyote enrich",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "global_arguments": [
     {
       "long": "--log-level",
@@ -107,13 +107,13 @@
           "value_type": "path",
           "required": true,
           "repeatable": false,
-          "help": "The labelled set: a JSON Lines file of `{\"id\", \"input\", \"label\"}` objects"
+          "help": "The labelled set: a JSON Lines file of `{\"id\", \"input\", \"label\"}` objects. A relative path is read from the current folder, and from the Pipeline's when no file is there"
         },
         {
           "long": "--models",
           "value_name": "MODEL",
           "value_type": "string",
-          "required": false,
+          "required": true,
           "repeatable": true,
           "help": "The models to compare, at least two, separated by commas. Each replaces the model of the operation and of the operations it reads"
         },
@@ -152,7 +152,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `clyote enrich run` prints it on standard error when it starts"
+          "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `clyote run --with-enrich` prints it on standard error when it starts"
         },
         {
           "long": "--plan",
@@ -294,8 +294,7 @@
           "required": false,
           "repeatable": false,
           "help": "The most input tokens of one model call: the sample is split into chunks that fit",
-          "minimum": 500,
-          "maximum": 9223372036854775807
+          "minimum": 500
         },
         {
           "long": "--out-dir",

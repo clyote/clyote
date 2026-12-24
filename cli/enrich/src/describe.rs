@@ -78,7 +78,7 @@ fn read_stages(args: &DescribeArgs) -> Result<Vec<Valid>, crate::validate::Failu
                 "CLY-STAGE-NOT-FOUND",
                 "pipeline",
                 "/enrich",
-                "--stage names a stage the pipeline does not hold.",
+                "The stage named is not one the pipeline holds.",
             )
             .with_detail(format!(
                 "stage `{named}`; the pipeline's stage is `{}`",
@@ -298,7 +298,12 @@ fn model_value(block: &EnrichBlock) -> Value {
             model["location"] = json!(block.model.location);
             model["thinking_budget"] = json!(block.model.thinking_budget);
         }
-        Provider::ChatCompletions => model["endpoint"] = json!(block.model.endpoint),
+        Provider::ChatCompletions | Provider::Ollama => {
+            model["endpoint"] = json!(block.model.endpoint);
+            if block.model.allow_private_http {
+                model["allow_private_http"] = json!(true);
+            }
+        }
     }
     model
 }
@@ -313,7 +318,7 @@ fn model_line(block: &EnrichBlock) -> String {
     let model = &block.model;
     let settings = match model.provider {
         Provider::Vertex => format!("{}, {}", model.project, model.location),
-        Provider::ChatCompletions => model.endpoint.clone().unwrap_or_default(),
+        Provider::ChatCompletions | Provider::Ollama => model.endpoint.clone().unwrap_or_default(),
     };
     format!(
         "{} {} ({settings}), rows go to {}",

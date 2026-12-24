@@ -1,8 +1,8 @@
 # pokeapi source
 
-Reads the public PokeAPI list of Pokémon, with no authentication. It is a bundled manifest of the `api` type, and the one the quickstart loads.
+Reads the public PokeAPI list of Pokémon, with no authentication. It is a bundled manifest of the `api` type.
 
-Evidence: Tested, as the `api` type. The quickstart reads the public PokeAPI, and no other third-party API is run by this repository's tests.
+Evidence: Tested, as the `api` type. The tests that read the public PokeAPI are ignored unless asked for.
 
 Reference: [docs/reference/sources/api.md](../../docs/reference/sources/api.md)
 

@@ -1,2 +1,4 @@
 .clyote/
 pipelines/*/data/
+pipelines/*/*.duckdb*
+.env

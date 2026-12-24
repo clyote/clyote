@@ -44,6 +44,8 @@ impl Model for ReplayModel {
 pub fn kind_of_code(code: &str) -> ModelErrorKind {
     match code {
         "invalid_request" => ModelErrorKind::InvalidRequest,
+        "model_not_found" => ModelErrorKind::ModelNotFound,
+        "request_rejected" => ModelErrorKind::RequestRejected,
         "blocked" => ModelErrorKind::Blocked,
         "recitation" => ModelErrorKind::Recitation,
         "output_truncated" => ModelErrorKind::OutputTruncated,

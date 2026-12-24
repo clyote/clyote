@@ -86,9 +86,9 @@ fn rows() -> Vec<Row> {
         },
         Row {
             args: &["reset", "state", "--pipeline", "c.yaml", "--stream", "s"],
-            code: 2,
+            code: 64,
             stdout: "",
-            stderr: "State reset failed: CLY-STATE-RESET-CONFIRMATION-REQUIRED\n",
+            stderr: "error: `clyote reset state` asks first, and there is no terminal to ask at: pass --yes, or --plan to see what it would do. (CLY-STATE-RESET-CONFIRMATION-REQUIRED)\n",
         },
         Row {
             args: &["show", "run", "r", "--pipeline", "c.yaml"],
@@ -195,9 +195,9 @@ fn rows() -> Vec<Row> {
                 "--timeout-seconds",
                 "0",
             ],
-            code: 2,
+            code: 64,
             stdout: "",
-            stderr: "CLY-DESTINATION-CHECK-DEADLINE\n  Action: Pass a --timeout-seconds value above zero.\nRun `clyote explain CLY-DESTINATION-CHECK-DEADLINE` for what this code means.\n",
+            stderr: "error: invalid value '0' for '--timeout-seconds <TIMEOUT_SECONDS>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help check' for its arguments.\n",
         },
         Row {
             args: &[
@@ -463,9 +463,9 @@ fn file_rows() -> Vec<FileRow> {
                 "0",
             ],
             files: &TRIO,
-            code: 2,
+            code: 64,
             stdout: "",
-            stderr: "CLY-RUN-BUDGET\n  Action: Raise the limit the run names, such as limits.max_pages. If none is named, check limits.max_records and --memory-limit-bytes, or do less per run.\nRun `clyote explain CLY-RUN-BUDGET` for what this code means.\n",
+            stderr: "error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help sample' for its arguments.\n",
         },
         FileRow {
             args: &[
@@ -481,9 +481,9 @@ fn file_rows() -> Vec<FileRow> {
                 "--json",
             ],
             files: &TRIO,
-            code: 2,
+            code: 64,
             stdout: "",
-            stderr: "{\"code\":\"CLY-RUN-BUDGET\",\"hint\":\"Raise the limit the run names, such as limits.max_pages. If none is named, check limits.max_records and --memory-limit-bytes, or do less per run.\",\"message\":\"CLY-RUN-BUDGET\"}\n",
+            stderr: "{\"error\":\"usage\",\"help\":[\"sample\"],\"help_command\":\"clyote help sample\",\"message\":\"error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\\n\\nRun 'clyote help sample' for its arguments.\"}\n",
         },
     ]
 }
@@ -583,7 +583,7 @@ fn every_code_the_rows_print_is_registered() {
         .flat_map(|text| printed_codes(text))
         .collect();
     assert!(
-        printed.len() > 10,
+        printed.len() >= 10,
         "the scan found too few codes: {printed:?}"
     );
     let unregistered: Vec<&String> = printed

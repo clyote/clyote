@@ -80,6 +80,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .reserve_retry(self.limits.retries)
             .map_err(|_| exhausted())?;
         self.report.retries += 1;
+        crate::execution::unanswered::before_retry(diagnostic.as_ref(), *attempts);
         let observation = self.plan.request_observer.as_ref().zip(stream);
         if let Some((observer, stream)) = observation {
             observer.retry_scheduled(

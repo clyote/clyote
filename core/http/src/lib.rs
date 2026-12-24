@@ -3,7 +3,7 @@
 //! verification off.
 use clyote_core::execution::{
     BidirectionalStream, ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse,
-    HttpStreamResponse, TransportCause, note_transport_cause, safe_url,
+    HttpStreamResponse, TransportCause, note_transport_cause, note_unanswered, safe_url,
 };
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject};
 use std::{
@@ -398,8 +398,38 @@ fn send_error(error: &reqwest::Error) -> ExecutionError {
         }
         source = current.source();
     }
-    note_transport_cause(transport_cause(error));
+    let cause = transport_cause(error);
+    note_transport_cause(cause);
+    if let Some(url) = error.url() {
+        note_unanswered(url, why_unanswered(error, cause));
+    }
     ExecutionError::Http
+}
+/// The failure in words for a person, a closed phrase: no message of the client is passed on.
+fn why_unanswered(error: &reqwest::Error, cause: TransportCause) -> &'static str {
+    match cause {
+        TransportCause::Dns => "the name was not found",
+        TransportCause::Connect if refused(error) => "the connection was refused",
+        TransportCause::Connect => "the connection could not be opened",
+        TransportCause::Timeout => "no answer came in time",
+        TransportCause::Tls => "the TLS handshake failed",
+        TransportCause::Reset => "the connection was cut off",
+        TransportCause::Other => "the request got no answer",
+    }
+}
+/// Whether the peer refused the connection, wherever in the chain the `io::Error` is.
+fn refused(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut source = Some(error);
+    while let Some(current) = source {
+        if current
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
+        {
+            return true;
+        }
+        source = current.source();
+    }
+    false
 }
 /// The closed class of a request that got no answer, read from the type of each error in the
 /// chain and the kind of each `io::Error`. No message of the client is kept or passed on.

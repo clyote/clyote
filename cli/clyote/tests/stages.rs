@@ -355,6 +355,21 @@ fn a_stage_that_replaces_its_table_drops_the_row_its_input_lost() {
         "{result}"
     );
     assert_eq!(ids(), json!([{"id": 2}]));
+
+    // With nothing new to read the stage still writes its table again, and says that.
+    let (code, stdout, stderr) = bundle.clyote(&[
+        "run",
+        "--stage",
+        "species-stage",
+        "--idempotency-key",
+        "key-4",
+    ]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(
+        stdout.contains("succeeded, tables written with 1 row(s) in all."),
+        "{stdout} {stderr}"
+    );
+    assert!(!stdout.contains("nothing new to read"), "{stdout}");
 }
 
 #[test]
@@ -829,6 +844,9 @@ fn filled(schema: &Value) -> Value {
 fn an_enrich_stage_runs_against_a_chat_completions_endpoint() {
     let bundle = Bundle::new("chat", "SELECT id, name FROM items", "string", "");
     let chat = FakeVertex::start_with(Box::new(|seen, _| {
+        if seen.path == "/v1/models" {
+            return Reply::json(json!({"data": [{"id": "local-model"}]}));
+        }
         let answer = filled(&seen.body["response_format"]["json_schema"]["schema"]);
         Reply::json(json!({
             "model": "local-model-001",
@@ -866,6 +884,16 @@ fn an_enrich_stage_runs_against_a_chat_completions_endpoint() {
             .all(|seen| seen.path == "/v1/chat/completions")
     );
     assert!(bundle.model.seen().is_empty());
+
+    // `check` asks the server for its models, and generates nothing.
+    let (code, stdout, stderr) = bundle.clyote(&["check"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(
+        stdout.contains("Model (") && stdout.contains("`local-model` is on the server"),
+        "{stdout} {stderr}"
+    );
+    assert_eq!(chat.seen().len(), 3);
+    assert_eq!(chat.seen()[2].path, "/v1/models");
 }
 
 #[test]
@@ -917,9 +945,9 @@ fn the_old_words_of_a_stage_answer_with_the_new_command() {
 #[test]
 fn the_extract_and_transform_example_validates() {
     let example =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/pokeapi-transform");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/shop-transform");
     let output = Command::new(BINARY)
-        .args(["validate", "--pipeline", "pipelines/pokeapi/pipeline.yaml"])
+        .args(["validate", "--pipeline", "pipelines/orders/pipeline.yaml"])
         .current_dir(example)
         .stdin(Stdio::null())
         .output()
@@ -932,7 +960,7 @@ fn the_extract_and_transform_example_validates() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        stdout.contains("Stage species (transform): valid."),
+        stdout.contains("Stage orders-transform (transform): valid."),
         "{stdout}"
     );
 }
@@ -1079,6 +1107,8 @@ fn a_planned_stage_is_checked_by_its_tool_in_a_folder_that_cannot_be_written() {
     assert_eq!(std::fs::read_dir(&pipeline).expect("the folder").count(), 2);
 }
 
+#[path = "stages/model_key.rs"]
+mod model_key;
 #[path = "stages/query.rs"]
 mod query;
 

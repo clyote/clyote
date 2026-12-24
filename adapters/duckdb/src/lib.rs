@@ -3,7 +3,7 @@
 //! This optional local adapter validates DuckDB destination settings and stages
 //! source pages in DuckDB without retaining the complete extraction in memory.
 
-use duckdb::{Connection, Error};
+use duckdb::{Config, Connection, Error};
 use std::sync::{Arc, Mutex};
 
 mod apply;
@@ -11,6 +11,7 @@ mod columns;
 mod config;
 mod contract_migration;
 mod control;
+mod folder;
 mod receipt;
 mod refusal;
 mod resources;
@@ -58,17 +59,26 @@ const SUPPORTED_FIELDS: &[&str] = &[
 /// writers on the same database file.
 pub type SharedConnection = Arc<Mutex<Connection>>;
 
+/// The configuration every connection starts from: DuckDB neither downloads an extension nor loads
+/// one by itself, so no statement, also one of a view in a database file, brings in code from
+/// outside the library. The extensions inside the library are loaded when a database opens and
+/// need neither setting. It is set here, not only where the library is compiled, so that a build
+/// with another libduckdb does the same.
+pub(crate) fn connection_config() -> Result<Config, Error> {
+    Config::default().enable_autoload_extension(false)
+}
+
 /// Open a DuckDB database at a caller-selected local path.
 ///
 /// The caller is responsible for validating and resolving the path before
 /// invoking this function; errors returned here must never include SQL values.
 pub fn open(path: impl AsRef<std::path::Path>) -> Result<Connection, Error> {
-    Connection::open(path)
+    Connection::open_with_flags(path, connection_config()?)
 }
 
 /// Open an isolated in-memory DuckDB connection for conformance tests.
 pub fn open_in_memory() -> Result<Connection, Error> {
-    Connection::open_in_memory()
+    Connection::open_in_memory_with_flags(connection_config()?)
 }
 
 /// DuckDB searches the connection's temporary catalog before its default one,
@@ -112,3 +122,7 @@ fn sql_literal(value: &str) -> String {
 #[cfg(test)]
 #[path = "../tests/unit/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/extensions.rs"]
+mod extension_tests;

@@ -3,7 +3,7 @@
 //! guide shows, offline.
 //!
 //! The guide writes its Pipeline with `clyote create pipeline`; this test writes the YAML the
-//! guide shows and the PokeAPI manifest, then runs each `clyote export` line of the guide's
+//! guide shows and the GitHub manifest, then runs each `clyote export` line of the guide's
 //! export section in that bundle. No run has committed anything, so every line must exit 1 with
 //! `pipeline_not_found`, which the guide states: the document loads, the flags exist, and
 //! nothing is written. The commit itself is covered by `export_local.rs`.
@@ -65,18 +65,25 @@ fn the_export_commands_of_the_guide_run_against_the_pipeline_it_shows() {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = fs::remove_dir_all(&bundle);
-    fs::create_dir_all(bundle.join("manifests/pokeapi")).unwrap();
-    fs::create_dir_all(bundle.join("pipelines/pokeapi-raw")).unwrap();
+    fs::create_dir_all(bundle.join("manifests/github")).unwrap();
+    fs::create_dir_all(bundle.join("pipelines/github-issues")).unwrap();
     fs::copy(
-        repository_root().join("sources/pokeapi/0.1.0/manifest.yaml"),
-        bundle.join("manifests/pokeapi/manifest.yaml"),
+        repository_root().join("sources/github/0.1.0/manifest.yaml"),
+        bundle.join("manifests/github/manifest.yaml"),
     )
     .unwrap();
-    fs::write(bundle.join("pipelines/pokeapi-raw/pipeline.yaml"), pipeline).unwrap();
+    fs::write(
+        bundle.join("pipelines/github-issues/pipeline.yaml"),
+        pipeline,
+    )
+    .unwrap();
 
     for line in lines {
-        // `clyote export NAME` hands the name to the ops command as `--pipeline`.
+        // `clyote export NAME` finds the Pipeline of that name and hands its file to the ops command as
+        // `--pipeline`.
         let mut arguments: Vec<&str> = line.split_whitespace().skip(1).collect();
+        assert_eq!(arguments[1], "github-issues", "{line}");
+        arguments[1] = "pipelines/github-issues/pipeline.yaml";
         arguments.insert(1, "--pipeline");
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
             .args(&arguments)
@@ -89,6 +96,6 @@ fn the_export_commands_of_the_guide_run_against_the_pipeline_it_shows() {
         assert!(stderr.contains("pipeline_not_found"), "{line}\n{stderr}");
     }
     assert!(!bundle.join("exported").exists());
-    assert!(!bundle.join("pipelines/pokeapi-raw/data").exists());
+    assert!(!bundle.join("pipelines/github-issues/data").exists());
     let _ = fs::remove_dir_all(&bundle);
 }

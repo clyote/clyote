@@ -15,25 +15,25 @@ Do not do the same transformation in both.
 
 ## On a laptop
 
-This form needs the released `clyote` executable, dbt with its DuckDB adapter, and no account. Clyote writes Parquet into a local directory, `clyote export` writes the committed rows as plain files, and dbt reads those files.
+This form needs the released `clyote` executable and dbt with its DuckDB adapter. The example reads the orders of a shop at `https://api.example.com/v1/`, an example address: put the address of your own API in `manifests/shop/manifest.yaml`. Clyote writes Parquet into a local directory, `clyote export` writes the committed rows as plain files, and dbt reads those files.
 
 The Pipeline:
 
 ```yaml
 api_version: clyote/v1
 kind: pipeline
-id: pokeapi
+id: orders
 
 extract:
   source:
-    manifest: pokeapi
+    manifest: shop
   destination:
     manifest: local
     config:
       path: data
       format: parquet
   streams:
-    - name: pokemon
+    - name: orders
       sync_mode: full_refresh
   output:
     write_mode: overwrite
@@ -43,13 +43,13 @@ The commands, in the folder of the project:
 
 ```sh
 pip install -r ../requirements-dbt.txt
-clyote run pipelines/pokeapi/pipeline.yaml
-rm -rf export && clyote export pipelines/pokeapi/pipeline.yaml --out export
+clyote run pipelines/orders/pipeline.yaml
+rm -rf export && clyote export pipelines/orders/pipeline.yaml --out export
 dbt build
-dbt show --select pokemon_by_first_letter --limit 30
+dbt show --select orders_by_day --limit 30
 ```
 
-`export` writes one folder for each stream: `export/pokemon/part-00000000.parquet`. It does not write over a file. A second export into the same folder is refused with `export_output_exists` (exit 2), so remove the folder first.
+`export` writes one folder for each stream: `export/orders/part-00000000.parquet`. It does not write over a file. A second export into the same folder is refused with `export_output_exists` (exit 2), so remove the folder first.
 
 Never let dbt read the destination's own folder: it also holds files that are not committed or were replaced.
 
@@ -63,7 +63,7 @@ sources:
       meta:
         external_location: "export/{name}/*.parquet"
     tables:
-      - name: pokemon
+      - name: orders
         config:
           loaded_at_field: _clyote_loaded_at
           freshness:
@@ -74,37 +74,42 @@ sources:
               count: 72
               period: hour
         columns:
-          - name: name
+          - name: id
             data_tests:
               - unique
               - not_null
 ```
 
-The files hold the typed columns of the stream (`name`, `url`), the whole record in `_clyote_record_json`, and the [control columns](../reference/output-contract.md), `_clyote_loaded_at` among them. `dbt build` does not check freshness; `dbt source freshness` does.
+The files hold the typed columns of the stream (`id`, `total`, `status`, `created_at` and the others), the whole record in `_clyote_record_json`, and the [control columns](../reference/output-contract.md), `_clyote_loaded_at` among them. `dbt build` does not check freshness; `dbt source freshness` does.
 
-The staging model, `models/stg_pokemon.sql`:
+The staging model, `models/stg_orders.sql`:
 
 ```sql
 select
-    name,
-    url,
+    id,
+    total,
+    status,
+    created_at,
     _clyote_loaded_at as loaded_at
-from {{ source('clyote', 'pokemon') }}
+from {{ source('clyote', 'orders') }}
 ```
 
-The summary table, `models/pokemon_by_first_letter.sql`:
+The summary table, `models/orders_by_day.sql`:
 
 ```sql
 select
-    substr(name, 1, 1) as first_letter,
-    count(*) as pokemon
-from {{ ref('stg_pokemon') }}
+    cast(created_at at time zone 'UTC' as date) as order_day,
+    count(*) as orders,
+    round(sum(total), 2) as revenue
+from {{ ref('stg_orders') }}
+where status <> 'cancelled'
 group by 1
+order by 1
 ```
 
 Both models are tables in `warehouse.duckdb`, so the results stay when the next export replaces the files. With `write_mode: append` the committed rows would hold every load again, and the `unique` test would fail.
 
-A `clyote` built with the `duckdb` feature can write a DuckDB file itself, with no export step; the released executable cannot.
+The released `clyote` can also write a DuckDB file itself (`type: duckdb`), with no export step; a default build from source cannot.
 
 ## In a warehouse
 
@@ -115,11 +120,11 @@ The destination is `postgres` or `bigquery`. There is no export step: the source
 ```yaml
 api_version: clyote/v1
 kind: pipeline
-id: pokeapi
+id: orders
 
 extract:
   source:
-    manifest: pokeapi
+    manifest: shop
   destination:
     manifest: postgres
     config:
@@ -130,13 +135,13 @@ extract:
     secrets:
       password_secret: env:PGPASSWORD
   streams:
-    - name: pokemon
+    - name: orders
       sync_mode: full_refresh
   output:
     write_mode: overwrite
 ```
 
-The table is `raw.clyote_pokemon`: `<table_prefix>_<stream>` in the `target_schema` ([PostgreSQL destination](../reference/destinations/postgres.md)). `identifier` gives it the name the models already use, so the models above stay as they are:
+The table is `raw.clyote_orders`: `<table_prefix>_<stream>` in the `target_schema` ([PostgreSQL destination](../reference/destinations/postgres.md)). `identifier` gives it the name the models already use, so the models above stay as they are:
 
 ```yaml
 version: 2
@@ -144,8 +149,8 @@ sources:
   - name: clyote
     schema: raw
     tables:
-      - name: pokemon
-        identifier: clyote_pokemon
+      - name: orders
+        identifier: clyote_orders
 ```
 
 Keep the tests and the freshness rule of the laptop form. In `profiles.yml`, use `type: postgres` (package `dbt-postgres`):
@@ -188,7 +193,7 @@ sources:
     database: example-project
     schema: raw
     tables:
-      - name: pokemon
+      - name: orders
         identifier: clyote_<hash of this stream>
 ```
 
@@ -215,7 +220,7 @@ clyote_example:
 extract = BashOperator(
     task_id="extract",
     bash_command=(
-        "clyote run pipelines/pokeapi/pipeline.yaml.extract "
+        "clyote run pipelines/orders/pipeline.yaml.extract "
         '--idempotency-key "$CLYOTE_KEY" --json'
     ),
     cwd=PROJECT_DIR,
@@ -233,7 +238,7 @@ extract >> build
 
 | What | Where |
 |---|---|
-| The laptop form: `clyote run`, `export`, `dbt build`, again after a second load with one more row, the row counts, and `dbt source freshness` once. A file on the loopback address takes the place of PokeAPI | The job `dbt` of [`orchestrators.yml`](../../.github/workflows/orchestrators.yml), with a build of the default features |
+| The laptop form: `clyote run`, `export`, `dbt build`, again after a second load with one more row, the row counts, and `dbt source freshness` once. A file on the loopback address takes the place of the example address | The job `dbt` of [`orchestrators.yml`](../../.github/workflows/orchestrators.yml), with a build of the default features |
 | The DAG imports, `extract` runs before `dbt_build`, and its key renders | The job `airflow` |
 | The PostgreSQL and BigQuery forms, and the DAG against a warehouse | Not run |
 

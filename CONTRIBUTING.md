@@ -1,6 +1,8 @@
 # Contributing to Clyote
 
 Thank you for helping. Clyote is a personal open-source project with a single maintainer (see [GOVERNANCE.md](GOVERNANCE.md)), and pull requests from outside are welcome. Product code and tests are Rust. An API is a manifest (`kind: manifest`), written as YAML, so adding an API needs no Rust.
+A question or a loose idea goes to [Discussions](https://github.com/clyote/clyote/discussions); a bug or a request with a clear shape is an [issue](https://github.com/clyote/clyote/issues/new/choose).
+
 Read the [README](README.md), the [glossary](docs/reference/glossary.md) and the [build features guide](docs/operations/build-features.md) first. Take part under the [Code of Conduct](CODE_OF_CONDUCT.md). Report a security problem privately, never in an issue or a pull request: see [SECURITY.md](SECURITY.md).
 
 ## How a change gets merged
@@ -60,6 +62,11 @@ Set `DUCKDB_LIB_DIR` to an absolute path of a directory that holds the matching 
   Then set `DUCKDB_LIB_DIR` and `LD_LIBRARY_PATH` to `<dir>`.
 - macOS with Homebrew: set `DUCKDB_LIB_DIR=/opt/homebrew/lib` and `DYLD_LIBRARY_PATH=/opt/homebrew/lib`,
   only when that directory holds libduckdb 1.5.6.
+
+The release does not link that library: `deploy/build-duckdb.sh <dir>` compiles DuckDB from its source into one
+static library, which `deploy/build-binaries.sh` links when `DUCKDB_LIB_DIR` names `<dir>`. It takes a C++
+compiler, CMake and several minutes, and development builds do not need it. A change of the `duckdb` crate
+changes the version and the commit in that script in the same commit; a test checks that they agree.
 
 ## Checks before a pull request
 

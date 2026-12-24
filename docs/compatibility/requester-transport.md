@@ -1,32 +1,28 @@
 # Request transport controls
 
-Clyote accepts a bounded set of `Request`
-transport controls. The core validates one `HttpTransportOptions` value and
-carries it with the existing request; the HTTPS adapter applies it. Retry,
-checkpoint and publication behavior remain in the existing core.
+A manifest sets the time limits of a request with `timeout_seconds`, the total of one attempt, or
+with `timeout`, the same limits one by one. The core checks them offline, carries them with the
+request, and the HTTPS adapter applies them. Retry, checkpoint and publication behavior do not
+change with them.
 
 | Manifest field | Accepted value | When omitted |
 |---|---|---|
-| `connect_timeout_in_seconds` | Finite positive JSON number, at most 1,000,000 seconds | Retain Clyote's 10-second connection limit |
-| `read_timeout_in_seconds` | Finite positive JSON number, at most 1,000,000 seconds | No additional read limit; total request/run bounds still apply |
-| `use_tcp_keepalive` | JSON boolean | Retain the installed reqwest defaults |
+| `timeout_seconds` | Whole seconds, 1 to 300 | 300 |
+| `timeout.connect_seconds` | Whole seconds, 1 to 300 | 10 |
+| `timeout.read_seconds` | Whole seconds, 1 to 300 | No read limit: only the total applies |
+| `timeout.total_seconds` | Whole seconds, 1 to 300 | 300 |
 
-Fractional seconds must convert to a nonzero Rust `Duration`. Strings, templates,
-nulls, negative/zero values and excessive durations fail offline. An explicitly
-false keepalive value is different from omission: it disables all three keepalive
-settings. True requests 60-second idle, 10-second interval and six probes.
+Give `timeout_seconds` or `timeout`, never both. Each may stand at the top of the manifest or on a
+stream, and a stream's own replaces the top-level one. No manifest field sets TCP keepalive: the
+client keeps its defaults.
 
 ```yaml
-request:
-  type: Request
-  url_base: https://api.example.invalid
-  path: records
-  connect_timeout_in_seconds: 5
-  read_timeout_in_seconds: 30
-  use_tcp_keepalive: true
+timeout:
+  connect_seconds: 5
+  read_seconds: 30
 ```
 
-The existing timeout argument to `HttpPort` still limits the whole exchange,
+The total limit holds for the whole exchange,
 including the response body. The core bounds it by the remaining run budget;
 cleanup retains its shorter existing budget. A large manifest setting never
 extends those limits. Connection and read failures use existing safe transport
@@ -42,20 +38,13 @@ this is not a timer reset on every socket byte. A body making progress can take
 longer than one read interval, while the total timeout still bounds the request.
 Delayed caller polling can also consume time between frames.
 
-Omitted connect/keepalive settings preserve Clyote's existing
-defaults rather than changing existing manifests. No exact
-phase-timing parity with other HTTP clients is claimed.
-
-Keepalive is a socket setting, not an HTTP header or a periodic API call. Its
-application and probe behavior are platform-dependent and best-effort in
-reqwest/hyper. Configuring 60/10/6 does not prove that the operating system applied
-every option. Existing OS/transport connection-failure controls still apply.
+No exact phase-timing parity with other HTTP clients is claimed.
 
 ## Request paths and injected transports
 
 Each requester has its own policy, including pagination/retries, async
 creation/polling/download/abort/deletion, schema/property fetchers and
-`SessionTokenAuth.login_request`. Internal OAuth requests
+the `login` request of `auth.type: session_token`. Internal OAuth requests
 retain their defaults; they do not inherit a data requester's policy.
 
 Custom `HttpPort` implementations default to accepting only unspecified options.

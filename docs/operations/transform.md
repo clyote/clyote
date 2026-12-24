@@ -20,8 +20,7 @@ so it carries no manifest engine; it pulls `clyote-http` only behind the opt-in 
 `cli/extract/tests/architecture.rs` prove both directions.
 
 ```sh
-cargo build -p clyote --release                          # target/release/clyote, the default features
-cargo build -p clyote --release --features events,iceberg # with Pub/Sub events & Iceberg
+cargo build -p clyote --release   # target/release/clyote, the default features, Pub/Sub events and Iceberg among them
 ```
 
 ## Transform alone: a `files` source
@@ -151,9 +150,9 @@ them in order, and the second reads the committed view of the first:
 
 ```sh
 # 1. Extract and load the origin pipeline.
-clyote run pipelines/pokeapi/pipeline.yaml --idempotency-key "pokeapi-${RUN_DATE}"
+clyote run pipelines/orders/pipeline.yaml --idempotency-key "orders-${RUN_DATE}"
 # 2. Transform what step 1 committed.
-clyote run pipelines/pokeapi-derived/pipeline.yaml --idempotency-key "pokeapi-derived-${RUN_DATE}"
+clyote run pipelines/orders-view/pipeline.yaml --idempotency-key "orders-view-${RUN_DATE}"
 ```
 
 When one Pipeline holds both the extraction and its stages, `clyote run` does both: see
@@ -163,7 +162,8 @@ edit. In one long-lived process, a serve project runs the second right after eac
 
 The two commands share nothing but the GCS buckets. Each takes its own idempotency key, and a retry of either step
 under its key returns that step's stored outcome (`reused`). If step 1 runs again, step 2 reads whatever is new in
-the origin view; with nothing new it commits nothing and the run is `idle`. See
+the origin view; with nothing new it commits nothing and the run is `idle` (a stage with
+`output.write_mode: overwrite` still writes its tables again, from the whole view). See
 [Orchestrators](orchestrators.md#keys-and-retries) for how an orchestrator keys and retries runs, and
 [the clyote-view source](../reference/sources/view.md) for the origin side.
 
@@ -265,8 +265,9 @@ transform:
 - **Where it reads.** A stage reads the committed view of its Pipeline: the Pipeline's own `id`, its destination's
   store, its `output.prefix` and its format. The Pipeline must have committed first. The destination is `gcs` or
   `local` (`CLY-STAGE-DESTINATION-UNSUPPORTED` otherwise).
-- **What it writes.** Each output is a table of its own, written by the output pipeline `<stage>--<table>`, always
-  `append_deduped`. `outputs.<table>.schema` is the table's JSON schema. The stage's `output` holds placement
+- **What it writes.** Each output is a table of its own, written by the output pipeline `<stage>--<table>` with
+  `append_deduped`, or replaced whole each run with `output.write_mode: overwrite`
+  ([Replacing the tables of a stage](#replacing-the-tables-of-a-stage)). `outputs.<table>.schema` is the table's JSON schema. The stage's `output` holds placement
   (`prefix`, `table_prefix`, `raw_path`, `date_partitioning`, `events`) and the `schema_drift` policy of its tables (see
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
 - **Upgrading from 0.1.7.** The stage's pipeline `<stage>` and each output pipeline `<stage>--<table>` hold data of
@@ -334,7 +335,7 @@ A stage merges its rows into its tables, so a row that the source no longer has 
 
 ```yaml
 transform:
-  pokeapi-transform:
+  orders-transform:
     output:
       write_mode: overwrite
 ```
@@ -423,12 +424,13 @@ Ready files, not run: [the three Cloud Run Jobs](../../deploy/gcp/cloud-run-job-
 ## Running one stage
 
 ```sh
-clyote run pipelines/pokeapi-derived/pipeline.yaml.pokeapi-derived --idempotency-key "pokeapi-derived-${RUN_DATE}" --json
+clyote run orders-view.orders-view --idempotency-key "orders-view-${RUN_DATE}" --json
 ```
 
 `run PIPELINE.STAGE` runs one stage over what is committed, without extracting. It takes the same document as `clyote run`: a Pipeline whose `source` and `destination` blocks name
 their manifests in the bundle. The Pipeline must hold a
-`transform` stage, and the stage must write to a `gcs` or `local` destination.
+`transform` stage. A stage of a Pipeline that extracts writes to a `gcs` or `local` destination; a stage over a `files`
+or `view` source also writes to the other destinations [A transform stage](#a-transform-stage) lists, DuckDB among them.
 
 | Flag | Meaning |
 | --- | --- |
@@ -465,8 +467,8 @@ and `CLYOTE_TRANSFORM_LOG_LEVEL`. The structured events on standard error keep `
 The `clyote` executable of a default build holds the transform stage.
 
 ```sh
-clyote run pipelines/pokeapi-derived/pipeline.yaml --json        # extraction, then stages
-clyote validate pipeline pipelines/pokeapi-derived/pipeline.yaml --json   # offline, stages included
+clyote run orders --json                  # extraction, then stages
+clyote validate pipeline orders --json   # offline, stages included
 ```
 
 The extract and load code (`clyote-extract`) has no dependency on `clyote-transform`, `clyote-transform-cli` or DataFusion;
@@ -712,7 +714,7 @@ deduplication keeps the newest row per key and does not retract rows.
 
 ## Post-commit publications and build features
 
-When built with `--features "events,iceberg"`, `clyote run` publishes Iceberg table snapshots (for a transform with one
+In a build with the `events` and `iceberg` features, which the defaults hold, `clyote run` publishes Iceberg table snapshots (for a transform with one
 output) and domain events (`events` in the stage's `output`) after each output run commits:
 
 - **Iceberg tables (`iceberg` feature):** Catalogs and credentials are checked before the input run starts. Each output
@@ -724,7 +726,8 @@ output) and domain events (`events` in the stage's `output`) after each output r
   the events pending for the next run (including an idle run), reporting what was published in the idle `--json` result
   and `clyote_run_lifecycle`.
 
-`clyote run` does not yet emit OpenTelemetry signals.
+`clyote run` emits OpenTelemetry signals for its stages as for the extraction, in one trace
+([Observability](observability.md)).
 
 ## Trying a stage on a local file
 
@@ -791,8 +794,8 @@ schema to type an empty relation with, so SQL that names it fails with `CLY-TRAN
 `files` source, the empty relation has the stream's declared `columns`, or else the columns its last consuming run read,
 and a stream that declares none and never consumed an object has none.
 
-A join sees only the unconsumed increment of each side, never earlier rows of either. A new `pokemon` row does not
-find its `kind` row from an earlier run, and a new `kind` row does not find earlier `pokemon` rows. That is by design
+A join sees only the unconsumed increment of each side, never earlier rows of either. A new `orders` row does not
+find its `customers` row from an earlier run, and a new `customers` row does not find earlier `orders` rows. That is by design
 for an incremental derived table: the window is what the run commits and replays by key. A join against a slowly
 changing dimension is therefore not modelled as an incremental stream of the same pipeline. Model it as a separate
 pipeline that reads the dimension in full (a full-refresh view of the origin), and join in a later stage.
@@ -916,7 +919,7 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   `CLYOTE_DEDUP_SPILL_MAX_BYTES=4294967296`, at 128 MiB. A table is still at most 1,000,000 rows, new and committed
   together, the most `limits.max_records` accepts.
 - A `.sql` file is read from inside the pipeline directory: a link whose real path leaves it is refused with
-  `CLY-TRANSFORM-SQL-UNREADABLE`. Only `clyote run` reads the SQL files.
+  `CLY-TRANSFORM-SQL-UNREADABLE`. `clyote run`, `clyote validate` and `clyote sample` read the SQL files.
 - After each output commits, `clyote run` publishes any declared Iceberg snapshot (`iceberg` feature) first and then
   any new-key domain events (`events` feature), while the input run commits only the source cursor (or releases idle
   when no new rows arrived, retrying any pending output snapshot or events).

@@ -514,6 +514,24 @@ fn a_directory_without_the_pipeline_is_refused_before_any_deletion() {
     assert!(orphan.starts_with("file://") && workspace.file("old.opus").exists());
 }
 
+#[test]
+fn a_data_directory_that_does_not_exist_yet_means_the_pipeline_never_ran() {
+    let workspace = Workspace::new("parquet");
+    assert!(!workspace.store().exists());
+    for how in ["--plan", "--yes"] {
+        let output = workspace.gc(&[how, "--json"]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert_eq!(report(&output)["code"], "pipeline_not_found", "{output:?}");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            said.contains("nothing is committed yet for pipeline survey-memos-example")
+                && said.contains("clyote run "),
+            "{said}"
+        );
+    }
+    assert!(!workspace.store().exists(), "nothing is created");
+}
+
 const SOURCE: &str = "api_version: clyote/v1
 kind: manifest
 id: fixture-source

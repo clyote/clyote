@@ -100,7 +100,16 @@ fn layout(text: &str) -> Result<Layout, &'static str> {
     while at < lines.len() {
         let line = lines[at].trim();
         if let Some(header) = line.strip_prefix('[') {
-            let (path, _) = key_path(header.strip_prefix('[').unwrap_or(header));
+            let (inner, close) = header
+                .strip_prefix('[')
+                .map_or((header, "]"), |inner| (inner, "]]"));
+            let (path, rest) = key_path(inner);
+            let after = rest.strip_prefix(close).map(str::trim_start);
+            if path.is_empty()
+                || !after.is_some_and(|after| after.is_empty() || after.starts_with('#'))
+            {
+                return Err("a table header is not closed");
+            }
             table.clone_from(&path);
             headers.push((at, path));
             at += 1;
@@ -116,6 +125,9 @@ fn layout(text: &str) -> Result<Layout, &'static str> {
         };
         let start = at;
         let mut value = value.trim().to_owned();
+        if value.is_empty() || value.starts_with('#') {
+            return Err("a key has no value");
+        }
         let mut depth = scan(&value, &mut Vec::new())?;
         while depth > 0 {
             at += 1;

@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::confine::Refusal;
 use crate::guard::Class;
-use crate::redact::Mask;
+use crate::redact::{MASK, Mask};
 use crate::report::output_codes;
 use crate::tools::{Called, Server, Tool};
 
@@ -158,22 +158,95 @@ impl Audit {
     }
 }
 
-/// The arguments of a call as a line keeps them: secret fields redacted, every `--secret-env`
+/// The arguments of a call as a line keeps them: secrets redacted, every `--secret-env`
 /// value masked in the whole text, and only then each long string cut. Cutting first would leave
 /// the start of a secret that straddles the cut, which no mask recognizes.
 fn arguments_of(mask: &Mask, call: &Call<'_>) -> Value {
-    let mut arguments = call.arguments.clone();
-    if call.name == "create_pipeline" {
-        for name in ["source_secret", "destination_secret"] {
-            if let Some(value) = arguments.get_mut(name) {
-                *value = Value::from("[REDACTED]");
-            }
-        }
-    }
+    let arguments = redacted(call.arguments);
     let Value::Object(masked) = mask.value(Value::Object(arguments)) else {
         return Value::Object(Map::new());
     };
     Value::Object(shortened(&masked))
+}
+
+/// The arguments without what carries a secret or its reference, whatever the tool, a name no
+/// tool has included: every argument named after a secret, whole; the value of an entry of a
+/// `NAME=VALUE` list whose NAME is one of a credential, where someone pasted it as a plain value;
+/// and in every text the user, password and credential parameters of an address.
+fn redacted(arguments: &Map<String, Value>) -> Map<String, Value> {
+    arguments
+        .iter()
+        .map(|(argument, value)| {
+            let value = match value {
+                _ if argument.contains("secret") => Value::from(MASK),
+                Value::Array(entries) => entries.iter().map(redacted_entry).collect(),
+                Value::String(text) => Value::from(redacted_address(text)),
+                value => value.clone(),
+            };
+            (argument.clone(), value)
+        })
+        .collect()
+}
+
+/// One entry of a list, with its value redacted when it is `NAME=VALUE` and NAME is a credential's.
+fn redacted_entry(entry: &Value) -> Value {
+    let Some(text) = entry.as_str() else {
+        return entry.clone();
+    };
+    match text.split_once('=') {
+        Some((name, _)) if carries_credential(name) => Value::from(format!("{name}={MASK}")),
+        _ => Value::from(redacted_address(text)),
+    }
+}
+
+fn carries_credential(name: &str) -> bool {
+    let key = name.to_ascii_lowercase();
+    key != "primary_key"
+        && (clyote_core::authoring::credential_name(name)
+            || ["secret", "password", "credential", "signature"]
+                .iter()
+                .any(|word| key.contains(word))
+            || key.ends_with("token")
+            || key.ends_with("_key"))
+}
+
+/// `text` with `user:password` of each address in it, and the value of each query parameter named
+/// like a credential, redacted. The rest is kept as it was written.
+fn redacted_address(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (before, after) = rest.split_at(at + 3);
+        kept.push_str(before);
+        let authority = after.find(['/', '?', '#', ' ']).unwrap_or(after.len());
+        rest = match after[..authority].rfind('@') {
+            Some(user) => {
+                kept.push_str(MASK);
+                &after[user..]
+            }
+            None => after,
+        };
+    }
+    kept.push_str(rest);
+    if !kept.contains('?') {
+        return kept;
+    }
+    let mut out = String::with_capacity(kept.len());
+    // The first part has no parameter; each other one starts after a `?`, a `&` or a `#`.
+    for (index, part) in kept.split_inclusive(['?', '&', '#']).enumerate() {
+        let (body, mark) = match part.char_indices().last() {
+            Some((at, '?' | '&' | '#')) => part.split_at(at),
+            _ => (part, ""),
+        };
+        match body.split_once('=') {
+            Some((name, _)) if index > 0 && carries_credential(name) => {
+                out.push_str(&format!("{name}={MASK}"));
+            }
+            _ => out.push_str(body),
+        }
+        out.push_str(mark);
+    }
+    out
 }
 
 /// What the line says of the call itself.
@@ -342,6 +415,60 @@ mod tests {
             body,
             is_error: true,
         })
+    }
+
+    /// Redaction goes by the name of the argument, so every argument that takes a secret or its
+    /// reference has `secret` in its name, and no tool is listed.
+    #[test]
+    fn an_argument_that_carries_a_secret_is_redacted_whatever_the_tool() {
+        for tool in crate::tools::TOOLS {
+            for property in tool.properties {
+                let takes = matches!(
+                    property.kind,
+                    crate::tools::Kind::TextList { secrets: true }
+                );
+                assert!(
+                    !takes || property.name.contains("secret"),
+                    "{} {}",
+                    tool.name,
+                    property.name
+                );
+            }
+        }
+        let arguments = json!({
+            "source_secret": ["token=env:MADEUP"],
+            "enrich_api_key_secret": "madeup-pasted-key",
+            "secrets": "madeup-misspelled",
+            "source_value": ["host=db.example.com", "password=madeup-password", "api_key=madeup"],
+            "primary_key": "id",
+            "header": ["Authorization=Bearer madeup-key", "X-Api-Key=madeup-key", "Accept=text/csv"],
+            "param": ["api_key=madeup-key", "status=open"],
+            "stream": ["orders=/orders?status=open&api_key=madeup-key"],
+            "url": "https://madeup-user:madeup-pass@api.example.test/v1?token=madeup-key&page=2#top",
+        });
+        let kept = Value::Object(redacted(arguments.as_object().unwrap()));
+        assert_eq!(
+            kept,
+            json!({
+                "source_secret": MASK,
+                "enrich_api_key_secret": MASK,
+                "secrets": MASK,
+                "source_value": [
+                    "host=db.example.com",
+                    format!("password={MASK}"),
+                    format!("api_key={MASK}"),
+                ],
+                "primary_key": "id",
+                "header": [
+                    format!("Authorization={MASK}"),
+                    format!("X-Api-Key={MASK}"),
+                    "Accept=text/csv",
+                ],
+                "param": [format!("api_key={MASK}"), "status=open"],
+                "stream": [format!("orders=/orders?status=open&api_key={MASK}")],
+                "url": format!("https://{MASK}@api.example.test/v1?token={MASK}&page=2#top"),
+            })
+        );
     }
 
     #[test]

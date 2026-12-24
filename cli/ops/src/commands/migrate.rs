@@ -1019,7 +1019,7 @@ fn finish(json: bool, dry_run: bool, result: Result<Outcome, Failure>) -> ExitCo
     match result {
         Ok(outcome) => {
             if json {
-                println!("{}", outcome_value(&outcome, dry_run));
+                clyote_runtime::outln!("{}", outcome_value(&outcome, dry_run));
             } else {
                 print_outcome(&outcome);
             }
@@ -1027,19 +1027,25 @@ fn finish(json: bool, dry_run: bool, result: Result<Outcome, Failure>) -> ExitCo
         }
         Err(failure) => {
             let code = failure.value["code"].as_str().unwrap_or("migrate_failed");
-            eprintln!("Migration failed: {code}");
+            let mut plain = format!("Migration failed: {code}");
             if let Some(pipeline_id) = failure.value["pipeline_id"].as_str() {
-                eprintln!("The pipeline that stopped it is {pipeline_id}.");
+                plain.push_str(&format!("\nThe pipeline that stopped it is {pipeline_id}."));
             }
             if let Some(message) = failure.value["message"].as_str() {
-                eprintln!("{message}");
+                plain.push_str(&format!("\n{message}"));
             }
-            let value = with_hint(failure.value);
-            if let Some(hint) = value["hint"].as_str() {
+            let value = with_hint(failure.value.clone());
+            // A person reads the hint as what to do; a program gets it as a line of its own.
+            let people = clyote_runtime::view::errors_for_people();
+            if let Some(hint) = value["hint"].as_str().filter(|_| people) {
+                plain.push_str(&format!("\nAction: {hint}"));
+            }
+            eprintln!("{}", clyote_runtime::view::failure_lines(code, plain));
+            if let Some(hint) = value["hint"].as_str().filter(|_| !people) {
                 eprintln!("{hint}");
             }
             if json {
-                println!("{value}");
+                clyote_runtime::outln!("{value}");
             }
             ExitCode::from(failure.exit)
         }
@@ -1049,11 +1055,11 @@ fn finish(json: bool, dry_run: bool, result: Result<Outcome, Failure>) -> ExitCo
 fn print_outcome(outcome: &Outcome) {
     print_report(&outcome.pipeline);
     for stage in &outcome.stages {
-        println!("{}:", stage.label());
+        clyote_runtime::outln!("{}:", stage.label());
         print_report(&stage.report);
     }
     for skipped in &outcome.skipped {
-        println!(
+        clyote_runtime::outln!(
             "Stage {} ({}): skipped, its destination type is none a stage writes to ({}).",
             skipped.stage,
             skipped.tool.key(),
@@ -1064,19 +1070,19 @@ fn print_outcome(outcome: &Outcome) {
 
 fn print_report(report: &Report) {
     match report.from {
-        None => println!("Nothing to migrate: the destination holds no data."),
+        None => clyote_runtime::outln!("Nothing to migrate: the destination holds no data."),
         Some(from) if from >= CONTRACT_VERSION => {
-            println!("Already at output contract version {CONTRACT_VERSION}.");
+            clyote_runtime::outln!("Already at output contract version {CONTRACT_VERSION}.");
         }
         Some(_) => {
             for step in &report.steps {
-                println!("Version {} to {}:", step.from, step.to);
+                clyote_runtime::outln!("Version {} to {}:", step.from, step.to);
                 for line in &step.lines {
-                    println!("  {line}");
+                    clyote_runtime::outln!("  {line}");
                 }
             }
             if report.steps_remaining > 0 {
-                println!(
+                clyote_runtime::outln!(
                     "{} more step(s) follow; --plan reports the first only.",
                     report.steps_remaining
                 );

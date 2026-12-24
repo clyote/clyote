@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | The write modes ran against a ClickHouse 25.8 server; the rest against stand-ins. |
 | Stability | Experimental |
-| Cargo feature | `clickhouse` |
+| Cargo feature | `clickhouse` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append` |
 | Deduplication | Only for `overwrite_deduped`: a `ReplacingMergeTree` table ordered by the primary key. Until background merges complete, a reader can see two rows for a key. `append_deduped` is not accepted. |
@@ -25,7 +25,7 @@
 >
 > The adapter's tests check the exact statements it sends and their order against a transport fake.
 > One more test writes to a disposable ClickHouse server and reads the tables back. It runs in the
-> full sweep before a release, not on every pull request. Build with the Cargo feature `clickhouse`.
+> full sweep before a release, not on every pull request.
 
 `type: clickhouse` writes extracted streams into ClickHouse over the HTTP interface using `clyote-http` (rustls).
 

@@ -129,8 +129,8 @@ pub(crate) fn reports_this_release(companion: Companion, output: &[u8]) -> bool 
 /// `audio` block, when it has one, is refused: audio files are read from the URIs of the rows,
 /// which the document does not name.
 ///
-/// Where the rows go is the choice of the person who wrote the document. A `chat_completions`
-/// stage names its own endpoint. A `vertex` stage goes to Google's Vertex origin, or to another
+/// Where the rows go is the choice of the person who wrote the document. A `chat_completions` or
+/// `ollama` stage names its own endpoint. A `vertex` stage goes to Google's Vertex origin, or to another
 /// one only with `allow_custom_endpoint`; without an `endpoint` it is the Vertex origin of the
 /// block's `location`. A run that spends also needs the operator's digest of the document and the
 /// typed confirmation of the call, and its plan names the host.
@@ -159,7 +159,9 @@ fn check_enrich_block(id: &str, block: &Value, argument: &str) -> Result<(), Ref
     }
     let model = block.get("model");
     let key = |name: &str| model.and_then(|model| model.get(name));
-    if key("provider").and_then(Value::as_str) == Some(CHAT_PROVIDER)
+    if key("provider")
+        .and_then(Value::as_str)
+        .is_some_and(|provider| CHAT_PROVIDERS.contains(&provider))
         || key("allow_custom_endpoint") == Some(&Value::Bool(true))
     {
         return Ok(());
@@ -176,8 +178,8 @@ fn check_enrich_block(id: &str, block: &Value, argument: &str) -> Result<(), Ref
     }
 }
 
-/// The `model.provider` of a stage whose endpoint is whatever its document names.
-const CHAT_PROVIDER: &str = "chat_completions";
+/// The `model.provider` values of a stage whose endpoint is whatever its document names.
+const CHAT_PROVIDERS: [&str; 2] = ["chat_completions", "ollama"];
 
 fn endpoint_refused(argument: &str, message: &str) -> Refusal {
     Refusal::new(ENDPOINT_REFUSED, argument, message)
@@ -265,6 +267,7 @@ mod tests {
             json!({"endpoint": "https://proxy.example", "allow_custom_endpoint": true}),
             json!({"provider": "chat_completions", "endpoint": "https://models.example/v1"}),
             json!({"provider": "chat_completions", "endpoint": "http://127.0.0.1:8080/v1"}),
+            json!({"provider": "ollama", "endpoint": "http://127.0.0.1:11434"}),
         ];
         for model in allowed {
             assert_eq!(

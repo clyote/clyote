@@ -5,7 +5,7 @@
 | Fact | view |
 |---|---|
 | Status | Tested. |
-| Cargo feature | `view` |
+| Cargo feature | `view` (in the `clyote` executable by default) |
 | Sync modes | `incremental` only. |
 | Change capture | No. |
 | What a stream is | One stream of the committed view of another pipeline in the same deployment (Avro or Parquet objects). |
@@ -128,8 +128,7 @@ fails with one of these codes, and the cursor does not advance.
   another schema version, so the run does not start from it and reads nothing. Reset the stream:
 
   ```sh
-  clyote reset state <pipeline-file> \
-    --stream <stream-key> --yes
+  clyote reset state <pipeline>.<stream-key> --yes
   ```
 
   The next run reads the whole origin view again, from its first object. Rows the destination

@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
-    DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
-    RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
+    Access, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets,
+    Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
 };
 use serde_json::Value;
 
@@ -126,7 +126,7 @@ impl DestinationRuntime for GcsRuntime {
         destination: &Value,
         _secrets: SecretSource<'_>,
         timeout: Duration,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Access, &'static str> {
         let bucket = destination["bucket"]
             .as_str()
             .ok_or("CLY-DESTINATION-CONFIG-INVALID")?;
@@ -138,6 +138,7 @@ impl DestinationRuntime for GcsRuntime {
         let mut store = clyote_gcs::GcsObjectStore::new(bucket.to_owned(), client);
         store
             .check_write_access(timeout)
+            .map(|()| Access::Reached)
             .map_err(|_| "CLY-DESTINATION-CHECK-FAILED")
     }
 

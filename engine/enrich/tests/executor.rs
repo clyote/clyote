@@ -625,12 +625,19 @@ fn the_output_cap_limits_the_call() {
 }
 
 #[test]
-fn an_authentication_error_stops_the_run() {
-    let fake = Fake::scripted(|_, _| Some(Err(error(ModelErrorKind::Auth))));
-    let outcome = run(&serial(fake::only_operations(&["transcript"])), 3, &fake);
-    assert_eq!(outcome.stop, Some(StopReason::Auth));
-    assert!(outcome.rows.is_empty());
-    assert_eq!(fake.call_count(), 1);
+fn an_answer_that_every_row_would_get_stops_the_run_at_the_first_call() {
+    for (kind, name) in [
+        (ModelErrorKind::Auth, "auth_failed"),
+        (ModelErrorKind::KeyUnreadable, "key_unreadable"),
+        (ModelErrorKind::ModelNotFound, "model_not_found"),
+        (ModelErrorKind::RequestRejected, "request_rejected"),
+    ] {
+        let fake = Fake::scripted(move |_, _| Some(Err(error(kind))));
+        let outcome = run(&serial(fake::only_operations(&["transcript"])), 3, &fake);
+        assert_eq!(outcome.stop.as_ref().map(StopReason::name), Some(name));
+        assert!(outcome.rows.is_empty());
+        assert_eq!(fake.call_count(), 1);
+    }
 }
 
 struct BrokenCache;

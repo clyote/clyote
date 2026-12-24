@@ -11,6 +11,9 @@ use clyote_core::read_document_value;
 use clyote_runtime::view;
 use serde_json::{Value, json};
 
+mod same_page;
+use same_page::Answer;
+
 /// The first page, the second one asked for, and the first one asked for by its number.
 pub(crate) const MAX_REQUESTS_CAP: usize = 3;
 
@@ -44,6 +47,14 @@ pub(crate) struct DetectPaginationArgs {
 
 /// Probe and write. `Ok` names the file written; `None` with `--plan`.
 pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String> {
+    run_keeping(args, None)
+}
+
+/// [`run`], keeping in `said` what `--json` answers with.
+pub(crate) fn run_keeping(
+    args: DetectPaginationArgs,
+    mut said: Option<&mut super::Said>,
+) -> Result<Option<PathBuf>, String> {
     if args.max_requests == 0 || args.max_requests > MAX_REQUESTS_CAP {
         return Err(format!(
             "CLY-MANIFEST-DETECT-LIMIT: --max-requests must be between 1 and {MAX_REQUESTS_CAP}."
@@ -54,7 +65,7 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
         manifest: source,
         pipeline: selected,
         pipeline_file,
-    } = super::subject::open(&args.subject)?;
+    } = super::subject::open(&args.subject, args.quiet)?;
     let mut manifest =
         read_document_value(&source, "source").map_err(|failure| failure.to_string())?;
     clyote_core::adapters::require_clyote_manifest(&manifest).map_err(|error| {
@@ -97,6 +108,12 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
     if wanted.is_empty() && !targets.is_empty() && !args.quiet {
         eprintln!("Nothing to do: every stream already declares its pagination.");
     }
+    // Every secret with no value is named at once, before the first request.
+    if !wanted.is_empty()
+        && let Some(failure) = crate::commands::needed::to_probe(&selected)
+    {
+        return Err(failure.to_string().trim_end().to_owned());
+    }
     let mut gap_header = String::new();
     let mut failures = Vec::new();
     for target in &wanted {
@@ -114,7 +131,10 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             Ok(None) => {}
             // With one stream the failure is the command's; with several, the others are tried.
             Err(message) if wanted.len() > 1 => {
-                eprintln!("{}", view::refusal(&message));
+                match said.as_deref_mut() {
+                    Some(said) => said.errors.push(message.clone()),
+                    None => eprintln!("{}", view::refusal(&message)),
+                }
                 failures.push(message);
             }
             Err(message) => return Err(message),
@@ -136,6 +156,7 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             print_unchanged: args.print_unchanged,
         },
         &selected,
+        said,
     )
 }
 
@@ -208,6 +229,17 @@ fn detect_stream(
         // A stream that declares a pagination asks for a second page, which the one page of the
         // probe refuses. Detection looks at the first response, which was read.
         let code = error.code();
+        // A request with no answer is retried until the probe's requests are spent: say which
+        // host did not answer, not that they are.
+        if let Some(ExecutionError::Http) = http.unanswered()
+            && let Some(note) = clyote_core::execution::last_unanswered()
+        {
+            return Err(format!(
+                "{}: stream '{target}' could not be probed. {note} {}",
+                "CLY-SOURCE-HTTP",
+                clyote_core::execution::UNANSWERED_ACTION
+            ));
+        }
         if code != "CLY-RUN-BUDGET" || http.first_exchange.is_none() {
             return Err(probe_failed(target, &code, error.to_string()));
         }
@@ -223,6 +255,11 @@ fn detect_stream(
 
     let declared = super::resolve_local_ref(manifest, super::stream_at(manifest, position));
     let (records, items) = super::records::records_of(declared, &body_json);
+    // A key that does not parse is left to `validate`: the records are then told apart without it.
+    let key = declared
+        .get("primary_key")
+        .and_then(|key| clyote_core::mapping::parse_primary_key(key).ok())
+        .unwrap_or_default();
     if let Some(said) =
         super::records::complete_records_path(manifest, position, target, &body_json)
         && !quiet
@@ -236,14 +273,27 @@ fn detect_stream(
         items,
         &captured.request_url,
     );
-    let detected = confirm(
+    let (detected, unproved) = confirm(
         candidates,
         &mut http,
         &captured,
         &records,
+        &key,
         max_requests,
         &limits,
     );
+    let unproved = if detected.is_none() {
+        unproved
+    } else {
+        Vec::new()
+    };
+    for why in unproved.iter().filter(|_| !quiet) {
+        eprintln!("stream '{target}': {why}.");
+    }
+    let unproved: String = unproved
+        .iter()
+        .map(|why| format!("# GAP: stream '{target}': {why}.\n"))
+        .collect();
 
     match detected {
         Some(found) => {
@@ -329,7 +379,7 @@ fn detect_stream(
                 }
             }
             Ok(Some(format!(
-                "# GAP: pagination for stream '{target}' was not detected (tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages)\n"
+                "# GAP: pagination for stream '{target}' was not detected (tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages)\n{unproved}"
             )))
         }
     }
@@ -348,42 +398,50 @@ fn probe_failed(target: &str, code: &str, said: String) -> String {
     }
 }
 
-/// The first candidate the API proves: asked for its second page, it answers other records. With
-/// no request left to ask (`--max-requests 1`), the first candidate the response itself supports.
+/// The first candidate the API proves: asked for its second page, it answers other records. A
+/// parameter it was not asked for, or that answered the same records, is never proposed. With the
+/// candidate, or without one, what was asked and proved nothing.
 fn confirm<H: HttpPort>(
     candidates: Vec<DetectedPaging>,
     http: &mut GetProbeHttpPort<H>,
     first: &CapturedExchange,
     records: &[String],
+    key: &[Vec<String>],
     max_requests: usize,
     limits: &Limits,
-) -> Option<DetectedPaging> {
+) -> (Option<DetectedPaging>, Vec<String>) {
+    let mut unproved = Vec::new();
+    let mut ask = |query: &[(String, String)], wanted: Answer| {
+        let names: Vec<String> = query.iter().map(|(name, _)| format!("`{name}`")).collect();
+        let names = names.join(" and ");
+        if http.requests_sent >= max_requests {
+            unproved.push(format!(
+                "{names} could not be tried: no request was left (--max-requests)"
+            ));
+            return false;
+        }
+        let answer = answer_to(http, first, records, key, query, limits);
+        if answer != wanted {
+            unproved.push(format!("asked with {names}, {}", answer.said()));
+        }
+        answer == wanted
+    };
     for candidate in candidates {
         let Some(query) = &candidate.proof else {
-            return Some(candidate);
+            return (Some(candidate), unproved);
         };
-        if max_requests < 2 {
-            if candidate.guess {
-                continue;
-            }
-            return Some(candidate);
-        }
-        if http.requests_sent >= max_requests {
-            break;
-        }
-        if answer_to(http, first, records, query, limits) != Answer::Other {
-            continue;
-        }
         // A page numbered by guess must also be the one already read, or a first page numbered 0
         // would be skipped.
-        match &candidate.first_page {
-            Some(query)
-                if http.requests_sent >= max_requests
-                    || answer_to(http, first, records, query, limits) != Answer::Same => {}
-            _ => return Some(candidate),
+        if ask(query, Answer::Other)
+            && candidate
+                .first_page
+                .as_deref()
+                .is_none_or(|query| ask(query, Answer::Same))
+        {
+            return (Some(candidate), unproved);
         }
     }
-    None
+    (None, unproved)
 }
 
 /// What the response says of the rows it did not hold, in words; `None` when nothing does.
@@ -561,6 +619,19 @@ impl<H: HttpPort> HttpPort for GetProbeHttpPort<H> {
         self.inner.supports_transport_options(options)
     }
 
+    // An OAuth grant and a session login are POSTs that read no data: without them a source that
+    // takes one could never be probed. They are not a probe, so they count against no budget.
+    fn send_for_token(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        self.inner
+            .send_for_token(request, max_bytes, timeout)
+            .inspect_err(|error| self.failed = Some(error.clone()))
+    }
+
     fn send(
         &mut self,
         request: &HttpRequest,
@@ -591,20 +662,12 @@ impl<H: HttpPort> HttpPort for GetProbeHttpPort<H> {
     }
 }
 
-/// What a follow-up request gave beside the first one.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Answer {
-    Same,
-    Other,
-    /// Refused, or no JSON.
-    None,
-}
-
 /// Ask again with `query_pairs`, and compare the records.
 fn answer_to<H: HttpPort>(
     http: &mut GetProbeHttpPort<H>,
     base: &CapturedExchange,
     records: &[String],
+    key: &[Vec<String>],
     query_pairs: &[(String, String)],
     limits: &Limits,
 ) -> Answer {
@@ -618,21 +681,15 @@ fn answer_to<H: HttpPort>(
         transport: base.request_transport,
     };
     let Ok(response) = http.send(&followup, limits.response_bytes, limits.elapsed) else {
-        return Answer::None;
+        return Answer::Refused;
     };
     if !(200..300).contains(&response.status) {
-        return Answer::None;
+        return Answer::Refused;
     }
     let read = |body: &[u8]| serde_json::from_slice::<Value>(body).ok();
     match (read(&base.response_body), read(&response.body)) {
-        (Some(first), Some(second))
-            if super::records::value_at(&first, records)
-                == super::records::value_at(&second, records) =>
-        {
-            Answer::Same
-        }
-        (Some(_), Some(_)) => Answer::Other,
-        _ => Answer::None,
+        (Some(first), Some(second)) => same_page::compare(&first, &second, records, key),
+        _ => Answer::Refused,
     }
 }
 
@@ -693,8 +750,6 @@ struct DetectedPaging {
     paginator: Value,
     /// The query that asks for the second page, when it takes a request to prove the paginator.
     proof: Option<Vec<(String, String)>>,
-    /// Nothing in the response names the parameter, so it is written only when proved.
-    guess: bool,
     /// For a page numbered by guess, the query that must answer the page already read.
     first_page: Option<Vec<(String, String)>>,
     /// The parameters the next-page address carries its own value of.
@@ -707,7 +762,6 @@ impl DetectedPaging {
             label,
             paginator,
             proof: None,
-            guess: false,
             first_page: None,
             replaces: Vec::new(),
         }
@@ -870,7 +924,6 @@ fn detect_paginator(
         let mut paging =
             counted("page increment", paginator).proved_by(vec![(param, (start + 1).to_string())]);
         if page.is_none() {
-            paging.guess = true;
             paging.first_page = Some(vec![(param.to_owned(), start.to_string())]);
         }
         found.push(paging);
@@ -901,10 +954,9 @@ fn push_token(
         } else {
             ("offset/limit", "offset")
         };
-        let mut paging =
-            DetectedPaging::new(label, paginator).proved_by(vec![(param, number.to_string())]);
-        paging.guess = true;
-        found.push(paging);
+        found.push(
+            DetectedPaging::new(label, paginator).proved_by(vec![(param, number.to_string())]),
+        );
         return;
     }
     let Some(token) = value.as_str() else {
@@ -1038,7 +1090,7 @@ mod tests {
         let found = candidates(body, "data", 50);
         assert_eq!(found[0].paginator["page_param"], "page");
         assert_eq!(found[0].paginator["page_size"], 50);
-        assert!(!found[0].guess);
+        assert!(found[0].first_page.is_none());
     }
 
     #[test]
@@ -1093,7 +1145,6 @@ mod tests {
     fn a_total_alone_is_a_guess_that_must_be_proved() {
         let found = candidates(json!({"data": [], "total": 300}), "data", 100);
         assert_eq!(found[0].paginator["type"], "page_number");
-        assert!(found[0].guess);
         assert_eq!(query(&found[0]), [("page", "2")]);
         // Page 1 must be what was read, or the API numbers from 0.
         assert_eq!(
@@ -1210,5 +1261,151 @@ mod tests {
             ),
             "https://api.example.test/x?page=2"
         );
+    }
+
+    const FIRST: &str = "https://api.example.test/v1/things?q=vesta";
+
+    /// A stand-in for an API: `answer` gives the body of the response to a URL.
+    struct Api<F>(F);
+
+    impl<F: FnMut(&str) -> Value> HttpPort for Api<F> {
+        fn send(
+            &mut self,
+            request: &HttpRequest,
+            _max_bytes: usize,
+            _timeout: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            Ok(HttpResponse {
+                status: 200,
+                headers: BTreeMap::new(),
+                body: (self.0)(&request.url).to_string().into_bytes(),
+            })
+        }
+    }
+
+    #[test]
+    fn the_probe_refuses_a_post_but_not_the_request_of_a_token() {
+        let post = HttpRequest {
+            url: "https://auth.example.test/token".to_owned(),
+            method: HttpMethod::Post,
+            headers: BTreeMap::new(),
+            body: None,
+            json_rpc_id: None,
+            transport: Default::default(),
+        };
+        let mut http = GetProbeHttpPort::new(Api(|_: &str| json!({})), 1);
+        let wait = Duration::from_secs(1);
+        assert!(http.send(&post, 1024, wait).is_err());
+        assert!(http.send_for_token(&post, 1024, wait).is_ok());
+        assert!(
+            http.first_exchange.is_none(),
+            "a token is not the probed page"
+        );
+        assert_eq!(http.requests_sent, 0);
+    }
+
+    /// The number a query parameter of `url` carries.
+    fn asked(url: &str, name: &str) -> Option<u64> {
+        url.split(['?', '&'])
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(own, _)| *own == name)
+            .and_then(|(_, value)| value.parse().ok())
+    }
+
+    /// The pagination detection writes for an API that answers each URL with `answer`.
+    fn detected(mut answer: impl FnMut(&str) -> Value, key: &[&str]) -> Option<Value> {
+        let key: Vec<Vec<String>> = key.iter().map(|name| vec![(*name).to_owned()]).collect();
+        let first = answer(FIRST);
+        let records = vec!["data".to_owned()];
+        let items = first["data"].as_array().map_or(0, Vec::len);
+        let captured = CapturedExchange {
+            request_url: FIRST.to_owned(),
+            request_headers: BTreeMap::new(),
+            request_transport: Default::default(),
+            response_headers: BTreeMap::new(),
+            response_body: first.to_string().into_bytes(),
+        };
+        let candidates = detect_paginator(&BTreeMap::new(), &first, &records, items, FIRST);
+        let mut http = GetProbeHttpPort::new(Api(answer), MAX_REQUESTS_CAP);
+        http.requests_sent = 1;
+        let limits = Limits::default();
+        confirm(
+            candidates,
+            &mut http,
+            &captured,
+            &records,
+            &key,
+            MAX_REQUESTS_CAP,
+            &limits,
+        )
+        .0
+        .map(|found| found.paginator)
+    }
+
+    /// A search that pages by `page`, repeats `offset` and `limit`, ignores an `offset` it is sent,
+    /// and scores the same record a little differently each time.
+    fn search(honours_page: bool) -> impl FnMut(&str) -> Value {
+        let mut request = 0_u32;
+        move |url: &str| {
+            request += 1;
+            let page = asked(url, "page").filter(|_| honours_page).unwrap_or(1);
+            let data: Vec<Value> = (0..3)
+                .map(|row| {
+                    let id = (page - 1) * 3 + row;
+                    json!({"_score": f64::from(request) + 0.5, "id": id, "title": format!("work {id}")})
+                })
+                .collect();
+            json!({
+                "pagination": {"total": 130, "limit": 3, "offset": (page - 1) * 3,
+                               "total_pages": 44, "current_page": page},
+                "data": data,
+            })
+        }
+    }
+
+    #[test]
+    fn a_parameter_the_api_ignores_is_not_proposed_when_scores_move() {
+        let found = detected(search(true), &["id"]).unwrap();
+        assert_eq!(found["type"], "page_number", "{found}");
+        assert_eq!(found["page_param"], "page");
+        assert_eq!(found["page_size"], 3);
+    }
+
+    #[test]
+    fn nothing_is_proposed_for_an_api_that_ignores_every_parameter() {
+        assert_eq!(detected(search(false), &["id"]), None);
+        assert_eq!(detected(search(false), &[]), None);
+    }
+
+    /// Records with no key: a title stays, and the time of the answer does not.
+    #[test]
+    fn without_a_key_the_fields_that_stay_tell_two_pages_apart() {
+        let stamped = |honours_offset: bool| {
+            let mut request = 0_u32;
+            move |url: &str| {
+                request += 1;
+                let from = asked(url, "offset").filter(|_| honours_offset).unwrap_or(0);
+                let data: Vec<Value> = (from..from + 3)
+                    .map(|row| json!({"title": format!("work {row}"), "served": format!("answer {request}, row {row}")}))
+                    .collect();
+                json!({"offset": from, "limit": 3, "total": 90, "data": data})
+            }
+        };
+        assert_eq!(detected(stamped(false), &[]), None);
+        assert_eq!(detected(stamped(true), &[]).unwrap()["type"], "offset");
+    }
+
+    #[test]
+    fn the_declared_key_names_a_record() {
+        // Every field but the key changes from one answer to the next.
+        let mut request = 0_u32;
+        let answer = move |_: &str| {
+            request += 1;
+            let data: Vec<Value> = (0..3)
+                .map(|row| json!({"sku": format!("A{row}"), "note": format!("{request}-{row}")}))
+                .collect();
+            json!({"offset": 0, "limit": 3, "total": 90, "data": data})
+        };
+        assert_eq!(detected(answer, &["sku"]), None);
     }
 }

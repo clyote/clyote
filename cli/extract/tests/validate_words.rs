@@ -242,7 +242,7 @@ fn a_stage_is_of_one_pipeline() {
     project.pipeline("users");
 
     let several = project.run(&["validate", "--stage", "clean"]);
-    assert_eq!(several.code, Some(2), "{}", several.all());
+    assert_eq!(several.code, Some(64), "{}", several.all());
     assert!(
         several
             .stderr
@@ -259,6 +259,59 @@ fn a_stage_is_of_one_pipeline() {
         let refused = project.run(arguments);
         assert_eq!(refused.code, Some(64), "{}", refused.all());
     }
+}
+
+/// Neither of two options that name the pipeline is left out in silence.
+#[test]
+fn the_former_pipeline_option_beside_a_selection_is_refused() {
+    let project = Project::empty();
+    project.pipeline("orders");
+    project.pipeline("users");
+    for arguments in [
+        &["validate", "--pipeline", "orders", "-s", "users"][..],
+        &["validate", "-s", "users", "--pipeline", "orders", "--json"],
+    ] {
+        let refused = project.run(arguments);
+        assert_eq!(refused.code, Some(64), "{}", refused.all());
+        assert!(refused.stdout.is_empty(), "{}", refused.all());
+        assert!(
+            refused.stderr.contains("both name the pipeline: give one."),
+            "{}",
+            refused.all()
+        );
+    }
+}
+
+/// With several and none named, `validate pipeline` and `validate manifest` answer alike, and a
+/// shipped manifest is not answered with the pipelines of the bundle.
+#[test]
+fn several_and_none_named_is_a_usage_error_for_both_words() {
+    let project = Project::empty();
+    project.pipeline("orders");
+    project.pipeline("users");
+    project.manifest("catalog");
+    for arguments in [
+        &["validate", "pipeline"][..],
+        &["validate", "pipeline", "--json"],
+        &["validate", "manifest"],
+    ] {
+        let refused = project.run(arguments);
+        assert_eq!(refused.code, Some(64), "{arguments:?}: {}", refused.all());
+        assert!(refused.stdout.is_empty(), "{}", refused.all());
+        assert!(refused.stderr.contains("orders") || arguments[1] == "manifest");
+        assert!(
+            !refused.stderr.contains("In the pipeline file"),
+            "{}",
+            refused.all()
+        );
+    }
+    let shipped = project.run(&["validate", "manifest", "github"]);
+    assert_eq!(shipped.code, Some(64), "{}", shipped.all());
+    assert!(
+        !shipped.stderr.contains("Pipelines found"),
+        "{}",
+        shipped.all()
+    );
 }
 
 #[test]
@@ -366,7 +419,7 @@ fn a_pipeline_named_like_a_word_is_named_after_the_word() {
         manifest.all()
     );
     let several = project.run(&["validate", "pipeline"]);
-    assert_eq!(several.code, Some(2), "{}", several.all());
+    assert_eq!(several.code, Some(64), "{}", several.all());
     let file = project.run(&["validate", "project"]);
     assert_eq!(file.code, Some(64), "{}", file.all());
 }
@@ -407,4 +460,217 @@ fn the_form_without_the_word_runs_and_says_the_new_one_once() {
     let diagnostics: Value = serde_json::from_str(&refused.stderr)
         .unwrap_or_else(|error| panic!("{error}: {}", refused.all()));
     assert!(diagnostics[0]["code"].is_string(), "{diagnostics}");
+}
+
+/// What `create pipeline` is given beside the source, for each source type it writes with no
+/// network. `None` for a type this list does not know, which fails the test.
+fn values_of(source: &str) -> Option<&'static [&'static str]> {
+    Some(match source {
+        "pokeapi" | "files" => &[],
+        "github" => &[
+            "--source-value",
+            "owner=example",
+            "--source-value",
+            r#"repositories=["example"]"#,
+        ],
+        "sheets" => &["--source-value", "spreadsheet=stand-in-spreadsheet-id"],
+        "bigquery" => &[
+            "--source-value",
+            "project=example-project",
+            "--source-value",
+            "dataset=example",
+            "--stream",
+            "orders",
+        ],
+        "duckdb" => &["--source-value", "path=source.duckdb", "--stream", "orders"],
+        "mssql" | "mysql" | "postgres" => &[
+            "--source-value",
+            "host=db.example.test",
+            "--source-value",
+            "database=app",
+            "--source-value",
+            "username=reader",
+            "--source-secret",
+            "password=env:EXAMPLE_SECRET",
+            "--stream",
+            "orders",
+        ],
+        _ => return None,
+    })
+}
+
+/// The source types of the build, as `list manifests` gives them.
+fn shipped_sources() -> Vec<String> {
+    let listed = Project::empty().run(&["list", "manifests", "--json"]);
+    assert_eq!(listed.code, Some(0), "{}", listed.all());
+    listed.json()["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|source| source["origin"] == "shipped")
+        .map(|source| source["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The project `create pipeline` writes for `source`, into a local directory, and what it said.
+fn created_for(source: &str) -> (Project, Said) {
+    let project = Project::empty();
+    let values =
+        values_of(source).unwrap_or_else(|| panic!("give `values_of` the source type {source}"));
+    let mut arguments = vec![
+        "create",
+        "pipeline",
+        "orders",
+        "--source",
+        source,
+        "--destination",
+        "local",
+        "--destination-value",
+        "path=data",
+        "--destination-value",
+        "format=parquet",
+        "--yes",
+    ];
+    arguments.extend_from_slice(values);
+    let made = project.run(&arguments);
+    assert_eq!(made.code, Some(0), "{source}: {}", made.all());
+    (project, made)
+}
+
+#[test]
+fn what_create_pipeline_writes_is_valid_alone_and_by_its_manifest() {
+    let sources = shipped_sources();
+    assert!(
+        sources.iter().any(|source| source == "pokeapi"),
+        "{sources:?}"
+    );
+    for source in &sources {
+        let (project, made) = created_for(source);
+        // Only a manifest of files or of a spreadsheet holds streams to replace.
+        assert_eq!(
+            made.all()
+                .contains("are an example: replace them with yours"),
+            matches!(source.as_str(), "files" | "sheets"),
+            "{source}: {}",
+            made.all()
+        );
+        for arguments in [
+            vec!["validate"],
+            vec!["validate", "manifest", source],
+            vec!["show", "manifest", source],
+        ] {
+            let said = project.run(&arguments);
+            assert_eq!(said.code, Some(0), "{source} {arguments:?}: {}", said.all());
+        }
+        let manifest = format!("manifests/{source}/manifest.yaml");
+        let report = project.run(&["validate", "manifest", &manifest, "--json"]);
+        assert_eq!(report.code, Some(0), "{source}: {}", report.all());
+        assert_eq!(report.json()["kind"], "manifest", "{}", report.all());
+        assert_eq!(report.json()["id"], source.as_str(), "{}", report.all());
+        assert_eq!(report.json()["valid"], true, "{}", report.all());
+    }
+}
+
+/// `show manifest` of a source type's manifest gives the modes the type takes and the schema the
+/// stream declares, which for `files` is `columns`, as `list streams` does.
+#[cfg(feature = "files")]
+#[test]
+fn show_manifest_gives_a_files_stream_its_modes_and_its_schema() {
+    let project = Project::empty();
+    project.write(
+        "manifests/drop/manifest.yaml",
+        "api_version: clyote/v1\nkind: files\nformat: csv\nstreams:\n  - name: orders\n    path: file:///data/orders/\n    columns:\n      - name: order_id\n        type: integer\n",
+    );
+
+    let shown = project.run(&["show", "manifest", "drop", "--json"]);
+
+    assert_eq!(shown.code, Some(0), "{}", shown.all());
+    let stream = &shown.json()["streams"][0];
+    assert_eq!(
+        stream["sync_modes"],
+        serde_json::json!(["full_refresh", "incremental"]),
+        "{}",
+        shown.all()
+    );
+    assert_eq!(stream["schema_declared"], true, "{}", shown.all());
+}
+
+#[test]
+fn a_broken_manifest_of_a_source_type_is_refused_at_its_field() {
+    let sources = shipped_sources();
+    // The type, a change of its manifest and the field the refusal points at.
+    for (source, from, to, field) in [
+        ("files", "format: parquet", "format: tsv", "/format"),
+        (
+            "sheets",
+            "      - customer\n",
+            "      - order_id\n",
+            "/sheets/0",
+        ),
+        (
+            "postgres",
+            "kind: postgres\n",
+            "kind: postgres\nstreams:\n  - name: orders\n    primary_key: [id]\n",
+            "/streams/0",
+        ),
+        (
+            "mysql",
+            "kind: mysql\n",
+            "kind: mysql\nstreams:\n  - name: orders\n    cursor_field: 7\n",
+            "/streams/0",
+        ),
+        (
+            "mssql",
+            "kind: mssql\n",
+            "kind: mssql\nstreams: []\n",
+            "/streams",
+        ),
+        (
+            "duckdb",
+            "kind: duckdb\n",
+            "kind: duckdb\nstreams: []\n",
+            "/streams",
+        ),
+        (
+            "bigquery",
+            "kind: bigquery\n",
+            "kind: bigquery\nstreams: []\n",
+            "/streams",
+        ),
+    ] {
+        if !sources.iter().any(|known| known == source) {
+            continue;
+        }
+        let (project, _) = created_for(source);
+        let manifest = format!("manifests/{source}/manifest.yaml");
+        let text = std::fs::read_to_string(project.0.join(&manifest)).unwrap();
+        assert!(text.contains(from), "{source}: {text}");
+        project.write(&manifest, &text.replacen(from, to, 1));
+        let refused = project.run(&["validate", "manifest", source, "--json"]);
+        assert_eq!(refused.code, Some(2), "{source}: {}", refused.all());
+        let diagnostics: Value = serde_json::from_str(&refused.stderr)
+            .unwrap_or_else(|error| panic!("{error}: {}", refused.all()));
+        let path = diagnostics[0]["path"].as_str().unwrap();
+        assert!(path.starts_with(field), "{source}: {diagnostics}");
+    }
+}
+
+#[test]
+fn a_manifest_of_a_type_the_build_lacks_is_refused_as_not_compiled() {
+    if cfg!(feature = "postgres") {
+        return;
+    }
+    let project = Project::empty();
+    project.write(
+        "manifests/postgres/manifest.yaml",
+        "api_version: clyote/v1\nkind: postgres\n",
+    );
+    let refused = project.run(&["validate", "manifest", "postgres"]);
+    assert_eq!(refused.code, Some(2), "{}", refused.all());
+    assert!(
+        refused.stderr.contains("CLY-TYPE-NOT-COMPILED")
+            && refused.stderr.contains("Cargo feature `postgres`"),
+        "{}",
+        refused.all()
+    );
 }

@@ -14,6 +14,8 @@
 // line, as they did when each file was its own crate; clippy::duplicate_mod would flag each repeat.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "auth_easy.rs"]
+mod auth_easy;
 #[path = "commands_by_noun.rs"]
 mod commands_by_noun;
 #[path = "companion_forwarding.rs"]
@@ -30,6 +32,8 @@ mod docs_index;
 mod documentation_blocks;
 #[path = "duckdb_example_validate.rs"]
 mod duckdb_example_validate;
+#[path = "duckdb_relative_path.rs"]
+mod duckdb_relative_path;
 #[path = "emulator_scripts_count.rs"]
 mod emulator_scripts_count;
 #[path = "evidence_page.rs"]
@@ -124,6 +128,8 @@ mod serve_otlp;
 mod serve_readiness;
 #[path = "serve_token_digest.rs"]
 mod serve_token_digest;
+#[path = "show_refuses.rs"]
+mod show_refuses;
 #[path = "sigterm_exit.rs"]
 mod sigterm_exit;
 #[path = "source_conformance.rs"]

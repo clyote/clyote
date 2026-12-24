@@ -40,11 +40,21 @@ pub(super) struct GcArgs {
 const MAX_OBJECTS_LIMIT: usize = 5_000_000;
 
 fn fail(json: bool, code: &str) -> Exit {
+    refuse(json, serde_json::json!({ "code": code }))
+}
+
+/// Says the refusal `value`: its code and, when it has one, its message.
+fn refuse(json: bool, value: serde_json::Value) -> Exit {
+    let code = value["code"].as_str().unwrap_or_default();
+    let mut plain = format!("Garbage collection failed: {code}");
+    if let Some(message) = value["message"].as_str() {
+        plain.push_str(&format!("\n{message}"));
+    }
     // The diagnostic with its code is on stderr in both modes; with `--json` stdout also holds the
     // document.
-    eprintln!("Garbage collection failed: {code}");
+    eprintln!("{}", clyote_runtime::view::failure_lines(code, plain));
     if json {
-        println!("{}", with_hint(serde_json::json!({ "code": code })));
+        clyote_runtime::outln!("{}", with_hint(value));
     }
     Exit::code(EXIT_NOT_STARTED)
 }
@@ -71,9 +81,9 @@ fn gc_backend(args: GcArgs) -> Result<ExitCode, Exit> {
 #[cfg(any(feature = "gcs", feature = "local"))]
 fn gc_backend(args: GcArgs) -> Result<ExitCode, Exit> {
     let loaded = super::load_pipeline(args.pipeline.as_deref()).map_err(|failure| {
-        fail(
+        refuse(
             args.json,
-            clyote_runtime::load::operator_configuration_code(&failure),
+            clyote_runtime::load::operator_configuration_refusal(&failure),
         )
     })?;
     // Read before the collection, which takes the arguments; said after what it found.
@@ -225,7 +235,7 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
         ))
     });
     if args.json {
-        println!(
+        clyote_runtime::outln!(
             "{}",
             serde_json::json!({
                 "bucket": bucket,
@@ -256,13 +266,14 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
             ("not attempted", &report.not_attempted),
         ] {
             for object in objects {
-                println!(
+                clyote_runtime::outln!(
                     "{label} gs://{bucket}/{}#{}",
-                    object.path, object.generation
+                    object.path,
+                    object.generation
                 );
             }
         }
-        println!(
+        clyote_runtime::outln!(
             "{} unreferenced, {} deleted, {} skipped (gone or rewritten), {} failed.",
             report.found.len(),
             report.deleted.len(),
@@ -270,7 +281,7 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
             report.failed.len()
         );
         if let Some(code) = stopped {
-            println!(
+            clyote_runtime::outln!(
                 "Stopped before deleting {} objects: {code}. Run again to continue.",
                 report.not_attempted.len()
             );
@@ -284,13 +295,14 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
                 ("file not attempted", &files.report.not_attempted),
             ] {
                 for object in objects {
-                    println!(
+                    clyote_runtime::outln!(
                         "{label} gs://{bucket}/{}#{}",
-                        object.path, object.generation
+                        object.path,
+                        object.generation
                     );
                 }
             }
-            println!(
+            clyote_runtime::outln!(
                 "{} files listed, {} unreferenced, {} deleted, {} skipped (gone or rewritten), {} failed.",
                 files.report.listed,
                 files.report.found.len(),
@@ -299,7 +311,7 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
                 files.report.failed.len()
             );
             if let Some(code) = files.stopped.filter(|_| !files.report.unmatched) {
-                println!(
+                clyote_runtime::outln!(
                     "Stopped before deleting {} files: {code}. Run again to continue.",
                     files.report.not_attempted.len()
                 );

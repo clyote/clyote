@@ -148,8 +148,16 @@ pub enum StopReason {
     Ledger(String),
     /// Too many failures in a row: the provider is down.
     CircuitOpen,
+    /// The calls that opened the breaker found nothing listening at the model's address.
+    Unreachable,
     /// The provider refused the credentials.
     Auth,
+    /// The secret reference of the model's key could not be read, so nothing was sent.
+    KeyUnreadable,
+    /// The provider has no model of this name, so no row can succeed.
+    ModelNotFound(String),
+    /// The provider refuses this model or the form of the request, so no row can succeed.
+    RequestRejected(String),
     /// The result cache failed.
     Cache(String),
     /// The store that records billed usage failed.
@@ -168,7 +176,11 @@ impl StopReason {
             Self::TokenLimit(_) => "token_limit",
             Self::Ledger(_) => "ledger_unreachable",
             Self::CircuitOpen => "circuit_open",
+            Self::Unreachable => "unreachable",
             Self::Auth => "auth_failed",
+            Self::KeyUnreadable => "key_unreadable",
+            Self::ModelNotFound(_) => "model_not_found",
+            Self::RequestRejected(_) => "request_rejected",
             Self::Cache(_) => "cache_failed",
             Self::Spend(_) => "spend_failed",
             Self::Checkpoint(_) => "checkpoint_failed",
@@ -232,7 +244,7 @@ impl RetryReason {
         match kind {
             ModelErrorKind::RateLimited => Some(Self::RateLimited),
             ModelErrorKind::Unavailable => Some(Self::Unavailable),
-            ModelErrorKind::Transport => Some(Self::Transport),
+            ModelErrorKind::Transport | ModelErrorKind::Unreachable => Some(Self::Transport),
             ModelErrorKind::InvalidOutput => Some(Self::InvalidOutput),
             ModelErrorKind::Recitation => Some(Self::Recitation),
             _ => None,

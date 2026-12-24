@@ -96,6 +96,10 @@ fn overridden(tool: &Tool) -> bool {
 fn main() -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     clyote_runtime::panic_hook::install();
+    // The Kafka client compiles a second rustls provider (`ring`) into the build, and rustls then
+    // picks none by itself: a client library that names none would panic. This installs the
+    // workspace's provider, the one rustls picked while it was the only one.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     companion::declare_own_surfaces(OWN);
     let mut args: Vec<OsString> = std::env::args_os().collect();
     // Another command of this executable started it; anything else is what a person or a

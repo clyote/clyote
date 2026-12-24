@@ -641,8 +641,8 @@ dev/scripts/memory-cgroup-gate.sh run 512      # then measure; also: run 1024
 
 `build` compiles a release test binary and the production `clyote` binary with the Rust image the
 [Dockerfile](../../deploy/Dockerfile) uses and spends nothing the measurement counts. The binary is built
-by [`deploy/build-binaries.sh`](../../deploy/build-binaries.sh), as the image is: the default build,
-every command surface included, with thin LTO. Set `GATE_CLYOTE_FEATURES` to
+by [`deploy/build-binaries.sh`](../../deploy/build-binaries.sh), as the image is: the release build (the default
+features and `duckdb`), every command surface included, with thin LTO. Set `GATE_CLYOTE_FEATURES` to
 build another feature list. No workload reads BigQuery or PostgreSQL (whose TLS now uses rustls, so it needs no OpenSSL headers). `run` starts each workload in a fresh `debian:bookworm-slim` container (the
 production runtime base) with the limit, no swap, one CPU and a memory-backed `/tmp`, so the process
 tree and its temporary files count. It needs Docker with cgroup v2 and a kernel that has `memory.peak`

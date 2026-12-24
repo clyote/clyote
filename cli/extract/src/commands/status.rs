@@ -1,6 +1,8 @@
 //! `clyote status`: inspect one logical run through its pipeline-scoped
 //! commit pointer, or, with no run id, list the newest runs of the pipeline.
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::load::{DATABASE_ELSEWHERE, operator_configuration_refusal};
+use clyote_runtime::outln;
 use clyote_runtime::table;
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
@@ -60,9 +62,9 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
                 if args.json {
                     print_status_error(true, "CLY-STATUS-RUN-ID-INVALID");
                 } else {
-                    eprintln!(
-                        "{}",
-                        not_a_run_id(text, args.pipeline.as_deref().map(shown_path).as_deref())
+                    say_unavailable(
+                        NOT_A_RUN_ID,
+                        not_a_run_id(text, args.pipeline.as_deref().map(shown_path).as_deref()),
                     );
                 }
                 return ExitCode::from(EXIT_NOT_STARTED);
@@ -84,9 +86,12 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
             if run_id.is_some() && !args.json && value["code"] == "CLY-CLI-PIPELINE-REQUIRED" =>
         {
             let places = clyote_runtime::pipeline_arg::Places::of_process();
-            eprintln!(
-                "Status unavailable: {PIPELINE_REQUIRED}: {}",
-                clyote_runtime::pipeline_arg::option_needed(&places, "show run")
+            say_unavailable(
+                PIPELINE_REQUIRED,
+                format!(
+                    "Status unavailable: {PIPELINE_REQUIRED}: {}",
+                    clyote_runtime::pipeline_arg::option_needed(&places, "show run")
+                ),
             );
             return ExitCode::from(code);
         }
@@ -165,7 +170,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         return one_stage(&args, stage, &value);
     }
     if args.json {
-        println!(
+        outln!(
             "{}",
             serde_json::to_string(&value).expect("status serializes")
         );
@@ -173,11 +178,11 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         print_run(run_id, &value);
     } else if table::at_terminal() {
         for line in person_run_lines(&value) {
-            println!("{line}");
+            outln!("{line}");
         }
     } else {
         for line in run_list_lines(&value) {
-            println!("{line}");
+            outln!("{line}");
         }
     }
     ExitCode::from(EXIT_SUCCESS)
@@ -209,9 +214,9 @@ fn one_stage(args: &StatusArgs, stage: &str, value: &serde_json::Value) -> ExitC
         && !args.json
     {
         if table::at_terminal() {
-            println!("{}", person_stage_line(entry));
+            outln!("{}", person_stage_line(entry));
         } else {
-            println!("{}", stage_line(entry));
+            outln!("{}", stage_line(entry));
         }
     }
     match super::stages::status(&pipeline, stage, args.json) {
@@ -221,7 +226,7 @@ fn one_stage(args: &StatusArgs, stage: &str, value: &serde_json::Value) -> ExitC
                 if let Some(held) = held {
                     entry["held"] = held;
                 }
-                println!("{}", serde_json::json!({"stages": [entry]}));
+                outln!("{}", serde_json::json!({"stages": [entry]}));
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -510,7 +515,7 @@ pub(super) fn open_read_only(
         // With no Pipeline named there is nothing to validate: say that one is missing.
         let refusal = match path {
             None => serde_json::json!({"code": "CLY-CLI-PIPELINE-REQUIRED"}),
-            Some(_) => clyote_runtime::load::operator_configuration_refusal(&failure),
+            Some(_) => operator_configuration_refusal(&failure),
         };
         (EXIT_NOT_STARTED, refusal)
     })?;
@@ -555,13 +560,16 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
                 "Status unavailable: {}",
                 value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE")
             );
-            println!("{}", clyote_core::diagnostic_registry::with_hint(value));
+            outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
-            eprintln!(
-                "Status unavailable: {}",
-                value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE")
+            let code = value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE");
+            say_unavailable(
+                code,
+                format!(
+                    "Status unavailable: {code}\nHistory progress: {}",
+                    value["history_error"]
+                ),
             );
-            eprintln!("History progress: {}", value["history_error"]);
         }
         return ExitCode::from(exit_code);
     }
@@ -572,28 +580,37 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
                 "Status unavailable: {}",
                 value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE")
             );
-            println!("{}", clyote_core::diagnostic_registry::with_hint(value));
+            outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
-            eprintln!(
-                "Status unavailable: {} ({})",
-                clyote_core::destinations::OPERATION_UNSUPPORTED,
-                value["destination_type"].as_str().unwrap_or_default()
+            let code = clyote_core::destinations::OPERATION_UNSUPPORTED;
+            say_unavailable(
+                code,
+                format!(
+                    "Status unavailable: {code} ({})",
+                    value["destination_type"].as_str().unwrap_or_default()
+                ),
             );
         }
         return ExitCode::from(exit_code);
     }
-    if value["code"] == "CLY-TYPE-NOT-COMPILED" {
+    if let Some(code) = ["CLY-TYPE-NOT-COMPILED", DATABASE_ELSEWHERE]
+        .into_iter()
+        .find(|code| value["code"] == *code)
+    {
         if json {
             // The document is the result on stdout; the diagnostic and its code are on stderr.
             eprintln!(
                 "Status unavailable: {}",
                 value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE")
             );
-            println!("{}", clyote_core::diagnostic_registry::with_hint(value));
+            outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
-            eprintln!(
-                "Status unavailable: CLY-TYPE-NOT-COMPILED\n{}",
-                value["message"].as_str().unwrap_or_default()
+            say_unavailable(
+                code,
+                format!(
+                    "Status unavailable: {code}\n{}",
+                    value["message"].as_str().unwrap_or_default()
+                ),
             );
         }
         return ExitCode::from(exit_code);
@@ -605,11 +622,14 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
                 "Status unavailable: {}",
                 value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE")
             );
-            println!("{}", clyote_core::diagnostic_registry::with_hint(value));
+            outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
-            eprintln!(
-                "Status unavailable: {}",
-                value["message"].as_str().unwrap_or_default()
+            say_unavailable(
+                PIPELINE_NOT_FOUND,
+                format!(
+                    "Status unavailable: {}",
+                    value["message"].as_str().unwrap_or_default()
+                ),
             );
         }
         return ExitCode::from(exit_code);
@@ -636,33 +656,33 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
 
 /// The text of one run's status.
 fn print_run(run_id: &str, value: &serde_json::Value) {
-    println!(
+    outln!(
         "Run {}: {}",
         run_id,
         value["state"].as_str().unwrap_or("unknown")
     );
     if let Some(deadline) = value["lease_deadline"].as_str() {
-        println!("Lease deadline: {deadline}");
+        outln!("Lease deadline: {deadline}");
     }
     if let Some(uri) = value["run_record"].as_str() {
-        println!("Run record: {uri}");
+        outln!("Run record: {uri}");
     }
     if let Some(reference) = value["execution_reference"].as_str() {
-        println!("Cloud Run execution: {reference}");
+        outln!("Cloud Run execution: {reference}");
     }
     if let Some(code) = value["error_code"].as_str() {
-        println!("Outcome code: {code}");
+        outln!("Outcome code: {code}");
     }
     for line in super::quality::status_lines(value) {
-        println!("{line}");
+        outln!("{line}");
     }
     for line in super::nulls::status_lines(value) {
-        println!("{line}");
+        outln!("{line}");
     }
     if let Some(diagnostic) = value.get("http_error").and_then(|value| {
         serde_json::from_value::<clyote_core::execution::SourceHttpDiagnostic>(value.clone()).ok()
     }) {
-        println!(
+        outln!(
             "{}",
             clyote_core::execution::ExecutionError::SourceHttp(diagnostic)
         );
@@ -838,6 +858,17 @@ fn rfc3339(value: &serde_json::Value) -> &str {
     value.as_str().unwrap_or("-")
 }
 
+/// What the header of a listing adds when it left runs out, and how to see them.
+fn older_runs(value: &serde_json::Value, shown: usize) -> &'static str {
+    if value["more"] != true {
+        ""
+    } else if shown as u64 >= MAX_LISTED_RUNS {
+        "; older runs exist"
+    } else {
+        "; older runs exist: `list runs --limit N` lists more"
+    }
+}
+
 /// The text of a run listing: one header line, the run that holds the lease, then one line per run.
 fn run_list_lines(value: &serde_json::Value) -> Vec<String> {
     let runs = value["runs"].as_array().map_or(&[][..], Vec::as_slice);
@@ -845,11 +876,7 @@ fn run_list_lines(value: &serde_json::Value) -> Vec<String> {
         "Runs of {}: {} shown{}",
         value["pipeline_id"].as_str().unwrap_or_default(),
         runs.len(),
-        if value["more"] == true {
-            "; older runs exist: see `list runs`"
-        } else {
-            ""
-        }
+        older_runs(value, runs.len())
     )];
     if let Some(active) = value["active_run"].as_object() {
         lines.push(format!(
@@ -906,11 +933,7 @@ fn person_run_lines(value: &serde_json::Value) -> Vec<String> {
         "Runs of {}: {} shown{}",
         value["pipeline_id"].as_str().unwrap_or_default(),
         runs.len(),
-        if value["more"] == true {
-            "; older runs exist: see `list runs`"
-        } else {
-            ""
-        }
+        older_runs(value, runs.len())
     )];
     if let Some(active) = value["active_run"].as_object() {
         lines.push(format!(
@@ -1062,11 +1085,16 @@ fn status_value(
     }
 }
 
+/// Why a status cannot be shown, on standard error: `plain` for a program.
+fn say_unavailable(code: &str, plain: String) {
+    eprintln!("{}", clyote_runtime::view::failure_lines(code, plain));
+}
+
 fn print_status_error(json: bool, code: &'static str) {
     // The diagnostic and its code are always on stderr; with `--json` stdout also holds the document.
-    eprintln!("Status unavailable: {code}");
+    say_unavailable(code, format!("Status unavailable: {code}"));
     if json {
-        println!(
+        outln!(
             "{}",
             clyote_core::diagnostic_registry::with_hint(serde_json::json!({ "code": code }))
         );

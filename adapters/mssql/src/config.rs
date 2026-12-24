@@ -295,6 +295,15 @@ pub fn register() -> Result<(), RegistrationError> {
 pub struct MssqlDestinationContract;
 
 impl DestinationContract for MssqlDestinationContract {
+    fn login_secret(
+        &self,
+        config: &serde_json::Map<String, serde_json::Value>,
+        given: &dyn Fn(&str) -> bool,
+    ) -> Option<&'static str> {
+        (config.contains_key("username") && !given("access_token_secret"))
+            .then_some("password_secret")
+    }
+
     fn supports_control_store(&self) -> bool {
         true
     }

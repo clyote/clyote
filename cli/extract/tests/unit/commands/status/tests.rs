@@ -397,7 +397,7 @@ fn the_run_list_text_has_one_line_per_run_and_says_when_older_runs_exist() {
     let lines = run_list_lines(&listed_runs());
     assert_eq!(lines.len(), 4, "{lines:#?}");
     assert!(lines[0].contains("3 shown"), "{lines:#?}");
-    assert!(lines[0].contains("see `list runs`"), "{lines:#?}");
+    assert!(lines[0].contains("`list runs --limit N`"), "{lines:#?}");
     assert!(
         lines[1].starts_with("run-3  2026-12-01T10:00:00Z"),
         "{lines:#?}"

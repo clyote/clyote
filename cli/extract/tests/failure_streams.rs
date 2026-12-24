@@ -63,7 +63,7 @@ const ROWS: &[Row] = &[
     },
     Row {
         args: &["reset", "state", "--pipeline", "c.yaml", "--stream", "s"],
-        exit: 2,
+        exit: 64,
         code: "CLY-STATE-RESET-CONFIRMATION-REQUIRED",
     },
 ];

@@ -3,7 +3,12 @@
 //! contract and never fall back to a cloud backend.
 #[cfg(not(feature = "secrets"))]
 use std::sync::Arc;
-use std::{path::Path, time::Duration};
+use std::{
+    collections::BTreeSet,
+    path::Path,
+    sync::{Mutex, PoisonError},
+    time::Duration,
+};
 
 use clyote_core::execution::{
     ExecutionError, SecretClass, SecretPort, SecretValue, SecretWritePort,
@@ -29,9 +34,6 @@ const LOCAL_FILE_SYNTAX: SlashPathSyntax = SlashPathSyntax::new(
     ],
     Some(1),
 );
-
-/// Bounds the one environment read a preflight makes. Environment reads do not block.
-const ENV_PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The prefix of AWS Secrets Manager references. A build with `aws-secrets` reads them; any other
 /// build has no route for them, and preflight refuses them.
@@ -135,40 +137,13 @@ impl SecretPort for LazySecrets {
     }
 }
 
-/// The first environment reference of the plan whose variable holds no value now, after the words
-/// that say where the Pipeline names it: a secret of the source, or the key that `protect` hashes with.
-fn unset_env_reference(plan: &clyote_core::execution::ExecutionPlan) -> Option<(String, &str)> {
-    let unset = |reference: &str| {
-        EnvSecrets::handles(reference)
-            && EnvSecrets.access(reference, ENV_PREFLIGHT_TIMEOUT).is_err()
-    };
-    plan.secret_references()
-        .iter()
-        .map(|(key, reference)| (format!("`secrets.{key}` of the source"), &**reference))
-        .chain(
-            plan.protection()
-                .unresolved_key()
-                .map(|reference| ("`output.protect_key`".to_owned(), reference)),
-        )
-        .find(|(_, reference)| unset(reference))
-}
-
-/// The first environment reference of the plan whose variable holds no value, as a diagnostic of
-/// `code` that names the Pipeline's key and the reference. Both are names, never a value.
+/// Every environment reference of the plan whose variable holds no value, as one diagnostic of
+/// `code` that names each with its place in the Pipeline. They are names, never a value.
 pub fn unset_env_secret(
     plan: &clyote_core::execution::ExecutionPlan,
     code: &'static str,
 ) -> Option<clyote_core::ValidationFailure> {
-    let (place, reference) = unset_env_reference(plan)?;
-    let message = clyote_core::dynamic_message(
-        format!(
-            "{place} reads {reference}, and that environment variable is not set or is empty. Set it, then run the command again."
-        ),
-        "An environment variable that a secret reference names is not set or is empty.",
-    );
-    Some(clyote_core::ValidationFailure(vec![
-        clyote_core::diagnostic(code, "pipeline", "", message),
-    ]))
+    crate::needed_secrets::missing(&crate::needed_secrets::of_records(plan), code)
 }
 
 /// Whether the plan names no AWS Secrets Manager reference that this build cannot serve. A build
@@ -197,7 +172,7 @@ impl Secrets {
         plan: &clyote_core::execution::ExecutionPlan,
     ) -> Result<(), &'static str> {
         // An environment reference must name a variable that holds a value now, for every backend.
-        if unset_env_reference(plan).is_some() {
+        if unset_env_secret(plan, "CLY-SECRET-BACKEND-UNAVAILABLE").is_some() {
             return Err("CLY-SECRET-BACKEND-UNAVAILABLE");
         }
         if !aws_references_absent(plan) {
@@ -284,6 +259,13 @@ impl SecretPort for Secrets {
         timeout: Duration,
     ) -> Result<SecretValue, ExecutionError> {
         let result = self.read(reference, timeout);
+        // Whoever words the failure has only a closed error, so the reference and the cause are
+        // said here. A variable with no value is named where it is looked at.
+        if let Err(error) = &result
+            && !EnvSecrets::handles(reference)
+        {
+            tell_unread(unread_words(reference, self.backend_class(error)));
+        }
         // One count for each read, whichever backend answered: `ok`, or the closed class of the
         // failure. The reference, the secret and the store's text are never a label.
         #[cfg(feature = "otel")]
@@ -375,6 +357,36 @@ impl Secrets {
             #[cfg(not(feature = "secrets"))]
             Backend::Unavailable => Err(ExecutionError::Secret),
         }
+    }
+}
+
+/// What is said of a secret of a store that could not be read: the reference and a cause of the
+/// closed classes, never a value and never the store's own text.
+fn unread_words(reference: &str, class: SecretClass) -> String {
+    let cause = match class {
+        _ if cfg!(not(feature = "aws-secrets")) && reference.starts_with(AWS_PREFIX) => {
+            "this build does not read AWS Secrets Manager (feature `aws-secrets`)"
+        }
+        SecretClass::Denied => "access was denied, or no credentials were found for this machine",
+        SecretClass::NotFound => "there is no secret, or no version of it, by that name",
+        SecretClass::Deadline => {
+            "the store did not answer in time: check that it can be reached and that this machine has credentials"
+        }
+        SecretClass::Unavailable => {
+            "the store could not be reached: check the network and that this machine has credentials"
+        }
+        SecretClass::Invalid => "the reference or what the store answered is not acceptable",
+    };
+    format!("The secret {reference} could not be read: {cause}.")
+}
+
+/// Says `line` on standard error, once in the life of the process.
+fn tell_unread(line: String) {
+    static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+    if !told.contains(&line) {
+        eprintln!("{line}");
+        told.insert(line);
     }
 }
 

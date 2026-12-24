@@ -43,7 +43,7 @@ pub(crate) struct SubjectArgs {
 impl SubjectArgs {
     /// `--pipeline` as other commands read it: a file, or the name of a pipeline, looked up in
     /// the bundle of `--dir` first.
-    pub(crate) fn name_pipeline(&mut self, command: &str) -> Result<(), ExitCode> {
+    pub(crate) fn name_pipeline(&mut self, command: &str, json: bool) -> Result<(), ExitCode> {
         use clyote_runtime::pipeline_arg::{PIPELINES, resolve_flag};
         // Without the option the manifest is what was named; no pipeline is picked for it.
         let Some(typed) = self.pipeline.as_deref().and_then(Path::to_str) else {
@@ -54,7 +54,7 @@ impl SubjectArgs {
             self.pipeline = Some(in_bundle);
             return Ok(());
         }
-        resolve_flag(&mut self.pipeline, command, false)
+        resolve_flag(&mut self.pipeline, command, json)
     }
 
     /// The manifest of a Pipeline, as that Pipeline reads it.
@@ -209,7 +209,7 @@ fn same_file(one: &Path, other: &Path) -> bool {
 }
 
 /// Resolve what the command was given.
-pub(crate) fn open(args: &SubjectArgs) -> Result<Subject, String> {
+pub(crate) fn open(args: &SubjectArgs, quiet: bool) -> Result<Subject, String> {
     if let Some(pipeline) = &args.pipeline {
         let (manifest, merged) = super::pipeline_manifest(pipeline)?;
         if let Some(name) = &args.name
@@ -231,6 +231,8 @@ pub(crate) fn open(args: &SubjectArgs) -> Result<Subject, String> {
         .as_deref()
         .ok_or_else(|| not_found("Give the manifest's id or its file.".to_owned()))?;
     let manifest = manifest_file(name, &args.dir)?;
+    // The secrets of the flags are looked for before anything is loaded: the `.env` is this one's.
+    clyote_core::secrets::dotenv::manifest_at(&manifest);
     let document =
         read_document_value(&manifest, "source").map_err(|failure| failure.to_string())?;
     let id = document["id"].as_str().unwrap_or(name).to_owned();
@@ -239,7 +241,9 @@ pub(crate) fn open(args: &SubjectArgs) -> Result<Subject, String> {
         if let [only] = readers.as_slice() {
             let (read, mut merged) = super::pipeline_manifest(only)?;
             if same_file(&read, &manifest) {
-                eprintln!("Using the values of {}", only.display());
+                if !quiet {
+                    eprintln!("Using the values of {}", only.display());
+                }
                 // The command was given the manifest: every stream of it, not only those selected.
                 merged["streams"] = Value::Array(every_stream(&document));
                 return Ok(Subject {

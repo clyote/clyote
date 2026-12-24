@@ -1258,3 +1258,26 @@ fn bigquery_schema_relation_accepts_a_payload_column_renamed_in_place() {
         SchemaRelation::Different
     );
 }
+
+#[test]
+fn a_metadata_address_is_refused_before_a_client_is_built() {
+    let token = FakeBigQueryAuth
+        .access_token(Duration::from_secs(1))
+        .unwrap();
+    for url in [
+        "https://169.254.169.254/bigquery/v2",
+        "https://[fd00:ec2::254]/bigquery/v2",
+        "https://metadata.google.internal/bigquery/v2",
+    ] {
+        let mut http = ReqwestBigQueryHttp::default();
+        let failure = http.send(
+            BigQueryHttpMethod::Get,
+            url,
+            &token,
+            None,
+            Duration::from_secs(5),
+        );
+        assert!(matches!(failure, Err(BigQueryApiError::Transport)), "{url}");
+        assert!(http.client.is_none(), "{url}");
+    }
+}

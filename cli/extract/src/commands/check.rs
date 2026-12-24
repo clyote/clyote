@@ -1,6 +1,8 @@
 //! `clyote check`: reach the source and the destination of a pipeline, writing nothing. Each side
 //! is checked on its own, so a source that fails does not hide what the destination answers. It
-//! sends nothing to a `notify` target unless `--notify` asks for one marked test.
+//! also asks the model server of a `chat_completions` or `ollama` enrich stage whether it has the
+//! model, without a generation. It sends nothing to a `notify` target unless `--notify` asks for
+//! one marked test.
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -9,13 +11,14 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::{Value, json};
 
 use super::execute::{self, ExecutionArgs};
+use super::needed;
 
 #[derive(clap::Args)]
 pub(crate) struct CheckArgs {
     #[command(flatten)]
     pub(crate) execution: ExecutionArgs,
     /// Seconds the check of the destination may take.
-    #[arg(long, default_value_t = 30)]
+    #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..))]
     timeout_seconds: u64,
     /// Check one side only.
     #[arg(long, value_enum, value_name = "SIDE")]
@@ -23,12 +26,77 @@ pub(crate) struct CheckArgs {
     /// Also send one marked test notice to each `notify` target.
     #[arg(long, conflicts_with = "replay")]
     notify: bool,
+    /// Ask only a model server that takes no key, so that no model key is sent.
+    #[arg(long)]
+    keyless_models: bool,
+    /// Ask no model server: what the MCP server gives for a Pipeline its operator did not approve.
+    #[arg(long, hide = true)]
+    no_models: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 enum Side {
     Source,
     Destination,
+}
+
+/// What the model servers of the Pipeline answered.
+#[derive(Default)]
+struct Models {
+    /// The stages whose server has the model, each with what was said.
+    reached: Vec<(String, String)>,
+    /// The refusals of the others.
+    refused: Vec<String>,
+}
+
+/// Asks, for each enrich stage with a server of its own, whether it has the stage's model. The
+/// stage's tool does the asking, with the client a run uses. A Pipeline that does not load is
+/// reported by the source check.
+fn check_models(path: &Path, keyless_only: bool) -> Models {
+    use clyote_core::transform::{Tool, stages};
+    use clyote_runtime::companion::{ToolValidation, validate_saying};
+    let mut models = Models::default();
+    let Ok(pipeline) = super::selected_pipeline(Some(path)) else {
+        return models;
+    };
+    let Ok(document) = clyote_core::read_document_value(&pipeline, "pipeline") else {
+        return models;
+    };
+    for stage in stages(&document, Tool::Enrich) {
+        let provider = stage
+            .value
+            .pointer("/model/provider")
+            .and_then(Value::as_str);
+        let keyed = stage.value.pointer("/model/api_key_secret").is_some();
+        if !matches!(provider, Some("chat_completions" | "ollama")) || (keyless_only && keyed) {
+            continue;
+        }
+        let arguments = [
+            "--pipeline".into(),
+            pipeline.as_os_str().to_owned(),
+            "--stage".into(),
+            stage.id.into(),
+            "--reach-model".into(),
+        ];
+        match validate_saying(super::stages::surface_of(Tool::Enrich), &arguments) {
+            (ToolValidation::Passed, said) => models.reached.push((stage.id.to_owned(), said)),
+            (ToolValidation::Failed(why) | ToolValidation::Skipped(why), _) => {
+                models.refused.push(format!("Model ({}): {why}", stage.id));
+            }
+        }
+    }
+    models
+}
+
+/// What is said of a destination that has no access check: the Pipeline's own, or a stage's.
+fn not_checked_words(stage: Option<&str>) -> String {
+    let which = stage.map_or_else(
+        || "Destination".to_owned(),
+        |stage| format!("Destination of stage {stage}"),
+    );
+    format!(
+        "{which}: not checked, this destination type has no access check. The first run proves it."
+    )
 }
 
 /// Whether the pipeline at `path` names a destination: one used only to read names none.
@@ -39,19 +107,46 @@ fn names_destination(path: Option<&Path>) -> bool {
 
 pub(crate) fn run(args: CheckArgs) -> ExitCode {
     let execution = &args.execution;
+    super::expiry::warn(execution.pipeline.as_deref());
+    let asked_destination = args.only != Some(Side::Source)
+        && (args.only.is_some() || names_destination(execution.pipeline.as_deref()));
+    // A replay reaches nothing. Else every secret the check will read is looked at before the
+    // first request, and all with no value are named at once.
+    if execution.replay.is_none() {
+        let reached = needed::Reached {
+            source: args.only != Some(Side::Destination),
+            destination: asked_destination,
+            models: args.only.is_none() && !args.keyless_models,
+            notify: args.notify,
+        };
+        if let Some(failure) = needed::to_check(execution.pipeline.as_deref(), &reached) {
+            return execute::refuse_validation(failure, execution.json);
+        }
+    }
     let source = (args.only != Some(Side::Destination)).then(|| execute::check(execution));
     // A replay reads a recording and reaches nothing. A pipeline used only to read names no
     // destination, unless one is asked for.
-    let destination = (args.only != Some(Side::Source)
-        && execution.replay.is_none()
-        && (args.only.is_some() || names_destination(execution.pipeline.as_deref())))
-    .then(|| {
+    let destination = (asked_destination && execution.replay.is_none()).then(|| {
         super::destination::check_destination(
             execution.pipeline.as_deref(),
             Duration::from_secs(args.timeout_seconds),
         )
     });
-    let reached = matches!(destination, Some(Ok(())));
+    // What is said of the destinations: one line each, and whether every one was asked.
+    let asked = destination.as_ref().and_then(|answer| answer.as_ref().ok());
+    let reached = asked.is_some_and(|not_checked| !not_checked.contains(&None));
+    let not_checked: Vec<String> = asked
+        .into_iter()
+        .flatten()
+        .map(|stage| not_checked_words(stage.as_deref()))
+        .collect();
+    // A replay reaches nothing, and `--only` names a side that is not the model.
+    let models = match execution.pipeline.as_deref() {
+        Some(path) if args.only.is_none() && !args.no_models && execution.replay.is_none() => {
+            check_models(path, args.keyless_models)
+        }
+        _ => Models::default(),
+    };
     // A Pipeline that does not load is reported by the source check, and sends nothing.
     let notified = execution
         .pipeline
@@ -64,8 +159,20 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             .and_then(|source| source.as_ref().ok())
             .and_then(|text| serde_json::from_str::<Value>(text).ok())
             .unwrap_or_else(|| json!({}));
-        if reached {
+        if !not_checked.is_empty() {
+            report["destination"] =
+                json!({"status": "not_checked", "message": not_checked.join(" ")});
+        } else if reached {
             report["destination"] = json!({"status": "succeeded"});
+        }
+        if !models.reached.is_empty() {
+            report["models"] = models
+                .reached
+                .iter()
+                .map(
+                    |(stage, said)| json!({"stage": stage, "status": "succeeded", "message": said}),
+                )
+                .collect();
         }
         match notified {
             Some(Ok(())) => report["notify"] = json!({"status": "accepted"}),
@@ -75,22 +182,28 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             None => {}
         }
         if report.as_object().is_some_and(|object| !object.is_empty()) {
-            println!("{report}");
+            clyote_runtime::outln!("{report}");
         }
     } else {
         if let Some(Ok(text)) = &source {
-            println!("{text}");
+            clyote_runtime::outln!("{text}");
         }
         if reached {
             if clyote_runtime::view::steps_on_stdout() {
                 let line = clyote_runtime::view::step_line_out("Destination", "reachable", "");
-                println!("{line}");
+                clyote_runtime::outln!("{line}");
             } else {
-                println!("Destination: reachable.");
+                clyote_runtime::outln!("Destination: reachable.");
             }
         }
+        for line in &not_checked {
+            clyote_runtime::outln!("{line}");
+        }
+        for (stage, said) in &models.reached {
+            clyote_runtime::outln!("Model ({stage}): {said}");
+        }
         if matches!(notified, Some(Ok(()))) {
-            println!("Notify: the test notice was accepted.");
+            clyote_runtime::outln!("Notify: the test notice was accepted.");
         }
     }
     if matches!(source, Some(Ok(_)))
@@ -100,7 +213,7 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
         if execution.json {
             eprintln!("{note}");
         } else {
-            println!("{note}");
+            clyote_runtime::outln!("{note}");
         }
     }
     if let Some(Err(reason)) = notified {
@@ -120,13 +233,18 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
         )]);
         eprint!("{}", refusal.stderr_text());
     }
+    for refusal in &models.refused {
+        eprintln!("{refusal}");
+    }
     match (source, destination) {
         (_, Some(Err(refusal))) => {
             eprint!("{}", clyote_core::diagnostic_stderr_text_of_lines(&refusal));
             ExitCode::from(EXIT_NOT_STARTED)
         }
         (Some(Err(code)), _) => code,
-        _ if matches!(notified, Some(Err(_))) => ExitCode::from(EXIT_NOT_STARTED),
+        _ if matches!(notified, Some(Err(_))) || !models.refused.is_empty() => {
+            ExitCode::from(EXIT_NOT_STARTED)
+        }
         _ => ExitCode::from(EXIT_SUCCESS),
     }
 }

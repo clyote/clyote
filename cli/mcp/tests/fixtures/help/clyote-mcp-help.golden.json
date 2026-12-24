@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "binary": "clyote mcp",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "global_arguments": [
     {
       "long": "--json",
@@ -75,7 +75,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Give `clyote` this environment variable, which holds a secret: its value is masked in everything the server sends. Repeat for several. The value has at least 6 bytes"
+          "help": "Give `clyote` this variable, or the line of this name in a project's `.env`. It holds a secret, masked in everything the server sends. Repeat for several. At least 6 bytes"
         },
         {
           "long": "--pass-env",
@@ -204,7 +204,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Give `clyote` this environment variable, which holds a secret: its value is masked in everything the server sends. Repeat for several. The value has at least 6 bytes"
+          "help": "Give `clyote` this variable, or the line of this name in a project's `.env`. It holds a secret, masked in everything the server sends. Repeat for several. At least 6 bytes"
         },
         {
           "long": "--pass-env",

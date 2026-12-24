@@ -358,7 +358,7 @@ fn loopback_http_server_executes_commit_and_cancel() {
         poll_timeout: Duration::from_secs(5),
     };
     let creds = StaticCredentials::new("AKIATEST", "SECRETTEST", None);
-    let mut http = ReqwestRedshiftHttp::new(Duration::from_secs(5)).unwrap();
+    let mut http = ReqwestRedshiftHttp::loopback(Duration::from_secs(5)).unwrap();
 
     let cols = vec![ColumnDef {
         name: "id".to_owned(),

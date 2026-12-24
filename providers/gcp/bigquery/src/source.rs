@@ -94,6 +94,10 @@ impl SourceAdapter for BigQuerySource {
         }))
     }
 
+    fn stand_in_pipeline(&self, _source_document: &Value) -> Value {
+        json!({"config": {"project": "example-project", "dataset": "example_dataset"}})
+    }
+
     fn compile_source_document(
         &self,
         source_document: &Value,

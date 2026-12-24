@@ -394,6 +394,19 @@ pub trait SourceAdapter: Send + Sync {
         None
     }
 
+    /// Bind what is relative to the Pipeline's `folder` in the `config` a run reads, such as the
+    /// path of a database file. The default binds nothing.
+    ///
+    /// # Errors
+    /// Returns a safe diagnostic when a relative setting cannot be bound.
+    fn resolve_config(
+        &self,
+        _folder: &std::path::Path,
+        _config: &mut serde_json::Map<String, Value>,
+    ) -> Result<(), Diagnostic> {
+        Ok(())
+    }
+
     /// Parse the adapter's own source-document format into family-neutral
     /// stream metadata. The loader calls this only for a project that selected
     /// this registered adapter; the built-in manifest continues to use
@@ -410,6 +423,24 @@ pub trait SourceAdapter: Send + Sync {
             "",
             "Registered source type does not support its own source-document format.",
         ))
+    }
+
+    /// A Pipeline with a placeholder for everything this family asks of one, so that
+    /// [`check_document`] reads `source_document` alone as the load of a Pipeline reads it. A
+    /// family whose document is checked with no value of a Pipeline keeps the default.
+    fn stand_in_pipeline(&self, _source_document: &Value) -> Value {
+        serde_json::json!({})
+    }
+
+    /// The secret this type cannot log in without although its configuration schema cannot mark
+    /// it required, as another way to log in takes its place. `config` is the configuration given,
+    /// and `given` says whether a secret of a name is. `None` (the default): no such secret.
+    fn login_secret(
+        &self,
+        _config: &serde_json::Map<String, Value>,
+        _given: &dyn Fn(&str) -> bool,
+    ) -> Option<&'static str> {
+        None
     }
 
     /// The key column of records that are committed rows of another output.
@@ -545,6 +576,21 @@ pub(crate) fn compile_source_document(
     Ok(plan)
 }
 
+/// What the manifest `document` of a registered family declares, checked without a Pipeline:
+/// what the load of one refuses in the document is refused here, with no value, secret or
+/// request. `None` when no registered family reads the `kind` of `document`.
+pub fn check_document(document: &Value) -> Option<Result<SourceDocumentPlan, Diagnostic>> {
+    let source_type = source_type_of_document_kind(document.get("kind")?.as_str()?)?;
+    let adapter = registered(source_type)?;
+    let mut document = document.clone();
+    // The values a Pipeline gives are checked against the type's own schema, as at a load.
+    if let Some(keys) = document.as_object_mut() {
+        keys.remove("config_schema");
+    }
+    let pipeline = adapter.stand_in_pipeline(&document);
+    Some(compile_source_document(source_type, &document, &pipeline))
+}
+
 /// The source type whose manifest documents declare `kind`, among the registered families.
 pub(crate) fn source_type_of_document_kind(kind: &str) -> Option<&'static str> {
     REGISTRY
@@ -557,6 +603,15 @@ pub(crate) fn source_type_of_document_kind(kind: &str) -> Option<&'static str> {
 
 pub(crate) fn supports(source_type: &str) -> bool {
     source_type == SourceType::API.as_str() || registered(source_type).is_some()
+}
+
+/// [`SourceAdapter::login_secret`] of the registered type `source_type`.
+pub fn login_secret(
+    source_type: &str,
+    config: &serde_json::Map<String, Value>,
+    given: &dyn Fn(&str) -> bool,
+) -> Option<&'static str> {
+    registered(source_type)?.login_secret(config, given)
 }
 
 /// The committed-record key of a registered family, if it has one.

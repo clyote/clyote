@@ -234,6 +234,7 @@ fn a_failure_names_whether_running_again_can_end_differently() {
         (ExecutionError::OutputRowsInvalid.code(), "input"),
         ("CLY-MANIFEST-INVALID", "input"),
         ("CLY-EXECUTION-SECRET", "config"),
+        ("CLY-SECRET-BACKEND-UNAVAILABLE", "config"),
         ("storage_failed", "transient"),
         ("deadline_exceeded", "transient"),
         ("execution_failed", "unknown"),

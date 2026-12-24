@@ -12,6 +12,11 @@
 //! - `components`: the runtime component allowlist and per-component semantic rules.
 //! - `validation`: source, pipeline, and destination configuration checks.
 //! - `load`: `load_pipeline`, which yields a `ValidatedConfiguration`.
+// A closed standard error is not a failure (`errln!`). Before every `mod`, so each has it.
+macro_rules! eprintln {
+    ($($arg:tt)*) => { crate::errln!($($arg)*) };
+}
+
 pub mod adapters;
 pub mod attachments;
 pub mod authoring;
@@ -75,6 +80,7 @@ pub mod serve_auth;
 pub mod serve_contract;
 mod source_identity;
 pub mod sources;
+pub mod stderr;
 mod stream_refusal;
 pub mod streaming;
 mod strict_json;
@@ -114,13 +120,14 @@ pub use diagnostics::{
     EXPLAIN_COMMAND, diagnostic, dynamic_message, explain_line as diagnostic_explain_line,
     hint_lines as diagnostic_hint_lines, stderr_text as diagnostic_stderr_text,
     stderr_text_of_lines as diagnostic_stderr_text_of_lines, text_line as diagnostic_text_line,
+    word_stderr_for_people,
 };
 pub use document::parse_config_yaml;
 pub use strict_json::parse_strict_json;
 pub(crate) use validation::resolve_local_ref;
 #[cfg(test)]
 pub(crate) use validation::validate_configs;
-pub use validation::{StreamDescriptor, stream_descriptor};
+pub use validation::{StreamDescriptor, source_holds_literal_credential, stream_descriptor};
 
 pub use overlay::{
     ManifestAdaptation, ManifestPolicy, OverlayMetadata, apply_manifest_overlay, overlay_metadata,

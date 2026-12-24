@@ -13,6 +13,7 @@ use crate::commands::{
     source::source_type,
 };
 use serde_json::{Map, Value, json};
+use std::path::Path;
 
 /// Whether the source kind reads the tables of a database, which a Pipeline names by itself.
 pub(super) fn reads_tables(kind: &str) -> bool {
@@ -52,6 +53,43 @@ pub(super) fn declared_streams(kind: &str, document: &Value) -> Vec<Offered> {
             })
         })
         .collect()
+}
+
+/// What to say of the streams the manifest of a source type declares, written to `manifest`:
+/// they are an example. The streams of an API manifest are the API's own.
+pub(super) fn example_note(kind: &str, document: &Value, manifest: &Path) -> Option<String> {
+    (kind != "manifest" && !declared_streams(kind, document).is_empty()).then(|| {
+        format!(
+            "The streams in {} are an example: replace them with yours",
+            manifest.display()
+        )
+    })
+}
+
+/// A streaming stream, such as a webhook, is read incrementally and no other way: that is its mode
+/// when neither `--mode` nor a `NAME:MODE` chose one.
+pub(super) fn read_streaming_incrementally(
+    document: &Value,
+    requests: &[String],
+    mode: Option<&str>,
+    chosen: &mut [Chosen],
+) {
+    if mode.is_some() || requests.iter().any(|request| request.contains(':')) {
+        return;
+    }
+    let streaming = |name: &str| {
+        document["streams"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|stream| stream["name"] == name && stream.get("streaming").is_some())
+    };
+    for item in chosen
+        .iter_mut()
+        .filter(|item| streaming(&item.stream.name))
+    {
+        item.mode = "incremental".to_owned();
+    }
 }
 
 /// Whether the values of the type choose between whole tables and only changes.
