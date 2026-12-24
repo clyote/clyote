@@ -67,7 +67,7 @@ pub(crate) fn run_keeping(
         manifest: source,
         pipeline,
         pipeline_file,
-    } = super::subject::open(&args.subject)?;
+    } = super::subject::open(&args.subject, args.quiet)?;
     let mut manifest =
         read_document_value(&source, "source").map_err(|failure| failure.to_string())?;
     clyote_core::adapters::require_clyote_manifest(&manifest).map_err(|error| {

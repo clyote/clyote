@@ -209,7 +209,7 @@ fn same_file(one: &Path, other: &Path) -> bool {
 }
 
 /// Resolve what the command was given.
-pub(crate) fn open(args: &SubjectArgs) -> Result<Subject, String> {
+pub(crate) fn open(args: &SubjectArgs, quiet: bool) -> Result<Subject, String> {
     if let Some(pipeline) = &args.pipeline {
         let (manifest, merged) = super::pipeline_manifest(pipeline)?;
         if let Some(name) = &args.name
@@ -239,7 +239,9 @@ pub(crate) fn open(args: &SubjectArgs) -> Result<Subject, String> {
         if let [only] = readers.as_slice() {
             let (read, mut merged) = super::pipeline_manifest(only)?;
             if same_file(&read, &manifest) {
-                eprintln!("Using the values of {}", only.display());
+                if !quiet {
+                    eprintln!("Using the values of {}", only.display());
+                }
                 // The command was given the manifest: every stream of it, not only those selected.
                 merged["streams"] = Value::Array(every_stream(&document));
                 return Ok(Subject {

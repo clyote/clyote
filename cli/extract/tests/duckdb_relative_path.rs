@@ -49,9 +49,9 @@ destination:
     path: users.duckdb
 streams:
   - name: users
-    sync_mode: full_refresh
+    sync_mode: incremental
 output:
-  write_mode: overwrite
+  write_mode: append
 ",
         );
         bundle.write(
@@ -154,7 +154,7 @@ fn a_source_names_the_database_file_or_the_table_that_is_not_there() {
     let root = bundle.0.clone();
     let back = std::fs::read_to_string(root.join("pipelines/back/pipeline.yaml")).unwrap();
     // Before any run of `users` there is no database file at all.
-    let stderr = exits(&bundle.run(&root, "pipelines/back/pipeline.yaml"), 2);
+    let stderr = exits(&bundle.run(&root, "pipelines/back/pipeline.yaml"), 3);
     assert!(stderr.contains("CLY-DUCKDB-SOURCE-FILE"), "{stderr}");
     assert!(stderr.contains("users.duckdb is not there"), "{stderr}");
     exits(&bundle.run(&root, "pipelines/users/pipeline.yaml"), 0);

@@ -419,7 +419,7 @@ fn a_pipeline_named_like_a_word_is_named_after_the_word() {
         manifest.all()
     );
     let several = project.run(&["validate", "pipeline"]);
-    assert_eq!(several.code, Some(2), "{}", several.all());
+    assert_eq!(several.code, Some(64), "{}", several.all());
     let file = project.run(&["validate", "project"]);
     assert_eq!(file.code, Some(64), "{}", file.all());
 }
@@ -466,7 +466,13 @@ fn the_form_without_the_word_runs_and_says_the_new_one_once() {
 /// network. `None` for a type this list does not know, which fails the test.
 fn values_of(source: &str) -> Option<&'static [&'static str]> {
     Some(match source {
-        "github" | "pokeapi" | "files" => &[],
+        "pokeapi" | "files" => &[],
+        "github" => &[
+            "--source-value",
+            "owner=example",
+            "--source-value",
+            r#"repositories=["example"]"#,
+        ],
         "sheets" => &["--source-value", "spreadsheet=stand-in-spreadsheet-id"],
         "bigquery" => &[
             "--source-value",

@@ -2,6 +2,8 @@
 //!
 //! This module is part of `stdio.rs`: it uses the `Session` of the stdio tests.
 
+use std::path::Path;
+
 use serde_json::json;
 
 use super::result_shapes::enrich::example_in;
@@ -124,12 +126,29 @@ fn a_missing_key_is_named_by_detect_pagination_and_infer_schema() {
     assert_eq!(source.request_count(), 0);
 }
 
+/// The example with its Pipeline in a folder of its own, `pipelines/NAME/pipeline.yaml`, which is
+/// where a name is looked up, and beside it the files it names.
+fn named_example_in(work: &Path) {
+    example_in(work);
+    let pipelines = work.join("pipelines");
+    let own = pipelines.join("herbarium-memos-enriched");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::rename(
+        pipelines.join("herbarium-memos-enriched.yaml"),
+        own.join("pipeline.yaml"),
+    )
+    .unwrap();
+    for folder in ["prompts", "taxonomies"] {
+        std::fs::rename(pipelines.join(folder), own.join(folder)).unwrap();
+    }
+}
+
 /// A Pipeline given by its name keeps the guidance of its enrich stage, and `validate` of that
 /// stage does not send the agent to `sample`, which refuses it.
 #[test]
 fn a_pipeline_given_by_name_keeps_the_enrich_guidance() {
     let dir = scenario_dir("enrich-name");
-    example_in(&dir.join("work"));
+    named_example_in(&dir.join("work"));
     let enrich = companion_binary("clyote-enrich");
     let mut session = Session::start(
         &dir,
@@ -139,7 +158,7 @@ fn a_pipeline_given_by_name_keeps_the_enrich_guidance() {
     let named = "herbarium-memos-enriched";
     let by_file = session.call(
         "validate",
-        json!({"pipeline": format!("pipelines/{named}.yaml"), "stage": named}),
+        json!({"pipeline": format!("pipelines/{named}/pipeline.yaml"), "stage": named}),
     );
     let by_name = session.call("validate", json!({"pipeline": named, "stage": named}));
     assert_eq!(by_name["isError"], false, "{by_name}");
@@ -154,7 +173,7 @@ fn a_pipeline_given_by_name_keeps_the_enrich_guidance() {
 #[test]
 fn the_pipeline_argument_takes_a_part_as_the_command_line_does() {
     let dir = scenario_dir("name-part");
-    example_in(&dir.join("work"));
+    named_example_in(&dir.join("work"));
     let enrich = companion_binary("clyote-enrich");
     let mut session = Session::start(
         &dir,

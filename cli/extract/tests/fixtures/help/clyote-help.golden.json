@@ -1849,8 +1849,7 @@
           "required": false,
           "repeatable": false,
           "help": "Seconds the check of the destination may take",
-          "minimum": 1,
-          "maximum": 9223372036854775807
+          "minimum": 1
         },
         {
           "long": "--only",
@@ -1972,8 +1971,7 @@
           "required": false,
           "repeatable": false,
           "help": "Pages to read from each stream",
-          "minimum": 1,
-          "maximum": 9223372036854775807
+          "minimum": 1
         },
         {
           "long": "--show",

@@ -47,7 +47,7 @@ fn gc_bounds_outside_their_ranges_are_refused() {
 fn gc_refusals_match_the_clyote_matrix_rows() {
     const SCOPE: &str = "{\"code\":\"gc_scope_invalid\",\"hint\":\"Specify a valid pipeline and control store scope.\"}\n";
     const INVALID: &str = "{\"code\":\"CLY-CONFIGURATION-INVALID\",\"hint\":\"Run clyote validate against the same pipeline and fix the diagnostics.\"}\n";
-    const NEEDS: &str = "error: `clyote ops clean` needs a pipeline: name one, or give its file.\n";
+    const NEEDS: &str = "error: `clyote ops clean` needs a pipeline: name one, or give its file.\n\nRun 'clyote ops clean --help' for its arguments.\n";
     let rows: [(&[&str], i32, &str, &str); 6] = [
         (
             &[

@@ -136,8 +136,9 @@ pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, Exit
             String::new()
         };
         let message = format!(
-            "error: `{} {command}` needs a pipeline: name one, or give its file.{several}",
-            clyote_core::product::command::CLI
+            "error: `{} {command}` needs a pipeline: name one, or give its file.{several}\n\nRun '{}' for its arguments.",
+            clyote_core::product::command::CLI,
+            crate::renamed::help_of(&command.split(' ').collect::<Vec<_>>())
         );
         eprintln!("{}", crate::view::refusal(&message));
         ExitCode::from(EXIT_USAGE)

@@ -553,16 +553,15 @@ fn exported_argument_ranges_match_the_parser_boundaries() {
             let Some(minimum) = argument["minimum"].as_u64() else {
                 continue;
             };
-            let maximum = argument["maximum"].as_u64().unwrap();
+            let maximum = argument["maximum"].as_u64();
             let flag = argument["long"].as_str().unwrap();
             let minimum = i128::from(minimum);
-            let maximum = i128::from(maximum);
-            for (value, status) in [
-                (minimum, 0),
-                (maximum, 0),
-                (minimum - 1, 64),
-                (maximum + 1, 64),
-            ] {
+            let mut values = vec![(minimum, 0), (minimum - 1, 64)];
+            // A 64-bit value with no upper bound of its own has no maximum.
+            if let Some(maximum) = maximum.map(i128::from) {
+                values.extend([(maximum, 0), (maximum + 1, 64)]);
+            }
+            for (value, status) in values {
                 let option = format!("{flag}={value}");
                 let mut args = path.clone();
                 args.extend([option.as_str(), "--help"]);

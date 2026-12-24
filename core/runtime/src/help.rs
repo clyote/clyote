@@ -91,10 +91,11 @@ pub struct ArgumentHelp {
     pub aliases: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<String>,
-    /// Smallest integer the parser accepts; exported with `maximum` when either narrows the type.
+    /// Smallest integer the parser accepts; exported when a bound narrows the type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum: Option<i64>,
-    /// Largest integer the parser accepts; exported with `minimum` when either narrows the type.
+    /// Largest integer the parser accepts; exported with `minimum`, but for a 64-bit type with no
+    /// upper bound of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maximum: Option<i64>,
     /// The option still works, and the help of the command leaves it out.
@@ -816,7 +817,8 @@ fn describe_arg(arg: &Arg) -> ArgumentHelp {
 }
 
 /// The integer bounds the parser enforces, found by asking the parser itself so that no second
-/// declaration can drift from it. Both bounds are exported when either is narrower than the type.
+/// declaration can drift from it. Both bounds are exported when either is narrower than the type,
+/// but for the largest 64-bit value, which bounds nothing.
 fn integer_range(arg: &Arg) -> (Option<i64>, Option<i64>) {
     let id = arg.get_value_parser().type_id();
     let (low, high): (i128, i128) = if id == TypeId::of::<u8>() {
@@ -880,7 +882,11 @@ fn integer_range(arg: &Arg) -> (Option<i64>, Option<i64>) {
     if minimum == low && maximum == high {
         return (None, None);
     }
-    (i64::try_from(minimum).ok(), i64::try_from(maximum).ok())
+    let bounded = maximum != i128::from(i64::MAX);
+    (
+        i64::try_from(minimum).ok(),
+        i64::try_from(maximum).ok().filter(|_| bounded),
+    )
 }
 
 fn infer_value_type(arg: &Arg, value_name: Option<&str>) -> String {

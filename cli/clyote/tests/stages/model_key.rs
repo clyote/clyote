@@ -30,6 +30,7 @@ fn filled(schema: &Value) -> Value {
             .collect::<serde_json::Map<_, _>>()
             .into(),
         Some("array") => json!([filled(&schema["items"])]),
+        Some("number" | "integer") => json!(1),
         _ => json!("text"),
     }
 }

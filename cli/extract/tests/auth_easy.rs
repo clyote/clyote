@@ -678,7 +678,8 @@ fn resolve_streams_by_request(project: &Project, api: &Api) {
             "schema": {"type": "object", "properties": {"order_id": {"type": "integer"}}},
         },
     }]);
-    std::fs::write(path, serde_saphyr::to_string(&document).unwrap()).unwrap();
+    // JSON is YAML too, and it writes a number of any precision as a number.
+    std::fs::write(path, document.to_string()).unwrap();
 }
 
 /// A destination that takes records as they come is asked for its secret before the source is

@@ -74,6 +74,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 
 ### Fixed
 
+- `infer schema --json` and `detect pagination --json` print no `Using the values of …` line beside the JSON.
 - When a `run`, `sample` or `check` over MCP succeeds and data is missing or changed, such as a stream that stopped although the source has more pages or values written as null, `next` says so first.
 - A `run` into DuckDB or another table destination over MCP says the rows its tables took, not `rows: 0`, and `next` no longer suggests `export` where it reads nothing.
 - Over MCP, a Pipeline given by name has the same enrich guidance as one given by file.

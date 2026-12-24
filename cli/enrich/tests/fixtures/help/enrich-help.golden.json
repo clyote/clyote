@@ -294,8 +294,7 @@
           "required": false,
           "repeatable": false,
           "help": "The most input tokens of one model call: the sample is split into chunks that fit",
-          "minimum": 500,
-          "maximum": 9223372036854775807
+          "minimum": 500
         },
         {
           "long": "--out-dir",

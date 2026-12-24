@@ -155,7 +155,7 @@ pub fn find_option(args: &[OsString]) -> Option<(String, String)> {
 
 /// The command that prints the arguments of the command `path`. The text help of another surface's
 /// command is that surface's own, so it is asked there.
-fn help_of(path: &[&str]) -> String {
+pub(crate) fn help_of(path: &[&str]) -> String {
     let cli = clyote_core::product::command::CLI;
     let words = path.join(" ");
     if path.len() > 1 && matches!(path[0], "enrich" | "ops" | "mcp") {
