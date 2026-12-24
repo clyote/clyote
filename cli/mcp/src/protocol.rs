@@ -717,7 +717,18 @@ mod tests {
 
     #[test]
     fn the_tools_that_read_are_listed_in_at_most_40_kilobytes() {
+        // A server with a config location offers one tool more.
+        for location in [None, Some("postgres://db.example.com/warehouse")] {
+            listed_within_40_kilobytes(location);
+        }
+    }
+
+    fn listed_within_40_kilobytes(location: Option<&str>) {
         let mut server = server(false, &[]);
+        server.policy.location = location.map(|text| crate::guard::Address {
+            text: text.to_owned(),
+            location: clyote_runtime::config_location::Location::parse(text).unwrap(),
+        });
         for companion in Companion::ALL {
             server.companions.set(companion, beside("/nonexistent/x"));
         }
@@ -726,7 +737,17 @@ mod tests {
             .extend(tools::FEATURE_COMMANDS.iter().map(|(name, _, _, _)| *name));
         let listed = tools::list(&server, true);
         let size = serde_json::to_string(&listed).unwrap().len();
-        assert!(size <= 40 * 1000, "{size} bytes");
+        assert!(size <= 40 * 1000, "{size} bytes at {location:?}");
+        let names: Vec<&Value> = listed["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| &tool["name"])
+            .collect();
+        assert_eq!(
+            names.contains(&&json!("list_config_versions")),
+            location.is_some()
+        );
         for tool in listed["tools"].as_array().unwrap() {
             assert_eq!(
                 tool["outputSchema"]["required"],
