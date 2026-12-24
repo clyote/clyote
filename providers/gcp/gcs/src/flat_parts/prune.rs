@@ -75,12 +75,22 @@ where
         pruned.publication_pending = true;
         return Ok(pruned);
     }
-    for object in listed {
-        if published_name(&stream_prefix, &object.path)
-            .is_some_and(|name| !state.holds_current(&name))
-            && data
-                .delete_published(&object.path, object.generation, timeout)
-                .map_err(after_listing)?
+    let outside: Vec<_> = listed
+        .into_iter()
+        .filter(|object| {
+            published_name(&stream_prefix, &object.path)
+                .is_some_and(|name| !state.holds_current(&name))
+        })
+        .collect();
+    if !outside.is_empty() {
+        control
+            .confirm_place(target.pipeline_id, timeout)
+            .map_err(after_listing)?;
+    }
+    for object in outside {
+        if data
+            .delete_published(&object.path, object.generation, timeout)
+            .map_err(after_listing)?
         {
             pruned.deleted += 1;
             pruned.deleted_bytes += object.bytes;

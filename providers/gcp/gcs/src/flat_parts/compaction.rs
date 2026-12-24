@@ -378,6 +378,7 @@ where
         )?;
         return Err(CompactionError::PublicationChanged);
     }
+    control.confirm_place(target.pipeline_id, limits.timeout)?;
     let mut deleted = 0;
     for source in &sources {
         if data.delete_published(&source.name, source.generation, limits.timeout)? {
@@ -423,6 +424,7 @@ where
     if state.base == pending.base
         && data.holds_exactly(&output.name, output.bytes, &output.sha256, timeout)?
     {
+        control.confirm_place(target.pipeline_id, timeout)?;
         for source in &pending.sources {
             data.delete_published(&source.name, source.generation, timeout)?;
         }
@@ -445,6 +447,7 @@ where
     D: PublishedObjectPort + ?Sized,
 {
     if let Some(generation) = output_generation(data, &pending.output, timeout)? {
+        control.confirm_place(pipeline_id, timeout)?;
         data.delete_published(&pending.output.name, generation, timeout)?;
     }
     update_record(control, pipeline_id, stream, timeout, |record| {

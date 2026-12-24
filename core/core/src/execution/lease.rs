@@ -53,6 +53,14 @@ impl<S: crate::commit::CommitControlPort> crate::commit::CommitControlPort
         self.store.holds_former_name_store(pipeline_id, timeout)
     }
 
+    fn confirm_place(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> std::result::Result<(), crate::commit::CommitError> {
+        self.store.confirm_place(pipeline_id, timeout)
+    }
+
     fn read(
         &mut self,
         path: &str,

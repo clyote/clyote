@@ -43,6 +43,10 @@ pub const CONTROL_FIELD: &str = "control";
 /// The destination document field that holds the secret reference the control location needs.
 pub const CONTROL_SECRET_FIELD: &str = "control_secret";
 
+/// The port and schema of a `control` block of type `postgres` that names neither.
+const POSTGRES_PORT: u64 = 5432;
+const POSTGRES_SCHEMA: &str = "public";
+
 /// The time one call to the control store may take.
 const IO: Duration = Duration::from_secs(30);
 
@@ -216,27 +220,42 @@ impl ControlLocation {
 
     /// What names the place, for the record kept beside a destination's data: the type, the
     /// bucket, container or database with its server and schema, the storage account and the
-    /// prefix. No credential, no user name and no address of an object store.
+    /// prefix. No credential, no user name and no address of an object store. A value written
+    /// out and the same value left to its default name one place, and so do two spellings of a
+    /// server name in upper and lower case.
     #[must_use]
     pub fn place(&self) -> Value {
         let mut place = Map::new();
         place.insert("type".to_owned(), self.destination_type.clone().into());
-        for (setting, name) in [
+        let setting = |field: &str| {
+            self.document
+                .get(field)
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+        };
+        for (field, name) in [
             ("bucket", "bucket"),
             ("container", "container"),
             ("account", "account"),
-            ("host", "host"),
             ("database", "database"),
-            ("target_schema", "schema"),
         ] {
-            if let Some(value) = self
-                .document
-                .get(setting)
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-            {
+            if let Some(value) = setting(field) {
                 place.insert(name.to_owned(), value.into());
             }
+        }
+        if let Some(host) = setting("host") {
+            place.insert("host".to_owned(), host.to_ascii_lowercase().into());
+        }
+        if let Some(port) = self
+            .document
+            .get("port")
+            .and_then(Value::as_u64)
+            .filter(|port| *port != POSTGRES_PORT)
+        {
+            place.insert("port".to_owned(), port.into());
+        }
+        if let Some(schema) = setting("target_schema").filter(|schema| *schema != POSTGRES_SCHEMA) {
+            place.insert("schema".to_owned(), schema.into());
         }
         let prefix = self.prefix.trim_matches('/');
         if !prefix.is_empty() {
@@ -1101,9 +1120,37 @@ mod tests {
         assert_eq!(
             location.place(),
             serde_json::json!({
-                "type": "records_db", "host": "db.example.com", "database": "state",
-                "schema": "ledger", "prefix": "team"
+                "type": "records_db", "host": "db.example.com", "port": 6000,
+                "database": "state", "schema": "ledger", "prefix": "team"
             })
+        );
+    }
+
+    #[test]
+    fn a_default_written_out_names_the_same_place_as_one_left_out() {
+        let place = |document: Value| {
+            ControlLocation {
+                destination_type: "postgres".to_owned(),
+                namespace: "state".to_owned(),
+                prefix: String::new(),
+                document,
+                secret: None,
+            }
+            .place()
+        };
+        assert_eq!(
+            place(serde_json::json!({"host": "db.example.com", "database": "state"})),
+            place(serde_json::json!({
+                "host": "DB.Example.com", "database": "state", "port": 5432,
+                "target_schema": "public"
+            })),
+        );
+        // Another server on the same host is another place.
+        assert_ne!(
+            place(serde_json::json!({"host": "db.example.com", "database": "state"})),
+            place(serde_json::json!({
+                "host": "db.example.com", "database": "state", "port": 5433
+            })),
         );
     }
 

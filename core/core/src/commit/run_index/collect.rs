@@ -324,6 +324,17 @@ pub fn collect_run_index_counted<S: CommitControlPort + ?Sized>(
             }
             Err(error) => return Err(after_listing(error)),
         }
+        match history
+            .timeout(timeout)
+            .and_then(|timeout| store.confirm_place(pipeline_id, timeout))
+        {
+            Ok(()) => {}
+            Err(CommitError::HistoryRead(diagnostic)) => {
+                report.stopped = Some(diagnostic);
+                break;
+            }
+            Err(error) => return Err(after_listing(error)),
+        }
         let batch_end = (next + DELETE_BATCH).min(eligible.len());
         while next < batch_end && attempted < options.max_deletes {
             let object = &eligible[next];

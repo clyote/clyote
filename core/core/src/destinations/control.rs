@@ -131,6 +131,10 @@ impl CommitControlPort for ControlHandle {
             .compare_and_swap(path, expected_generation, bytes, timeout)
     }
 
+    fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
+        self.store.confirm_place(pipeline_id, timeout)
+    }
+
     fn supervise_lease(
         &mut self,
         now: DateTime<Utc>,

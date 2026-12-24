@@ -260,10 +260,15 @@ pub trait CommitControlPort: Send {
     fn keeps_records_only(&mut self) {}
 
     /// The place that the location record beside the data names for `pipeline_id`, when this store
-    /// finds no commit pointer and the record names another place than the one it looks in. With
-    /// `adopt` the record then names the place the store looks in. `prefix` is the destination
-    /// prefix to look under, when it is not the store's own. `reset state` asks; `None` for a
-    /// store that keeps no such record. A wrapper forwards it.
+    /// has to start the pipeline over: it finds no commit pointer and the record names another
+    /// place than the one it looks in, or lists this one as left. With `adopt` the record then
+    /// names the place the store looks in, and lists the other as left. `prefix` is the
+    /// destination prefix to look under, when it is not the store's own. `reset state` asks;
+    /// `None` for a store that keeps no such record. A wrapper forwards it.
+    ///
+    /// # Errors
+    /// [`CommitError::ControlMoved`] for a left place that still holds a pointer, for a record
+    /// that cannot be read and for one that can list no further place.
     fn recorded_elsewhere(
         &mut self,
         _pipeline_id: &str,
@@ -272,6 +277,19 @@ pub trait CommitControlPort: Send {
         _timeout: std::time::Duration,
     ) -> Result<Option<String>, CommitError> {
         Ok(None)
+    }
+
+    /// Read the record of where the records of `pipeline_id` are again, from the store and not from
+    /// what was read before, and refuse a place the pipeline has left
+    /// ([`CommitError::ControlMoved`]). Every operation that deletes asks just before it does: a
+    /// `reset state` may have moved the pipeline since its pointer was read. A store that keeps no
+    /// such record keeps the default, which asks nothing. A wrapper forwards it.
+    fn confirm_place(
+        &mut self,
+        _pipeline_id: &str,
+        _timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        Ok(())
     }
 
     /// Renew or supervise the active run lease before a destination effect,
@@ -428,6 +446,14 @@ impl CommitControlPort for Box<dyn CommitControlPort> {
         (**self).recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
     }
 
+    fn confirm_place(
+        &mut self,
+        pipeline_id: &str,
+        timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        (**self).confirm_place(pipeline_id, timeout)
+    }
+
     fn supervise_lease(
         &mut self,
         now: DateTime<Utc>,
@@ -582,6 +608,15 @@ impl<S: CommitControlPort + ?Sized> CommitControlPort for UntilDeadline<'_, S> {
     ) -> Result<bool, CommitError> {
         let timeout = self.timeout(timeout)?;
         self.store.holds_former_name_store(pipeline_id, timeout)
+    }
+
+    fn confirm_place(
+        &mut self,
+        pipeline_id: &str,
+        timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        let timeout = self.timeout(timeout)?;
+        self.store.confirm_place(pipeline_id, timeout)
     }
 
     fn supervise_lease(

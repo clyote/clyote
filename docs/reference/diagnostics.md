@@ -269,7 +269,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-CONTROL-CONFLICT` | The control block and CLYOTE_CONTROL_BUCKET name two different places for the run records. | Unset CLYOTE_CONTROL_BUCKET, or remove the block. Records of earlier runs are in the bucket the variable names. |
 | `CLY-CONTROL-DESTINATION-UNSUPPORTED` | This destination commits its rows and the commit pointer in one transaction, so it takes no control block. | Remove the control block and control_secret. |
 | `CLY-CONTROL-LOCATION-INVALID` | The control block of a destination cannot be used as written. | Name a gcs, s3 or azure_blob bucket, or postgres, with the settings that store needs. |
-| `CLY-CONTROL-MOVED` | The pipeline has control records in another place than the document names, and none there: the run would start from nothing. | Write the control block as it was; no command moves records. The line above names both places and the way to start from the beginning. |
+| `CLY-CONTROL-MOVED` | The control records of the pipeline are not where the document points: it names a place with none, or one that `reset state` moved the pipeline away from. | Write the control block the line above names; no command moves records. That line also says how to start from the beginning. |
 | `control_state_invalid` | The control state could not be validated. | Check the selected control location and investigate pointer or manifest integrity. |
 | `lease_lost` | The operation lost its control-store lease. | Check for a concurrent operation and retry once the pipeline is idle. |
 | `lease_policy_invalid` | The configured lease policy is invalid. | Check the lease duration and renewal settings. |

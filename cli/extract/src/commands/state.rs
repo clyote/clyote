@@ -176,8 +176,8 @@ enum Reset {
 fn left_behind_warning(place: &str) -> String {
     format!(
         "`ops clean` removes the data that only the records in {place} name, once a run has \
-         committed. Do not point the Pipeline back at them: they are still there and would be read \
-         as current."
+         committed. They are still there and are stale: a run or `ops clean` pointed back at them \
+         is refused."
     )
 }
 
@@ -335,7 +335,8 @@ struct Moved {
 
 /// The place the control records of the Pipeline were made in, when its document now points
 /// somewhere with none. With `adopt` the records beside the data, those of its stages included,
-/// then name the place the document does, so the next run starts from the beginning there.
+/// then name the place the document does and list the old one as left, so the next run starts
+/// from the beginning there. A left place that still holds a pointer is refused.
 fn moved_from(
     args: &ResetStateArgs,
     loaded: &ValidatedConfiguration,
@@ -360,11 +361,20 @@ fn moved_from(
         )
         .into());
     };
+    // Every stage is asked before anything changes, so that one that is refused leaves the
+    // whole Pipeline where it was.
+    let stages = stage_records(args, loaded);
+    for (id, prefix) in &stages {
+        control
+            .recorded_elsewhere(id, prefix.as_deref(), false, timeout)
+            .map_err(|error| state_commit_error(&error))?;
+    }
     if adopt {
-        // The stages first: a reset that stops half way is run again.
-        for (id, prefix) in stage_records(args, loaded) {
+        // The stages first: a reset that stops half way finds the Pipeline still to be moved
+        // and is run again.
+        for (id, prefix) in &stages {
             control
-                .recorded_elsewhere(&id, prefix.as_deref(), true, timeout)
+                .recorded_elsewhere(id, prefix.as_deref(), true, timeout)
                 .map_err(|error| state_commit_error(&error))?;
         }
         control

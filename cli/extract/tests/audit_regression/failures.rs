@@ -626,9 +626,9 @@ fn a_run_reads_nothing_outside_the_destination_prefix() {
 /// only answers 403 at the bucket root. The first run of a pipeline still succeeds: before it
 /// takes the lease it reads its commit pointer at its one path and finds none. It then looks once
 /// for the pointer a release under the product's former name kept for the same pipeline, under the
-/// same prefix, and probes no other object name. A later run does not look again. Finding no
-/// pointer, it also reads its location record once or more, under the same prefix: the record
-/// that says whether the pipeline keeps its control records in another place.
+/// same prefix, and probes no other object name. A later run does not look again. It also reads
+/// its location record, under the same prefix: the record that says whether the pipeline keeps
+/// its control records in another place.
 #[test]
 fn the_first_run_reads_only_its_own_pointer_before_it_takes_the_lease() {
     let scenario = Scenario::new("p-403", Backend::Gcs, Fixture::Native);

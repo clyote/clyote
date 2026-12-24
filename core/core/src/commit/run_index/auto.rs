@@ -218,6 +218,8 @@ fn collect<S: CommitControlPort + ?Sized>(
         Err(CommitError::InvalidPointer) => return Ok(()),
         Err(error) => return Err(error),
     };
+    let timeout = history.timeout(RUN_INDEX_CLAIM_DEADLINE)?;
+    store.confirm_place(pipeline_id, timeout)?;
     for object in objects_of(plan.previous, &root) {
         if plan.keep.contains(&object.path) {
             continue;

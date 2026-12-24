@@ -401,3 +401,35 @@ fn a_removed_control_block_is_refused_until_the_state_is_reset() {
         bundle.names(DATA)
     );
 }
+
+#[test]
+fn going_back_to_a_place_the_pipeline_left_is_refused() {
+    let bundle = Bundle::new("back", BLOCK);
+    bundle.run("first");
+    let path = bundle.dir.join(PIPELINE);
+    let with = std::fs::read_to_string(&path).expect("the pipeline");
+    std::fs::write(&path, with.replacen(BLOCK, "", 1)).expect("the pipeline");
+    let stream = format!("{PIPELINE}.items");
+    bundle.ok(&["reset", "state", &stream, "--yes"]);
+    bundle.run("second");
+
+    // The block is written again: its pointer of the first run is still there.
+    std::fs::write(&path, &with).expect("the pipeline");
+    let (data, records) = (bundle.gcs.objects(DATA), bundle.gcs.objects(RECORDS));
+    let requests = bundle.source.request_count();
+    for args in [
+        &["run", PIPELINE, "--idempotency-key", "third"][..],
+        &["reset", "state", &stream, "--yes"][..],
+        &["ops", "clean", PIPELINE, "--yes"][..],
+    ] {
+        let (code, stdout, stderr) = bundle.clyote(args);
+        assert_ne!(code, Some(0), "{args:?}\n{stdout}\n{stderr}");
+        assert!(
+            format!("{stdout}{stderr}").contains("CLY-CONTROL-MOVED"),
+            "{args:?}\n{stdout}\n{stderr}"
+        );
+    }
+    assert_eq!(bundle.source.request_count(), requests, "nothing was read");
+    assert_eq!(bundle.gcs.objects(DATA), data, "nothing changed");
+    assert_eq!(bundle.gcs.objects(RECORDS), records, "nothing changed");
+}

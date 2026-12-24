@@ -170,6 +170,16 @@ impl<C: CommitControlPort> ResultStore<C> {
         self.store.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Refuses a place `pipeline_id` has left, read again just before entries are deleted.
+    ///
+    /// # Errors
+    /// The store's refusal.
+    pub(crate) fn confirm_place(&self, pipeline_id: &str) -> Result<(), String> {
+        self.store()
+            .confirm_place(pipeline_id, STORE_TIMEOUT)
+            .map_err(|error| error.to_string())
+    }
+
     /// The object name of a path under `enrich/`.
     fn name(&self, relative: &str) -> String {
         control_object_name(&self.root, &format!("enrich/{relative}")).into_owned()
