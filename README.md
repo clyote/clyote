@@ -50,7 +50,7 @@ Clyote is a command-line tool, written in Rust, that loads data from APIs, datab
 On Linux (glibc 2.34 or later) and macOS with Apple silicon:
 
 ```sh
-curl -fsSL https://github.com/clyote/clyote/releases/latest/download/install.sh | sh
+curl -fsSL https://clyote.com/install.sh | sh
 ```
 
 Or with Homebrew: `brew install clyote/tap/clyote`. The script checks the SHA-256, puts one executable in `~/.local/bin` and [changes nothing else](docs/operations/install.md).

@@ -30,7 +30,7 @@ concurrency:
 
 env:
   # A published release with Linux archives.
-  RELEASED_VERSION: 0.3.2
+  RELEASED_VERSION: 0.3.3
 
 jobs:
   lint:
