@@ -18,7 +18,8 @@ use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, VersionedObject,
 };
 use clyote_core::destinations::{
-    DestinationStore, DynSecrets, StoreAccess, StoreRefusal, StoreRequest, destination_document,
+    CONTROL_DATABASE_SCHEMA, DestinationStore, DynSecrets, StoreAccess, StoreRefusal, StoreRequest,
+    destination_document,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -71,6 +72,9 @@ pub(crate) fn settings(
         .remove("secret")
         .ok_or(("/control_secret", SECRET_MESSAGE))?;
     full.insert("password_secret".to_owned(), secret);
+    // Not the `public` of a destination: the records go where published configuration goes.
+    full.entry("target_schema")
+        .or_insert_with(|| json!(CONTROL_DATABASE_SCHEMA));
     full.entry("statement_timeout_seconds")
         .or_insert_with(|| json!(CONTROL_STATEMENT_TIMEOUT_SECONDS));
     full.insert("write_mode".to_owned(), json!("append"));

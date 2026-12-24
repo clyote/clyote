@@ -1,8 +1,9 @@
 //! `clyote pipeline list`: the Pipeline files of one bundle, read without contacting anything.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::pipeline_arg::flat_pipelines;
 use clyote_runtime::table;
 use serde_json::{Value, json};
-use std::{path::PathBuf, process::ExitCode};
+use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 
 #[derive(clap::Args)]
 pub(crate) struct ListArgs {
@@ -36,24 +37,37 @@ impl Listed {
     }
 }
 
-/// The folder names under `<dir>/pipelines`, sorted; none when the folder is absent.
-fn pipeline_folders(dir: &std::path::Path) -> Result<Vec<String>, String> {
+/// Each name under `<dir>/pipelines` that may be a Pipeline, with its file below `dir`, sorted by
+/// name: a folder, or a Pipeline written as one file when no folder has its name. None when the
+/// folder is absent.
+fn candidates(dir: &std::path::Path) -> Result<Vec<(String, String)>, String> {
     let folder = dir.join("pipelines");
     if !folder.is_dir() {
         return Ok(Vec::new());
     }
-    let mut ids: Vec<String> = std::fs::read_dir(&folder)
+    let mut found: BTreeMap<String, String> = flat_pipelines(&folder)
+        .into_iter()
+        .filter_map(|(name, path)| {
+            let file = path.file_name()?.to_str()?;
+            Some((name, format!("pipelines/{file}")))
+        })
+        .collect();
+    for entry in std::fs::read_dir(&folder)
         .map_err(|_| "the pipelines folder could not be read".to_owned())?
         .flatten()
-        .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
-        .collect();
-    ids.sort();
-    Ok(ids)
+    {
+        let name = entry.file_name();
+        if let Some(name) = name.to_str()
+            && entry.path().join("pipeline.yaml").is_file()
+        {
+            found.insert(name.to_owned(), format!("pipelines/{name}/pipeline.yaml"));
+        }
+    }
+    Ok(found.into_iter().collect())
 }
 
-fn read(dir: &std::path::Path, id: &str) -> Option<Listed> {
-    let relative = format!("pipelines/{id}/pipeline.yaml");
-    let file = dir.join(&relative);
+fn read(dir: &std::path::Path, id: &str, relative: &str) -> Option<Listed> {
+    let file = dir.join(relative);
     if !std::fs::metadata(&file).is_ok_and(|metadata| metadata.is_file()) {
         return None;
     }
@@ -62,7 +76,7 @@ fn read(dir: &std::path::Path, id: &str) -> Option<Listed> {
         source: None,
         destination: None,
         streams: Vec::new(),
-        path: relative.clone(),
+        path: relative.to_owned(),
         problem: Some(problem),
     };
     let document = match clyote_core::read_document_value(&file, "pipeline") {
@@ -99,7 +113,7 @@ fn read(dir: &std::path::Path, id: &str) -> Option<Listed> {
         source: named("source"),
         destination: named("destination"),
         streams,
-        path: relative,
+        path: relative.to_owned(),
         problem: None,
     })
 }
@@ -109,14 +123,17 @@ pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
         Ok(dir) => dir,
         Err(code) => return code,
     };
-    let ids = match pipeline_folders(&dir) {
-        Ok(ids) => ids,
+    let found = match candidates(&dir) {
+        Ok(found) => found,
         Err(message) => {
             eprintln!("{}", clyote_runtime::view::refusal(&message));
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    let listed: Vec<Listed> = ids.iter().filter_map(|id| read(&dir, id)).collect();
+    let listed: Vec<Listed> = found
+        .iter()
+        .filter_map(|(id, relative)| read(&dir, id, relative))
+        .collect();
     if json {
         let all: Vec<Value> = listed.iter().map(Listed::to_json).collect();
         clyote_runtime::result::print_line(
@@ -161,3 +178,7 @@ pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
     }
     ExitCode::from(EXIT_SUCCESS)
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/pipeline/list/tests.rs"]
+mod tests;

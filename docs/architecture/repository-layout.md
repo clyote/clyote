@@ -51,6 +51,19 @@ The transform crates hold the conversion from raw batches to derived batches. To
 
 `clyote enrich` follows the same pattern. `clyote-enrich-engine` (`engine/enrich`, the library of `clyote enrich`) is classified with the transform crates for every edge rule: it depends on third-party crates only, core, adapters and the shared runtime never depend on it, and only `clyote-enrich-cli` does. `clyote-enrich-cli` is a composition root. It never depends on the `clyote` package, `clyote-ops`, `clyote-transform`, `clyote-transform-cli` or DataFusion, and none of those depends on an enrich crate. Its workspace dependencies are a recorded list in `cli/extract/tests/architecture.rs`; the edge to `clyote-core` is a recorded exception that the core split removes. The Pipeline document gains an `enrich` key, a map of stages whose own keys the core keeps opaque. `clyote run` runs an enrich stage only with `--with-enrich`, as a `clyote enrich` child; `clyote validate` checks it offline. The `ENR-*` diagnostic codes are registered in `engine/enrich/registry/diagnostics.tsv`.
 
+## Where a project, its configuration and its records live
+
+A project is a folder with `pipelines/` and `manifests/`. These are the places around it, with the file that decides each one.
+
+| What | Where it is kept | Decided by |
+|---|---|---|
+| The name of a Pipeline | `pipelines/<name>/pipeline.yaml` or `pipelines/<name>.yaml`, of the project or of `config/` of the home folder | `core/runtime/src/pipeline_arg.rs` |
+| Control records | By default beside the data: `[<prefix>/]_clyote/control/` in a bucket or directory, tables of the database of a database destination. With a `control` block, the same object names in another bucket, or rows of `clyote_control_objects` in PostgreSQL, schema `clyote` unless another is named | `core/core/src/destinations/control_place.rs` (which store), `external_control.rs` (the block), `adapters/postgres/src/destination/block_control.rs` |
+| Where records moved to | `[<prefix>/]_clyote/location/<pipeline id>/place.json`, beside the data | `core/object-store/src/store/location.rs` |
+| Config location | A project folder; in a bucket `[<folder>/]_clyote/config/published/`; in PostgreSQL the tables `config_versions` and `config_files`, schema `clyote` unless another is named | `core/runtime/src/config_location.rs` (`address.rs` for the forms), `core/destinations/src/config_store.rs`, `adapters/postgres/src/destination/config_store.rs` |
+| Shared settings | `settings.yaml` beside `pipelines/` and `manifests/` | `core/core/src/settings.rs` |
+| Home folder | `~/.clyote`, with `config/`, `control/` and `data/`; `CLYOTE_CONFIG_DIR` names another | `core/core/src/home.rs` |
+
 ## Where the names are defined
 
 Every name that carries the product's name is defined once, and the code reads it by path. Two files of `clyote-core` hold them: `core/core/src/product.rs` and `core/core/src/product/env.rs`. `clyote-core` is the lowest crate that every product crate reaches, so a name defined there needs no copy.

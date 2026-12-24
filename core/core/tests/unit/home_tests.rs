@@ -229,3 +229,46 @@ fn a_named_folder_reads_its_own_env_file_and_no_other() {
     assert_eq!(folders.env_folder_of(&former.join("config")), None);
     assert!(!folders.env_folders().contains(&former));
 }
+
+/// A link to `pipelines/` does not take the records with it: they stay in the project that holds
+/// the link, where its `settings.yaml` is read, and two projects that link one folder share none.
+#[cfg(unix)]
+#[test]
+fn a_linked_pipelines_folder_keeps_its_data_in_the_project_that_holds_the_link() {
+    let home = home("linked");
+    let folders = folders(None, Some(&home), None);
+    let root = std::fs::canonicalize(&home).unwrap();
+    // The folder linked has a name of its own.
+    let shared = root.join("team/shared");
+    std::fs::create_dir_all(shared.join("orders")).unwrap();
+    for name in ["shop", "depot"] {
+        let project = root.join(name);
+        std::fs::create_dir_all(&project).unwrap();
+        std::os::unix::fs::symlink(&shared, project.join("pipelines")).unwrap();
+        let document = project.join("pipelines/orders/pipeline.yaml");
+        assert_eq!(folders.local_root(&document), Some(project.clone()));
+        assert_eq!(
+            crate::settings::file_of(&document),
+            Some(project.join("settings.yaml"))
+        );
+    }
+    // A link to a project spells the same folder as the project.
+    std::os::unix::fs::symlink(root.join("shop"), root.join("alias")).unwrap();
+    assert_eq!(
+        folders.local_root(&root.join("alias/pipelines/orders/pipeline.yaml")),
+        Some(root.join("shop"))
+    );
+    // As does a link to the `config/` of a bundle.
+    std::fs::create_dir_all(root.join("app/config/pipelines")).unwrap();
+    std::os::unix::fs::symlink(root.join("app/config"), root.join("named")).unwrap();
+    for document in [
+        "named/pipelines/orders.yaml",
+        "app/config/pipelines/orders.yaml",
+    ] {
+        assert_eq!(
+            folders.local_root(&root.join(document)),
+            Some(root.join("app")),
+            "{document}"
+        );
+    }
+}

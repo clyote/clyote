@@ -34,6 +34,7 @@ use clyote_core::{
     valid_document_id,
 };
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::pipeline_arg::flat_pipelines;
 use clyote_runtime::view;
 use serde_json::{Map, Value, json};
 use std::{
@@ -530,6 +531,16 @@ fn create(
     if args.dir.join("pipelines").join(&id).exists() && !args.force {
         return Err(refused(format!(
             "pipeline {id} already exists; use --force to replace it"
+        )));
+    }
+    // The new folder would take the name from a pipeline written as one file.
+    if let Some(file) = flat_pipelines(&args.dir.join("pipelines")).get(&id)
+        && !args.force
+    {
+        return Err(refused(format!(
+            "pipeline {id} already exists as {}; choose another name, or use --force to give the \
+             name to pipelines/{id}/pipeline.yaml",
+            file.display()
         )));
     }
     for (_, expected, bytes) in assets::CATALOG {

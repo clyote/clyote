@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::pipeline_arg::{
     PipelineName, Places, Selection, Selector, Takes, declared_kind, is_file_spelling, looked_in,
-    name_to_file, required_message, say_old, select, shell_word, split,
+    required_message, say_old, select, shell_word, split, take_former,
 };
 
 use super::{
@@ -142,9 +142,11 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
                     json,
                 );
                 let written = [path.display().to_string()];
-                places(&written, json).map(|places| {
-                    name_to_file(&places, &mut path);
-                    validate(Some(&path), json, args.stage.as_deref())
+                places(&written, json).and_then(|places| {
+                    if !take_former(&places, &mut path, json) {
+                        return Err(EXIT_USAGE);
+                    }
+                    Ok(validate(Some(&path), json, args.stage.as_deref()))
                 })
             }
             // A stage belongs to one pipeline, so the only one there is is checked.

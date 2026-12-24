@@ -52,7 +52,7 @@
 //! (`ENR-TOKEN-LEDGER-UNREACHABLE`).
 
 use clyote_core::destinations::{ControlLocation, DestinationStore, StoreAccess};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -878,14 +878,30 @@ pub struct ReleaseArgs {
 /// Takes back the reservations of an invocation that died: its `reserved` becomes zero in every
 /// period it wrote, and its `used` stays. Nothing else is written. Effect: `changes_state`.
 pub fn release(args: &ReleaseArgs) -> ExitCode {
-    // No Pipeline is named here: the settings are those of the config location, else of the
-    // configuration folder.
-    let folder = match clyote_runtime::config_location::root() {
-        Ok(root) => root.unwrap_or_else(clyote_core::home::config_root),
+    let location = match clyote_runtime::config_location::root() {
+        Ok(location) => location,
         Err(refusal) => return refusal.exit(args.json),
     };
+    let folder = settings_folder(location, Path::new("."), clyote_core::home::config_root);
     clyote_core::settings::note_folder(&folder);
     release_with(args, &mut Process, process_variable)
+}
+
+/// The folder whose `settings.yaml` a release reads, so that it finds the ledger a run wrote. No
+/// Pipeline is named, so it is the folder of the Pipelines a run would take by name: the config
+/// location, else `here` when it is a project, else the configuration folder.
+fn settings_folder(
+    location: Option<PathBuf>,
+    here: &Path,
+    config_root: impl FnOnce() -> PathBuf,
+) -> PathBuf {
+    location.unwrap_or_else(|| {
+        if here.join("pipelines").is_dir() || here.join("manifests").is_dir() {
+            here.to_path_buf()
+        } else {
+            config_root().join(clyote_core::commit::hidden_area::CONFIG_DIR)
+        }
+    })
 }
 
 fn release_with(
