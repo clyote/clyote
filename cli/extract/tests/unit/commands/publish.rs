@@ -1,0 +1,87 @@
+use super::*;
+
+fn files(entries: &[(&str, &str)]) -> Files {
+    entries
+        .iter()
+        .map(|(path, text)| ((*path).to_owned(), text.as_bytes().to_vec()))
+        .collect()
+}
+
+#[test]
+fn the_difference_of_two_versions_names_each_file_once() {
+    let found = changes(
+        &files(&[
+            ("pipelines/customers.yaml", "a"),
+            ("pipelines/orders.yaml", "a"),
+            ("pipelines/old.yaml", "a"),
+        ]),
+        &files(&[
+            ("pipelines/customers.yaml", "a"),
+            ("pipelines/orders.yaml", "b"),
+            ("settings.yaml", "c"),
+        ]),
+    );
+    assert_eq!(
+        found,
+        Changes {
+            added: vec!["settings.yaml".to_owned()],
+            changed: vec!["pipelines/orders.yaml".to_owned()],
+            removed: vec!["pipelines/old.yaml".to_owned()],
+        }
+    );
+}
+
+#[test]
+fn a_person_reads_the_files_taken_and_left_out() {
+    let report = Report {
+        location: "s3://bucket".to_owned(),
+        status: "planned",
+        digest: "0123456789abcdef".to_owned(),
+        files: vec![
+            "pipelines/orders.yaml".to_owned(),
+            "settings.yaml".to_owned(),
+        ],
+        changes: Changes {
+            added: vec!["settings.yaml".to_owned()],
+            changed: Vec::new(),
+            removed: vec!["pipelines/old.yaml".to_owned()],
+        },
+        left_out: vec![("pipelines/data/".to_owned(), "data or state")],
+        ..Report::default()
+    };
+    assert_eq!(
+        report.lines(),
+        [
+            "Files (2):",
+            "  pipelines/orders.yaml",
+            "  settings.yaml  (added)",
+            "Removed (1):",
+            "  pipelines/old.yaml",
+            "Left out (1):",
+            "  pipelines/data/: data or state",
+        ]
+    );
+    assert_eq!(
+        report.outcome(),
+        "Nothing was written to s3://bucket (--plan)."
+    );
+    let json = report.to_json();
+    assert_eq!(json["status"], "planned");
+    assert_eq!(json["left_out"][0]["path"], "pipelines/data/");
+}
+
+#[test]
+#[cfg(feature = "localfs")]
+fn a_pipeline_that_writes_to_this_machine_is_named() {
+    crate::register_destinations().unwrap();
+    let notes = local_destinations(&files(&[(
+        "pipelines/orders.yaml",
+        "version: 1\ndestination:\n  manifest: local\n  config:\n    path: out\n",
+    )]));
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].starts_with("pipelines/orders.yaml uses `"),
+        "{}",
+        notes[0]
+    );
+}

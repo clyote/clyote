@@ -102,5 +102,8 @@ pub(crate) fn command_for(
                 .map(|(name, value)| (name, value)),
         )
         .envs(environment.overrides().iter().copied());
+    if !matches!(environment, ChildEnvironment::Probe) {
+        crate::location::pass_to(&mut command);
+    }
     command
 }

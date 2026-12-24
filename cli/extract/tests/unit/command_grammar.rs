@@ -29,6 +29,7 @@ const VERBS: &[&str] = &[
     "query",
     "repair",
     "reset",
+    "publish",
     "enrich",
     "ops",
     "mcp",

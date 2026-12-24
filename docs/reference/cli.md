@@ -45,6 +45,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes: a table at a terminal, and one line of JSON elsewhere or with `--json`. It reads the source. | nothing |
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
 | `clyote list repairs [pipeline]` | The open and complete repairs of a pipeline ([repair](repair.md)). | nothing |
+| `clyote list config-versions` | The versions published at the [config location](#config-location): number, time, digest and which one is current. | nothing |
 | `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, the names of the secrets of the source and of the destination, and the checks. At a terminal also the source, destination, write mode and stages, with the settings and checks as `name: value` lines and settings named like a secret left out. `--json` has the names of the `source`, `streams`, `stages` and `destination`. Offline; a file path works too. | nothing |
 | `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. A manifest that `validate` refuses is refused, not described. Offline. | nothing |
 | `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
@@ -60,6 +61,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. | the destination |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` or `interval_seconds` of each pipeline the file lists and starts the runs itself. `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. | the destination |
+| `clyote publish config [--to LOCATION] [--dir DIR] [--version N] [--plan] [--yes]` | Publishes the project as one new version, after validating every document; `--version N` makes an older version current again ([Publish a version](../operations/clyote-config-outside-image.md#publish-a-version), experimental). It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. | the config location |
 | `clyote status [pipeline]` | The last run of a pipeline. | nothing |
 | `clyote export [pipeline] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)). | `--out` |
 | `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental). | nothing |
@@ -69,6 +71,15 @@ says how, never what. Every command takes the global `--json`.
 The bundle is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children. An old command name, such as `pipeline create` or `dry-run`, is refused
 with exit code 64 and the command that replaces it.
+
+## Config location
+
+Without a config location, a command reads the project in the folder you are in. `--config-location LOCATION`, or `CLYOTE_CONFIG_LOCATION`, names another place: a project folder, or the version published at a `gs://`, `s3://`, `az://` or `postgres://` address. The option wins over the variable, and the variable over the folder you are in. A command says once, on standard error, where the config came from; `--json` and `--quiet` leave the line out. An address never holds a password. See [Publish a version](../operations/clyote-config-outside-image.md#publish-a-version) for the forms of an address, what is published and the rights each side needs.
+
+```sh
+clyote publish config --to=gs://<bucket>/<folder>
+clyote run orders --config-location=gs://<bucket>/<folder>
+```
 
 ## Naming a pipeline and a part
 
@@ -82,8 +93,8 @@ clyote run -s orders
 ```
 
 A value that is an existing file, has a path separator or ends in `.yaml`, `.yml` or `.json` is a file.
-Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml` in the current directory and then
-under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `~/.clyote`, in its `config/` folder;
+Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml` at the [config location](#config-location) when one is set,
+else in the current directory and then under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `~/.clyote`, in its `config/` folder;
 see [Clyote on your machine](../operations/clyote-config-outside-image.md#clyote-on-your-machine)). A name no pipeline has lists the names that exist and exits 64.
 With no argument and exactly one pipeline, the command uses it and says which; `query` always takes the name.
 
@@ -197,7 +208,7 @@ The word after `clyote` selects the surface; the process then is that command, w
 codes and telemetry service name. The default build holds all four ([build features](../operations/build-features.md#one-binary-and-its-command-surfaces)).
 An option written before the word (`clyote --json ops ...`) is read by `clyote`, not passed on, and exits 64.
 
-`clyote --help` lists the commands under Describe, Check, Run, Data, Tools and Help. `clyote help --json`
+`clyote --help` lists the commands under Describe, Check, Run, Share, Data, Tools and Help. `clyote help --json`
 lists every command the executable runs, a surface's commands under its word (`enrich eval`), and marks
 with `experimental` a command that may change or go away. The `enrich` commands are experimental.
 A surface's command names in `refused_global_arguments` the global options of `clyote` that it does not take.

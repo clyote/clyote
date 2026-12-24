@@ -8,6 +8,7 @@
 #[cfg(feature = "azure")]
 mod azure;
 mod config_objects;
+mod config_store;
 pub mod devnull;
 #[cfg(any(feature = "s3", feature = "azure", feature = "localfs"))]
 mod failure;
@@ -25,6 +26,7 @@ pub use azure::AzureBlobRuntime;
 pub use config_objects::{
     CONFIG_NOT_FOUND, ConfigReader, bucket_address_document, open_config_bucket,
 };
+pub use config_store::{install_config_stores, open_config_store};
 #[cfg(feature = "gcs")]
 pub use gcs::GcsRuntime;
 #[cfg(feature = "localfs")]

@@ -46,6 +46,11 @@ mod database_sources;
 #[path = "control_postgres.rs"]
 mod control_postgres;
 
+// A project published to PostgreSQL and run from there, through the binary.
+#[cfg(all(unix, feature = "http", feature = "postgres-destination"))]
+#[path = "config_postgres.rs"]
+mod config_postgres;
+
 // A bucket Pipeline whose control records are in another bucket, walked through the binary.
 #[cfg(all(
     unix,
@@ -303,7 +308,7 @@ fn help_json_lists_the_commands_of_every_surface() {
     };
     assert_eq!(
         refused(&["ops", "clean"]),
-        serde_json::json!(["--log-format", "--verbose", "--dotenv"])
+        serde_json::json!(["--log-format", "--verbose", "--dotenv", "--config-location"])
     );
     assert_eq!(refused(&["run"]), serde_json::Value::Null);
 }

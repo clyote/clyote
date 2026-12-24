@@ -2,7 +2,7 @@
 //! CLI's own rule and turned into the arguments of the tool, before anything is judged. The call is
 //! then the same as one that gives them, under the same guard.
 use clyote_core::transform::{Tool as StageTool, stages};
-use clyote_runtime::pipeline_arg::{Part, Places, config_root, part, split};
+use clyote_runtime::pipeline_arg::{Part, part, split};
 use serde_json::{Map, Value};
 
 use crate::confine::{ARGUMENT_INVALID, Refusal};
@@ -27,10 +27,7 @@ pub(crate) fn arguments(
     let Some(text) = given.get("pipeline").and_then(Value::as_str) else {
         return Ok(None);
     };
-    let places = Places {
-        project: server.workdir.root().to_path_buf(),
-        config: config_root(),
-    };
+    let places = crate::location::places(server.workdir.root());
     let (written, Some(word)) = split(&places, &places.pipelines(), text) else {
         return Ok(None);
     };
