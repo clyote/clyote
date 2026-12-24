@@ -55,6 +55,9 @@ clyote create pipeline selected --source shop \
 clyote validate pipeline ./pipelines-repo/pipelines/selected/pipeline.yaml
 ```
 
+The second Pipeline gets write mode `append`, so `customers` and `products`, which are read in full, would have
+all their rows added again on every run. The command warns, names them and says what to change.
+
 An unknown name or unsupported mode is refused before any files are installed.
 `--source-value` and `--destination-value` accept non-secret `NAME=VALUE` pairs. A secret is
 given only as a reference, with `--source-secret` or `--destination-secret`; the command never

@@ -18,6 +18,8 @@ pub(super) struct NativeMetadataSink<'a> {
     /// What the source replaced in rows of its next page, by source index and row offset.
     pending: BTreeMap<usize, Vec<(usize, RowNulls)>>,
     admitted_memory: Option<std::sync::Arc<super::MemoryBudget>>,
+    /// The records handed to the destination, by source index: 0 for a stream that read nothing.
+    read: BTreeMap<usize, u64>,
 }
 
 impl<'a> NativeMetadataSink<'a> {
@@ -37,6 +39,17 @@ impl<'a> NativeMetadataSink<'a> {
             nulled: BTreeMap::new(),
             pending: BTreeMap::new(),
             admitted_memory: None,
+            read: plan
+                .selected_stream_descriptors()
+                .into_iter()
+                .map(|stream| (stream.source_index, 0))
+                .collect(),
+        }
+    }
+
+    fn count_read(&mut self, stream_index: usize, records: usize) {
+        if let Some(read) = self.read.get_mut(&stream_index) {
+            *read = read.saturating_add(records as u64);
         }
     }
 
@@ -49,7 +62,8 @@ impl<'a> NativeMetadataSink<'a> {
     }
 
     /// Add to the run's report what was written as null here, as a declarative run's report
-    /// holds it, and what a destination that maps its own rows counted.
+    /// holds it, and what a destination that maps its own rows counted; and note what was read of
+    /// each stream. The read succeeded: a run that did not read does not call this.
     pub(super) fn report_nulled(&mut self, report: &mut ExecutionReport) {
         report.merge_nulled_values(&self.sink.take_replaced_values());
         report.merge_nulled_values(&self.nulled);
@@ -60,6 +74,16 @@ impl<'a> NativeMetadataSink<'a> {
                 .schema_validation()
                 .publish(report.schema_validations());
         }
+        crate::run_progress::note_read(
+            self.plan
+                .selected_stream_descriptors()
+                .into_iter()
+                .filter_map(|stream| {
+                    let read = *self.read.get(&stream.source_index)?;
+                    Some((stream.stream_key, read))
+                })
+                .collect(),
+        );
     }
 
     /// Hand what the source replaced in a page this sink does not map to the sink that writes it,
@@ -176,18 +200,25 @@ impl RecordSink for NativeMetadataSink<'_> {
 
     /// A typed page is not mapped: it goes to the sink as it is, and only a sink that reads it takes it.
     fn typed_page(&mut self, stream_index: usize, page: &dyn std::any::Any) -> Result<bool> {
-        self.sink.typed_page(stream_index, page)
+        let taken = self.sink.typed_page(stream_index, page)?;
+        if taken {
+            // Its rows cannot be counted here: what was read of the stream is not known.
+            self.read.remove(&stream_index);
+        }
+        Ok(taken)
     }
 
     fn owned_page(&mut self, stream_index: usize, records: Vec<Value>) -> Result<()> {
         if self.page_mapper(stream_index).is_none() {
             self.pass_on(stream_index);
+            self.count_read(stream_index, records.len());
             return self.sink.owned_page(stream_index, records);
         }
         self.page(stream_index, &records)
     }
 
     fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<()> {
+        self.count_read(stream_index, records.len());
         if self.page_mapper(stream_index).is_none() {
             self.pass_on(stream_index);
             return self.sink.page(stream_index, records);

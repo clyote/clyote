@@ -964,39 +964,38 @@ fn export_to_directory<S: CommitControlPort>(
         }));
     }
 
+    let say = clyote_runtime::result::print_line;
     if json {
-        println!(
-            "{}",
-            serde_json::json!({
-                "out": out.display().to_string(),
-                "streams": stream_reports,
-                "totals": {
-                    "streams": plan.len(),
-                    "parts": total_parts,
-                    "bytes": total_bytes,
-                    "records": total_records,
-                },
-            })
-        );
+        say(&serde_json::json!({
+            "out": out.display().to_string(),
+            "streams": stream_reports,
+            "totals": {
+                "streams": plan.len(),
+                "parts": total_parts,
+                "bytes": total_bytes,
+                "records": total_records,
+            },
+        })
+        .to_string());
     } else {
         for report in &stream_reports {
-            println!(
+            say(&format!(
                 "Stream {}: {} part(s), {} bytes, {} record(s) -> {}",
                 clyote_runtime::table::clean(report["stream"].as_str().unwrap_or_default()),
                 report["parts"],
                 report["bytes"],
                 report["records"],
                 report["directory"].as_str().unwrap_or_default(),
-            );
+            ));
         }
-        println!(
+        say(&format!(
             "Exported {} stream(s), {} part(s), {} bytes, {} record(s) to {}.",
             plan.len(),
             total_parts,
             total_bytes,
             total_records,
             out.display(),
-        );
+        ));
     }
 
     Ok(ExitCode::from(EXIT_SUCCESS))
@@ -1117,6 +1116,7 @@ fn export_to_jsonl<S: CommitControlPort>(
             let mut decoded_in_object: u64 = 0;
             let mut reached_limit = false;
             let mut write_failed = false;
+            let mut reader_gone = false;
 
             let decode = clyote_formats::decode_committed_records_batched(
                 format,
@@ -1133,9 +1133,11 @@ fn export_to_jsonl<S: CommitControlPort>(
                         if emitted < limit {
                             if args.table {
                                 shown.records.push(record.clone());
-                            } else if serde_json::to_writer(&mut stdout, record).is_err()
-                                || writeln!(&mut stdout).is_err()
+                            } else if let Err(error) = serde_json::to_writer(&mut stdout, record)
+                                .map_err(io::Error::from)
+                                .and_then(|()| writeln!(&mut stdout))
                             {
+                                reader_gone = clyote_runtime::result::reader_closed(&error);
                                 write_failed = true;
                                 return Err(ExecutionError::Sink);
                             }
@@ -1168,6 +1170,8 @@ fn export_to_jsonl<S: CommitControlPort>(
                 Err(ExecutionError::Cancelled) if reached_limit => {
                     break;
                 }
+                // A reader that closed the pipe asked for no more rows: the export ends.
+                Err(_) if reader_gone => return Ok(ExitCode::from(EXIT_SUCCESS)),
                 Err(_) if write_failed => {
                     return Err(emit_error(
                         args,
@@ -1190,18 +1194,27 @@ fn export_to_jsonl<S: CommitControlPort>(
         }
     }
 
-    let drawn = !args.table
-        || table_lines(&streams, table::width())
+    let drawn = if args.table {
+        table_lines(&streams, table::width())
             .iter()
-            .all(|line| writeln!(&mut stdout, "{line}").is_ok());
-    if !drawn || stdout.flush().is_err() {
-        return Err(emit_error(
-            args,
-            json,
-            EXIT_FAILURE,
-            "export_output_failed",
-            Some("Could not flush standard output."),
-        ));
+            .try_for_each(|line| writeln!(&mut stdout, "{line}"))
+    } else {
+        Ok(())
+    };
+    match drawn.and_then(|()| stdout.flush()) {
+        Ok(()) => {}
+        Err(error) if clyote_runtime::result::reader_closed(&error) => {
+            return Ok(ExitCode::from(EXIT_SUCCESS));
+        }
+        Err(_) => {
+            return Err(emit_error(
+                args,
+                json,
+                EXIT_FAILURE,
+                "export_output_failed",
+                Some("Could not flush standard output."),
+            ));
+        }
     }
     say_what_was_left(&streams, args.table, json);
 

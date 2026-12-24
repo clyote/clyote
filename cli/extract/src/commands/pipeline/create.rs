@@ -14,6 +14,7 @@ mod database;
 mod fill;
 mod guided;
 mod one_schema;
+mod repeats;
 use fill::{
     ToFill, ask_value, fallback, fill_secrets, put_answer, read_expiries, suggestion,
     to_fill_lines, unmatched_expiries, written_secrets,
@@ -147,6 +148,8 @@ struct Done {
     by_column: bool,
     /// What is left for a person to do in the files.
     notes: Vec<String>,
+    /// What the command's own choices will do that a person may not want.
+    warnings: Vec<String>,
     /// With `--plan`: the Pipeline document that was not written.
     planned: Option<String>,
     /// The references written for required secrets nobody gave.
@@ -164,6 +167,9 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                     "files": done.files,
                     "equivalent_command": done.equivalent,
                 });
+                if !done.warnings.is_empty() {
+                    report["warnings"] = json!(done.warnings);
+                }
                 if let Some(document) = &done.planned {
                     report["plan"] = json!(true);
                     report["content"] = json!(document);
@@ -233,6 +239,10 @@ fn chosen_lines(done: &Done) -> String {
             _ => "",
         };
         lines.push_str(&format!("Write mode {mode}{effect}\n"));
+    }
+    for warning in &done.warnings {
+        lines.push_str(warning);
+        lines.push('\n');
     }
     if !done.suggested.is_empty() {
         lines.push_str(&format!(
@@ -1215,6 +1225,16 @@ fn create(
         } else {
             Vec::new()
         };
+    // Only of a mode this command chose: one given with `--write-mode` is what was asked for.
+    let warnings = destination_side
+        .as_ref()
+        .filter(|_| args.write_mode.is_none() && replaces_rows && write_mode == "append")
+        .and_then(|side| {
+            let file = (!built_in).then_some(pipeline_relative.as_str());
+            repeats::warning(&side.id, &chosen, file)
+        })
+        .into_iter()
+        .collect();
     Ok(Done {
         name: id,
         source: source_id,
@@ -1228,6 +1248,7 @@ fn create(
         changes,
         by_column: !args.cursor.is_empty(),
         notes,
+        warnings,
         planned,
         to_fill,
     })

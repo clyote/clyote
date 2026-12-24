@@ -58,3 +58,28 @@ fn a_detected_instance_fills_the_unset_duckdb_fields_and_keeps_the_document_ones
         }
     );
 }
+
+/// The name on the `Committed DuckDB table:` line is pasted into a query as it is.
+#[test]
+fn a_committed_table_is_named_as_a_query_takes_it() {
+    let connection = duckdb::Connection::open_in_memory().unwrap();
+    for (table, said) in [
+        ("clyote_issues", "clyote_issues"),
+        ("clyote_pull-requests", "\"clyote_pull-requests\""),
+        ("2026_orders", "\"2026_orders\""),
+    ] {
+        assert_eq!(query_name(table), said);
+        connection
+            .execute_batch(&format!(
+                "CREATE TABLE {} (id INTEGER)",
+                crate::quote_identifier(table)
+            ))
+            .unwrap();
+        let rows: i64 = connection
+            .query_row(&format!("SELECT count(*) FROM {said}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(rows, 0, "{said}");
+    }
+}

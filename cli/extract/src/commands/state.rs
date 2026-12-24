@@ -2,6 +2,7 @@
 use clyote_core::commit::CommitPointer;
 use clyote_core::destinations::{ControlAccess, ControlHandle};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::outln;
 use std::{borrow::Cow, collections::BTreeSet, path::PathBuf, process::ExitCode};
 
 use std::time::Duration;
@@ -51,7 +52,7 @@ pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
         // The plan is refused where the reset would be: it reads the pointer and writes nothing.
         return match scope(&args).and_then(|()| open_stream_state(&args, ControlAccess::ReadOnly)) {
             Ok((_, _, stream)) => {
-                println!(
+                outln!(
                     "Would reset the state of stream {}: its cursor and committed identity are \
                      released, and its source data may be read and written again. Nothing was \
                      written.",
@@ -83,7 +84,7 @@ pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
                 "Warning: source data may replay until a complete selected-stream commit advances state."
             );
             for line in reset_report(&receipt) {
-                println!("{line}");
+                outln!("{line}");
             }
             ExitCode::from(EXIT_SUCCESS)
         }

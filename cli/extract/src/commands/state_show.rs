@@ -1,6 +1,7 @@
 //! `clyote show state`: the committed state of every stream of a pipeline, read from its commit
 //! pointer. It reads and writes nothing else, and it takes no lease.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::outln;
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 use super::status::{missing_pointer, open_read_only, print_failure, status_error};
@@ -42,13 +43,13 @@ pub(crate) fn show_state(args: ShowStateArgs) -> ExitCode {
         return print_failure(args.json, exit_code, &value);
     }
     if args.json {
-        println!(
+        outln!(
             "{}",
             serde_json::to_string(&value).expect("state serializes")
         );
     } else {
         for line in state_lines(&value) {
-            println!("{line}");
+            outln!("{line}");
         }
     }
     ExitCode::from(EXIT_SUCCESS)

@@ -19,6 +19,10 @@ and the MCP server. Transform stages run under `clyote run`; the other three are
 | 75 | A run was refused because another run holds the pipeline (`pipeline_active`): nothing started, so retry later with the same idempotency key. |
 | 101 | An uncaught panic on the main thread. It writes `clyote_panic` on standard error and stores no outcome; the run's lease expires and a later run recovers it. |
 
+A reader that closes the pipe, as `| head` does, is not a failure of the commands that print rows or lists
+(`export`, `query`, `sample`, `run`, `status` and the `list` and `show` commands): they print no more and end
+with the exit code of what they did. What a run commits does not depend on who reads its output.
+
 ## The commands
 
 A command is `clyote <verb> [kind] [name] [options]`: one verb for each action. The kind is a word after
@@ -332,7 +336,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--all` | Select every static stream. This is also the default when no `--stream` is given. |
 | `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. |
 | `--cursor NAME=COLUMN[:datetime\|:incrementing]` | Read the database table of the selected stream `NAME` incrementally by `COLUMN`: only new or updated rows. Writes `sync_mode: incremental`, `cursor_field` and, for a date or time column, `cursor_kind: datetime`. The kind is read from the table, as are the `primary_key` and the key columns of `output.schema` that `append_deduped` needs; where the table cannot be read, as without a secret, write the kind after the column. Repeatable. See [database cursor columns](sources/README.md#cursor-columns-of-database-sources). |
-| `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default `overwrite` when every stream is a full refresh and the destination has it, else `append`; the output says which. |
+| `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default `overwrite` when every stream is a full refresh and the destination has it, else `append`; the output says which. When that `append` comes with streams read in full, whose rows every run would add again, a warning names them and says what to change; with `--json` and over MCP it is in `warnings`. |
 | `--dir PATH` | The bundle directory; defaults to the current directory. No git command is run. |
 | `--force` | Replace generated files that already exist. A path that holds a link is always refused. |
 | `--interactive` | Ask for every value the flags did not give, optional ones too. Needs a terminal on stdin. Excludes `--yes`. |
@@ -394,7 +398,7 @@ identical shared files and adds its manifest pin to the lock without changing ot
 
 With `--json`, a successful run prints one object: `schema_version`, `pipeline` (the path of the
 Pipeline, relative to the bundle), `files` (the files this run wrote or changed) and
-`equivalent_command` (see below, `null` when nothing was asked). A refusal prints its diagnostics as one
+`equivalent_command` (see below, `null` when nothing was asked), and `warnings` when there are any. A refusal prints its diagnostics as one
 JSON array on standard error.
 
 ### Questions on a terminal
@@ -673,7 +677,7 @@ On a 401, a secret whose `expires_on` has come is said to have probably expired.
 ## Run output
 
 `clyote run` prints `Run <id>: <status>`, then `Idempotency key: <key>`: the one you gave, or outside a terminal the one Clyote made.
-Outside a terminal it then prints `Stream <name>: <n> records` for each stream. For a `gcs` destination, `Run record: <URI>` and one
+Outside a terminal it then prints `Stream <name>: <n> records` for each stream. Where the run read fewer records than the stream now holds, the line says both: `Stream <name>: <r> records read, <n> in the table` for a deduped table, `in the files written` for objects. At a terminal the same two numbers are said of rows. For a `gcs` destination, `Run record: <URI>` and one
 `Committed output: <URI>` line per object follow; with `--json` the same URI is the `run_record` field. A `local` destination keeps its
 objects under names of its own, so the line is `Stored in:` with the directory, and `clyote export` writes the rows out as files.
 
@@ -877,7 +881,8 @@ name as `code`. See [observability](../operations/observability.md#companion-com
 
 Read-only export of the committed parts or decoded records that a pipeline's commit pointer
 references. It takes no lease, lists no staging prefixes, and writes nothing to the destination store.
-Supported destination types are `local` and `gcs` (when compiled with their features).
+Supported destination types are `local` and `gcs` (when compiled with their features). When the reader
+of `--jsonl` or of the table closes the pipe, as `| head` does, the export stops and exits 0.
 
 ```sh
 # Print at most five committed rows as JSON Lines on standard output

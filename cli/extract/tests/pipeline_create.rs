@@ -647,6 +647,46 @@ fn gcs_matches_the_golden_directory_and_the_modeline_resolves() {
     assert_eq!(files(&repo), files(&second.repo()));
 }
 
+/// `--all --mode incremental` writes `append`; a stream without a cursor is read in full, so its
+/// rows are added again on every run. The command names those streams and what to change.
+#[test]
+fn streams_read_in_full_beside_appended_ones_are_named() {
+    let workspace = Workspace::new();
+    let data = format!("path={}", workspace.0.join("data").display());
+    let github = |name: &str, more: &[&str]| {
+        let mut flags = vec![
+            name,
+            "--source",
+            "github",
+            "--source-value",
+            "owner=example",
+            "--source-value",
+            r#"repositories=["example"]"#,
+            "--destination",
+            "local",
+            "--destination-value",
+            data.as_str(),
+            "--all",
+            "--mode",
+            "incremental",
+            "--yes",
+        ];
+        flags.extend(more);
+        let output = workspace.create(&flags);
+        success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let warning = "Warning: these streams are read in full, so every run adds all their rows again: repositories, commits, releases. To replace their rows instead, set `write_mode: overwrite` on each of them under `streams` in pipelines/chosen/pipeline.yaml.";
+    assert!(github("chosen", &[]).contains(warning));
+    let report: Value = serde_json::from_str(&github("program", &["--json"])).unwrap();
+    assert_eq!(
+        report["warnings"],
+        serde_json::json!([warning.replace("chosen", "program")])
+    );
+    // A write mode that was asked for is written as asked, without the warning.
+    assert!(!github("asked", &["--write-mode", "append"]).contains("Warning:"));
+}
+
 #[test]
 fn the_json_result_names_the_pipeline_and_the_files_written() {
     let workspace = Workspace::new();

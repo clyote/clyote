@@ -51,6 +51,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- A run into DuckDB names the committed table as a query takes it, `clyote_orders`; before, it printed `clyote.clyote_orders`, a schema the file does not have.
+- The result of `run` says what was read where the stream holds more: `755 records` after reading one record is now `1 record read, 755 in the table` (or `in the files written`).
+- `clyote export --jsonl | head` and other commands whose reader closes the pipe end quietly, with their own exit code. Before, `export` failed with `export_output_failed` and others could end with `clyote_panic`.
+- `clyote create pipeline` warns when the `append` it chose comes with streams read in full, whose rows every run adds again, and names them and what to change. `--json` and MCP have it in `warnings`.
 - The XML reader behind the `xml` decoder and `.xlsx` files is updated (quick-xml 0.42.0, with its fixes for hostile documents), and a workbook with a malformed attribute is now refused; before, the attribute was skipped.
 - `create pipeline` into a destination that takes one schema, such as BigQuery, PostgreSQL or DuckDB, writes `output.schema` with the columns of every chosen stream when the manifest declares different ones. Before, the Pipeline was refused for a missing schema. BigQuery now says that this is what is missing, and names the column it cannot take.
 - `clyote detect pagination` no longer proposes a parameter that the API ignores. A score or a time that changes between two requests made the same page pass for another one. Records are now told apart by the primary key of the stream, else by an `id` field, else by the fields that do not change. When that proves nothing it writes no paginator and says why, and with `--max-requests 1` it no longer writes a paginator it did not try.
