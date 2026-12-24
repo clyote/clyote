@@ -78,7 +78,10 @@ fn a_text_doubled_by_concatenation_is_refused() {
 /// Every way a template has to make a value larger than what it takes.
 #[test]
 fn a_value_over_its_limit_is_refused() {
-    let context = json!({"block": "x".repeat(1024 * 1024), "many": "a".repeat(64 * 1024)});
+    let context = minijinja::context! {
+        block => "x".repeat(1024 * 1024),
+        many => "a".repeat(64 * 1024),
+    };
     let loops = |step: &str| {
         format!(
             "{{% set ns = namespace(s=block, l=[block]) %}}\
@@ -105,7 +108,7 @@ fn a_value_over_its_limit_is_refused() {
         "{{ [1] | slice(1000000000) | list }}".to_owned(),
         "{{ [1] | tojson(indent=1000000000) }}".to_owned(),
     ] {
-        let context = Value::from_serialize(&context);
+        let context = context.clone();
         assert_eq!(
             render(&template, context),
             Err(Failure::Limit),
@@ -148,7 +151,8 @@ fn the_rewrite_keeps_the_template() {
 /// Plain text inside a `set` block is kept by the template, not written out.
 #[test]
 fn text_kept_by_a_loop_is_counted() {
-    let text = "y".repeat(200 * 1024);
+    // 10000 turns of this pass the 2 GiB of a render, and the template stays under its limit.
+    let text = "y".repeat(220 * 1024);
     let template = format!(
         "{{% set kept %}}{{% for a in range(10000) %}}{{% for b in range(10000) %}}{text}\
          {{% endfor %}}{{% endfor %}}{{% endset %}}"
@@ -159,7 +163,7 @@ fn text_kept_by_a_loop_is_counted() {
 /// What [`render`] gives for a prompt is what MiniJinja gives with no measure at all.
 #[test]
 fn the_measures_change_nothing_of_a_normal_prompt() {
-    let context = Value::from_serialize(json!({
+    let context = prompt::template_value(&json!({
         "name": "Sam",
         "count": 3,
         "text": "  one two three  ",

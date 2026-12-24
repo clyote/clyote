@@ -73,7 +73,7 @@ pub(crate) struct Inputs<'a> {
 }
 
 /// A JSON value as a template value. The workspace builds MiniJinja without its `serde` feature.
-fn template_value(value: &Value) -> minijinja::Value {
+pub(crate) fn template_value(value: &Value) -> minijinja::Value {
     match value {
         Value::Null => minijinja::Value::from(()),
         Value::Bool(flag) => minijinja::Value::from(*flag),
