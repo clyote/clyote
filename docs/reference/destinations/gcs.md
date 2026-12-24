@@ -51,4 +51,4 @@ The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit pat
 - [Output contract](../output-contract.md)
 - [Iceberg](iceberg.md) (`table: iceberg` on this destination)
 - [Repair](../repair.md)
-- [Read the raw prefix with BigQuery](../../operations/bigquery-external-table.md) (`layout: flat_parts`)
+- [Read the published tables with BigQuery](../../operations/bigquery-external-table.md) (`layout: flat_parts`, under `data/<pipeline id>/<table>/`)
