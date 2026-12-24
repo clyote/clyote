@@ -139,7 +139,7 @@ pub fn idle_published(manifest: &RunManifest) -> Option<Value> {
 pub fn emit_run_log_events(loaded: &ValidatedConfiguration, event: RunLogEvent<'_>) {
     let raw_names = loaded.raw_names();
     let raw_path = loaded.raw_path();
-    let discovered = loaded.plan.discover_streams();
+    let discovered = loaded.plan.discover_streams_by_index();
     for descriptor in loaded.plan.selected_stream_descriptors() {
         let stream = &descriptor.stream_key;
         let mut value = run_lifecycle_event(
@@ -159,7 +159,7 @@ pub fn emit_run_log_events(loaded: &ValidatedConfiguration, event: RunLogEvent<'
         );
         value["pipeline_id"] = serde_json::json!(loaded.pipeline_id);
         value["stream_index"] = serde_json::json!(descriptor.source_index);
-        if let Some(stream_desc) = discovered.get(descriptor.source_index) {
+        if let Some(stream_desc) = discovered.get(&descriptor.source_index) {
             value["stream"] = serde_json::json!(stream_desc.name);
         }
         value["raw_path"] = serde_json::json!(raw_path);

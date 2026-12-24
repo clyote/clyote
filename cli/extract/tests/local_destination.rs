@@ -896,6 +896,58 @@ fn a_jsonl_destination_runs_twice_through_the_binary() {
     assert_eq!(names, ["alpha", "alpha-renamed", "beta", "gamma"]);
 }
 
+/// The events of a run name each stream by its place in the manifest, also when the streams before
+/// it are not selected.
+#[test]
+fn the_events_of_a_run_name_a_stream_that_comes_after_one_left_out() {
+    let workspace = Workspace::new("later-stream");
+    let api = Api::start(vec![row(1, "alpha", "2026-01-01T00:00:00Z")]);
+    workspace.write(
+        "raw-source.yaml",
+        &api_source(api.port).replace(
+            "streams:\n",
+            &format!(
+                "streams:\n  - name: archive\n    path: archive\n    records_path: []\n    schema: {ITEM_SCHEMA}\n"
+            ),
+        ),
+    );
+    workspace.write(
+        "raw-pipeline.yaml",
+        &format!(
+            "id: raw-items\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1:{}\"]\nstreams:\n  - name: items\n    sync_mode: incremental\n",
+            api.port
+        ),
+    );
+    workspace.write(
+        "raw-destination.yaml",
+        &format!(
+            "type: local\npath: {}\nformat: jsonl\nwrite_mode: append\nschema: {ITEM_SCHEMA}\n",
+            workspace.raw().display()
+        ),
+    );
+
+    let output = clyote_run(&workspace, "later-1");
+    succeeded(&output);
+    let events: Vec<Value> = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|event| event.get("stream_index").is_some())
+        .collect();
+    for name in ["clyote_run_lifecycle", "clyote_run_progress"] {
+        assert!(
+            events
+                .iter()
+                .any(|event| event["event"] == name || event["message"] == name),
+            "no {name}: {}",
+            rendered(&output)
+        );
+    }
+    for event in &events {
+        assert_eq!(event["stream_index"], 1, "{event}");
+        assert_eq!(event["stream"], "items", "{event}");
+    }
+}
+
 const DATED_SCHEMA: &str = "{type: object, properties: {id: {type: integer}, name: {type: string}, updated_at: {type: string, format: date-time}, seen_at: {type: string, format: date-time}}}";
 
 /// A `date-time` column whose text is not a date is written as null and counted, and the run

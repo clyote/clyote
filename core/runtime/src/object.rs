@@ -292,11 +292,11 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
             let sink = sink.with_write_parallelism(loaded.write_parallelism);
             let raw_names = loaded.raw_names();
             let raw_path = loaded.raw_path();
-            let discovered = loaded.plan.discover_streams();
+            let discovered = loaded.plan.discover_streams_by_index();
             let context = streams
                 .iter()
                 .filter_map(|stream| {
-                    let name = discovered.get(stream.source_index)?.name.clone();
+                    let name = discovered.get(&stream.source_index)?.name.clone();
                     let raw_name = raw_names.get(&stream.stream_key)?.clone();
                     Some((stream.source_index, name, raw_path.clone(), raw_name))
                 })
