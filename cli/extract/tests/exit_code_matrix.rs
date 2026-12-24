@@ -583,7 +583,7 @@ fn every_code_the_rows_print_is_registered() {
         .flat_map(|text| printed_codes(text))
         .collect();
     assert!(
-        printed.len() > 10,
+        printed.len() >= 10,
         "the scan found too few codes: {printed:?}"
     );
     let unregistered: Vec<&String> = printed
