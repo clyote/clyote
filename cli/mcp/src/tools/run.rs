@@ -151,6 +151,53 @@ pub(super) fn approved_pin(server: &Server) -> Option<&str> {
     })
 }
 
+/// The stages whose model server `check` would ask, when the server holds the operator's approval
+/// of an enrich Pipeline and the Pipeline at `path` is not the approved one: a `chat_completions`
+/// or `ollama` stage with no key, whose address is what its document says.
+pub(super) fn unapproved_models(server: &Server, path: &Path) -> Vec<String> {
+    let Some(pin) = approved_pin(server) else {
+        return Vec::new();
+    };
+    let approved = std::fs::read(path)
+        .is_ok_and(|bytes| pin.eq_ignore_ascii_case(&clyote_core::digest::sha256_hex(&bytes)));
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return Vec::new();
+    };
+    if approved {
+        return Vec::new();
+    }
+    clyote_core::transform::stages(&document, clyote_core::transform::Tool::Enrich)
+        .into_iter()
+        .filter(|stage| {
+            let model = |key: &str| stage.value.get("model").and_then(|model| model.get(key));
+            matches!(
+                model("provider").and_then(Value::as_str),
+                Some("chat_completions" | "ollama")
+            ) && model("api_key_secret").is_none()
+        })
+        .map(|stage| stage.id.to_owned())
+        .collect()
+}
+
+/// Say in the output of `check` which model servers were not asked, and why.
+pub(super) fn say_unasked(body: &mut Value, stages: &[String]) {
+    let Some(output) = body.get_mut("output").and_then(Value::as_object_mut) else {
+        return;
+    };
+    if stages.is_empty() {
+        return;
+    }
+    let variable = clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256;
+    let message = format!(
+        "Not asked: the SHA-256 of this Pipeline is not the one the operator approved in {variable}."
+    );
+    let models: Vec<Value> = stages
+        .iter()
+        .map(|stage| json!({"stage": stage, "status": "not_asked", "message": message}))
+        .collect();
+    output.insert("models".to_owned(), Value::from(models));
+}
+
 /// Check the budget and the operator-approved digest against the same Pipeline bytes.
 pub(super) fn check_enrich_pipeline(
     path: &Path,

@@ -23,6 +23,7 @@ mod catalog;
 mod environment;
 mod export;
 mod help;
+mod listing;
 mod maintenance;
 mod manifest;
 mod output;
@@ -33,6 +34,7 @@ mod summary;
 pub(crate) use catalog::TOOLS;
 use catalog::path_flag;
 pub(crate) use environment::{ChildEnvironment, command_for};
+use listing::list_pipelines;
 use maintenance::{
     command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_migrate,
     ops_repartition, repair,
@@ -41,7 +43,7 @@ use manifest::{create_manifest, detect_pagination, infer_schema};
 pub(crate) use output::catalog as output_schema_catalog;
 pub(crate) use output::offered as output_schemas_offered;
 use refusal::{Dispatched, NOT_REFUSED, UNKNOWN_TOOL, refuse};
-use run::{approved_enrich, reset_state, run, taxonomy_propose};
+use run::{approved_enrich, reset_state, run, say_unasked, taxonomy_propose, unapproved_models};
 pub(crate) use summary::LEADING;
 use summary::{DETAILS, described};
 
@@ -1211,7 +1213,18 @@ fn check(
     }
     // A model key goes only to a Pipeline the operator approved by digest, which a check is not.
     extra.push("--keyless-models".into());
-    source_command(server, id, admitted, &["check"], extra)
+    // Where the operator approved a Pipeline, the address another one names is not asked.
+    let unasked = if server.allow_effects {
+        unapproved_models(server, admitted.pipeline())
+    } else {
+        Vec::new()
+    };
+    if !unasked.is_empty() {
+        extra.push("--no-models".into());
+    }
+    let mut reply = source_command(server, id, admitted, &["check"], extra)?;
+    say_unasked(&mut reply.body, &unasked);
+    Ok(reply)
 }
 
 fn create_pipeline(
@@ -1295,7 +1308,8 @@ fn show_manifest(
     } else {
         argv.push(file.into());
     }
-    Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
+    let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
+    Ok(report(captured, Shape::Json))
 }
 
 /// What reads the commit pointer of a destination: the environment has the credentials of the
@@ -1426,7 +1440,8 @@ fn create_stage(
         argv.push("--".into());
         argv.push(name.into());
     }
-    Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
+    let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
+    Ok(report(captured, Shape::Json))
 }
 
 #[cfg(test)]
@@ -1527,6 +1542,141 @@ mod tests {
             );
             assert!(!ChildEnvironment::Probe.allows(OsStr::new(name)), "{name}");
         }
+        // Without the secrets: what the operator passed on stays, such as a proxy.
+        let mut server = plain_server();
+        server.environment = vec![
+            ("SOURCE_API_TOKEN".into(), "value".into()),
+            ("HTTPS_PROXY".into(), "http://proxy.example".into()),
+            (names.into(), "SOURCE_API_TOKEN".into()),
+        ];
+        let program = crate::companion::beside("/bin/sh");
+        let given = |environment| -> Vec<String> {
+            command_for(&server, &program, environment)
+                .get_envs()
+                .filter(|(_, value)| value.is_some_and(|value| !value.is_empty()))
+                .filter_map(|(name, _)| name.to_str().map(str::to_owned))
+                .collect()
+        };
+        let unkeyed = given(ChildEnvironment::Unkeyed);
+        assert!(
+            unkeyed.iter().any(|name| name == "HTTPS_PROXY"),
+            "{unkeyed:?}"
+        );
+        assert!(!unkeyed.iter().any(|name| name == "SOURCE_API_TOKEN"));
+        assert!(!unkeyed.iter().any(|name| name == names));
+        let keyed = given(ChildEnvironment::Clyote);
+        assert!(
+            keyed.iter().any(|name| name == "SOURCE_API_TOKEN"),
+            "{keyed:?}"
+        );
+    }
+
+    /// A server with effects over a fresh directory, whose `clyote` is a shell that runs the file
+    /// named after the first word of each command.
+    #[cfg(unix)]
+    fn shell_server(name: &str, files: &[(&str, &str)]) -> (std::path::PathBuf, Server) {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (file, text) in files {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let mut server = plain_server();
+        server.workdir = Workdir::open(&dir).unwrap();
+        server.allow_effects = true;
+        server.clyote = crate::companion::beside("/bin/sh");
+        (dir, server)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_that_reads_no_source_is_given_no_secret() {
+        let script = "/usr/bin/env >> env.txt\necho '{}'\n";
+        let (dir, mut server) = shell_server(
+            "no-secret",
+            &[
+                ("show", script),
+                ("help", script),
+                ("create", script),
+                (
+                    "pipelines/orders/pipeline.yaml",
+                    "api_version: clyote/v1\nkind: pipeline\nid: orders\n",
+                ),
+            ],
+        );
+        let names = clyote_core::product::env::DOTENV_NAMES;
+        server.environment = vec![
+            ("SOURCE_API_TOKEN".into(), "madeup-source-value".into()),
+            (names.into(), "SOURCE_API_TOKEN".into()),
+        ];
+        for (name, arguments) in [
+            ("show_manifest", json!({"name": "pokeapi"})),
+            ("help", json!({})),
+            (
+                "create_stage",
+                json!({"pipeline": "pipelines/orders/pipeline.yaml", "kind": "transform"}),
+            ),
+            (
+                "create_manifest",
+                json!({"name": "orders-api", "url": "https://api.example/"}),
+            ),
+        ] {
+            let arguments = arguments.as_object().unwrap();
+            let (_, label) = dispatch(&server, name, arguments, &json!(1));
+            assert_eq!(label, NOT_REFUSED, "{name}");
+        }
+        let seen = std::fs::read_to_string(dir.join("env.txt")).unwrap();
+        assert!(!seen.contains("madeup-source-value"), "{seen}");
+        let off = format!("{}=off", clyote_core::product::env::DOTENV);
+        assert_eq!(
+            seen.lines().filter(|line| *line == off).count(),
+            4,
+            "{seen}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn check_asks_no_model_server_of_a_pipeline_that_was_not_approved() {
+        let pipeline = "api_version: clyote/v1\nkind: pipeline\nid: orders\nenrich:\n  notes:\n    model: {provider: chat_completions, endpoint: 'https://model.example/v1'}\n  keyed:\n    model: {provider: ollama, api_key_secret: 'env:MODEL_KEY'}\n  cloud:\n    model: {provider: vertex}\n";
+        let (dir, mut server) = shell_server(
+            "unapproved",
+            &[
+                ("check", "echo \"$@\" >> argv.txt\necho '{\"records\":0}'\n"),
+                ("orders.yaml", pipeline),
+            ],
+        );
+        let file = dir.join("orders.yaml");
+        let approve = |server: &mut Server, pin: &str| {
+            server.environment = vec![(
+                clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256.into(),
+                pin.into(),
+            )];
+        };
+        // No approval in use, and an approved Pipeline: each server is asked, as before.
+        assert!(unapproved_models(&server, &file).is_empty());
+        approve(
+            &mut server,
+            &clyote_core::digest::sha256_hex(pipeline.as_bytes()),
+        );
+        assert!(unapproved_models(&server, &file).is_empty());
+        approve(&mut server, &"0".repeat(64));
+        assert_eq!(unapproved_models(&server, &file), ["notes"]);
+        let arguments = json!({"pipeline": "orders.yaml"});
+        let (called, _) = dispatch(&server, "check", arguments.as_object().unwrap(), &json!(1));
+        let Called::Reply(reply) = called else {
+            panic!("the command answers")
+        };
+        let argv = std::fs::read_to_string(dir.join("argv.txt")).unwrap();
+        assert!(argv.contains("--no-models"), "{argv}");
+        let models = &reply.body["output"]["models"];
+        assert_eq!(models[0]["stage"], "notes", "{}", reply.body);
+        assert_eq!(models[0]["status"], "not_asked");
+        let why = models[0]["message"].as_str().unwrap();
+        assert!(why.contains(clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn captured(exit_code: i32, stdout: &str, stderr: &str) -> Captured {

@@ -160,7 +160,8 @@ pub(super) fn create_manifest(
     // The name is a positional value: after `--`, a text that starts with a dash is never a flag.
     argv.push("--".into());
     argv.push(arguments.required_text("name").into());
-    let captured = clyote(server, id, admitted, argv)?;
+    // It reads no source: a draft is written offline, and the published ones ask for no key.
+    let captured = clyote_with(server, id, admitted, ChildEnvironment::Unkeyed, argv)?;
     if registry {
         return Ok(command_report(captured));
     }

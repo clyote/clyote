@@ -45,7 +45,7 @@ pub(super) fn help(
     argv.extend(rest.iter().map(OsString::from));
     let captured = match companion {
         Some(companion) => companion_run(server, id, admitted, companion, argv, None)?,
-        None => clyote(server, id, admitted, argv)?,
+        None => clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?,
     };
     let mut reply = command_report(captured);
     if !reply.is_error {

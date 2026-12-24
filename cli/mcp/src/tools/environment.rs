@@ -11,7 +11,12 @@ use super::Server;
 pub(crate) enum ChildEnvironment {
     Probe,
     Clyote,
-    Status { cloud: bool },
+    /// What the command that reads a source is given, without the secrets: for a command that
+    /// reads none, yet may need the settings the operator passed on, such as a proxy.
+    Unkeyed,
+    Status {
+        cloud: bool,
+    },
     Companion,
 }
 
@@ -27,7 +32,7 @@ impl ChildEnvironment {
         );
         match self {
             Self::Probe => false,
-            Self::Clyote => true,
+            Self::Clyote | Self::Unkeyed => true,
             Self::Status { cloud: enabled } => {
                 enabled && (cloud || name == Some(clyote_core::product::env::CONTROL_BUCKET))
             }
@@ -57,7 +62,7 @@ impl ChildEnvironment {
     pub(super) fn overrides(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Clyote => &[],
-            Self::Probe | Self::Status { .. } | Self::Companion => {
+            Self::Probe | Self::Unkeyed | Self::Status { .. } | Self::Companion => {
                 &[(DOTENV, "off"), (DOTENV_NAMES, "")]
             }
         }
@@ -71,6 +76,17 @@ pub(crate) fn command_for(
     environment: ChildEnvironment,
 ) -> Command {
     let mut command = program.command();
+    // The names given with `--secret-env`.
+    let listed = server
+        .environment
+        .iter()
+        .find(|(name, _)| name == DOTENV_NAMES)
+        .and_then(|(_, value)| value.to_str())
+        .unwrap_or_default();
+    let secret = |name: &OsStr| {
+        matches!(environment, ChildEnvironment::Unkeyed)
+            && listed.split(',').any(|listed| name == listed)
+    };
     command
         .current_dir(server.workdir.root())
         .env_clear()
@@ -78,7 +94,7 @@ pub(crate) fn command_for(
             server
                 .environment
                 .iter()
-                .filter(|(name, _)| environment.allows(name))
+                .filter(|(name, _)| environment.allows(name) && !secret(name))
                 .map(|(name, value)| (name, value)),
         )
         .envs(environment.overrides().iter().copied());

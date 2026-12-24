@@ -276,7 +276,10 @@ fn answer(server: &Server, session: &mut Session, message: &Value) -> Option<Val
                 return Some(error(id, INVALID_PARAMS, "`name` is required."));
             };
             Some(
-                match prompts::get(&server.workdir, name, params.get("arguments")) {
+                match crate::reads::prompt(server, name, params.get("arguments"))
+                    .map_err(prompts::Refused::argument)
+                    .and_then(|()| prompts::get(&server.workdir, name, params.get("arguments")))
+                {
                     Ok(prompt) => result(id, prompt),
                     Err(refused) => {
                         let mut response = error(id, refused.code, &refused.message);
