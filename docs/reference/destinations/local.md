@@ -49,6 +49,17 @@ data/orders/order_lines/dt=2026-12-23/part-00000000.parquet
 | `path: data` and `layout: flat_parts` | the directory `path` | `<path>/data/<pipeline id>/<table>/` |
 | `layout: staging`, no `path` | `control/<pipeline id>/` | none |
 
+With a `path`, on a volume for example, and the readable folders:
+
+```yaml
+destination:
+  manifest: local
+  config:
+    format: parquet
+    path: /var/lib/clyote/orders
+    layout: flat_parts
+```
+
 About the readable folders:
 
 - `<table>` is the stream name, or its `raw_name`. `raw_path` of the Pipeline's `output` takes the place of `<pipeline id>`.

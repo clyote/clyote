@@ -127,7 +127,7 @@
       "maxLength": 512
     },
     "telemetry": {
-      "description": "Where clyote run, clyote transform run, clyote enrich run and clyote serve send traces, metrics and logs when no OTEL_EXPORTER_OTLP_* endpoint is set.",
+      "description": "Where clyote run, with its stages, and clyote serve send traces, metrics and logs when no OTEL_EXPORTER_OTLP_* endpoint is set.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

@@ -137,7 +137,7 @@ struct ServerOptions {
     pass_env: Vec<String>,
     /// Take pipelines and manifests from a folder, or from the version published at a `gs://`,
     /// `s3://`, `az://` or `postgres://` address, read again at each call. Without it,
-    /// `CLYOTE_CONFIG_LOCATION`. No tool argument names it.
+    /// `CLYOTE_CONFIG_LOCATION`. No tool argument names it. Experimental.
     #[arg(long, value_name = "LOCATION")]
     config_location: Option<String>,
     /// Offer `publish_config`, which publishes the project of the working directory to this

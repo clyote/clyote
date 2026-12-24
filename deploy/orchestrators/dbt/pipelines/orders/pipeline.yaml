@@ -1,7 +1,6 @@
-# The orders of an example shop as Parquet files in a local directory, for the dbt project two folders up.
+# The orders of an example shop as Parquet files on this machine, for the dbt project two folders up.
 # The address of the API, in the manifest, is an example. `clyote export` then writes the committed rows
-# as plain files, which dbt reads (README.md). A relative `path` of this destination is read from the folder
-# of this file.
+# as plain files, which dbt reads (README.md). Clyote keeps its own store in control/ of that project.
 api_version: clyote/v1
 kind: pipeline
 id: orders
@@ -12,7 +11,6 @@ extract:
   destination:
     manifest: local
     config:
-      path: data
       format: parquet
   streams:
     - name: orders

@@ -13,7 +13,7 @@ pub(crate) struct ImportArgs {
     pub(crate) address: Option<String>,
     /// Path to the file to convert.
     pub(crate) input: PathBuf,
-    /// The bundle whose `manifests` folder takes the manifest.
+    /// The project whose `manifests` folder takes the manifest.
     pub(crate) dir: PathBuf,
     pub(crate) plan: bool,
     /// Whether and how the API of the draft is read.
@@ -158,7 +158,7 @@ pub(crate) fn closing(target: &Path, id: &str) -> String {
     let next = match bundle_words(target, id) {
         Some(dir) => format!("{CLI} create pipeline {id} --source {id}{dir}"),
         None => format!(
-            "copy it to manifests/{id}/manifest.yaml of a bundle, then run {CLI} create pipeline {id} --source {id}"
+            "copy it to manifests/{id}/manifest.yaml of a project, then run {CLI} create pipeline {id} --source {id}"
         ),
     };
     format!(
@@ -173,7 +173,7 @@ pub(crate) fn next_step(target: &Path, id: &str) -> String {
     let (copy, dir) = bundle_words(target, id).map_or_else(
         || {
             (
-                format!("copy it to manifests/{id}/manifest.yaml of a bundle, then "),
+                format!("copy it to manifests/{id}/manifest.yaml of a project, then "),
                 String::new(),
             )
         },

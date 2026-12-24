@@ -91,7 +91,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Take pipelines and manifests from a folder, or from the version published at a `gs://`, `s3://`, `az://` or `postgres://` address, read again at each call. Without it, `CLYOTE_CONFIG_LOCATION`. No tool argument names it"
+          "help": "Take pipelines and manifests from a folder, or from the version published at a `gs://`, `s3://`, `az://` or `postgres://` address, read again at each call. Without it, `CLYOTE_CONFIG_LOCATION`. No tool argument names it. Experimental"
         },
         {
           "long": "--publish-to",
@@ -236,7 +236,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Take pipelines and manifests from a folder, or from the version published at a `gs://`, `s3://`, `az://` or `postgres://` address, read again at each call. Without it, `CLYOTE_CONFIG_LOCATION`. No tool argument names it"
+          "help": "Take pipelines and manifests from a folder, or from the version published at a `gs://`, `s3://`, `az://` or `postgres://` address, read again at each call. Without it, `CLYOTE_CONFIG_LOCATION`. No tool argument names it. Experimental"
         },
         {
           "long": "--publish-to",

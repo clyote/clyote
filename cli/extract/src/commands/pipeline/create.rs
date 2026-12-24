@@ -113,7 +113,7 @@ pub(crate) struct CreateArgs {
     /// How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append.
     #[arg(long, value_parser = WRITE_MODES)]
     write_mode: Option<String>,
-    /// The bundle: the directory that holds `manifests/` and `pipelines/`. No git command is run.
+    /// The project: the directory that holds `manifests/` and `pipelines/`. No git command is run.
     #[arg(long, default_value = ".")]
     dir: PathBuf,
     /// Replace existing generated files.

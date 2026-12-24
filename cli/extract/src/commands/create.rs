@@ -39,7 +39,7 @@ pub(crate) struct ManifestArgs {
         conflicts_with = "from_registry"
     )]
     from_openapi: Option<String>,
-    /// Download the published manifest MANIFEST, or MANIFEST@VERSION, into the bundle.
+    /// Download the published manifest MANIFEST, or MANIFEST@VERSION, into the project.
     #[arg(
         long = "from-registry",
         conflicts_with_all = [
@@ -48,7 +48,7 @@ pub(crate) struct ManifestArgs {
         ]
     )]
     pub(crate) from_registry: bool,
-    /// The bundle: the directory that holds `manifests/` and `pipelines/`.
+    /// The project: the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".", conflicts_with = "out")]
     dir: PathBuf,
     /// Say what would be written, and write nothing. The manifest goes to standard output.

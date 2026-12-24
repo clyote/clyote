@@ -1,5 +1,13 @@
 # Upgrading
 
+## From 0.3.3 to 0.4.0
+
+Your data, state and documents stay where they are, and your pipelines and manifests are not changed. The first `clyote create pipeline` writes `product.lock` and the files of `schemas/` again for the new release: commit them. Do the first point before you upgrade.
+
+- **A run of `gcs`, `s3` or `azure_blob` needs one more folder.** Every run now reads `[<prefix>/]_clyote/location/<pipeline id>/`, also without a `control` block, and is refused without that right. An identity limited to some folders of the bucket stops working with nothing changed in its YAML. Give it read access to that folder for each Pipeline, stage and stage output, and write access when you add a `control` block. See [Permissions](../reference/destinations/README.md#control-records-in-another-place).
+- **`layout: flat_parts` publishes new streams under `data/`,** not `raw/`: `<prefix>/data/<pipeline id>/<table>/` in a `gcs` bucket. A new external table or job reads `data/`, and the grants of its readers and of the run include that folder. A stream that an earlier release published stays in `<prefix>/raw/`.
+- **The folder of Clyote on your machine is `~/.clyote`.** While it has no `config/`, the former `~/.config/clyote` (or `$XDG_CONFIG_HOME/clyote`) is still read, with a line on standard error that says how to move it. Nothing is moved or deleted. See [Clyote on your machine](clyote-config-outside-image.md#clyote-on-your-machine).
+
 ## From 0.3.2 or earlier to 0.3.3
 
 If an agent uses Clyote over MCP, restart its client after you upgrade: Claude Code then shows the four tools it left out. The entry that `clyote mcp install` wrote stays as it is.
@@ -13,7 +21,7 @@ Your data, state and documents stay as they are, and the commands you use still 
 - **An enrich stage that got no answer fails.** A model that does not exist, a request it refuses, a wrong key, or a run in which every row asked failed fails the run and commits nothing. Before, it could end as succeeded with empty rows.
 - **A command on your machine reads the `.env` of the project** for the names the Pipeline references. A variable that is set wins, and `serve` never reads the file. `CLYOTE_DOTENV=off` turns it off.
 - **Under `clyote mcp`, an `env:` reference reads only the names listed with `--secret-env`,** from the environment and from the `.env` file. A key you gave with `--pass-env` has to be listed with `--secret-env` now.
-- **`clyote mcp --allow-pipeline` covers what a Pipeline reads too.** A listed Pipeline whose stage takes rows of another one is refused with `CLY-MCP-NOT-ALLOWED` until the other is on the list as well: add an `--allow-pipeline` for it. A stage that reads a Pipeline of another bundle cannot be allowed: leave the list out, or put both in one bundle.
+- **`clyote mcp --allow-pipeline` covers what a Pipeline reads too.** A listed Pipeline whose stage takes rows of another one is refused with `CLY-MCP-NOT-ALLOWED` until the other is on the list as well: add an `--allow-pipeline` for it. A stage that reads a Pipeline of another project cannot be allowed: leave the list out, or put both in one project.
 - **A relative DuckDB `path` is read from the folder of the Pipeline file,** not from the folder you run the command in. When the database is only in the current folder, the command stops with `CLY-DUCKDB-PATH-ELSEWHERE`: move the file beside the Pipeline, or write its absolute path.
 - **`clyote show` prints only a Pipeline, a manifest, a destination manifest or a run record.** Before, it printed any YAML or JSON file, also one that holds secrets, and so did the `show_*` tools over MCP. Replace a key an agent may have read.
 - **A `basic` password that the manifest declares needs its secret.** Before, the request went out with an empty password. In a manifest for an API with no password, leave `password` out.

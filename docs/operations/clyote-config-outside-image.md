@@ -2,7 +2,7 @@
 
 The release image contains the binaries and the official manifests. A Pipeline names its
 manifest by id, and `clyote create pipeline --source github` copies the shipped manifest into
-`manifests/github/` of the bundle and pins it in `product.lock`. Publish the project with
+`manifests/github/` of the project and pins it in `product.lock`. Publish the project with
 `clyote publish config` ([Publish a version](#publish-a-version)), or upload a Pipeline and its
 manifest yourself and deploy a service with this command (all names are placeholders):
 
@@ -15,7 +15,7 @@ reads its configuration at startup and keeps a private temporary snapshot for it
 a bucket change takes effect when a new instance starts. A Pipeline holds its source and
 destination as blocks that name a manifest by id. The service fetches the Pipeline at
 `_clyote/config/pipelines/<name>.yaml` and its source manifest at
-`_clyote/config/manifests/<id>/manifest.yaml`, the `manifests/<id>/manifest.yaml` of the bundle whose
+`_clyote/config/manifests/<id>/manifest.yaml`, the `manifests/<id>/manifest.yaml` of the project whose
 `pipelines/` folder holds the Pipeline. A destination is compiled into the binary, so nothing is
 fetched for it. A
 Pipeline in the retired form, which linked Source and Destination documents, is refused. A link
@@ -83,7 +83,7 @@ The version is kept in a temporary folder of the process, readable by its user a
 
 ### Rights
 
-A run needs read rights only.
+A run needs read rights only, on the config. In Amazon S3 give `s3:ListBucket` on the bucket too, to a reader and to a publisher: without it S3 answers a missing object as a refused one, and the first publication is refused.
 
 In a bucket, a reader reads the objects under `<folder>/_clyote/config/`. A publisher also creates objects there and replaces `published/current.json`; on Cloud Storage, replacing an object needs `storage.objects.delete`. Whoever can write there decides what a run reads, where it sends it and which secrets of the environment it names.
 
@@ -152,12 +152,12 @@ the environment it names. Give write access to it only to who may run the servic
 
 A source manifest, shipped or new, is an object of the bundle: upload it under
 `_clyote/config/manifests/<id>/manifest.yaml` (or `<root>/config/manifests/<id>/manifest.yaml` locally).
-`clyote create pipeline --source <id>` copies a shipped manifest into the bundle for you.
+`clyote create pipeline --source <id>` copies a shipped manifest into the project for you.
 
-The same bundle can live outside a bucket, in the `config/` folder of `~/.clyote` or of
+The same files can live outside a bucket, in the `config/` folder of `~/.clyote` or of
 `CLYOTE_CONFIG_DIR` ([Clyote on your machine](#clyote-on-your-machine)).
 
-A `clyote create pipeline` repository is the `config/` bundle: place it at `<root>/config/` locally, or
+A `clyote create pipeline` repository is what `config/` holds: place it at `<root>/config/` locally, or
 upload its contents to `_clyote/config/` in a bucket.
 
 A Pipeline document holds its source and destination blocks, the stream selection,
@@ -177,7 +177,7 @@ pipeline pin covers the Pipeline bytes, including its `source` and `destination`
 pin that with `CLYOTE_MANIFEST_SHA256`. Pin a Secret Manager version
 in the `secrets` of the `source` block rather than putting secret values in a Pipeline.
 
-To publish without a build, create the Pipeline and its manifest locally, upload them under
+For a bundle you upload yourself, without building an image: create the Pipeline and its manifest locally, upload them under
 `_clyote/config/pipelines/` and `_clyote/config/manifests/<id>/`, compute their SHA-256, and deploy a new Cloud Run revision with its URI and
 pin. Keep each prior pipeline object under a distinct name
 and rollback by deploying a revision that points to that previous URI and its matching pin. Use a
@@ -204,12 +204,12 @@ fields. These include process, listener and per-invocation settings as well as t
 
 ## Clyote on your machine
 
-The same bundle can live outside a bucket. `CLYOTE_CONFIG_DIR` names the local root, the analog of
+The same files can live outside a bucket. `CLYOTE_CONFIG_DIR` names the local root, the analog of
 `_clyote/`; without it the root is `~/.clyote`:
 
 | Folder | What it holds |
 |---|---|
-| `config/` | The bundle: `pipelines/` and `manifests/`. A bare name resolves here. |
+| `config/` | The project: `pipelines/` and `manifests/`. A bare name resolves here. |
 | `control/` | The control area of the root, with the child names of `_clyote/control/`, and the store of each `local` destination that names no `path`, in `control/<pipeline id>/`. |
 | `data/` | The tables of those destinations, `data/<pipeline id>/<table>/`, as files any tool reads. |
 
@@ -242,7 +242,7 @@ The configured destination prefix, when present, precedes `_clyote/`:
 
 | Folder under `_clyote/` | Content |
 |---|---|
-| `config/` | The operator-published bundle: `pipelines/` and `manifests/` |
+| `config/` | The published project: `pipelines/` and `manifests/` |
 | `control/` | Mutable run state: `pipelines/` (commit pointers, cursors), `runs/`, `commits/`, `outcomes/`, `maintenance/`, `owners/` (raw-folder ownership) and `enrich/` |
 | `staging/` | Staged output, `staging/<pipeline>/<run>/<attempt>/...` |
 | `location/` | Where the control records of a Pipeline are when a `control` block names another place, `location/<pipeline id>/place.json` (see [Control records in another place](../reference/destinations/README.md#control-records-in-another-place)) |

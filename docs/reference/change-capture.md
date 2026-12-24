@@ -23,7 +23,6 @@ extract:
   destination:
     manifest: local
     config:
-      path: data
       format: parquet
   streams:
     - name: orders

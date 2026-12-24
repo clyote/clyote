@@ -5,6 +5,7 @@
     "location": "postgres://db.internal:5432/clyote",
     "status": "published",
     "version": 2,
+    "compared_with": 1,
     "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "files": [
       "manifests/orders/manifest.yaml",

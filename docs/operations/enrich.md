@@ -69,7 +69,7 @@ enrich:
 served Pipeline after each commit only when the stage says `serve: true`.
 
 The stage reads the committed view of its Pipeline (its own `id`, destination store, `output.prefix` and format), so
-`clyote run` must have committed first; `input` may also name a stream of another Pipeline of the bundle in the same
+`clyote run` must have committed first; `input` may also name a stream of another Pipeline of the project in the same
 store and prefix (`pipeline: <id>` and `stream: <name>`). It writes its own tables through the output pipelines
 `<stage>--<table>`, never the table of the stream it reads. The stage id names its state, its spend records and its
 token limit, so each stage has a limit of its own, and editing a stage does not change what identifies the extraction.
@@ -88,7 +88,7 @@ input:
   table: tickets_masked
 ```
 
-The check of the bundle accepts that input when the transform stage writes to this Pipeline's store and prefix, and refuses an output no stage
+The check of the project accepts that input when the transform stage writes to this Pipeline's store and prefix, and refuses an output no stage
 writes or a stream that is not the output's table with `CLY-STAGE-INPUT-ELSEWHERE`; the
 test `an_output_of_a_stage_is_an_input_by_its_output_id` in `core/core/tests/unit/transform/stage/tests.rs` covers it.
 The tests in `cli/clyote/tests/stages.rs` run `clyote run --with-enrich` over such a Pipeline with a fake model.

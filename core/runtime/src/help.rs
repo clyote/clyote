@@ -107,8 +107,10 @@ pub struct ArgumentHelp {
 /// under it.
 const EXPERIMENTAL: &[&[&str]] = &[
     &["enrich"],
+    &["list", "config-versions"],
     &["mcp", "install"],
     &["mcp", "remove"],
+    &["publish"],
     &["query"],
 ];
 

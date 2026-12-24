@@ -97,7 +97,7 @@ def source(tmp_path: Path):
 
 def _project(tmp_path: Path, host: str) -> Path:
     project = tmp_path / "dbt"
-    shutil.copytree(ROOT / "dbt", project, ignore=shutil.ignore_patterns("data", "export", "warehouse.duckdb*", "target", "logs"))
+    shutil.copytree(ROOT / "dbt", project, ignore=shutil.ignore_patterns("control", "data", "export", "warehouse.duckdb*", "target", "logs"))
     (project / "manifests" / "shop" / "manifest.yaml").write_text(MANIFEST.format(host=host))
     pipeline = project / "pipelines" / "orders" / "pipeline.yaml"
     text = pipeline.read_text()

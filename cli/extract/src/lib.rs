@@ -128,6 +128,7 @@ pub(crate) struct Cli {
     dotenv: bool,
     /// Read pipelines and manifests from a folder, or from the version published at a `gs://`,
     /// `s3://`, `az://` or `postgres://` address. Overrides `CLYOTE_CONFIG_LOCATION`.
+    /// Experimental.
     #[arg(long, global = true, value_name = "LOCATION")]
     config_location: Option<String>,
     #[command(subcommand)]

@@ -42,18 +42,18 @@ enum RemoveCommand {
         target: Option<String>,
         #[command(flatten)]
         selector: Selector,
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`.
+        /// The project: the directory that holds `manifests/` and `pipelines/`.
         #[arg(long, default_value = ".")]
         dir: PathBuf,
         #[command(flatten)]
         consent: Consent,
     },
-    /// Remove a manifest of the bundle that no pipeline uses.
+    /// Remove a manifest of the project that no pipeline uses.
     Manifest {
         /// The id of a manifest under `manifests/`.
         #[arg(id = "name", value_name = "MANIFEST")]
         id: String,
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`.
+        /// The project: the directory that holds `manifests/` and `pipelines/`.
         #[arg(long, default_value = ".")]
         dir: PathBuf,
         #[command(flatten)]
