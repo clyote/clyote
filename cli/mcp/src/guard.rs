@@ -358,6 +358,9 @@ pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(),
     if !policy.locations.is_empty() {
         let document = clyote_core::read_document_value(path, "pipeline")
             .map_err(|_| refuse("The destination of this Pipeline"))?;
+        // With the `control` that `settings.yaml` gives it, which the run writes to.
+        let document = clyote_core::settings::control_written_beside(path, document)
+            .map_err(|_| refuse("The settings.yaml beside this Pipeline"))?;
         // The Pipeline's destination, and each one a stage names: every one is written.
         let named = stage_destinations(&document)
             .into_iter()
@@ -941,6 +944,14 @@ fn create_paths(
         let holder = serde_json::json!({
             "destination": {"manifest": id, "config": config, "secrets": secrets}
         });
+        let holder =
+            clyote_core::settings::control_written_beside(&target, holder).map_err(|_| {
+                Refusal::new(
+                    NOT_ALLOWED,
+                    at,
+                    "The settings.yaml beside this Pipeline could not be read.",
+                )
+            })?;
         destination_allowed(
             workdir,
             &server.policy.locations,
@@ -1465,6 +1476,148 @@ mod tests {
             "config": {"bucket": "acme-lake"}, "secrets": {"endpoint": "reference"}
         });
         assert_eq!(check(&listed, secret), Err(Some("endpoint")));
+    }
+
+    #[test]
+    fn the_control_location_of_a_destination_is_a_place_of_the_list_too() {
+        let (dir, workdir) = sandbox("control");
+        // Each destination type with its own place, and a `control` block of each kind of store.
+        let destinations = [
+            (
+                "gcs",
+                serde_json::json!({"bucket": "acme-lake"}),
+                "gs://acme-lake",
+            ),
+            (
+                "s3",
+                serde_json::json!({"bucket": "acme-lake"}),
+                "s3://acme-lake",
+            ),
+            (
+                "azure_blob",
+                serde_json::json!({"account": "acme", "container": "lake"}),
+                "azure://acme/lake",
+            ),
+            (
+                "bigquery",
+                serde_json::json!({"project_id": "acme", "dataset_id": "sales"}),
+                "bigquery://acme/sales",
+            ),
+            (
+                "databricks",
+                serde_json::json!({"host": "dbc.example.com", "schema": "s", "target_schema": "s"}),
+                "dbc.example.com/s",
+            ),
+            (
+                "pubsub",
+                serde_json::json!({"bucket": "acme-topic"}),
+                "acme-topic",
+            ),
+        ];
+        let local = dir.join("work/state").display().to_string();
+        let controls = [
+            (
+                serde_json::json!({"type": "gcs", "bucket": "acme-control"}),
+                "gs://acme-control".to_owned(),
+            ),
+            (
+                serde_json::json!({"type": "s3", "bucket": "acme-control", "prefix": "state"}),
+                "s3://acme-control".to_owned(),
+            ),
+            (
+                serde_json::json!({"type": "azure_blob", "account": "acme", "container": "control"}),
+                "azure://acme/control".to_owned(),
+            ),
+            (
+                serde_json::json!({"type": "postgres", "host": "db.internal", "database": "state"}),
+                "db.internal/state".to_owned(),
+            ),
+            (
+                serde_json::json!({"type": "local", "path": local}),
+                local.clone(),
+            ),
+        ];
+        for (kind, config, own) in &destinations {
+            for (control, place) in &controls {
+                let mut config = config.clone();
+                config["control"] = control.clone();
+                let block = serde_json::json!({"manifest": kind, "config": config});
+                let allow = |entries: &[&str]| {
+                    let entries: Vec<String> =
+                        entries.iter().map(|entry| (*entry).to_owned()).collect();
+                    destination_allowed(&workdir, &entries, workdir.root(), kind, &block)
+                };
+                assert_eq!(allow(&[own]), Err(Some("control")), "{kind} {control}");
+                assert_eq!(allow(&[own, place]), Ok(()), "{kind} {control}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_control_place_that_cannot_be_compared_is_refused() {
+        let (_, workdir) = sandbox("control-unread");
+        let entries: Vec<String> = ["gs://acme-lake", "gs://acme-control", "acme-control"]
+            .iter()
+            .map(|entry| (*entry).to_owned())
+            .collect();
+        let allow =
+            |block: &Value| destination_allowed(&workdir, &entries, workdir.root(), "gcs", block);
+        let listed = serde_json::json!({"type": "gcs", "bucket": "acme-control"});
+        let block = |control: Value| serde_json::json!({"config": {"bucket": "acme-lake", "control": control}});
+        assert_eq!(allow(&block(listed.clone())), Ok(()));
+        for control in [
+            serde_json::json!("gs://acme-control"),
+            serde_json::json!({"bucket": "acme-control"}),
+            serde_json::json!({"type": "tape", "bucket": "acme-control"}),
+            serde_json::json!({"type": "gcs"}),
+            // The store would open the bucket; a type that names a container would be compared.
+            serde_json::json!({"type": "azure_blob", "bucket": "elsewhere", "account": "a", "container": "acme-control"}),
+            serde_json::json!({"type": "postgres", "host": "db.internal", "database": "d", "bucket": "elsewhere"}),
+        ] {
+            assert_eq!(
+                allow(&block(control.clone())),
+                Err(Some("control")),
+                "{control}"
+            );
+        }
+        for secret in ["control", "control.bucket", "control.host"] {
+            let mut taken = block(listed.clone());
+            taken["secrets"] = serde_json::json!({secret: "env:PLACE"});
+            assert_eq!(allow(&taken), Err(Some("control")), "{secret}");
+        }
+        // The credential of the store is not its place.
+        let mut credential = block(listed);
+        credential["secrets"] = serde_json::json!({"control_secret": "env:PASSWORD"});
+        assert_eq!(allow(&credential), Ok(()));
+    }
+
+    #[test]
+    fn the_control_location_of_settings_yaml_is_held_to_the_list() {
+        let (dir, workdir) = sandbox("control-settings");
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join("pipelines")).unwrap();
+        let pipeline = work.join("pipelines/c.yaml");
+        std::fs::write(&pipeline, "kind: pipeline\n").unwrap();
+        std::fs::write(
+            work.join("settings.yaml"),
+            "api_version: clyote/v1\nkind: settings\ncontrol:\n  type: gcs\n  bucket: acme-control\n",
+        )
+        .unwrap();
+        let document = serde_json::json!({
+            "destination": {"manifest": "gcs", "config": {"bucket": "acme-lake"}}
+        });
+        let written = clyote_core::settings::control_written_beside(&pipeline, document).unwrap();
+        let entries = vec!["gs://acme-lake".to_owned()];
+        assert_eq!(
+            destination_allowed(
+                &workdir,
+                &entries,
+                workdir.root(),
+                "gcs",
+                &written["destination"]
+            ),
+            Err(Some("control"))
+        );
     }
 
     #[test]

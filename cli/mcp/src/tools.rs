@@ -226,6 +226,8 @@ impl Tool {
         match self.name {
             _ if self.read_form().is_some_and(enabled) => Class::Read,
             "create_manifest" if enabled("from_registry") => Class::Writes("writes_files"),
+            // Every stream and stage, not one: its own consent.
+            "reset_state" if enabled("start_over") => deletes("start_over"),
             "create_manifest" | "detect_pagination" | "infer_schema"
                 if enabled(WRITE) && !enabled("plan") =>
             {
@@ -2686,6 +2688,13 @@ mod tests {
                 "repartition_apply",
             ),
             ("reset_state", json!({}), "state_reset"),
+            ("reset_state", json!({"start_over": false}), "state_reset"),
+            ("reset_state", json!({"start_over": true}), "start_over"),
+            (
+                "reset_state",
+                json!({"start_over": true, "plan": true}),
+                "none",
+            ),
             ("reset_state", json!({"plan": true}), "none"),
             ("create_manifest", json!({}), "none"),
             ("create_manifest", json!({"write": true}), "writes_files"),

@@ -80,6 +80,7 @@ pub mod secrets;
 mod security_hardening;
 pub mod serve_auth;
 pub mod serve_contract;
+pub mod settings;
 mod source_identity;
 pub mod sources;
 pub mod stderr;

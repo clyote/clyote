@@ -226,7 +226,7 @@ A name is looked up in `pipelines/` of the current directory first, then in the 
 - A run whose destination is a bucket or a database keeps its control records there, also when it starts on your machine. Clyote never moves them to a local store.
 - A Pipeline read from a bucket cannot name a `local` destination, with or without `path`.
 - A tool of `clyote mcp` that writes refuses a `local` destination without `path`, because it may write only inside `--workdir`.
-- Without `HOME` and `CLYOTE_CONFIG_DIR` there is no default store, and `path` is required.
+- Without `HOME` and `CLYOTE_CONFIG_DIR` there is no default store, and a Pipeline without `path` is refused (`CLY-DESTINATION-PATH-REQUIRED`).
 
 Earlier releases used `$XDG_CONFIG_HOME/clyote`, then `~/.config/clyote`. While `~/.clyote` has no
 `config/`, Clyote still reads `config/` of that former folder and says so on stderr, with the

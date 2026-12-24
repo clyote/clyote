@@ -9,6 +9,7 @@ fn state_reset_handler_rejects_a_reset_nobody_confirmed_before_operation() {
         stream: "items".into(),
         plan: false,
         yes: false,
+        start_over: false,
     };
     let called = std::cell::Cell::new(false);
     assert_eq!(
@@ -174,4 +175,21 @@ fn reset_json_says_what_was_cleared_and_splits_a_refusal_into_code_and_message()
         ("pipeline_not_found", "nothing ran yet.")
     );
     assert_eq!(code_and_message("storage_failed"), ("storage_failed", ""));
+}
+
+#[test]
+fn a_reset_of_a_stream_and_a_start_over_are_two_consents() {
+    assert_eq!(asked_for(None, false), Ok(()));
+    assert_eq!(asked_for(Some("gcs:records/"), true), Ok(()));
+    let one_stream = asked_for(Some("gcs:records/"), false).unwrap_err();
+    assert!(
+        one_stream.starts_with("CLY-STATE-RESET-START-OVER-REQUIRED:"),
+        "{one_stream}"
+    );
+    assert!(one_stream.contains("gcs:records/"), "{one_stream}");
+    let not_needed = asked_for(None, true).unwrap_err();
+    assert!(
+        not_needed.starts_with("CLY-STATE-RESET-START-OVER-NOT-NEEDED:"),
+        "{not_needed}"
+    );
 }

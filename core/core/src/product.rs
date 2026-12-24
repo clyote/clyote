@@ -140,6 +140,9 @@ pub mod event {
     pub const NOTIFY_NOT_DELIVERED: &str = "clyote_notify_not_delivered";
     /// A secret of a Pipeline expires within 14 days, or its date has passed.
     pub const SECRET_EXPIRING: &str = "clyote_secret_expiring";
+    /// The headers of the collector of `settings.yaml` could not be read.
+    pub const TELEMETRY_SETTINGS_SECRET_UNAVAILABLE: &str =
+        "clyote_telemetry_settings_secret_unavailable";
 }
 
 /// The names of HTTP headers and schema keywords the product defines.

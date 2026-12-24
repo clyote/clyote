@@ -273,6 +273,13 @@ fn dispatch(cli: Cli) -> ExitCode {
             let taken = Takes::Stage(&mut args.stage);
             match name.apply_to(&mut args.pipeline, taken, "enrich run", quiet) {
                 Ok(()) => {
+                    // What `settings.yaml` names is read with the secret syntaxes of this build.
+                    crate::documents::register();
+                    let _collector = bootstrap::settings_telemetry(
+                        args.pipeline.as_deref(),
+                        product::binary::ENRICH,
+                        env!("CARGO_PKG_VERSION"),
+                    );
                     clyote_runtime::telemetry::command("enrich.run", || crate::run::run(&args))
                 }
                 Err(code) => code,

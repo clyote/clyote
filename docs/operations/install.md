@@ -3,10 +3,10 @@
 `install.sh` puts the `clyote` executable of a release on Linux (x86_64 and arm64, glibc 2.34 or later: Debian 12, Ubuntu 22.04 and newer) or on macOS with Apple silicon.
 
 ```sh
-curl -fsSL https://github.com/clyote/clyote/releases/latest/download/install.sh | sh
+curl -fsSL https://clyote.com/install.sh | sh
 ```
 
-`wget -qO-` works in place of `curl -fsSL`. To read the script first, download it and run `sh install.sh`.
+The address redirects to `install.sh` of the [latest release](https://github.com/clyote/clyote/releases/latest) on GitHub. `wget -qO-` works in place of `curl -fsSL`. To read the script first, download it and run `sh install.sh`.
 
 The script downloads the archive of the system, checks it against the sha256 file of the release, runs `clyote --version` from it and then replaces the executable in one rename. A download that fails or is cut changes nothing. It installs to `$HOME/.local/bin`, never uses `sudo` and never edits a shell file: when the directory is not in `PATH` it prints the line to add.
 

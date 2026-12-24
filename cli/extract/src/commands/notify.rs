@@ -115,6 +115,7 @@ pub(super) fn mark(report: &mut Value, document: &Value, loaded: Option<&Validat
 /// one: nothing is taken from such a file, an address least of all.
 fn targets_of(path: &Path, pin: Option<&str>) -> Option<(String, Vec<Target>)> {
     let document = clyote_core::read_document_value(path, "pipeline").ok()?;
+    let document = clyote_core::settings::written_beside(path, document);
     let targets = clyote_core::notify::targets(&document);
     if targets.is_empty()
         || pin.is_some_and(|pin| {

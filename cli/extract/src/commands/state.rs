@@ -27,15 +27,27 @@ pub(crate) struct ResetStateArgs {
     /// Reset without asking. Needed without a terminal.
     #[arg(long)]
     yes: bool,
+    /// Start the whole Pipeline over where its document points now, when its control records are
+    /// in another place (`CLY-CONTROL-MOVED`).
+    #[arg(long)]
+    start_over: bool,
 }
 
 /// Whether the person at the terminal typed the name of the stream back; `None` without a terminal.
-fn typed_back(stream: &str) -> Option<bool> {
+fn typed_back(stream: &str, start_over: bool) -> Option<bool> {
     use clyote_runtime::consent::{Answer, Expect, answer};
-    let question = format!(
-        "This releases the committed state of stream {stream}; its source data may be read and \
-         written again. Type the stream name to reset it:"
-    );
+    let question = if start_over {
+        format!(
+            "This starts the whole Pipeline over, not one stream: every stream and stage reads \
+             from the beginning where the document now points, and the records in the former \
+             place are left behind. Type the stream name {stream} to start over:"
+        )
+    } else {
+        format!(
+            "This releases the committed state of stream {stream}; its source data may be read \
+             and written again. Type the stream name to reset it:"
+        )
+    };
     match answer(&question, Expect::Word(stream)) {
         Answer::Agreed => Some(true),
         Answer::Declined => Some(false),
@@ -54,7 +66,7 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
         // The plan is refused where the reset would be: it reads the pointer and writes nothing.
         let planned = scope(&args).and_then(|()| {
             let (loaded, mut control) = open_state(&args, ControlAccess::ReadOnly)?;
-            if let Some(moved) = moved_from(&args, &loaded, &mut control, false)? {
+            if let Some(moved) = consented_move(&args, &loaded, &mut control, false)? {
                 return Ok((loaded.pipeline_id, moved.stream, Some(moved.place)));
             }
             let stream = stream_state(&args, &loaded, &mut control)?;
@@ -67,9 +79,9 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
                     "stream": clyote_core::commit::stream_label(&stream),
                     "plan": true,
                     "reset": false,
+                    "starts_over": place.is_some(),
                 });
                 if let Some(place) = place {
-                    said["starts_over"] = Value::Bool(true);
                     said["recorded_place"] = Value::String(place);
                 }
                 outln!("{said}");
@@ -97,14 +109,14 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
     let answer = if args.yes {
         Some(true)
     } else {
-        typed_back(&args.stream)
+        typed_back(&args.stream, args.start_over)
     };
     let Some(confirmed) = answer else {
         return unasked(json);
     };
     let result = reset_state_with(&args, confirmed, || {
         let (loaded, mut control) = open_state(&args, ControlAccess::ReadWrite)?;
-        if let Some(moved) = moved_from(&args, &loaded, &mut control, true)? {
+        if let Some(moved) = consented_move(&args, &loaded, &mut control, true)? {
             return Ok(Reset::StartedOver {
                 pipeline_id: loaded.pipeline_id,
                 stream: moved.stream,
@@ -233,6 +245,7 @@ fn reset_json(receipt: &clyote_core::commit::StateResetReceipt) -> serde_json::V
         "pipeline_id": receipt.audit.pipeline_id,
         "stream": clyote_core::commit::stream_label(&receipt.audit.stream_key),
         "reset": true,
+        "starts_over": false,
         "pointer_generation": receipt.pointer_generation,
         "reset_id": receipt.audit.reset_id,
         "cleared": cleared,
@@ -324,6 +337,49 @@ fn selected(loaded: &ValidatedConfiguration) -> impl Iterator<Item = String> {
         .selected_stream_descriptors()
         .into_iter()
         .map(|stream| stream.stream_key)
+}
+
+/// The code of a reset of one stream where the whole Pipeline would have to start over.
+const START_OVER_REQUIRED: &str = "CLY-STATE-RESET-START-OVER-REQUIRED";
+/// The code of a start over of a Pipeline whose records are where its document points.
+const START_OVER_NOT_NEEDED: &str = "CLY-STATE-RESET-START-OVER-NOT-NEEDED";
+
+/// [`moved_from`], refused where what would happen is not what was asked for: resetting one stream
+/// and starting the whole Pipeline over are two different consents.
+fn consented_move(
+    args: &ResetStateArgs,
+    loaded: &ValidatedConfiguration,
+    control: &mut ControlHandle,
+    adopt: bool,
+) -> Result<Option<Moved>, Cow<'static, str>> {
+    // Looked at without a write first: nothing changes before the consent is known to fit.
+    let moved = moved_from(args, loaded, control, false)?;
+    asked_for(
+        moved.as_ref().map(|moved| moved.place.as_str()),
+        args.start_over,
+    )?;
+    match moved {
+        Some(_) if adopt => moved_from(args, loaded, control, true),
+        other => Ok(other),
+    }
+}
+
+/// Refuse a `--start-over` that does not fit: `moved_from` is the place the records were left in,
+/// when they are not where the document points.
+fn asked_for(moved_from: Option<&str>, start_over: bool) -> Result<(), String> {
+    match (moved_from, start_over) {
+        (Some(place), false) => Err(format!(
+            "{START_OVER_REQUIRED}: the control records of this Pipeline are recorded in {place}, \
+             not where its document points now, so one stream cannot be reset. Write that control \
+             block again, or start the whole Pipeline over with --start-over. Nothing was reset."
+        )),
+        (None, true) => Err(format!(
+            "{START_OVER_NOT_NEEDED}: the control records of this Pipeline are where its document \
+             points, so there is nothing to start over: leave --start-over out to reset the stream. \
+             Nothing was reset."
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Where the records of a Pipeline that has to start over were left.
