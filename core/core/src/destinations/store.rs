@@ -80,6 +80,21 @@ impl<T: CommitControlPort> CommitControlPort for ControlOnly<T> {
         self.0.holds_former_name_store(pipeline_id, timeout)
     }
 
+    fn keeps_records_only(&mut self) {
+        self.0.keeps_records_only();
+    }
+
+    fn recorded_elsewhere(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.0
+            .recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
+    }
+
     fn read(
         &mut self,
         path: &str,
@@ -114,6 +129,10 @@ impl<T: CommitControlPort> CommitControlPort for ControlOnly<T> {
         timeout: Duration,
     ) -> Result<Duration, CommitError> {
         self.0.supervise_lease(now, timeout)
+    }
+
+    fn lease_remaining(&self, now: DateTime<Utc>) -> Option<Duration> {
+        self.0.lease_remaining(now)
     }
 
     fn verify_output(&mut self, object: &ObjectRef, timeout: Duration) -> Result<(), CommitError> {
@@ -231,6 +250,21 @@ impl CommitControlPort for DestinationStore {
         self.ports.holds_former_name_store(pipeline_id, timeout)
     }
 
+    fn keeps_records_only(&mut self) {
+        self.ports.keeps_records_only();
+    }
+
+    fn recorded_elsewhere(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.ports
+            .recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
+    }
+
     fn read(
         &mut self,
         path: &str,
@@ -265,6 +299,10 @@ impl CommitControlPort for DestinationStore {
         timeout: Duration,
     ) -> Result<Duration, CommitError> {
         self.ports.supervise_lease(now, timeout)
+    }
+
+    fn lease_remaining(&self, now: DateTime<Utc>) -> Option<Duration> {
+        self.ports.lease_remaining(now)
     }
 
     fn verify_output(&mut self, object: &ObjectRef, timeout: Duration) -> Result<(), CommitError> {

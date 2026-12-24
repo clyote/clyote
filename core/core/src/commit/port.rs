@@ -82,7 +82,13 @@ pub enum CommitError {
     /// The destination holds the control state of a release under the product's former name and
     /// none of this build's: nothing is read, written or migrated.
     FormerNameStore,
+    /// The `control` block names a place that holds no commit pointer of the pipeline, and the
+    /// default place of the destination holds one: a run would start from nothing.
+    ControlMoved,
 }
+
+/// The code of [`CommitError::ControlMoved`].
+pub const CONTROL_MOVED: &str = "CLY-CONTROL-MOVED";
 
 impl CommitError {
     /// The registered diagnostic code of this failure, with no value, path or provider text.
@@ -137,6 +143,7 @@ impl CommitError {
             Self::RepairNotFound => "CLY-REPAIR-NOT-FOUND",
             Self::RepairRunning => "CLY-REPAIR-RUNNING",
             Self::FormerNameStore => super::FORMER_NAME_STORE,
+            Self::ControlMoved => CONTROL_MOVED,
         }
     }
 }
@@ -246,6 +253,25 @@ pub trait CommitControlPort: Send {
         _timeout: std::time::Duration,
     ) -> Result<bool, CommitError> {
         Ok(false)
+    }
+
+    /// Marks a store that holds records and no data, as the store of a `control` block does: it
+    /// keeps no record of where records are. A wrapper forwards it.
+    fn keeps_records_only(&mut self) {}
+
+    /// The place that the location record beside the data names for `pipeline_id`, when this store
+    /// finds no commit pointer and the record names another place than the one it looks in. With
+    /// `adopt` the record then names the place the store looks in. `prefix` is the destination
+    /// prefix to look under, when it is not the store's own. `reset state` asks; `None` for a
+    /// store that keeps no such record. A wrapper forwards it.
+    fn recorded_elsewhere(
+        &mut self,
+        _pipeline_id: &str,
+        _prefix: Option<&str>,
+        _adopt: bool,
+        _timeout: std::time::Duration,
+    ) -> Result<Option<String>, CommitError> {
+        Ok(None)
     }
 
     /// Renew or supervise the active run lease before a destination effect,
@@ -386,6 +412,20 @@ impl CommitControlPort for Box<dyn CommitControlPort> {
         timeout: std::time::Duration,
     ) -> Result<bool, CommitError> {
         (**self).holds_former_name_store(pipeline_id, timeout)
+    }
+
+    fn keeps_records_only(&mut self) {
+        (**self).keeps_records_only();
+    }
+
+    fn recorded_elsewhere(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: std::time::Duration,
+    ) -> Result<Option<String>, CommitError> {
+        (**self).recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
     }
 
     fn supervise_lease(

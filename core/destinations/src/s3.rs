@@ -7,8 +7,10 @@ use std::time::Duration;
 
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
-    Access, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets,
-    Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
+    Access, ControlAccess, DestinationRuntime, DestinationStore, DynCancellation, DynClock,
+    DynHttp, DynSecrets, Prepared, RunInvocation, RunOutputs, RunResult, SecretSource,
+    StoreRefusal, StoreRequest, declared_control, declared_control_for_store,
+    declared_record_location,
 };
 use clyote_runtime::object::{
     events_prepare_run, publish_after_run, publish_after_run_with_objects, run_with_ports,
@@ -20,6 +22,9 @@ use clyote_s3::{
 use serde_json::Value;
 
 use crate::failure::{component::S3 as COMPONENT, noted, noted_code, noted_commit, refused, step};
+
+/// The longest the check of a declared control location may take before the run starts.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The S3 destination runtime.
 pub struct S3Runtime;
@@ -69,12 +74,25 @@ impl DestinationRuntime for S3Runtime {
             } else {
                 None
             };
-        // The control records lie under the destination prefix's hidden root.
+        // The control records lie under the destination prefix's hidden root, or where the
+        // `control` block says.
+        let declared = declared_control(
+            &loaded.pipeline_id,
+            &loaded.destination_type,
+            &loaded.destination_bytes,
+            &mut *secrets,
+            ControlAccess::CreateOrWrite,
+        )
+        .map_err(|code| refused(COMPONENT, step::CLIENT_CONTROL, code))?;
         let mut control = ObjectStore::new(
             control_bucket.to_owned(),
             client(&config, control_bucket, step::CLIENT_CONTROL)?,
         )
-        .in_prefix(&destination.prefix);
+        .in_prefix(&destination.prefix)
+        .with_declared_control(declared);
+        control
+            .refuse_moved_control(&loaded.pipeline_id, CONTROL_TIMEOUT)
+            .map_err(noted_commit(COMPONENT, step::CLIENT_CONTROL))?;
         remember_destination_prefix(&loaded.pipeline_id, &destination.prefix);
         #[allow(clippy::let_unit_value)]
         let events_before =
@@ -134,8 +152,17 @@ impl DestinationRuntime for S3Runtime {
                     _ => StoreRefusal::Failed("storage_failed"),
                 },
             )?;
+        let declared = declared_control_for_store(
+            clyote_s3::S3_DESTINATION_TYPE,
+            request.destination_bytes,
+            request.secrets,
+            request.access,
+        )
+        .map_err(StoreRefusal::Failed)?;
         Ok(Some(DestinationStore::new(
-            ObjectStore::new(request.bucket.to_owned(), client).in_prefix(request.prefix),
+            ObjectStore::new(request.bucket.to_owned(), client)
+                .in_prefix(request.prefix)
+                .with_declared_control(declared),
         )))
     }
 
@@ -175,14 +202,17 @@ impl DestinationRuntime for S3Runtime {
     fn describe_outputs(&self, manifest: &RunManifest) -> RunOutputs {
         // The same gate as the other object destinations: the lines print for a succeeded run only.
         let lines = if manifest.status == TerminalStatus::Succeeded {
-            std::iter::once(format!(
-                "Run record: {}",
-                object_manifest_uri(
-                    &manifest.configuration.destination_bucket,
-                    &manifest.pipeline_id,
-                    &manifest.run_id,
-                )
-            ))
+            std::iter::once(match declared_record_location(&manifest.pipeline_id) {
+                Some(location) => format!("Run record: in the control location {location}"),
+                None => format!(
+                    "Run record: {}",
+                    object_manifest_uri(
+                        &manifest.configuration.destination_bucket,
+                        &manifest.pipeline_id,
+                        &manifest.run_id,
+                    )
+                ),
+            })
             .chain(
                 manifest
                     .outputs
@@ -206,7 +236,10 @@ impl DestinationRuntime for S3Runtime {
         pipeline_id: &str,
         run_id: &str,
     ) -> Option<String> {
-        Some(object_manifest_uri(destination_bucket, pipeline_id, run_id))
+        // A declared control location holds the run records: there is none beside the data.
+        declared_record_location(pipeline_id)
+            .is_none()
+            .then(|| object_manifest_uri(destination_bucket, pipeline_id, run_id))
     }
 }
 

@@ -12,8 +12,10 @@ use clyote_azure_blob::{
 };
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
-    Access, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets,
-    Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
+    Access, ControlAccess, DestinationRuntime, DestinationStore, DynCancellation, DynClock,
+    DynHttp, DynSecrets, Prepared, RunInvocation, RunOutputs, RunResult, SecretSource,
+    StoreRefusal, StoreRequest, declared_control, declared_control_for_store,
+    declared_record_location,
 };
 use clyote_core::execution::SecretBackend;
 use serde_json::Value;
@@ -28,6 +30,9 @@ use crate::failure::{
 
 /// The longest wait for the secret that holds the account key or the signature.
 const SECRET_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The longest the check of a declared control location may take before the run starts.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The Azure Blob Storage destination runtime.
 pub struct AzureBlobRuntime;
@@ -82,12 +87,25 @@ impl DestinationRuntime for AzureBlobRuntime {
             } else {
                 None
             };
-        // The control records lie under the destination prefix's hidden root.
+        // The control records lie under the destination prefix's hidden root, or where the
+        // `control` block says.
+        let declared = declared_control(
+            &loaded.pipeline_id,
+            &loaded.destination_type,
+            &loaded.destination_bytes,
+            &mut *secrets,
+            ControlAccess::CreateOrWrite,
+        )
+        .map_err(|code| refused(COMPONENT, step::CLIENT_CONTROL, code))?;
         let mut control = ObjectStore::new(
             control_bucket.to_owned(),
             client(&config, secret.as_deref(), step::CLIENT_CONTROL)?,
         )
-        .in_prefix(&destination.prefix);
+        .in_prefix(&destination.prefix)
+        .with_declared_control(declared);
+        control
+            .refuse_moved_control(&loaded.pipeline_id, CONTROL_TIMEOUT)
+            .map_err(noted_commit(COMPONENT, step::CLIENT_CONTROL))?;
         remember_destination_prefix(&loaded.pipeline_id, &destination.prefix);
         #[allow(clippy::let_unit_value)]
         let events_before =
@@ -158,8 +176,17 @@ impl DestinationRuntime for AzureBlobRuntime {
             }
         };
         let client = client(&config, secret.as_deref(), step::OPEN_CLIENT).map_err(to_refusal)?;
+        let declared = declared_control_for_store(
+            clyote_azure_blob::AZURE_BLOB_DESTINATION_TYPE,
+            request.destination_bytes,
+            request.secrets,
+            request.access,
+        )
+        .map_err(StoreRefusal::Failed)?;
         Ok(Some(DestinationStore::new(
-            ObjectStore::new(request.bucket.to_owned(), client).in_prefix(request.prefix),
+            ObjectStore::new(request.bucket.to_owned(), client)
+                .in_prefix(request.prefix)
+                .with_declared_control(declared),
         )))
     }
 
@@ -210,14 +237,17 @@ impl DestinationRuntime for AzureBlobRuntime {
     fn describe_outputs(&self, manifest: &RunManifest) -> RunOutputs {
         // The same gate as the other object destinations: the lines print for a succeeded run only.
         let lines = if manifest.status == TerminalStatus::Succeeded {
-            std::iter::once(format!(
-                "Run record: {}",
-                object_manifest_uri(
-                    &manifest.configuration.destination_bucket,
-                    &manifest.pipeline_id,
-                    &manifest.run_id,
-                )
-            ))
+            std::iter::once(match declared_record_location(&manifest.pipeline_id) {
+                Some(location) => format!("Run record: in the control location {location}"),
+                None => format!(
+                    "Run record: {}",
+                    object_manifest_uri(
+                        &manifest.configuration.destination_bucket,
+                        &manifest.pipeline_id,
+                        &manifest.run_id,
+                    )
+                ),
+            })
             .chain(
                 manifest
                     .outputs
@@ -241,7 +271,10 @@ impl DestinationRuntime for AzureBlobRuntime {
         pipeline_id: &str,
         run_id: &str,
     ) -> Option<String> {
-        Some(object_manifest_uri(destination_bucket, pipeline_id, run_id))
+        // A declared control location holds the run records: there is none beside the data.
+        declared_record_location(pipeline_id)
+            .is_none()
+            .then(|| object_manifest_uri(destination_bucket, pipeline_id, run_id))
     }
 }
 

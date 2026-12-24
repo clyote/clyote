@@ -1,0 +1,120 @@
+use super::*;
+
+fn folders(config_dir: Option<&Path>, home: Option<&Path>, xdg: Option<&Path>) -> Folders {
+    let value = |path: Option<&Path>| path.map(|path| path.as_os_str().to_owned());
+    Folders {
+        config_dir: value(config_dir),
+        home: value(home),
+        xdg_config_home: value(xdg),
+    }
+}
+
+/// An empty folder of one test that stands for a home folder.
+fn home(label: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("clyote-home-{label}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).unwrap();
+    path
+}
+
+#[test]
+fn the_root_is_the_folder_under_home_and_nothing_is_created() {
+    let home = home("new");
+    let found = folders(None, Some(&home), None).config_root();
+    assert_eq!(found.path, home.join(".clyote"));
+    assert_eq!(found.notice(), None);
+    assert!(!home.join(".clyote").exists());
+    assert_eq!(
+        folders(None, Some(&home), None).data_directory("orders"),
+        Some(home.join(".clyote/data/orders"))
+    );
+}
+
+#[test]
+fn the_named_folder_wins_and_holds_the_data_too() {
+    let home = home("named");
+    std::fs::create_dir_all(home.join(".config/clyote/config")).unwrap();
+    let named = home.join("elsewhere");
+    let folders = folders(Some(&named), Some(&home), None);
+    assert_eq!(folders.config_root().path, named);
+    assert_eq!(folders.config_root().notice(), None);
+    assert_eq!(
+        folders.data_directory("orders"),
+        Some(named.join("data/orders"))
+    );
+    assert_eq!(
+        folders.boundary_of(&named.join("data/orders")),
+        Some(named.clone())
+    );
+    assert_eq!(folders.boundary_of(&home.join(".clyote/data")), None);
+}
+
+#[test]
+fn the_former_folder_is_read_until_the_new_one_has_a_bundle() {
+    let home = home("former");
+    let former = home.join(".config/clyote");
+    std::fs::create_dir_all(former.join("config")).unwrap();
+    let folders = folders(None, Some(&home), None);
+
+    let found = folders.config_root();
+    assert_eq!(found.path, former);
+    let notice = found.notice().expect("a line that says so");
+    assert!(!notice.contains('\n'), "{notice}");
+    assert!(
+        notice.contains(&format!(
+            "mv {} {}",
+            former.display(),
+            home.join(".clyote").display()
+        )),
+        "{notice}"
+    );
+    // Data is written under the new folder, which must not hide the former bundle.
+    std::fs::create_dir_all(home.join(".clyote/data")).unwrap();
+    let found = folders.config_root();
+    assert_eq!(found.path, former);
+    assert!(
+        found.notice().unwrap().contains(&format!(
+            "mv {}/config {}/",
+            former.display(),
+            home.join(".clyote").display()
+        )),
+        "{found:?}"
+    );
+
+    std::fs::create_dir_all(home.join(".clyote/config")).unwrap();
+    assert_eq!(folders.config_root().path, home.join(".clyote"));
+    // Nothing was moved.
+    assert!(former.join("config").is_dir());
+}
+
+#[test]
+fn the_former_folder_under_xdg_is_the_one_read() {
+    let home = home("xdg");
+    let xdg = home.join("xdg");
+    std::fs::create_dir_all(xdg.join("clyote/config")).unwrap();
+    let found = folders(None, Some(&home), Some(&xdg)).config_root();
+    assert_eq!(found.path, xdg.join("clyote"));
+    assert!(found.notice().is_some());
+}
+
+#[test]
+fn without_a_home_folder_the_former_rule_stands() {
+    let none = folders(None, None, None);
+    assert_eq!(none.config_root().path, PathBuf::from(".config/clyote"));
+    assert_eq!(none.data_directory("orders"), None);
+    let xdg = folders(None, None, Some(Path::new("/srv/xdg")));
+    assert_eq!(xdg.config_root().path, PathBuf::from("/srv/xdg/clyote"));
+    assert_eq!(xdg.data_directory("orders"), None);
+}
+
+#[test]
+fn a_folder_that_is_not_absolute_holds_no_data() {
+    assert_eq!(
+        folders(Some(Path::new("here")), None, None).data_directory("orders"),
+        None
+    );
+    assert_eq!(
+        folders(None, Some(Path::new("/home/a")), None).data_directory("../x"),
+        None
+    );
+}

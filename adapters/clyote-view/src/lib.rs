@@ -95,6 +95,13 @@ pub enum OriginLocation {
     /// The bucket of the origin's object store and the origin destination's prefix, under whose
     /// hidden root (`[<prefix>/]_clyote/`) its commit pointer lies.
     Bucket { bucket: String, prefix: String },
+    /// Such a bucket whose origin Pipeline keeps its control records in another place: `control`
+    /// holds its destination's `control` block and, when it has one, `control_secret`.
+    ControlledBucket {
+        bucket: String,
+        prefix: String,
+        control: Value,
+    },
     /// The absolute directory of the origin's local store.
     Directory(String),
 }
@@ -103,7 +110,9 @@ impl OriginLocation {
     /// The bucket name or the directory path.
     pub fn name(&self) -> &str {
         match self {
-            Self::Bucket { bucket: name, .. } | Self::Directory(name) => name,
+            Self::Bucket { bucket: name, .. }
+            | Self::ControlledBucket { bucket: name, .. }
+            | Self::Directory(name) => name,
         }
     }
 }
@@ -237,10 +246,16 @@ fn compile_document(document: &Value) -> Result<SourceDocumentPlan, Diagnostic> 
         "format": format,
     });
     // Only an origin under a prefix names one, so a plan without it stays the plan it was.
-    if let OriginLocation::Bucket { prefix, .. } = &location
+    if let OriginLocation::Bucket { prefix, .. } | OriginLocation::ControlledBucket { prefix, .. } =
+        &location
         && !prefix.is_empty()
     {
         origin_plan["prefix"] = Value::String(prefix.clone());
+    }
+    if let OriginLocation::ControlledBucket { control, .. } = &location {
+        for (field, value) in control.as_object().into_iter().flatten() {
+            origin_plan[field] = value.clone();
+        }
     }
     let mut adapter_plan = json!({
         "origin": origin_plan,
@@ -285,7 +300,15 @@ fn compile_origin(value: Option<&Value>) -> Result<(String, OriginLocation, Stri
     })?;
     reject_unknown(
         object,
-        &["pipeline_id", "bucket", "prefix", "path", "format"],
+        &[
+            "pipeline_id",
+            "bucket",
+            "prefix",
+            "path",
+            "format",
+            "control",
+            "control_secret",
+        ],
         "/origin",
     )?;
     let pipeline_id = object
@@ -344,11 +367,35 @@ fn compile_location(object: &Map<String, Value>) -> Result<OriginLocation, Diagn
                     )
                 })?,
             };
-            Ok(OriginLocation::Bucket {
-                bucket: bucket.to_owned(),
-                prefix: prefix.trim_matches('/').to_owned(),
+            let bucket = bucket.to_owned();
+            let prefix = prefix.trim_matches('/').to_owned();
+            let control = control_of(object);
+            Ok(match control {
+                None => OriginLocation::Bucket { bucket, prefix },
+                Some(control) => {
+                    if !matches!(
+                        clyote_core::destinations::ControlLocation::parse(&control),
+                        Ok(Some(_))
+                    ) {
+                        return Err(diag(
+                            "CLY-VIEW-ORIGIN-INVALID",
+                            "/origin/control",
+                            "Origin control must be the control block of the origin destination.",
+                        ));
+                    }
+                    OriginLocation::ControlledBucket {
+                        bucket,
+                        prefix,
+                        control,
+                    }
+                }
             })
         }
+        (None, Some(_)) if object.contains_key("control") => Err(diag(
+            "CLY-VIEW-ORIGIN-INVALID",
+            "/origin/control",
+            "Origin control goes with bucket; a local origin keeps its records in its directory.",
+        )),
         (None, Some(_)) if object.contains_key("prefix") => Err(diag(
             "CLY-VIEW-ORIGIN-INVALID",
             "/origin/prefix",
@@ -368,6 +415,15 @@ fn compile_location(object: &Map<String, Value>) -> Result<OriginLocation, Diagn
     }
 }
 
+/// The `control` and `control_secret` of an origin, as its destination writes them.
+fn control_of(object: &Map<String, Value>) -> Option<Value> {
+    let control: Map<String, Value> = ["control", "control_secret"]
+        .into_iter()
+        .filter_map(|field| Some((field.to_owned(), object.get(field)?.clone())))
+        .collect();
+    (!control.is_empty()).then_some(Value::Object(control))
+}
+
 /// A relative destination prefix: no leading slash, dot segment or backslash.
 fn valid_prefix(prefix: &str) -> bool {
     prefix.len() <= 1024
@@ -383,7 +439,7 @@ fn valid_prefix(prefix: &str) -> bool {
 /// The key a location has in the adapter plan.
 fn location_key(location: &OriginLocation) -> &'static str {
     match location {
-        OriginLocation::Bucket { .. } => "bucket",
+        OriginLocation::Bucket { .. } | OriginLocation::ControlledBucket { .. } => "bucket",
         OriginLocation::Directory(_) => "path",
     }
 }
@@ -915,14 +971,22 @@ fn origin_plan(value: &Value) -> Result<OriginPlan, ExecutionError> {
         .collect::<Option<Vec<_>>>()
         .ok_or(ExecutionError::Configuration)?;
     let location = match (text("bucket"), text("path")) {
-        (Ok(bucket), Err(_)) => OriginLocation::Bucket {
-            bucket: bucket.to_owned(),
-            prefix: origin
+        (Ok(bucket), Err(_)) => {
+            let bucket = bucket.to_owned();
+            let prefix = origin
                 .get("prefix")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
-                .to_owned(),
-        },
+                .to_owned();
+            match control_of(origin) {
+                None => OriginLocation::Bucket { bucket, prefix },
+                Some(control) => OriginLocation::ControlledBucket {
+                    bucket,
+                    prefix,
+                    control,
+                },
+            }
+        }
         (Err(_), Ok(path)) => OriginLocation::Directory(path.to_owned()),
         _ => return Err(ExecutionError::Configuration),
     };

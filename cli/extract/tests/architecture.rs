@@ -899,18 +899,6 @@ const CLI_TYPE_LITERAL_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
         1,
         "follow-up: let a destination type's runtime give the reason it takes no part in a repair",
     ),
-    (
-        "cli/extract/src/commands/mod.rs",
-        "bigquery",
-        1,
-        "follow-up: let the destination registry say whether a type keeps its control records in Cloud Storage",
-    ),
-    (
-        "cli/extract/src/commands/mod.rs",
-        "gcs",
-        1,
-        "follow-up: let the destination registry say whether a type keeps its control records in Cloud Storage",
-    ),
 ];
 
 /// Named constants and quoted literals that have one owner. A definition of one of them outside its owner
@@ -4833,6 +4821,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "execution::unanswered",
     "expression",
     "file_download",
+    "home",
     "ignored_streams",
     "insecure_http",
     "interval",
@@ -5019,6 +5008,8 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::events",
     "clyote_core::execution",
     "clyote_core::file_download",
+    // A local store and a configuration name are read from the folder on this machine.
+    "clyote_core::home",
     "clyote_core::load_pipeline",
     "clyote_core::load_pipeline_stream",
     "clyote_core::load_pipeline_with_family",

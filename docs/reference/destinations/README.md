@@ -24,3 +24,37 @@ The release archives and images hold every feature of the last column. A default
 | [`sheets`](sheets.md) | Spreadsheet | `append`, `overwrite` | `append` (needs a `control` location) | No | none | Stand-ins only; not run against the live service | Experimental | `sheets` |
 | [`pubsub`](pubsub.md) | Message topic | `append` | `append` (needs a `control` location) | No | none | Stand-ins only; not run against the live service | Experimental | `pubsub` |
 | [`kafka`](kafka.md) | Message topic | `append` | `append` (needs a `control` location) | No | none | Full refresh against a Redpanda broker; the rest against stand-ins | Experimental | `kafka` |
+
+## Control records in another place
+
+A run keeps control records: the commit pointer with the cursors, the run lease, run records and the rest of the history. By default they are where they have always been. `gcs`, `s3` and `azure_blob` keep them in the destination bucket, under `[<prefix>/]_clyote/control/`. `bigquery` and `databricks` keep them in the bucket `CLYOTE_CONTROL_BUCKET` names.
+
+A `control` block in the destination names another place for them: a bucket of `gcs`, `s3` or `azure_blob`, or `postgres`. It takes `type` and `prefix` (optional); `bucket` for `gcs` and `s3`; `container` for `azure_blob`; `region` and `endpoint` for `s3`; `account`, `endpoint`, `auth` and `client_id` for `azure_blob`. The settings of `postgres` are those of the control location in PostgreSQL on the Pub/Sub page. `control_secret` goes under `secrets` when the store needs a credential. A directory on this machine is refused.
+
+```yaml
+destination:
+  manifest: gcs
+  config:
+    bucket: acme-data
+    format: parquet
+    control:
+      type: gcs
+      bucket: acme-control
+```
+
+**Experimental.** It has been tried with `gcs` against a stand-in server, and with `s3` and `azure_blob` against emulators. `bigquery` and `databricks` have not been run with a `control` block, and these five types have not been run with `type: postgres`.
+
+- **What stays with the data.** Staged and published objects. The batch files of an `enrich` stage also stay in the destination bucket, under `[<prefix>/]_clyote/control/enrich/<stage>/batch/`, because the model provider reads them there.
+- **Which types take the block.** The five above, and `pubsub`, `sheets` and `kafka`, which need it for an incremental stream. `postgres`, `mysql`, `mssql`, `duckdb`, `snowflake` and `redshift` refuse it (`CLY-CONTROL-DESTINATION-UNSUPPORTED`): their rows and the commit pointer change in one transaction. `local`, `clickhouse` and `devnull` do not know the setting.
+- **The variable.** For `bigquery` and `databricks`, a `control` block and a `CLYOTE_CONTROL_BUCKET` that name two places are refused (`CLY-CONTROL-CONFLICT`). `staging_method: load_job` reads from the control bucket, so it needs a `gcs` bucket with no prefix.
+
+### Do not move the records of a Pipeline that has run
+
+No command moves control records. A run that would start from nothing because they are elsewhere is refused before the source is read (`CLY-CONTROL-MOVED`).
+
+- **Adding a block** to a `gcs`, `s3` or `azure_blob` Pipeline that has records beside its data: remove the block to go on.
+- **Removing or changing a block.** Before the first commit pointer of a Pipeline goes to another place, the run writes `[<prefix>/]_clyote/location/<pipeline id>/place.json` beside the data. It names the place: type, bucket or container, storage account and prefix, or server, database and schema. It holds no credential and no user name. It is read only when no commit pointer is found where the document points. When it names another place, runs, `ops clean` and the other commands that look for the Pipeline are refused, and they name that place. Write the block as it was to go on. A record that cannot be read refuses too.
+- **Starting over on purpose.** `clyote reset state <pipeline>.<stream>` then changes the record to the place the document names now, for the Pipeline and its stages, and the next run starts from the beginning. **`clyote ops clean` then removes the data that only the records left behind name**, once a run has committed. A stage with a destination of its own in another bucket is not reached: delete the record the refusal names.
+- **Do not go back to a place a Pipeline has left.** Its old records are still there and are read as current, with no refusal.
+- **Permissions.** The identity of a run needs to read `[<prefix>/]_clyote/location/<pipeline id>/`, and to write there when a `control` block is used. An identity limited to some folders of the bucket needs that folder added: without it the first run of a Pipeline is refused.
+- BigQuery and Databricks keep no such record, so a removed or changed block is not detected there.

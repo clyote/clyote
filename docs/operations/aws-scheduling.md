@@ -6,9 +6,9 @@ The `s3` destination is **Emulator-tested** and has never run against Amazon S3 
 
 ## What the released image does not give an AWS deployment
 
-The release image has the `s3` destination, `s3://` streams of a `files` source and `awssm:` references. One thing the examples below depend on is not in it, and this page does not hide it.
+The release image has the `s3` destination, `s3://` streams of a `files` source and `awssm:` references. It does not hold your pipeline document, which the task has to be able to read.
 
-- **A pipeline document it can read.** The pipeline argument takes a file path, a bare name that resolves under `CLYOTE_CONFIG_DIR`, or a `gs://` object of the bundle that a Cloud Storage control path reads ([external configuration](clyote-config-outside-image.md)). It does **not** take an `s3://` URI: since 0.1.9 an `s3://` or `az://` prefix is a place a `files` *source* reads its input from, which is a different thing from where the pipeline document is read, and nothing in `clyote` fetches a pipeline document from Amazon S3. Put the bundle where the container finds it as a file: bake it into your own image layer on top of the release image (the example below), or mount it from a volume you populate (unverified on ECS: how a volume is mounted and populated).
+- **A pipeline document it can read.** The pipeline argument takes a file path, a bare name that resolves under `CLYOTE_CONFIG_DIR`, or a `gs://`, `s3://` or `az://` address of a bundle ([external configuration](clyote-config-outside-image.md)). On AWS, put the bundle under `_clyote/config/` of an S3 bucket and give the task role `s3:GetObject` on it. Reading the bundle from Amazon S3 is experimental: it was tried only against an emulator. You can also bake the bundle into your own image layer on top of the release image (the example below), or mount it from a volume you populate (unverified on ECS: how a volume is mounted and populated).
 
 ## The shape: EventBridge Scheduler to an ECS Fargate task
 

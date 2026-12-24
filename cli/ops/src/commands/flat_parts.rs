@@ -234,18 +234,21 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
         raw_path: &raw_path,
         streams: &streams,
     };
-    // The control records lie under the destination prefix's hidden root, in the same bucket.
+    // The control records lie under the destination prefix's hidden root, or where the
+    // `control` block says.
+    let declared = super::declared_control(&loaded).map_err(|code| fail(args.json, code))?;
     let mut control = clyote_gcs::GcsObjectStore::new(
         destination.bucket.clone(),
         clyote_gcs_client::GoogleStorageClient::default(),
     )
-    .in_prefix(&destination.prefix);
+    .in_prefix(&destination.prefix)
+    .with_declared_control(declared);
     {
         let location = control.control_location();
         clyote_gcs::require_pipeline(&mut control, &location, &loaded.pipeline_id, TIMEOUT)
             .map_err(|missing| {
                 eprintln!("{missing}");
-                fail(args.json, clyote_gcs::PIPELINE_NOT_FOUND)
+                fail(args.json, missing.code())
             })?;
     }
     let mut data = clyote_gcs::GcsObjectStore::new(

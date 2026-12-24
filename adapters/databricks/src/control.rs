@@ -36,6 +36,8 @@ const FIELDS: &[&str] = &[
     "write_mode",
     "table_prefix",
     "reject_empty_overwrite",
+    destinations::CONTROL_FIELD,
+    destinations::CONTROL_SECRET_FIELD,
 ];
 
 /// How a run's writes become visible: one atomic transaction, or one statement at a time.
@@ -277,6 +279,14 @@ impl DestinationContract for Contract {
         true
     }
 
+    fn takes_control_block(&self) -> bool {
+        true
+    }
+
+    fn configured_control_bucket_type(&self) -> Option<&'static str> {
+        Some(clyote_gcs::GCS_DESTINATION_TYPE)
+    }
+
     /// The control records lie at the root of the control bucket `CLYOTE_CONTROL_BUCKET` names, as
     /// a Databricks run writes them. The bucket is required, as it is for a run.
     fn open_control(
@@ -312,7 +322,7 @@ impl DestinationContract for Contract {
     }
 
     fn specification(&self) -> Option<Value> {
-        Some(json!({"connection_specification": {
+        let mut specification = json!({"connection_specification": {
             "type": "object",
             "required": ["type", "host", "warehouse_id", "catalog", "target_schema", "staging_bucket", "staging_prefix"],
             "properties": {
@@ -338,7 +348,9 @@ impl DestinationContract for Contract {
                 {"required": ["pat_secret"], "not": {"anyOf": [{"required": ["client_id_secret"]}, {"required": ["client_secret"]}]}},
                 {"required": ["client_id_secret", "client_secret"], "not": {"required": ["pat_secret"]}}
             ]
-        }}))
+        }});
+        destinations::specify_control(&mut specification["connection_specification"]["properties"]);
+        Some(specification)
     }
 
     fn validate(&self, doc: &Value, streams: &[StreamSelection]) -> Vec<Diagnostic> {

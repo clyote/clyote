@@ -36,10 +36,13 @@ where
             .ok_or(RunFailure::Execution("destination_adapter_unavailable"))?;
         let mut backend = source().map_err(RunFailure::Execution)?;
         let control_database = runtime.control_database_path(loaded);
-        let control_bucket = runtime
-            .control_bucket(None)
-            .map_err(RunFailure::Execution)?
-            .unwrap_or_default();
+        let control_bucket = clyote_core::destinations::control_bucket_for(
+            &loaded.destination_type,
+            &loaded.destination_bytes,
+            None,
+        )
+        .map_err(RunFailure::Execution)?
+        .unwrap_or_default();
         let prepared = runtime
             .prepare(PrepareInvocation {
                 loaded,

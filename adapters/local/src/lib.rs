@@ -152,7 +152,9 @@ impl LocalObjectStore {
         if !cfg!(unix) || !root.is_absolute() {
             return Err(CommitError::StoreFailure);
         }
-        durable::create_dir_all_durable(&root.join(OBJECTS_DIR)).map_err(failure)?;
+        let objects = root.join(OBJECTS_DIR);
+        durable::require_inside_home(&objects).map_err(failure)?;
+        durable::create_dir_all_durable(&objects).map_err(failure)?;
         let store = Self {
             root,
             writable: true,
@@ -190,6 +192,7 @@ impl LocalObjectStore {
     /// Open an initialized store for mutation without creating its files or taking a lock.
     pub(crate) fn open_existing_for_write(root: PathBuf) -> Result<Option<Self>, CommitError> {
         let mut store = Self::open_existing(root)?;
+        durable::require_inside_home(&store.objects_dir()).map_err(failure)?;
         match std::fs::metadata(store.objects_dir()) {
             Ok(metadata) if metadata.is_dir() => {
                 store.writable = true;

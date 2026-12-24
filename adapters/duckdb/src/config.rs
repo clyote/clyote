@@ -194,6 +194,14 @@ pub fn register() -> Result<(), RegistrationError> {
 pub struct DuckDbDestinationContract;
 
 impl DestinationContract for DuckDbDestinationContract {
+    fn control_block_refusal(&self) -> Option<&'static str> {
+        Some(clyote_core::destinations::ROWS_AND_POINTER_TOGETHER)
+    }
+
+    fn keeps_control_on_this_machine(&self) -> bool {
+        true
+    }
+
     fn supports_control_store(&self) -> bool {
         true
     }

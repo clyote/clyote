@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use clyote_core::commit::{RunManifest, TerminalStatus};
+use clyote_core::commit::{CommitControlPort, RunManifest, TerminalStatus};
 use clyote_core::destinations::signals;
 use clyote_core::destinations::{
-    Access, DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
-    RunInvocation, RunOutputs, RunResult, SecretSource,
+    Access, ControlAccess, DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets,
+    Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, declared_control,
 };
 
 /// The BigQuery destination runtime.
@@ -42,10 +42,27 @@ impl DestinationRuntime for BigQueryRuntime {
             crate::bigquery_control::BIGQUERY_DESTINATION_TYPE,
             "stores_open",
             || {
-                let client = clyote_gcs_client::GoogleStorageClient::from_environment()
-                    .map_err(clyote_core::commit::RunFailure::Execution)?;
-                let mut control =
-                    clyote_gcs::GcsObjectStore::new(control_bucket.to_owned(), client);
+                // The control records lie in the configured bucket, or where the `control`
+                // block says.
+                let declared = declared_control(
+                    &loaded.pipeline_id,
+                    &loaded.destination_type,
+                    &loaded.destination_bytes,
+                    &mut *secrets,
+                    ControlAccess::CreateOrWrite,
+                )
+                .map_err(clyote_core::commit::RunFailure::Execution)?;
+                let mut control: Box<dyn CommitControlPort> = match declared {
+                    Some(declared) => declared.records,
+                    None => {
+                        let client = clyote_gcs_client::GoogleStorageClient::from_environment()
+                            .map_err(clyote_core::commit::RunFailure::Execution)?;
+                        Box::new(clyote_gcs::GcsObjectStore::new(
+                            control_bucket.to_owned(),
+                            client,
+                        ))
+                    }
+                };
                 let mut bigquery = crate::BigQueryRestClient::default();
                 crate::run_bigquery_with_ports(
                     loaded,

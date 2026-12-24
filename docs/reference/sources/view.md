@@ -33,6 +33,10 @@ streams:
   - name: surveys
 ```
 
+- `origin.control`, with `origin.control_secret` when its store needs one, is the [`control` block](../destinations/README.md#control-records-in-another-place)
+  of the origin Pipeline's destination. Copy it when the origin has one: without it the commit pointer is looked for in
+  the origin bucket, and the run is refused (`CLY-CONTROL-MOVED`). It goes with `bucket` only. A stage of a Pipeline file takes it by
+  itself.
 - `origin.pipeline_id` names the origin pipeline whose pointer is read. It must be a valid
   pipeline identifier.
 - `origin.bucket` is the bucket of the origin's control store. The composition root opens the

@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use clyote_core::commit::hidden_area::OUTPUT_OWNER_DIR;
 use clyote_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -325,7 +326,7 @@ pub fn output_run_id(pipeline_id: &str, window: &str, definition: &str, n: u32) 
 
 /// Where the control store records which transform owns an output pipeline ID.
 pub fn owner_marker_path(pipeline_id: &str) -> String {
-    format!("derived-outputs/{pipeline_id}.json")
+    format!("{OUTPUT_OWNER_DIR}/{pipeline_id}.json")
 }
 
 #[cfg(test)]

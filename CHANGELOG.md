@@ -7,6 +7,25 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- `run` and `serve` read a Pipeline bundle from `s3://` and `az://`, as they do from `gs://`: the same object names under `_clyote/config/`, the same limits and SHA-256 pins. The region, endpoint, storage account and credentials come from the standard environment variables. Experimental: tried only against emulators. See [A bundle in a bucket](docs/operations/clyote-config-outside-image.md#a-bundle-in-cloud-storage-amazon-s3-or-azure-blob-storage).
+- The `gcs`, `s3`, `azure_blob`, `bigquery` and `databricks` destinations take a `control` block: the commit pointer, the cursors and the run records go to another bucket or to PostgreSQL, and the data stays where it was. Without the block nothing changes. `transform`, `enrich` and `query` read a Pipeline's rows through the same place; a `view` source that reads such a Pipeline takes its block in `origin.control` and `origin.control_secret`. An object destination records beside its data where the control records are (`_clyote/location/<pipeline id>/place.json`), so a run is refused with `CLY-CONTROL-MOVED` when a block is added, removed or changed after a run, and `reset state` starts over on purpose. BigQuery and Databricks keep no such record. No command moves records. An identity limited to some folders of the bucket also needs `_clyote/location/<pipeline id>/`. Experimental: tried against a stand-in and emulators, not with BigQuery or Databricks. See [Control records in another place](docs/reference/destinations/README.md#control-records-in-another-place).
+- `validate` refuses a `control` block on a `postgres`, `mysql`, `mssql`, `duckdb`, `snowflake` or `redshift` destination with `CLY-CONTROL-DESTINATION-UNSUPPORTED`, and says why.
+- The `control` block of the Pub/Sub, Google Sheets and Kafka destinations accepts `type: postgres`. The cursor, the run lease and the receipts are rows of the control table in the schema you name, and the password comes from `control_secret`. Experimental: tried with Pub/Sub against a disposable server and a stand-in for the topic. See [A control location in PostgreSQL](docs/reference/destinations/pubsub.md#a-control-location-in-postgresql).
+
+### Changed
+
+- The folder of Clyote on your machine is `~/.clyote`, with `config/`, `control/` and `data/`. `CLYOTE_CONFIG_DIR` still wins. While `~/.clyote` has no `config/`, the former `$XDG_CONFIG_HOME/clyote` or `~/.config/clyote` is still read, with a line on stderr that says how to move it. Nothing is moved or deleted.
+- A `local` destination may be written without `path`: it then writes to `~/.clyote/data/<pipeline id>`, for its owner alone, and a symbolic link that leaves the home folder is refused. `validate` accepted no such Pipeline before. A tool of `clyote mcp` that writes still refuses it. See [Clyote on your machine](docs/operations/clyote-config-outside-image.md#clyote-on-your-machine).
+- A Pipeline read from a bucket may name any destination whose run state Clyote opens, not only `gcs` and `bigquery`. It cannot name `local` or `duckdb`, which write to the disk of the machine. A `network.extra_ca_file` that is not on the machine is refused at startup.
+
+### Fixed
+
+- `status`, `show state`, `show run`, `list runs`, `reset state` and `serve` open the `control` location of a Pub/Sub, Google Sheets or Kafka pipeline. Before, they answered that the destination keeps no run state.
+- `ops migrate` could write to a `local` control location that it had opened only for reading.
+- `validate` refuses a `limits.deadline_seconds` under 31 on a Pub/Sub, Google Sheets or Kafka Pipeline with a `control` block. Before, the Pipeline was accepted and every run failed.
+
 ## [0.3.3] - 2026-12-24
 
 Claude Code shows every tool of `clyote mcp`, and a first use meets fewer dead ends.

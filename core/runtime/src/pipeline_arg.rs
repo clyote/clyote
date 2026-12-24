@@ -5,7 +5,7 @@
 //! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
 //! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`
 //! under the current directory and then under the configuration directory:
-//! `$CLYOTE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/clyote`, else `~/.config/clyote`.
+//! `$CLYOTE_CONFIG_DIR`, else `~/.clyote` (see [`clyote_core::home`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

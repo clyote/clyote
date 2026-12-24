@@ -55,11 +55,15 @@ extract:
 
 The command also copied the manifest to `manifests/github/manifest.yaml` and pinned it in `product.lock`. The write mode and an optional `prefix` below the directory belong to the Pipeline's `output` block, as for every destination.
 
-`path` takes the place of `bucket`. It may be absolute or relative to the directory of the Pipeline file (here `pipelines/github-issues/data/raw`), whatever the working directory is. A leading `./` is allowed; `..` is refused. `clyote validate` checks it offline without creating the store:
+`path` takes the place of `bucket`. It may be absolute or relative to the directory of the Pipeline file (here `pipelines/github-issues/data/raw`), whatever the working directory is. A leading `./` is allowed; `..` is refused.
+
+`create pipeline` writes a `path`. A Pipeline that leaves it out writes to `~/.clyote/data/<pipeline id>`, or to `data/<pipeline id>` of `CLYOTE_CONFIG_DIR`. Two projects with a Pipeline of the same ID then share that folder, its cursor included: give each a `path`, or an ID of its own. The folder is created at the first run, for its owner alone, and a symbolic link that takes it out of the home folder is refused.
+
+`clyote validate pipeline` checks the path offline without creating the store:
 
 | Code | When |
 |---|---|
-| `CLY-VALUE-REQUIRED` | `path` is missing, at `/extract/destination/config/path` |
+| `CLY-VALUE-REQUIRED` | `path` is missing and there is no `HOME` folder to hold the default, at `/extract/destination/config/path` |
 | `CLY-DESTINATION-PATH-INVALID` | a path with a parent, empty or dot segment, a trailing slash, a backslash or a control character; a leading `./` is allowed |
 
 A local destination has no `bucket` and no `table: iceberg`, and its Pipeline has no `output.events` block; each is refused as an unknown field. The control state lives in the same directory, so `CLYOTE_CONTROL_BUCKET` does not apply. A run record URI is a `file://` URI, for example `file:///srv/lake/raw/runs/<pipeline>/<run>.json`.

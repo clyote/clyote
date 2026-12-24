@@ -345,6 +345,10 @@ fn invalid(path: &'static str) -> Diagnostic {
 struct SnowflakeContract;
 
 impl DestinationContract for SnowflakeContract {
+    fn control_block_refusal(&self) -> Option<&'static str> {
+        Some(clyote_core::destinations::ROWS_AND_POINTER_TOGETHER)
+    }
+
     fn storage_requirements(&self) -> StorageRequirements {
         StorageRequirements {
             data: DataStorage::AdapterManaged,

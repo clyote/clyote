@@ -154,7 +154,7 @@ pub trait Stores {
 }
 
 /// The secret backend of the process, for a destination whose credential is a secret.
-fn secret_backend() -> Result<Box<dyn SecretBackend>, &'static str> {
+pub(crate) fn secret_backend() -> Result<Box<dyn SecretBackend>, &'static str> {
     composition::secrets()
         .map(|secrets| Box::new(secrets) as Box<dyn SecretBackend>)
         .map_err(|_| "secret_unavailable")

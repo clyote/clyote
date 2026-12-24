@@ -1066,6 +1066,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 name = "clyote"
 version = "0.3.3"
 dependencies = [
+ "base64 0.23.1",
  "clyote-core",
  "clyote-enrich-cli",
  "clyote-extract",
@@ -1073,6 +1074,8 @@ dependencies = [
  "clyote-ops",
  "clyote-runtime",
  "clyote-transform-cli",
+ "crc32c",
+ "md5",
  "mysql_async",
  "opentelemetry-proto",
  "postgres",
@@ -1269,6 +1272,7 @@ dependencies = [
  "clyote-local",
  "clyote-mssql",
  "clyote-mysql",
+ "clyote-object-store",
  "clyote-postgres",
  "clyote-pubsub",
  "clyote-redshift",
@@ -1684,6 +1688,7 @@ dependencies = [
  "chrono",
  "clyote-core",
  "hex",
+ "serde_json",
  "sha2 0.11.3",
 ]
 

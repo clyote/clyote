@@ -96,6 +96,18 @@ impl Session {
         }
         self.client.as_mut().ok_or(CommitError::StoreFailure)
     }
+
+    /// Drops a connection that no longer answers within `timeout`, so that [`Self::client`] opens
+    /// another: a server or a network may close one that sat idle without this side knowing.
+    fn check(&mut self, timeout: Duration) {
+        if self
+            .client
+            .as_mut()
+            .is_some_and(|client| client.is_valid(timeout).is_err())
+        {
+            self.client = None;
+        }
+    }
 }
 
 pub(crate) fn lock(session: &SharedSession) -> Result<MutexGuard<'_, Session>, CommitError> {
@@ -451,6 +463,14 @@ impl PgControlStore {
             transaction.commit().map_err(|_| "storage_failed")?;
         }
         Ok(report)
+    }
+
+    /// For a connection that only keeps control records and may have sat idle: see
+    /// [`Session::check`]. A call that follows reports a server that cannot be reached.
+    pub(crate) fn check_connection(&self, timeout: Duration) {
+        if let Ok(mut session) = lock(&self.session) {
+            session.check(timeout);
+        }
     }
 
     pub(crate) fn session(&self) -> SharedSession {

@@ -48,8 +48,8 @@ const COMPANION_DESTINATIONS: [&str; 2] = ["gcs", "local"];
 const EXPORT_DESTINATIONS: [&str; 2] = ["gcs", "local"];
 /// The destination types `status`, `list_runs`, `show_state` and `show_run` read. Their command
 /// gets no secret value and only the Google Cloud credential settings, so a store that needs more
-/// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself. A `kafka`,
-/// `pubsub` or `sheets` destination has no store that `clyote status` opens.
+/// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself, and so is the
+/// `control` location of a `kafka`, `pubsub` or `sheets` destination.
 const STATUS_DESTINATIONS: [&str; 4] = ["gcs", "bigquery", "duckdb", "local"];
 
 /// What a tool does with the pipeline it was given.
@@ -528,6 +528,19 @@ impl Workdir {
         ) {
             return Ok(());
         }
+        // Without a `path`, a local destination writes under the home folder, not the working
+        // directory.
+        if destination_type == "local"
+            && ["config", "secrets"]
+                .iter()
+                .all(|section| block.get(section).and_then(|map| map.get("path")).is_none())
+        {
+            return Err(Refusal::new(
+                PATH_OUTSIDE,
+                argument,
+                "The local destination names no path, so it would write under the home folder. Set path to a directory inside the working directory.",
+            ));
+        }
         // A `kafka`, `pubsub` or `sheets` destination may keep its control records in a local
         // directory, which a run writes.
         if let Some(control) = block.pointer("/config/control")
@@ -788,6 +801,23 @@ mod tests {
                 "{destination}"
             );
         }
+    }
+
+    #[test]
+    fn a_local_destination_without_a_path_is_refused_for_a_tool_that_writes() {
+        let (dir, workdir) = sandbox("no-path");
+        let no_path = "  manifest: local\n  config:\n    format: parquet\n";
+        let path = bundle(&dir, "", "", API, no_path);
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
+        for usage in [Use::Write, Use::Destination, Use::Status] {
+            assert_eq!(code(workdir.pipeline(&path, "/c", usage)), PATH_OUTSIDE);
+        }
+        // A companion takes only some source types.
+        let path = bundle(&dir, "", "", FILES, no_path);
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Companion)),
+            PATH_OUTSIDE
+        );
     }
 
     #[test]

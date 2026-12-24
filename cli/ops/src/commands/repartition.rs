@@ -646,10 +646,12 @@ fn plan(args: PlanArgs) -> Result<(), Exit> {
     validate_selected_target(&loaded, position, &selected).map_err(|code| fail(args.json, code))?;
     let destination = loaded.plan.destination().expect("validated target");
     let client = clyote_runtime::composition::gcs_client().map_err(|code| fail(args.json, code))?;
+    let declared = super::declared_control(&loaded).map_err(|code| fail(args.json, code))?;
     let mut store = clyote_gcs::GcsObjectStore::new(destination.bucket.clone(), client)
-        .in_prefix(&destination.prefix);
+        .in_prefix(&destination.prefix)
+        .with_declared_control(declared);
     super::require_existing(&mut store, &loaded.pipeline_id)
-        .map_err(|_| fail(args.json, clyote_gcs::PIPELINE_NOT_FOUND))?;
+        .map_err(|missing| fail(args.json, missing.code()))?;
     let evidence = deadline
         .call(|timeout| {
             clyote_core::commit::plan_repartition_segmented(
@@ -751,10 +753,12 @@ fn apply(args: ApplyArgs) -> Result<(), Exit> {
     }
     let started = deadline.started;
     let client = clyote_runtime::composition::gcs_client().map_err(|code| fail(args.json, code))?;
+    let declared = super::declared_control(&loaded).map_err(|code| fail(args.json, code))?;
     let mut store = clyote_gcs::GcsObjectStore::new(destination.bucket.clone(), client)
-        .in_prefix(&destination.prefix);
+        .in_prefix(&destination.prefix)
+        .with_declared_control(declared);
     super::require_existing(&mut store, &loaded.pipeline_id)
-        .map_err(|_| fail(args.json, clyote_gcs::PIPELINE_NOT_FOUND))?;
+        .map_err(|missing| fail(args.json, missing.code()))?;
     if deadline
         .call(|timeout| {
             clyote_core::commit::repartition_completed_resumable(

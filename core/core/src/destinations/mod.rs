@@ -6,14 +6,22 @@
 mod capabilities;
 mod catalog;
 mod control;
+mod control_place;
 mod external_control;
 pub use catalog::{
     CatalogEntry, catalog_entry, catalog_ids, repair_dedup_declared, stability_declared,
 };
+pub use control_place::{
+    CONTROL_CONFLICT, CONTROL_LOCATION_INVALID, CONTROL_NOT_TAKEN, DeclaredControl,
+    ROWS_AND_POINTER_TOGETHER, control_block_problem, control_block_refusal, control_bucket_for,
+    declared_control, declared_control_for_store, declared_place, declared_record_location,
+    specify_control,
+};
 pub use external_control::{
     CONTROL_FIELD, CONTROL_SECRET_FIELD, ControlLocation, ControlReceipt, ControlReceiptReader,
-    ControlledDestination, PublicationFacts, PublishFailure, PublishedStream, SharedHttp,
-    control_block, controlled_lease_policy, run_under_control,
+    ControlledDestination, MIN_CONTROLLED_DEADLINE_SECONDS, PublicationFacts, PublishFailure,
+    PublishedStream, SharedHttp, control_block, controlled_deadline_problem,
+    controlled_lease_policy, run_under_control,
 };
 mod objects;
 pub use objects::destination_document;
@@ -26,7 +34,8 @@ mod store;
 mod table_format;
 pub use capabilities::*;
 pub use control::{
-    ControlAccess, ControlHandle, ControlOpenError, open_control, supports_control_store,
+    ControlAccess, ControlHandle, ControlOpenError, has_control_store,
+    keeps_control_on_this_machine, open_control, supports_control_store,
 };
 pub use objects::{
     OBJECT_DESTINATION_FIELDS, ObjectDestinationContract, ObjectDestinationPlan,
@@ -156,6 +165,11 @@ pub trait DestinationContract: Send + Sync {
     /// Every field the destination document may contain.
     fn allowed_fields(&self) -> &'static [&'static str];
 
+    /// Write the settings a document may leave out because their default depends on the Pipeline,
+    /// before [`Self::resolve_document`] and validation. `pipeline_id` is the ID of the Pipeline
+    /// that names the destination. The default adds none.
+    fn default_settings(&self, _pipeline_id: &str, _destination: &mut Value) {}
+
     /// Resolve configuration that is relative to the destination document before validation.
     ///
     /// The default returns the document unchanged. An adapter whose configuration names a
@@ -205,6 +219,30 @@ pub trait DestinationContract: Send + Sync {
     /// Checked offline by `serve` and the operator commands so no command keeps a type list.
     fn supports_control_store(&self) -> bool {
         false
+    }
+
+    /// Whether its data and control records are files on the disk of the machine that runs it, so a
+    /// Pipeline read from a bucket cannot name it.
+    fn keeps_control_on_this_machine(&self) -> bool {
+        false
+    }
+
+    /// Whether a destination of this type may name, in a `control` block, another place for the
+    /// control records its runs keep.
+    fn takes_control_block(&self) -> bool {
+        false
+    }
+
+    /// For a type whose runs keep their records in the bucket `CLYOTE_CONTROL_BUCKET` names, the
+    /// destination type of that bucket's store.
+    fn configured_control_bucket_type(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// What `validate` says of a `control` block on a type that refuses one for a reason worth
+    /// saying. A type without a reason refuses it as any setting it does not declare.
+    fn control_block_refusal(&self) -> Option<&'static str> {
+        None
     }
 
     /// Open the commit control store this destination's run writes: the pointer, the lease and the

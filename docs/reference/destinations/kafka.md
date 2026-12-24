@@ -57,7 +57,7 @@ The client sends to a partition it names, so the destination chooses the partiti
 | `batch_max_records` | No | The most messages in one request to a partition (default 500, at most 10000). |
 | `batch_max_bytes` | No | The most bytes in one request to a partition (at most 67108864). It is never less than `max_message_bytes`, and defaults to `max_message_bytes` or 1000000, whichever is larger. |
 | `request_timeout_seconds` | No | How long one call to the brokers may take before the batch counts as not acknowledged (default 30, at most 300). |
-| `control` | For an incremental stream | The [control location](#incremental-streams-and-the-control-location): the store that keeps the commit pointer, the cursor and the receipts. A block with `type` (`gcs`, `s3`, `azure_blob` or `local`), the namespace of that type (`bucket`, `container` or `path`), an optional `prefix`, and the settings that type needs to open its store (`region`, `endpoint`, `account`, `auth`, `client_id`, `allow_insecure_loopback`). |
+| `control` | For an incremental stream | The [control location](#incremental-streams-and-the-control-location): the store that keeps the commit pointer, the cursor and the receipts. A block with `type` (`gcs`, `s3`, `azure_blob`, `local` or `postgres`), the namespace of that type (`bucket`, `container`, `path` or `database`), an optional `prefix`, and the settings that type needs to open its store (`region`, `endpoint`, `account`, `auth`, `client_id`, `allow_insecure_loopback`; for `postgres` see [the server settings](pubsub.md#a-control-location-in-postgresql)). |
 | `control_secret` | No | A secret reference for the control location, for a type whose store needs a credential. |
 | `write_mode` | No | Only `append`. |
 
@@ -116,7 +116,7 @@ What `rskafka` does not do bounds what this destination can promise: it has no i
 
 ## Incremental streams and the control location
 
-The control location is an object store or a directory of another destination type: `gcs`, `s3`, `azure_blob` or `local`, the types whose store has a conditional write. It holds what a run needs to read from where the last one stopped and to keep two runs of one connection apart:
+The control location is an object store or a directory of another destination type (`gcs`, `s3`, `azure_blob` or `local`), or a [PostgreSQL server](pubsub.md#a-control-location-in-postgresql) (`postgres`): the stores that have a conditional write. It holds what a run needs to read from where the last one stopped and to keep two runs of one connection apart:
 
 - the commit pointer, which carries the committed cursor of every incremental stream;
 - the run lease, which only one run of the pipeline holds at a time and which a competing run finds held (the run ends with `pipeline_active`);

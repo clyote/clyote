@@ -11,7 +11,8 @@
 //! - a run killed between staging and the commit pointer write, followed by recovery on the next
 //!   run (committed view intact) and staging garbage collection of the killed attempt's leftover;
 //! - the output contract migration of `clyote ops migrate` on a destination made version 2
-//!   (`object_store_emulators/migration.rs`), through the `clyote` and `clyote ops` binaries.
+//!   (`object_store_emulators/migration.rs`), through the `clyote` and `clyote ops` binaries;
+//! - a Pipeline read from `s3://` or `az://` (`object_store_emulators/bucket_config.rs`).
 //!
 //! Every test is `#[ignore]`d by default and returns early unless its emulator environment variable
 //! is set.
@@ -1277,6 +1278,10 @@ fn run_full_proof<S, F>(
         vec![(10, "v2".into()), (11, "v2".into())]
     );
 }
+
+#[cfg(any(feature = "s3", feature = "azure"))]
+#[path = "object_store_emulators/bucket_config.rs"]
+mod bucket_config;
 
 #[cfg(feature = "gcs")]
 #[path = "object_store_emulators/drift.rs"]

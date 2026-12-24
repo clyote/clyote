@@ -70,11 +70,23 @@ impl DestinationContract for S3DestinationContract {
         let client = config
             .build_client(&destination.bucket, clyote_http::current_egress_policy)
             .map_err(|_| ControlOpenError::Unavailable)?;
+        let declared = clyote_core::destinations::declared_control(
+            &request.loaded.pipeline_id,
+            S3_DESTINATION_TYPE,
+            &request.loaded.destination_bytes,
+            request.secrets,
+            request.access,
+        )
+        .map_err(ControlOpenError::of_code)?;
         let store = crate::ObjectStore::new(destination.bucket.clone(), client)
-            .in_prefix(&destination.prefix);
+            .in_prefix(&destination.prefix)
+            .with_declared_control(declared);
         remember_destination_prefix(&request.loaded.pipeline_id, &destination.prefix);
         let location = store.control_location();
         Ok(Some(ControlHandle::new(store, location)))
+    }
+    fn takes_control_block(&self) -> bool {
+        true
     }
     fn storage_requirements(&self) -> StorageRequirements {
         OBJECT.storage_requirements()
@@ -124,6 +136,7 @@ impl DestinationContract for S3DestinationContract {
             "type": "boolean", "default": false,
             "description": "Allow plain http for a loopback endpoint. Only for a local emulator; it is off when absent."
         });
+        clyote_core::destinations::specify_control(&mut schema["properties"]);
         Some(spec)
     }
     /// The object fields without `raw_path`, plus this destination's own fields. The bucket stays
@@ -137,6 +150,10 @@ impl DestinationContract for S3DestinationContract {
                     .copied()
                     .filter(|field| !EXCLUDED_OBJECT_FIELDS.contains(field))
                     .chain(S3_FIELDS.iter().copied())
+                    .chain([
+                        clyote_core::destinations::CONTROL_FIELD,
+                        clyote_core::destinations::CONTROL_SECRET_FIELD,
+                    ])
                     .collect()
             })
             .as_slice()
