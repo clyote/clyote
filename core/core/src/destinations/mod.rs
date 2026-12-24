@@ -167,8 +167,28 @@ pub trait DestinationContract: Send + Sync {
 
     /// Write the settings a document may leave out because their default depends on the Pipeline,
     /// before [`Self::resolve_document`] and validation. `pipeline_id` is the ID of the Pipeline
-    /// that names the destination. The default adds none.
-    fn default_settings(&self, _pipeline_id: &str, _destination: &mut Value) {}
+    /// that names the destination and `document` the Pipeline file, `None` when only the settings
+    /// a document must hold are checked. The default adds none.
+    fn default_settings(
+        &self,
+        _pipeline_id: &str,
+        _document: Option<&Path>,
+        _destination: &mut Value,
+    ) {
+    }
+
+    /// Fields [`Self::default_settings`] adds that no document writes: the loader accepts them
+    /// beside [`Self::allowed_fields`], and no schema or specification names them.
+    fn internal_fields(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Whether the files this destination lands lie beside its readable folders, under
+    /// `data/<raw_path>/_files/` with each name spelled by [`crate::raw_names::folder_name`],
+    /// instead of under `raw/<raw_path>/_files/`.
+    fn files_in_data_folders(&self, _destination: &Value) -> bool {
+        false
+    }
 
     /// Resolve configuration that is relative to the destination document before validation.
     ///

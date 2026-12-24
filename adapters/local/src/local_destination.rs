@@ -10,6 +10,10 @@
 //!
 //! The data namespace of this destination is the directory, so the run's control state and its
 //! objects share one store, as a Cloud Storage destination keeps both in its bucket.
+//!
+//! `path` may be left out. The store is then `control/<pipeline id>` of the Pipeline's root
+//! ([`Folders::local_root`]) and, unless `layout: staging` says otherwise, each committed table is
+//! also written as files to `data/<pipeline id>/<table>/` of that root ([`crate::LocalPublished`]).
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -22,11 +26,19 @@ use clyote_core::destinations::{
 };
 use clyote_core::home::Folders;
 use clyote_core::product::HOME_DIRECTORY;
+use clyote_object_store::flat_parts::{
+    FLAT_PARTS_LAYOUT, LAYOUT_FIELD, STAGING_LAYOUT, validate_layout,
+};
 use serde_json::{Value, json};
 
 pub const LOCAL_DESTINATION_TYPE: &str = "local";
 /// The destination field that holds the directory.
 const PATH_FIELD: &str = "path";
+/// The folder `data/` and `control/` lie in, set for a destination without a `path`
+/// ([`LocalDestinationContract::default_settings`]). No document writes it.
+pub const DATA_ROOT_FIELD: &str = "data_root";
+/// The folder of the root that holds the store of each Pipeline without a `path`.
+const CONTROL_DIRECTORY: &str = "control";
 /// Object-destination fields this type does not take: Iceberg tables are published through a
 /// catalog this type has none of.
 const NOT_LOCAL: &[&str] = &["bucket", "table", "iceberg"];
@@ -132,17 +144,23 @@ impl DestinationContract for LocalDestinationContract {
         properties[PATH_FIELD] = json!({
             "type": "string", "minLength": 2, "maxLength": clyote_core::destinations::MAX_DIRECTORY_PATH_BYTES,
             "description": format!(
-                "Absolute path of the directory that holds the data and the control state. Created at the first run. A local file system on one machine; not a network mount. A Pipeline that leaves it out writes to ~/{HOME_DIRECTORY}/data/<pipeline id>."
+                "Absolute path of the directory that holds the control state and the committed objects, and, with layout: flat_parts, the tables under data/. Created at the first run. A local file system on one machine; not a network mount. A Pipeline that leaves it out keeps the control state in control/<pipeline id> and the tables in data/<pipeline id>/<table>/ of its project (the folder above pipelines/), or of ~/{HOME_DIRECTORY}."
             )
         });
-        // A run has a default for it, so a Pipeline need not name one.
+        properties[LAYOUT_FIELD] = json!({
+            "type": "string", "enum": [STAGING_LAYOUT, FLAT_PARTS_LAYOUT],
+            "description": "flat_parts: after each commit, the committed rows are also written as files to data/<pipeline id>/<table>/, which any tool can read; the default when path is left out. staging: only the destination's own store; the default when path is written."
+        });
+        // Left out, `path` is derived from the Pipeline's place.
         if let Some(required) = spec["connection_specification"]["required"].as_array_mut() {
-            required.retain(|name| name != PATH_FIELD);
+            required.retain(|field| field != PATH_FIELD);
         }
+
         Some(spec)
     }
 
-    /// The object fields with `path` where they have `bucket`, and without the Iceberg fields.
+    /// The object fields with `path` where they have `bucket`, with `layout`, and without the
+    /// Iceberg fields.
     fn allowed_fields(&self) -> &'static [&'static str] {
         static FIELDS: OnceLock<Vec<&'static str>> = OnceLock::new();
         FIELDS
@@ -151,26 +169,51 @@ impl DestinationContract for LocalDestinationContract {
                     .iter()
                     .copied()
                     .filter(|field| !NOT_LOCAL.contains(field))
-                    .chain([PATH_FIELD])
+                    .chain([PATH_FIELD, LAYOUT_FIELD])
                     .collect()
             })
             .as_slice()
     }
 
-    /// Without a `path`, the store is `data/<pipeline id>` of the folder Clyote writes in
-    /// ([`clyote_core::home`]). Without a home folder none is given, and `path` is required.
-    fn default_settings(&self, pipeline_id: &str, destination: &mut Value) {
+    /// Without a `path`, the store is `control/<pipeline id>` of the root of the Pipeline file
+    /// `document`, and the root is kept as [`DATA_ROOT_FIELD`]. Without a root nothing is given,
+    /// and `path` is required.
+    fn default_settings(
+        &self,
+        pipeline_id: &str,
+        document: Option<&Path>,
+        destination: &mut Value,
+    ) {
         if destination.get("type").and_then(Value::as_str) != Some(LOCAL_DESTINATION_TYPE)
             || destination.get(PATH_FIELD).is_some()
+            || !clyote_core::commit::valid_segment(pipeline_id)
         {
             return;
         }
-        if let Some(path) = Folders::of_process().data_directory(pipeline_id)
-            && let Some(path) = path.to_str()
+        let Some(root) = document.and_then(|document| Folders::of_process().local_root(document))
+        else {
+            return;
+        };
+        let control = root
+            .join(CONTROL_DIRECTORY)
+            .join(clyote_core::raw_names::folder_name(pipeline_id));
+        if let (Some(root), Some(control)) = (root.to_str(), control.to_str())
             && let Some(destination) = destination.as_object_mut()
         {
-            destination.insert(PATH_FIELD.to_owned(), Value::String(path.to_owned()));
+            destination.insert(PATH_FIELD.to_owned(), json!(control));
+            destination.insert(DATA_ROOT_FIELD.to_owned(), json!(root));
+            destination
+                .entry(LAYOUT_FIELD)
+                .or_insert_with(|| json!(FLAT_PARTS_LAYOUT));
         }
+    }
+
+    fn internal_fields(&self) -> &'static [&'static str] {
+        &[DATA_ROOT_FIELD]
+    }
+
+    fn files_in_data_folders(&self, destination: &Value) -> bool {
+        destination.get(DATA_ROOT_FIELD).is_some()
     }
 
     /// A relative `path` is bound to the directory of the document that names it. The core hands
@@ -244,8 +287,26 @@ impl DestinationContract for LocalDestinationContract {
         for error in &mut errors {
             if error.code == "CLY-DESTINATION-BUCKET-REQUIRED" {
                 error.code = "CLY-DESTINATION-PATH-REQUIRED";
-                error.message =
-                    "A local destination requires path, the absolute path of its store directory.";
+                error.message = "A local destination without path needs a home folder to keep its data in; set HOME, or write path.";
+            }
+        }
+        errors.extend(validate_layout(destination));
+        // The root is the one the store was derived from, never a place a document chooses.
+        if let Some(root) = destination.get(DATA_ROOT_FIELD) {
+            let holds_store = root
+                .as_str()
+                .zip(destination.get(PATH_FIELD).and_then(Value::as_str))
+                .is_some_and(|(root, path)| {
+                    Path::new(path).parent() == Some(&Path::new(root).join(CONTROL_DIRECTORY))
+                });
+            if !holds_store {
+                errors.push(Diagnostic {
+                    http_error: None,
+                    code: "CLY-DESTINATION-PATH-INVALID",
+                    document: "destination",
+                    path: format!("/{DATA_ROOT_FIELD}"),
+                    message: "data_root is set for a destination without a path, never written; remove it.",
+                });
             }
         }
         // The shared rules accept any non-empty namespace; the directory rule is this adapter's.

@@ -231,7 +231,7 @@ fn refresh_age(path: &Path) -> Result<(), FileSinkError> {
 
 /// Create a new temporary file in `directory`. A name that exists is a leftover of a crashed
 /// process with the same process ID, so the next name is tried; no leftover is ever reused.
-fn open_temporary(directory: &Path) -> Result<(PathBuf, File), FileSinkError> {
+pub(crate) fn open_temporary(directory: &Path) -> Result<(PathBuf, File), FileSinkError> {
     for _ in 0..TEMPORARY_ATTEMPTS {
         let temporary = directory.join(format!(
             "{TEMPORARY_PREFIX}{}-{}",
@@ -252,7 +252,7 @@ fn open_temporary(directory: &Path) -> Result<(PathBuf, File), FileSinkError> {
 }
 
 /// Write `source` into the new fsynced temporary `file`. A source error stores nothing.
-fn stage(mut file: File, source: &mut (dyn Read + Send)) -> Result<(), FileSinkError> {
+pub(crate) fn stage(mut file: File, source: &mut (dyn Read + Send)) -> Result<(), FileSinkError> {
     let mut block = vec![0_u8; READ_BLOCK_BYTES];
     loop {
         let read = source.read(&mut block).map_err(|_| FileSinkError::Source)?;
@@ -266,7 +266,7 @@ fn stage(mut file: File, source: &mut (dyn Read + Send)) -> Result<(), FileSinkE
 }
 
 /// Make `temporary` visible at `target` without replacing anything, then sync the directory.
-fn link(temporary: &Path, target: &Path, directory: &Path) -> Result<(), FileSinkError> {
+pub(crate) fn link(temporary: &Path, target: &Path, directory: &Path) -> Result<(), FileSinkError> {
     match fs::hard_link(temporary, target) {
         Ok(()) => sync_dir(directory).map_err(io_error),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(FileSinkError::Exists),

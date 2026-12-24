@@ -3,6 +3,7 @@
 //! links are followed.
 use std::path::{Component, Path, PathBuf};
 
+use clyote_core::home::Folders;
 use serde_json::Value;
 
 use crate::guard::{env_file_refused, names_env_file};
@@ -531,18 +532,14 @@ impl Workdir {
         ) {
             return Ok(());
         }
-        // Without a `path`, a local destination writes under the home folder, not the working
-        // directory.
+        // Without a `path`, a local destination writes in the folder of its project, or under
+        // the home folder.
         if destination_type == "local"
             && ["config", "secrets"]
                 .iter()
                 .all(|section| block.get(section).and_then(|map| map.get("path")).is_none())
         {
-            return Err(Refusal::new(
-                PATH_OUTSIDE,
-                argument,
-                "The local destination names no path, so it would write under the home folder. Set path to a directory inside the working directory.",
-            ));
+            self.derived_root(directory, argument)?;
         }
         // A `kafka`, `pubsub` or `sheets` destination may keep its control records in a local
         // directory, which a run writes.
@@ -571,6 +568,41 @@ impl Workdir {
             }
         }
         Ok(())
+    }
+
+    /// The root a local destination without a `path` keeps `control/` and `data/` in, for a
+    /// Pipeline document in `directory`. It is refused unless it is inside the working directory
+    /// and holds no link in those two folders.
+    pub(crate) fn derived_root(
+        &self,
+        directory: &Path,
+        argument: &str,
+    ) -> Result<PathBuf, Refusal> {
+        let outside = || {
+            Refusal::new(
+                PATH_OUTSIDE,
+                argument,
+                "The local destination names no path, and its project is not inside the working directory, so it would write outside it. Set path to a directory inside the working directory.",
+            )
+        };
+        let root = Folders::of_process()
+            .local_root(&directory.join("pipeline.yaml"))
+            .and_then(|root| {
+                let text = root.to_str()?;
+                self.inside(&self.root, text, argument).ok()
+            })
+            .ok_or_else(outside)?;
+        for area in ["control", "data"] {
+            let folder = self.inside(&root, area, argument)?;
+            if holds_link(&root.join(area)) || holds_link(&folder) {
+                return Err(Refusal::new(
+                    PATH_OUTSIDE,
+                    argument,
+                    "The control/ or data/ folder of the project holds a link or cannot be read.",
+                ));
+            }
+        }
+        Ok(root)
     }
 
     /// The local adapter opens these store internals underneath the directory named in a document.
@@ -650,6 +682,24 @@ impl Workdir {
         }
         Ok(())
     }
+}
+
+/// Whether `folder` is, or holds, a symbolic link, or cannot be read. A folder that is not there
+/// holds none.
+fn holds_link(folder: &Path) -> bool {
+    let metadata = match folder.symlink_metadata() {
+        Ok(metadata) => metadata,
+        Err(error) => return error.kind() != std::io::ErrorKind::NotFound,
+    };
+    if !metadata.is_dir() {
+        return metadata.is_symlink();
+    }
+    let Ok(entries) = folder.read_dir() else {
+        return true;
+    };
+    entries
+        .into_iter()
+        .any(|entry| entry.map_or(true, |entry| holds_link(&entry.path())))
 }
 
 #[cfg(test)]
@@ -806,19 +856,31 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
-    fn a_local_destination_without_a_path_is_refused_for_a_tool_that_writes() {
+    fn a_local_destination_without_a_path_writes_in_the_folder_of_its_project() {
         let (dir, workdir) = sandbox("no-path");
         let no_path = "  manifest: local\n  config:\n    format: parquet\n";
         let path = bundle(&dir, "", "", API, no_path);
-        assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
+        for usage in [Use::Read, Use::Write, Use::Destination, Use::Status] {
+            assert_eq!(workdir.pipeline(&path, "/c", usage), Ok(()));
+        }
+        // A link in a folder the run writes in leads elsewhere.
+        std::os::unix::fs::symlink(dir.join("outside"), dir.join("work/data")).unwrap();
         for usage in [Use::Write, Use::Destination, Use::Status] {
             assert_eq!(code(workdir.pipeline(&path, "/c", usage)), PATH_OUTSIDE);
         }
-        // A companion takes only some source types.
-        let path = bundle(&dir, "", "", FILES, no_path);
+    }
+
+    #[test]
+    fn a_local_destination_without_a_path_is_refused_when_its_project_is_outside() {
+        let (dir, _) = sandbox("no-path-outside");
+        let no_path = "  manifest: local\n  config:\n    format: parquet\n";
+        bundle(&dir, "", "", API, no_path);
+        // The working directory is the folder of the Pipeline file, below its project.
+        let workdir = Workdir::open(&dir.join("work/pipelines")).unwrap();
         assert_eq!(
-            code(workdir.pipeline(&path, "/c", Use::Companion)),
+            code(workdir.derived_root(&dir.join("work/pipelines"), "/c")),
             PATH_OUTSIDE
         );
     }

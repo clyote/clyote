@@ -677,19 +677,11 @@ fn create(
                     ),
                 )]);
             }
-            let mut schema = entry
+            let schema = entry
                 .manifest
                 .get("config_schema")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            // A run can do without the directory of a `local` store, but a new Pipeline names
-            // one, so that two projects do not share the default folder.
-            if entry.connector == "local"
-                && let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut)
-                && !required.iter().any(|name| name == "path")
-            {
-                required.insert(0, json!("path"));
-            }
             Some(Resolved {
                 id: id.clone(),
                 descriptions: values_of(&schema, Role::Destination),
@@ -1095,6 +1087,15 @@ fn create(
             .and_then(Value::as_str)
     {
         wanted.extend(install::database_ignores(&args.dir, &id, path));
+    }
+    // A local destination without a path keeps its state and its tables at the project's root.
+    if destination_side
+        .as_ref()
+        .and_then(|side| clyote_core::destinations::registered(&side.id))
+        .is_some_and(|registered| registered.contract.keeps_control_on_this_machine())
+        && !destination_block.config.contains_key("path")
+    {
+        wanted.extend(["/control/".to_owned(), "/data/".to_owned()]);
     }
     let ignored = install::with_lines(
         &std::fs::read(args.dir.join(".gitignore")).unwrap_or_default(),

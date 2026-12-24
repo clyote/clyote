@@ -7,7 +7,7 @@
 //! under `<prefix>/_clyote/` as the GCS store keeps them, and its flat parts are published after the
 //! commit. The derived pipeline is defined inline in this fixture: its pipeline, its SQL and its
 //! destination, read once through a `clyote-view` source over the committed view and once through a
-//! `files` source over the published `raw/` folder.
+//! `files` source over the published `data/` folder.
 
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
@@ -765,11 +765,11 @@ fn view_source() -> String {
     )
 }
 
-/// A `files` source over the published raw folder of the surveys stream, keyed by the raw-id
+/// A `files` source over the published folder of the surveys stream, keyed by the raw-id
 /// column the origin wrote, as a deduplicating destination requires.
 fn files_source() -> String {
     format!(
-        "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: {STREAM}\n    path: gs://{ORIGIN_BUCKET}/{ORIGIN_PREFIX}/raw/{RAW_PATH}/{RAW_NAME}/\n    primary_key: [_clyote_raw_id]\n"
+        "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: {STREAM}\n    path: gs://{ORIGIN_BUCKET}/{ORIGIN_PREFIX}/data/{RAW_PATH}/{RAW_NAME}/\n    primary_key: [_clyote_raw_id]\n"
     )
 }
 
@@ -887,12 +887,12 @@ fn the_fixture_has_the_deployed_layout() {
     let world = world(&["2026-11-20", "2026-11-21"], 2);
     let raw = world
         .origin
-        .names_under(&format!("{ORIGIN_PREFIX}/raw/{RAW_PATH}/{RAW_NAME}/"));
+        .names_under(&format!("{ORIGIN_PREFIX}/data/{RAW_PATH}/{RAW_NAME}/"));
     assert!(!raw.is_empty());
     for name in &raw {
         let rest = name
             .strip_prefix(&format!(
-                "{ORIGIN_PREFIX}/raw/{RAW_PATH}/{RAW_NAME}/dt=2026-11-2"
+                "{ORIGIN_PREFIX}/data/{RAW_PATH}/{RAW_NAME}/dt=2026-11-2"
             ))
             .unwrap_or_else(|| panic!("{name} is under a dt= folder of the raw name"));
         assert!(rest.ends_with(".parquet"), "{name}");
@@ -1181,7 +1181,7 @@ fn transform_run_switched(
 fn derived_raw_parts(world: &World) -> Vec<String> {
     world
         .derived
-        .names_under("herbarium-surveys-derived/raw/derived-readings/")
+        .names_under("herbarium-surveys-derived/data/derived-readings/")
 }
 
 /// The rows of the published raw parts, in the order of their names.
@@ -1654,7 +1654,7 @@ fn a_view_failure_prints_its_component_step_and_code() {
 fn a_files_failure_prints_its_component_step_and_code() {
     let world = world(&["2026-11-21"], 1);
     world.origin.insert(
-        &format!("{ORIGIN_PREFIX}/raw/{RAW_PATH}/{RAW_NAME}/dt=2026-11-21/part-zz.parquet"),
+        &format!("{ORIGIN_PREFIX}/data/{RAW_PATH}/{RAW_NAME}/dt=2026-11-21/part-zz.parquet"),
         b"not parquet".to_vec(),
     );
     project(&world, "files", "files", &files_source());

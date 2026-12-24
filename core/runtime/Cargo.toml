@@ -23,9 +23,9 @@ aws-secrets = ["dep:clyote-aws-secrets"]
 # format crate only; no SQL engine.
 derived = ["dep:arrow", "dep:clyote-formats"]
 # GCS client and dedup sink helpers.
-gcs = ["dep:clyote-formats", "dep:clyote-gcs", "dep:clyote-gcp-auth", "dep:clyote-gcs-client"]
+gcs = ["dep:clyote-formats", "dep:clyote-gcs", "dep:clyote-gcp-auth", "dep:clyote-gcs-client", "dep:clyote-object-store"]
 # The object run path and store for the local directory destination.
-localfs = ["dep:clyote-formats", "dep:clyote-local"]
+localfs = ["dep:clyote-formats", "dep:clyote-local", "dep:clyote-object-store"]
 # The object run path alone, for a destination that brings its own client (Azure Blob Storage).
 object = ["dep:clyote-formats"]
 # Iceberg table field IDs and snapshot publication through a generic REST catalog: no Google Cloud
@@ -73,6 +73,7 @@ clyote-aws-secrets = { path = "../../providers/aws/secrets", version = "=0.3.3",
 clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.3.3", default-features = false, optional = true }
 clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.3.3", default-features = false }
 clyote-local = { path = "../../adapters/local", version = "=0.3.3", optional = true }
+clyote-object-store = { path = "../object-store", version = "=0.3.3", optional = true }
 
 [dev-dependencies]
 futures-executor = "0.3"

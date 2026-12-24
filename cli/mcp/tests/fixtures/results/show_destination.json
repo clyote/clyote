@@ -61,14 +61,14 @@
         "name": "path",
         "path": "/extract/destination/config/path",
         "type": "string",
-        "required": true,
+        "required": false,
         "secret": false,
         "default": null,
         "rules": {
           "maxLength": 2048,
           "minLength": 2
         },
-        "description": "Directory that holds the data and the control state; a relative path is inside the Pipeline's folder.",
+        "description": "Directory that holds the control state and the committed objects; a Pipeline that leaves it out keeps them in control/ and data/ of its project.",
         "flag": "--destination-value path=VALUE"
       },
       {

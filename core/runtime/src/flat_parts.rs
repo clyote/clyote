@@ -1,6 +1,7 @@
-//! Publication following a checkpoint or final commit of a GCS destination with `layout: flat_parts`: the committed objects
-//! of each selected stream are copied inside the bucket to `<prefix>/raw/<pipeline>/<stream>/`,
-//! where a plain external table reads them (see `clyote_gcs::flat_parts`).
+//! Publication following a checkpoint or final commit of a GCS or local destination with
+//! `layout: flat_parts`: the committed objects of each selected stream are copied, inside the
+//! bucket or into the local directory, to `<prefix>/data/<pipeline>/<stream>/`, where a plain
+//! external table or any other tool reads them (see `clyote_object_store::flat_parts`).
 //!
 //! The publication follows the commit and never changes the run's outcome. A publication that
 //! fails, or a process that dies between the commit and the publication, leaves the stream pending;
@@ -9,12 +10,12 @@
 use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{CommitControlPort, RunManifest, TerminalStatus};
 use clyote_core::product::env::crash_point;
-use clyote_gcs::GcsObjectStore;
-use clyote_gcs::flat_parts::{
-    EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, PublishedObjectPort,
-    StreamPublication, declares_empty_part, declares_flat_parts, flat_parts_pending,
-    publish_flat_parts,
+use clyote_object_store::flat_parts::{
+    Area, EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, NAME_TAKEN,
+    PublishedObjectPort, StreamPublication, declares_empty_part, declares_flat_parts,
+    flat_parts_pending, publish_flat_parts, published_prefix,
 };
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::budget::AfterRunBudget;
@@ -228,6 +229,99 @@ pub fn pending_event(run_id: &str, stream: Option<&str>, reason: &str) -> serde_
     })
 }
 
+/// Whether the run's destination is a local directory.
+fn is_local(loaded: &ValidatedConfiguration) -> bool {
+    #[cfg(feature = "localfs")]
+    let local = loaded.destination_type == clyote_local::LOCAL_DESTINATION_TYPE;
+    #[cfg(not(feature = "localfs"))]
+    let local = {
+        let _ = loaded;
+        false
+    };
+    local
+}
+
+/// The directory a local destination's tables and landed files lie in: the root of a destination
+/// without a `path`, else its `path`. `None` for any other destination.
+#[cfg(feature = "localfs")]
+pub(crate) fn local_base(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
+    let destination = loaded.plan.destination().filter(|_| is_local(loaded))?;
+    let root = data_root(loaded);
+    Some(root.unwrap_or_else(|| PathBuf::from(&destination.bucket)))
+}
+
+/// The root of a local destination without a `path`, which holds `control/` and `data/`.
+#[cfg(feature = "localfs")]
+pub fn data_root(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
+    clyote_core::destinations::destination_document(&loaded.destination_bytes)?
+        .get(clyote_local::DATA_ROOT_FIELD)
+        .and_then(serde_json::Value::as_str)
+        .map(PathBuf::from)
+}
+
+/// Where a person finds the tables of a local destination without a `path`:
+/// `<root>/[<prefix>/]data/<pipeline>`. `None` for any other destination and for
+/// `layout: staging`.
+#[cfg(feature = "localfs")]
+pub fn tables_folder(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
+    let root = data_root(loaded).filter(|_| declares(loaded))?;
+    let prefix = &loaded.plan.destination()?.prefix;
+    let table = published_prefix(prefix, Area::Data, &loaded.raw_path(), "_");
+    root.join(table).parent().map(std::path::Path::to_path_buf)
+}
+
+/// The store the publication copies in: the destination's bucket, or the folders of a local
+/// destination.
+type Data = Box<dyn PublishedObjectPort>;
+
+/// Opens the [`Data`] of `loaded` when called.
+fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'static str> + 'static {
+    let destination_type = loaded.destination_type.clone();
+    let bucket = loaded
+        .plan
+        .destination()
+        .map(|destination| destination.bucket.clone())
+        .unwrap_or_default();
+    #[cfg(feature = "localfs")]
+    let base = local_base(loaded);
+    move || match destination_type.as_str() {
+        #[cfg(feature = "gcs")]
+        clyote_gcs::GCS_DESTINATION_TYPE => crate::composition::gcs_client().map(|client| {
+            Box::new(clyote_gcs::GcsObjectStore::new(bucket.clone(), client)) as Data
+        }),
+        #[cfg(feature = "localfs")]
+        clyote_local::LOCAL_DESTINATION_TYPE => base
+            .as_ref()
+            .and_then(|base| {
+                clyote_local::LocalPublished::open(std::path::Path::new(&bucket), base).ok()
+            })
+            .map(|data| Box::new(data) as Data)
+            .ok_or("storage_failed"),
+        _ => Err("configuration_invalid"),
+    }
+}
+
+/// The line a stream's outcome prints for a local destination, naming the folder of its files.
+/// Nothing is said when nothing changed.
+fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> {
+    match &publication.outcome {
+        Ok(FlatPartsOutcome::Published {
+            copied, retired, ..
+        }) => Some(format!(
+            "table {folder}: files added {copied}, removed {retired}"
+        )),
+        Ok(FlatPartsOutcome::AlreadyPublished) => None,
+        Ok(FlatPartsOutcome::Stale) => Some(format!("table {folder}: a newer publication owns it")),
+        // No later run gets past a file that is in the way: say what does.
+        Err(reason) if *reason == NAME_TAKEN => Some(format!(
+            "table {folder}: not up to date ({reason}): a file there holds other rows under the next name; move the folder away and run again"
+        )),
+        Err(reason) => Some(format!(
+            "table {folder}: not up to date ({reason}); the next run of the pipeline finishes it"
+        )),
+    }
+}
+
 /// The line a stream's outcome prints.
 pub fn outcome_line(publication: &StreamPublication) -> String {
     let stream = &publication.stream;
@@ -241,7 +335,7 @@ pub fn outcome_line(publication: &StreamPublication) -> String {
         ),
         Ok(FlatPartsOutcome::AlreadyPublished) => format!("flat parts {stream}: already published"),
         Ok(FlatPartsOutcome::Stale) => {
-            format!("flat parts {stream}: a newer publication owns the raw view")
+            format!("flat parts {stream}: a newer publication owns the view")
         }
         Err(reason) => format!(
             "flat parts {stream}: publication pending ({reason}); the next run of the pipeline finishes it"
@@ -265,6 +359,10 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
     let pipeline_id = loaded.pipeline_id.clone();
     let run_id = run_id.to_owned();
     let streams = selected_streams(loaded);
+    #[cfg(feature = "localfs")]
+    let base = local_base(loaded);
+    #[cfg(not(feature = "localfs"))]
+    let base: Option<PathBuf> = None;
     let mut data = None;
     Some(Box::new(move |control, budget| {
         let deadline = Instant::now() + budget.min(TIMEOUT);
@@ -293,25 +391,24 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
             &mut budget.bound(control),
             &mut budget.bound(data),
             target,
+            base.as_deref(),
             &run_id,
         )
         .emit_pending_events();
     }))
 }
 
-pub(crate) fn gcs_checkpoint_publication(
+pub(crate) fn destination_checkpoint_publication(
     loaded: &ValidatedConfiguration,
     run_id: &str,
 ) -> Option<crate::progress::CheckpointPublication> {
-    let bucket = loaded.plan.destination()?.bucket.clone();
-    checkpoint_publication(loaded, run_id, move || {
-        crate::composition::gcs_client().map(|client| GcsObjectStore::new(bucket.clone(), client))
-    })
+    checkpoint_publication(loaded, run_id, opener(loaded))
 }
 
-/// Publish after a GCS run. An idle run with run-level commits first checks the publication
-/// record for every stream. Checkpointed runs check the view because a single run may commit
-/// several times. Opens the destination's bucket for the copies.
+/// Publish after a run. An idle run with run-level commits to a bucket first checks the
+/// publication record for every stream; a local one, whose check costs nothing, always reads the
+/// view. Checkpointed runs check the view because a single run may commit several times. Opens
+/// the destination's store for the copies.
 pub fn publish_after_run<C: CommitControlPort>(
     control: &mut C,
     loaded: &ValidatedConfiguration,
@@ -339,15 +436,11 @@ pub fn publish_after_run_within<C: CommitControlPort>(
     if manifest.status != TerminalStatus::Succeeded || !declares(loaded) {
         return AfterCommit::default();
     }
-    let Some(destination) = loaded.plan.destination() else {
-        return AfterCommit::default();
-    };
     if budget.is_exhausted() {
         return AfterCommit::pending(run_id, BUDGET_EXHAUSTED);
     }
-    match crate::composition::gcs_client() {
-        Ok(client) => {
-            let mut data = GcsObjectStore::new(destination.bucket.clone(), client);
+    match opener(loaded)() {
+        Ok(mut data) => {
             publish_after_run_with_budget(control, &mut data, loaded, manifest, run_id, budget)
         }
         Err(reason) => AfterCommit::pending(run_id, reason),
@@ -404,7 +497,10 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
     let mut control = budget.bound(control);
     let mut data = budget.bound(data);
     // A completed publication record can name this run even if a later checkpoint copy failed.
-    if loaded.commit_granularity != clyote_core::CommitGranularity::Window
+    // A local view is read on every run, so that rows rewritten without a new run, as
+    // `clyote ops migrate` does, reach the folders too.
+    if !is_local(loaded)
+        && loaded.commit_granularity != clyote_core::CommitGranularity::Window
         && let Some(idle) = &manifest.idle
         && !flat_parts_pending(
             &mut control,
@@ -416,19 +512,40 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
         return AfterCommit::default();
     }
     abort_at(ABORT_BEFORE_PUBLICATION);
-    publish_view(&mut control, &mut data, target, run_id)
+    #[cfg(feature = "localfs")]
+    let base = local_base(loaded);
+    #[cfg(not(feature = "localfs"))]
+    let base: Option<PathBuf> = None;
+    publish_view(&mut control, &mut data, target, base.as_deref(), run_id)
 }
 
+/// Publish `target` and say what became of each stream; `base` is the directory of a local
+/// destination's folders.
 fn publish_view(
     control: &mut impl CommitControlPort,
     data: &mut impl PublishedObjectPort,
     target: FlatPartsTarget<'_>,
+    base: Option<&std::path::Path>,
     run_id: &str,
 ) -> AfterCommit {
     match publish_flat_parts(control, data, target, TIMEOUT) {
         Ok(publications) => {
-            for publication in &publications {
-                eprintln!("{}", outcome_line(publication));
+            for (publication, stream) in publications.iter().zip(target.streams) {
+                match base {
+                    None => eprintln!("{}", outcome_line(publication)),
+                    Some(base) => {
+                        let folder = base.join(published_prefix(
+                            target.prefix,
+                            Area::Data,
+                            target.raw_path,
+                            &stream.dir,
+                        ));
+                        if let Some(line) = folder_line(publication, &folder.display().to_string())
+                        {
+                            clyote_core::errln!("{line}");
+                        }
+                    }
+                }
             }
             AfterCommit {
                 published: publications

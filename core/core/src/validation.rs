@@ -686,13 +686,12 @@ pub(crate) fn validate_configs(
     );
     let registered_destination = destination_kind.and_then(destinations::registered);
     if let Some(registration) = &registered_destination {
-        reject_unknown_fields(
-            destination,
-            "destination",
-            "",
+        let accepted = [
             registration.contract.allowed_fields(),
-            &mut errors,
-        );
+            registration.contract.internal_fields(),
+        ]
+        .concat();
+        reject_unknown_fields(destination, "destination", "", &accepted, &mut errors);
     }
     let pipeline_id = pipeline.get("id").and_then(Value::as_str).unwrap_or("");
     if pipeline_id.trim().is_empty() {

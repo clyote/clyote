@@ -181,6 +181,11 @@ fn location_values(
         _ => {}
     }
     let mut places = Vec::new();
+    // A local destination without a `path` writes in the root of its project.
+    if kind == "local" && fields.get("path").is_none() {
+        let root = workdir.derived_root(directory, "").ok()?;
+        return Some(vec![root.display().to_string()]);
+    }
     if let Some(bucket) = text("bucket") {
         let bucket = match fields.get("endpoint") {
             Some(endpoint) => format!("{}/{bucket}", origin(endpoint.as_str()?)?),

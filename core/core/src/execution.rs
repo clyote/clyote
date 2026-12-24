@@ -70,8 +70,8 @@ mod file_stage;
 pub use crate::file_download::{FileSinkProvider, FileStreamReport};
 pub(crate) use auth::compile_file_credential;
 pub use file_stage::{
-    AUTH_FAILURE_CIRCUIT_LIMIT, FILE_BUFFER_SLACK_BYTES, FILES_DIRECTORY, MAX_FILE_NAME_BYTES,
-    RAW_DIRECTORY,
+    AUTH_FAILURE_CIRCUIT_LIMIT, DATA_DIRECTORY, FILE_BUFFER_SLACK_BYTES, FILES_DIRECTORY,
+    MAX_FILE_NAME_BYTES, RAW_DIRECTORY,
 };
 pub(crate) use file_stage::{FileLanding, StreamFiles, column_properties, valid_layout_segment};
 mod freshness;

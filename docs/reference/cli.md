@@ -281,10 +281,9 @@ which file is the source and which one connects it.
 
 At a terminal a question shows the values a setting allows and, in brackets, the one the destination
 suggests, which Enter takes. Without a terminal, or with `--yes`, a required value of the destination
-that has a suggestion takes it, and the output says so. For `local` these are `format: parquet` and
-`path: data`, a folder beside the Pipeline file. A run can do without `path`
-([local destination](destinations/local.md)); a new Pipeline names one, so that two projects do not
-share the default folder. The commands with `--source shop` read the manifest of an
+that has a suggestion takes it, and the output says so. For `local` that is `format: parquet`. No
+`path` is written: the Pipeline then keeps its store and its tables in the project
+([where the files are](destinations/local.md#where-the-files-are)). The commands with `--source shop` read the manifest of an
 example shop, at `manifests/shop/manifest.yaml` ([one to copy](../examples/shop-transform/manifests/shop/manifest.yaml),
 whose address `https://api.example.com/v1/` is an example). With it in the bundle, this is a whole command:
 

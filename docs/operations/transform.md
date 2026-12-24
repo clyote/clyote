@@ -176,13 +176,15 @@ Its bucket then holds two areas under the prefix:
 ```text
 <prefix>/_clyote/control/pipelines/<pipeline_id>/commit-pointer.json   the commit pointer and the other control records
 <prefix>/_clyote/staging/<pipeline_id>/<run>/<attempt>/...        the committed objects the pointer names
-<prefix>/raw/<raw_path>/<raw_name>/dt=YYYY-MM-DD/part-*.parquet    the published copies (flat_parts)
+<prefix>/data/<raw_path>/<raw_name>/dt=YYYY-MM-DD/part-*.parquet   the published copies (flat_parts)
 ```
+
+A stream that an earlier release published stays in `<prefix>/raw/<raw_path>/<raw_name>/`.
 
 **Through a `view` source** (the committed view, with the commit guarantees). Copy `bucket` and `prefix` from the
 origin Pipeline's `destination.config`, and name each stream by the origin manifest's stream name, which is also the
 relation the SQL reads. `layout`, `raw_path` and `raw_name` play no part: the view reads the objects the pointer
-names, never the `raw/` copies.
+names, never the published copies.
 
 ```yaml
 # manifests/herbarium-view/manifest.yaml, over a pipeline that writes with output.prefix: herbarium
@@ -202,7 +204,7 @@ commits nothing and fails nothing. A run that is idle while the origin is busy u
 The origin's committed schema is checked for the `_clyote_*` control columns through the wrappers its
 destination adds (date partitioning, and the write mode of a stream that sets its own).
 
-**Through `files`** (any Parquet under a prefix, here the published copies). Point the stream's `path` at the raw
+**Through `files`** (any Parquet under a prefix, here the published copies). Point the stream's `path` at the published
 folder of one stream, give it the name the SQL reads, and a primary key, which a deduplicating destination
 requires: the raw-id column the origin wrote is the natural one.
 
@@ -213,7 +215,7 @@ kind: files
 format: parquet
 streams:
   - name: survey_details_query   # the relation the example SQL reads
-    path: gs://example-bucket/herbarium/raw/herbarium/surveys/
+    path: gs://example-bucket/herbarium/data/herbarium/surveys/
     primary_key:
       - _clyote_raw_id
 ```
@@ -857,8 +859,8 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   pointer exists with no mark, because a plain pipeline already has that name, or that another transform marked,
   is refused with `CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE`. Outputs written before the mark existed are refused the
   same way, and need their ID marked by hand or a new pipeline ID.
-- A new pipeline ID over an older pipeline's raw folder is refused, not merged. With `layout: flat_parts`, each
-  output publishes into `raw/<raw_path>/<table>/`, and the first output that publishes there owns the folder
+- A new pipeline ID over an older pipeline's published folder is refused, not merged. With `layout: flat_parts`, each
+  output publishes into `data/<raw_path>/<table>/` (`raw/` for what an earlier release published), and the first output that publishes there owns the folder
   (`owners/<raw_path>/<table>.json` names its output pipeline ID). A new pipeline ID gives every output a new
   ID, so its output run finds the folder owned by the old ID and stops before it writes, and the input run fails in
   its deduplicating finish with `CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED` (failure kind `configuration`). The marker is

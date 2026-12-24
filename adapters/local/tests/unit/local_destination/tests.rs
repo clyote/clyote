@@ -156,3 +156,52 @@ fn a_relative_path_is_bound_to_the_document_and_parent_traversal_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_destination_without_a_path_keeps_control_and_data_in_the_project() {
+    let project = std::env::temp_dir().join(format!("clyote-local-root-{}", std::process::id()));
+    let document = project.join("pipelines/orders/pipeline.yaml");
+    std::fs::create_dir_all(document.parent().unwrap()).unwrap();
+    // `CLYOTE_CONFIG_DIR` wins over the project, when the test's environment sets it.
+    let root = clyote_core::home::Folders::of_process()
+        .local_root(&document)
+        .unwrap();
+    let mut destination = json!({"type": "local", "format": "parquet"});
+    LocalDestinationContract.default_settings("orders", Some(&document), &mut destination);
+    assert_eq!(
+        destination["path"],
+        root.join("control/orders").to_str().unwrap()
+    );
+    assert_eq!(destination["data_root"], root.to_str().unwrap());
+    assert_eq!(destination["layout"], "flat_parts");
+    assert!(LocalDestinationContract.files_in_data_folders(&destination));
+    // With the fields the Pipeline gives, what was derived validates as a written path does.
+    destination["write_mode"] = json!("append");
+    destination["schema"] = json!({"type": "object", "properties": {"id": {"type": "integer"}}});
+    assert_eq!(codes(&destination), []);
+    let mut staging = json!({"type": "local", "format": "parquet", "layout": "staging"});
+    LocalDestinationContract.default_settings("orders", Some(&document), &mut staging);
+    assert_eq!(staging["layout"], "staging");
+    // A written path means what it did before: nothing is added.
+    let mut written = json!({"type": "local", "path": "data"});
+    LocalDestinationContract.default_settings("orders", Some(&document), &mut written);
+    assert_eq!(written, json!({"type": "local", "path": "data"}));
+    assert!(!LocalDestinationContract.files_in_data_folders(&written));
+    std::fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
+fn a_data_root_that_is_not_the_stores_is_refused() {
+    let mut chosen = document();
+    chosen["data_root"] = json!("/srv/elsewhere");
+    assert_eq!(
+        codes(&chosen),
+        [("CLY-DESTINATION-PATH-INVALID", "/data_root".to_owned())]
+    );
+    let mut layout = document();
+    layout["layout"] = json!("tables");
+    assert_eq!(
+        codes(&layout),
+        [("CLY-DESTINATION-LAYOUT-INVALID", "/layout".to_owned())]
+    );
+}

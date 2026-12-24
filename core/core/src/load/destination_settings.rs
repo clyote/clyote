@@ -38,8 +38,9 @@ pub(super) fn parse_destination(
     Ok(destination)
 }
 
-/// Give the merged `destination` of `pipeline` the settings its adapter has a default for.
-pub(super) fn default_settings(pipeline: &Value, destination: &mut Value) {
+/// Give the merged `destination` of `pipeline`, in the file `document`, the settings its adapter
+/// has a default for.
+pub(super) fn default_settings(pipeline: &Value, document: Option<&Path>, destination: &mut Value) {
     let Some(id) = pipeline.get("id").and_then(Value::as_str) else {
         return;
     };
@@ -48,7 +49,9 @@ pub(super) fn default_settings(pipeline: &Value, destination: &mut Value) {
         .and_then(Value::as_str)
         .and_then(crate::destinations::registered);
     if let Some(registered) = registered {
-        registered.contract.default_settings(id, destination);
+        registered
+            .contract
+            .default_settings(id, document, destination);
     }
 }
 
@@ -65,7 +68,7 @@ pub(super) fn with_defaults(
         Value::String(destination_type.to_owned()),
     );
     let mut destination = Value::Object(destination);
-    default_settings(pipeline, &mut destination);
+    default_settings(pipeline, None, &mut destination);
     let Value::Object(mut defaulted) = destination else {
         return config.clone();
     };

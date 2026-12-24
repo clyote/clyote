@@ -7,11 +7,11 @@ someone called them; with the `maintenance` block they run inside the service, o
 | --- | --- | --- |
 | Staging | Staged objects under `[<prefix>/]_clyote/staging/<pipeline>/` that no committed view or history references, older than `min_age_seconds` | `clyote ops clean` |
 | Run index | Run index objects no commit pointer reaches, older than `min_age_seconds` | `clyote ops history index --collect` |
-| Flat parts | For `layout: flat_parts`, published names under `[<prefix>/]raw/<raw_path>/<raw_name>/` outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts --prune` |
+| Flat parts | For `layout: flat_parts`, published names under `[<prefix>/]data/<raw_path>/<raw_name>/` (`raw/` for what an earlier release published) outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts --prune` |
 
 The block is off by default. Control records and staging live under `[<prefix>/]_clyote/`, extracted
-data under `[<prefix>/]raw/` (see the [raw layout](../architecture/bigquery-readable-raw-layout-2026-11-20.md)).
-The tick never deletes a file in `raw/` that a committed view references: a published name is removed only
+data under `[<prefix>/]data/`, or `raw/` (see the [raw layout](../architecture/bigquery-readable-raw-layout-2026-11-20.md)).
+The tick never deletes a published file that a committed view references: a published name is removed only
 when it lies outside the stream's current list, and a staged object is removed only when nothing
 references it.
 
@@ -58,7 +58,7 @@ not.
 - **Order.** Staging, then the run index, then flat parts, then landed files. One collector failing does not
   stop the next.
 - **Landed files.** When a selected stream of the pipeline declares a `files` block, the tick also collects
-  orphan raw files: objects under `raw/<raw_path>/_files/<raw_name>/` that no committed row names in
+  orphan raw files: objects under `raw/<raw_path>/_files/<raw_name>/` (`data/<raw_path>/_files/<raw_name>/` in a `local` destination without `path`) that no committed row names in
   `_clyote_file_path`. The collector reads the file column of the committed parts (by projection, one part at a
   time) before it deletes anything, and a deadline, a stop or an unreadable part ends it with nothing deleted. A
   file is collected only when it was last updated at least seven days ago, whatever `min_age_seconds` says: a
@@ -145,7 +145,7 @@ ask at, so it passes `--yes`.
 ## Empty views with `layout: flat_parts` (`empty_part: true`)
 
 When a stream legitimately returns zero rows (such as reference lists empty in an organization),
-`layout: flat_parts` normally writes no object under `raw/<raw_path>/<raw_name>/`, causing
+`layout: flat_parts` normally writes no object under `data/<raw_path>/<raw_name>/`, causing
 BigQuery external table queries over that folder to fail with `matched no files`. Setting
 `empty_part: true` on a GCS destination with `layout: flat_parts` and `format: parquet` (enabled in
 the Herbarium example destinations) makes `clyote run`, `clyote serve` maintenance, and

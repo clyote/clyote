@@ -917,11 +917,13 @@ pub(super) fn extract(
                         elapsed: started.elapsed(),
                         destination: (
                             manifest.configuration.destination_type.as_str().to_owned(),
-                            manifest
-                                .configuration
-                                .destination_bucket
-                                .as_str()
-                                .to_owned(),
+                            tables_folder(&loaded).unwrap_or_else(|| {
+                                manifest
+                                    .configuration
+                                    .destination_bucket
+                                    .as_str()
+                                    .to_owned()
+                            }),
                         ),
                     });
                 }
@@ -944,6 +946,18 @@ pub(super) fn extract(
         break;
     }
     EXIT_SUCCESS
+}
+
+/// The folder a person finds the tables in, for a local destination without a `path`: its
+/// directory is the one of Clyote's own store.
+#[cfg(feature = "localfs")]
+fn tables_folder(loaded: &clyote_core::ValidatedConfiguration) -> Option<String> {
+    clyote_runtime::flat_parts::tables_folder(loaded).map(|folder| folder.display().to_string())
+}
+
+#[cfg(not(feature = "localfs"))]
+fn tables_folder(_loaded: &clyote_core::ValidatedConfiguration) -> Option<String> {
+    None
 }
 
 /// The end of a run as a person reads it: the rows of each stream, the time, the destination and

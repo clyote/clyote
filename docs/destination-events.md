@@ -183,16 +183,16 @@ history entry, so its publication moves the cursor past it and sends nothing.
 ## What an event announces
 
 An event announces rows that a commit made visible. It does not reference a raw snapshot, and it does not name the
-parts of `raw/` that hold those rows. With `layout: flat_parts`, this is what a consumer sees:
+parts of `data/` that hold those rows. With `layout: flat_parts`, this is what a consumer sees (a stream that an earlier release published is in `raw/`, not `data/`):
 
-- The `raw/` folder of an `overwrite` stream holds the latest completed view of the stream. It does not hold one
+- The `data/` folder of an `overwrite` stream holds the latest completed view of the stream. It does not hold one
   folder per run.
-- While a publication runs, `raw/` trails the commit pointer. It can hold parts of two generations at once.
-- A publication that catches up after a failed copy can release the events of earlier runs after `raw/` already holds
+- While a publication runs, `data/` trails the commit pointer. It can hold parts of two generations at once.
+- A publication that catches up after a failed copy can release the events of earlier runs after `data/` already holds
   a newer view. The events of both runs are still published, once, and the rows that an earlier event announces can
-  be replaced in `raw/` by then.
+  be replaced in `data/` by then.
 
-Treat an event as a signal to read `raw/` again in full. The view that you read is the latest completed one, not the
+Treat an event as a signal to read `data/` again in full. The view that you read is the latest completed one, not the
 view of the run that sent the event. See [Delivery guarantees](reference/delivery-guarantees.md#gcs-raw-files-and-events).
 
 A call that a deadline cut may still have been applied. The next run finds a flat part or an Iceberg snapshot it

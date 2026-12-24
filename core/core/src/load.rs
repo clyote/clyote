@@ -989,9 +989,12 @@ fn load_resolved_documents(
                     failure
                 }
             })?;
+        let in_data_folders = destinations::registered(&destination_type)
+            .is_some_and(|found| found.contract.files_in_data_folders(&destination));
         file_landing::attach_file_landing(
             &mut plan,
             &crate::raw_names::raw_path_of(&destination, &pipeline_id),
+            in_data_folders,
             &pipeline,
             file_selections,
         )?;

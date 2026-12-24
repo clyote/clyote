@@ -660,7 +660,7 @@ fn merged_from_blocks(
     let has_destination = destination_type.is_some();
     let destination_type = destination_type.unwrap_or_default();
     let mut merged = merge_pipeline_blocks(&pipeline, &destination_type);
-    super::destination_settings::default_settings(&pipeline, &mut merged.destination);
+    super::destination_settings::default_settings(&pipeline, Some(path), &mut merged.destination);
     if has_destination && let Some(settings) = crate::settings::of_pipeline(path)? {
         settings.apply_to_destination(&destination_type, &mut merged.destination);
     }
@@ -962,7 +962,7 @@ fn stage_destination(
     let pipeline = json!({"destination": block});
     let mut destination = merge_pipeline_blocks(&pipeline, &connector).destination;
     // A stage is written by its Pipeline, so a default of the destination is that Pipeline's.
-    super::destination_settings::default_settings(whole, &mut destination);
+    super::destination_settings::default_settings(whole, Some(document_path), &mut destination);
     if let Some(settings) = crate::settings::of_pipeline(document_path)? {
         settings.apply_to_destination(&connector, &mut destination);
     }

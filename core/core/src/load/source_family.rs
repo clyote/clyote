@@ -348,6 +348,7 @@ pub(super) fn load_registered_source(
         // A table destination declares no per-stream schema of its own, and a stage's output
         // tables still need theirs.
         .chain((transform && !object_storage).then_some("stream_schemas"))
+        .chain(registration.contract.internal_fields().iter().copied())
         .collect::<Vec<_>>();
     reject_unknown_fields(&destination, "destination", "", &fields, &mut errors);
     let selections = source_plan

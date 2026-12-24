@@ -97,3 +97,63 @@ fn defaults_keep_the_pipeline_and_the_stream_names() {
         "sales.orders%20v2"
     );
 }
+
+#[test]
+fn a_usual_name_is_its_own_folder() {
+    for name in [
+        "orders",
+        "customers-2024",
+        "crm.contacts",
+        "order%20lines",
+        "_private",
+        "-x",
+        &"a".repeat(128),
+    ] {
+        assert_eq!(folder_name(name), name);
+    }
+}
+
+#[test]
+fn a_name_never_leaves_its_folder_or_takes_a_reserved_one() {
+    for (name, folder) in [
+        ("", "~"),
+        (".", "~2E"),
+        ("..", "~2E~2E"),
+        ("../orders", "~2E.~2Forders"),
+        ("a/b", "a~2Fb"),
+        ("a\\b", "a~5Cb"),
+        ("a b", "a~20b"),
+        ("a~2Fb", "a~7E2Fb"),
+        ("orders.", "orders~2E"),
+        (".orders", "~2Eorders"),
+        ("_files", "~5Ffiles"),
+        ("_FILES", "~5FFILES"),
+        ("con", "~63on"),
+        ("NUL.txt", "~4EUL.txt"),
+        ("com1", "~63om1"),
+        ("LPT9", "~4CPT9"),
+        ("console", "console"),
+        ("com10", "com10"),
+        ("é", "~C3~A9"),
+    ] {
+        assert_eq!(folder_name(name), folder, "{name}");
+    }
+}
+
+#[test]
+fn a_long_name_is_cut_and_stays_its_own() {
+    let long = "a".repeat(500);
+    let other = format!("{long}b");
+    let folder = folder_name(&long);
+    assert_eq!(folder.len(), MAX_FOLDER_NAME_BYTES);
+    assert!(
+        folder.starts_with("aaaa") && folder.contains("~~"),
+        "{folder}"
+    );
+    assert_ne!(folder, folder_name(&other));
+    // The cut never splits an escape, and the longest escapes still fit.
+    let slashes = folder_name(&"/".repeat(100));
+    assert!(slashes.len() <= MAX_FOLDER_NAME_BYTES, "{slashes}");
+    let kept = slashes.split("~~").next().unwrap().len();
+    assert!(kept.is_multiple_of(3), "{slashes}");
+}

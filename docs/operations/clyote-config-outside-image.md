@@ -210,8 +210,8 @@ The same bundle can live outside a bucket. `CLYOTE_CONFIG_DIR` names the local r
 | Folder | What it holds |
 |---|---|
 | `config/` | The bundle: `pipelines/` and `manifests/`. A bare name resolves here. |
-| `control/` | The control area of the root, with the child names of `_clyote/control/`. |
-| `data/` | The store of a `local` destination that names no `path`, one folder for each Pipeline ID. |
+| `control/` | The control area of the root, with the child names of `_clyote/control/`, and the store of each `local` destination that names no `path`, in `control/<pipeline id>/`. |
+| `data/` | The tables of those destinations, `data/<pipeline id>/<table>/`, as files any tool reads. |
 
 ```sh
 clyote run orders         # ~/.clyote/config/pipelines/orders.yaml
@@ -222,11 +222,11 @@ A name is looked up in `pipelines/` of the current directory first, then in the 
 - Clyote creates a folder of the root only when a run writes there. `validate`, `sample` and `--plan` create nothing.
 - A folder it creates there is for its owner alone (mode 0700).
 - A symbolic link that takes a store out of the home folder, or out of `CLYOTE_CONFIG_DIR`, is refused.
-- A `local` destination without `path` writes to `data/<pipeline id>`, with its control records beside the data. Two projects with a Pipeline of the same ID share that folder, its cursor included. Give each a `path`, or an ID of its own. In a container the folder is lost when the container ends, so name a `path` on a volume, or use a bucket or a database.
+- A `local` destination without `path` writes `control/<pipeline id>/` and `data/<pipeline id>/` of the root. A Pipeline in a `pipelines/` folder of a project uses the project as its root instead; see [Where the files are](../reference/destinations/local.md#where-the-files-are). In a container the folders are lost when the container ends, so name a `path` on a volume, or use a bucket or a database.
 - A run whose destination is a bucket or a database keeps its control records there, also when it starts on your machine. Clyote never moves them to a local store.
 - A Pipeline read from a bucket cannot name a `local` destination, with or without `path`.
-- A tool of `clyote mcp` that writes refuses a `local` destination without `path`, because it may write only inside `--workdir`.
-- Without `HOME` and `CLYOTE_CONFIG_DIR` there is no default store, and a Pipeline without `path` is refused (`CLY-DESTINATION-PATH-REQUIRED`).
+- A tool of `clyote mcp` that writes takes a `local` destination without `path` only when its root is inside `--workdir`.
+- A Pipeline that is in no project needs `HOME` or `CLYOTE_CONFIG_DIR` when it leaves `path` out; without them it is refused (`CLY-DESTINATION-PATH-REQUIRED`).
 
 Earlier releases used `$XDG_CONFIG_HOME/clyote`, then `~/.config/clyote`. While `~/.clyote` has no
 `config/`, Clyote still reads `config/` of that former folder and says so on stderr, with the

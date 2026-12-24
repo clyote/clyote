@@ -255,13 +255,12 @@ fn the_path_codes_of_the_table_are_the_codes_validate_gives() {
         assert_ne!(changed, original);
         let path = scratch.bundle().join(PIPELINE);
         fs::write(&path, changed).unwrap();
-        // With no home folder there is no default store, so a missing `path` is refused.
+        // A relative `CLYOTE_CONFIG_DIR` names no root to derive a missing `path` from.
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["--json", "validate", "--pipeline"])
             .arg(&path)
             .current_dir(scratch.bundle())
-            .env_remove("HOME")
-            .env_remove("CLYOTE_CONFIG_DIR")
+            .env("CLYOTE_CONFIG_DIR", "relative")
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(2), "{output:?}");

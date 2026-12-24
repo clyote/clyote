@@ -10,6 +10,9 @@
 //! `[A-Za-z0-9_-]`, as its staged directory spells it). The manifest's own stream names are never
 //! changed. A name is one path segment of letters, digits, `.`, `_` and `-` that starts with a
 //! letter or a digit, so it can never be `_clyote`, `_files` or a dot segment.
+//!
+//! In the readable folders (`data/<raw_path>/<raw_name>/`) each name is one folder, spelled by
+//! [`folder_name`].
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -30,6 +33,70 @@ pub fn valid_raw_segment(name: &str) -> bool {
         && bytes
             .iter()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+/// The longest folder name [`folder_name`] writes, in bytes.
+pub const MAX_FOLDER_NAME_BYTES: usize = 128;
+/// Hex digits of the name's SHA-256 that end a folder name cut at the longest length.
+const FOLDER_DIGEST_DIGITS: usize = 16;
+
+/// The folder that holds what `name` (a raw path, a raw name or a pipeline ID) names, on any file
+/// system: one segment, never `.`, `..`, `_files` or a name Windows reserves, at most
+/// [`MAX_FOLDER_NAME_BYTES`] long, and different for every different name.
+///
+/// A usual name is kept as it is. A byte outside `[A-Za-z0-9._%-]`, a leading or trailing dot and
+/// the first byte of a reserved name are written `~XX`; a lone `~` is the empty name. A name too
+/// long ends `~~<digest of the name>`, which no shorter name can spell, since `~` is otherwise
+/// followed by two hex digits.
+///
+/// Two names that differ only in letter case stay two names here. Where the file system would make
+/// them one folder, the folder is refused when it is claimed.
+#[must_use]
+pub fn folder_name(name: &str) -> String {
+    if name.is_empty() {
+        return "~".to_owned();
+    }
+    let reserved = reserved_folder_name(name);
+    let last = name.len() - 1;
+    let mut units = Vec::with_capacity(name.len());
+    for (at, byte) in name.bytes().enumerate() {
+        let kept = (byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'%' | b'-' | b'.'))
+            && !(byte == b'.' && (at == 0 || at == last))
+            && !(reserved && at == 0);
+        units.push(if kept {
+            char::from(byte).to_string()
+        } else {
+            format!("~{byte:02X}")
+        });
+    }
+    let folder = units.concat();
+    if folder.len() <= MAX_FOLDER_NAME_BYTES {
+        return folder;
+    }
+    let digest = crate::digest::sha256_hex(name.as_bytes());
+    let room = MAX_FOLDER_NAME_BYTES - FOLDER_DIGEST_DIGITS - 2;
+    let mut cut = String::new();
+    for unit in units {
+        if cut.len() + unit.len() > room {
+            break;
+        }
+        cut.push_str(&unit);
+    }
+    format!("{cut}~~{}", &digest[..FOLDER_DIGEST_DIGITS])
+}
+
+/// `_files` holds a pipeline's landed files, and Windows reserves the device names, with or
+/// without an extension, in any letter case.
+fn reserved_folder_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+    let numbered = |device: &str| {
+        stem.strip_prefix(device)
+            .is_some_and(|rest| rest.len() == 1 && rest.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    name.eq_ignore_ascii_case("_files")
+        || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || numbered("COM")
+        || numbered("LPT")
 }
 
 /// The folder a stream publishes under when its entry names none: its name (or
@@ -74,8 +141,8 @@ pub fn stream_entry<'a>(
         })
 }
 
-/// The control path of the owner marker of one raw folder, `raw/<raw_path>/<raw_name>/`: the
-/// first pipeline and stream that publish there.
+/// The control path of the owner marker of one folder, `<raw_path>/<raw_name>/` under `data/` or
+/// `raw/`: the first pipeline and stream that publish there.
 pub fn owner_marker_path(raw_path: &str, raw_name: &str) -> String {
     format!("owners/{raw_path}/{raw_name}.json")
 }
@@ -83,12 +150,15 @@ pub fn owner_marker_path(raw_path: &str, raw_name: &str) -> String {
 /// Why a run may not publish to a raw folder: another pipeline or stream owns it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RawFolderClaim {
-    /// `raw/<raw_path>/<raw_name>/` belongs to `owner` (pipeline ID and stream key).
+    /// `<raw_path>/<raw_name>/` belongs to `owner` (pipeline ID and stream key).
     Owned {
         folder: String,
         owner_pipeline: String,
         owner_stream: String,
     },
+    /// `<raw_path>/<raw_name>/` differs only in letter case from a folder that is there, and the
+    /// two are one folder on macOS and Windows.
+    LetterCase { folder: String, existing: String },
     /// The control store could not be read or written, or holds an unreadable marker.
     Unavailable,
 }
@@ -105,7 +175,11 @@ impl std::fmt::Display for RawFolderClaim {
                 owner_stream,
             } => write!(
                 f,
-                "{RAW_FOLDER_OWNED}: raw/{folder}/ belongs to pipeline {owner_pipeline}, stream {owner_stream}; give this pipeline its own raw_path or the stream its own raw_name"
+                "{RAW_FOLDER_OWNED}: the folder {folder}/ belongs to pipeline {owner_pipeline}, stream {owner_stream}; give this pipeline its own raw_path or the stream its own raw_name"
+            ),
+            Self::LetterCase { folder, existing } => write!(
+                f,
+                "{RAW_FOLDER_OWNED}: the folder {folder}/ differs only in letter case from {existing}/, which is one folder on macOS and Windows; give the pipeline its own raw_path or the stream its own raw_name"
             ),
             Self::Unavailable => f.write_str("raw_folder_claim_unavailable"),
         }
