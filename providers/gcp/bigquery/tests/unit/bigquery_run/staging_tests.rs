@@ -700,6 +700,7 @@ fn cancelling_after_batches_were_staged_publishes_nothing_and_deletes_the_stagin
 
 #[test]
 fn a_run_says_that_a_table_starts_for_a_stream_with_no_commit_in_the_control_store() {
+    use crate::bigquery_control::BigQueryTableRef;
     use clyote_core::commit::{CommitPointer, StateResetAudit};
     let targets = [(
         "items".to_owned(),
