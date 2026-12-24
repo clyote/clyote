@@ -15,12 +15,17 @@
 mod fixture_pipeline;
 
 use clyote_core::commit::{
-    CommitControlPort, RunFailure, RunManifest, TerminalStatus, run_outcome_state,
+    CasResult, CollectOptions, CommitControlPort, CommitError, CommitPointer, HistoryReadContext,
+    ObjectRef, POINTER_SCHEMA_VERSION_RUN_INDEX, RunFailure, RunManifest, TerminalStatus,
+    VersionedObject, collect_run_index, pointer_path, repair_superseded_path, run_outcome_state,
+    settle_superseded, write_superseded,
 };
+use clyote_core::destinations::{DeclaredControl, StoreAccess, StoreRequest};
 use clyote_core::execution::{
-    CancellationPort, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, SecretPort,
-    SecretValue, SystemClock,
+    CancellationPort, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, SecretBackend,
+    SecretPort, SecretValue, SystemClock,
 };
+use clyote_object_store::{ObjectStore, StorageClient};
 use clyote_postgres::destination::{
     DestinationConfig, PgControlStore, postgres_run_lease_policy, register_destination,
     run_postgres_with_ports,
@@ -2595,4 +2600,211 @@ fn a_table_with_both_column_names_is_refused_and_no_table_changes() {
         world.schema
     ));
     assert_eq!(columns[1][0].as_deref(), Some(RETIRED_PAYLOAD_COLUMN));
+}
+
+// ---- a `control` block on this server, for a bucket ------------------------------------------
+
+/// The objects of a bucket, by name, with their generations: what the commit protocol and the
+/// cleaning of a bucket ask of its client.
+#[derive(Clone, Default)]
+struct Bucket(Arc<Mutex<Objects>>);
+
+/// The generation and the bytes of each object, by name.
+type Objects = BTreeMap<String, (u64, Vec<u8>)>;
+
+impl StorageClient for Bucket {
+    fn check_write_access(&mut self, _: &str, _: Duration) -> Result<(), ExecutionError> {
+        Ok(())
+    }
+
+    fn put(
+        &mut self,
+        _: &str,
+        object: &str,
+        data: Vec<u8>,
+        _: Duration,
+    ) -> Result<u64, ExecutionError> {
+        self.0.lock().unwrap().insert(object.to_owned(), (1, data));
+        Ok(1)
+    }
+
+    fn read_control(
+        &mut self,
+        _: &str,
+        object: &str,
+        _: Duration,
+    ) -> Result<Option<VersionedObject>, CommitError> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .get(object)
+            .map(|(generation, bytes)| VersionedObject {
+                generation: *generation,
+                bytes: bytes.clone(),
+            }))
+    }
+
+    fn compare_exchange_control(
+        &mut self,
+        _: &str,
+        object: &str,
+        expected: Option<u64>,
+        data: Vec<u8>,
+        _: Duration,
+    ) -> Result<CasResult, CommitError> {
+        let mut objects = self.0.lock().unwrap();
+        let held = objects.get(object).map(|(generation, _)| *generation);
+        if held != expected {
+            return Ok(CasResult::Conflict);
+        }
+        let generation = held.unwrap_or(0) + 1;
+        objects.insert(object.to_owned(), (generation, data));
+        Ok(CasResult::Written { generation })
+    }
+
+    fn verify_output_control(
+        &mut self,
+        _: &str,
+        _: &ObjectRef,
+        _: Duration,
+    ) -> Result<(), CommitError> {
+        Ok(())
+    }
+
+    fn delete_generation(
+        &mut self,
+        _: &str,
+        object: &str,
+        generation: u64,
+        _: Duration,
+    ) -> Result<bool, CommitError> {
+        let mut objects = self.0.lock().unwrap();
+        let held = objects.get(object).map(|(held, _)| *held);
+        if held == Some(generation) {
+            objects.remove(object);
+        }
+        Ok(held == Some(generation))
+    }
+}
+
+struct ControlSecret;
+
+impl SecretBackend for ControlSecret {
+    fn access(&mut self, resource: &str, _: Duration) -> Result<SecretValue, ExecutionError> {
+        Ok(SecretValue {
+            version: format!("{resource}@1"),
+            value: password(),
+        })
+    }
+}
+
+/// A bucket whose control records a `control` block keeps on this server: the file a replacing
+/// repair superseded leaves the bucket, its entry leaves the table, and an old run index row is
+/// collected.
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_postgres_control_location_lets_the_bucket_be_cleaned() {
+    let timeout = Duration::from_secs(10);
+    let world = World::new("cleaning");
+    let block = serde_json::to_vec(&json!({
+        "type": "postgres",
+        "host": "127.0.0.1",
+        "port": world.port,
+        "database": "clyote_test",
+        "username": "clyote_test",
+        "secret": PASSWORD_REFERENCE,
+        "ssl_mode": "disable",
+        "target_schema": world.schema,
+    }))
+    .unwrap();
+    let records = clyote_core::destinations::runtime("postgres")
+        .expect("register_destination registers the runtime")
+        .open_control_store(StoreRequest {
+            destination_bytes: &block,
+            bucket: "",
+            prefix: "",
+            access: StoreAccess::Create,
+            secrets: &|| Ok(Box::new(ControlSecret)),
+        })
+        .unwrap()
+        .unwrap();
+    let bucket = Bucket::default();
+    let mut store = ObjectStore::new("data".to_owned(), bucket.clone()).with_declared_control(
+        Some(DeclaredControl {
+            records: Box::new(records),
+            location: "postgres://127.0.0.1/clyote_test".to_owned(),
+            place: json!({"type": "postgres"}),
+            data_prefix: String::new(),
+        }),
+    );
+    assert!(store.collects_objects());
+
+    // One file a replacing repair superseded: its entry is a row, the file is in the bucket.
+    let replaced = "_clyote/staging/p/run-1/items/part-0.jsonl";
+    bucket
+        .clone()
+        .put("data", replaced, b"{}".to_vec(), timeout)
+        .unwrap();
+    let object = ObjectRef {
+        path: replaced.to_owned(),
+        generation: 1,
+        sha256: "0".repeat(64),
+        bytes: 2,
+        records: 1,
+    };
+    write_superseded(&mut store, "p", "repair-1", "items", &[object], timeout).unwrap();
+    let settled = settle_superseded(&mut store, "p", timeout).unwrap();
+    assert_eq!((settled.deleted, settled.still_in_view), (1, 0));
+    assert!(!bucket.0.lock().unwrap().contains_key(replaced));
+    let record = store
+        .read(&repair_superseded_path("p"), timeout)
+        .unwrap()
+        .unwrap();
+    let record: Value = serde_json::from_slice(&record.bytes).unwrap();
+    assert_eq!(record["objects"], json!([]));
+
+    // An index object no pointer reaches, older than any run could still need.
+    let pointer = serde_json::to_vec(&CommitPointer {
+        schema_version: POINTER_SCHEMA_VERSION_RUN_INDEX,
+        ..CommitPointer::default()
+    })
+    .unwrap();
+    store
+        .compare_and_swap(&pointer_path("p"), None, pointer, timeout)
+        .unwrap();
+    let old = format!("pipelines/p/run-index/root-1-{}.json", "a".repeat(64));
+    store
+        .create_immutable(&old, b"{}".to_vec(), timeout)
+        .unwrap();
+    admin()
+        .execute(
+            &format!(
+                "UPDATE \"{}\".clyote_control_objects SET updated_at = now() - interval '2 days' \
+                 WHERE strpos(path, '/run-index/') > 0",
+                world.schema
+            ),
+            &[],
+        )
+        .unwrap();
+    let options = CollectOptions {
+        min_age: Duration::from_secs(24 * 3600),
+        lease_ttl: Duration::from_secs(60),
+        apply: true,
+        max_deletes: 10,
+        max_listed: 100,
+    };
+    let mut history = HistoryReadContext::new(timeout, None);
+    let report = collect_run_index(
+        &mut store,
+        "p",
+        &options,
+        chrono::Utc::now(),
+        timeout,
+        &mut history,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!((report.listed_objects, report.deleted_objects), (1, 1));
+    assert!(store.read(&old, timeout).unwrap().is_none());
 }

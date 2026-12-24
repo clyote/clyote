@@ -18,7 +18,8 @@ pub(crate) struct ResetArgs {
 enum ResetCommand {
     /// Clear the state of exactly one stream and release its committed identity.
     ///
-    /// It always needs the stream: name it as PIPELINE.STREAM.
+    /// It needs the stream, named as PIPELINE.STREAM. With `--start-over` it takes the Pipeline
+    /// alone.
     State {
         #[command(flatten)]
         name: PipelineName,
@@ -36,27 +37,46 @@ pub(crate) fn run(args: ResetArgs, json: bool) -> ExitCode {
         .and_then(|()| pipeline_arg::require(args.pipeline.clone(), COMMAND))
     {
         Ok(pipeline) => match args.given.take() {
+            Some(_) if args.start_over => {
+                Refused::Said(takes_no_stream(COMMAND, &name, &pipeline)).print(json)
+            }
             Some(stream) => {
                 args.stream = stream;
                 state::reset_state(args, json)
             }
+            None if args.start_over => state::reset_state(args, json),
             None => Refused::Said(needs_stream(COMMAND, &name, &pipeline)).print(json),
         },
         Err(code) => code,
     }
 }
 
-/// What `repair` and `reset state` answer when no stream is named: the form to write, with the
-/// streams of the Pipeline.
-pub(super) fn needs_stream(command: &str, name: &PipelineName, path: &Path) -> String {
+/// What `reset state --start-over` answers when a stream is named beside it.
+fn takes_no_stream(command: &str, name: &PipelineName, path: &Path) -> String {
     let document = clyote_core::read_document_value(path, "pipeline").unwrap_or_default();
-    let pipeline = name
-        .values()
+    let cli = clyote_core::product::command::CLI;
+    format!(
+        "`--start-over` starts the whole Pipeline over, not one stream: name the Pipeline alone, \
+         `{cli} {command} {} --start-over`.",
+        pipeline_word(name, &document)
+    )
+}
+
+/// The word that names the Pipeline in a command a message asks to write.
+fn pipeline_word(name: &PipelineName, document: &serde_json::Value) -> String {
+    name.values()
         .into_iter()
         .next()
         .filter(|word| !word.contains(['/', '.']))
         .or_else(|| document["id"].as_str().map(str::to_owned))
-        .unwrap_or_else(|| "PIPELINE".to_owned());
+        .unwrap_or_else(|| "PIPELINE".to_owned())
+}
+
+/// What `repair` and `reset state` answer when no stream is named: the form to write, with the
+/// streams of the Pipeline.
+pub(super) fn needs_stream(command: &str, name: &PipelineName, path: &Path) -> String {
+    let document = clyote_core::read_document_value(path, "pipeline").unwrap_or_default();
+    let pipeline = pipeline_word(name, &document);
     let streams: Vec<String> = document["streams"]
         .as_array()
         .into_iter()

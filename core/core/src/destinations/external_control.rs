@@ -147,6 +147,16 @@ impl ControlLocation {
         &self.destination_type
     }
 
+    /// The schema of a location in a database: `target_schema`, or the one a block that names
+    /// none takes.
+    #[must_use]
+    pub fn database_schema(&self) -> &str {
+        self.document
+            .get("target_schema")
+            .and_then(Value::as_str)
+            .unwrap_or(CONTROL_DATABASE_SCHEMA)
+    }
+
     /// The bucket the location names, when it is a bucket of the store `bucket_type` and has no
     /// prefix: the same place a configured control bucket of that name is.
     #[must_use]
@@ -195,6 +205,7 @@ impl ControlLocation {
     /// # Errors
     /// The path in the destination document and a stable message.
     pub fn check(&self) -> Result<(), (&'static str, &'static str)> {
+        self.check_address()?;
         let Some(runtime) =
             super::runtime(&self.destination_type).filter(|runtime| runtime.opens_store())
         else {
@@ -206,6 +217,22 @@ impl ControlLocation {
             ));
         };
         runtime.check_control_location(&self.document)
+    }
+
+    /// Refuse an `endpoint` that holds more than the address of a server, whether or not this
+    /// build has the store: no client takes it, and a credential written there would stay in the
+    /// document. The value is not repeated.
+    ///
+    /// # Errors
+    /// The path in the destination document and a stable message.
+    pub(crate) fn check_address(&self) -> Result<(), (&'static str, &'static str)> {
+        match self.document.get("endpoint").and_then(Value::as_str) {
+            Some(endpoint) if endpoint.contains(['@', '?', '#']) => Err((
+                "/control/endpoint",
+                "endpoint is the address of a server with no user, password, query or fragment.",
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// The reference of the secret the location needs, when it names one.

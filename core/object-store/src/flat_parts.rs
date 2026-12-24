@@ -30,6 +30,12 @@
 //! second publisher or a run that finishes what a crashed one began writes nothing twice and never
 //! overwrites. Names of a replaced list are deleted only after the new list is complete, so a
 //! reader can briefly see both, never neither.
+//!
+//! A stream with no record numbers from zero, so its folder must hold no file this layout names (a
+//! part, or the compacted file of a day): new rows would lie beside those without a word wherever
+//! no name collided. Such a folder is not published into and nothing in it is deleted: the stream
+//! reports [`NAME_TAKEN`] until a person moves the folder away. The record is written before the
+//! first copy, so a publisher that stopped half way never leads here.
 use clyote_core::Diagnostic;
 use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, CommitPointer, ObjectRef, StagedListing, StreamView,
@@ -846,6 +852,23 @@ where
     }
 }
 
+/// Whether `folder` holds a file this layout names: a part, or the compacted file of a day. Other
+/// files do not count. A listing over its limit counts as holding one.
+fn holds_published_files<D: PublishedObjectPort + ?Sized>(
+    data: &mut D,
+    folder: &str,
+    timeout: Duration,
+) -> Result<bool, CommitError> {
+    match data.list_published(folder, MAX_LISTED_OBJECTS, timeout) {
+        Ok(listed) => Ok(listed.iter().any(|object| {
+            published_name(folder, &object.path).is_some()
+                || compaction::is_compacted_name(folder, &object.path)
+        })),
+        Err(CommitError::StagingLimitExceeded) => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
 /// Whether a run that committed nothing still has a publication to finish: a stream whose record
 /// is missing, incomplete or from another run than `newest_committed_run`. One control read per
 /// stream; an unreadable record counts as pending, so the publication reports it.
@@ -923,7 +946,8 @@ fn write_state<C: CommitControlPort + ?Sized>(
     }
 }
 
-/// The reason a stream reports when a published name holds other bytes than the committed object.
+/// The reason a stream reports when a published name holds other bytes than the committed object,
+/// or when a stream with no record finds files of an earlier list in its folder.
 pub const NAME_TAKEN: &str = "published_name_taken";
 
 /// Why one stream's publication stopped.
@@ -998,6 +1022,14 @@ where
         };
         *unrecorded = Some(area);
         state.place(area);
+        let folder = published_prefix(target.prefix, area, target.raw_path, &stream.dir);
+        if holds_published_files(data, &folder, timeout)? {
+            // A publisher that wrote the record since it was read above put those files there.
+            return match read_state(control, target.pipeline_id, stream, timeout)?.1 {
+                Some(_) => Err(CommitError::ConcurrentModification.into()),
+                None => Err(Failure::NameTaken),
+            };
+        }
     }
     let empty = StreamView {
         identity: clyote_core::mapping::OutputIdentity {

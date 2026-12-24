@@ -3527,13 +3527,23 @@ fn reset_state_takes_its_own_confirmation_to_start_over() {
     let dir = scenario_dir("reset-start-over");
     write_reset_project(&dir.join("work"));
     let mut session = Session::start(&dir, &["--allow-effects"], &[]);
-    let base = json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items"});
+    // A reset names one stream and a start over none.
     let with = |start_over: bool, confirm: &str| {
-        let mut arguments = base.clone();
-        arguments["start_over"] = json!(start_over);
-        arguments["confirm"] = json!(confirm);
+        let mut arguments = json!({
+            "pipeline": "pipelines/pipeline.yaml",
+            "start_over": start_over,
+            "confirm": confirm,
+        });
+        if !start_over {
+            arguments["stream"] = json!("items");
+        }
         arguments
     };
+    let mut both = with(true, "orders:start_over");
+    both["stream"] = json!("items");
+    let refused = session.call("reset_state", both);
+    assert_eq!(refusal_codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"]);
+    assert_no_child_ran(&refused);
     for arguments in [
         with(true, "orders:state_reset:items"),
         with(true, "orders:state_reset"),

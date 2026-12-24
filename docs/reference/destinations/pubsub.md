@@ -148,6 +148,8 @@ GRANT USAGE ON SCHEMA clyote TO clyote_run;
 GRANT SELECT, INSERT, UPDATE, DELETE ON clyote.clyote_control_objects TO clyote_run;
 ```
 
+- Rows are deleted when the run index is collected and when a replacing repair drops its list of replaced files. Without the right to delete, those commands fail.
+
 `limits.deadline_seconds` must be at least 31 when the Pipeline has a `control` block, of any type. A run keeps 30 seconds of it to write the receipt and move the pointer. `validate` refuses a shorter deadline.
 
 ## Publication is at-least-once

@@ -2955,7 +2955,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Start the whole Pipeline over where its document points now, when its control records are in another place (`CLY-CONTROL-MOVED`)"
+          "help": "Start the whole Pipeline over where its document points now, when its control records are in another place (`CLY-CONTROL-MOVED`). Name the Pipeline alone"
         }
       ],
       "conflicts": [
