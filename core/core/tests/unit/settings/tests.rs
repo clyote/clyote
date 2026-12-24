@@ -265,14 +265,32 @@ fn the_control_settings_are_those_of_the_destination_manifests_and_the_schema() 
         .filter(|id| control_applies_to(id))
         .collect();
     assert_eq!(defaults, ["azure_blob", "gcs", "s3"]);
-    for kind in defaults {
+    // `settings.yaml` reaches those three; a Pipeline writes the block on the others too.
+    let mut taking = Vec::new();
+    for kind in crate::destinations::catalog_ids() {
         let entry = crate::destinations::catalog_entry(kind).unwrap();
-        let properties = entry
+        if let Some(properties) = entry
             .manifest
             .pointer("/config_schema/properties/control/properties")
-            .unwrap();
-        assert_eq!(keys(properties), expected, "{kind}");
+        {
+            assert_eq!(keys(properties), expected, "{kind}");
+            taking.push(kind);
+        }
     }
+    taking.sort_unstable();
+    assert_eq!(
+        taking,
+        [
+            "azure_blob",
+            "bigquery",
+            "databricks",
+            "gcs",
+            "kafka",
+            "pubsub",
+            "s3",
+            "sheets"
+        ]
+    );
     let schema: Value = serde_json::from_str(
         &std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/clyote-settings.schema.json"),

@@ -16,9 +16,13 @@ impl Scratch {
     }
 
     fn write(&self, path: &str) -> PathBuf {
+        self.write_text(path, "{}")
+    }
+
+    fn write_text(&self, path: &str, text: &str) -> PathBuf {
         let path = self.0.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "{}").unwrap();
+        std::fs::write(&path, text).unwrap();
         path
     }
 
@@ -75,6 +79,41 @@ fn a_name_is_looked_up_in_the_project_and_then_in_the_configuration_directory() 
             names
         }
     );
+}
+
+#[test]
+fn a_pipeline_written_as_one_file_has_a_name_in_a_project() {
+    let scratch = Scratch::new("flat");
+    let places = scratch.places();
+    let pipeline = "kind: pipeline\n";
+    let orders = scratch.write_text("project/pipelines/orders.yaml", pipeline);
+    scratch.write_text("project/pipelines/orders.yml", pipeline);
+    let users = scratch.write_text("project/pipelines/users.json", r#"{"kind": "pipeline"}"#);
+    // One that does not parse is a Pipeline still, so that `validate` says why.
+    let broken = scratch.write_text(
+        "project/pipelines/broken.yaml",
+        "kind: pipeline # the one\nid: \"open\n",
+    );
+    // None of these is a Pipeline, so none has a name.
+    scratch.write_text("project/pipelines/values.yaml", "kind: manifest\n");
+    scratch.write_text("project/pipelines/notes.yaml", "note: nothing\n");
+    scratch.write_text("project/pipelines/readme.txt", pipeline);
+    scratch.write_text("project/pipelines/.draft.yaml", pipeline);
+    assert_eq!(
+        places.pipelines().into_iter().collect::<Vec<_>>(),
+        [
+            ("broken".to_owned(), broken),
+            ("orders".to_owned(), orders),
+            ("users".to_owned(), users),
+        ]
+    );
+    // The folder of a name wins over its file.
+    let folder = scratch.write_text("project/pipelines/orders/pipeline.yaml", pipeline);
+    assert_eq!(
+        select(&places, Some("orders")),
+        Selection::Named(folder.clone())
+    );
+    assert_eq!(shown_in(&places, &folder), "orders");
 }
 
 #[test]

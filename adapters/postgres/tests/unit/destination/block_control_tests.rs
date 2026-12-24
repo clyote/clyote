@@ -19,7 +19,8 @@ fn a_control_block_reads_as_the_connection_of_the_destination() {
     let config = settings(&block(json!({}))).unwrap();
     assert_eq!(config.host, "db.example.test");
     assert_eq!(config.port, 5432);
-    assert_eq!(config.target_schema, "public");
+    // A destination that names no schema writes to `public`; its control records do not.
+    assert_eq!(config.target_schema, "clyote");
     assert_eq!(config.password_secret, "env:CONTROL_PASSWORD");
     assert_eq!(
         config.statement_timeout_seconds,
@@ -87,4 +88,33 @@ fn messages_fit_a_diagnostic() {
     for message in [SETTINGS_MESSAGE, SECRET_MESSAGE, FIELD_MESSAGE, TLS_MESSAGE] {
         assert!(message.len() <= 160, "{message}");
     }
+}
+
+/// The settings a `control` block takes are listed here and in the core: `type`, what names a
+/// bucket or a folder, and the connection of a database, which are these.
+#[test]
+fn the_settings_of_the_block_are_the_database_ones_of_the_core() {
+    const OF_OBJECT_STORES: [&str; 10] = [
+        "bucket",
+        "container",
+        "path",
+        "prefix",
+        "region",
+        "endpoint",
+        "account",
+        "auth",
+        "client_id",
+        "allow_insecure_loopback",
+    ];
+    let core: std::collections::BTreeSet<&str> = clyote_core::settings::CONTROL_SETTINGS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| !OF_OBJECT_STORES.contains(name))
+        .collect();
+    // `secret` is not written in the block: it comes from `control_secret`.
+    let here: std::collections::BTreeSet<&str> = CONTROL_SETTINGS
+        .into_iter()
+        .filter(|name| *name != "secret")
+        .collect();
+    assert_eq!(here, core);
 }

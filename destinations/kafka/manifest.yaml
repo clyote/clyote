@@ -151,7 +151,7 @@ config_schema:
           description: The role of a `postgres` control location.
         target_schema:
           type: string
-          description: The schema of a `postgres` control location, where the control table is kept.
+          description: The schema of a `postgres` control location, where the control table is kept; `clyote` when left out.
         ssl_mode:
           type: string
           enum:

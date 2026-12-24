@@ -176,3 +176,35 @@ fn a_linked_pipeline_stays_a_link() {
     assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
     assert!(!std::fs::read_to_string(&real).unwrap().contains("two:"));
 }
+
+#[test]
+fn a_pipeline_written_as_one_file_reads_and_is_removed_like_one_in_a_folder() {
+    let folder = TestDir::new();
+    let orders = folder.write("pipelines/orders.yaml", PLAIN);
+    let report = folder.write(
+        "pipelines/report.yaml",
+        "kind: pipeline\nid: report\nsource:\n  manifest: shop\ntransform:\n  sum:\n    inputs:\n      - pipeline: orders\n        table: orders\n",
+    );
+    folder.write("pipelines/notes.yaml", "note: nothing\n");
+    folder.write("manifests/shop/manifest.yaml", "kind: manifest\nid: shop\n");
+
+    let Err(refusal) = plan_pipeline(&folder.0, "orders") else {
+        panic!("another pipeline reads it");
+    };
+    assert!(refusal.0.contains("reads orders"), "{}", refusal.0);
+    let Err(refusal) = plan_manifest(&folder.0, "shop") else {
+        panic!("two pipelines use it");
+    };
+    assert!(
+        refusal.0.contains("is used by: orders, report."),
+        "{}",
+        refusal.0
+    );
+
+    std::fs::remove_file(report).unwrap();
+    let Ok(removal) = plan_pipeline(&folder.0, "orders") else {
+        panic!("nothing reads it now");
+    };
+    assert_eq!(removal.delete, [orders]);
+    assert!(removal.folders.is_empty());
+}
