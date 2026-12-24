@@ -1,5 +1,17 @@
 # Upgrading
 
+## From 0.3.1 to 0.3.2
+
+Your data, state and documents stay as they are, and the commands you use still run. A former spelling prints one line on standard error with the new one: `clyote validate NAME` is `clyote validate pipeline NAME`, and `--stage`, `--step` and `--stream` are now part of the name, as in `orders.transform`. Seven things behave differently:
+
+- **An enrich stage that got no answer fails.** A model that does not exist, a request it refuses, a wrong key, or a run in which every row asked failed fails the run and commits nothing. Before, it could end as succeeded with empty rows.
+- **A command on your machine reads the `.env` of the project** for the names the Pipeline references. A variable that is set wins, and `serve` never reads the file. `CLYOTE_DOTENV=off` turns it off.
+- **Under `clyote mcp`, only the names listed with `--secret-env` are taken** from the `.env` file.
+- **DuckDB neither downloads nor loads an extension by itself.** A view in a DuckDB file that needs `httpfs` or `fts` fails now.
+- **The executable is larger and takes more memory to start,** because it holds every source and destination. Compared with 0.3.1, a load uses about 10 to 16 MiB more resident memory: check a job that runs close to its limit.
+- **What a person reads at a terminal is new.** Without a terminal, with `--json` or with `--log-format json`, the events are as before. In plain text through a pipe, the line of a stream can now read `1 record read, 755 in the table`: take the numbers from `--json`.
+- **A Pipeline that uses a new form** (a secret written as `from` and `expires_on`, `provider: ollama`, `allow_private_http`, `limits.deadline_seconds`) is refused by 0.3.1. Write the former one before you go back.
+
 ## From 0.3.0 to 0.3.1
 
 Your data, state and documents stay as they are. Five things behave differently:

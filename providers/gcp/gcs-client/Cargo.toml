@@ -9,9 +9,9 @@ autotests = false
 description = "The Cloud Storage client port and its Google SDK implementation, shared by the GCS destination and the secret rotation guard."
 
 [dependencies]
-clyote-core = { path = "../../../core/core", version = "=0.3.1" }
-clyote-gcp-auth = { path = "../gcp-auth", version = "=0.3.1" }
-clyote-object-store = { path = "../../../core/object-store", version = "=0.3.1" }
+clyote-core = { path = "../../../core/core", version = "=0.3.2" }
+clyote-gcp-auth = { path = "../gcp-auth", version = "=0.3.2" }
+clyote-object-store = { path = "../../../core/object-store", version = "=0.3.2" }
 google-cloud-gax.workspace = true
 google-cloud-auth.workspace = true
 google-cloud-storage = "1.19.0"

@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
+Every connector in the release, keys from `.env`, a local model for `enrich`, and one way to name a pipeline and its parts.
+
 ### Added
 
 - A command on your machine reads an `env:NAME` secret from the `.env` of the project when the variable is not set. Only the names the Pipeline references are taken, a set variable wins, `serve` never reads the file, and with the run's state elsewhere it takes `--dotenv`. Under `clyote mcp`, only the names listed with `--secret-env` are taken. See [Secrets from `.env`](docs/reference/cli.md#secrets-from-env).

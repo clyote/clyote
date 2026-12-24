@@ -12,8 +12,8 @@ description = "The ClickHouse destination of Clyote."
 chrono.workspace = true
 hex.workspace = true
 jsonschema.workspace = true
-clyote-core = { path = "../../core/core", version = "=0.3.1" }
-clyote-http = { path = "../../core/http", version = "=0.3.1" }
+clyote-core = { path = "../../core/core", version = "=0.3.2" }
+clyote-http = { path = "../../core/http", version = "=0.3.2" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

@@ -87,13 +87,13 @@ otel = ["clyote-extract/otel", "clyote-transform-cli?/otel", "clyote-enrich-cli?
 otel-otlp = ["clyote-extract/otel-otlp", "clyote-transform-cli?/otel-otlp", "clyote-enrich-cli?/otel-otlp", "clyote-ops?/otel-otlp", "clyote-mcp?/otel-otlp"]
 
 [dependencies]
-clyote-core = { path = "../../core/core", version = "=0.3.1" }
-clyote-runtime = { path = "../../core/runtime", version = "=0.3.1", default-features = false }
-clyote-extract = { path = "../extract", version = "=0.3.1", default-features = false }
-clyote-transform-cli = { path = "../transform", version = "=0.3.1", default-features = false, optional = true }
-clyote-enrich-cli = { path = "../enrich", version = "=0.3.1", default-features = false, optional = true }
-clyote-ops = { path = "../ops", version = "=0.3.1", default-features = false, optional = true }
-clyote-mcp = { path = "../mcp", version = "=0.3.1", default-features = false, optional = true }
+clyote-core = { path = "../../core/core", version = "=0.3.2" }
+clyote-runtime = { path = "../../core/runtime", version = "=0.3.2", default-features = false }
+clyote-extract = { path = "../extract", version = "=0.3.2", default-features = false }
+clyote-transform-cli = { path = "../transform", version = "=0.3.2", default-features = false, optional = true }
+clyote-enrich-cli = { path = "../enrich", version = "=0.3.2", default-features = false, optional = true }
+clyote-ops = { path = "../ops", version = "=0.3.2", default-features = false, optional = true }
+clyote-mcp = { path = "../mcp", version = "=0.3.2", default-features = false, optional = true }
 # `main` installs the workspace's crypto provider (src/main.rs).
 rustls.workspace = true
 
