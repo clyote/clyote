@@ -118,3 +118,84 @@ fn a_folder_that_is_not_absolute_holds_no_data() {
         None
     );
 }
+
+#[test]
+fn the_move_takes_the_env_file_and_replaces_none() {
+    let home = home("move-env");
+    let former = home.join(".config/clyote");
+    std::fs::create_dir_all(former.join("config")).unwrap();
+    std::fs::write(former.join(".env"), "KEY=made-up\n").unwrap();
+    std::fs::create_dir_all(home.join(".clyote/data")).unwrap();
+    let folders = folders(None, Some(&home), None);
+
+    let found = folders.config_root();
+    let expected = format!(
+        "mv {former}/config {former}/.env {}/",
+        home.join(".clyote").display(),
+        former = former.display()
+    );
+    assert!(found.notice().unwrap().ends_with(&expected), "{found:?}");
+    assert_eq!(folders.env_root().path, former);
+    // The line about the folder moves the file: no second line.
+    assert_eq!(folders.env_notice(), None);
+
+    std::fs::write(home.join(".clyote/.env"), "KEY=other\n").unwrap();
+    let found = folders.config_root();
+    assert!(!found.notice().unwrap().contains(".env"), "{found:?}");
+    assert_eq!(folders.env_root().path, home.join(".clyote"));
+}
+
+#[test]
+fn the_former_env_file_is_read_while_the_new_folder_has_none() {
+    let home = home("former-env");
+    let former = home.join(".config/clyote");
+    let new = home.join(".clyote");
+    std::fs::create_dir_all(&former).unwrap();
+    std::fs::write(former.join(".env"), "KEY=made-up\n").unwrap();
+    std::fs::create_dir_all(new.join("config")).unwrap();
+    let folders = folders(None, Some(&home), None);
+
+    // The bundle has moved and the file has not.
+    assert_eq!(folders.config_root().path, new);
+    assert_eq!(
+        folders.env_folder_of(&new.join("config")),
+        Some(former.clone())
+    );
+    let notice = folders.env_notice().expect("a line that says so");
+    assert!(!notice.contains('\n'), "{notice}");
+    assert!(
+        notice.ends_with(&format!("mv {}/.env {}/", former.display(), new.display())),
+        "{notice}"
+    );
+
+    std::fs::write(new.join(".env"), "KEY=other\n").unwrap();
+    assert_eq!(
+        folders.env_folder_of(&new.join("config")),
+        Some(new.clone())
+    );
+    assert_eq!(folders.env_notice(), None);
+    // Named by its path, the former bundle keeps its own file.
+    assert_eq!(
+        folders.env_folder_of(&former.join("config")),
+        Some(former.clone())
+    );
+    assert_eq!(folders.env_folder_of(&home.join("project")), None);
+}
+
+#[test]
+fn a_named_folder_reads_its_own_env_file_and_no_other() {
+    let home = home("named-env");
+    let former = home.join(".config/clyote");
+    std::fs::create_dir_all(&former).unwrap();
+    std::fs::write(former.join(".env"), "KEY=made-up\n").unwrap();
+    let named = home.join("elsewhere");
+    let folders = folders(Some(&named), Some(&home), None);
+    assert_eq!(folders.env_root().path, named);
+    assert_eq!(folders.env_notice(), None);
+    assert_eq!(
+        folders.env_folder_of(&named.join("config")),
+        Some(named.clone())
+    );
+    assert_eq!(folders.env_folder_of(&former.join("config")), None);
+    assert!(!folders.env_folders().contains(&former));
+}

@@ -20,8 +20,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard, Once, PoisonError};
 
 use serde_json::Value;
 
-use crate::commit::hidden_area::CONFIG_DIR;
-use crate::product::{CONFIG_DIRECTORY_NAME, env};
+use crate::home::Folders;
+use crate::product::env;
 
 /// The file, in the project folder.
 pub const FILE: &str = ".env";
@@ -52,33 +52,25 @@ fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The configuration directory, highest precedence first.
-// When the home folder moves to `~/.clyote` (`home.rs`, branch `control-anywhere`), take the path
-// from there, so that the home bundle's `.env` moves with it.
+/// The configuration directory: see [`crate::home`].
 #[must_use]
 pub fn config_root() -> PathBuf {
-    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-    if let Some(dir) = set(env::CONFIG_DIR) {
-        return PathBuf::from(dir);
-    }
-    if let Some(dir) = set("XDG_CONFIG_HOME") {
-        return PathBuf::from(dir).join(CONFIG_DIRECTORY_NAME);
-    }
-    set("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join(".config")
-        .join(CONFIG_DIRECTORY_NAME)
+    crate::home::config_root()
+}
+
+/// The folders of the configuration directory whose `.env` a command may read: the directory, and
+/// the former one while its file still counts.
+#[must_use]
+pub fn config_env_folders() -> Vec<PathBuf> {
+    Folders::of_process().env_folders()
 }
 
 /// Where the `.env` of the bundle at `root` is: in `root`, and for the bundle of the
 /// configuration directory in that directory.
 fn folder_of_bundle(root: &Path) -> PathBuf {
-    let home = config_root();
-    match std::path::absolute(home.join(CONFIG_DIR)) {
-        Ok(bundle) if bundle == root => std::path::absolute(&home).unwrap_or(home),
-        _ => root.to_path_buf(),
-    }
+    Folders::of_process()
+        .env_folder_of(root)
+        .unwrap_or_else(|| root.to_path_buf())
 }
 
 /// A Pipeline of the bundle at `root` was read from a file. A Pipeline that the program builds in
@@ -216,6 +208,7 @@ fn held(name: &str) -> Option<String> {
     let folder = state.folder.clone()?;
     if state.read.as_ref().is_none_or(|(read, _)| *read != folder) {
         let values = load(&folder.join(FILE));
+        crate::home::say_former_env(&folder);
         state.read = Some((folder, values));
     }
     state.read.as_ref()?.1.get(name).cloned()

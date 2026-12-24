@@ -16,7 +16,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Changed
 
-- The folder of Clyote on your machine is `~/.clyote`, with `config/`, `control/` and `data/`. `CLYOTE_CONFIG_DIR` still wins. While `~/.clyote` has no `config/`, the former `$XDG_CONFIG_HOME/clyote` or `~/.config/clyote` is still read, with a line on stderr that says how to move it. Nothing is moved or deleted.
+- The folder of Clyote on your machine is `~/.clyote`, with `config/`, `control/` and `data/`. `CLYOTE_CONFIG_DIR` still wins. While `~/.clyote` has no `config/`, the former `$XDG_CONFIG_HOME/clyote` or `~/.config/clyote` is still read, with a line on stderr that says how to move it. Nothing is moved or deleted. The `.env` of the configuration folder is `~/.clyote/.env`; while there is none, the one of the former folder is still read, with the same kind of line.
 - A `local` destination may be written without `path`: it then writes to `~/.clyote/data/<pipeline id>`, for its owner alone, and a symbolic link that leaves the home folder is refused. `validate` accepted no such Pipeline before. A tool of `clyote mcp` that writes still refuses it. See [Clyote on your machine](docs/operations/clyote-config-outside-image.md#clyote-on-your-machine).
 - A Pipeline read from a bucket may name any destination whose run state Clyote opens, not only `gcs` and `bigquery`. It cannot name `local` or `duckdb`, which write to the disk of the machine. A `network.extra_ca_file` that is not on the machine is refused at startup.
 
