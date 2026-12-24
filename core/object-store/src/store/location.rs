@@ -144,7 +144,8 @@ impl<C: StorageClient> ObjectStore<C> {
             clyote_core::errln!(
                 "{CONTROL_MOVED}: {} says the control records of pipeline {pipeline_id} are in {}, \
                  and {looked}. Write that control block again (a view takes it in origin.control). \
-                 To start from the beginning where the document points now, run `reset state`; \
+                 To start the whole Pipeline over where the document points now, run \
+                 `reset state` with --start-over; \
                  `ops clean` then removes the data that only the records left behind name.",
                 self.address(&name),
                 describe(place.as_ref()),

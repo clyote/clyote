@@ -334,6 +334,7 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     let readiness = Arc::new(live_readiness(&loaded, &args));
     let children = Arc::new(Children::default());
     let runner_children = Arc::clone(&children);
+    let _settings_logs = Telemetry::take_settings(args.pipeline.as_deref());
     let telemetry = Arc::new(if maintenance.is_some() {
         Telemetry::from_environment()
     } else {

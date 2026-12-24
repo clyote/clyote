@@ -89,7 +89,7 @@ fn the_gcs_and_iceberg_fields_are_not_local_fields() {
 }
 
 #[test]
-fn the_specification_asks_for_no_bucket_and_no_path() {
+fn the_specification_takes_a_path_it_does_not_require_and_no_bucket() {
     let spec = LocalDestinationContract.specification().unwrap();
     let schema = &spec["connection_specification"];
     assert_eq!(

@@ -35,6 +35,7 @@ fn loaded(pipeline: Option<&Path>) -> Option<(Value, ValidatedConfiguration)> {
     crate::register_for_validation().ok()?;
     let loaded = clyote_core::load_pipeline_for_source(&path, LoadScope::Selected, None).ok()?;
     let document = clyote_core::read_document_value(&path, "pipeline").ok()?;
+    let document = clyote_core::settings::written_beside(&path, document);
     Some((document, loaded))
 }
 

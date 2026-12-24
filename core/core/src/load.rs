@@ -32,7 +32,7 @@ mod mapping_value;
 mod normalized;
 #[path = "load/object_destination.rs"]
 pub(crate) mod object_destination;
-mod pipeline_document;
+pub(crate) mod pipeline_document;
 #[path = "load/raw_folders.rs"]
 mod raw_folders;
 #[path = "load/schema_drift.rs"]

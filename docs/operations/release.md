@@ -6,7 +6,7 @@ The workflow is `.github/workflows/release.yml`. Its header records that it has 
 
 ## Which number comes next
 
-Versions go up one at a time: 0.3.0, 0.3.1, 0.3.2, 0.4.0. What a release asks of the person who upgrades decides which part goes up.
+Versions go up one at a time: 0.3.2, 0.3.3, 0.4.0. What a release asks of the person who upgrades decides which part goes up.
 
 | Goes up | When | What the person does |
 |---|---|---|
@@ -22,7 +22,7 @@ A security fix or a wrong result may have to refuse something that worked, even 
 2. Set `version = "X.Y.Z"` (or `"X.Y.Z-rc.N"` for a candidate) in the `[workspace.package]` table of `Cargo.toml`, put the same number in every `version = "=X.Y.Z"` of a dependency between the crates (`git ls-files '*Cargo.toml' | xargs sed -i 's/version = "=OLD"/version = "=X.Y.Z"/g'`; `packaging.rs` fails when one differs), put it in `cli/mcp/agent/.claude-plugin/plugin.json` too (a test of `clyote-mcp` fails when it differs), and let `Cargo.lock` follow. A candidate's section in `CHANGELOG.md` is then `## [X.Y.Z-rc.N]`.
 3. Run the toolchain and pin tests: `cargo test -p clyote-extract --test integration -- toolchain_agreement:: dockerfile_pins:: workflow_policy:: packaging::` and `cargo test -p clyote-extract --test release_workflow`.
 4. Optionally run the [release sweep](release-sweep.md) by hand on the commit to tag. The tag workflow does not call it.
-5. Start the workflow by hand first (Actions, Release, Run workflow). A manual run is always a dry run, see [Dry run](#dry-run). Then push `vX.Y.Z-rc.1` when you want a candidate first. That run publishes a GitHub pre-release and a signed image tagged `X.Y.Z-rc.1`, and nothing under a floating tag.
+5. Start the workflow by hand first (Actions, Release, Run workflow). A manual run is always a dry run, see [Dry run](#dry-run). Then push `vX.Y.Z-rc.1` when you want a candidate first. That run publishes a GitHub pre-release and a signed image tagged `X.Y.Z-rc.1`, and nothing under a floating tag. Before the tag, take the executable of the dry run, add it with `clyote mcp install` to a real Claude Code and a real Codex in an empty home directory, and compare the tools each one shows with what the server lists, with and without `--allow-effects`. A client can leave a tool out without an error: 0.3.0 to 0.3.2 were released with four tools that Claude Code did not show.
 6. Push `vX.Y.Z` from the commit that passed the dry run (and the Gate). The tag then publishes the files of that dry run and builds nothing, see [Promoting a dry run](#promoting-a-dry-run).
 7. [Snapshot the schemas of the release](#snapshot-the-schemas-of-the-release) in the first commit after the tag. No build is needed.
 

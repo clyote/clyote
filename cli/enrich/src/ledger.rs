@@ -166,13 +166,32 @@ impl GlobalConfig {
         }))
     }
 
-    /// Reads the process environment.
+    /// Reads the process environment, and `settings.yaml` for what it does not set.
     ///
     /// # Errors
     /// As [`Self::from_env`].
     pub fn from_process_env() -> Result<Option<Self>, Refusal> {
-        Self::from_env(|name| std::env::var(name).ok())
+        Self::from_env(process_variable)
     }
+}
+
+/// A variable of the installation's token limit: the environment's, else what the `settings.yaml`
+/// of the Pipeline this process loaded says.
+fn process_variable(name: &str) -> Option<String> {
+    layered(
+        name,
+        |name| std::env::var(name).ok(),
+        clyote_core::settings::noted().as_ref(),
+    )
+}
+
+/// A variable that is set wins over the file, whatever it holds.
+fn layered(
+    name: &str,
+    environment: impl Fn(&str) -> Option<String>,
+    settings: Option<&clyote_core::settings::Settings>,
+) -> Option<String> {
+    environment(name).or_else(|| settings.and_then(|settings| settings.token_variable(name)))
 }
 
 /// The key of the period `at` belongs to: the name of the folder that holds its records.
@@ -576,7 +595,9 @@ pub struct ReleaseArgs {
 /// Takes back the reservations of an invocation that died: its `reserved` becomes zero in every
 /// period it wrote, and its `used` stays. Nothing else is written. Effect: `changes_state`.
 pub fn release(args: &ReleaseArgs) -> ExitCode {
-    release_with(args, &mut Process, |name| std::env::var(name).ok())
+    // No Pipeline is named here: the settings are those of the configuration folder.
+    clyote_core::settings::note_folder(&clyote_core::home::config_root());
+    release_with(args, &mut Process, process_variable)
 }
 
 fn release_with(

@@ -79,7 +79,7 @@ pub(super) fn plan(
         .as_deref()
         .expect("stages were read from a Pipeline");
     let document = match clyote_core::read_document_value(pipeline, "pipeline") {
-        Ok(document) => document,
+        Ok(document) => clyote_core::settings::written_beside(pipeline, document),
         Err(failure) => {
             console.err(failure.stderr_text().trim_end());
             return refuse(console, args, host, "configuration_invalid");

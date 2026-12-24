@@ -285,7 +285,16 @@ fn note_record_location(pipeline_id: &str, location: Option<&str>) {
     }
 }
 
-/// Where the records of `pipeline_id` are, when this process opened a declared place for it.
+/// Note the place the `control` block of a destination names for `pipeline_id`, without opening
+/// it, for a process that opens its store by the destination document alone and then reports
+/// where the run record is.
+pub fn note_declared_place(pipeline_id: &str, destination_type: &str, destination: &[u8]) {
+    let location = declared_place(destination_type, destination).map(|place| place.describe());
+    note_record_location(pipeline_id, location.as_deref());
+}
+
+/// Where the records of `pipeline_id` are, when this process opened or noted a declared place
+/// for it.
 #[must_use]
 pub fn declared_record_location(pipeline_id: &str) -> Option<String> {
     RECORD_LOCATIONS

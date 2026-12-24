@@ -435,6 +435,7 @@ fn the_destination_description_is_the_local_one() {
     let values = described["values"].as_array().unwrap();
     let named = |name: &str| values.iter().find(|value| value["name"] == name);
     assert!(named("bucket").is_none());
+    // A run has a default for `path`, so a Pipeline need not name one.
     assert_eq!(
         named("path").expect("local takes a path")["required"],
         false

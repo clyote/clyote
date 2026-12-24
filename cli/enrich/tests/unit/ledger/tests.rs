@@ -438,3 +438,29 @@ fn a_record_that_is_not_a_ledger_record_is_a_ledger_that_cannot_be_read() {
         Err(GlobalError::Unreachable(_))
     ));
 }
+
+#[test]
+fn the_token_limit_of_settings_yaml_stands_where_no_variable_is_set() {
+    let settings = clyote_core::settings::Settings::parse(
+        b"api_version: clyote/v1\nkind: settings\nenrich:\n  token_limit: 100\n  token_limit_period: day\n",
+        std::path::Path::new("/work/settings.yaml"),
+    )
+    .unwrap();
+    let unset = |_: &str| None::<String>;
+    assert_eq!(
+        layered("CLYOTE_TOKEN_LIMIT", unset, Some(&settings)),
+        Some("100".to_owned())
+    );
+    assert_eq!(
+        layered("CLYOTE_TOKEN_LIMIT_PERIOD", unset, Some(&settings)),
+        Some("day".to_owned())
+    );
+    assert_eq!(layered("CLYOTE_TOKEN_LEDGER", unset, Some(&settings)), None);
+    // A variable that is set wins, also one that is not a number: it is refused as before.
+    let set = |_: &str| Some("7".to_owned());
+    assert_eq!(
+        layered("CLYOTE_TOKEN_LIMIT", set, Some(&settings)),
+        Some("7".to_owned())
+    );
+    assert_eq!(layered("CLYOTE_TOKEN_LIMIT", unset, None), None);
+}

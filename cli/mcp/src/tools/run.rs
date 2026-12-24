@@ -114,8 +114,9 @@ fn consent(arguments: &Arguments<'_>, admitted: &Admitted, effect: &str) -> (Str
     (consent, given)
 }
 
-/// `clyote reset state` of one stream. Without `plan` the guard has checked `confirm`, which is
-/// the consent the command asks for with `--yes`.
+/// `clyote reset state` of one stream, or with `start_over` of the whole Pipeline. Without `plan`
+/// the guard has checked the `confirm` of what was asked, which is the consent the command asks
+/// for with `--yes`.
 pub(super) fn reset_state(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -131,6 +132,9 @@ pub(super) fn reset_state(
         }
         .into(),
     );
+    if arguments.value("start_over") == Some(&Value::Bool(true)) {
+        argv.push("--start-over".into());
+    }
     name_part(&mut argv, arguments, admitted, &["stream"]);
     Ok(report(
         clyote(server, id, admitted, argv)?,

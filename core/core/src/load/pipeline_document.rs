@@ -630,6 +630,7 @@ fn read_pipeline_blocks(
     // from a file says so: a document built in memory is read with the folder of the one the
     // person named.
     crate::secrets::dotenv::pipeline_of(bundle_root(path).as_deref());
+    crate::settings::keep(crate::settings::of_pipeline(path)?);
     let destination_type = destination.map(|(_, connector)| {
         resolved
             .and_then(|blocks| blocks.destination_type)
@@ -660,6 +661,9 @@ fn merged_from_blocks(
     let destination_type = destination_type.unwrap_or_default();
     let mut merged = merge_pipeline_blocks(&pipeline, &destination_type);
     super::destination_settings::default_settings(&pipeline, Some(path), &mut merged.destination);
+    if has_destination && let Some(settings) = crate::settings::of_pipeline(path)? {
+        settings.apply_to_destination(&destination_type, &mut merged.destination);
+    }
     let destination_bytes = canonical(&merged.destination)?;
     crate::secrets::dotenv::destination(&destination_type, merged.destination.get("control"));
     // The destination's own document does not exist: its relative `path` of a local destination
@@ -959,6 +963,9 @@ fn stage_destination(
     let mut destination = merge_pipeline_blocks(&pipeline, &connector).destination;
     // A stage is written by its Pipeline, so a default of the destination is that Pipeline's.
     super::destination_settings::default_settings(whole, Some(document_path), &mut destination);
+    if let Some(settings) = crate::settings::of_pipeline(document_path)? {
+        settings.apply_to_destination(&connector, &mut destination);
+    }
     crate::secrets::dotenv::destination(&connector, destination.get("control"));
     let bytes = canonical(&destination)?;
     super::destination_settings::parse_destination(&bytes, document_path).map_err(|failure| {
@@ -1152,7 +1159,7 @@ fn check_block_values(
 
 /// The directory that holds `manifests/` and `pipelines/`: the parent of the nearest directory
 /// named `pipelines` above the Pipeline file.
-pub(super) fn bundle_root(pipeline: &Path) -> Option<PathBuf> {
+pub(crate) fn bundle_root(pipeline: &Path) -> Option<PathBuf> {
     let absolute = std::path::absolute(pipeline).ok()?;
     absolute
         .parent()?

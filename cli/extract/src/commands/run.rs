@@ -165,6 +165,13 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     if let Some(snapshot) = &_snapshot {
         args.shown_pipeline = args.pipeline.replace(snapshot.pipeline.clone());
     }
+    // The collector of `settings.yaml`, known only now that the Pipeline is.
+    let settings_logs = Telemetry::take_settings(args.pipeline.as_deref());
+    let telemetry = if settings_logs.is_some() {
+        Telemetry::from_environment()
+    } else {
+        telemetry
+    };
     let host = RunHost {
         cancellation: &SignalCancellation,
         telemetry: &telemetry,

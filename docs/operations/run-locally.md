@@ -63,7 +63,7 @@ The command also copied the manifest to `manifests/github/manifest.yaml` and pin
 
 | Code | When |
 |---|---|
-| `CLY-DESTINATION-PATH-REQUIRED` | `path` is missing and there is no home folder and no `CLYOTE_CONFIG_DIR` to derive one from |
+| `CLY-DESTINATION-PATH-REQUIRED` | `path` is missing, the Pipeline is in no project, and there is no `HOME` or `CLYOTE_CONFIG_DIR` folder to derive one from, at `/extract/destination/config/path` |
 | `CLY-DESTINATION-PATH-INVALID` | a path with a parent, empty or dot segment, a trailing slash, a backslash or a control character; a leading `./` is allowed |
 
 A local destination has no `bucket` and no `table: iceberg`, and its Pipeline has no `output.events` block; each is refused as an unknown field. The control state lives in the same directory, so `CLYOTE_CONTROL_BUCKET` does not apply. A run record URI is a `file://` URI, for example `file:///srv/lake/raw/runs/<pipeline>/<run>.json`.

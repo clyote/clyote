@@ -83,9 +83,11 @@ fn aimd_halves_the_concurrency_on_a_429_and_recovers_on_success() {
     assert_eq!(outcome.rows.len(), 24);
     assert!(outcome.rows.iter().all(|r| r.status() == "succeeded"));
     assert_eq!(outcome.stats.lowest_concurrency, 4, "a 429 halves 8");
-    assert_eq!(
-        outcome.stats.final_concurrency, 8,
-        "the successes won it back"
+    // How much comes back depends on how many calls end after the 429, which the threads decide:
+    // the retry of the refused call always does. `Aimd` alone is held to the whole way back.
+    assert!(
+        outcome.stats.final_concurrency > outcome.stats.lowest_concurrency,
+        "the successes after the 429 win it back"
     );
     assert!(
         harness.clock.now() >= Duration::from_secs(2),

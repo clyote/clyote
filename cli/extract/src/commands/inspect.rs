@@ -175,7 +175,10 @@ fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
     // of it is the merged form its checks read, with the source's secrets alone.
     let read = super::load_pipeline(Some(file)).and_then(|loaded| {
         let document = clyote_core::read_document_value(file, "pipeline")?;
-        Ok((loaded, document))
+        Ok((
+            loaded,
+            clyote_core::settings::written_beside(file, document),
+        ))
     });
     match read {
         Ok((loaded, document)) => {
