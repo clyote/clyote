@@ -75,6 +75,7 @@ fn folders() -> Vec<FlatStream> {
         key: KEY.to_owned(),
         dir: "memos".to_owned(),
         empty_part: None,
+        home: None,
     }]
 }
 
@@ -347,6 +348,7 @@ fn a_stream_the_configuration_does_not_name_is_read_for_references() {
         key: "[null,\"other\"]".to_owned(),
         dir: "memos".to_owned(),
         empty_part: None,
+        home: None,
     }];
     let report = store
         .collect_file_garbage(

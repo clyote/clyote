@@ -375,6 +375,7 @@ fn a_pass_collects_orphan_files_only_for_a_pipeline_that_lands_files() {
         key: KEY.to_owned(),
         dir: "items".to_owned(),
         empty_part: None,
+        home: None,
     }];
     let selected = vec![KEY.to_owned()];
     let files = MaintenanceFiles {
@@ -806,6 +807,7 @@ fn a_files_listing_that_fails_after_some_objects_reports_how_many() {
         key: KEY.to_owned(),
         dir: "items".to_owned(),
         empty_part: None,
+        home: None,
     }];
     let selected = vec![KEY.to_owned()];
     let target = FilesTarget {

@@ -311,6 +311,8 @@ fn load_source_only(
         pipeline_dir: None,
         normalized_config: Value::Null,
         file_sha256: None,
+        stage_home: None,
+        table_home: None,
         write_parallelism: 1,
     })
 }
@@ -783,9 +785,20 @@ pub fn load_stage(
     crate::transform::note_stage(tool, Some(&id));
     let remap = |errors| ValidationFailure(crate::transform::remap_all(tool, &id, errors));
     if reads_in_place(&read(None)?.source_type) {
+        // The Pipeline publishes no stream of its own: only its stages take folders.
+        let raw_path = raw
+            .pointer("/output/raw_path")
+            .or_else(|| raw.get("id"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let home = stage_home(&raw, tool, &id, raw_path.to_owned(), Vec::new());
         return read(Some((tool, &id)))
             .and_then(|merged| load_read(merged, LoadScope::All, None))
             .map(of_file)
+            .map(|mut loaded| {
+                loaded.stage_home = Some(home);
+                loaded
+            })
             .map_err(|failure| remap(failure.0));
     }
     let extraction = read(None)?;
@@ -800,6 +813,13 @@ pub fn load_stage(
     };
     let destination_path = extraction.destination_path.clone();
     let loaded = load_read(extraction, LoadScope::All, None)?;
+    let home = stage_home(
+        &raw,
+        tool,
+        &id,
+        loaded.raw_path(),
+        loaded.raw_names().into_values().collect(),
+    );
     let mut merged: Value = serde_json::from_slice(&loaded.pipeline_bytes)
         .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
     for tool in crate::transform::Tool::ALL {
@@ -877,6 +897,7 @@ pub fn load_stage(
                 .plan
                 .read_from(Some(std::collections::BTreeMap::new()));
         }
+        loaded.stage_home = Some(home);
         of_file(loaded)
     })
     .map_err(|failure| {
@@ -886,6 +907,37 @@ pub fn load_stage(
             None => written::authored(failure, under_extract),
         }
     })
+}
+
+/// Where the tables of the stage `id` of `tool` are published: beside the folders of the
+/// Pipeline's `streams` under `raw_path`, unless a stream or a table of another stage of `file`
+/// takes the name.
+fn stage_home(
+    file: &Value,
+    tool: crate::transform::Tool,
+    id: &str,
+    raw_path: String,
+    streams: Vec<String>,
+) -> crate::raw_names::StageHome {
+    let mut taken = streams;
+    let mut own = Vec::new();
+    for other in crate::transform::Tool::ALL {
+        for entry in crate::transform::stages(file, other) {
+            let tables = entry
+                .value
+                .get("outputs")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flat_map(serde_json::Map::keys)
+                .map(|table| crate::raw_names::default_raw_name(None, table));
+            if other == tool && entry.id == id {
+                own.extend(tables);
+            } else {
+                taken.extend(tables);
+            }
+        }
+    }
+    crate::raw_names::StageHome::new(raw_path, id, taken, own)
 }
 
 /// Checks the `destination` each stage names: the shape and values of a Pipeline's `destination`

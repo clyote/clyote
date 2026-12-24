@@ -177,6 +177,7 @@ pub(crate) fn streams() -> Vec<FlatStream> {
         key: KEY.to_owned(),
         dir: raw_stream_dir(None, "items"),
         empty_part: None,
+        home: None,
     }]
 }
 
@@ -1087,6 +1088,7 @@ fn empty_streams(partitioned: bool, bytes: &[u8]) -> Vec<FlatStream> {
             partitioned,
             bytes: bytes.to_vec(),
         }),
+        home: None,
     }]
 }
 
@@ -1334,6 +1336,7 @@ fn files_under_raw_keep_a_pipeline_there_and_its_landed_files_alone_do_not() {
             key: orders.to_owned(),
             dir: "orders".to_owned(),
             empty_part: None,
+            home: None,
         }];
         let mut data = handle(&store);
         publish_flat_parts(&mut store, &mut data, target(&streams), T).unwrap()[0]
@@ -1361,6 +1364,7 @@ fn a_stream_added_to_a_pipeline_under_raw_joins_it() {
         key: orders.to_owned(),
         dir: "orders".to_owned(),
         empty_part: None,
+        home: None,
     });
     let mut data = handle(&store);
     for publication in publish_flat_parts(&mut store, &mut data, target(&both), T).unwrap() {

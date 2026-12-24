@@ -7,6 +7,8 @@ use clyote_core::commit::{
 };
 use clyote_core::execution::ObjectPort;
 use clyote_core::mapping::OutputIdentity;
+use clyote_core::raw_names::{StageHome, claim_raw_folders};
+use clyote_object_store::flat_parts::stage_table::{TableRun, place_stage_table};
 use clyote_object_store::flat_parts::{
     FlatPartsOutcome, FlatPartsTarget, FlatStream, publish_flat_parts,
 };
@@ -143,6 +145,7 @@ fn streams() -> Vec<FlatStream> {
         key: KEY.to_owned(),
         dir: "orders".to_owned(),
         empty_part: None,
+        home: None,
     }]
 }
 
@@ -465,4 +468,171 @@ fn a_folder_belongs_to_the_first_pipeline_and_stream_that_claim_it() {
     // A name that could leave its folder is one folder inside data/.
     claim_data_folders(&folder.0, "", "shop", "..", &names(&[(KEY, "a/b")])).unwrap();
     assert!(folder.0.join("data/~2E~2E/a~2Fb/.owner.json").is_file());
+}
+
+/// The home of the stage `store-transform` of the Pipeline `store`. The run that writes its table
+/// `orders` is `PIPELINE`, whose own raw path is its id.
+fn home(taken: &[&str]) -> StageHome {
+    StageHome::new(
+        "store",
+        "store-transform",
+        taken.iter().map(|name| (*name).to_owned()),
+        ["orders".to_owned()],
+    )
+}
+
+/// Decide where the table of the run `pipeline_id` is published, as its publication does.
+fn place(folder: &Folder, pipeline_id: &str, home: &StageHome) -> Option<String> {
+    let mut stream = streams().remove(0);
+    let run = TableRun {
+        pipeline_id,
+        prefix: "",
+        raw_path: pipeline_id,
+    };
+    let mut claim = |pipeline_id: &str, raw_path: &str, names: &BTreeMap<String, String>| {
+        claim_data_folders(&folder.0, "", pipeline_id, raw_path, names)
+    };
+    place_stage_table(
+        &mut folder.store(),
+        &mut folder.published(),
+        run,
+        &mut stream,
+        home,
+        &mut claim,
+        T,
+    )
+    .unwrap();
+    stream.home
+}
+
+/// Place the table of the run `PIPELINE` and publish it.
+fn publish_table(folder: &Folder, home: &StageHome) -> Result<FlatPartsOutcome, &'static str> {
+    let mut streams = streams();
+    streams[0].home = place(folder, PIPELINE, home);
+    publish_flat_parts(
+        &mut folder.store(),
+        &mut folder.published(),
+        target(&streams),
+        T,
+    )
+    .unwrap()[0]
+        .outcome
+        .clone()
+}
+
+fn commit_one(folder: &Folder, run: &str, replace: bool) {
+    let mut store = folder.store();
+    let part = vec![stage_part(&mut store, run, 0, None)];
+    commit(&mut store, run, part, replace);
+}
+
+#[test]
+fn a_stage_table_lies_beside_the_tables_of_its_pipeline_and_stays_there() {
+    let folder = Folder::new("table-plain");
+    commit_one(&folder, "r1", false);
+    publish_table(&folder, &home(&["customers"])).unwrap();
+    assert_eq!(folder.names(), ["store/orders/part-00000000.csv"]);
+    // A stream of the same name added to the Pipeline later: the table stays, and the stream
+    // finds the folder taken.
+    commit_one(&folder, "r2", false);
+    publish_table(&folder, &home(&["orders"])).unwrap();
+    assert_eq!(
+        folder.names(),
+        [
+            "store/orders/part-00000000.csv",
+            "store/orders/part-00000001.csv"
+        ]
+    );
+    assert!(matches!(
+        claim_raw_folders(
+            &mut folder.store(),
+            "store",
+            "store",
+            &names(&[(KEY, "orders")]),
+            T
+        ),
+        Err(RawFolderClaim::Owned { .. })
+    ));
+}
+
+#[test]
+fn a_stage_table_named_as_a_stream_lies_in_the_folder_of_its_stage() {
+    let folder = Folder::new("table-stream");
+    // The stream of the Pipeline and its file.
+    claim_data_folders(&folder.0, "", "store", "store", &names(&[(KEY, "orders")])).unwrap();
+    let stream = folder.0.join("data/store/orders/part-00000000.csv");
+    fs::write(&stream, "the stream's").unwrap();
+    commit_one(&folder, "r1", false);
+    publish_table(&folder, &home(&["orders"])).unwrap();
+    commit_one(&folder, "r2", true);
+    publish_table(&folder, &home(&["orders"])).unwrap();
+    // Replacing the table removes its own file only.
+    assert_eq!(
+        folder.names(),
+        [
+            "store/orders/part-00000000.csv",
+            "store/store-transform/orders/part-00000001.csv"
+        ]
+    );
+    // The stage's folder holds folders, so no stream and no table takes it.
+    for (pipeline_id, stream) in [("store", KEY), ("other-transform--x", "[null,\"x\"]")] {
+        assert!(matches!(
+            claim_raw_folders(
+                &mut folder.store(),
+                pipeline_id,
+                "store",
+                &names(&[(stream, "store-transform")]),
+                T
+            ),
+            Err(RawFolderClaim::Owned { .. })
+        ));
+    }
+}
+
+#[test]
+fn two_stages_never_share_a_folder_and_a_stage_folder_is_never_inside_a_table() {
+    let folder = Folder::new("table-stages");
+    assert_eq!(
+        place(&folder, "first--orders", &home(&[])),
+        Some("store".to_owned())
+    );
+    let second = StageHome::new("store", "second", Vec::new(), ["orders".to_owned()]);
+    assert_eq!(
+        place(&folder, "second--orders", &second),
+        Some("store/second".to_owned())
+    );
+    // Both decisions are kept, whatever the document says later.
+    assert_eq!(
+        place(&folder, "first--orders", &home(&["orders"])),
+        Some("store".to_owned())
+    );
+    assert_eq!(
+        place(&folder, "second--orders", &second),
+        Some("store/second".to_owned())
+    );
+    // A stage named as a table that is taken cannot make its folder inside it: its table keeps
+    // the raw path of its own run.
+    let third = StageHome::new("store", "orders", Vec::new(), ["orders".to_owned()]);
+    assert_eq!(place(&folder, "orders--orders", &third), None);
+}
+
+#[test]
+fn a_stage_table_published_before_stays_where_it_is() {
+    for (area, label) in [("data", "table-former-data"), ("raw", "table-former-raw")] {
+        let folder = Folder::new(label);
+        if area == "raw" {
+            // What makes an unrecorded stream of this run publish under raw/, as 0.3.3 did.
+            fs::create_dir_all(folder.0.join("raw/shop")).unwrap();
+            fs::write(folder.0.join("raw/shop/earlier"), "").unwrap();
+        }
+        commit_one(&folder, "r1", false);
+        assert!(publish(&folder).is_ok());
+        commit_one(&folder, "r2", false);
+        publish_table(&folder, &home(&[])).unwrap();
+        for number in 0..2 {
+            let file = format!("{area}/shop/orders/part-0000000{number}.csv");
+            assert!(folder.0.join(&file).is_file(), "{file}");
+        }
+        assert!(!folder.0.join("data/store").exists(), "{area}");
+    }
 }

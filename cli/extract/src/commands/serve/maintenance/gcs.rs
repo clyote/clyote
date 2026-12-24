@@ -83,6 +83,7 @@ impl GcsMaintenance {
                             key,
                             dir,
                             empty_part: None,
+                            home: None,
                         })
                         .collect(),
                     loaded.raw_names().into_keys().collect(),

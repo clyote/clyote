@@ -272,6 +272,8 @@ transform:
   ([Replacing the tables of a stage](#replacing-the-tables-of-a-stage)). `outputs.<table>.schema` is the table's JSON schema. The stage's `output` holds placement
   (`prefix`, `table_prefix`, `raw_path`, `date_partitioning`, `events`) and the `schema_drift` policy of its tables (see
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
+  With `layout: flat_parts`, the files of a table are in `data/<pipeline id>/<table>/`, beside the tables of the Pipeline
+  (see [Where the files are](../reference/destinations/local.md#where-the-files-are)).
 - **Upgrading from 0.1.7.** The stage's pipeline `<stage>` and each output pipeline `<stage>--<table>` hold data of
   output contract version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate
   <file>`, given the document that declares the stage, has moved them (see
@@ -859,13 +861,17 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   pointer exists with no mark, because a plain pipeline already has that name, or that another transform marked,
   is refused with `CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE`. Outputs written before the mark existed are refused the
   same way, and need their ID marked by hand or a new pipeline ID.
-- A new pipeline ID over an older pipeline's published folder is refused, not merged. With `layout: flat_parts`, each
-  output publishes into `data/<raw_path>/<table>/` (`raw/` for what an earlier release published), and the first output that publishes there owns the folder
-  (`owners/<raw_path>/<table>.json` names its output pipeline ID). A new pipeline ID gives every output a new
-  ID, so its output run finds the folder owned by the old ID and stops before it writes, and the input run fails in
-  its deduplicating finish with `CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED` (failure kind `configuration`). The marker is
-  not relaxed, because two pipelines publishing into one folder would mix their parts. Set a `raw_path` of its own
-  in the new destination, or keep the old pipeline ID.
+- Two outputs never publish into one folder. With `layout: flat_parts`, the first output that publishes into a folder
+  owns it (`owners/<raw_path>/<table>.json` names its output pipeline ID), and an output that finds it owned takes the
+  folder of its stage, `data/<pipeline id>/<stage id>/<table>/`. A table that an earlier release published stays in
+  `raw/<stage id>--<table>/<table>/`.
+- A new pipeline ID over an older pipeline's published `raw_path` is refused, not merged. When the stage writes
+  `output.raw_path`, each output publishes into `data/<raw_path>/<table>/` (`raw/` for what an earlier release
+  published). A new pipeline ID gives every output a new ID, so its output run finds the folder owned by the old ID and
+  stops before it writes, and the input run fails in its deduplicating finish with
+  `CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED` (failure kind `configuration`). The marker is not relaxed, because two
+  pipelines publishing into one folder would mix their parts. Set a `raw_path` of its own in the new destination, or
+  keep the old pipeline ID.
 - The input run's lease is renewed before each query, before each output's conversion and before each output run.
   Each query runs for at most the time its lease leaves, less a sixth of the lease; a query that passes it stops the
   stage with `CLY-TRANSFORM-STAGE-TIMEOUT` before any commit, so a window cannot fail forever as a lost lease. A

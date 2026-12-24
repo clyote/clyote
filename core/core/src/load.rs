@@ -615,6 +615,13 @@ pub struct ValidatedConfiguration {
     /// `report.pipeline_sha256` names the rebuilt document, which identifies the stage's state.
     /// `None` for every other load, whose report already names the file.
     pub(crate) file_sha256: Option<String>,
+    /// Of a stage, as [`load_stage`] builds it: where its tables are published, beside those of
+    /// its Pipeline. `None` for every other load.
+    pub stage_home: Option<crate::raw_names::StageHome>,
+    /// Of the run that writes one table of a stage: where that table may be published. `None`
+    /// when the run publishes under its own raw path, as every other run does and as a stage whose
+    /// `output.raw_path` is written does.
+    pub table_home: Option<crate::raw_names::StageHome>,
     /// How many files the run may write to the destination at once, for the sink it opens there.
     /// Every load sets 1, which writes them in turn, as a run without `parallel` does;
     /// `clyote run` raises it to the Pipeline's `parallel.extract` or to `--parallel` before the

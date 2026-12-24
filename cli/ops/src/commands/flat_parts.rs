@@ -216,6 +216,7 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
                 key,
                 dir,
                 empty_part,
+                home: None,
             })
         })
         .collect::<Result<Vec<_>, Exit>>()?;

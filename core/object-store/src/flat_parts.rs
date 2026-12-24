@@ -176,6 +176,10 @@ pub struct FlatStream {
     pub dir: String,
     /// When `empty_part` is enabled, the zero-row Parquet part to publish for a committed empty view.
     pub empty_part: Option<EmptyPart>,
+    /// The raw path the stream's folder lies under when it is not the target's: a stage's table
+    /// beside the tables of its Pipeline (see [`stage_table`]). A stream with no record yet is
+    /// published there, and its record keeps it.
+    pub home: Option<String>,
 }
 
 /// The directory a stream is published under.
@@ -220,12 +224,17 @@ pub fn raw_stream_prefix(prefix: &str, raw_path: &str, dir: &str) -> String {
 
 /// `[<prefix>/]data/<raw_path>/<raw_name>/`, or the `raw/` folder of an earlier release: the
 /// folder of one stream in `area`. Under `data/` each name is spelled by
-/// [`clyote_core::raw_names::folder_name`].
+/// [`clyote_core::raw_names::folder_name`]; a `raw_path` with a `/` is one folder inside another,
+/// which only a stage's table has ([`stage_table`]).
 pub fn published_prefix(prefix: &str, area: Area, raw_path: &str, dir: &str) -> String {
     match area {
         Area::Raw => raw_stream_prefix(prefix, raw_path, dir),
         Area::Data => {
-            let raw_path = clyote_core::raw_names::folder_name(raw_path);
+            let raw_path = raw_path
+                .split('/')
+                .map(clyote_core::raw_names::folder_name)
+                .collect::<Vec<_>>()
+                .join("/");
             let dir = clyote_core::raw_names::folder_name(dir);
             [prefix.trim_matches('/'), DATA_AREA, &raw_path, &dir]
                 .into_iter()
@@ -450,6 +459,10 @@ pub struct FlatPartsState {
     /// an earlier release reads as it was.
     #[serde(default, skip_serializing_if = "Area::is_raw")]
     pub area: Area,
+    /// The raw path the stream's folder lies under when it is not the target's: a stage's table
+    /// beside the tables of its Pipeline. It never changes. Only under `data/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
 }
 
 impl FlatPartsState {
@@ -472,6 +485,7 @@ impl FlatPartsState {
             first: BTreeMap::new(),
             at_risk: BTreeMap::new(),
             area: Area::Raw,
+            home: None,
         }
     }
 
@@ -479,6 +493,12 @@ impl FlatPartsState {
     fn place(&mut self, area: Area) {
         self.area = area;
         self.schema_version = area.schema_version();
+    }
+
+    /// The folder the stream of this record is published in.
+    fn folder(&self, prefix: &str, raw_path: &str, dir: &str) -> String {
+        let raw_path = self.home.as_deref().unwrap_or(raw_path);
+        published_prefix(prefix, self.area, raw_path, dir)
     }
 
     /// Whether every named object is copied, no old name is left and no range of a replaced
@@ -925,6 +945,7 @@ pub(crate) fn read_state<C: CommitControlPort + ?Sized>(
         || state.stream != stream.key
         || state.verified > state.count
         || !state.folders_valid()
+        || (state.home.is_some() && state.area == Area::Raw)
         || (state.empty_part && (state.count != 1 || state.last.is_some()))
     {
         return Err(CommitError::InvalidManifest);
@@ -1016,13 +1037,20 @@ where
         return Ok(FlatPartsOutcome::Stale);
     }
     if expected.is_none() {
-        let area = match *unrecorded {
-            Some(area) => area,
-            None => unrecorded_area(control, data, target, timeout)?,
+        let area = if stream.home.is_some() {
+            // A stage's table that nothing published lies under `data/`, wherever the rest is.
+            state.home.clone_from(&stream.home);
+            Area::Data
+        } else {
+            let area = match *unrecorded {
+                Some(area) => area,
+                None => unrecorded_area(control, data, target, timeout)?,
+            };
+            *unrecorded = Some(area);
+            area
         };
-        *unrecorded = Some(area);
         state.place(area);
-        let folder = published_prefix(target.prefix, area, target.raw_path, &stream.dir);
+        let folder = state.folder(target.prefix, target.raw_path, &stream.dir);
         if holds_published_files(data, &folder, timeout)? {
             // A publisher that wrote the record since it was read above put those files there.
             return match read_state(control, target.pipeline_id, stream, timeout)?.1 {
@@ -1057,7 +1085,7 @@ where
             timeout,
         )
     };
-    let stream_prefix = published_prefix(target.prefix, state.area, target.raw_path, &stream.dir);
+    let stream_prefix = state.folder(target.prefix, target.raw_path, &stream.dir);
     // The view continues the published list when it is at least as long and still holds the last
     // published object at its position (or both are the synthetic empty part); otherwise it was
     // replaced and starts a new list.
@@ -1254,6 +1282,7 @@ where
 
 pub mod compaction;
 pub mod prune;
+pub mod stage_table;
 mod sweep;
 
 use sweep::{merge_ranges, remove_if_superseded, retire_below_first, sweep_at_risk};

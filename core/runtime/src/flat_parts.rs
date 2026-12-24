@@ -1,7 +1,9 @@
 //! Publication following a checkpoint or final commit of a GCS or local destination with
 //! `layout: flat_parts`: the committed objects of each selected stream are copied, inside the
 //! bucket or into the local directory, to `<prefix>/data/<pipeline>/<stream>/`, where a plain
-//! external table or any other tool reads them (see `clyote_object_store::flat_parts`).
+//! external table or any other tool reads them (see `clyote_object_store::flat_parts`). The table
+//! of a stage lies beside them, in `<prefix>/data/<pipeline>/<table>/` of the stage's Pipeline
+//! (see `clyote_object_store::flat_parts::stage_table`).
 //!
 //! The publication follows the commit and never changes the run's outcome. A publication that
 //! fails, or a process that dies between the commit and the publication, leaves the stream pending;
@@ -10,6 +12,8 @@
 use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{CommitControlPort, RunManifest, TerminalStatus};
 use clyote_core::product::env::crash_point;
+use clyote_core::raw_names::{RawFolderClaim, StageHome};
+use clyote_object_store::flat_parts::stage_table::{TableRun, place_stage_table};
 use clyote_object_store::flat_parts::{
     Area, EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, NAME_TAKEN,
     PublishedObjectPort, StreamPublication, declares_empty_part, declares_flat_parts,
@@ -189,6 +193,7 @@ pub fn selected_streams(
                 key,
                 dir,
                 empty_part,
+                home: None,
             })
         })
         .collect()
@@ -364,6 +369,7 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
     let prefix = destination.prefix.clone();
     let raw_path = loaded.raw_path();
     let pipeline_id = loaded.pipeline_id.clone();
+    let home = loaded.table_home.clone();
     let run_id = run_id.to_owned();
     let streams = selected_streams(loaded);
     #[cfg(feature = "localfs")]
@@ -398,6 +404,7 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
             &mut budget.bound(control),
             &mut budget.bound(data),
             target,
+            home.as_ref(),
             base.as_deref(),
             &run_id,
         )
@@ -523,18 +530,77 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
     let base = local_base(loaded);
     #[cfg(not(feature = "localfs"))]
     let base: Option<PathBuf> = None;
-    publish_view(&mut control, &mut data, target, base.as_deref(), run_id)
+    publish_view(
+        &mut control,
+        &mut data,
+        target,
+        loaded.table_home.as_ref(),
+        base.as_deref(),
+        run_id,
+    )
 }
 
-/// Publish `target` and say what became of each stream; `base` is the directory of a local
-/// destination's folders.
+/// Set the folder of each stream of `target` that is the table of a stage (`home`), claiming it at
+/// its first publication.
+fn place_tables(
+    control: &mut impl CommitControlPort,
+    data: &mut impl PublishedObjectPort,
+    target: FlatPartsTarget<'_>,
+    home: Option<&StageHome>,
+    base: Option<&std::path::Path>,
+) -> Result<Vec<FlatStream>, &'static str> {
+    let mut streams = target.streams.to_vec();
+    let Some(home) = home else {
+        return Ok(streams);
+    };
+    let run = TableRun {
+        pipeline_id: target.pipeline_id,
+        prefix: target.prefix,
+        raw_path: target.raw_path,
+    };
+    let mut claim = |pipeline_id: &str,
+                     raw_path: &str,
+                     names: &std::collections::BTreeMap<String, String>|
+     -> Result<(), RawFolderClaim> {
+        // Pipelines that each keep their own control state meet only in the folders.
+        #[cfg(feature = "localfs")]
+        if let Some(base) = base {
+            return clyote_local::claim_data_folders(
+                base,
+                target.prefix,
+                pipeline_id,
+                raw_path,
+                names,
+            );
+        }
+        #[cfg(not(feature = "localfs"))]
+        let _ = (base, pipeline_id, raw_path, names);
+        Ok(())
+    };
+    for stream in &mut streams {
+        place_stage_table(control, data, run, stream, home, &mut claim, TIMEOUT)?;
+    }
+    Ok(streams)
+}
+
+/// Publish `target` and say what became of each stream; `home` places a stage's table and `base`
+/// is the directory of a local destination's folders.
 fn publish_view(
     control: &mut impl CommitControlPort,
     data: &mut impl PublishedObjectPort,
     target: FlatPartsTarget<'_>,
+    home: Option<&StageHome>,
     base: Option<&std::path::Path>,
     run_id: &str,
 ) -> AfterCommit {
+    let streams = match place_tables(control, data, target, home, base) {
+        Ok(streams) => streams,
+        Err(reason) => return AfterCommit::pending(run_id, reason),
+    };
+    let target = FlatPartsTarget {
+        streams: &streams,
+        ..target
+    };
     match publish_flat_parts(control, data, target, TIMEOUT) {
         Ok(publications) => {
             for (publication, stream) in publications.iter().zip(target.streams) {
@@ -544,7 +610,7 @@ fn publish_view(
                         let folder = base.join(published_prefix(
                             target.prefix,
                             Area::Data,
-                            target.raw_path,
+                            stream.home.as_deref().unwrap_or(target.raw_path),
                             &stream.dir,
                         ));
                         if let Some(line) = folder_line(publication, &folder.display().to_string())

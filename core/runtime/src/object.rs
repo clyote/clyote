@@ -349,7 +349,9 @@ fn claim_raw_folders(
     let flat_parts = crate::flat_parts::declares(loaded);
     #[cfg(not(any(feature = "gcs", feature = "localfs")))]
     let flat_parts = false;
-    if !flat_parts && !loaded.plan.lands_files() {
+    // The folder of a stage's table is decided and claimed at its first publication: claimed here
+    // under the run's own raw path, it would be made where nothing is published.
+    if (!flat_parts || loaded.table_home.is_some()) && !loaded.plan.lands_files() {
         return Ok(());
     }
     clyote_core::raw_names::claim_raw_folders(

@@ -21,7 +21,7 @@
 //! file the record names (see [`retire_outputs`]), so no old row survives a replacement.
 use super::{
     Area, DAY_KEY, FlatPartsState, FlatPartsTarget, FlatStream, MAX_LISTED_OBJECTS,
-    PublishedObjectPort, published_name, published_prefix, read_state, valid_day,
+    PublishedObjectPort, published_name, read_state, valid_day,
 };
 use clyote_core::commit::{CasResult, CommitControlPort, CommitError, StagedListing};
 use clyote_core::digest::sha256_hex;
@@ -193,7 +193,7 @@ where
         return Err(CompactionError::PublicationPending);
     }
     finish_pending(control, data, target, stream, &state, limits.timeout)?;
-    let stream_prefix = published_prefix(target.prefix, state.area, target.raw_path, &stream.dir);
+    let stream_prefix = state.folder(target.prefix, target.raw_path, &stream.dir);
     let mut listed = data.list_published(&stream_prefix, MAX_LISTED_OBJECTS, limits.timeout)?;
     // In the readable folders only the stream's own files are merged: the current list's, and the
     // compacted files of earlier runs. A file someone else put there stays.
