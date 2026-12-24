@@ -1533,6 +1533,7 @@ fn the_address_of_a_list_becomes_a_source_a_pipeline_and_a_sample_in_one_command
     ));
 }
 
+#[cfg(feature = "duckdb")]
 #[test]
 fn a_duckdb_database_of_another_name_is_ignored_by_git() {
     let workspace = Workspace::new();
