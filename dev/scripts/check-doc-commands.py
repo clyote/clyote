@@ -106,6 +106,7 @@ class Command:
     def __init__(self):
         self.options = {}  # flag -> whether it takes a value
         self.positionals = []
+        self.refused = []  # global options the command does not take
 
 
 def add_arguments(options, positionals, arguments):
@@ -161,6 +162,9 @@ def load_commands(binary):
             command = Command()
             command.options.update(options)
             add_arguments(command.options, command.positionals, entry.get("arguments", []))
+            command.refused = entry.get("refused_global_arguments", [])
+            for flag in command.refused:
+                command.options.pop(flag, None)
             if command.positionals == ["args"] and len(path) == 1:
                 forwarding.append(path)
             commands[path] = command
@@ -222,6 +226,8 @@ def check(tokens, commands, root_options):
     options = dict(root_options)
     for command in complete:
         options.update(command.options)
+        for flag in command.refused:
+            options.pop(flag, None)
     for token in rest:
         if token == "--":
             break

@@ -200,6 +200,8 @@ An option written before the word (`clyote --json ops ...`) is read by `clyote`,
 `clyote --help` lists the commands under Describe, Check, Run, Data, Tools and Help. `clyote help --json`
 lists every command the executable runs, a surface's commands under its word (`enrich eval`), and marks
 with `experimental` a command that may change or go away. The `enrich` commands are experimental.
+A surface's command names in `refused_global_arguments` the global options of `clyote` that it does not take.
+`clyote help ops clean` prints what `clyote ops clean --help` prints, and so for every command of a surface.
 
 `clyote help pipeline`, `help manifest`, `help stage` and `help destination` list every command that
 works on that kind, one line each, ready to copy. With `--json` they give the command tree with those

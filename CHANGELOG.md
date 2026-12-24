@@ -62,6 +62,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - A command piped to a reader that stops early, such as `clyote help --json | head` or `clyote validate | head`, ends as usual instead of panicking with exit code 101.
 - `clyote check` reads a stream the pipeline selects (the manifest's check stream when it is selected, else the first selected) and names it; before, a pipeline of `customers` alone could ask for `/v1/orders`, or fail for a stream it does not read. With `--json` it is in `streams_read`.
 - `clyote repair` and `clyote reset state` with no stream say to write `PIPELINE.STREAM` and list the streams of the pipeline, instead of asking for the retired `--stream`.
+- `clyote help ops clean` and the other commands of `ops`, `enrich` and `mcp` print their help, the same as with `--help`; before, they were refused, and `help ops` showed options that `ops` refuses. `help --json` names those options in `refused_global_arguments`.
 - The progress line and the events of a run name the stream that was read when a stream before it in the manifest is not selected. Before, they gave its number, or the name of another stream.
 - A run into DuckDB names the committed table as a query takes it, `clyote_orders`; before, it printed `clyote.clyote_orders`, a schema the file does not have.
 - The result of `run` says what was read where the stream holds more: `755 records` after reading one record is now `1 record read, 755 in the table` (or `in the files written`).
