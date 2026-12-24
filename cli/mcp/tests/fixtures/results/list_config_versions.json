@@ -1,0 +1,21 @@
+{
+  "exit_code": 0,
+  "output": {
+    "schema_version": 1,
+    "location": "postgres://db.internal:5432/clyote",
+    "versions": [
+      {
+        "version": 1,
+        "published_at": "2026-12-20T09:00:00Z",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "current": false
+      },
+      {
+        "version": 2,
+        "published_at": "2026-12-24T10:00:00Z",
+        "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "current": true
+      }
+    ]
+  }
+}

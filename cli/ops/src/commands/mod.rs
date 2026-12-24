@@ -70,6 +70,21 @@ pub(crate) fn load_pipeline(
     clyote_runtime::load::load_pipeline(pipeline, crate::register::register_destinations)
 }
 
+/// The place the `control` block of the Pipeline names, opened for a command that reads or
+/// writes what its runs keep. `None` when the records are beside the data.
+#[cfg(feature = "gcs")]
+pub(crate) fn declared_control(
+    loaded: &clyote_core::ValidatedConfiguration,
+) -> Result<Option<clyote_core::destinations::DeclaredControl>, &'static str> {
+    clyote_core::destinations::declared_control(
+        &loaded.pipeline_id,
+        &loaded.destination_type,
+        &loaded.destination_bytes,
+        &mut clyote_runtime::composition::LazySecrets::default(),
+        clyote_core::destinations::ControlAccess::ReadWrite,
+    )
+}
+
 /// Require that the pipeline has a commit pointer under the store's hidden root (the prefix the
 /// documents or `--prefix` name). A missing one is printed and refused: an operator command never
 /// treats a pipeline it cannot find as new.

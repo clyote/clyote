@@ -49,6 +49,8 @@ pub enum SqlError {
     SeparatePending,
     /// The control row does not hold this attempt.
     ControlConflict,
+    /// The control row and the control store are not of one pipeline's history.
+    ControlMoved,
     /// The plan cannot be expressed as statements: a name, a path, or a size is refused.
     InvalidPlan,
 }
@@ -68,6 +70,7 @@ impl SqlError {
             Self::AppendAmbiguous => "CLY-DATABRICKS-APPEND-OUTCOME-UNKNOWN",
             Self::SeparatePending => "CLY-DATABRICKS-SEPARATE-OUTCOME-UNKNOWN",
             Self::ControlConflict => "CLY-DATABRICKS-CONTROL-CONFLICT",
+            Self::ControlMoved => clyote_core::commit::CONTROL_MOVED,
             Self::InvalidPlan => "CLY-DATABRICKS-PLAN",
         }
     }
@@ -83,7 +86,7 @@ impl SqlError {
             Self::Rejected | Self::Failed | Self::InvalidPlan => Reason::Rejected,
             Self::Unknown | Self::AppendAmbiguous | Self::SeparatePending => Reason::Transport,
             Self::Stopped => Reason::Cancelled,
-            Self::ControlConflict => Reason::Precondition,
+            Self::ControlConflict | Self::ControlMoved => Reason::Precondition,
             Self::InvalidResponse | Self::CatalogManagedRequired | Self::SchemaMismatch => {
                 Reason::Other
             }

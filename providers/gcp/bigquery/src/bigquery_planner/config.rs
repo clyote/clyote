@@ -86,6 +86,9 @@ impl DestinationConfig {
             "schema",
             "staging_method",
             "reject_empty_overwrite",
+            // Read by the core: where the control records are kept.
+            clyote_core::destinations::CONTROL_FIELD,
+            clyote_core::destinations::CONTROL_SECRET_FIELD,
         ];
         if object.keys().any(|key| !allowed.contains(&key.as_str()))
             || object.get("type").and_then(Value::as_str) != Some("bigquery")

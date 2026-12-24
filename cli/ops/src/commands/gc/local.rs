@@ -1,7 +1,8 @@
 //! The collection of `clyote ops clean` for a local destination. It collects the staged objects under
 //! `_clyote/staging/<pipeline>/` that no committed view or history references and that no live
 //! run owns (`LocalObjectStore::collect_staging_garbage`), and with `--files` also the landed raw
-//! files under `<path>/raw/<raw_path>/_files/<raw_name>/` that no committed row references
+//! files under `<path>/raw/<raw_path>/_files/<raw_name>/` (`<root>/data/...` without a `path`)
+//! that no committed row references
 //! (`clyote_local::files_gc`). With `--plan` both are only listed.
 use clyote_runtime::exit::operator_commit_error;
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS, Exit};
@@ -110,6 +111,7 @@ pub(super) fn gc_local(
             return Err(fail(args.json, code_of(&error)));
         }
     };
+    let data_root = clyote_runtime::flat_parts::data_root(loaded);
     let files = if args.files {
         let selected = loaded.raw_names().into_keys().collect::<Vec<_>>();
         let raw_path = loaded.raw_path();
@@ -126,6 +128,7 @@ pub(super) fn gc_local(
             raw_path: &raw_path,
             file_streams: &file_streams,
             selected_keys: &selected,
+            data_root: data_root.as_deref(),
         };
         Some(
             store
@@ -141,7 +144,13 @@ pub(super) fn gc_local(
     let staging_stopped = stopped(staging.stopped);
     let unmatched = files.as_ref().is_some_and(|report| report.unmatched);
     if unmatched {
-        super::say_files_unmatched(&root.join("raw").join(loaded.raw_path()).join("_files"));
+        let folder = match &data_root {
+            Some(base) => base
+                .join(clyote_core::execution::DATA_DIRECTORY)
+                .join(clyote_core::raw_names::folder_name(&loaded.raw_path())),
+            None => root.join("raw").join(loaded.raw_path()),
+        };
+        super::say_files_unmatched(&folder.join("_files"));
     }
     let files_stopped = files.as_ref().and_then(|report| {
         if report.unmatched {

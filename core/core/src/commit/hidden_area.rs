@@ -1,20 +1,26 @@
 //! The hidden area of a destination: everything only Clyote reads, under `[<prefix>/]_clyote/`
-//! beside the published `[<prefix>/]raw/`. A reader of committed data (an external table, a query
-//! engine, a person browsing the bucket) is pointed at `raw/` and never needs these names.
+//! beside the published data. A reader of committed data (an external table, a query engine, a
+//! person browsing the bucket) is pointed at the published data and never needs these names:
+//! `layout: flat_parts` publishes it under `[<prefix>/]data/<pipeline>/<table>/`, or under
+//! `[<prefix>/]raw/` for a stream that an earlier release published.
 //!
-//! The hidden area has three reserved directories and nothing else at its root:
+//! The hidden area has four reserved directories and nothing else at its root:
 //!
 //! - `staging/`: staged output, `[<prefix>/]_clyote/staging/<pipeline>/<run>/<attempt>/...`.
 //! - `control/`: mutable run state (commit pointers, run records, prepared commits, outcomes,
 //!   maintenance records, raw-folder owners and `clyote enrich`'s records), under
 //!   `[<prefix>/]_clyote/control/<logical path>`.
-//! - `config/`: the configuration bundle an operator publishes (pipelines, sources,
-//!   destinations and manifests), under `[<prefix>/]_clyote/config/<kind>/...`.
+//! - `config/`: the configuration an operator puts in a bucket: `pipelines/`, `manifests/` and
+//!   `settings.yaml` as uploaded objects, and under `published/` the versions that
+//!   `clyote publish config` writes.
+//! - `location/`: where the control records of a pipeline are when a `control` block names another
+//!   place, `[<prefix>/]_clyote/location/<pipeline id>/place.json`.
 //!
 //! The core names control records with logical paths (`pipelines/...`, `runs/...`,
 //! `commits/...`, `outcomes/...`, `maintenance/...`, `owners/...`, `quality/...`, `enrich/...`), and an object
 //! store maps a logical path to its object name under the destination's hidden root with
-//! [`control_object_name`]. Configuration documents are read, never written, by the runtime.
+//! [`control_object_name`]. A run reads configuration and never writes it; only
+//! `clyote publish config` does.
 //!
 //! The destination prefix is therefore part of where a pipeline's records are: every tool opens
 //! a control store with the prefix the pipeline documents name (or an explicit `--prefix`), and
@@ -47,6 +53,14 @@ pub const CONTROL_ROOTS: [&str; 11] = [
     "object-revisions",
     "quality",
 ];
+
+/// The directory, inside the hidden area, of the records of where control records are.
+pub const LOCATION_DIR: &str = "location";
+
+/// The first segment of the mark that says which input pipeline owns an output pipeline ID. It is
+/// not one of [`CONTROL_ROOTS`]: in a destination it lies at the bucket root. A `control` block
+/// takes it to the place it names, with the pointers it guards.
+pub const OUTPUT_OWNER_DIR: &str = "derived-outputs";
 
 /// Whether `path` is a logical control path: its first segment is one of [`CONTROL_ROOTS`].
 pub fn is_control_path(path: &str) -> bool {

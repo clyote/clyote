@@ -57,10 +57,12 @@ pub(super) fn file_selections(
 }
 
 /// Install the streams that land files on the plan. Each lands under
-/// `raw/<raw_path>/_files/<raw_name>/` of the destination (see `crate::raw_names`).
+/// `raw/<raw_path>/_files/<raw_name>/` of the destination (see `crate::raw_names`), or under
+/// `data/` with each name as a folder name when the destination keeps its files there.
 pub(super) fn attach_file_landing(
     plan: &mut execution::ExecutionPlan,
     raw_path: &str,
+    in_data_folders: bool,
     pipeline: &serde_json::Value,
     selections: BTreeMap<crate::StreamDescriptor, Landing>,
 ) -> Result<(), ValidationFailure> {
@@ -113,6 +115,11 @@ pub(super) fn attach_file_landing(
                     namespace,
                     &descriptor.name,
                 );
+                let raw_name = if in_data_folders {
+                    crate::raw_names::folder_name(&raw_name)
+                } else {
+                    raw_name
+                };
                 streams.insert(
                     index,
                     execution::StreamFiles::new(
@@ -127,7 +134,12 @@ pub(super) fn attach_file_landing(
             }
         }
     }
-    plan.set_file_landing(execution::FileLanding::new(raw_path, streams));
+    let landing = if in_data_folders {
+        execution::FileLanding::in_data_folders(&crate::raw_names::folder_name(raw_path), streams)
+    } else {
+        execution::FileLanding::new(raw_path, streams)
+    };
+    plan.set_file_landing(landing);
     plan.adopt_sole_stream_identity();
     Ok(())
 }

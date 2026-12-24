@@ -34,17 +34,18 @@ says how, never what. Every command takes the global `--json`.
 |---|---|---|
 | `clyote create pipeline [pipeline]` | Connects a source to a destination ([below](#clyote-create-pipeline)). Offline for a manifest that exists; `--from-openapi` and `--url` write the manifest first and read the API. | `pipelines/<id>/pipeline.yaml`, `manifests/<id>/manifest.yaml`, `product.lock` |
 | `clyote create manifest <name> --url URL --stream NAME=PATH` | Writes a source manifest from flags and reads the API to complete it; `--from-openapi FILE\|URL` derives it from an OpenAPI 3 document instead. [`--offline`](#manifest-helpers) contacts no API. With `--json`, standard output is one document with `status`, `id`, `content` (the manifest as YAML, written or planned), `plan` with `--plan`, and what the report says of streams, authentication and gaps. | `manifests/<name>/manifest.yaml`, or `--out` |
-| `clyote create manifest <name>[@<version>] --from-registry [--dir DIR] [--force] [--plan]` | Downloads one published version of an official manifest into the bundle. See [`clyote create manifest --from-registry`](#clyote-create-manifest---from-registry). | `manifests/<name>/manifest.yaml` |
+| `clyote create manifest <name>[@<version>] --from-registry [--dir DIR] [--force] [--plan]` | Downloads one published version of an official manifest into the project. See [`clyote create manifest --from-registry`](#clyote-create-manifest---from-registry). | `manifests/<name>/manifest.yaml` |
 | `clyote create stage [stage] --pipeline P --kind transform\|enrich` | Adds one stage to a Pipeline; `--plan` writes nothing. | the Pipeline, and a transform's SQL files |
 | `clyote remove pipeline <name>` | Removes the pipeline's file. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. Data and state at the destination stay. | the pipeline |
 | `clyote remove manifest <name>` | Removes a manifest under `manifests/` that no pipeline uses, the same way. | the manifest and its pin in `product.lock` |
 | `clyote remove stage <name> --pipeline P` | Removes one stage from a pipeline without reformatting the rest, the same way. SQL and taxonomy files stay. | the pipeline |
-| `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the bundle: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
-| `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the bundle. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. The shipped ones are `github`, `pokeapi` and one manifest for each database, file and spreadsheet source type the binary reads (`bigquery`, `duckdb`, `files`, `mssql`, `mysql`, `postgres`, `sheets`, those of its build). A local manifest under a shipped id with bytes of no published version of it is marked as shadowing the shipped one; under the id of a source type it is yours to edit and shadows only when its `kind` differs. | nothing |
+| `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the project, in folders or written as one file: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
+| `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the project. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. The shipped ones are `github`, `pokeapi` and one manifest for each database, file and spreadsheet source type the binary reads (`bigquery`, `duckdb`, `files`, `mssql`, `mysql`, `postgres`, `sheets`, those of its build). A local manifest under a shipped id with bytes of no published version of it is marked as shadowing the shipped one; under the id of a source type it is yours to edit and shadows only when its `kind` differs. | nothing |
 | `clyote list destinations` | Every destination of the compiled catalog: `id`, `destination_type`, `available`, `stability` (`stable` or `experimental`), and the Cargo feature that provides one this build leaves out. | nothing |
 | `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes: a table at a terminal, and one line of JSON elsewhere or with `--json`. It reads the source. | nothing |
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
 | `clyote list repairs [pipeline]` | The open and complete repairs of a pipeline ([repair](repair.md)). | nothing |
+| `clyote list config-versions` | The versions published at the [config location](#config-location): number, time, digest and which one is current. | nothing |
 | `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, the names of the secrets of the source and of the destination, and the checks. At a terminal also the source, destination, write mode and stages, with the settings and checks as `name: value` lines and settings named like a secret left out. `--json` has the names of the `source`, `streams`, `stages` and `destination`. Offline; a file path works too. | nothing |
 | `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. A manifest that `validate` refuses is refused, not described. Offline. | nothing |
 | `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
@@ -52,7 +53,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote show run <run-id> [--pipeline P]` | One run; the file of a run record works too. | nothing |
 | `clyote detect pagination <manifest> [--stream S]` | Probes how the API of a manifest pages and writes what it finds; `--plan` writes nothing. | the manifest |
 | `clyote infer schema <manifest>` | Infers each stream's schema from a sample of the API of a manifest; `--plan` writes nothing. | the manifest |
-| `clyote validate` | Checks everything in the bundle, offline: every pipeline with what it names and every manifest ([below](#clyote-validate)). | nothing |
+| `clyote validate` | Checks everything in the project, offline: every pipeline with what it names and every manifest ([below](#clyote-validate)). | nothing |
 | `clyote validate pipeline [pipeline]` | One pipeline, with its source, destination and stages; `pipeline.stage` checks one stage. | nothing |
 | `clyote validate manifest [manifest]` | One manifest alone. | nothing |
 | `clyote validate project <file>` | One serve project and every pipeline it lists. | nothing |
@@ -60,15 +61,25 @@ says how, never what. Every command takes the global `--json`.
 | `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. | the destination |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` or `interval_seconds` of each pipeline the file lists and starts the runs itself. `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. | the destination |
+| `clyote publish config [--to LOCATION] [--dir DIR] [--version N] [--plan] [--yes]` | Publishes the project as one new version, after validating every document; `--version N` makes an older version current again ([Publish a version](../operations/clyote-config-outside-image.md#publish-a-version), experimental). It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. The last line of a publication is the command that runs it. With `--json`, `version` is the number published and `compared_with` the number of the version compared with. | the config location |
 | `clyote status [pipeline]` | The last run of a pipeline. | nothing |
 | `clyote export [pipeline] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)). | `--out` |
 | `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental). | nothing |
 | `clyote repair pipeline.stream --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
-| `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. | the state |
+| `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. `clyote reset state pipeline --start-over` starts the whole Pipeline over after its control records moved or were lost. | the state |
 
-The bundle is the directory `--dir` names, default the current directory, with `manifests/` and
+The project is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children. An old command name, such as `pipeline create` or `dry-run`, is refused
 with exit code 64 and the command that replaces it.
+
+## Config location
+
+Without a config location, a command reads the project in the folder you are in. `--config-location LOCATION`, or `CLYOTE_CONFIG_LOCATION`, names another place: a project folder, or the version published at a `gs://`, `s3://`, `az://` or `postgres://` address. The option wins over the variable, and the variable over the folder you are in. A command says once, on standard error, where the config came from; `--json` and `--quiet` leave the line out. An address never holds a password. See [Publish a version](../operations/clyote-config-outside-image.md#publish-a-version) for the forms of an address, what is published and the rights each side needs.
+
+```sh
+clyote publish config --to=gs://<bucket>/<folder>
+clyote run orders --config-location=gs://<bucket>/<folder>
+```
 
 ## Naming a pipeline and a part
 
@@ -82,9 +93,14 @@ clyote run -s orders
 ```
 
 A value that is an existing file, has a path separator or ends in `.yaml`, `.yml` or `.json` is a file.
-Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml` in the current directory and then
-under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/clyote`, else
-`~/.config/clyote`, in its `config/` folder). A name no pipeline has lists the names that exist and exits 64.
+Anything else is a name. It is looked up at the [config location](#config-location) when one is set, and there only;
+else in the current directory and then under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `~/.clyote`, in its `config/` folder;
+see [Clyote on your machine](../operations/clyote-config-outside-image.md#clyote-on-your-machine)). A name no pipeline has lists the names that exist and exits 64.
+
+The name is that of `pipelines/<name>/pipeline.yaml`, or of `pipelines/<name>.yaml` (`.yml`, `.json`), a Pipeline written as
+one file. The folder wins over the file of its name. A file there that is not a Pipeline (`kind: pipeline`) has no name;
+under the configuration directory every `.yaml`, `.yml` and `.json` file has one.
+
 With no argument and exactly one pipeline, the command uses it and says which; `query` always takes the name.
 
 ### Parts of a pipeline
@@ -128,7 +144,7 @@ clyote run --all --yes
 
 `run` runs them one after the other, in the order written, each with its own run ID, report and exit status.
 It stops at the first that does not succeed, exits with that run's code and names the pipelines that did not
-run. `--all` runs every pipeline of the bundle and of the configuration directory: it asks at a terminal and
+run. `--all` runs every pipeline of the project and of the configuration directory: it asks at a terminal and
 needs `--yes` elsewhere, because it writes; `--plan` asks nothing. `--idempotency-key` names one run and is
 refused with several pipelines.
 
@@ -158,7 +174,7 @@ The word after `validate` says what is checked. A value that is a file is checke
 | `clyote validate pipeline [pipeline]` | The Pipeline with the source, destination and stages it names. With no name, the only pipeline. |
 | `clyote validate manifest [manifest]` | The manifest alone, by its id under `manifests/` or its file. With no name, the only manifest. What needs a pipeline's values, such as templates that read `config`, and requests to the source are not checked, and the output says so. |
 | `clyote validate project <file>` | The serve project and every Pipeline it lists. |
-| `clyote validate` | Every pipeline and every manifest of the bundle and of the configuration directory. A serve project is checked by its file only. |
+| `clyote validate` | Every pipeline and every manifest of the project and of the configuration directory. A serve project is checked by its file only. |
 
 `clyote validate` alone exits with `0` when all is valid and `2` when anything is not. A folder with no
 pipeline and no manifest is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.
@@ -197,9 +213,9 @@ The word after `clyote` selects the surface; the process then is that command, w
 codes and telemetry service name. The default build holds all four ([build features](../operations/build-features.md#one-binary-and-its-command-surfaces)).
 An option written before the word (`clyote --json ops ...`) is read by `clyote`, not passed on, and exits 64.
 
-`clyote --help` lists the commands under Describe, Check, Run, Data, Tools and Help. `clyote help --json`
+`clyote --help` lists the commands under Describe, Check, Run, Share, Data, Tools and Help. `clyote help --json`
 lists every command the executable runs, a surface's commands under its word (`enrich eval`), and marks
-with `experimental` a command that may change or go away. The `enrich` commands are experimental.
+with `experimental` a command that may change or go away. The `enrich` commands, `publish config` and `list config-versions` are experimental.
 A surface's command names in `refused_global_arguments` the global options of `clyote` that it does not take.
 `clyote help ops clean` prints what `clyote ops clean --help` prints, and so for every command of a surface.
 
@@ -260,7 +276,7 @@ A Pipeline connects a source to a destination. At a terminal, this is the whole 
 clyote create pipeline orders
 ```
 
-It asks for what the flags do not give: the source (a manifest the bundle or the binary has, an OpenAPI
+It asks for what the flags do not give: the source (a manifest the project or the binary has, an OpenAPI
 document, or the URL of one list of an API), the values its manifest requires, and the destination.
 For a document or a URL it writes the manifest first: it reads one page, finds where the records are,
 looks for the pagination and the schema of up to three streams, says what it tried and found, and
@@ -270,10 +286,11 @@ which file is the source and which one connects it.
 
 At a terminal a question shows the values a setting allows and, in brackets, the one the destination
 suggests, which Enter takes. Without a terminal, or with `--yes`, a required value of the destination
-that has a suggestion takes it, and the output says so. For `local` these are `format: parquet` and
-`path: data`, a folder beside the Pipeline file. The commands with `--source shop` read the manifest of an
+that has a suggestion takes it, and the output says so. For `local` that is `format: parquet`. No
+`path` is written: the Pipeline then keeps its store and its tables in the project
+([where the files are](destinations/local.md#where-the-files-are)). The commands with `--source shop` read the manifest of an
 example shop, at `manifests/shop/manifest.yaml` ([one to copy](../examples/shop-transform/manifests/shop/manifest.yaml),
-whose address `https://api.example.com/v1/` is an example). With it in the bundle, this is a whole command:
+whose address `https://api.example.com/v1/` is an example). With it in the project, this is a whole command:
 
 ```sh
 clyote create pipeline orders --source shop --destination local
@@ -345,7 +362,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. |
 | `--cursor NAME=COLUMN[:datetime\|:incrementing]` | Read the database table of the selected stream `NAME` incrementally by `COLUMN`: only new or updated rows. Writes `sync_mode: incremental`, `cursor_field` and, for a date or time column, `cursor_kind: datetime`. The kind is read from the table, as are the `primary_key` and the key columns of `output.schema` that `append_deduped` needs; where the table cannot be read, as without a secret, write the kind after the column. Repeatable. See [database cursor columns](sources/README.md#cursor-columns-of-database-sources). |
 | `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default `overwrite` when every stream is a full refresh and the destination has it, else `append`; the output says which. When that `append` comes with streams read in full, whose rows every run would add again, a warning names them and says what to change; with `--json` and over MCP it is in `warnings`. |
-| `--dir PATH` | The bundle directory; defaults to the current directory. No git command is run. |
+| `--dir PATH` | The project directory; defaults to the current directory. No git command is run. |
 | `--force` | Replace generated files that already exist. A path that holds a link is always refused. |
 | `--interactive` | Ask for every value the flags did not give, optional ones too. Needs a terminal on stdin. Excludes `--yes`. |
 | `--yes` | Never ask. A missing required value is an error. |
@@ -391,7 +408,7 @@ The generated tree contains `product.lock`, `.gitattributes`, `.gitignore`, a sh
 `pipelines/<id>/pipeline.yaml`. The Pipeline starts with an editor schema modeline,
 `api_version: clyote/v1` and `kind: pipeline`, and holds a `source` block and a `destination` block:
 each names its manifest by id and repeats only the values the flags gave, so a default of the schema is
-not written. Schemas and the manifest are exact byte copies from the binary or from the bundle. The
+not written. Schemas and the manifest are exact byte copies from the binary or from the project. The
 Pipeline of an HTTP manifest declares no output schema: each stream is written with the schema its manifest declares (a
 stream the manifest gives none is written as an open object, which its item of `streams` says). A destination that takes one schema for every stream (every one but `local`, `gcs`, `s3` and `azure_blob`) is given `output.schema` when the chosen streams do not declare the same one: the columns of all of them, a column required only where every stream requires it, and a column a stream does not have left null. It stays as written when the manifest changes. Two types besides `null` under one column name, other than `integer` with `number`, are refused with `CLY-DESTINATION-SCHEMA-INCOMPATIBLE`; choose the streams with `--stream`. The streams of a built-in source kind are the ones named with `--stream`, chosen at a terminal from the tables of the database, or those its manifest declares (`files` and `sheets`, whose shipped streams are an example to replace), and the Pipeline says once, in `output.schema`, that they are open objects.
 
@@ -405,7 +422,7 @@ command exits 2 with `CLY-PIPELINE-WRITE-REFUSED` and changes nothing. A new Pip
 identical shared files and adds its manifest pin to the lock without changing other Pipelines.
 
 With `--json`, a successful run prints one object: `schema_version`, `pipeline` (the path of the
-Pipeline, relative to the bundle), `files` (the files this run wrote or changed) and
+Pipeline, relative to the project), `files` (the files this run wrote or changed) and
 `equivalent_command` (see below, `null` when nothing was asked), and `warnings` when there are any. A refusal prints its diagnostics as one
 JSON array on standard error.
 
@@ -430,12 +447,12 @@ clyote validate pipeline ./pipelines-repo/pipelines/orders/pipeline.yaml
 ## clyote create manifest --from-registry
 
 Every official source manifest is published in versions that never change, and the version of a manifest
-moves independently of the version of Clyote. `create manifest --from-registry` downloads one of them into the bundle:
+moves independently of the version of Clyote. `create manifest --from-registry` downloads one of them into the project:
 
 ```sh
 clyote create manifest github --from-registry                 # the newest version this binary supports
 clyote create manifest github@0.1.0 --from-registry --dir .   # one version
-clyote create manifest github --from-registry --force        # replace the manifest the bundle already has
+clyote create manifest github --from-registry --force        # replace the manifest the project already has
 ```
 
 - **Where it reads.** The index `index.json` and the files come from the `main` branch of the public
@@ -452,7 +469,7 @@ clyote create manifest github --from-registry --force        # replace the manif
   downloaded file must equal the index's. All files are downloaded and verified before any is written, so
   one that does not verify writes none. The manifest must then load in this binary, the step every
   pipeline takes first: a version this Clyote cannot read is refused with `CLY-SOURCE-PULL-MANIFEST-INVALID`,
-  which names the code and the location of the first finding, and the manifest already in the bundle is left
+  which names the code and the location of the first finding, and the manifest already in the project is left
   as it was (with or without `--force`). The files are written to temporary names and renamed at the end,
   the manifest last, so an interrupted pull leaves no truncated file and a complete manifest means a
   complete pull.
@@ -462,7 +479,7 @@ clyote create manifest github --from-registry --force        # replace the manif
 - **A plan.** `--plan` downloads and checks the same files, says what it would write and writes nothing.
 - **A manifest already there.** The command writes over the files of `manifests/<id>/` only with
   `--force`; without it, it exits 2 with `CLY-SOURCE-PULL-REPLACE-REQUIRED` and names the version
-  of the manifest in the bundle and the one it would write. A file the version adds is written without it;
+  of the manifest in the project and the one it would write. A file the version adds is written without it;
   when every file has the same bytes, nothing is written and it is not an error. Replacing a manifest keeps the stored cursors: they are part of the Pipeline's state,
   and a manifest edit continues from them (only a change of `source_identity` is refused).
 - **Output.** `pulled <id> <version> into <path>` or `replaced <id> <old> with <new> in <path>`, followed by
@@ -484,7 +501,7 @@ clyote create manifest github --from-registry --force        # replace the manif
 ## Manifest helpers
 
 - `clyote create manifest NAME --url https://<host>/ --stream NAME=PATH` writes a native manifest
-  to `manifests/NAME/manifest.yaml` of the bundle (`--dir`, default the current directory), and reads
+  to `manifests/NAME/manifest.yaml` of the project (`--dir`, default the current directory), and reads
   the API to complete it, as said below. `--stream` is repeatable. Without it, `--url` is the address of
   one list: `--url https://<host>/v1/orders` writes the stream `orders` over the base URL `https://<host>/v1`,
   and says so. A URL with no path is refused then. `--records-path NAME=FIELD.FIELD` and `--primary-key NAME=FIELD[,FIELD]` (repeatable) set what each
@@ -538,7 +555,7 @@ clyote create manifest github --from-registry --force        # replace the manif
     written, as a draft. Standard error says what was not found and why, the last line says what
     finishes it, and the exit code is 0.
   - The file is written once. A target that exists without `--force` is refused before any request,
-    and an interrupted read leaves no file in the bundle.
+    and an interrupted read leaves no file in the project.
   - `--quiet` leaves out the steps, not what failed or the last line. The `--json` report has
     `looked_at`: for each stream read, `stream`, `records_path`, `pagination` (its type), `schema`
     (its number of properties) and `problems`. What was not found is `null`, and the list is empty
@@ -590,7 +607,7 @@ the command exits 2 with `CLY-MANIFEST-EDIT-REFUSED`, and `--out FILE` writes a 
 
 Both commands need no Pipeline. What the manifest's `config_schema` requires comes from
 `--source-value NAME=VALUE` and `--source-secret NAME=REFERENCE`. Without those flags, when one
-Pipeline of the bundle (`--dir`) reads that manifest file, its values, secrets and network settings
+Pipeline of the project (`--dir`) reads that manifest file, its values, secrets and network settings
 are used, and the command says so. Another file with the same `id` gets none of them. On these two commands `--pipeline` takes a Pipeline, by name or file, not the manifest, and then the manifest
 is the one it reads; `infer schema` then samples the streams it selects.
 
@@ -598,7 +615,7 @@ is the one it reads; `infer schema` then samples the streams it selects.
 file, inserting its lines without changing the rest; `--stream` names a stream the stage reads, and
 `--plan` shows the lines and writes nothing. A transform stage takes `--stream` several times, as
 `STREAM`, `STAGE:TABLE` for a table another stage of this file writes, or `PIPELINE:STREAM` for
-another Pipeline of the bundle, with `=AS` to name the relation, and reads every selected stream
+another Pipeline of the project, with `=AS` to name the relation, and reads every selected stream
 without it. Its default table is `<stream>_clean`; `--transform-table TABLE=RELATION` gives another name. An enrich stage reads one stream, or one `STAGE:TABLE`.
 A transform stage gets `output.write_mode: overwrite`, and the command says that its tables are
 replaced in each run, when [that is accepted](../operations/transform.md#replacing-the-tables-of-a-stage).
@@ -665,7 +682,9 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
 
 An `env:NAME` reference takes the variable `NAME` of the process. When the process has none, a command
 takes `NAME` from the `.env` of the project: the folder that holds `pipelines/`, or the configuration
-directory for a Pipeline kept there.
+directory for a Pipeline kept there, such as `~/.clyote/.env`. While `~/.clyote` has no `.env`, the one of
+the former folder `~/.config/clyote` (or `$XDG_CONFIG_HOME/clyote`) is still read, with a line on stderr
+that says how to move it.
 
 - One `NAME=value` a line. A value may be in `"` or `'`; a line or what follows a space and `#` is a comment.
   Nothing is expanded. A line of another shape is ignored, with a warning that gives its number.
@@ -824,8 +843,15 @@ arguments the parser refuses.
   the Pipeline does not select and holds no state for is refused
   (`CLY-STATE-RESET-STREAM-UNKNOWN`), and nothing is written. `--plan` reads the state and refuses
   what the reset would refuse. With `--json` the answer is one object on standard output
-  (`pipeline_id`, `stream`, `reset`, and after a reset `pointer_generation`, `reset_id` and
-  `cleared`), and a refusal is one object on standard error (`code`, `message`).
+  (`pipeline_id`, `stream`, `reset`, `starts_over`, and after a reset `pointer_generation`, `reset_id`
+  and `cleared`), and a refusal is one object on standard error (`code`, `message`).
+- `clyote reset state <pipeline.yaml> --start-over --yes` starts the whole Pipeline over, every
+  stream and stage, when its [control records are in another place](destinations/README.md#do-not-move-the-records-of-a-pipeline-that-has-run)
+  or [are gone](destinations/README.md#if-the-control-store-is-lost) (`CLY-CONTROL-MOVED`). It takes the Pipeline alone: a stream beside `--start-over` is refused
+  with exit 64. At a terminal it asks for the Pipeline's name. It is refused when nothing moved or was lost,
+  and a reset of one stream is refused when something moved. The answer then has `pipeline_id`,
+  `reset`, `starts_over: true`, `recorded_place`, the place left behind or lost from, and `warning`; `stages`
+  lists the stages that start over when the Pipeline's own records stay as they were.
 
 ## clyote repair
 

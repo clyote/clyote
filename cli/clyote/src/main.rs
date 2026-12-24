@@ -112,6 +112,10 @@ fn main() -> ExitCode {
         // Typed, so an old option is answered with its new form.
         clyote_runtime::pipeline_arg::announce_old_options();
     }
+    // Every surface may look a name up in a config location. The copy a surface reads goes when
+    // this function returns.
+    clyote_extract::install_config_location();
+    let _copy = clyote_runtime::config_location::Cleanup;
     match route(args, |word| entry(word).is_some(), overridden) {
         Route::Surface(word, args) => match entry(word) {
             Some(run) => run(args),

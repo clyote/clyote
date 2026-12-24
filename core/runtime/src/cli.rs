@@ -84,7 +84,10 @@ pub fn command_path_from_args(args: impl IntoIterator<Item = String>) -> Vec<Str
             break;
         }
         if path.is_empty() {
-            if arg == "--log-level" || arg == "--log_level" || arg == "--log-format" {
+            if matches!(
+                arg.as_str(),
+                "--log-level" | "--log_level" | "--log-format" | "--config-location"
+            ) {
                 let _ = iter.next();
                 continue;
             }
@@ -211,6 +214,19 @@ pub fn start_logging(
 /// nothing starts.
 pub fn start_telemetry(service: &'static str, version: &'static str) -> ProcessTelemetry {
     ProcessTelemetry::from_environment(service, version)
+}
+
+/// The exporters of the collector that the `settings.yaml` beside `pipeline` names, for a command
+/// that runs that Pipeline and found no endpoint in its environment. Hold the result until the
+/// command ends.
+pub fn settings_telemetry(
+    pipeline: Option<&std::path::Path>,
+    service: &'static str,
+    version: &'static str,
+) -> Option<ProcessTelemetry> {
+    pipeline
+        .is_some_and(crate::telemetry::take_settings_collector)
+        .then(|| ProcessTelemetry::from_environment(service, version))
 }
 
 /// The telemetry that `table` names for the command `args` select; `None` for arguments that select

@@ -60,7 +60,11 @@ fn output_within(command: &mut std::process::Command) -> std::process::Output {
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
-fn run_stage(name: &str, destination: &str, environment: &[(&str, &str)]) {
+fn run_stage(
+    name: &str,
+    destination: &str,
+    environment: &[(&str, &str)],
+) -> (World, std::path::PathBuf) {
     let world = World::new(&format!(
         "emu-{name}-{}-{}",
         std::process::id(),
@@ -82,6 +86,31 @@ fn run_stage(name: &str, destination: &str, environment: &[(&str, &str)]) {
     let (code, result, stderr) = fixture::parsed(output);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["items"], 2, "{result}");
+    (world, pipeline)
+}
+
+/// The stage ran under an installation total whose ledger the environment names: `status` lists the
+/// ledger's records and reads them back, so what the run spent is there.
+#[cfg(any(feature = "s3", feature = "azure"))]
+fn assert_the_ledger_counted(
+    world: &World,
+    pipeline: &std::path::Path,
+    ledger: &str,
+    environment: &[(&str, &str)],
+) {
+    let mut command = world.enrich(&["status", "--json"], pipeline);
+    command.envs(environment.iter().copied());
+    let output = output_within(&mut command);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let result: Value = serde_json::from_slice(&output.stdout).expect("status as JSON");
+    assert_eq!(result["limits"]["global"]["ledger"], ledger, "{result}");
+    assert!(
+        result["limits"]["global"]["used"]
+            .as_u64()
+            .is_some_and(|used| used > 0),
+        "{result}"
+    );
 }
 
 fn assert_only_the_stage_table(keys: &[String]) {
@@ -226,6 +255,48 @@ fn s3_emulator_stage_enriches_into_an_s3_bucket() {
     assert_only_the_stage_table(&keys);
 }
 
+#[cfg(feature = "s3")]
+#[test]
+#[ignore = "needs the floci AWS emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
+fn s3_emulator_stage_keeps_the_installation_ledger_in_a_bucket() {
+    if std::env::var("CLYOTE_TEST_FLOCI_AWS").ok().as_deref() != Some("1") {
+        return;
+    }
+    let endpoint =
+        std::env::var("FLOCI_AWS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:4566".to_owned());
+    let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
+    let bucket = format!(
+        "enrich-ledger-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let create = http_request(
+        &endpoint,
+        &format!(
+            "PUT /{bucket} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert!(create.starts_with("HTTP/1.1 200"), "{create}");
+
+    let ledger = format!("s3://{bucket}/budgets");
+    let environment = [
+        ("AWS_ACCESS_KEY_ID", "test"),
+        ("AWS_SECRET_ACCESS_KEY", "test"),
+        ("AWS_REGION", "us-east-1"),
+        ("AWS_ENDPOINT_URL_S3", endpoint.as_str()),
+        ("CLYOTE_TOKEN_LIMIT", "1000000000"),
+        ("CLYOTE_TOKEN_LEDGER", ledger.as_str()),
+    ];
+    let (world, pipeline) = run_stage(
+        "s3-ledger",
+        &format!(
+            "destination:\n  manifest: s3\n  config:\n    bucket: {bucket}\n    region: us-east-1\n    endpoint: {endpoint}\n    allow_insecure_loopback: true\n    format: parquet\n"
+        ),
+        &environment,
+    );
+    assert_the_ledger_counted(&world, &pipeline, &ledger, &environment);
+}
+
 #[cfg(feature = "azure")]
 #[test]
 #[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
@@ -267,4 +338,47 @@ fn azure_emulator_stage_enriches_into_an_azure_blob_container() {
     assert!(listed.starts_with("HTTP/1.1 200"), "{listed}");
     let keys = xml_tag_values(response_body(&listed), "Name");
     assert_only_the_stage_table(&keys);
+}
+
+#[cfg(feature = "azure")]
+#[test]
+#[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
+fn azure_emulator_stage_keeps_the_installation_ledger_in_a_container() {
+    let Ok(endpoint) = std::env::var("CLYOTE_TEST_FLOCI_AZ") else {
+        return;
+    };
+    const KEY_ENV: &str = "CLYOTE_TEST_FLOCI_AZ_KEY";
+    let key = std::env::var(KEY_ENV)
+        .unwrap_or_else(|_| "cnVubmVsLWVtdWxhdG9yLXRlc3Qta2V5LTAwMDA=".to_owned());
+    let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
+    let container = format!(
+        "enrich-ledger-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let create = http_request(
+        &endpoint,
+        &format!(
+            "PUT /devacct/{container}?restype=container HTTP/1.1\r\nHost: {authority}\r\nx-ms-version: 2021-08-06\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert!(create.starts_with("HTTP/1.1 201"), "{create}");
+
+    let ledger = format!("az://{container}/budgets");
+    let environment = [
+        (KEY_ENV, key.as_str()),
+        ("AZURE_STORAGE_ACCOUNT", "devacct"),
+        ("AZURE_STORAGE_KEY", key.as_str()),
+        ("AZURE_STORAGE_SERVICE_ENDPOINT", endpoint.as_str()),
+        ("CLYOTE_TOKEN_LIMIT", "1000000000"),
+        ("CLYOTE_TOKEN_LEDGER", ledger.as_str()),
+    ];
+    let (world, pipeline) = run_stage(
+        "azure-ledger",
+        &format!(
+            "destination:\n  manifest: azure_blob\n  config:\n    account: devacct\n    container: {container}\n    endpoint: {endpoint}\n    allow_insecure_loopback: true\n    auth: shared_key\n    format: parquet\n  secrets:\n    secret: env:{KEY_ENV}\n"
+        ),
+        &environment,
+    );
+    assert_the_ledger_counted(&world, &pipeline, &ledger, &environment);
 }

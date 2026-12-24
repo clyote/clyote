@@ -7,8 +7,8 @@ use std::process::ExitCode;
 
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::pipeline_arg::{
-    PipelineName, Places, Selection, Selector, Takes, declared_kind, is_file_spelling,
-    name_to_file, required_message, say_old, select, shell_word, split,
+    PipelineName, Places, Selection, Selector, Takes, declared_kind, is_file_spelling, looked_in,
+    required_message, say_old, select, shell_word, split, take_former,
 };
 
 use super::{
@@ -141,8 +141,13 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
                     &format!("-s {}", path.display()),
                     json,
                 );
-                name_to_file(&Places::of_process(), &mut path);
-                Ok(validate(Some(&path), json, args.stage.as_deref()))
+                let written = [path.display().to_string()];
+                places(&written, json).and_then(|places| {
+                    if !take_former(&places, &mut path, json) {
+                        return Err(EXIT_USAGE);
+                    }
+                    Ok(validate(Some(&path), json, args.stage.as_deref()))
+                })
             }
             // A stage belongs to one pipeline, so the only one there is is checked.
             (None, None) if args.stage.is_some() || !args.selector.select.is_empty() => {
@@ -152,7 +157,7 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
                 };
                 pipeline_word(name, json, args.stage)
             }
-            (None, None) => Ok(bundle(json)),
+            (None, None) => places(&[], json).map(|_| bundle(json)),
         },
     };
     ExitCode::from(done.unwrap_or_else(|code| code))
@@ -174,9 +179,15 @@ fn usage(message: &str, json: bool) -> u8 {
     EXIT_USAGE
 }
 
+/// The places `values` are looked up in, or the exit code after a config location that cannot be
+/// read.
+fn places(values: &[String], json: bool) -> Result<Places, u8> {
+    Places::of_values(values, json).map_err(|_| EXIT_NOT_STARTED)
+}
+
 /// `clyote validate pipeline`.
 fn pipeline_word(name: PipelineName, json: bool, mut stage: Option<String>) -> Result<u8, u8> {
-    let places = Places::of_process();
+    let places = places(&name.values(), json)?;
     // A name no pipeline has is answered with what has the name.
     let known = places.pipelines();
     for value in name.values() {
@@ -235,8 +246,9 @@ fn no_pipeline(places: &Places, name: &str, names: &[String], json: bool) -> u8 
     let pipelines: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut message = if names.is_empty() {
         format!(
-            "no pipeline named `{name}`: there is none in pipelines/ or in the configuration \
-             directory. Create one with `{CLI} create pipeline`, or pass the path of its file."
+            "no pipeline named `{name}`: there is none {}. Create one with \
+             `{CLI} create pipeline`, or pass the path of its file.",
+            looked_in()
         )
     } else {
         format!(
@@ -255,7 +267,7 @@ fn no_pipeline(places: &Places, name: &str, names: &[String], json: bool) -> u8 
 
 /// `clyote validate manifest`.
 fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
-    let places = Places::of_process();
+    let places = places(&name.iter().cloned().collect::<Vec<_>>(), json)?;
     let mut manifests = places.manifests();
     let path = match name {
         Some(argument) if is_file_spelling(&places.project, &argument) => PathBuf::from(argument),
@@ -338,7 +350,8 @@ fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
 
 /// `clyote validate project`.
 fn project_word(file: &Path, json: bool) -> Result<u8, u8> {
-    let places = Places::of_process();
+    // A serve project is a file: a config location holds none.
+    let places = Places::local();
     if !places.project.join(file).is_file()
         && let Some(name) = file.to_str()
     {
@@ -366,7 +379,7 @@ fn project_word(file: &Path, json: bool) -> Result<u8, u8> {
 /// line on standard error gives the new form; with `--json` only after a success, so that the
 /// diagnostics of a refusal stay the one JSON document there.
 fn former(argument: &str, json: bool, stage: Option<&str>) -> Result<u8, u8> {
-    let places = Places::of_process();
+    let places = places(&[argument.to_owned()], json)?;
     let (word, path) = match select(&places, Some(argument)) {
         Selection::Named(path) if is_file_spelling(&places.project, argument) => {
             let word = match declared_kind(&path).as_deref() {

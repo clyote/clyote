@@ -50,7 +50,7 @@ use super::log;
 use super::resources::{ResourceArgs, child_environment};
 use super::telemetry::Telemetry;
 use super::{
-    configured_pipeline_digest, destination_control_bucket, load_selected_pipeline,
+    configured_pipeline_digest, load_selected_pipeline, pipeline_control_bucket,
     pipeline_digest_matches, valid_idempotency_key,
 };
 
@@ -227,6 +227,14 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     if let Some(pipeline) = args.pipeline.as_deref() {
         args.pipeline = Some(super::config_dir::resolve_pipeline(pipeline));
     }
+    // A server reads one version of the config, when it starts.
+    if let Some(refusal) = args
+        .pipeline
+        .as_deref()
+        .and_then(clyote_runtime::config_location::local_state_refusal)
+    {
+        return refusal.exit(false);
+    }
     let _snapshot = match args
         .pipeline
         .as_deref()
@@ -334,6 +342,7 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     let readiness = Arc::new(live_readiness(&loaded, &args));
     let children = Arc::new(Children::default());
     let runner_children = Arc::clone(&children);
+    let _settings_logs = Telemetry::take_settings(args.pipeline.as_deref());
     let telemetry = Arc::new(if maintenance.is_some() {
         Telemetry::from_environment()
     } else {
@@ -443,7 +452,10 @@ fn check_stages(
 
 /// Check the destination's control-store contract before starting the service.
 fn check_control_store(loaded: &clyote_core::ValidatedConfiguration) -> Result<(), String> {
-    if !clyote_core::destinations::supports_control_store(&loaded.destination_type) {
+    if !clyote_core::destinations::has_control_store(
+        &loaded.destination_type,
+        &loaded.destination_bytes,
+    ) {
         return Err(
             clyote_core::diagnostic_registry::with_hint(super::destination_type_refusal(
                 &loaded.destination_type,
@@ -451,18 +463,23 @@ fn check_control_store(loaded: &clyote_core::ValidatedConfiguration) -> Result<(
             .to_string(),
         );
     }
-    if destination_control_bucket(
-        &loaded.destination_type,
+    match pipeline_control_bucket(
+        loaded,
         std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok(),
-    )
-    .is_err()
-    {
-        return Err(format!(
+    ) {
+        Ok(_) => Ok(()),
+        Err(
+            code @ (clyote_core::destinations::CONTROL_CONFLICT
+            | clyote_core::destinations::CONTROL_PLACE_REQUIRED),
+        ) => Err(
+            clyote_core::diagnostic_registry::with_hint(serde_json::json!({ "code": code }))
+                .to_string(),
+        ),
+        Err(_) => Err(format!(
             "clyote serve requires a valid CLYOTE_CONTROL_BUCKET for {} run state",
             loaded.destination_type
-        ));
+        )),
     }
-    Ok(())
 }
 
 /// The settings of the maintenance tick and the pass it runs.

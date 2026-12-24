@@ -305,11 +305,14 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
                 Some("The GCS destination block is incomplete."),
             )
         })?;
-        let mut store = clyote_gcs::GcsObjectStore::new(
-            destination.bucket.clone(),
-            clyote_gcs_client::GoogleStorageClient::default(),
-        )
-        .in_prefix(&destination.prefix);
+        let declared = super::declared_control(&loaded)
+            .map_err(|code| emit_error(args, json, EXIT_NOT_STARTED, code, None))?;
+        // The client a run uses, so that the export reaches the same endpoint and identity.
+        let client = clyote_runtime::composition::gcs_client()
+            .map_err(|code| emit_error(args, json, EXIT_NOT_STARTED, code, None))?;
+        let mut store = clyote_gcs::GcsObjectStore::new(destination.bucket.clone(), client)
+            .in_prefix(&destination.prefix)
+            .with_declared_control(declared);
         let ids = (pipeline_id.as_str(), pipelines.as_slice());
         return export_from_store(&mut store, &loaded, ids, destination, args, json);
     }

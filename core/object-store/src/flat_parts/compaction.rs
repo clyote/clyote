@@ -1,10 +1,12 @@
-//! Compaction of closed days in the published raw area. Every Parquet file directly under a closed
+//! Compaction of closed days in the published folders. Every Parquet file directly under a closed
 //! `dt=` folder of a stream is merged, in name order, into one file
-//! `dt=D/compacted-<sha256 prefix>.parquet`. Names are not parsed beyond the `.parquet` suffix: a
-//! file named by another writer, or by a discriminator a future writer adds, is merged the same way.
-//! A file of another extension, and a file of an open day, is left alone.
+//! `dt=D/compacted-<sha256 prefix>.parquet`. Under `raw/`, names are not parsed beyond the
+//! `.parquet` suffix: a file named by another writer, or by a discriminator a future writer adds,
+//! is merged the same way. Under `data/`, only the stream's own files are merged: the current
+//! list's and earlier compacted ones. A file of another extension, and a file of an open day, is
+//! left alone.
 //!
-//! Only the raw area changes. The commit pointer, the views, the staged objects and the publication
+//! Only the published folders change. The commit pointer, the views, the staged objects and the publication
 //! record stay as they are, so a reader through the pointer (`clyote-view`, `clyote-transform`) sees the same
 //! rows before and after, and the staging collector has nothing new to consider.
 //!
@@ -18,8 +20,8 @@
 //! compaction runs only while the view's list is unchanged; a replaced list retires every compacted
 //! file the record names (see [`retire_outputs`]), so no old row survives a replacement.
 use super::{
-    DAY_KEY, FlatPartsState, FlatPartsTarget, FlatStream, MAX_LISTED_OBJECTS, PublishedObjectPort,
-    raw_stream_prefix, read_state, valid_day,
+    Area, DAY_KEY, FlatPartsState, FlatPartsTarget, FlatStream, MAX_LISTED_OBJECTS,
+    PublishedObjectPort, published_name, read_state, valid_day,
 };
 use clyote_core::commit::{CasResult, CommitControlPort, CommitError, StagedListing};
 use clyote_core::digest::sha256_hex;
@@ -106,6 +108,23 @@ pub fn compacted_name(stream_prefix: &str, day: &str, sha256: &str) -> String {
     )
 }
 
+/// Whether `name` is the compacted file of a day under `stream_prefix`.
+pub(super) fn is_compacted_name(stream_prefix: &str, name: &str) -> bool {
+    name.strip_prefix(stream_prefix)
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(folder, file)| {
+            folder
+                .strip_prefix(DAY_KEY)
+                .and_then(|folder| folder.strip_prefix('='))
+                .is_some_and(valid_day)
+                && !file.contains('/')
+                && file
+                    .strip_prefix(OUTPUT_PREFIX)
+                    .and_then(|rest| rest.strip_suffix(".parquet"))
+                    .is_some()
+        })
+}
+
 /// What one day's compaction did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DayCompaction {
@@ -174,8 +193,21 @@ where
         return Err(CompactionError::PublicationPending);
     }
     finish_pending(control, data, target, stream, &state, limits.timeout)?;
-    let stream_prefix = raw_stream_prefix(target.prefix, target.raw_path, &stream.dir);
-    let listed = data.list_published(&stream_prefix, MAX_LISTED_OBJECTS, limits.timeout)?;
+    let stream_prefix = state.folder(target.prefix, target.raw_path, &stream.dir);
+    let mut listed = data.list_published(&stream_prefix, MAX_LISTED_OBJECTS, limits.timeout)?;
+    // In the readable folders only the stream's own files are merged: the current list's, and the
+    // compacted files of earlier runs. A file someone else put there stays.
+    if state.area == Area::Data {
+        let (record, _) = read_record(control, target.pipeline_id, stream, limits.timeout)?;
+        listed.retain(|object| {
+            record
+                .outputs
+                .iter()
+                .any(|output| output.name == object.path)
+                || published_name(&stream_prefix, &object.path)
+                    .is_some_and(|name| state.holds_current(&name))
+        });
+    }
     let mut done = Vec::new();
     for (day, files) in closed_days(&stream_prefix, listed, limits.closed_before) {
         if files.len() < 2 {
@@ -378,6 +410,7 @@ where
         )?;
         return Err(CompactionError::PublicationChanged);
     }
+    control.confirm_place(target.pipeline_id, limits.timeout)?;
     let mut deleted = 0;
     for source in &sources {
         if data.delete_published(&source.name, source.generation, limits.timeout)? {
@@ -423,6 +456,7 @@ where
     if state.base == pending.base
         && data.holds_exactly(&output.name, output.bytes, &output.sha256, timeout)?
     {
+        control.confirm_place(target.pipeline_id, timeout)?;
         for source in &pending.sources {
             data.delete_published(&source.name, source.generation, timeout)?;
         }
@@ -445,6 +479,7 @@ where
     D: PublishedObjectPort + ?Sized,
 {
     if let Some(generation) = output_generation(data, &pending.output, timeout)? {
+        control.confirm_place(pipeline_id, timeout)?;
         data.delete_published(&pending.output.name, generation, timeout)?;
     }
     update_record(control, pipeline_id, stream, timeout, |record| {

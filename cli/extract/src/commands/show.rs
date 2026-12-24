@@ -32,9 +32,10 @@ pub(crate) enum ShowCommand {
         /// A manifest id `list manifests` shows, or a file.
         #[arg(id = "name", value_name = "MANIFEST")]
         target: String,
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`.
-        #[arg(long, default_value = ".")]
-        dir: PathBuf,
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
+        /// config location, else the current folder.
+        #[arg(long)]
+        dir: Option<PathBuf>,
     },
     /// Show one destination: its write modes, formats and every value its config_schema asks for.
     Destination {
@@ -97,7 +98,10 @@ pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
             if is_file(&target) {
                 inspect::file(Path::new(&target), json)
             } else {
-                source::describe_command(&target, &dir, json)
+                match super::bundle_dir(dir, json) {
+                    Ok(dir) => source::describe_command(&target, &dir, json),
+                    Err(code) => code,
+                }
             }
         }
         ShowCommand::Destination { target } => {

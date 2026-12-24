@@ -1,6 +1,10 @@
 use super::*;
 use serde_json::json;
 
+use crate::block::{Classification, TaxonomyRef, VersionChange};
+use crate::model::ModelPart;
+use crate::prompt::{Inputs, PlannedOperation, render_operation};
+
 fn row() -> Map<String, Value> {
     json!({
         "body": "text",
@@ -121,4 +125,157 @@ fn a_template_that_takes_the_row_sends_every_column() {
         sent_columns(None, [(&structured, Some("{{ input }}"))]),
         ["body"]
     );
+}
+
+/// What one template of an operation that reads `body` says it sends, and what it renders over
+/// [`row`].
+fn listed_and_rendered(
+    kind: &OperationKind,
+    prompt: Option<&str>,
+    metadata: Option<&str>,
+) -> (Vec<String>, String) {
+    let operation = operation(kind.clone(), Source::Input("body".to_owned()), metadata);
+    let listed = sent_columns(None, [(&operation, prompt)]);
+    let plan = PlannedOperation {
+        operation,
+        digest: String::new(),
+        prompt_text: prompt.map(str::to_owned),
+        labels: None,
+        taxonomy_version: None,
+    };
+    let columns = row();
+    let inputs = Inputs {
+        columns: &columns,
+        allow: None,
+        text: Some("text"),
+    };
+    let rendered = render_operation(&plan, &inputs, None).expect("renders");
+    let out = match metadata {
+        // The part after the text the operation reads.
+        Some(_) => match &rendered.parts[1] {
+            ModelPart::Text(text) => text.replace("Context about this item:\n", ""),
+            ModelPart::Audio { .. } => panic!("metadata is text"),
+        },
+        None => rendered.system_instruction,
+    };
+    (listed, out)
+}
+
+fn classification() -> OperationKind {
+    OperationKind::Classification(Classification {
+        taxonomy: TaxonomyRef::File {
+            path: "taxonomy.yaml".to_owned(),
+        },
+        multi_label: false,
+        on_version_change: VersionChange::NewItemsOnly,
+        propose: None,
+        drift: None,
+    })
+}
+
+#[test]
+fn every_column_a_prompt_template_reaches_is_listed_and_given_to_it() {
+    let email = ["body", "customer_email"];
+    let all = ["every column"];
+    let note = ["body", "payload"];
+    for (prompt, listed, out) in [
+        // A slice, also of a slice and as the argument of a filter.
+        ("{{ input.customer_email[:3] }}", &email[..], "a@e"),
+        ("{{ input.customer_email[:3][1:] }}", &email[..], "@e"),
+        (
+            "{{ 'x' | replace('x', input.customer_email[:1]) }}",
+            &email[..],
+            "a",
+        ),
+        (
+            "{% filter replace('x', input.customer_email) %}x{% endfilter %}",
+            &email[..],
+            "a@example.test",
+        ),
+        (
+            "{% set x | replace('x', input.customer_email) %}x{% endset %}{{ x }}",
+            &email[..],
+            "a@example.test",
+        ),
+        (
+            "{% with payload = input.payload %}{{ payload.customer.note }}{% endwith %}",
+            &note[..],
+            "late",
+        ),
+        ("{{ input['customer_email'] }}", &all[..], "a@example.test"),
+        (
+            "{% for name in input %}{{ name }} {% endfor %}",
+            &all[..],
+            "body customer_email payload ",
+        ),
+        (
+            "{% set row = input %}{{ row.customer_email }}",
+            &all[..],
+            "a@example.test",
+        ),
+        (
+            "{% set input = input %}{{ input.customer_email }}",
+            &all[..],
+            "a@example.test",
+        ),
+    ] {
+        for kind in [OperationKind::Summary, classification()] {
+            let found = listed_and_rendered(&kind, Some(prompt), None);
+            assert_eq!(found.0, listed, "{prompt}");
+            assert_eq!(found.1, out, "{prompt}");
+        }
+    }
+    let (listed, out) =
+        listed_and_rendered(&OperationKind::Summary, Some("{{ input | tojson }}"), None);
+    assert_eq!(listed, all);
+    for value in ["a@example.test", "text", "late", "555"] {
+        assert!(out.contains(value), "{out}");
+    }
+}
+
+#[test]
+fn every_column_a_metadata_template_reaches_is_listed_and_given_to_it() {
+    for (metadata, listed, out) in [
+        (
+            "{{ customer_email[:3] }}",
+            ["body", "customer_email"],
+            "a@e",
+        ),
+        // The value of a `set` reads the row, whatever name it is bound to.
+        (
+            "{% set customer_email = customer_email[:1] %}{{ customer_email }}",
+            ["body", "customer_email"],
+            "a",
+        ),
+        (
+            "{% for x in payload['items'] %}{{ x }}{% endfor %}",
+            ["body", "payload"],
+            "12",
+        ),
+    ] {
+        let found = listed_and_rendered(&OperationKind::Summary, None, Some(metadata));
+        assert_eq!(found.0, listed, "{metadata}");
+        assert_eq!(found.1, out, "{metadata}");
+    }
+}
+
+#[test]
+fn a_template_is_given_the_columns_it_names_and_no_other() {
+    let body = json!({"body": "text"});
+    assert_eq!(
+        Value::Object(Takes::by_prompt("{{ input.body }}").of(&row())),
+        body
+    );
+    assert_eq!(
+        Value::Object(Takes::by_metadata("{{ body }}").of(&row())),
+        body
+    );
+    // A name the template binds itself is not a column.
+    assert!(
+        Takes::by_metadata("{% set body = 'x' %}{{ body }}")
+            .of(&row())
+            .is_empty()
+    );
+    assert_eq!(Takes::by_prompt("{{ debug() }}").of(&row()), row());
+    assert_eq!(Takes::by_metadata("{{ debug() }}").of(&row()), row());
 }

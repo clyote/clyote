@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use clyote_runtime::pipeline_arg::{Places, config_root};
+use clyote_runtime::config_location::Location;
 use serde_json::Value;
 
 use crate::confine::{
@@ -125,6 +125,16 @@ pub(crate) struct Policy {
     /// The calls of tools that delete or reset that one process allows.
     pub(crate) max_destructive: usize,
     used: AtomicUsize,
+    /// `--config-location`, or the variable: where the tools that read take the project from.
+    pub(crate) location: Option<Address>,
+    /// `--publish-to`: where `publish_config` publishes. Without it the tool is not offered.
+    pub(crate) publish_to: Option<Address>,
+}
+
+/// A config location of the server: as it was written, which holds no secret, and as it reads.
+pub(crate) struct Address {
+    pub(crate) text: String,
+    pub(crate) location: Location,
 }
 
 /// The default bound on destructive calls in one process.
@@ -141,7 +151,20 @@ impl Policy {
             locations,
             max_destructive,
             used: AtomicUsize::new(0),
+            location: None,
+            publish_to: None,
         }
+    }
+
+    /// The address whose versions `list_config_versions` shows: the config location when it
+    /// keeps versions, else where the server publishes.
+    pub(crate) fn versions_address(&self) -> Option<&str> {
+        self.location
+            .iter()
+            .filter(|address| !matches!(address.location, Location::Folder(_)))
+            .chain(&self.publish_to)
+            .map(|address| address.text.as_str())
+            .next()
     }
 
     /// No list, and the default bound.
@@ -304,6 +327,17 @@ impl Admitted {
     }
 }
 
+/// The file of the working directory that a list names for `path`. A list names files of the
+/// project: in a config location the same file is the same one.
+pub(crate) fn as_listed(server: &Server, path: &Path) -> PathBuf {
+    crate::location::root()
+        .and_then(|copy| path.strip_prefix(copy).ok().map(Path::to_path_buf))
+        .map_or_else(
+            || path.to_path_buf(),
+            |below| server.workdir.root().join(below),
+        )
+}
+
 /// Check the Pipeline of a call against the lists, and what it reads of other Pipelines.
 pub(crate) fn allowed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> {
     listed(server, path, argument)?;
@@ -322,12 +356,15 @@ pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(),
             format!("{what} is not on a list this server was started with."),
         )
     };
-    if !policy.pipelines.is_empty() && !policy.pipelines.iter().any(|entry| entry == path) {
+    if !policy.pipelines.is_empty() && !policy.pipelines.contains(&as_listed(server, path)) {
         return Err(refuse("This Pipeline"));
     }
     if !policy.locations.is_empty() {
         let document = clyote_core::read_document_value(path, "pipeline")
             .map_err(|_| refuse("The destination of this Pipeline"))?;
+        // With the `control` that `settings.yaml` gives it, which the run writes to.
+        let document = clyote_core::settings::control_written_beside(path, document)
+            .map_err(|_| refuse("The settings.yaml beside this Pipeline"))?;
         // The Pipeline's destination, and each one a stage names: every one is written.
         let named = stage_destinations(&document)
             .into_iter()
@@ -377,7 +414,10 @@ fn manifest_alone(
     let file = if is_file_spelling(&server.workdir, text) {
         text.to_owned()
     } else if clyote_core::valid_document_id(text) {
-        format!("manifests/{text}/manifest.yaml")
+        let below = format!("manifests/{text}/manifest.yaml");
+        crate::location::root().map_or(below.clone(), |copy| {
+            copy.join(&below).display().to_string()
+        })
     } else {
         return Err(Refusal::new(
             ARGUMENT_INVALID,
@@ -603,12 +643,15 @@ fn bundle(
 ) -> Result<(), Refusal> {
     let workdir = &server.workdir;
     let at = &pointer("dir");
-    let dir = workdir.inside(workdir.root(), arguments.text("dir").unwrap_or("."), at)?;
+    // Without `dir`, a tool that reads takes the bundle of the config location.
+    let bundle = crate::location::root().map(|copy| copy.display().to_string());
+    let dir = arguments.text("dir").or(bundle.as_deref()).unwrap_or(".");
+    let dir = workdir.inside(workdir.root(), dir, at)?;
     if !dir.is_dir() {
         return Err(Refusal::new(
             ARGUMENT_INVALID,
             at,
-            "The bundle directory must exist.",
+            "The project directory must exist.",
         ));
     }
     let listing_pipelines = tool.name == "list_pipelines";
@@ -624,14 +667,25 @@ fn bundle(
             Refusal::new(
                 ARGUMENT_INVALID,
                 at,
-                "The bundle catalog could not be read.",
+                "The project catalog could not be read.",
             )
         };
         for entry in catalog.read_dir().map_err(|_| unreadable())? {
             let entry = entry.map_err(|_| unreadable())?;
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            let relative = format!("{folder}/{name}/{leaf}");
+            // `list pipelines` reads a Pipeline written as one file too.
+            let flat = listing_pipelines
+                && !name.starts_with('.')
+                && [".yaml", ".yml", ".json"]
+                    .iter()
+                    .any(|extension| name.ends_with(extension))
+                && !entry.path().is_dir();
+            let relative = if flat {
+                format!("{folder}/{name}")
+            } else {
+                format!("{folder}/{name}/{leaf}")
+            };
             let path = workdir.inside(&dir, &relative, at)?;
             if path.is_file() {
                 not_the_audit_log(server, path.to_str().unwrap_or_default(), at)?;
@@ -905,6 +959,14 @@ fn create_paths(
         let holder = serde_json::json!({
             "destination": {"manifest": id, "config": config, "secrets": secrets}
         });
+        let holder =
+            clyote_core::settings::control_written_beside(&target, holder).map_err(|_| {
+                Refusal::new(
+                    NOT_ALLOWED,
+                    at,
+                    "The settings.yaml beside this Pipeline could not be read.",
+                )
+            })?;
         destination_allowed(
             workdir,
             &server.policy.locations,
@@ -981,7 +1043,7 @@ fn serve_project(
     Ok(())
 }
 
-/// The Pipelines of the list argument `name`, each its id under `pipelines/` or its file, checked
+/// The Pipelines of the list argument `name`, each its name or its file, checked
 /// like the Pipeline of the call. It comes after that one, which stays the first.
 fn other_pipelines(
     server: &Server,
@@ -1001,7 +1063,7 @@ fn other_pipelines(
         let file = if is_file_spelling(&server.workdir, text) {
             text.to_owned()
         } else if clyote_core::valid_document_id(text) {
-            format!("pipelines/{text}/pipeline.yaml")
+            pipeline_file(server, text, &argument)?
         } else {
             return Err(Refusal::new(
                 ARGUMENT_INVALID,
@@ -1044,11 +1106,7 @@ fn pipeline_file(server: &Server, text: &str, argument: &str) -> Result<String, 
     if is_file_spelling(&server.workdir, text) {
         return Ok(text.to_owned());
     }
-    let places = Places {
-        project: server.workdir.root().to_path_buf(),
-        config: config_root(),
-    };
-    places
+    crate::location::places(server.workdir.root())
         .pipelines()
         .remove(text)
         .and_then(|path| path.into_os_string().into_string().ok())
@@ -1433,6 +1491,184 @@ mod tests {
             "config": {"bucket": "acme-lake"}, "secrets": {"endpoint": "reference"}
         });
         assert_eq!(check(&listed, secret), Err(Some("endpoint")));
+    }
+
+    #[test]
+    fn the_control_location_of_a_destination_is_a_place_of_the_list_too() {
+        let (dir, workdir) = sandbox("control");
+        // Each destination type with its own place, and a `control` block of each kind of store.
+        let destinations = [
+            (
+                "gcs",
+                serde_json::json!({"bucket": "acme-lake"}),
+                "gs://acme-lake",
+            ),
+            (
+                "s3",
+                serde_json::json!({"bucket": "acme-lake"}),
+                "s3://acme-lake",
+            ),
+            (
+                "azure_blob",
+                serde_json::json!({"account": "acme", "container": "lake"}),
+                "azure://acme/lake",
+            ),
+            (
+                "bigquery",
+                serde_json::json!({"project_id": "acme", "dataset_id": "sales"}),
+                "bigquery://acme/sales",
+            ),
+            (
+                "databricks",
+                serde_json::json!({"host": "dbc.example.com", "schema": "s", "target_schema": "s"}),
+                "dbc.example.com/s",
+            ),
+            (
+                "pubsub",
+                serde_json::json!({"bucket": "acme-topic"}),
+                "acme-topic",
+            ),
+        ];
+        let local = dir.join("work/state").display().to_string();
+        let controls = [
+            (
+                serde_json::json!({"type": "gcs", "bucket": "acme-control"}),
+                "gs://acme-control".to_owned(),
+            ),
+            (
+                serde_json::json!({"type": "s3", "bucket": "acme-control", "prefix": "state"}),
+                "s3://acme-control".to_owned(),
+            ),
+            (
+                serde_json::json!({"type": "azure_blob", "account": "acme", "container": "control"}),
+                "azure://acme/control".to_owned(),
+            ),
+            (
+                serde_json::json!({"type": "postgres", "host": "db.internal", "database": "state"}),
+                "db.internal/state".to_owned(),
+            ),
+            (
+                serde_json::json!({"type": "local", "path": local}),
+                local.clone(),
+            ),
+        ];
+        for (kind, config, own) in &destinations {
+            for (control, place) in &controls {
+                let mut config = config.clone();
+                config["control"] = control.clone();
+                let block = serde_json::json!({"manifest": kind, "config": config});
+                let allow = |entries: &[&str]| {
+                    let entries: Vec<String> =
+                        entries.iter().map(|entry| (*entry).to_owned()).collect();
+                    destination_allowed(&workdir, &entries, workdir.root(), kind, &block)
+                };
+                assert_eq!(allow(&[own]), Err(Some("control")), "{kind} {control}");
+                assert_eq!(allow(&[own, place]), Ok(()), "{kind} {control}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_postgres_control_place_is_a_database_and_its_schema() {
+        let (_, workdir) = sandbox("control-database");
+        let block = |schema: Option<&str>| {
+            let mut control = serde_json::json!({
+                "type": "postgres", "host": "db", "port": 6432, "database": "production",
+            });
+            if let Some(schema) = schema {
+                control["target_schema"] = schema.into();
+            }
+            serde_json::json!({"config": {"bucket": "acme-lake", "control": control}})
+        };
+        let allows = |entry: &str, block: &Value| {
+            let entries = vec!["gs://acme-lake".to_owned(), entry.to_owned()];
+            destination_allowed(&workdir, &entries, workdir.root(), "gcs", block).is_ok()
+        };
+        let named = block(Some("clyote"));
+        for (entry, allowed) in [
+            ("db/production", true),
+            ("db/production/clyote", true),
+            ("db:6432/production", true),
+            // A database of that name is not the schema, and no other database is.
+            ("db/clyote", false),
+            ("db/sandbox", false),
+            ("db/production/other", false),
+            ("db:5433/production", false),
+        ] {
+            assert_eq!(allows(entry, &named), allowed, "{entry}");
+        }
+        // A block that names no schema takes the one of control records.
+        let unnamed = block(None);
+        assert!(allows("db/production", &unnamed));
+        assert!(allows("db/production/clyote", &unnamed));
+        assert!(!allows("db/production/public", &unnamed));
+    }
+
+    #[test]
+    fn a_control_place_that_cannot_be_compared_is_refused() {
+        let (_, workdir) = sandbox("control-unread");
+        let entries: Vec<String> = ["gs://acme-lake", "gs://acme-control", "acme-control"]
+            .iter()
+            .map(|entry| (*entry).to_owned())
+            .collect();
+        let allow =
+            |block: &Value| destination_allowed(&workdir, &entries, workdir.root(), "gcs", block);
+        let listed = serde_json::json!({"type": "gcs", "bucket": "acme-control"});
+        let block = |control: Value| serde_json::json!({"config": {"bucket": "acme-lake", "control": control}});
+        assert_eq!(allow(&block(listed.clone())), Ok(()));
+        for control in [
+            serde_json::json!("gs://acme-control"),
+            serde_json::json!({"bucket": "acme-control"}),
+            serde_json::json!({"type": "tape", "bucket": "acme-control"}),
+            serde_json::json!({"type": "gcs"}),
+            // The store would open the bucket; a type that names a container would be compared.
+            serde_json::json!({"type": "azure_blob", "bucket": "elsewhere", "account": "a", "container": "acme-control"}),
+            serde_json::json!({"type": "postgres", "host": "db.internal", "database": "d", "bucket": "elsewhere"}),
+        ] {
+            assert_eq!(
+                allow(&block(control.clone())),
+                Err(Some("control")),
+                "{control}"
+            );
+        }
+        for secret in ["control", "control.bucket", "control.host"] {
+            let mut taken = block(listed.clone());
+            taken["secrets"] = serde_json::json!({secret: "env:PLACE"});
+            assert_eq!(allow(&taken), Err(Some("control")), "{secret}");
+        }
+        // The credential of the store is not its place.
+        let mut credential = block(listed);
+        credential["secrets"] = serde_json::json!({"control_secret": "env:PASSWORD"});
+        assert_eq!(allow(&credential), Ok(()));
+    }
+
+    #[test]
+    fn the_control_location_of_settings_yaml_is_held_to_the_list() {
+        let (dir, workdir) = sandbox("control-settings");
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join("pipelines")).unwrap();
+        let pipeline = work.join("pipelines/c.yaml");
+        std::fs::write(&pipeline, "kind: pipeline\n").unwrap();
+        std::fs::write(
+            work.join("settings.yaml"),
+            "api_version: clyote/v1\nkind: settings\ncontrol:\n  type: gcs\n  bucket: acme-control\n",
+        )
+        .unwrap();
+        let document = serde_json::json!({
+            "destination": {"manifest": "gcs", "config": {"bucket": "acme-lake"}}
+        });
+        let written = clyote_core::settings::control_written_beside(&pipeline, document).unwrap();
+        let entries = vec!["gs://acme-lake".to_owned()];
+        assert_eq!(
+            destination_allowed(
+                &workdir,
+                &entries,
+                workdir.root(),
+                "gcs",
+                &written["destination"]
+            ),
+            Err(Some("control"))
+        );
     }
 
     #[test]

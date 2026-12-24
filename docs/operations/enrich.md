@@ -69,9 +69,10 @@ enrich:
 served Pipeline after each commit only when the stage says `serve: true`.
 
 The stage reads the committed view of its Pipeline (its own `id`, destination store, `output.prefix` and format), so
-`clyote run` must have committed first; `input` may also name a stream of another Pipeline of the bundle in the same
+`clyote run` must have committed first; `input` may also name a stream of another Pipeline of the project in the same
 store and prefix (`pipeline: <id>` and `stream: <name>`). It writes its own tables through the output pipelines
-`<stage>--<table>`, never the table of the stream it reads. The stage id names its state, its spend records and its
+`<stage>--<table>`, never the table of the stream it reads. With `layout: flat_parts` their files are in
+`data/<pipeline id>/<table>/` (see [Where the files are](../reference/destinations/local.md#where-the-files-are)). The stage id names its state, its spend records and its
 token limit, so each stage has a limit of its own, and editing a stage does not change what identifies the extraction.
 The rules of stage ids, inputs and placement are the ones of [transform stages](transform.md#stages-in-the-pipeline).
 
@@ -88,7 +89,7 @@ input:
   table: tickets_masked
 ```
 
-The check of the bundle accepts that input when the transform stage writes to this Pipeline's store and prefix, and refuses an output no stage
+The check of the project accepts that input when the transform stage writes to this Pipeline's store and prefix, and refuses an output no stage
 writes or a stream that is not the output's table with `CLY-STAGE-INPUT-ELSEWHERE`; the
 test `an_output_of_a_stage_is_an_input_by_its_output_id` in `core/core/tests/unit/transform/stage/tests.rs` covers it.
 The tests in `cli/clyote/tests/stages.rs` run `clyote run --with-enrich` over such a Pipeline with a fake model.
@@ -516,12 +517,17 @@ The column `_clyote_enrich_model` of each row lists the distinct model names tha
 
 `clyote show pipeline <file>.<stage>` and `clyote run --plan` list what of each row goes to the model, and to which host;
 with `--json` the list is `sends`. It holds the names of columns, `the audio file` for an operation that reads audio, or
-`every column` when a prompt template takes the row as a whole (`{{ input }}`, or a loop over it). With `allow_input` it names only
-what that list lets through. Read it before the first run over rows that hold personal data.
+`every column` when a template takes the row as a whole (`{{ input }}`, a loop over it, `input['body']`, `set row = input`
+or `debug()`). With `allow_input` it names only what that list lets through. A template is given the columns it names and
+no other, so what reaches the model is on the list. Read it before the first run over rows that hold personal data.
+
+A prompt or `metadata` template has limits in each render: 256 KiB of template, 10000000 steps of the engine and
+64 MiB of text. A template that passes one, such as a loop inside a loop with no end in practice, fails that operation
+on that row with `ENR-PROMPT-LIMIT` in `_clyote_enrich_errors_json`.
 
 ## Sending less to the model: `allow_input`
 
-By default an operation sees every column of the input row through its `metadata` template and the instruction.
+By default the `metadata` template and the instruction of an operation can name any column of the input row.
 `enrich.<stage>.allow_input` is a list that narrows that to what the model needs:
 
 ```yaml
@@ -537,9 +543,9 @@ enrich:
 
 An entry is an input column (`body`) or a path of names joined by dots into a JSON column
 (`payload.customer.note`, at most 8 names; a path reaches objects, not array elements). At most 64 entries. The list is applied where a
-prompt is rendered, before anything is counted, hashed, cached, batched or sent: the `input` the instruction and the
-`metadata` template see holds the allowed fields and nothing else, so a template that names another column renders it
-empty. Without `allow_input` nothing changes.
+prompt is rendered, before anything is counted, hashed, cached, batched or sent: the row the instruction and the
+`metadata` template see holds the allowed fields and nothing else, so a template that names another column fails that
+operation on that row. Without `allow_input` any column can be named.
 
 - `clyote validate` refuses an entry whose first name is not an input column (`ENR-ALLOW-PATH-UNKNOWN`), and an operation that reads a
   whole column with `from: input.<column>` that the list does not name (`ENR-INPUT-NOT-ALLOWED`).
@@ -796,8 +802,8 @@ the totals, because the spend record of the first payment stays.
 
 **The installation total.** `CLYOTE_TOKEN_LIMIT` is the total, in tokens, of every Pipeline that shares the
 ledger. `CLYOTE_TOKEN_LIMIT_PERIOD` (`day` or `month`, UTC) restarts it; without it the total never restarts.
-`CLYOTE_TOKEN_LEDGER`, required with the limit, is an absolute directory or a `gs://<bucket>[/<prefix>]`
-location, the same one for every Pipeline that shares the limit. Each `clyote run --with-enrich` process writes one record,
+`CLYOTE_TOKEN_LEDGER`, required with the limit, names where the total lives (see
+[Where the ledger lives](#where-the-ledger-lives)), the same place for every Pipeline that shares the limit. Each `clyote run --with-enrich` process writes one record,
 `enrich/shared/tokens/<period>/<entry>.json` in the ledger's control area, with the tokens it has reserved and the
 tokens it has used; it writes the entry on standard error when it starts, as the `ledger_entry` field of the
 `clyote_enrich_ledger_entry` line (see [Observability](observability.md#clyote-enrich-log-events)).
@@ -822,12 +828,56 @@ tokens it has used; it writes the entry on standard error when it starts, as the
 - **A crash** leaves the reservation of the dead invocation counted at its estimate: the ledger over-counts a crashed
   call and never loses it. `clyote enrich ledger release --entry ID` sets the reserved tokens of that invocation to zero
   in every period; the tokens it used stay counted. It asks first: without a terminal it needs `--yes`, and `--plan`
-  says how many tokens would be released and writes nothing.
+  says how many tokens would be released and writes nothing. Run it where you run the Pipelines, so that it finds the
+  same ledger: it reads the [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml) of the config
+  location, else of the project in the current folder, else `config/settings.yaml` of the configuration folder.
+- **A write whose answer is lost** may have reached the store, so its tokens count as spent: the call is not made, and
+  the invocation's next write carries them.
 - **An unreachable ledger** (it cannot be opened, read or written) lets no call through: the run stops with
   `ENR-TOKEN-LEDGER-UNREACHABLE` and exit code 3, and the window publishes nothing. `CLYOTE_TOKEN_LIMIT` without
   `CLYOTE_TOKEN_LEDGER`, and a value that cannot be read, stop the run before it starts (exit code 2).
 - A period is the UTC day or month in which the run started. One run that runs across midnight
   keeps writing to the record of the period in which it started.
+
+### Where the ledger lives
+
+| `CLYOTE_TOKEN_LEDGER` | Build feature | What the environment gives |
+|---|---|---|
+| An absolute directory | `localfs` | Nothing. It is shared only by the processes that see the directory. |
+| `gs://<bucket>[/<prefix>]` | `gcp` | Application default credentials. |
+| `s3://<bucket>[/<prefix>]` | `s3` | The region from `AWS_REGION` or `AWS_DEFAULT_REGION` (else `us-east-1`) and the credential chain of the `s3` destination. Another endpoint: `AWS_ENDPOINT_URL_S3`, else `AWS_ENDPOINT_URL`. |
+| `az://<container>[/<prefix>]` | `azure` | The storage account from `AZURE_STORAGE_ACCOUNT`, required. The authorization is the first one set: `AZURE_STORAGE_KEY`, `AZURE_STORAGE_SAS_TOKEN`, a workload identity (`AZURE_FEDERATED_TOKEN_FILE`), else the managed identity (`AZURE_CLIENT_ID` picks one). Another endpoint: `AZURE_STORAGE_SERVICE_ENDPOINT`. |
+| `postgres://<host>[:<port>]/<database>` | `postgres-destination` | The settings below. |
+
+The default build has all of them. `s3://`, `az://` and `postgres://` ledgers are experimental: they were tried only
+against emulators and a disposable server. A custom endpoint is `https`, or plain `http` on a loopback address.
+An address holds no user, password, signature or token: one with `@`, `?` or `#` is refused.
+
+A `postgres://` ledger is opened like a [`control` block](../reference/destinations/README.md) of `type: postgres`,
+with the same TLS rules:
+
+| Variable | Required | What it is |
+|---|---|---|
+| `CLYOTE_TOKEN_LEDGER_USERNAME` | Yes | The database user. |
+| `CLYOTE_TOKEN_LEDGER_SECRET` | Yes | A [secret reference](deployment-contract.md#secret-references) to the password, such as `env:LEDGER_PASSWORD`. Never the password itself. |
+| `CLYOTE_TOKEN_LEDGER_SCHEMA` | No | The schema of the table. Default: `clyote`. |
+| `CLYOTE_TOKEN_LEDGER_SSL_MODE` | No | `verify-full` (default), or `disable` for a server on this machine only. |
+
+```sh
+export CLYOTE_TOKEN_LIMIT=5000000
+export CLYOTE_TOKEN_LIMIT_PERIOD=month
+export CLYOTE_TOKEN_LEDGER=postgres://db.example.com/state
+export CLYOTE_TOKEN_LEDGER_USERNAME=clyote
+export CLYOTE_TOKEN_LEDGER_SECRET=env:LEDGER_PASSWORD
+clyote run -s orders --with-enrich
+```
+
+The records are rows of the table `clyote_control_objects`, which the first use creates, so one database and schema
+can hold them beside the records of a `control` block. The user needs `SELECT`, `INSERT` and `UPDATE` on the table,
+and the right to create the schema and the table the first time.
+
+A ledger is not moved: a new address starts from zero. The records of a directory or a `gs://` ledger written by an
+earlier release are read as they are.
 
 **Reading the state.** `clyote status FILE.STAGE [--json]` prints, for one stage, the limits and the
 tokens used in the period at the stage and installation levels, the batch state (open jobs, the last poll and submit,

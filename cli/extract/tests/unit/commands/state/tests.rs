@@ -9,6 +9,7 @@ fn state_reset_handler_rejects_a_reset_nobody_confirmed_before_operation() {
         stream: "items".into(),
         plan: false,
         yes: false,
+        start_over: false,
     };
     let called = std::cell::Cell::new(false);
     assert_eq!(
@@ -174,4 +175,111 @@ fn reset_json_says_what_was_cleared_and_splits_a_refusal_into_code_and_message()
         ("pipeline_not_found", "nothing ran yet.")
     );
     assert_eq!(code_and_message("storage_failed"), ("storage_failed", ""));
+}
+
+#[test]
+fn a_reset_of_a_stream_and_a_start_over_are_two_consents() {
+    assert_eq!(asked_for(None, false, "orders"), Ok(()));
+    assert_eq!(asked_for(Some("gcs:records/"), true, "orders"), Ok(()));
+    let one_stream = asked_for(Some("gcs:records/"), false, "orders").unwrap_err();
+    assert!(
+        one_stream.starts_with("CLY-STATE-RESET-START-OVER-REQUIRED:"),
+        "{one_stream}"
+    );
+    assert!(one_stream.contains("gcs:records/"), "{one_stream}");
+    // The command to write names the Pipeline and no stream of it.
+    assert!(
+        one_stream.contains("reset state orders --start-over`"),
+        "{one_stream}"
+    );
+    let not_needed = asked_for(None, true, "orders").unwrap_err();
+    assert!(
+        not_needed.starts_with("CLY-STATE-RESET-START-OVER-NOT-NEEDED:"),
+        "{not_needed}"
+    );
+}
+
+#[test]
+fn a_start_over_takes_no_stream_and_a_reset_takes_one() {
+    let args = |stream: &str, start_over: bool| ResetStateArgs {
+        pipeline: Some("orders.yaml".into()),
+        given: None,
+        stream: stream.into(),
+        plan: false,
+        yes: true,
+        start_over,
+    };
+    assert_eq!(scope(&args("items", false)), Ok(()));
+    assert_eq!(scope(&args("", true)), Ok(()));
+    for refused in [args("", false), args("items", true)] {
+        assert_eq!(scope(&refused), Err("CLY-STATE-RESET-SCOPE-INVALID".into()));
+    }
+}
+
+#[test]
+fn a_stage_with_a_destination_of_its_own_keeps_its_records_there() {
+    let document = serde_json::json!({
+        "id": "orders",
+        "transform": {
+            "totals": {
+                "output": {"prefix": "marts"},
+                "outputs": {"by_day": {"sql": "SELECT 1"}},
+            },
+            "shared": {"destination": {"manifest": "gcs"}},
+        },
+    });
+    let found = staged(&document);
+    let stage = |id: &str| found.iter().find(|stage| stage.stage == id).unwrap();
+    assert!(!stage("totals").own_destination);
+    assert_eq!(stage("totals").ids, ["totals", "totals--by_day"]);
+    assert_eq!(stage("totals").output_prefix.as_deref(), Some("marts"));
+    assert!(stage("shared").own_destination);
+    assert_eq!(stage("shared").ids, ["shared"]);
+    assert_eq!(
+        record_prefixes("raw", Some("marts")),
+        [
+            None,
+            Some("raw".to_owned()),
+            Some(String::new()),
+            Some("marts".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn a_start_over_says_what_restarts_and_what_to_move() {
+    let mut moved = Moved {
+        place: "gcs:records/".to_owned(),
+        only_stages: Vec::new(),
+        flat_parts: false,
+        lost: false,
+    };
+    assert!(
+        started_over_line(&moved).starts_with("The next run of this Pipeline starts from"),
+        "{}",
+        started_over_line(&moved)
+    );
+    let said = started_over_json("orders", &moved);
+    assert_eq!(said["starts_over"], true);
+    assert!(said.get("stream").is_none() && said.get("stages").is_none());
+    assert!(!said["warning"].as_str().unwrap().contains("flat_parts"));
+
+    moved.only_stages = vec!["totals".to_owned(), "labels".to_owned()];
+    moved.flat_parts = true;
+    let line = started_over_line(&moved);
+    assert!(line.contains("stages `totals`, `labels`"), "{line}");
+    assert!(line.contains("keep their state"), "{line}");
+    let said = started_over_json("orders", &moved);
+    assert_eq!(said["stages"], serde_json::json!(["totals", "labels"]));
+    let warning = said["warning"].as_str().unwrap();
+    assert!(warning.contains("move the published folder"), "{warning}");
+
+    // Records that are gone are not said to be still there.
+    moved.lost = true;
+    let warning = start_over_warning(&moved);
+    assert!(warning.contains("the lost records"), "{warning}");
+    assert!(!warning.contains("still there"), "{warning}");
+    assert!(warning.contains("move the published folder"), "{warning}");
+    let line = started_over_line(&moved);
+    assert!(line.contains("were in gcs:records/ and are gone"), "{line}");
 }

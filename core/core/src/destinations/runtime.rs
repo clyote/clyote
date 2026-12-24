@@ -247,6 +247,38 @@ pub trait DestinationRuntime: Send + Sync {
         Err(super::StoreRefusal::Unsupported)
     }
 
+    /// Whether the `control` block of another destination can name a store of this type: the path
+    /// and message of the first setting that is not usable. Offline: it opens nothing. The default
+    /// is a store named by its bucket, container or directory.
+    ///
+    /// # Errors
+    /// The path in the destination document and a stable message.
+    fn check_control_location(&self, settings: &Value) -> Result<(), (&'static str, &'static str)> {
+        if ["bucket", "container", "path"]
+            .iter()
+            .any(|field| settings.get(field).is_some())
+        {
+            Ok(())
+        } else {
+            Err((
+                "/control",
+                "The control location needs the bucket, container or directory of its store.",
+            ))
+        }
+    }
+
+    /// Opens the store a `control` block of another destination names. The default is
+    /// [`open_store`](Self::open_store).
+    ///
+    /// # Errors
+    /// As [`open_store`](Self::open_store).
+    fn open_control_store(
+        &self,
+        request: super::StoreRequest<'_>,
+    ) -> Result<Option<super::DestinationStore>, super::StoreRefusal> {
+        self.open_store(request)
+    }
+
     /// Notes the destination prefix of a pipeline, so the URIs this destination reports for its
     /// runs name it. A tool that runs beside a run calls it before it reports a run's URIs. The
     /// default notes nothing.

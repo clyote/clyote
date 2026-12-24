@@ -80,11 +80,23 @@ impl DestinationContract for AzureBlobDestinationContract {
         let client = config
             .build_client(secret.as_deref(), clyote_http::current_egress_policy)
             .map_err(|_| ControlOpenError::Unavailable)?;
+        let declared = clyote_core::destinations::declared_control(
+            &request.loaded.pipeline_id,
+            AZURE_BLOB_DESTINATION_TYPE,
+            &request.loaded.destination_bytes,
+            request.secrets,
+            request.access,
+        )
+        .map_err(ControlOpenError::of_code)?;
         let store = crate::ObjectStore::new(destination.bucket.clone(), client)
-            .in_prefix(&destination.prefix);
+            .in_prefix(&destination.prefix)
+            .with_declared_control(declared);
         remember_destination_prefix(&request.loaded.pipeline_id, &destination.prefix);
         let location = store.control_location();
         Ok(Some(ControlHandle::new(store, location)))
+    }
+    fn takes_control_block(&self) -> bool {
+        true
     }
     fn storage_requirements(&self) -> StorageRequirements {
         OBJECT.storage_requirements()
@@ -163,6 +175,7 @@ impl DestinationContract for AzureBlobDestinationContract {
                 "then": {"required": ["secret"]}
             }));
         }
+        clyote_core::destinations::specify_control(&mut schema["properties"]);
         Some(spec)
     }
     /// The object fields without `bucket` and `raw_path`, plus this destination's own fields. The
@@ -176,6 +189,10 @@ impl DestinationContract for AzureBlobDestinationContract {
                     .copied()
                     .filter(|field| !EXCLUDED_OBJECT_FIELDS.contains(field))
                     .chain(AZURE_FIELDS.iter().copied())
+                    .chain([
+                        clyote_core::destinations::CONTROL_FIELD,
+                        clyote_core::destinations::CONTROL_SECRET_FIELD,
+                    ])
                     .collect()
             })
             .as_slice()

@@ -1,13 +1,18 @@
 //! `layout: flat_parts`: after a commit, the committed objects of each stream are copied inside
-//! the bucket to a flat, stable prefix that a plain external table can read,
+//! their store to a flat, stable prefix that a plain external table can read,
 //!
 //! ```text
-//! [<prefix>/]raw/<raw_path>/<raw_name>/[dt=YYYY-MM-DD/]part-<number>.<avro|parquet|csv|orc|jsonl>
+//! [<prefix>/]data/<raw_path>/<raw_name>/[dt=YYYY-MM-DD/]part-<number>.<avro|parquet|csv|orc|jsonl>
 //! ```
 //!
 //! (`raw_path` and `raw_name` default to the pipeline ID and the stream's name; see
 //! `clyote_core::raw_names`), and only committed objects ever appear there. The commit pointer stays the one source of truth:
 //! the published prefix mirrors each stream's committed view.
+//!
+//! A release before 0.4.0 published under `raw/` instead of `data/`, with the two names as they
+//! are. A stream that was published there stays there ([`Area`]): its record says where it is, and
+//! a stream with no record yet joins the rest of its pipeline, so nothing moves and no table is
+//! ever half in each.
 //!
 //! Names are deterministic. The `<number>` counts within its folder: the stream's root, or one `dt=`
 //! day. A stream's view is a list of objects, oldest first; an append adds to its end and every other
@@ -25,6 +30,12 @@
 //! second publisher or a run that finishes what a crashed one began writes nothing twice and never
 //! overwrites. Names of a replaced list are deleted only after the new list is complete, so a
 //! reader can briefly see both, never neither.
+//!
+//! A stream with no record numbers from zero, so its folder must hold no file this layout names (a
+//! part, or the compacted file of a day): new rows would lie beside those without a word wherever
+//! no name collided. Such a folder is not published into and nothing in it is deleted: the stream
+//! reports [`NAME_TAKEN`] until a person moves the folder away. The record is written before the
+//! first copy, so a publisher that stopped half way never leads here.
 use clyote_core::Diagnostic;
 use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, CommitPointer, ObjectRef, StagedListing, StreamView,
@@ -45,6 +56,8 @@ pub const FLAT_PARTS_LAYOUT: &str = "flat_parts";
 /// The destination field that publishes a zero-row Parquet part when a stream commits an empty view.
 pub const EMPTY_PART_FIELD: &str = "empty_part";
 /// The directory published data lies under, beside the hidden area.
+pub const DATA_AREA: &str = "data";
+/// The directory releases before 0.4.0 published under, which a stream published there keeps.
 pub const RAW_AREA: &str = "raw";
 /// The hive partition key of a date-partitioned stream's published objects.
 pub const DAY_KEY: &str = "dt";
@@ -52,8 +65,12 @@ pub const DAY_KEY: &str = "dt";
 pub const EMPTY_PARTITION_DAY: &str = "1970-01-01";
 /// Digits of a published part number. A larger number is written in full, so it stays unique.
 const SEQUENCE_DIGITS: usize = 8;
-/// The schema version of a stream's publication record: per-folder numbers and their counters.
+/// The schema version of the publication record of a stream under `raw/`: per-folder numbers and
+/// their counters.
 const STATE_SCHEMA_VERSION: u32 = 2;
+/// The schema version of the record of a stream under `data/`. A release that only knows `raw/`
+/// refuses it instead of publishing the stream a second time there.
+const DATA_STATE_SCHEMA_VERSION: u32 = 3;
 /// View positions read and copied per batch, so a large view never sits in memory at once.
 const COPY_WINDOW: u64 = 1_000;
 /// The most objects one stream's published prefix may list when old names are retired.
@@ -159,6 +176,34 @@ pub struct FlatStream {
     pub dir: String,
     /// When `empty_part` is enabled, the zero-row Parquet part to publish for a committed empty view.
     pub empty_part: Option<EmptyPart>,
+    /// The raw path the stream's folder lies under when it is not the target's: a stage's table
+    /// beside the tables of its Pipeline (see [`stage_table`]). A stream with no record yet is
+    /// published there, and its record keeps it.
+    pub home: Option<String>,
+}
+
+/// The directory a stream is published under.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Area {
+    /// `raw/<raw_path>/<raw_name>/`, where releases before 0.4.0 published.
+    #[default]
+    Raw,
+    /// `data/<raw_path>/<raw_name>/`, the readable folders.
+    Data,
+}
+
+impl Area {
+    fn is_raw(&self) -> bool {
+        *self == Self::Raw
+    }
+
+    fn schema_version(self) -> u32 {
+        match self {
+            Self::Raw => STATE_SCHEMA_VERSION,
+            Self::Data => DATA_STATE_SCHEMA_VERSION,
+        }
+    }
 }
 
 /// The default folder of a stream: its name, or `<namespace>.<name>`, percent-encoded outside
@@ -175,6 +220,30 @@ pub fn raw_stream_prefix(prefix: &str, raw_path: &str, dir: &str) -> String {
         .collect::<Vec<_>>()
         .join("/")
         + "/"
+}
+
+/// `[<prefix>/]data/<raw_path>/<raw_name>/`, or the `raw/` folder of an earlier release: the
+/// folder of one stream in `area`. Under `data/` each name is spelled by
+/// [`clyote_core::raw_names::folder_name`]; a `raw_path` with a `/` is one folder inside another,
+/// which only a stage's table has ([`stage_table`]).
+pub fn published_prefix(prefix: &str, area: Area, raw_path: &str, dir: &str) -> String {
+    match area {
+        Area::Raw => raw_stream_prefix(prefix, raw_path, dir),
+        Area::Data => {
+            let raw_path = raw_path
+                .split('/')
+                .map(clyote_core::raw_names::folder_name)
+                .collect::<Vec<_>>()
+                .join("/");
+            let dir = clyote_core::raw_names::folder_name(dir);
+            [prefix.trim_matches('/'), DATA_AREA, &raw_path, &dir]
+                .into_iter()
+                .filter(|segment| !segment.is_empty())
+                .collect::<Vec<_>>()
+                .join("/")
+                + "/"
+        }
+    }
 }
 
 /// The published name of a zero-row Parquet part at `number`: under the stream prefix, and
@@ -386,10 +455,19 @@ pub struct FlatPartsState {
     /// normal case, and then absent from the record.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub at_risk: BTreeMap<String, (u64, u64)>,
+    /// Where the stream is published. It never changes. Absent for `raw/`, so a record written by
+    /// an earlier release reads as it was.
+    #[serde(default, skip_serializing_if = "Area::is_raw")]
+    pub area: Area,
+    /// The raw path the stream's folder lies under when it is not the target's: a stage's table
+    /// beside the tables of its Pipeline. It never changes. Only under `data/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
 }
 
 impl FlatPartsState {
-    fn empty(pipeline_id: &str, stream: &str) -> Self {
+    /// The record of a stream that has published nothing.
+    pub fn empty(pipeline_id: &str, stream: &str) -> Self {
         Self {
             schema_version: STATE_SCHEMA_VERSION,
             pipeline_id: pipeline_id.to_owned(),
@@ -406,7 +484,21 @@ impl FlatPartsState {
             cursor: BTreeMap::new(),
             first: BTreeMap::new(),
             at_risk: BTreeMap::new(),
+            area: Area::Raw,
+            home: None,
         }
+    }
+
+    /// Places a stream that has published nothing.
+    fn place(&mut self, area: Area) {
+        self.area = area;
+        self.schema_version = area.schema_version();
+    }
+
+    /// The folder the stream of this record is published in.
+    fn folder(&self, prefix: &str, raw_path: &str, dir: &str) -> String {
+        let raw_path = self.home.as_deref().unwrap_or(raw_path);
+        published_prefix(prefix, self.area, raw_path, dir)
     }
 
     /// Whether every named object is copied, no old name is left and no range of a replaced
@@ -436,6 +528,12 @@ impl FlatPartsState {
         self.first
             .get(&folder)
             .is_some_and(|start| *start <= name.number && name.number < self.counter_of(&folder))
+    }
+
+    /// Whether a name outside the current list may be pruned: any published name under `raw/`,
+    /// and under `data/` only a number this record handed out.
+    pub(crate) fn may_delete(&self, name: &PublishedName) -> bool {
+        self.area == Area::Raw || name.number < self.counter_of(&name.folder())
     }
 
     /// The number a folder's list ends before: the names of a folder below this number that are not
@@ -524,7 +622,66 @@ pub trait PublishedObjectPort {
     }
 }
 
-impl<C: clyote_gcs_client::StorageClient> PublishedObjectPort for crate::GcsObjectStore<C> {
+/// A publication port chosen at run time, as a destination's type chooses it.
+impl<P: PublishedObjectPort + ?Sized> PublishedObjectPort for Box<P> {
+    fn copy_create_only(
+        &mut self,
+        source: &ObjectRef,
+        name: &str,
+        timeout: Duration,
+    ) -> Result<Option<u64>, CommitError> {
+        (**self).copy_create_only(source, name, timeout)
+    }
+
+    fn holds_exactly(
+        &mut self,
+        name: &str,
+        bytes: u64,
+        sha256: &str,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        (**self).holds_exactly(name, bytes, sha256, timeout)
+    }
+
+    fn list_published(
+        &mut self,
+        prefix: &str,
+        max_objects: usize,
+        timeout: Duration,
+    ) -> Result<Vec<StagedListing>, CommitError> {
+        (**self).list_published(prefix, max_objects, timeout)
+    }
+
+    fn delete_published(
+        &mut self,
+        name: &str,
+        generation: u64,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        (**self).delete_published(name, generation, timeout)
+    }
+
+    fn read_published(
+        &mut self,
+        name: &str,
+        generation: u64,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, CommitError> {
+        (**self).read_published(name, generation, max_bytes, timeout)
+    }
+
+    fn put_create_only(
+        &mut self,
+        name: &str,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<u64, CommitError> {
+        (**self).put_create_only(name, bytes, timeout)
+    }
+}
+
+impl<C: crate::StorageClient> PublishedObjectPort for crate::ObjectStore<C> {
     fn copy_create_only(
         &mut self,
         source: &ObjectRef,
@@ -656,19 +813,80 @@ where
         generation: stored.generation,
         run_id: pointer.history.last().map(|run| run.run_id.clone()),
     };
+    // Looked up at most once, and only when a stream has no record.
+    let mut unrecorded = None;
     Ok(target
         .streams
         .iter()
         .map(|stream| StreamPublication {
             stream: stream.key.clone(),
-            outcome: publish_stream(control, data, target, stream, &committed, timeout).map_err(
-                |error| match error {
-                    Failure::NameTaken => NAME_TAKEN,
-                    Failure::Commit(error) => clyote_core::commit::safe_commit_error(&error),
-                },
-            ),
+            outcome: publish_stream(
+                control,
+                data,
+                target,
+                stream,
+                &committed,
+                &mut unrecorded,
+                timeout,
+            )
+            .map_err(|error| match error {
+                Failure::NameTaken => NAME_TAKEN,
+                Failure::Commit(error) => clyote_core::commit::safe_commit_error(&error),
+            }),
         })
         .collect())
+}
+
+/// Where a stream with no record publishes: under `raw/` when the pipeline was published there, by
+/// the records of its streams or by what lies under `raw/<raw_path>/` beside its landed files, and
+/// under `data/` otherwise.
+fn unrecorded_area<C, D>(
+    control: &mut C,
+    data: &mut D,
+    target: FlatPartsTarget<'_>,
+    timeout: Duration,
+) -> Result<Area, CommitError>
+where
+    C: CommitControlPort + ?Sized,
+    D: PublishedObjectPort + ?Sized,
+{
+    let mut recorded = None;
+    for stream in target.streams {
+        if let Ok((state, Some(_))) = read_state(control, target.pipeline_id, stream, timeout) {
+            if state.area == Area::Raw {
+                return Ok(Area::Raw);
+            }
+            recorded = Some(Area::Data);
+        }
+    }
+    if let Some(area) = recorded {
+        return Ok(area);
+    }
+    let raw = raw_stream_prefix(target.prefix, target.raw_path, "");
+    let files = format!("{raw}{}/", clyote_core::execution::FILES_DIRECTORY);
+    match data.list_published(&raw, MAX_LISTED_OBJECTS, timeout) {
+        Ok(listed) if listed.iter().all(|object| object.path.starts_with(&files)) => Ok(Area::Data),
+        // More than a listing holds is more than nothing: the pipeline stays where it was.
+        Ok(_) | Err(CommitError::StagingLimitExceeded) => Ok(Area::Raw),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether `folder` holds a file this layout names: a part, or the compacted file of a day. Other
+/// files do not count. A listing over its limit counts as holding one.
+fn holds_published_files<D: PublishedObjectPort + ?Sized>(
+    data: &mut D,
+    folder: &str,
+    timeout: Duration,
+) -> Result<bool, CommitError> {
+    match data.list_published(folder, MAX_LISTED_OBJECTS, timeout) {
+        Ok(listed) => Ok(listed.iter().any(|object| {
+            published_name(folder, &object.path).is_some()
+                || compaction::is_compacted_name(folder, &object.path)
+        })),
+        Err(CommitError::StagingLimitExceeded) => Ok(true),
+        Err(error) => Err(error),
+    }
 }
 
 /// Whether a run that committed nothing still has a publication to finish: a stream whose record
@@ -722,11 +940,12 @@ pub(crate) fn read_state<C: CommitControlPort + ?Sized>(
             })
         });
     if earlier_numbering
-        || state.schema_version != STATE_SCHEMA_VERSION
+        || state.schema_version != state.area.schema_version()
         || state.pipeline_id != pipeline_id
         || state.stream != stream.key
         || state.verified > state.count
         || !state.folders_valid()
+        || (state.home.is_some() && state.area == Area::Raw)
         || (state.empty_part && (state.count != 1 || state.last.is_some()))
     {
         return Err(CommitError::InvalidManifest);
@@ -748,7 +967,8 @@ fn write_state<C: CommitControlPort + ?Sized>(
     }
 }
 
-/// The reason a stream reports when a published name holds other bytes than the committed object.
+/// The reason a stream reports when a published name holds other bytes than the committed object,
+/// or when a stream with no record finds files of an earlier list in its folder.
 pub const NAME_TAKEN: &str = "published_name_taken";
 
 /// Why one stream's publication stopped.
@@ -804,6 +1024,7 @@ fn publish_stream<C, D>(
     target: FlatPartsTarget<'_>,
     stream: &FlatStream,
     committed: &Committed<'_>,
+    unrecorded: &mut Option<Area>,
     timeout: Duration,
 ) -> Result<FlatPartsOutcome, Failure>
 where
@@ -811,9 +1032,32 @@ where
     D: PublishedObjectPort + ?Sized,
 {
     let path = state_path(target.pipeline_id, &stream.dir);
-    let (state, mut expected) = read_state(control, target.pipeline_id, stream, timeout)?;
+    let (mut state, mut expected) = read_state(control, target.pipeline_id, stream, timeout)?;
     if state.pointer_generation > committed.generation {
         return Ok(FlatPartsOutcome::Stale);
+    }
+    if expected.is_none() {
+        let area = if stream.home.is_some() {
+            // A stage's table that nothing published lies under `data/`, wherever the rest is.
+            state.home.clone_from(&stream.home);
+            Area::Data
+        } else {
+            let area = match *unrecorded {
+                Some(area) => area,
+                None => unrecorded_area(control, data, target, timeout)?,
+            };
+            *unrecorded = Some(area);
+            area
+        };
+        state.place(area);
+        let folder = state.folder(target.prefix, target.raw_path, &stream.dir);
+        if holds_published_files(data, &folder, timeout)? {
+            // A publisher that wrote the record since it was read above put those files there.
+            return match read_state(control, target.pipeline_id, stream, timeout)?.1 {
+                Some(_) => Err(CommitError::ConcurrentModification.into()),
+                None => Err(Failure::NameTaken),
+            };
+        }
     }
     let empty = StreamView {
         identity: clyote_core::mapping::OutputIdentity {
@@ -841,7 +1085,7 @@ where
             timeout,
         )
     };
-    let stream_prefix = raw_stream_prefix(target.prefix, target.raw_path, &stream.dir);
+    let stream_prefix = state.folder(target.prefix, target.raw_path, &stream.dir);
     // The view continues the published list when it is at least as long and still holds the last
     // published object at its position (or both are the synthetic empty part); otherwise it was
     // replaced and starts a new list.
@@ -1012,6 +1256,7 @@ where
     // publication repeats it.
     let mut retired = 0;
     if next.retire || !owed.is_empty() {
+        control.confirm_place(target.pipeline_id, timeout)?;
         if next.retire {
             retired += retire_below_first(data, &stream_prefix, &next, timeout)?;
             // Compacted files of the replaced list are named by the compaction record, not by name.
@@ -1037,12 +1282,9 @@ where
 
 pub mod compaction;
 pub mod prune;
+pub mod stage_table;
 mod sweep;
 
 use sweep::{merge_ranges, remove_if_superseded, retire_below_first, sweep_at_risk};
 
 pub use prune::{PruneOutcome, prune_flat_parts, prune_flat_parts_counted};
-
-#[cfg(test)]
-#[path = "../tests/unit/flat_parts/tests.rs"]
-pub(crate) mod tests;

@@ -34,6 +34,7 @@ use clyote_core::{
     valid_document_id,
 };
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::pipeline_arg::flat_pipelines;
 use clyote_runtime::view;
 use serde_json::{Map, Value, json};
 use std::{
@@ -113,7 +114,7 @@ pub(crate) struct CreateArgs {
     /// How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append.
     #[arg(long, value_parser = WRITE_MODES)]
     write_mode: Option<String>,
-    /// The bundle: the directory that holds `manifests/` and `pipelines/`. No git command is run.
+    /// The project: the directory that holds `manifests/` and `pipelines/`. No git command is run.
     #[arg(long, default_value = ".")]
     dir: PathBuf,
     /// Replace existing generated files.
@@ -151,6 +152,8 @@ struct Done {
     notes: Vec<String>,
     /// What the command's own choices will do that a person may not want.
     warnings: Vec<String>,
+    /// The destination holds rows only, and the Pipeline has no `control` block.
+    needs_control_place: bool,
     /// With `--plan`: the Pipeline document that was not written.
     planned: Option<String>,
     /// The references written for required secrets nobody gave.
@@ -530,6 +533,16 @@ fn create(
     if args.dir.join("pipelines").join(&id).exists() && !args.force {
         return Err(refused(format!(
             "pipeline {id} already exists; use --force to replace it"
+        )));
+    }
+    // The new folder would take the name from a pipeline written as one file.
+    if let Some(file) = flat_pipelines(&args.dir.join("pipelines")).get(&id)
+        && !args.force
+    {
+        return Err(refused(format!(
+            "pipeline {id} already exists as {}; choose another name, or use --force to give the \
+             name to pipelines/{id}/pipeline.yaml",
+            file.display()
         )));
     }
     for (_, expected, bytes) in assets::CATALOG {
@@ -1088,6 +1101,15 @@ fn create(
     {
         wanted.extend(install::database_ignores(&args.dir, &id, path));
     }
+    // A local destination without a path keeps its state and its tables at the project's root.
+    if destination_side
+        .as_ref()
+        .and_then(|side| clyote_core::destinations::registered(&side.id))
+        .is_some_and(|registered| registered.contract.keeps_control_on_this_machine())
+        && !destination_block.config.contains_key("path")
+    {
+        wanted.extend(["/control/".to_owned(), "/data/".to_owned()]);
+    }
     let ignored = install::with_lines(
         &std::fs::read(args.dir.join(".gitignore")).unwrap_or_default(),
         &wanted,
@@ -1142,7 +1164,18 @@ fn create(
         })
         .into_iter()
         .collect();
+    let needs_control_place = destination_side
+        .as_ref()
+        .and_then(|side| clyote_core::destinations::registered(&side.id))
+        .is_some_and(|registered| {
+            registered
+                .contract
+                .configured_control_bucket_type()
+                .is_some()
+        })
+        && !destination_block.config.contains_key("control");
     Ok(Done {
+        needs_control_place,
         name: id,
         source: source_id,
         destination: args.destination,

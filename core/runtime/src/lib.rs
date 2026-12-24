@@ -26,13 +26,14 @@ pub mod cli;
 pub mod cloud_execution;
 pub mod companion;
 pub mod composition;
+pub mod config_location;
 pub mod consent;
 #[cfg(feature = "derived")]
 pub mod derived;
 #[cfg(feature = "events")]
 pub mod events;
 pub mod exit;
-#[cfg(feature = "gcs")]
+#[cfg(any(feature = "gcs", feature = "localfs"))]
 pub mod flat_parts;
 pub mod help;
 #[cfg(feature = "iceberg-rest")]

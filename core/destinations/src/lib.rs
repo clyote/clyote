@@ -7,6 +7,8 @@
 //! (`clyote`, `clyote-transform`, `clyote enrich`) calls [`register`] and lists no destination itself.
 #[cfg(feature = "azure")]
 mod azure;
+mod config_objects;
+mod config_store;
 pub mod devnull;
 #[cfg(any(feature = "s3", feature = "azure", feature = "localfs"))]
 mod failure;
@@ -21,6 +23,11 @@ mod s3;
 
 #[cfg(feature = "azure")]
 pub use azure::AzureBlobRuntime;
+pub use config_objects::{
+    CONFIG_ACCESS_DENIED, CONFIG_NOT_FOUND, ConfigReader, bucket_address_document,
+    open_config_bucket,
+};
+pub use config_store::{install_config_stores, open_config_store};
 #[cfg(feature = "gcs")]
 pub use gcs::GcsRuntime;
 #[cfg(feature = "localfs")]
@@ -207,20 +214,32 @@ fn open_origin(
 {
     use clyote_core::destinations::{StoreAccess, StoreRefusal, StoreRequest};
     use clyote_core::execution::ExecutionError;
-    let (destination_type, bucket, prefix) = match origin {
+    // The document of the store holds the `control` block of an origin whose records are kept
+    // elsewhere, and nothing else.
+    let (destination_type, bucket, prefix, document) = match origin {
         clyote_view::OriginLocation::Bucket { bucket, prefix } => {
-            ("gcs", bucket.as_str(), prefix.as_str())
+            ("gcs", bucket.as_str(), prefix.as_str(), "{}".to_owned())
         }
-        clyote_view::OriginLocation::Directory(path) => ("local", path.as_str(), ""),
+        clyote_view::OriginLocation::ControlledBucket {
+            bucket,
+            prefix,
+            control,
+        } => ("gcs", bucket.as_str(), prefix.as_str(), control.to_string()),
+        clyote_view::OriginLocation::Directory(path) => {
+            ("local", path.as_str(), "", "{}".to_owned())
+        }
     };
     let runtime =
         clyote_core::destinations::runtime(destination_type).ok_or(ExecutionError::Unsupported)?;
-    // An origin is read with the ambient credentials of its store; it names no secret.
+    // An origin is read with the ambient credentials of its store. The only secret it can name is
+    // the one of its control location.
     let secrets = || -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str> {
-        Err("secret_unavailable")
+        clyote_runtime::composition::secrets()
+            .map(|secrets| Box::new(secrets) as Box<dyn clyote_core::execution::SecretBackend>)
+            .map_err(|_| "secret_unavailable")
     };
     match runtime.open_store(StoreRequest {
-        destination_bytes: b"{}",
+        destination_bytes: document.as_bytes(),
         bucket,
         prefix,
         access: StoreAccess::ExistingOnly,
@@ -384,6 +403,28 @@ mod tool_store_tests {
     fn opens(kind: &str) -> bool {
         super::register().unwrap();
         runtime(kind).is_some_and(|runtime| runtime.opens_store())
+    }
+
+    /// A Pipeline is refused as `settings.yaml` is, so no version of either is published with a
+    /// credential in it.
+    #[cfg(feature = "gcs")]
+    #[test]
+    fn a_control_endpoint_with_a_credential_is_refused_in_a_pipeline() {
+        super::register().unwrap();
+        for endpoint in [
+            "https://user:canary@store.example",
+            "https://store.example/?key=canary",
+            "https://store.example/#canary",
+        ] {
+            let destination = serde_json::json!({
+                "control": {"type": "s3", "bucket": "acme-control", "endpoint": endpoint},
+            });
+            let (_, path, message) =
+                clyote_core::destinations::control_block_problem("gcs", &destination)
+                    .expect("refused");
+            assert_eq!(path, "/control/endpoint", "{endpoint}");
+            assert!(!message.contains("canary"), "{message}");
+        }
     }
 
     #[cfg(feature = "gcs")]

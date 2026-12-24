@@ -91,11 +91,23 @@ impl DestinationContract for GcsDestinationContract {
             .ok_or(ControlOpenError::Invalid("destination_invalid"))?;
         let client = clyote_gcs_client::GoogleStorageClient::from_environment()
             .map_err(|_| ControlOpenError::Unavailable)?;
+        let declared = clyote_core::destinations::declared_control(
+            &request.loaded.pipeline_id,
+            GCS_DESTINATION_TYPE,
+            &request.loaded.destination_bytes,
+            request.secrets,
+            request.access,
+        )
+        .map_err(ControlOpenError::of_code)?;
         let store = crate::GcsObjectStore::new(destination.bucket.clone(), client)
-            .in_prefix(&destination.prefix);
+            .in_prefix(&destination.prefix)
+            .with_declared_control(declared);
         remember_destination_prefix(&request.loaded.pipeline_id, &destination.prefix);
         let location = store.control_location();
         Ok(Some(ControlHandle::new(store, location)))
+    }
+    fn takes_control_block(&self) -> bool {
+        true
     }
     fn storage_requirements(&self) -> StorageRequirements {
         OBJECT.storage_requirements()
@@ -131,13 +143,16 @@ impl DestinationContract for GcsDestinationContract {
         spec["connection_specification"]["properties"][crate::flat_parts::LAYOUT_FIELD] = serde_json::json!({
             "type":"string", "enum":[crate::flat_parts::STAGING_LAYOUT, crate::flat_parts::FLAT_PARTS_LAYOUT],
             "default":crate::flat_parts::STAGING_LAYOUT,
-            "description":"staging: committed objects stay where they were staged and only the commit pointer names them. flat_parts: after each commit, the committed objects are also copied to <prefix>/raw/<pipeline>/<stream>/[dt=YYYY-MM-DD/]part-<number>.<ext> (the number counts within its dt= folder), which a plain external table can read. Not combined with table: iceberg."
+            "description":"staging: committed objects stay where they were staged and only the commit pointer names them. flat_parts: after each commit, the committed objects are also copied to <prefix>/data/<pipeline>/<stream>/[dt=YYYY-MM-DD/]part-<number>.<ext> (the number counts within its dt= folder), which a plain external table can read. A stream an earlier release published under raw/ stays there. Not combined with table: iceberg."
         });
         spec["connection_specification"]["properties"][crate::flat_parts::EMPTY_PART_FIELD] = serde_json::json!({
             "type":"boolean",
             "default":false,
             "description":"With layout: flat_parts and format: parquet, publish a zero-row Parquet part (under dt=1970-01-01/ when date-partitioned) whenever a stream commits an empty view, so external tables always match a file."
         });
+        clyote_core::destinations::specify_control(
+            &mut spec["connection_specification"]["properties"],
+        );
         Some(spec)
     }
     /// The object fields plus `events`, `layout` and `empty_part`. `events` is accepted in every build, so that a build without
@@ -154,6 +169,8 @@ impl DestinationContract for GcsDestinationContract {
                         EVENTS_FIELD,
                         crate::flat_parts::LAYOUT_FIELD,
                         crate::flat_parts::EMPTY_PART_FIELD,
+                        clyote_core::destinations::CONTROL_FIELD,
+                        clyote_core::destinations::CONTROL_SECRET_FIELD,
                     ])
                     .collect()
             })

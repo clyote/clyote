@@ -251,6 +251,10 @@ fn invalid_config(path: impl Into<String>) -> Diagnostic {
 struct RedshiftContract;
 
 impl DestinationContract for RedshiftContract {
+    fn control_block_refusal(&self) -> Option<&'static str> {
+        Some(clyote_core::destinations::ROWS_AND_POINTER_TOGETHER)
+    }
+
     fn storage_requirements(&self) -> StorageRequirements {
         StorageRequirements {
             data: DataStorage::AdapterManaged,

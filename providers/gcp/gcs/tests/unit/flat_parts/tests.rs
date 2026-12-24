@@ -1,15 +1,18 @@
 //! `layout: flat_parts` over the in-memory Cloud Storage fake: names, idempotence, completion after a
 //! crash, replaced views and the committed-only guarantee.
-use super::*;
 use crate::GcsObjectStore;
+use crate::flat_parts::*;
 use crate::tests::FakeStorage;
 use clyote_core::commit::{
-    CommittedRun, POINTER_SCHEMA_VERSION, SourceSyncMode, VersionedObject, WriteMode,
+    CasResult, CommitControlPort, CommitError, CommitPointer, CommittedRun, ObjectRef,
+    POINTER_SCHEMA_VERSION, SourceSyncMode, StagedListing, StreamView, VersionedObject, WriteMode,
+    parse_pointer_object, pointer_path,
 };
 use clyote_core::execution::ObjectPort;
 use clyote_core::mapping::OutputIdentity;
-use serde_json::json;
+use serde_json::{Value, json};
 use sha2::Digest;
+use std::time::Duration;
 
 pub(crate) const T: Duration = Duration::from_secs(5);
 pub(crate) const BUCKET: &str = "example-bucket";
@@ -160,11 +163,21 @@ pub(crate) fn store() -> Store {
     GcsObjectStore::new(BUCKET.to_owned(), Shared::default())
 }
 
+/// A stream an earlier release published: its record names no area, which is `raw/`.
+pub(crate) fn published_under_raw(store: &mut Store) {
+    let record = serde_json::to_vec(&FlatPartsState::empty(CONN, KEY)).unwrap();
+    assert!(matches!(
+        store.compare_and_swap(&state_path(CONN, "items"), None, record, T),
+        Ok(CasResult::Written { .. })
+    ));
+}
+
 pub(crate) fn streams() -> Vec<FlatStream> {
     vec![FlatStream {
         key: KEY.to_owned(),
         dir: raw_stream_dir(None, "items"),
         empty_part: None,
+        home: None,
     }]
 }
 
@@ -276,8 +289,11 @@ pub(crate) fn raw(store: &Store) -> Vec<(String, Vec<u8>)> {
         .output
         .iter()
         .filter_map(|(key, object)| {
-            key.strip_prefix(&format!("{BUCKET}/{PREFIX}/raw/"))
-                .map(|name| (name.to_owned(), object.bytes.clone()))
+            let name = key.strip_prefix(&format!("{BUCKET}/{PREFIX}/"))?;
+            let name = name
+                .strip_prefix("data/")
+                .or_else(|| name.strip_prefix("raw/"))?;
+            Some((name.to_owned(), object.bytes.clone()))
         })
         .collect::<Vec<_>>();
     found.sort();
@@ -463,13 +479,85 @@ fn a_name_held_by_other_bytes_is_never_overwritten() {
     commit(&mut store, "r1", objects, false);
     ObjectPort::put(
         &mut store,
-        &format!("{PREFIX}/raw/{CONN}/items/part-00000000.parquet"),
+        &format!("{PREFIX}/data/{CONN}/items/part-00000000.parquet"),
         b"foreign".to_vec(),
         T,
     )
     .unwrap();
     assert_eq!(publish(&mut store), Err(NAME_TAKEN));
     assert_eq!(raw(&store)[0].1, b"foreign");
+}
+
+#[test]
+fn a_stream_with_no_record_is_not_published_into_a_folder_that_holds_parts() {
+    // A part, and the compacted file of a day, of a day the committed view does not reach: no
+    // name of the view collides with them.
+    for left in [
+        "dt=2026-01-01/part-00000000.parquet",
+        "dt=2026-01-01/compacted-0123456789abcdef0123456789abcdef.parquet",
+    ] {
+        let mut store = store();
+        let name = format!("{PREFIX}/data/{CONN}/items/{left}");
+        ObjectPort::put(&mut store, &name, b"old".to_vec(), T).unwrap();
+        let objects = vec![stage(&mut store, "r1", 0, Some("2026-12-23"))];
+        commit(&mut store, "r1", objects, false);
+        assert_eq!(publish(&mut store), Err(NAME_TAKEN), "{left}");
+        // Nothing is copied, nothing is deleted and no record is written.
+        assert_eq!(names(&store), [format!("{CONN}/items/{left}")]);
+        let record = CommitControlPort::read(&mut store, &state_path(CONN, "items"), T).unwrap();
+        assert!(record.is_none(), "{left}");
+        // Once a person moves the file away, the whole view is published.
+        let moved = store
+            .client()
+            .fake()
+            .output
+            .remove(&format!("{BUCKET}/{name}"));
+        assert!(moved.is_some());
+        assert!(matches!(
+            publish(&mut store),
+            Ok(FlatPartsOutcome::Published { copied: 1, .. })
+        ));
+    }
+}
+
+#[test]
+fn an_empty_part_left_behind_keeps_a_stream_with_no_record_out() {
+    let empty_bytes = b"PAR1empty".to_vec();
+    let streams = empty_streams(false, &empty_bytes);
+    let mut store = store();
+    commit(&mut store, "r1", Vec::new(), true);
+    ObjectPort::put(
+        &mut store,
+        &format!("{PREFIX}/data/{CONN}/items/part-00000000.parquet"),
+        empty_bytes.clone(),
+        T,
+    )
+    .unwrap();
+    assert_eq!(publish_with(&mut store, &streams), Err(NAME_TAKEN));
+    let record = CommitControlPort::read(&mut store, &state_path(CONN, "items"), T).unwrap();
+    assert!(record.is_none());
+}
+
+#[test]
+fn a_first_publication_beside_a_persons_files_goes_through() {
+    let mut store = store();
+    let theirs = [
+        ".owner.json",
+        "notes.csv",
+        "dt=2026-12-23/report.parquet",
+        "archive/part-00000000.parquet",
+    ];
+    for name in theirs {
+        let name = format!("{PREFIX}/data/{CONN}/items/{name}");
+        ObjectPort::put(&mut store, &name, b"mine".to_vec(), T).unwrap();
+    }
+    let objects = vec![stage(&mut store, "r1", 0, None)];
+    commit(&mut store, "r1", objects, false);
+    assert!(matches!(
+        publish(&mut store),
+        Ok(FlatPartsOutcome::Published { copied: 1, .. })
+    ));
+    assert_eq!(names(&store).len(), theirs.len() + 1);
 }
 
 #[test]
@@ -494,6 +582,7 @@ fn a_publisher_behind_a_newer_record_writes_nothing() {
 #[test]
 fn prune_removes_names_outside_the_current_list_and_leaves_foreign_objects() {
     let mut store = store();
+    published_under_raw(&mut store);
     let objects = vec![stage(&mut store, "r1", 0, None)];
     commit(&mut store, "r1", objects, false);
     publish(&mut store).unwrap();
@@ -699,7 +788,7 @@ fn a_late_copy_after_a_settled_replacement_is_swept_by_the_next_publication() {
     );
 
     // The cut copy reaches the store after the replacement settled.
-    let prefix = format!("{PREFIX}/raw/{CONN}/items/");
+    let prefix = format!("{PREFIX}/data/{CONN}/items/");
     let compacted =
         crate::flat_parts::compaction::compacted_name(&prefix, "2026-11-13", &"ab".repeat(32));
     for name in [
@@ -999,6 +1088,7 @@ fn empty_streams(partitioned: bool, bytes: &[u8]) -> Vec<FlatStream> {
             partitioned,
             bytes: bytes.to_vec(),
         }),
+        home: None,
     }]
 }
 
@@ -1060,19 +1150,20 @@ fn empty_part_publishes_only_when_committed_and_handles_retire_prune_and_name_ta
         Ok(FlatPartsOutcome::AlreadyPublished)
     );
 
-    // Prune keeps the active empty part and removes stray names.
-    ObjectPort::put(
-        &mut store_a,
-        &format!("{PREFIX}/raw/{CONN}/items/part-00000007.parquet"),
-        b"stray".to_vec(),
-        T,
-    )
-    .unwrap();
+    // Prune keeps the active empty part and leaves a file it never named.
+    let other = format!("{PREFIX}/data/{CONN}/items/part-00000007.parquet");
+    ObjectPort::put(&mut store_a, &other, b"other".to_vec(), T).unwrap();
     let mut data = GcsObjectStore::new(BUCKET.to_owned(), store_a.client().clone());
     assert_eq!(
         prune_flat_parts(&mut store_a, &mut data, target(&streams), &streams[0], T),
-        Ok(1)
+        Ok(0)
     );
+    let generation = data
+        .list_published(&other, 1, T)
+        .unwrap()
+        .remove(0)
+        .generation;
+    assert!(data.delete_published(&other, generation, T).unwrap());
     assert_eq!(names(&store_a), ["conn/items/part-00000000.parquet"]);
 
     // Subsequent rows (even append) retire the empty part and move the sequence forward.
@@ -1117,7 +1208,7 @@ fn empty_part_publishes_only_when_committed_and_handles_retire_prune_and_name_ta
     commit(&mut taken_store, "r1", Vec::new(), true);
     ObjectPort::put(
         &mut taken_store,
-        &format!("{PREFIX}/raw/{CONN}/items/part-00000000.parquet"),
+        &format!("{PREFIX}/data/{CONN}/items/part-00000000.parquet"),
         b"foreign".to_vec(),
         T,
     )
@@ -1162,6 +1253,171 @@ fn partitioned_empty_part_publishes_under_epoch_day_and_compaction_keeps_it() {
     assert_eq!(
         names(&store_a),
         ["conn/items/dt=1970-01-01/part-00000000.parquet"]
+    );
+}
+
+// Where a stream is published: data/ for a new one, raw/ for one an earlier release published.
+
+/// Every object under the destination prefix that is not the hidden area's, by its key.
+fn published_keys(store: &Store) -> Vec<String> {
+    let under = format!("{BUCKET}/{PREFIX}/");
+    let mut keys = store
+        .client()
+        .fake()
+        .output
+        .keys()
+        .filter_map(|key| key.strip_prefix(&under))
+        .filter(|key| !key.starts_with("_clyote/"))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    keys.sort();
+    keys
+}
+
+fn record(store: &mut Store, dir: &str) -> Value {
+    let stored = CommitControlPort::read(store, &state_path(CONN, dir), T)
+        .unwrap()
+        .unwrap();
+    serde_json::from_slice(&stored.bytes).unwrap()
+}
+
+fn committed_once(store: &mut Store) {
+    let objects = vec![stage(store, "r1", 0, None)];
+    commit(store, "r1", objects, false);
+}
+
+#[test]
+fn a_new_stream_is_published_under_data_and_its_record_says_so() {
+    let mut store = store();
+    committed_once(&mut store);
+    publish(&mut store).unwrap();
+    assert_eq!(
+        published_keys(&store),
+        ["data/conn/items/part-00000000.parquet"]
+    );
+    let record = record(&mut store, "items");
+    assert_eq!(record["area"], "data");
+    assert_eq!(record["schema_version"], 3);
+    assert_eq!(publish(&mut store), Ok(FlatPartsOutcome::AlreadyPublished));
+}
+
+#[test]
+fn a_record_without_an_area_is_an_earlier_releases_and_stays_under_raw() {
+    let mut store = store();
+    published_under_raw(&mut store);
+    committed_once(&mut store);
+    publish(&mut store).unwrap();
+    assert_eq!(
+        published_keys(&store),
+        ["raw/conn/items/part-00000000.parquet"]
+    );
+    let record = record(&mut store, "items");
+    assert_eq!(record.get("area"), None);
+    assert_eq!(record["schema_version"], 2);
+}
+
+#[test]
+fn files_under_raw_keep_a_pipeline_there_and_its_landed_files_alone_do_not() {
+    for (present, published) in [
+        ("raw/conn/items/part-00000000.parquet", "raw/conn/orders/"),
+        ("raw/conn/other/notes.txt", "raw/conn/orders/"),
+        ("raw/conn/_files/items/memo.opus", "data/conn/orders/"),
+        (
+            "raw/another/items/part-00000000.parquet",
+            "data/conn/orders/",
+        ),
+    ] {
+        let mut store = store();
+        ObjectPort::put(&mut store, &format!("{PREFIX}/{present}"), b"x".to_vec(), T).unwrap();
+        let orders = "[null,\"orders\"]";
+        let objects = vec![stage(&mut store, "r1", 0, None)];
+        commit_as(&mut store, CONN, orders, "r1", objects, false);
+        let streams = vec![FlatStream {
+            key: orders.to_owned(),
+            dir: "orders".to_owned(),
+            empty_part: None,
+            home: None,
+        }];
+        let mut data = handle(&store);
+        publish_flat_parts(&mut store, &mut data, target(&streams), T).unwrap()[0]
+            .outcome
+            .clone()
+            .unwrap();
+        assert!(
+            published_keys(&store).contains(&format!("{published}part-00000000.parquet")),
+            "{present}: {:?}",
+            published_keys(&store)
+        );
+    }
+}
+
+#[test]
+fn a_stream_added_to_a_pipeline_under_raw_joins_it() {
+    let mut store = store();
+    published_under_raw(&mut store);
+    committed_once(&mut store);
+    let orders = "[null,\"orders\"]";
+    let objects = vec![stage(&mut store, "r2", 0, None)];
+    commit_as(&mut store, CONN, orders, "r2", objects, false);
+    let mut both = streams();
+    both.push(FlatStream {
+        key: orders.to_owned(),
+        dir: "orders".to_owned(),
+        empty_part: None,
+        home: None,
+    });
+    let mut data = handle(&store);
+    for publication in publish_flat_parts(&mut store, &mut data, target(&both), T).unwrap() {
+        publication.outcome.unwrap();
+    }
+    assert_eq!(
+        published_keys(&store),
+        [
+            "raw/conn/items/part-00000000.parquet",
+            "raw/conn/orders/part-00000000.parquet",
+        ]
+    );
+}
+
+#[test]
+fn a_prune_under_data_leaves_a_number_the_record_never_handed_out() {
+    let mut store = store();
+    committed_once(&mut store);
+    publish(&mut store).unwrap();
+    let other = format!("{PREFIX}/data/{CONN}/items/part-00000007.parquet");
+    ObjectPort::put(&mut store, &other, b"other".to_vec(), T).unwrap();
+    let streams = streams();
+    let mut data = handle(&store);
+    assert_eq!(
+        prune_flat_parts(&mut store, &mut data, target(&streams), &streams[0], T),
+        Ok(0)
+    );
+    assert_eq!(
+        published_keys(&store),
+        [
+            "data/conn/items/part-00000000.parquet",
+            "data/conn/items/part-00000007.parquet",
+        ]
+    );
+}
+
+#[test]
+fn each_name_is_one_folder_under_data_and_as_it_is_under_raw() {
+    assert_eq!(
+        published_prefix("pre/", Area::Data, "conn", "a.b"),
+        "pre/data/conn/a.b/"
+    );
+    assert_eq!(
+        published_prefix("", Area::Data, "..", "a/b"),
+        "data/~2E~2E/a~2Fb/"
+    );
+    assert_eq!(
+        published_prefix("", Area::Raw, "conn", "con"),
+        "raw/conn/con/"
+    );
+    assert_eq!(
+        published_prefix("", Area::Data, "conn", "con"),
+        "data/conn/~63on/"
     );
 }
 
@@ -1291,7 +1547,7 @@ mod compaction_tests {
         clyote_core::digest::sha256_hex(bytes)
     }
 
-    /// The compacted file of day `day` holding `bytes`, relative to `raw/`.
+    /// The compacted file of day `day` holding `bytes`, relative to `data/`.
     fn compacted(day: &str, bytes: &[u8]) -> String {
         format!(
             "{CONN}/items/dt={day}/compacted-{}.parquet",
@@ -1301,7 +1557,7 @@ mod compaction_tests {
 
     /// The same file's full object name.
     fn compacted_object(day: &str, bytes: &[u8]) -> String {
-        format!("{PREFIX}/raw/{}", compacted(day, bytes))
+        format!("{PREFIX}/data/{}", compacted(day, bytes))
     }
 
     fn compact(
@@ -1512,8 +1768,9 @@ mod compaction_tests {
     }
 
     #[test]
-    fn every_parquet_file_of_a_closed_day_is_merged_whatever_its_name() {
+    fn every_parquet_file_of_a_closed_raw_day_is_merged_whatever_its_name() {
         let mut store = store();
+        published_under_raw(&mut store);
         two_parts(&mut store, "r1", "2026-11-18");
         let raw_day = |day: &str, file: &str| format!("{PREFIX}/raw/{CONN}/items/dt={day}/{file}");
         for (object, bytes) in [
@@ -1541,7 +1798,7 @@ mod compaction_tests {
             done,
             [DayCompaction {
                 day: "2026-11-18".into(),
-                name: compacted_object("2026-11-18", merged),
+                name: format!("{PREFIX}/raw/{}", compacted("2026-11-18", merged)),
                 merged: 4,
                 rows: 4,
                 deleted: 4,
@@ -1554,6 +1811,23 @@ mod compaction_tests {
                 "conn/items/dt=2026-11-18/nested/x.parquet".to_owned(),
                 "conn/items/dt=2026-11-18/part-00000009.avro".to_owned(),
                 "conn/items/dt=2026-11-20/backfill-part-00000001.parquet".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_closed_day_under_data_keeps_the_files_the_stream_did_not_write() {
+        let mut store = store();
+        two_parts(&mut store, "r1", "2026-11-18");
+        let other = format!("{PREFIX}/data/{CONN}/items/dt=2026-11-18/notes.parquet");
+        ObjectPort::put(&mut store, &other, b"mine".to_vec(), T).unwrap();
+        let done = compact(&mut store, "2026-11-19").unwrap();
+        assert_eq!(done[0].merged, 2);
+        assert_eq!(
+            names(&store),
+            [
+                compacted("2026-11-18", b"r1-0|r1-1"),
+                "conn/items/dt=2026-11-18/notes.parquet".to_owned(),
             ]
         );
     }

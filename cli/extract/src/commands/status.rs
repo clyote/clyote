@@ -539,6 +539,9 @@ pub(super) fn open_read_only(
             EXIT_NOT_STARTED,
             super::destination_type_refusal(&loaded.destination_type),
         )),
+        Err(clyote_core::destinations::ControlOpenError::Invalid(
+            code @ (clyote_core::destinations::CONTROL_PLACE_REQUIRED | "control_bucket_invalid"),
+        )) => Err((EXIT_NOT_STARTED, serde_json::json!({"code": code}))),
         Err(clyote_core::destinations::ControlOpenError::Invalid(_)) => Err((
             EXIT_NOT_STARTED,
             serde_json::json!({"code": "CLY-CONFIGURATION-INVALID"}),
@@ -642,12 +645,25 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
         eprint!("{}", failure.stderr_text());
         return ExitCode::from(exit_code);
     }
+    // A `settings.yaml` that cannot be used: the refusal says which file and why.
+    if value["code"] == "CLY-CONFIGURATION-INVALID"
+        && let Some(message) = value["message"].as_str()
+    {
+        let code = "CLY-CONFIGURATION-INVALID";
+        say_unavailable(code, format!("Status unavailable: {code}\n{message}"));
+        if json {
+            outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
+        }
+        return ExitCode::from(exit_code);
+    }
     let code = match value["code"].as_str() {
         Some("CLY-STATUS-RUN-NOT-FOUND") => "CLY-STATUS-RUN-NOT-FOUND",
         Some("CLY-STATUS-RUN-ID-INVALID") => "CLY-STATUS-RUN-ID-INVALID",
         Some("CLY-CONFIGURATION-INVALID") => "CLY-CONFIGURATION-INVALID",
         Some("CLY-CLI-PIPELINE-REQUIRED") => "CLY-CLI-PIPELINE-REQUIRED",
         Some("CLY-PIPELINE-DESTINATION-REQUIRED") => "CLY-PIPELINE-DESTINATION-REQUIRED",
+        Some("CLY-CONTROL-PLACE-REQUIRED") => "CLY-CONTROL-PLACE-REQUIRED",
+        Some("control_bucket_invalid") => "control_bucket_invalid",
         _ => "CLY-STATUS-UNAVAILABLE",
     };
     print_status_error(json, code);

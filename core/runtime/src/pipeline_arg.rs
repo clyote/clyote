@@ -3,14 +3,16 @@
 //! 0.2.0 too ([`crate::renamed::HIDDEN_OPTION`]).
 //!
 //! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
-//! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`
-//! under the current directory and then under the configuration directory:
-//! `$CLYOTE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/clyote`, else `~/.config/clyote`.
+//! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`, or
+//! `pipelines/<name>.yaml` (`.yml`, `.json`), under the current directory and then under the
+//! configuration directory: `$CLYOTE_CONFIG_DIR`, else `~/.clyote` (see [`clyote_core::home`]).
+//! With a config location a name is looked up there only.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use crate::config_location;
 use crate::exit::EXIT_USAGE;
 
 mod selector;
@@ -24,6 +26,19 @@ pub const PIPELINES: &str = "pipelines";
 
 /// The folder of the manifests, in a project and in a configuration bundle.
 pub const MANIFESTS: &str = "manifests";
+
+/// A folder that no system has: what a config location that cannot be read holds.
+const NO_PLACE: &str = "/dev/null/no-config-location";
+
+/// Reads the config location, when there is one, before a name is looked up in it.
+///
+/// # Errors
+/// The exit code of the command, after the refusal is written.
+pub fn require_config(json: bool) -> Result<(), ExitCode> {
+    config_location::root()
+        .map(|_| ())
+        .map_err(|refusal| refusal.exit(json))
+}
 
 /// The `[PIPELINE]` argument of a command, beside its hidden `--pipeline`.
 #[derive(clap::Args, Clone, Debug, Default)]
@@ -70,10 +85,15 @@ impl PipelineName {
     pub fn select_into(&self, pipeline: &mut Option<PathBuf>, json: bool) -> Result<(), ExitCode> {
         if let Some(given) = pipeline.as_mut() {
             // The former `--pipeline` takes a name as the position does.
-            name_to_file(&Places::of_process(), given);
+            if let Some(text) = given.to_str().map(str::to_owned)
+                && !take_former(&Places::of_values(&[text], json)?, given, json)
+            {
+                return Err(ExitCode::from(EXIT_USAGE));
+            }
             return Ok(());
         }
-        match select(&Places::of_process(), self.name.as_deref()) {
+        let written: Vec<String> = self.name.iter().cloned().collect();
+        match select(&Places::of_values(&written, json)?, self.name.as_deref()) {
             Selection::Named(path) => *pipeline = Some(path),
             Selection::Only { name, path } => {
                 if !json {
@@ -101,6 +121,22 @@ pub fn name_to_file(places: &Places, given: &mut PathBuf) {
     {
         *given = path;
     }
+}
+
+/// [`name_to_file`] for the value of the former `--pipeline`. With a config location a name is
+/// looked up there only: one that no Pipeline there has is refused here, because left as written
+/// it would be read as a file of the folder one is in. `false` after that refusal is written.
+#[must_use]
+pub fn take_former(places: &Places, given: &mut PathBuf, json: bool) -> bool {
+    if config_location::is_set()
+        && let Some(text) = given.to_str()
+        && let Selection::Unknown { name, names } = select(places, Some(text))
+    {
+        refuse_unknown(&name, &names, json);
+        return false;
+    }
+    name_to_file(places, given);
+    true
 }
 
 /// Settles the `--pipeline` of a command that names something else, such as a stage or a run: a
@@ -235,11 +271,22 @@ fn other_kind(kind: &str, path: &Path) -> Option<String> {
     }
 }
 
+/// Where a name was looked for, in a message that says no pipeline has it.
+#[must_use]
+pub fn looked_in() -> String {
+    match config_location::location() {
+        Some(Ok(location)) if config_location::is_set() => format!("in {location}"),
+        _ if config_location::is_set() => "in the config location".to_owned(),
+        _ => format!("in {PIPELINES}/ or in the configuration directory"),
+    }
+}
+
 fn refuse_unknown(name: &str, names: &[String], json: bool) {
     let message = if names.is_empty() {
         format!(
-            "no pipeline named `{name}`: there is none in {PIPELINES}/ or in the configuration \
-             directory. Create one with `{} create pipeline`, or pass the path of its file.",
+            "no pipeline named `{name}`: there is none {}. Create one with \
+             `{} create pipeline`, or pass the path of its file.",
+            looked_in(),
             clyote_core::product::command::CLI
         )
     } else {
@@ -268,9 +315,49 @@ pub struct Places {
 }
 
 impl Places {
-    /// The places of this process.
+    /// The places of this process: the folder one is in and the configuration directory, or, with
+    /// a config location, that location alone. A command that looks a name up calls
+    /// [`require_config`] first, which says why the location cannot be read; a location that
+    /// cannot be read holds no name here, and the folder one is in is never taken for it.
     #[must_use]
     pub fn of_process() -> Self {
+        if !config_location::is_set() {
+            return Self {
+                project: PathBuf::new(),
+                config: config_root(),
+            };
+        }
+        let root = config_location::root()
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| PathBuf::from(NO_PLACE));
+        Self {
+            project: root.clone(),
+            config: root,
+        }
+    }
+
+    /// The places `values` are looked up in: [`of_process`](Self::of_process), after the config
+    /// location was read. When every value is a file, it is read as it is written and no store is
+    /// asked: [`local`](Self::local).
+    ///
+    /// # Errors
+    /// As [`require_config`].
+    pub fn of_values(values: &[String], json: bool) -> Result<Self, ExitCode> {
+        if !values.is_empty()
+            && values
+                .iter()
+                .all(|value| is_file_spelling(Path::new(""), value))
+        {
+            return Ok(Self::local());
+        }
+        require_config(json)?;
+        Ok(Self::of_process())
+    }
+
+    /// The folder one is in and the configuration directory, whatever the config location.
+    #[must_use]
+    pub fn local() -> Self {
         Self {
             project: PathBuf::new(),
             config: config_root(),
@@ -278,38 +365,13 @@ impl Places {
     }
 
     /// The pipelines that have a name, by name. One in the project hides one of the same name in
-    /// the configuration directory.
+    /// the configuration directory, where every `.yaml`, `.yml` and `.json` file is taken for one.
     #[must_use]
     pub fn pipelines(&self) -> BTreeMap<String, PathBuf> {
-        let mut found = BTreeMap::new();
         let bundle = bundle_pipelines(&self.config);
-        for (entry, name) in entries(&bundle) {
-            let path = if entry.is_dir() {
-                Some(entry.join("pipeline.yaml")).filter(|path| path.is_file())
-            } else {
-                entry
-                    .extension()
-                    .is_some_and(|extension| {
-                        ["yaml", "yml", "json"]
-                            .iter()
-                            .any(|known| extension == *known)
-                    })
-                    .then(|| entry.clone())
-            };
-            if let Some(path) = path {
-                let name = match entry.file_stem().and_then(|stem| stem.to_str()) {
-                    Some(stem) if !entry.is_dir() => stem.to_owned(),
-                    _ => name,
-                };
-                found.insert(name, path);
-            }
-        }
-        for (entry, name) in entries(&self.project.join(PIPELINES)) {
-            let path = entry.join("pipeline.yaml");
-            if path.is_file() {
-                found.insert(name, path);
-            }
-        }
+        let mut found = flat_files(&bundle, |path| !path.is_dir());
+        found.extend(folder_pipelines(&bundle));
+        found.extend(pipelines_in(&self.project.join(PIPELINES)));
         found
     }
 
@@ -329,6 +391,73 @@ impl Places {
                 path.is_file().then_some((name, path))
             })
             .collect()
+    }
+}
+
+/// The extensions of a Pipeline written as one file; when two files have one name, the first of
+/// these is taken.
+const FLAT: [&str; 3] = ["yaml", "yml", "json"];
+
+/// The pipelines of the `pipelines/` folder `directory`, by name: `<name>/pipeline.yaml`, and
+/// the files of [`flat_pipelines`]. The folder wins over a file of its name.
+#[must_use]
+pub fn pipelines_in(directory: &Path) -> BTreeMap<String, PathBuf> {
+    let mut found = flat_pipelines(directory);
+    found.extend(folder_pipelines(directory));
+    found
+}
+
+/// The Pipeline documents written as one file in `directory`, `<name>.yaml`, `.yml` or `.json`,
+/// by name. A file there that is no Pipeline is left alone.
+#[must_use]
+pub fn flat_pipelines(directory: &Path) -> BTreeMap<String, PathBuf> {
+    flat_files(directory, |path| {
+        path.is_file() && is_pipeline_document(path)
+    })
+}
+
+/// The `<name>/pipeline.yaml` under `directory`.
+fn folder_pipelines(directory: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    entries(directory).into_iter().filter_map(|(entry, name)| {
+        let path = entry.join("pipeline.yaml");
+        path.is_file().then_some((name, path))
+    })
+}
+
+/// The `.yaml`, `.yml` and `.json` files directly in `directory` that `wanted` takes, by the name
+/// before the extension.
+fn flat_files(directory: &Path, wanted: impl Fn(&Path) -> bool) -> BTreeMap<String, PathBuf> {
+    let mut files: Vec<(usize, String, PathBuf)> = entries(directory)
+        .into_iter()
+        .filter_map(|(entry, _)| {
+            let extension = entry.extension()?;
+            let rank = FLAT.iter().position(|known| extension == *known)?;
+            let name = entry.file_stem()?.to_str()?.to_owned();
+            wanted(&entry).then_some((rank, name, entry))
+        })
+        .collect();
+    // The last one kept of a name is the one that wins.
+    files.sort_by_key(|(rank, ..)| std::cmp::Reverse(*rank));
+    files
+        .into_iter()
+        .map(|(_, name, path)| (name, path))
+        .collect()
+}
+
+/// Whether the file at `path` says `kind: pipeline`. One that does not parse and says it in a
+/// line of its own is a Pipeline too, so that it is reported and not passed over.
+fn is_pipeline_document(path: &Path) -> bool {
+    match clyote_core::documents::read_document_value(path, "pipeline") {
+        Ok(document) => {
+            document.get("kind").and_then(serde_json::Value::as_str) == Some("pipeline")
+        }
+        Err(_) => std::fs::read_to_string(path).is_ok_and(|text| {
+            text.lines().any(|line| {
+                line.split(" #")
+                    .next()
+                    .is_some_and(|code| code.trim_end() == "kind: pipeline")
+            })
+        }),
     }
 }
 
@@ -359,6 +488,10 @@ pub fn shown_in(places: &Places, path: &Path) -> String {
 /// [`shown_in`] the places of this process: the one way a hint names a Pipeline.
 #[must_use]
 pub fn shown(path: &Path) -> String {
+    // A config location that nothing has read cannot hold the file, and a hint does not read it.
+    if config_location::is_set() && config_location::loaded_root().is_none() {
+        return path.display().to_string();
+    }
     shown_in(&Places::of_process(), path)
 }
 
@@ -429,7 +562,9 @@ pub fn select(places: &Places, argument: Option<&str>) -> Selection {
         // A file here is this file: a bare `--pipeline` word is also looked up in the
         // configuration directory, and `./` keeps the two apart.
         return Selection::Named(
-            if path.components().count() == 1 && places.project.join(&path).is_file() {
+            if path.components().count() == 1
+                && (places.project.join(&path).is_file() || path.is_file())
+            {
                 Path::new(".").join(path)
             } else {
                 path

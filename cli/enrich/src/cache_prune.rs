@@ -330,6 +330,11 @@ fn prune_store(
     }
     let plan = clyote_enrich::prune_plan(&entries, live, Utc::now(), args.retention_days);
     if let Some(store) = store.as_ref().filter(|_| args.delete) {
+        if !plan.deletable.is_empty() {
+            store
+                .confirm_place(&loaded.pipeline_id)
+                .map_err(|_| "control_location")?;
+        }
         for path in &plan.deletable {
             match store.delete_object(path) {
                 Ok(true) => total.deleted += 1,
@@ -347,6 +352,11 @@ fn prune_store(
 
 /// Runs the prune and returns its exit code: 0 with a plan (or a deletion), 2 when it cannot run.
 pub fn prune(args: &PruneArgs, console: &mut dyn Console) -> u8 {
+    // Which other pipelines use the cache decides what may go: a config location that cannot be
+    // read stops the command.
+    if clyote_runtime::pipeline_arg::require_config(args.json).is_err() {
+        return EXIT_NOT_STARTED;
+    }
     prune_in(args, &Places::of_process(), console)
 }
 
@@ -366,7 +376,11 @@ fn prune_in(args: &PruneArgs, places: &Places, console: &mut dyn Console) -> u8 
         return not_started(console, "no pipeline given");
     };
     notice::begin(&loaded.pipeline_id, None);
-    let others = other_pipelines(places, &args.pipelines);
+    let mut others = other_pipelines(places, &args.pipelines);
+    // With a config location, the pipelines of the folder one is in may use the cache too.
+    if clyote_runtime::config_location::is_set() {
+        others.extend(other_pipelines(&Places::local(), &args.pipelines));
+    }
     let shelves: Vec<Shelf> = stores.iter().map(|valid| shelf(&valid.loaded)).collect();
     if let Err(message) = unnamed_sharers(&others, &shelves) {
         if args.json {

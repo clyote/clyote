@@ -311,6 +311,8 @@ fn load_source_only(
         pipeline_dir: None,
         normalized_config: Value::Null,
         file_sha256: None,
+        stage_home: None,
+        table_home: None,
         write_parallelism: 1,
     })
 }
@@ -622,12 +624,15 @@ fn read_pipeline_blocks(
         &ids,
         &source_bytes,
         &manifest,
-        destination.as_ref().map(|(schema, _)| schema),
+        destination
+            .as_ref()
+            .map(|(schema, connector)| (schema, connector.as_str())),
     )?;
     // Where this Pipeline's secrets may come from besides the environment. Only a Pipeline read
     // from a file says so: a document built in memory is read with the folder of the one the
     // person named.
     crate::secrets::dotenv::pipeline_of(bundle_root(path).as_deref());
+    crate::settings::keep(crate::settings::of_pipeline(path)?);
     let destination_type = destination.map(|(_, connector)| {
         resolved
             .and_then(|blocks| blocks.destination_type)
@@ -656,7 +661,11 @@ fn merged_from_blocks(
 ) -> Result<Merged, ValidationFailure> {
     let has_destination = destination_type.is_some();
     let destination_type = destination_type.unwrap_or_default();
-    let merged = merge_pipeline_blocks(&pipeline, &destination_type);
+    let mut merged = merge_pipeline_blocks(&pipeline, &destination_type);
+    super::destination_settings::default_settings(&pipeline, Some(path), &mut merged.destination);
+    if has_destination && let Some(settings) = crate::settings::of_pipeline(path)? {
+        settings.apply_to_destination(&destination_type, &mut merged.destination);
+    }
     let destination_bytes = canonical(&merged.destination)?;
     crate::secrets::dotenv::destination(&destination_type, merged.destination.get("control"));
     // The destination's own document does not exist: its relative `path` of a local destination
@@ -776,9 +785,20 @@ pub fn load_stage(
     crate::transform::note_stage(tool, Some(&id));
     let remap = |errors| ValidationFailure(crate::transform::remap_all(tool, &id, errors));
     if reads_in_place(&read(None)?.source_type) {
+        // The Pipeline publishes no stream of its own: only its stages take folders.
+        let raw_path = raw
+            .pointer("/output/raw_path")
+            .or_else(|| raw.get("id"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let home = stage_home(&raw, tool, &id, raw_path.to_owned(), Vec::new());
         return read(Some((tool, &id)))
             .and_then(|merged| load_read(merged, LoadScope::All, None))
             .map(of_file)
+            .map(|mut loaded| {
+                loaded.stage_home = Some(home);
+                loaded
+            })
             .map_err(|failure| remap(failure.0));
     }
     let extraction = read(None)?;
@@ -793,6 +813,13 @@ pub fn load_stage(
     };
     let destination_path = extraction.destination_path.clone();
     let loaded = load_read(extraction, LoadScope::All, None)?;
+    let home = stage_home(
+        &raw,
+        tool,
+        &id,
+        loaded.raw_path(),
+        loaded.raw_names().into_values().collect(),
+    );
     let mut merged: Value = serde_json::from_slice(&loaded.pipeline_bytes)
         .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
     for tool in crate::transform::Tool::ALL {
@@ -808,7 +835,7 @@ pub fn load_stage(
     )
     .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
     let resolve = |block: &Value, pointer: &str| {
-        stage_destination(block, &destination_path)
+        stage_destination(&raw, block, &destination_path)
             .map_err(|failure| written::in_stage(failure, pointer))
     };
     // What the stage writes to: its own destination, else the extraction's.
@@ -870,6 +897,7 @@ pub fn load_stage(
                 .plan
                 .read_from(Some(std::collections::BTreeMap::new()));
         }
+        loaded.stage_home = Some(home);
         of_file(loaded)
     })
     .map_err(|failure| {
@@ -881,6 +909,37 @@ pub fn load_stage(
     })
 }
 
+/// Where the tables of the stage `id` of `tool` are published: beside the folders of the
+/// Pipeline's `streams` under `raw_path`, unless a stream or a table of another stage of `file`
+/// takes the name.
+fn stage_home(
+    file: &Value,
+    tool: crate::transform::Tool,
+    id: &str,
+    raw_path: String,
+    streams: Vec<String>,
+) -> crate::raw_names::StageHome {
+    let mut taken = streams;
+    let mut own = Vec::new();
+    for other in crate::transform::Tool::ALL {
+        for entry in crate::transform::stages(file, other) {
+            let tables = entry
+                .value
+                .get("outputs")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flat_map(serde_json::Map::keys)
+                .map(|table| crate::raw_names::default_raw_name(None, table));
+            if other == tool && entry.id == id {
+                own.extend(tables);
+            } else {
+                taken.extend(tables);
+            }
+        }
+    }
+    crate::raw_names::StageHome::new(raw_path, id, taken, own)
+}
+
 /// Checks the `destination` each stage names: the shape and values of a Pipeline's `destination`
 /// block, and a type a stage writes to.
 fn check_stage_destinations(pipeline: &Value, errors: &mut Vec<Diagnostic>) {
@@ -890,18 +949,20 @@ fn check_stage_destinations(pipeline: &Value, errors: &mut Vec<Diagnostic>) {
                 continue;
             }
             let pointer = crate::transform::stage_pointer(tool, entry.id);
-            errors.extend(stage_destination_problems(entry.value).into_iter().map(
-                |mut problem| {
-                    problem.path = format!("{pointer}{}", problem.path);
-                    problem
-                },
-            ));
+            errors.extend(
+                stage_destination_problems(pipeline, entry.value)
+                    .into_iter()
+                    .map(|mut problem| {
+                        problem.path = format!("{pointer}{}", problem.path);
+                        problem
+                    }),
+            );
         }
     }
 }
 
 /// What is wrong with the `destination` of `stage`, at pointers below the stage.
-fn stage_destination_problems(stage: &Value) -> Vec<Diagnostic> {
+fn stage_destination_problems(pipeline: &Value, stage: &Value) -> Vec<Diagnostic> {
     let (id, found) = check_destination_block(stage);
     let Some(id) = id.filter(|_| found.is_empty()) else {
         return found;
@@ -932,14 +993,18 @@ fn stage_destination_problems(stage: &Value) -> Vec<Diagnostic> {
         &id,
         schema,
         super::values::ValueRole::Destination,
-        part("config"),
+        &super::destination_settings::with_defaults(pipeline, &connector, part("config")),
         part("secrets"),
     )
 }
 
 /// The merged values of the `destination` block of a stage, a relative setting of which is
 /// resolved against the folder of `document_path` as the extraction's is.
-fn stage_destination(block: &Value, document_path: &Path) -> Result<Value, ValidationFailure> {
+fn stage_destination(
+    whole: &Value,
+    block: &Value,
+    document_path: &Path,
+) -> Result<Value, ValidationFailure> {
     let manifest = block
         .get("manifest")
         .and_then(Value::as_str)
@@ -947,9 +1012,14 @@ fn stage_destination(block: &Value, document_path: &Path) -> Result<Value, Valid
     let (_, connector) =
         destination_manifest(manifest).map_err(|unknown| ValidationFailure(vec![unknown]))?;
     let pipeline = json!({"destination": block});
-    let merged = merge_pipeline_blocks(&pipeline, &connector).destination;
-    crate::secrets::dotenv::destination(&connector, merged.get("control"));
-    let bytes = canonical(&merged)?;
+    let mut destination = merge_pipeline_blocks(&pipeline, &connector).destination;
+    // A stage is written by its Pipeline, so a default of the destination is that Pipeline's.
+    super::destination_settings::default_settings(whole, Some(document_path), &mut destination);
+    if let Some(settings) = crate::settings::of_pipeline(document_path)? {
+        settings.apply_to_destination(&connector, &mut destination);
+    }
+    crate::secrets::dotenv::destination(&connector, destination.get("control"));
+    let bytes = canonical(&destination)?;
     super::destination_settings::parse_destination(&bytes, document_path).map_err(|failure| {
         written::Written::of(&Value::Null)
             .with_blocks(destination_secret_names(&pipeline))
@@ -1049,7 +1119,7 @@ fn check_block_values(
     ids: &crate::documents::BlockManifests,
     source_bytes: &[u8],
     source_path: &Path,
-    destination: Option<&Value>,
+    destination: Option<(&Value, &str)>,
 ) -> Result<(), ValidationFailure> {
     let mut found = Vec::new();
     // A native manifest and a family document both carry `config_schema`; only the manifest has
@@ -1071,7 +1141,7 @@ fn check_block_values(
             super::values::ValueRole::Source => {
                 parse_document(source_bytes, "source", source_path).ok()
             }
-            super::values::ValueRole::Destination => destination.cloned(),
+            super::values::ValueRole::Destination => destination.map(|(schema, _)| schema.clone()),
         };
         let Some(schema) = manifest.as_ref().and_then(|m| m.get("config_schema")) else {
             continue;
@@ -1085,24 +1155,51 @@ fn check_block_values(
         };
         // The manifest's `config_normalization` runs first, so the check sees the config a run
         // reads. A rule that cannot be applied is reported by the load that applies it.
+        let mut config = part("config").clone();
+        let mut secrets = part("secrets").clone();
+        // A destination with a reason to refuse a `control` block says it, instead of calling
+        // the block a setting it does not know.
+        if role == super::values::ValueRole::Destination
+            && let Some((_, connector)) = destination
+            && let Some(reason) = crate::destinations::control_block_refusal(
+                connector,
+                config.keys().chain(secrets.keys()),
+            )
+        {
+            for field in [
+                crate::destinations::CONTROL_FIELD,
+                crate::destinations::CONTROL_SECRET_FIELD,
+            ] {
+                config.remove(field);
+                secrets.remove(field);
+            }
+            found.push(crate::diagnostics::diagnostic(
+                crate::destinations::CONTROL_NOT_TAKEN,
+                "pipeline",
+                "/destination/config/control",
+                reason,
+            ));
+        }
         let normalized = match (role, manifest.as_ref()) {
             (super::values::ValueRole::Source, Some(manifest))
                 if manifest.get("config_normalization").is_some() =>
             {
-                match super::normalized::normalize_block(manifest, part("config"), part("secrets"))
-                {
+                match super::normalized::normalize_block(manifest, &config, &secrets) {
                     Some(config) => Some(config),
                     None => continue,
                 }
             }
+            (super::values::ValueRole::Destination, _) => destination.map(|(_, connector)| {
+                super::destination_settings::with_defaults(pipeline, connector, &config)
+            }),
             _ => None,
         };
         found.extend(super::values::check_values(
             id,
             schema,
             role,
-            normalized.as_ref().unwrap_or_else(|| part("config")),
-            part("secrets"),
+            normalized.as_ref().unwrap_or(&config),
+            &secrets,
         ));
     }
     if found.is_empty() {
@@ -1114,7 +1211,7 @@ fn check_block_values(
 
 /// The directory that holds `manifests/` and `pipelines/`: the parent of the nearest directory
 /// named `pipelines` above the Pipeline file.
-pub(super) fn bundle_root(pipeline: &Path) -> Option<PathBuf> {
+pub(crate) fn bundle_root(pipeline: &Path) -> Option<PathBuf> {
     let absolute = std::path::absolute(pipeline).ok()?;
     absolute
         .parent()?

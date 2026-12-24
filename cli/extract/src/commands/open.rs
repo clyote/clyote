@@ -13,8 +13,8 @@ use clyote_runtime::composition::Secrets;
 use super::limits;
 use super::resources::ResourceArgs;
 use super::{
-    ControlBucketInvalid, destination_control_bucket, load_executable_stream_with_ports,
-    pipeline_digest_matches, source_client,
+    load_executable_stream_with_ports, pipeline_control_bucket, pipeline_digest_matches,
+    source_client,
 };
 
 /// What the load needs from its caller.
@@ -179,8 +179,8 @@ pub(crate) fn open_pipeline<'a>(open: &Open<'a>) -> Result<Opened<'a>, OpenFailu
     // bucket leaves it empty here; the full check, with its error, runs after the load as before.
     let prepare_bucket = match control_database {
         Some(_) => String::new(),
-        None => match destination_control_bucket(
-            &offline.destination_type,
+        None => match pipeline_control_bucket(
+            &offline,
             std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok(),
         ) {
             Ok(Some(bucket)) => bucket,
@@ -271,8 +271,8 @@ pub(crate) fn control_bucket_of(
     if local_database {
         return Ok(String::new());
     }
-    match destination_control_bucket(
-        &loaded.destination_type,
+    match pipeline_control_bucket(
+        loaded,
         std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok(),
     ) {
         Ok(Some(bucket)) => Ok(bucket),
@@ -290,6 +290,6 @@ pub(crate) fn control_bucket_of(
             .destination()
             .map(|destination| destination.bucket.clone())
             .unwrap_or_default()),
-        Err(ControlBucketInvalid) => Err("control_bucket_invalid"),
+        Err(code) => Err(code),
     }
 }

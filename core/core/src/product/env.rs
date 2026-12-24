@@ -48,6 +48,12 @@ pub const CONTROL_BUCKET: &str = "CLYOTE_CONTROL_BUCKET";
 pub const OAUTH_COORDINATION_BUCKET: &str = "CLYOTE_OAUTH_COORDINATION_BUCKET";
 /// The directory of a user's configuration and control mirror.
 pub const CONFIG_DIR: &str = "CLYOTE_CONFIG_DIR";
+/// Where pipelines and manifests are read from: a folder, or the address of a published version.
+/// `--config-location` says it for one command.
+pub const CONFIG_LOCATION: &str = "CLYOTE_CONFIG_LOCATION";
+/// The folder that holds the config a parent process already read, set for its children so that
+/// they use the same version. Not for a person to set.
+pub const CONFIG_SNAPSHOT: &str = "CLYOTE_CONFIG_SNAPSHOT";
 /// A file of local secrets, for a run on a developer's machine.
 pub const LOCAL_SECRETS_FILE: &str = "CLYOTE_LOCAL_SECRETS_FILE";
 /// `off` to never read the project's `.env`, `always` to read it even when the run's state is not
@@ -85,6 +91,14 @@ pub const TOKEN_LIMIT: &str = "CLYOTE_TOKEN_LIMIT";
 pub const TOKEN_LIMIT_PERIOD: &str = "CLYOTE_TOKEN_LIMIT_PERIOD";
 /// The ledger the installation's token use is recorded in.
 pub const TOKEN_LEDGER: &str = "CLYOTE_TOKEN_LEDGER";
+/// The database user of a [`TOKEN_LEDGER`] that is a database.
+pub const TOKEN_LEDGER_USERNAME: &str = "CLYOTE_TOKEN_LEDGER_USERNAME";
+/// The secret reference to the password of a [`TOKEN_LEDGER`] that is a database.
+pub const TOKEN_LEDGER_SECRET: &str = "CLYOTE_TOKEN_LEDGER_SECRET";
+/// The schema of a [`TOKEN_LEDGER`] that is a database, when it is not `clyote`.
+pub const TOKEN_LEDGER_SCHEMA: &str = "CLYOTE_TOKEN_LEDGER_SCHEMA";
+/// The TLS mode of a [`TOKEN_LEDGER`] that is a database.
+pub const TOKEN_LEDGER_SSL_MODE: &str = "CLYOTE_TOKEN_LEDGER_SSL_MODE";
 
 // --- Trace context, passed from a parent process to a child. ---
 
@@ -173,6 +187,8 @@ pub const ALL: &[&str] = &[
     CONTROL_BUCKET,
     OAUTH_COORDINATION_BUCKET,
     CONFIG_DIR,
+    CONFIG_LOCATION,
+    CONFIG_SNAPSHOT,
     LOCAL_SECRETS_FILE,
     DOTENV,
     DOTENV_NAMES,
@@ -186,6 +202,10 @@ pub const ALL: &[&str] = &[
     TOKEN_LIMIT,
     TOKEN_LIMIT_PERIOD,
     TOKEN_LEDGER,
+    TOKEN_LEDGER_USERNAME,
+    TOKEN_LEDGER_SECRET,
+    TOKEN_LEDGER_SCHEMA,
+    TOKEN_LEDGER_SSL_MODE,
     TRACEPARENT,
     TRACESTATE,
     CANDIDATE_ON_STDIN,

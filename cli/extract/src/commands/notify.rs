@@ -77,7 +77,10 @@ pub(super) fn unrecorded(document: &Value, loaded: &ValidatedConfiguration) -> O
     (clyote_core::notify::targets(document)
         .iter()
         .any(|target| target.wants(Event::Recovery))
-        && !clyote_core::destinations::supports_control_store(kind))
+        && !clyote_core::destinations::has_control_store(
+            &loaded.destination_type,
+            &loaded.destination_bytes,
+        ))
     .then(|| {
         format!(
             "recovery is not sent for the extraction: a {kind} destination keeps no run history."
@@ -112,6 +115,7 @@ pub(super) fn mark(report: &mut Value, document: &Value, loaded: Option<&Validat
 /// one: nothing is taken from such a file, an address least of all.
 fn targets_of(path: &Path, pin: Option<&str>) -> Option<(String, Vec<Target>)> {
     let document = clyote_core::read_document_value(path, "pipeline").ok()?;
+    let document = clyote_core::settings::written_beside(path, document);
     let targets = clyote_core::notify::targets(&document);
     if targets.is_empty()
         || pin.is_some_and(|pin| {
@@ -187,7 +191,10 @@ fn extraction_failed(
     loaded: &ValidatedConfiguration,
     cancellation: &dyn CancellationPort,
 ) -> Result<bool, ()> {
-    if !clyote_core::destinations::supports_control_store(&loaded.destination_type) {
+    if !clyote_core::destinations::has_control_store(
+        &loaded.destination_type,
+        &loaded.destination_bytes,
+    ) {
         return Ok(false);
     }
     let mut secrets = clyote_runtime::composition::LazySecrets::default();

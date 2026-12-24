@@ -126,7 +126,7 @@ impl HttpPort for Records {
 static LOADS: AtomicUsize = AtomicUsize::new(0);
 
 /// The pipeline `pipeline`: incremental windows of an hour over `updated_at`, one checkpoint
-/// per window, Parquet parts published under `base/raw/<pipeline>/published-items/`, into
+/// per window, Parquet parts published under `base/data/<pipeline>/published-items/`, into
 /// `bucket`.
 fn loaded(bucket: &str, pipeline: &str) -> clyote_core::ValidatedConfiguration {
     clyote_gcs::register_gcs().unwrap();
@@ -260,7 +260,7 @@ fn publish(
 /// ids, read back through the client.
 fn published(emulator: &Emulator, bucket: &str, pipeline: &str) -> Vec<(String, u64, Vec<i64>)> {
     let mut reader = store(emulator, bucket);
-    let prefix = format!("{PREFIX}/raw/{pipeline}/");
+    let prefix = format!("{PREFIX}/data/{pipeline}/");
     let mut listed = reader.list_published(&prefix, 1_000, TIMEOUT).unwrap();
     listed.sort_by(|a, b| a.path.cmp(&b.path));
     listed
@@ -352,7 +352,7 @@ fn a_complete_run_commits_its_parts_and_a_repeat_changes_nothing() {
         assert_eq!(
             part.0,
             format!(
-                "{PREFIX}/raw/{pipeline}/published-items/dt=2026-11-20/part-{number:08}.parquet"
+                "{PREFIX}/data/{pipeline}/published-items/dt=2026-11-20/part-{number:08}.parquet"
             )
         );
     }

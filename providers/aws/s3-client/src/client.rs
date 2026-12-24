@@ -17,7 +17,7 @@ use clyote_core::commit::{
 use clyote_core::execution::ExecutionError;
 use clyote_core::object_failure::{class_of_commit_error, class_of_status, cleanup_failed};
 use clyote_http::EgressPolicy;
-use clyote_object_store::{ListingFailure, StorageClient};
+use clyote_object_store::{ListingFailure, ReadDenied, StorageClient};
 use reqwest::Method;
 use reqwest::blocking::{Client, Response};
 use reqwest::header::HeaderMap;
@@ -232,7 +232,11 @@ impl S3StorageClient {
         key: &str,
         timeout: Duration,
     ) -> Result<Option<Response>, CommitError> {
-        let resp = self.send_signed(method, bucket, Some(key), &[], &[], Vec::new(), timeout)?;
+        Self::found(self.send_signed(method, bucket, Some(key), &[], &[], Vec::new(), timeout)?)
+    }
+
+    /// The answer to a read of an object: `None` when the key is absent.
+    fn found(resp: Response) -> Result<Option<Response>, CommitError> {
         let status = resp.status().as_u16();
         if status == 404 {
             let code = resp.text().ok().and_then(|body| parse_error_code(&body));
@@ -589,6 +593,23 @@ pub fn map_conditional_error(status: u16, body: &str) -> Result<CasResult, Commi
     }
 }
 
+/// Whether an answer says that the identity may not read. A refused credential is a 403 too, with
+/// another code.
+fn access_denied(status: u16, body: &str) -> bool {
+    status == 403 && parse_error_code(body).as_deref() == Some("AccessDenied")
+}
+
+/// The version and the bytes of an answer, which holds at most `max_bytes`.
+fn versioned(
+    object: &str,
+    mut resp: Response,
+    max_bytes: usize,
+) -> Result<VersionedObject, CommitError> {
+    let (generation, _) = identity_of_headers("read_latest_bounded", object, resp.headers())?;
+    let bytes = read_bounded(&mut resp, max_bytes)?.ok_or(CommitError::StoreFailure)?;
+    Ok(VersionedObject { generation, bytes })
+}
+
 impl StorageClient for S3StorageClient {
     fn location_scheme(&self) -> &'static str {
         "s3://"
@@ -601,12 +622,40 @@ impl StorageClient for S3StorageClient {
         max_bytes: usize,
         timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
-        let Some(mut resp) = self.fetch(Method::GET, bucket, object, timeout)? else {
-            return Ok(None);
-        };
-        let (generation, _) = identity_of_headers("read_latest_bounded", object, resp.headers())?;
-        let bytes = read_bounded(&mut resp, max_bytes)?.ok_or(CommitError::StoreFailure)?;
-        Ok(Some(VersionedObject { generation, bytes }))
+        self.fetch(Method::GET, bucket, object, timeout)?
+            .map(|resp| versioned(object, resp, max_bytes))
+            .transpose()
+    }
+
+    fn read_latest_or_denied(
+        &mut self,
+        bucket: &str,
+        object: &str,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Result<Option<VersionedObject>, ReadDenied>, CommitError> {
+        let resp = self.send_signed(
+            Method::GET,
+            bucket,
+            Some(object),
+            &[],
+            &[],
+            Vec::new(),
+            timeout,
+        )?;
+        let status = resp.status().as_u16();
+        if status == 403 {
+            let body = resp.text().unwrap_or_default();
+            return if access_denied(status, &body) {
+                Ok(Err(ReadDenied))
+            } else {
+                Err(CommitError::StoreFailure)
+            };
+        }
+        Self::found(resp)?
+            .map(|resp| versioned(object, resp, max_bytes))
+            .transpose()
+            .map(Ok)
     }
 
     fn check_write_access(
@@ -1030,6 +1079,22 @@ mod tests {
             map_conditional_error(503, "<Error><Code>SlowDown</Code></Error>"),
             Err(CommitError::StoreFailure)
         ));
+    }
+
+    #[test]
+    fn only_an_access_denied_answer_is_a_denied_read() {
+        let denied = "<Error><Code>AccessDenied</Code></Error>";
+        assert!(access_denied(403, denied));
+        assert!(!access_denied(503, denied));
+        for other in [
+            "InvalidAccessKeyId",
+            "ExpiredToken",
+            "SignatureDoesNotMatch",
+        ] {
+            let body = format!("<Error><Code>{other}</Code></Error>");
+            assert!(!access_denied(403, &body), "{other}");
+        }
+        assert!(!access_denied(403, ""));
     }
 
     #[test]

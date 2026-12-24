@@ -4,19 +4,23 @@
 //! An entry is a column name (`body`) or a path of names joined by dots (`payload.customer.note`):
 //! the first name is an input column, the others are keys of nested objects in it. The list is
 //! applied where a prompt is rendered, before anything is counted, hashed, cached, batched or sent:
-//! the `input` object that the instruction and the `metadata` template see holds the allowed
-//! fields and nothing else, so a template that names another column renders it empty. The text an
-//! operation reads with `from: input.<column>` must be a whole column that the list names, which
-//! `parse` checks offline.
+//! the row that the instruction and the `metadata` template see holds the allowed fields and
+//! nothing else, so a template that names another column fails on that row. The text an operation
+//! reads with `from: input.<column>` must be a whole column that the list names, which `parse`
+//! checks offline.
+//!
+//! With or without the list, a template is given only the columns it names ([`Takes`]), or all of
+//! them when it takes the row as a whole. What [`sent_columns`] says is made from the same names.
 //!
 //! A path reaches objects only: a name that is a key of an array element is not a path. A path that
 //! a row lacks is simply absent from that row's `input`.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
 use crate::block::{Operation, OperationKind, Source};
+use crate::template;
 
 /// The most names one entry may join.
 pub(crate) const MAX_DEPTH: usize = 8;
@@ -71,6 +75,62 @@ pub(crate) fn project(columns: &Map<String, Value>, allow: &[String]) -> Map<Str
     out
 }
 
+/// What of a row one template takes.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Takes {
+    /// It takes the row as a whole.
+    whole: bool,
+    /// The columns it names.
+    columns: BTreeSet<String>,
+}
+
+impl Takes {
+    /// A `metadata` template sees the columns of the row by their names. `debug()` prints all
+    /// that a template sees.
+    pub(crate) fn by_metadata(source: &str) -> Self {
+        let mut takes = Self::default();
+        for name in template::variables(source) {
+            if name == "debug" {
+                takes.whole = true;
+            } else {
+                takes.columns.insert(column_of(&name).to_owned());
+            }
+        }
+        takes
+    }
+
+    /// A prompt template sees the row as `input`.
+    pub(crate) fn by_prompt(source: &str) -> Self {
+        let mut takes = Self::default();
+        for name in template::variables(source) {
+            match name.split_once('.') {
+                Some(("input", path)) => {
+                    takes.columns.insert(column_of(path).to_owned());
+                }
+                _ => takes.whole |= name == "input" || name == "debug",
+            }
+        }
+        takes
+    }
+
+    /// `row` as the template is given it.
+    pub(crate) fn of(&self, row: &Map<String, Value>) -> Map<String, Value> {
+        row.iter()
+            .filter(|(name, _)| self.whole || self.columns.contains(name.as_str()))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
+    }
+}
+
+/// The `prompt:` text of an operation when it is a template. A structured operation sends its
+/// instruction files as written.
+pub(crate) fn prompt_template<'a>(
+    kind: &OperationKind,
+    prompt: Option<&'a str>,
+) -> Option<&'a str> {
+    prompt.filter(|_| !matches!(kind, OperationKind::Structured { .. }))
+}
+
 /// What [`sent_columns`] says when a template can reach the whole input row.
 const EVERY_COLUMN: &str = "every column";
 /// What [`sent_columns`] says for `from: audio`, which sends the file of the row.
@@ -96,37 +156,11 @@ pub fn sent_columns<'a>(
             // What it reads came from the input of the other operation, which is counted there.
             Source::Operation(_) => {}
         }
-        // A `metadata` template sees the columns of the row by their names. `debug()` prints all
-        // that a template sees.
-        for name in operation
-            .metadata
-            .as_deref()
-            .into_iter()
-            .flat_map(variables)
-        {
-            if name == "debug" {
-                whole = true;
-            } else {
-                columns.insert(column_of(&name).to_owned());
-            }
-        }
-        // The prompt files of the other kinds are not templates: they are sent as written.
-        let template = prompt.filter(|_| {
-            matches!(
-                operation.kind,
-                OperationKind::Transcription { .. }
-                    | OperationKind::Summary
-                    | OperationKind::Sentiment
-                    | OperationKind::Classification(_)
-            )
-        });
-        for name in template.into_iter().flat_map(variables) {
-            match name.split_once('.') {
-                Some(("input", path)) => {
-                    columns.insert(column_of(path).to_owned());
-                }
-                _ => whole |= name == "input" || name == "debug",
-            }
+        let metadata = operation.metadata.as_deref().map(Takes::by_metadata);
+        let prompted = prompt_template(&operation.kind, prompt).map(Takes::by_prompt);
+        for takes in metadata.into_iter().chain(prompted) {
+            whole |= takes.whole;
+            columns.extend(takes.columns);
         }
     }
     let mut sent: Vec<String> = match (allow, whole) {
@@ -144,15 +178,6 @@ pub fn sent_columns<'a>(
         sent.insert(0, AUDIO_FILE.to_owned());
     }
     sent
-}
-
-/// The names `template` may look up, each with the attributes written after it. A template that
-/// does not parse renders nothing, so it names nothing.
-fn variables(template: &str) -> HashSet<String> {
-    minijinja::Environment::new()
-        .template_from_str(template)
-        .map(|template| template.undeclared_variables(true))
-        .unwrap_or_default()
 }
 
 /// The column of a name or of an `allow_input` entry: what comes before the first dot.

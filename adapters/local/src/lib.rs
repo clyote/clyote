@@ -77,6 +77,7 @@
 mod durable;
 mod file_sink;
 pub mod files_gc;
+mod published;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -96,10 +97,11 @@ use clyote_core::execution::{ExecutionError, ObjectPort};
 use sha2::{Digest, Sha256};
 
 pub use file_sink::{LocalFileSink, LocalFileSinks};
+pub use published::{LocalPublished, claim_data_folders};
 mod local_destination;
 pub use local_destination::{
-    LOCAL_DESTINATION_TYPE, LocalDestinationContract, local_run_manifest_uri, register_local,
-    valid_local_path,
+    DATA_ROOT_FIELD, LOCAL_DESTINATION_TYPE, LocalDestinationContract, claim_store,
+    former_store_warning, local_run_manifest_uri, register_local, valid_local_path,
 };
 
 /// The longest object name the store accepts, as Cloud Storage's limit is.
@@ -125,6 +127,8 @@ fn failure(_: io::Error) -> CommitError {
 #[derive(Clone, Debug)]
 pub struct LocalObjectStore {
     root: PathBuf,
+    /// Where raw files land, when that is not the store's own directory.
+    files_root: Option<PathBuf>,
     /// Whether a write may create the lock file. A store opened for reading creates nothing.
     writable: bool,
     objects_need_sync: Arc<AtomicBool>,
@@ -152,9 +156,12 @@ impl LocalObjectStore {
         if !cfg!(unix) || !root.is_absolute() {
             return Err(CommitError::StoreFailure);
         }
-        durable::create_dir_all_durable(&root.join(OBJECTS_DIR)).map_err(failure)?;
+        let objects = root.join(OBJECTS_DIR);
+        durable::require_inside_home(&objects).map_err(failure)?;
+        durable::create_dir_all_durable(&objects).map_err(failure)?;
         let store = Self {
             root,
+            files_root: None,
             writable: true,
             objects_need_sync: Arc::default(),
         };
@@ -173,6 +180,7 @@ impl LocalObjectStore {
         }
         Ok(Self {
             root,
+            files_root: None,
             writable: false,
             objects_need_sync: Arc::default(),
         })
@@ -190,6 +198,7 @@ impl LocalObjectStore {
     /// Open an initialized store for mutation without creating its files or taking a lock.
     pub(crate) fn open_existing_for_write(root: PathBuf) -> Result<Option<Self>, CommitError> {
         let mut store = Self::open_existing(root)?;
+        durable::require_inside_home(&store.objects_dir()).map_err(failure)?;
         match std::fs::metadata(store.objects_dir()) {
             Ok(metadata) if metadata.is_dir() => {
                 store.writable = true;
@@ -212,6 +221,14 @@ impl LocalObjectStore {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Land raw files below `root` instead of the store's own directory, for a destination that
+    /// keeps them beside its readable folders.
+    #[must_use]
+    pub fn with_files_root(mut self, root: PathBuf) -> Self {
+        self.files_root = Some(root);
+        self
     }
 
     fn objects_dir(&self) -> PathBuf {
@@ -890,11 +907,10 @@ impl ObjectPort for LocalObjectStore {
         Some(Box::new(self.clone()))
     }
 
-    /// Raw files land as plain files below `<root>/raw/`.
+    /// Raw files land as plain files below `<root>/raw/`, or below `data/` of the files root.
     fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
-        Some(std::sync::Arc::new(LocalFileSinks::new(
-            self.root().to_path_buf(),
-        )))
+        let root = self.files_root.as_deref().unwrap_or(self.root());
+        Some(std::sync::Arc::new(LocalFileSinks::new(root.to_path_buf())))
     }
 
     /// Create the object. A retry of a write whose acknowledgement was lost, or of a run that

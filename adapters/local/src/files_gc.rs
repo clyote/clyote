@@ -1,9 +1,10 @@
 //! Orphan raw files of a local destination: files landed under
-//! `<root>/raw/<raw_path>/_files/<raw_name>/` that no committed row references, by the same rule
+//! `<root>/raw/<raw_path>/_files/<raw_name>/`, or `<root>/data/<raw_path>/_files/<raw_name>/` for a
+//! destination without a `path`, that no committed row references, by the same rule
 //! as the Cloud Storage collector (`clyote_gcs::files_gc`), with the modification time as the age.
 //!
 //! A file is deleted only when no row of a committed part carries its path in
-//! `_clyote_file_path`, compared from below `raw/<raw_path>/_files/` so that a destination that was
+//! `_clyote_file_path`, compared from below `<raw_path>/_files/` so that a destination that was
 //! moved or mounted elsewhere keeps its files, every reference check completed (a failure, the deadline or the
 //! cancellation anywhere in the traversal ends the collection with nothing deleted), and its
 //! modification time is before `now - max(min_age, 7 days)`. The sink sets the modification time
@@ -31,6 +32,7 @@ pub const FILES_MIN_AGE_FLOOR: Duration =
     Duration::from_secs(clyote_core::maintenance::FILES_MIN_AGE_FLOOR_SECONDS);
 const FILES_DIRECTORY: &str = "_files";
 const RAW_DIRECTORY: &str = "raw";
+const DATA_DIRECTORY: &str = clyote_core::execution::DATA_DIRECTORY;
 /// The largest committed part the traversal reads.
 const MAX_PART_BYTES: usize = clyote_core::commit::MAX_OBJECT_BYTES;
 
@@ -50,6 +52,9 @@ pub struct LocalFilesTarget<'a> {
     /// Every selected stream key of the pipeline; a pointer stream in neither list is unknown
     /// and read too.
     pub selected_keys: &'a [String],
+    /// The root of a destination without a `path`: its files lie under `<root>/data/`, apart
+    /// from the store that is collected.
+    pub data_root: Option<&'a Path>,
 }
 
 /// Reads the `_clyote_file_path` values of one committed part (its object name and bytes).
@@ -166,30 +171,30 @@ impl LocalObjectStore {
             .ok()
             .and_then(|age| now.checked_sub_signed(age))
             .ok_or(CommitError::InvalidLeasePolicy)?;
-        let root = std::path::absolute(self.root()).map_err(failure)?;
+        let root = std::path::absolute(target.data_root.unwrap_or(self.root())).map_err(failure)?;
+        let (area, raw_path) = match target.data_root {
+            Some(_) => (
+                DATA_DIRECTORY,
+                clyote_core::raw_names::folder_name(target.raw_path),
+            ),
+            None => (RAW_DIRECTORY, target.raw_path.trim_matches('/').to_owned()),
+        };
+        let files_folder = root.join(area).join(&raw_path).join(FILES_DIRECTORY);
         let mut history = HistoryReadContext::new(options.timeout, options.cancellation);
         history.check()?;
         let mut listed = Vec::new();
         for stream in target.file_streams {
-            let folder = root
-                .join(RAW_DIRECTORY)
-                .join(target.raw_path)
-                .join(FILES_DIRECTORY)
-                .join(&stream.dir);
+            let folder = match target.data_root {
+                Some(_) => files_folder.join(clyote_core::raw_names::folder_name(&stream.dir)),
+                None => files_folder.join(&stream.dir),
+            };
             walk(&folder, &history, options.max_listed_files, &mut listed)?;
         }
         let mut report = LocalFilesGarbage {
             listed: listed.len() as u64,
             ..LocalFilesGarbage::default()
         };
-        let marker = format!(
-            "/{RAW_DIRECTORY}/{}/{FILES_DIRECTORY}/",
-            target.raw_path.trim_matches('/')
-        );
-        let files_folder = root
-            .join(RAW_DIRECTORY)
-            .join(target.raw_path)
-            .join(FILES_DIRECTORY);
+        let marker = format!("/{area}/{raw_path}/{FILES_DIRECTORY}/");
         let key = |file: &LocalFile| {
             file.path
                 .strip_prefix(&files_folder)

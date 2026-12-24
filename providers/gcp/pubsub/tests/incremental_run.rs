@@ -346,6 +346,35 @@ fn an_incremental_selection_without_a_control_location_names_the_setting() {
         .expect("full refresh needs no control location");
 }
 
+/// A run under a control location keeps 30 seconds of its deadline to commit, so a shorter deadline
+/// is refused before anything is read, with the least value in the sentence.
+#[test]
+fn a_deadline_that_leaves_no_time_to_read_is_refused_under_a_control_location() {
+    let (documents, control, _) = setup("pubsub-short-deadline");
+    let dir = documents.directory(".");
+    let load = |seconds: u64| {
+        let pipeline = dir.join("limited.yaml");
+        let base = std::fs::read_to_string(dir.join("pipeline.yaml")).unwrap();
+        std::fs::write(
+            &pipeline,
+            format!("{base}limits:\n  deadline_seconds: {seconds}\n"),
+        )
+        .unwrap();
+        fixture_pipeline::load(
+            &dir.join("source.yaml"),
+            &pipeline,
+            &dir.join("destination.yaml"),
+        )
+    };
+    std::fs::write(dir.join("destination.yaml"), destination(&control)).unwrap();
+    for seconds in [20, 30] {
+        let text = format!("{:?}", load(seconds).err().expect("too short"));
+        assert!(text.contains("CLY-PIPELINE-LIMITS-INVALID"), "{text}");
+        assert!(text.contains("at least 31"), "{text}");
+    }
+    load(31).expect("31 seconds is the least");
+}
+
 /// A topic that answers slowly: every batch takes longer than the lease that is left.
 fn slow(lag: Arc<std::sync::atomic::AtomicU64>, seconds: u64) -> buffered_run::Answer {
     let mut accept = accepting();

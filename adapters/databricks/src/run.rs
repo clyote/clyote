@@ -299,7 +299,7 @@ pub fn run_databricks<O: ObjectPort>(
                 };
                 // Nothing is written to the data before this point: a failure here ends the run.
                 signals::set_step("prepare_tables");
-                let expected = match publisher.prepare(pipeline, &outputs) {
+                let expected = match publisher.prepare(pipeline, &outputs, &pointer) {
                     Ok(row) => row,
                     Err(error) => {
                         failure = Some(error.code());

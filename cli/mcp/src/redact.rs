@@ -67,7 +67,8 @@ impl Mask {
             return;
         }
         let names: Vec<&str> = self.listed.iter().map(String::as_str).collect();
-        let mut folders: Vec<PathBuf> = vec![root.to_path_buf(), dotenv::config_root()];
+        let mut folders: Vec<PathBuf> = vec![root.to_path_buf()];
+        folders.extend(dotenv::config_env_folders());
         for path in paths {
             folders.extend(
                 path.ancestors()

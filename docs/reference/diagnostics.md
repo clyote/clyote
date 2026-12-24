@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-996 codes in 116 families.
+1016 codes in 118 families.
 
 ## adapter
 
@@ -245,6 +245,20 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-COMPANION-NOT-FOUND` | A command this build of clyote leaves out was asked for, and no override or file beside clyote gives it; PATH is not searched. | Use a clyote with that command built in (the default), or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN, CLYOTE_OPS_BIN or CLYOTE_MCP_BIN to its path. |
 | `CLY-COMPANION-START-FAILED` | The executable for a transform stage or for enrich, ops or mcp passed its check, but the system refused to start it. | Check that the file is a program of this platform and from the same release as clyote, then run it directly to see the reason. |
 
+## config
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-CONFIG-FILE-REFUSED` | A file of the project stops the publication: it looks like a key, leaves the project through a link, or is too large. | Move the named file out of manifests/ and pipelines/, or give its value as a secret such as env:VARIABLE, and publish again. |
+| `CLY-CONFIG-LOCAL-DESTINATION` | A pipeline of a published version writes, or keeps its records, on this machine's disk, in a temporary folder. | Run it from the project folder, or use a destination that keeps its records outside this machine. |
+| `CLY-CONFIG-LOCATION-INVALID` | The config location is not a project folder or a gs://, s3://, az:// or postgres:// address, or this command cannot use one. | Give the form that the message names. |
+| `CLY-CONFIG-NOT-PUBLISHED` | The config location has no published version, or not the one asked for. | Publish with clyote publish config, or take a number from clyote list config-versions. |
+| `CLY-CONFIG-OUTCOME-UNKNOWN` | The store answered neither yes nor no to a publication that was sent, and reading it did not settle it. | Run clyote list config-versions before publishing again; publishing what is already current writes nothing. |
+| `CLY-CONFIG-PUBLISH-INVALID` | The project did not pass validation, so nothing was published. | Run clyote validate in the project, fix what it says, and publish again. |
+| `CLY-CONFIG-STORE-UNAVAILABLE` | The store of the config location could not be opened, read or written. | Check the address, the credentials, the network and the rights on the bucket or on the config tables. |
+| `CLY-CONFIG-VERSION-DAMAGED` | The files of a published version do not match its digest or its limits, so nothing was read. | Publish the project again, and check who can write the bucket prefix or the config tables. |
+| `CLY-CONFIG-VERSION-MOVED` | Another publication became current while this one was being prepared; nothing was changed. | Run clyote publish config again; add --plan to see first what differs from the new current version. |
+
 ## configuration
 
 | Code | Meaning | Action |
@@ -266,6 +280,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
+| `CLY-CONTROL-CONFLICT` | The control block and CLYOTE_CONTROL_BUCKET name two different places for the run records. | Unset CLYOTE_CONTROL_BUCKET, or remove the block. Records of earlier runs are in the bucket the variable names. |
+| `CLY-CONTROL-DESTINATION-UNSUPPORTED` | This destination commits its rows and the commit pointer in one transaction, so it takes no control block. | Remove the control block and control_secret. |
+| `CLY-CONTROL-LOCATION-INVALID` | The control block of a destination cannot be used as written. | Name a gcs, s3 or azure_blob bucket, or postgres, with the settings that store needs. |
+| `CLY-CONTROL-MOVED` | The control records are not where the document points or not there any more, or those found are not of the data beside it. | Do what the line above says: it names the settings to write, or how to start from the beginning. No command moves records. |
+| `CLY-CONTROL-PLACE-REQUIRED` | This destination holds rows only and no place for the control records is given. | Write a `control` block with a gcs, s3 or azure_blob bucket, or postgres, in the destination, or set CLYOTE_CONTROL_BUCKET. |
+| `control_bucket_invalid` | The value of CLYOTE_CONTROL_BUCKET is not a valid Cloud Storage bucket name. | Set CLYOTE_CONTROL_BUCKET to the name of the bucket alone, with no gs:// and no path. |
 | `control_state_invalid` | The control state could not be validated. | Check the selected control location and investigate pointer or manifest integrity. |
 | `lease_lost` | The operation lost its control-store lease. | Check for a concurrent operation and retry once the pipeline is idle. |
 | `lease_policy_invalid` | The configured lease policy is invalid. | Check the lease duration and renewal settings. |
@@ -367,7 +387,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-OPTION-UNSUPPORTED` | The requested operation does not support this option of the destination block. | Remove the option the message names from destination.config, or use a destination type that supports it. |
 | `CLY-DESTINATION-PATH-INVALID` | A local destination path has a parent, empty or dot segment, a trailing slash, a backslash or a control character; a leading ./ is allowed. | Use a clean absolute path or a path relative to the destination YAML, such as data/raw. |
 | `CLY-DESTINATION-PATH-RELATIVE` | A local destination received a relative path without its document directory. | Load the destination through its YAML document so relative paths resolve from that file. |
-| `CLY-DESTINATION-PATH-REQUIRED` | A local destination has no path, so it names no directory to keep its data and control state in. | Set path to the store directory, absolute or relative to the destination YAML. |
+| `CLY-DESTINATION-PATH-REQUIRED` | A local destination has no path and none can be derived, since there is no home folder or CLYOTE_CONFIG_DIR, so it names no directory for its data. | Set HOME or CLYOTE_CONFIG_DIR, or set path to the store directory, absolute or relative to the destination YAML. |
 | `CLY-DESTINATION-PAYLOAD-RESERVED` | The destination schema declares _clyote_record_json, a property Clyote reserves for unmapped source fields. | Rename or remove the _clyote_record_json property from the destination schema. |
 | `CLY-DESTINATION-PREFIX-INVALID` | Object prefix must be relative and cannot contain dot-segments or backslashes. | Set the prefix to a relative path with no dot-segments and no backslashes. |
 | `CLY-DESTINATION-PREFIX-RESERVED` | The destination prefix starts with _clyote or a control directory, where Clyote keeps its own records. | Choose a prefix whose first segment is not _clyote, pipelines, runs, commits, outcomes or maintenance. |
@@ -377,6 +397,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-SCHEMA-INCOMPATIBLE` | The output schema gives a column a type that no value of the manifest's schema for the stream can have. | Give the column a type the manifest's schema allows, or remove the schema to write the stream with the manifest's. |
 | `CLY-DESTINATION-SCHEMA-INVALID` | Destination schema must be a valid self-contained JSON Schema; remote references are not loaded. | Make the destination schema a valid JSON Schema that holds every definition it uses, with no remote references. |
 | `CLY-DESTINATION-SCHEMA-REQUIRED` | A selected stream has no schema: neither the source nor the pipeline declares one. | Declare output.schema, or the stream's schema, in the Pipeline document. |
+| `CLY-DESTINATION-STORE-SHARED` | The directory of a local destination without path holds the state of a Pipeline of this id in another folder. | Write path, with a directory of its own; if the folder was renamed, delete the file the line above names. |
 | `CLY-DESTINATION-TABLE-INVALID` | The destination table names no table format this build writes, so it must be files or a registered table format. | Set table to files or to a table format the message names. |
 | `CLY-DESTINATION-TYPE-UNAVAILABLE` | This build has no runtime or specification for the destination type, so Clyote cannot check it. | Install a build that includes the destination type, or choose one this build has; clyote list destinations shows what it includes. |
 | `CLY-DESTINATION-UNSUPPORTED` | The destination type is not registered in this build. | Set destination type to one of the supported types the message names. |
@@ -642,7 +663,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `output_not_stored` | The merged Parquet output could not be verified in storage. | Check output storage permissions and availability before retrying. |
 | `publication_changed` | The publication changed during compaction. | Retry against the current publication. |
 | `publication_pending` | Flat-parts publication is pending. | Complete publication before retrying compaction. |
-| `published_name_taken` | An existing object occupies the flat-parts publication name. | Inspect the conflicting object before retrying publication. |
+| `published_name_taken` | A flat-parts folder holds a file in the way: a name holds other bytes, or a stream with no publication record finds parts there. | Move the folder of the stream away and run again. Nothing in it is replaced or deleted. |
 | `rows_mismatch` | The merged Parquet output has an unexpected number of rows. | Check the input files and merged output integrity before retrying. |
 | `schema_mismatch` | The Parquet parts have incompatible schemas. | Compact compatible parts after resolving the schema mismatch. |
 | `unreadable_parquet` | A Parquet part could not be read. | Check the input object's integrity and access. |
@@ -1071,6 +1092,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `ENR-PROMPT-FILE-UNREADABLE` | A prompt file cannot be read, or is not a valid MiniJinja template. | Fix the path or the template syntax. |
+| `ENR-PROMPT-LIMIT` | A prompt or metadata template passes a limit of one render: 256 KiB of template, 10000000 steps or 64 MiB of text. | Shorten the template, or take out the loop that repeats a text, and run again. |
 
 ## protect
 
@@ -1336,6 +1358,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SERVE-WEBHOOK-PORT-REQUIRED` | clyote serve was started with a webhook stream and no --webhook-port, or port 0, so it did not start: the port must stay the same across restarts. | Pass --webhook-port with a fixed port, and --webhook-bind only if the listener must not stay on loopback. |
 | `CLY-SERVE-WEBHOOK-STOPPED` | The run holding the webhook listener of clyote serve could not start, or kept failing, so the service stopped instead of restarting it for ever. | Read the diagnostic code in the service log, fix the cause (the secret, the port or the bind address, the configuration), and start the service again. |
 
+## settings
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-SETTINGS-INVALID` | A value of settings.yaml, the file of shared defaults beside pipelines/, has a shape that cannot be used. | Fix the value at the reported path; see schemas/clyote-settings.schema.json. |
+
 ## sheets
 
 | Code | Meaning | Action |
@@ -1411,8 +1439,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-STATE-IDENTITY-MISMATCH` | A stream's cursor meaning changed. The run went on from the stored value, or started the stream again, and removed nothing. A new source_identity refuses it. | The warning names the change. To cover the gap, run clyote repair --plan or set a lookback. To read it again, run clyote reset state, or restore the setting. |
-| `CLY-STATE-RESET-CONFIRMATION-REQUIRED` | reset state was not confirmed: --yes is missing and no stream name was typed back, so nothing was reset. | Pass --yes, or run it at a terminal and type the stream name. |
+| `CLY-STATE-RESET-CONFIRMATION-REQUIRED` | reset state was not confirmed: --yes is missing and no name was typed back, so nothing was reset. | Pass --yes, or run it at a terminal and type the stream name, or with --start-over the Pipeline name. |
 | `CLY-STATE-RESET-SCOPE-INVALID` | reset state was given an empty pipeline name or --stream, so it has no stream to reset. | Name the Pipeline document and the one stream to reset. |
+| `CLY-STATE-RESET-START-OVER-NOT-NEEDED` | reset state was given --start-over, but the control records of the Pipeline are where its document points, so nothing was reset. | Leave --start-over out, and name the stream as PIPELINE.STREAM to reset one. |
+| `CLY-STATE-RESET-START-OVER-REQUIRED` | reset state of one stream was asked of a Pipeline whose control records are in another place than its document names, so nothing was reset. | Write the control block the refusal names again, or start the whole Pipeline over with --start-over, naming the Pipeline alone. |
 | `CLY-STATE-RESET-STREAM-UNKNOWN` | reset state was given a stream the pipeline does not select and holds no state for, or a name that streams of several namespaces share, so nothing was reset. | Use one of the streams the message lists. clyote list streams shows the ones the pipeline has. |
 
 ## status
@@ -1487,8 +1517,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `ENR-TOKEN-LEDGER-INVALID` | A CLYOTE_TOKEN_* variable holds a value `clyote enrich` cannot read. | Set CLYOTE_TOKEN_LIMIT to a positive integer, CLYOTE_TOKEN_LIMIT_PERIOD to day or month, and CLYOTE_TOKEN_LEDGER to an absolute directory or a gs:// location. |
-| `ENR-TOKEN-LEDGER-REQUIRED` | CLYOTE_TOKEN_LIMIT is set but CLYOTE_TOKEN_LEDGER is not, so the installation total has nowhere to live. | Set CLYOTE_TOKEN_LEDGER to an absolute directory or a gs:// location. |
+| `ENR-TOKEN-LEDGER-INVALID` | A CLYOTE_TOKEN_* variable holds a value `clyote enrich` cannot read. | Fix the variable the message names: the limit is a positive integer, the period day or month, the ledger a directory or a store address. |
+| `ENR-TOKEN-LEDGER-REQUIRED` | CLYOTE_TOKEN_LIMIT is set but CLYOTE_TOKEN_LEDGER is not, so the installation total has nowhere to live. | Set CLYOTE_TOKEN_LEDGER to a directory or a gs://, s3://, az:// or postgres:// address. |
 | `ENR-TOKEN-LEDGER-UNREACHABLE` | CLYOTE_TOKEN_LIMIT is set and the token ledger cannot be read or written, so no model call was made. | Restore access to the ledger named by CLYOTE_TOKEN_LEDGER and run again. |
 | `ENR-TOKEN-LIMIT-REACHED` | The next model call would pass the stage total (budget.max_tokens) or the installation total (CLYOTE_TOKEN_LIMIT), so no call was made. | Raise the named key or wait for the period to end; the window is published when it completes and paid results are reused from the cache. |
 | `ENR-TOKEN-LIMIT-REQUIRED` | The stage sets no budget.max_tokens, so nothing bounds what it may spend. | Set enrich.<stage>.budget.max_tokens, and an optional enrich.<stage>.budget.period (day or month). |

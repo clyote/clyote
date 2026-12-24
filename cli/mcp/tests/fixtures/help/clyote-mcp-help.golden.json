@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "binary": "clyote mcp",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "global_arguments": [
     {
       "long": "--json",
@@ -84,6 +84,22 @@
           "required": false,
           "repeatable": true,
           "help": "Give `clyote` this environment variable, which holds no secret. Repeat for several"
+        },
+        {
+          "long": "--config-location",
+          "value_name": "LOCATION",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Take pipelines and manifests from a folder, or from the version published at a `gs://`, `s3://`, `az://` or `postgres://` address, read again at each call. Without it, `CLYOTE_CONFIG_LOCATION`. No tool argument names it. Experimental"
+        },
+        {
+          "long": "--publish-to",
+          "value_name": "LOCATION",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Offer `publish_config`, which publishes the project of the working directory to this address. Needs --allow-effects, and is not taken with an allow-list: a publication holds every pipeline of the project"
         }
       ]
     },
@@ -213,6 +229,22 @@
           "required": false,
           "repeatable": true,
           "help": "Give `clyote` this environment variable, which holds no secret. Repeat for several"
+        },
+        {
+          "long": "--config-location",
+          "value_name": "LOCATION",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Take pipelines and manifests from a folder, or from the version published at a `gs://`, `s3://`, `az://` or `postgres://` address, read again at each call. Without it, `CLYOTE_CONFIG_LOCATION`. No tool argument names it. Experimental"
+        },
+        {
+          "long": "--publish-to",
+          "value_name": "LOCATION",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Offer `publish_config`, which publishes the project of the working directory to this address. Needs --allow-effects, and is not taken with an allow-list: a publication holds every pipeline of the project"
         }
       ],
       "conflicts": [

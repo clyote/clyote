@@ -39,6 +39,8 @@ No request sets an object ACL, so a bucket with uniform bucket-level access is n
 
 `CLYOTE_GCS_LOOPBACK_ENDPOINT` points a run and `clyote check` at an `http://` loopback endpoint with anonymous credentials. It is for tests ([deployment contract](../../operations/deployment-contract.md)); there is no setting for another endpoint.
 
+A `control` block can keep the control records in another place: see [Control records in another place](README.md#control-records-in-another-place).
+
 ## Proof
 
 The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit path with racing writers and a lease, the contract migration (`clyote ops migrate`), a schema change and the [write-mode suite](../delivery-guarantees.md#cross-destination-conformance-suite) against the floci-gcp emulator, through the shipped `clyote` binary. The suite runs the five sync-mode pairs, `first_run` to `empty_run`, for each of `parquet`, `avro`, `csv`, `orc` and `jsonl`, and a run killed after its first staged upload resumes once its lease has expired. The `repair-emulators` job runs the repair cells. The emulator is a third-party server: these jobs show that the protocol works against an implementation Clyote did not write, and nothing about Google's service. No test runs `clyote check` against the emulator. The permissions, retries and quotas of Cloud Storage itself are exercised by no test in this repository.
@@ -49,4 +51,4 @@ The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit pat
 - [Output contract](../output-contract.md)
 - [Iceberg](iceberg.md) (`table: iceberg` on this destination)
 - [Repair](../repair.md)
-- [Read the raw prefix with BigQuery](../../operations/bigquery-external-table.md) (`layout: flat_parts`)
+- [Read the published tables with BigQuery](../../operations/bigquery-external-table.md) (`layout: flat_parts`, under `data/<pipeline id>/<table>/`)

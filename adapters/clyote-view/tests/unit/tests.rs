@@ -15,6 +15,9 @@ struct Origin {
     objects: BTreeMap<String, VersionedObject>,
     /// Output reads the origin served, so a test can show a refusal came before any read.
     output_reads: usize,
+    /// The place record beside the origin's data says the control records are elsewhere, so the
+    /// store refuses to read the pointer here.
+    moved: bool,
 }
 
 impl CommitControlPort for Origin {
@@ -24,6 +27,9 @@ impl CommitControlPort for Origin {
         _timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
         if path == pointer_path(ORIGIN) {
+            if self.moved {
+                return Err(CommitError::ControlMoved);
+            }
             return Ok(self.pointer.clone().map(|bytes| VersionedObject {
                 bytes,
                 generation: self.generation,
@@ -1009,6 +1015,40 @@ fn a_bucket_origin_names_the_prefix_its_commit_pointer_lies_under() {
 }
 
 #[test]
+fn a_bucket_origin_carries_the_control_block_its_records_are_read_from() {
+    let control = json!({"type": "gcs", "bucket": "records-bucket"});
+    let mut document = valid_document();
+    document["origin"]["control"] = control.clone();
+    let plan = compile_document(&document).unwrap();
+    assert_eq!(plan.adapter_plan["origin"]["control"], control);
+    assert_eq!(
+        origin_plan(&plan.adapter_plan).unwrap().location,
+        OriginLocation::ControlledBucket {
+            bucket: "raw-bucket".into(),
+            prefix: String::new(),
+            control: json!({"control": control}),
+        }
+    );
+    // A block that is not one, a secret without a block, and a local origin are refused.
+    for (field, value) in [
+        ("control", json!("records-bucket")),
+        ("control", json!({"type": "gcs"})),
+        ("control_secret", json!("env:RECORDS_PASSWORD")),
+    ] {
+        let mut wrong = valid_document();
+        wrong["origin"][field] = value;
+        let error = compile_document(&wrong).expect_err("not a control block");
+        assert_eq!(error.code, "CLY-VIEW-ORIGIN-INVALID");
+    }
+    let mut local = local_document();
+    local["origin"]["control"] = control;
+    assert_eq!(
+        compile_document(&local).expect_err("local origin").path,
+        "/origin/control"
+    );
+}
+
+#[test]
 fn origin_failures_preserve_inner_commit_and_decode_error_codes() {
     let _ = clyote_core::sources::failure::take_failure();
     let err = origin_read_failure(CommitError::ConcurrentModification);
@@ -1234,4 +1274,36 @@ fn an_origin_at_the_current_version_or_without_data_is_read() {
         },
     );
     require_current_origins(&mut origin, [ORIGIN].into_iter()).unwrap();
+}
+
+#[test]
+fn an_origin_whose_records_are_elsewhere_is_refused_and_not_read_as_empty() {
+    let mut origin = Origin {
+        moved: true,
+        ..Origin::default()
+    };
+    let refused = require_current_origins(&mut origin, [ORIGIN].into_iter())
+        .expect_err("the records are elsewhere");
+    assert!(
+        refused.to_string().contains("CLY-CONTROL-MOVED"),
+        "{refused}"
+    );
+    // The read of a stream refuses too: it neither emits nothing as a new origin would, nor
+    // types an empty relation that a transform would replace a table with.
+    let refused = read_new_records(
+        &mut origin,
+        ORIGIN,
+        "surveys",
+        None,
+        |_, _, _| -> Result<Vec<Value>, ExecutionError> { panic!("no object is read") },
+        |_| panic!("no row is emitted"),
+        |_, _| panic!("the stream is not idle"),
+    )
+    .expect_err("the records are elsewhere");
+    assert!(
+        refused.to_string().contains("CLY-CONTROL-MOVED"),
+        "{refused}"
+    );
+    assert_eq!(origin.output_reads, 0, "an object was read");
+    let _ = clyote_core::sources::failure::take_failure();
 }

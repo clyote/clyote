@@ -2,7 +2,7 @@
 use std::ffi::OsStr;
 use std::process::Command;
 
-use clyote_core::product::env::{DOTENV, DOTENV_NAMES};
+use clyote_core::product::env::{CONFIG_DIR, DOTENV, DOTENV_NAMES};
 use clyote_runtime::companion::Located;
 
 use super::Server;
@@ -22,7 +22,9 @@ pub(crate) enum ChildEnvironment {
 
 impl ChildEnvironment {
     pub(super) fn allows(self, name: &OsStr) -> bool {
-        if crate::BASE_ENVIRONMENT.iter().any(|base| name == *base) {
+        // Every child gets the server's configuration folder, so that the folder the server checks
+        // is the one the child uses.
+        if name == CONFIG_DIR || crate::BASE_ENVIRONMENT.iter().any(|base| name == *base) {
             return true;
         }
         let name = name.to_str();
@@ -46,6 +48,10 @@ impl ChildEnvironment {
                                 | clyote_core::product::env::TOKEN_LIMIT
                                 | clyote_core::product::env::TOKEN_LIMIT_PERIOD
                                 | clyote_core::product::env::TOKEN_LEDGER
+                                | clyote_core::product::env::TOKEN_LEDGER_USERNAME
+                                | clyote_core::product::env::TOKEN_LEDGER_SECRET
+                                | clyote_core::product::env::TOKEN_LEDGER_SCHEMA
+                                | clyote_core::product::env::TOKEN_LEDGER_SSL_MODE
                                 | clyote_core::product::env::INSTANCE_MEMORY_BYTES
                                 | clyote_core::product::env::DEDUP_SPILL_DIR
                                 | clyote_core::product::env::DEDUP_SPILL_MAX_BYTES
@@ -98,5 +104,8 @@ pub(crate) fn command_for(
                 .map(|(name, value)| (name, value)),
         )
         .envs(environment.overrides().iter().copied());
+    if !matches!(environment, ChildEnvironment::Probe) {
+        crate::location::pass_to(&mut command);
+    }
     command
 }

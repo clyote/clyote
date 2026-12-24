@@ -21,7 +21,7 @@ use clyote_core::commit::{
     MAX_OBJECT_RECORDS, ObjectRef,
 };
 use clyote_core::destinations::{DestinationStore, StoreAccess, StoreRefusal, StoreRequest};
-use clyote_core::execution::{DestinationFormat, SecretBackend};
+use clyote_core::execution::DestinationFormat;
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
 use clyote_core::product::command::{CLI, OPS};
 use clyote_core::transform::Tool;
@@ -469,8 +469,9 @@ fn store_of(loaded: &ValidatedConfiguration) -> Result<Option<DestinationStore>,
     let destination = loaded.plan.destination().ok_or_else(unsupported)?;
     let runtime =
         clyote_core::destinations::runtime(&loaded.destination_type).ok_or_else(unsupported)?;
-    // Read with the ambient credentials of the store, as a stage reads its input.
-    let secrets = || -> Result<Box<dyn SecretBackend>, &'static str> { Err("secret_unavailable") };
+    // Read with the ambient credentials of the store, as a stage reads its input. The only secret
+    // is the one of a control location.
+    let secrets = crate::command::secret_backend;
     match runtime.open_store(StoreRequest {
         destination_bytes: &loaded.destination_bytes,
         bucket: &destination.bucket,

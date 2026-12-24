@@ -103,7 +103,7 @@ config_schema:
           type: string
           minLength: 1
           maxLength: 64
-          description: The destination type that keeps the control records, one that offers a conditional write (`gcs`, `s3`, `azure_blob` or `local`).
+          description: The destination type that keeps the control records, one that offers a conditional write (`gcs`, `s3`, `azure_blob`, `local` or `postgres`).
         bucket:
           type: string
           description: The bucket of a `gcs` or `s3` control location.
@@ -135,6 +135,39 @@ config_schema:
         allow_insecure_loopback:
           type: boolean
           description: Allows a plain HTTP loopback endpoint for an `s3` or `azure_blob` control location, for tests.
+        host:
+          type: string
+          description: The server of a `postgres` control location.
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: The port of a `postgres` control location (default 5432).
+        database:
+          type: string
+          description: The database of a `postgres` control location.
+        username:
+          type: string
+          description: The role of a `postgres` control location.
+        target_schema:
+          type: string
+          description: The schema of a `postgres` control location, where the control table is kept; `clyote` when left out.
+        ssl_mode:
+          type: string
+          enum:
+            - verify-full
+            - disable
+          description: The TLS mode of a `postgres` control location, `verify-full` by default. `disable` is accepted only for a server on this machine.
+        connect_timeout_seconds:
+          type: integer
+          minimum: 1
+          maximum: 60
+          description: The connection timeout of a `postgres` control location.
+        statement_timeout_seconds:
+          type: integer
+          minimum: 1
+          maximum: 3600
+          description: The statement and lock timeout of a `postgres` control location (default 30).
       description: Where the commit pointer, the run lease, the committed cursor and the receipt of every run are kept. A topic holds no cursor, so an incremental stream needs it. The block takes the settings the control location's own destination type needs to open its store. Without it a full refresh runs as before and an incremental stream is refused.
     control_secret:
       type: string

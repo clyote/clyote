@@ -1,9 +1,15 @@
 //! The object store: the control store and the output object store over a [`StorageClient`].
 //! Every object destination shares it; a provider supplies only the client.
+mod location;
+
 use crate::client::{ListingFailure, StorageClient};
 use clyote_core::{
-    commit::hidden_area::{control_object_name, hidden_root, logical_control_path},
+    commit::hidden_area::{
+        OUTPUT_OWNER_DIR, control_object_name, hidden_root, is_control_path, logical_control_path,
+        staging_root,
+    },
     commit::{CasResult, CommitControlPort, CommitError, VersionedObject},
+    destinations::DeclaredControl,
     execution::{ExecutionError, ObjectPort},
     legacy_store::former_pointer_object,
 };
@@ -52,6 +58,33 @@ pub struct ObjectStore<C> {
     file_sinks: Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>>,
     /// What opens another handle of this store for a writing thread, when the run may have them.
     writers: Option<Writers>,
+    /// Where the control records are, when a `control` block names a place other than this bucket.
+    elsewhere: Option<Elsewhere>,
+    /// Set for the store of a destination's data, which keeps the records of where control
+    /// records are ([`location`]).
+    records_read: Option<location::Records>,
+}
+
+/// The control records of a destination whose `control` block names another place. Every record
+/// path of the commit protocol goes there. Data objects stay in this bucket.
+struct Elsewhere {
+    declared: DeclaredControl,
+    /// `[<prefix>/]data/`, `[<prefix>/]raw/` and `[<prefix>/]_clyote/staging/`, under which the
+    /// data objects lie.
+    data: [String; 3],
+    /// The refusal of a moved location was printed.
+    reported: bool,
+}
+
+impl Elsewhere {
+    /// A record path, and not a data object of a destination whose prefix reads as one.
+    fn holds(&self, path: &str) -> bool {
+        let record = is_control_path(path)
+            || path
+                .strip_prefix(OUTPUT_OWNER_DIR)
+                .is_some_and(|rest| rest.starts_with('/'));
+        record && !self.data.iter().any(|root| path.starts_with(root.as_str()))
+    }
 }
 
 impl<C: StorageClient> ObjectStore<C> {
@@ -65,7 +98,98 @@ impl<C: StorageClient> ObjectStore<C> {
             client,
             file_sinks: None,
             writers: None,
+            elsewhere: None,
+            records_read: None,
         }
+    }
+
+    /// The store of a destination's data: its control records are in the place a `control` block
+    /// names, when the document declares one ([`clyote_core::destinations::declared_control`]),
+    /// and it keeps the record of where they are.
+    #[must_use]
+    pub fn with_declared_control(mut self, declared: Option<DeclaredControl>) -> Self {
+        self.elsewhere = declared.map(|declared| {
+            let prefix = declared.data_prefix.trim_matches('/');
+            let published = |area: &str| {
+                if prefix.is_empty() {
+                    format!("{area}/")
+                } else {
+                    format!("{prefix}/{area}/")
+                }
+            };
+            let staging = format!("{}/", staging_root(prefix));
+            Elsewhere {
+                data: [
+                    published(crate::flat_parts::DATA_AREA),
+                    published(crate::flat_parts::RAW_AREA),
+                    staging,
+                ],
+                declared,
+                reported: false,
+            }
+        });
+        self.records_read = Some(location::Records::default());
+        self
+    }
+
+    /// Refuse, before a run reads anything, a place that `pipeline_id` has left, a declared place
+    /// whose commit pointer of it is of other data or is lost, and a declared place that holds none
+    /// while this bucket holds one. Without a declared place no pointer is read here: only the record beside
+    /// the data.
+    ///
+    /// # Errors
+    /// [`CommitError::ControlMoved`], or the failure of the read.
+    pub fn refuse_moved_control(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        let path = clyote_core::commit::pointer_path(pipeline_id);
+        if self.elsewhere.is_some() {
+            CommitControlPort::read(self, &path, timeout)?;
+            Ok(())
+        } else {
+            // As if found: a missing pointer is for the run's own read to judge.
+            self.check_record(&path, true, false, timeout)
+        }
+    }
+
+    /// The declared place, when `path` is one it holds.
+    fn records(&mut self, path: &str) -> Option<&mut Box<dyn CommitControlPort>> {
+        self.elsewhere
+            .as_mut()
+            .filter(|elsewhere| elsewhere.holds(path))
+            .map(|elsewhere| &mut elsewhere.declared.records)
+    }
+
+    /// The declared place holds no pointer at `path`: refuse when this bucket holds it.
+    fn refuse_left_behind(&mut self, path: &str, timeout: Duration) -> Result<(), CommitError> {
+        let name = control_object_name(&self.control_root, path);
+        if self
+            .client
+            .read_control(&self.bucket, &name, timeout)?
+            .is_none()
+        {
+            return Ok(());
+        }
+        let here = format!(
+            "{}{}/{}/",
+            self.client.location_scheme(),
+            self.bucket,
+            self.control_root
+        );
+        if let Some(elsewhere) = self.elsewhere.as_mut()
+            && !std::mem::replace(&mut elsewhere.reported, true)
+        {
+            clyote_core::errln!(
+                "{}: this pipeline has control records at {here} and its control block names {}, \
+                 which holds none. Remove the control block to go on from those records: no \
+                 command moves them. A new pipeline ID starts from the beginning in the new place.",
+                clyote_core::commit::CONTROL_MOVED,
+                elsewhere.declared.location
+            );
+        }
+        Err(CommitError::ControlMoved)
     }
 
     /// The same store with its control records under `[<prefix>/]_clyote/`, the destination's own
@@ -85,8 +209,12 @@ impl<C: StorageClient> ObjectStore<C> {
         &self.control_root
     }
 
-    /// The location of the hidden root, for messages: the client's scheme, the bucket and the root.
+    /// Where the control records are, for messages: the declared place, or the client's scheme,
+    /// the bucket and the hidden root.
     pub fn control_location(&self) -> String {
+        if let Some(elsewhere) = &self.elsewhere {
+            return elsewhere.declared.location.clone();
+        }
         format!(
             "{}{}/{}/",
             self.client.location_scheme(),
@@ -232,6 +360,15 @@ impl<C: StorageClient> ObjectStore<C> {
             &mut history,
         )
         .map_err(after_listing)?;
+        // A `reset state` may have moved the pipeline since its pointer was read. With no time
+        // left nothing is asked, and nothing is deleted below either.
+        if options.delete
+            && !garbage.is_empty()
+            && let Ok(timeout) = history.timeout(options.timeout)
+        {
+            self.confirm_place(pipeline_id, timeout)
+                .map_err(after_listing)?;
+        }
         let mut pending = garbage.into_iter();
         while let Some(object) = pending.next() {
             if !options.delete {
@@ -321,6 +458,8 @@ impl<C: StorageClient> ObjectPort for ObjectStore<C> {
 pub enum PipelineLookup {
     /// No commit pointer for the pipeline under `location`.
     NotFound { location: String },
+    /// The control records are in another place than the one looked in.
+    Moved,
     /// The control store could not be read.
     Unavailable,
 }
@@ -335,7 +474,23 @@ impl std::fmt::Display for PipelineLookup {
                 f,
                 "{PIPELINE_NOT_FOUND}: no commit pointer for this pipeline under {location}; check the destination prefix (the pipeline documents' prefix, or --prefix)"
             ),
+            Self::Moved => write!(
+                f,
+                "{}: the control records of this pipeline are not where the command looks",
+                clyote_core::commit::CONTROL_MOVED
+            ),
             Self::Unavailable => f.write_str("control_store_unavailable"),
+        }
+    }
+}
+
+impl PipelineLookup {
+    /// The code a command ends with when it refuses for this reason.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Moved => clyote_core::commit::CONTROL_MOVED,
+            Self::NotFound { .. } | Self::Unavailable => PIPELINE_NOT_FOUND,
         }
     }
 }
@@ -353,6 +508,7 @@ pub fn require_pipeline(
         Ok(None) => Err(PipelineLookup::NotFound {
             location: location.to_owned(),
         }),
+        Err(CommitError::ControlMoved) => Err(PipelineLookup::Moved),
         Err(_) => Err(PipelineLookup::Unavailable),
     }
 }
@@ -369,13 +525,77 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         pipeline_id: &str,
         timeout: Duration,
     ) -> Result<bool, CommitError> {
-        let Some(object) = former_pointer_object(&self.control_root, pipeline_id) else {
-            return Ok(false);
-        };
-        Ok(self
-            .client
-            .read_control(&self.bucket, &object, timeout)?
-            .is_some())
+        if let Some(object) = former_pointer_object(&self.control_root, pipeline_id)
+            && self
+                .client
+                .read_control(&self.bucket, &object, timeout)?
+                .is_some()
+        {
+            return Ok(true);
+        }
+        match self.elsewhere.as_mut() {
+            Some(elsewhere) => elsewhere
+                .declared
+                .records
+                .holds_former_name_store(pipeline_id, timeout),
+            None => Ok(false),
+        }
+    }
+
+    fn keeps_records_only(&mut self) {
+        self.records_read = None;
+    }
+
+    fn recorded_elsewhere(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.record_elsewhere(pipeline_id, prefix, adopt, timeout)
+    }
+
+    fn records_lost(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.lost_records(pipeline_id, prefix, adopt, timeout)
+    }
+
+    fn refuse_other_data(
+        &mut self,
+        pipeline_id: &str,
+        prefixes: &[Option<String>],
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        self.refuse_pointer_of_other_data(pipeline_id, prefixes, timeout)
+    }
+
+    fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
+        // The pointer was read before anything was found to delete.
+        let path = clyote_core::commit::pointer_path(pipeline_id);
+        self.check_record(&path, true, true, timeout)
+    }
+
+    fn supervise_lease(
+        &mut self,
+        now: chrono::DateTime<chrono::Utc>,
+        timeout: Duration,
+    ) -> Result<Duration, CommitError> {
+        match self.elsewhere.as_mut() {
+            Some(elsewhere) => elsewhere.declared.records.supervise_lease(now, timeout),
+            None => Ok(timeout),
+        }
+    }
+
+    fn lease_remaining(&self, now: chrono::DateTime<chrono::Utc>) -> Option<Duration> {
+        self.elsewhere
+            .as_ref()
+            .and_then(|elsewhere| elsewhere.declared.records.lease_remaining(now))
     }
 
     fn read(
@@ -383,11 +603,32 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         path: &str,
         timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
-        self.client.read_control(
+        if let Some(records) = self.records(path) {
+            let mut found = records.read(path, timeout)?;
+            if clyote_core::commit::is_pointer_path(path) {
+                if found.is_none()
+                    && self.says_committed(path, timeout)?
+                    && let Some(records) = self.records(path)
+                {
+                    // Read again: a first run may have written both between the two reads.
+                    found = records.read(path, timeout)?;
+                }
+                self.check_record(path, found.is_some(), false, timeout)?;
+                if found.is_some() {
+                    self.refuse_unrecorded(path, timeout)?;
+                } else if !self.left_the_destination(path, timeout)? {
+                    self.refuse_left_behind(path, timeout)?;
+                }
+            }
+            return Ok(found);
+        }
+        let found = self.client.read_control(
             &self.bucket,
             &control_object_name(&self.control_root, path),
             timeout,
-        )
+        )?;
+        self.check_record(path, found.is_some(), false, timeout)?;
+        Ok(found)
     }
 
     fn create_immutable(
@@ -396,6 +637,14 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         bytes: Vec<u8>,
         timeout: Duration,
     ) -> Result<u64, CommitError> {
+        if self.records(path).is_some() {
+            self.record_place(path, timeout)?;
+        }
+        if let Some(records) = self.records(path) {
+            let generation = records.create_immutable(path, bytes, timeout)?;
+            self.mark_committed(path, timeout);
+            return Ok(generation);
+        }
         self.client
             .put(
                 &self.bucket,
@@ -413,6 +662,16 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         bytes: Vec<u8>,
         timeout: Duration,
     ) -> Result<CasResult, CommitError> {
+        if expected_generation.is_none() && self.records(path).is_some() {
+            self.record_place(path, timeout)?;
+        }
+        if let Some(records) = self.records(path) {
+            let result = records.compare_and_swap(path, expected_generation, bytes, timeout)?;
+            if matches!(result, CasResult::Written { .. }) {
+                self.mark_committed(path, timeout);
+            }
+            return Ok(result);
+        }
         self.client.compare_exchange_control(
             &self.bucket,
             &control_object_name(&self.control_root, path),
@@ -423,7 +682,9 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
     }
 
     fn collects_objects(&self) -> bool {
-        true
+        self.elsewhere
+            .as_ref()
+            .is_none_or(|elsewhere| elsewhere.declared.records.collects_objects())
     }
 
     /// A logical control prefix lists the hidden objects and answers with logical paths again.
@@ -433,6 +694,9 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         max_objects: usize,
         timeout: Duration,
     ) -> Result<Vec<clyote_core::commit::ListedObject>, CommitError> {
+        if let Some(records) = self.records(prefix) {
+            return records.list_objects(prefix, max_objects, timeout);
+        }
         let name = control_object_name(&self.control_root, prefix);
         let mut listed =
             self.client
@@ -453,6 +717,9 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         generation: u64,
         timeout: Duration,
     ) -> Result<bool, CommitError> {
+        if let Some(records) = self.records(path) {
+            return records.delete_object_generation(path, generation, timeout);
+        }
         self.client.delete_generation(
             &self.bucket,
             &control_object_name(&self.control_root, path),
@@ -466,6 +733,9 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         object: &clyote_core::commit::ObjectRef,
         timeout: Duration,
     ) -> Result<(), CommitError> {
+        if let Some(records) = self.records(&object.path) {
+            return records.verify_output(object, timeout);
+        }
         self.client
             .verify_output_control(&self.bucket, &named(&self.control_root, object), timeout)
     }
@@ -479,12 +749,21 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         objects: &[clyote_core::commit::ObjectRef],
         timeout: Duration,
     ) -> Result<(), CommitError> {
-        let named = objects
-            .iter()
-            .map(|object| named(&self.control_root, object))
-            .collect::<Vec<_>>();
+        let started = std::time::Instant::now();
+        let mut here = Vec::new();
+        for object in objects {
+            let remaining = timeout.saturating_sub(started.elapsed());
+            match self.records(&object.path) {
+                Some(records) => records.verify_output(object, remaining)?,
+                None => here.push(named(&self.control_root, object)),
+            }
+        }
+        if here.is_empty() {
+            return Ok(());
+        }
+        let remaining = timeout.saturating_sub(started.elapsed());
         self.client
-            .verify_outputs_control(&self.bucket, &named, timeout)
+            .verify_outputs_control(&self.bucket, &here, remaining)
     }
 
     fn read_output(
@@ -493,6 +772,9 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         max_bytes: usize,
         timeout: Duration,
     ) -> Result<Vec<u8>, CommitError> {
+        if let Some(records) = self.records(&object.path) {
+            return records.read_output(object, max_bytes, timeout);
+        }
         self.client.read_output_control(
             &self.bucket,
             &named(&self.control_root, object),

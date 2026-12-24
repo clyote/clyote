@@ -5,12 +5,15 @@
 //!
 //! - `client`: the port.
 //! - `store`: the generic store and the staging collection.
+//! - `flat_parts`: the publication of `layout: flat_parts`, over any store that can copy an object
+//!   create-only.
 //! - `unreadable_etag`: the log line for an ETag a provider refuses as a generation.
 mod client;
+pub mod flat_parts;
 mod store;
 mod unreadable_etag;
 
-pub use client::{ListingFailure, StorageClient};
+pub use client::{ListingFailure, ReadDenied, StorageClient};
 pub use store::{
     ObjectStore, PIPELINE_NOT_FOUND, PipelineLookup, StagingGarbage, StagingGcOptions,
     require_pipeline,

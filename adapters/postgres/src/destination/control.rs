@@ -47,7 +47,7 @@ impl Connector {
         }
     }
 
-    fn connect(&self) -> Result<Client, ()> {
+    pub(super) fn connect(&self) -> Result<Client, ()> {
         let mut options = self.options.clone();
         let mode = if self.tls {
             // The rustls connector validates the chain and the host name; `Require` forces TLS.
@@ -95,6 +95,18 @@ impl Session {
             self.epoch += 1;
         }
         self.client.as_mut().ok_or(CommitError::StoreFailure)
+    }
+
+    /// Drops a connection that no longer answers within `timeout`, so that [`Self::client`] opens
+    /// another: a server or a network may close one that sat idle without this side knowing.
+    fn check(&mut self, timeout: Duration) {
+        if self
+            .client
+            .as_mut()
+            .is_some_and(|client| client.is_valid(timeout).is_err())
+        {
+            self.client = None;
+        }
     }
 }
 
@@ -451,6 +463,14 @@ impl PgControlStore {
             transaction.commit().map_err(|_| "storage_failed")?;
         }
         Ok(report)
+    }
+
+    /// For a connection that only keeps control records and may have sat idle: see
+    /// [`Session::check`]. A call that follows reports a server that cannot be reached.
+    pub(crate) fn check_connection(&self, timeout: Duration) {
+        if let Ok(mut session) = lock(&self.session) {
+            session.check(timeout);
+        }
     }
 
     pub(crate) fn session(&self) -> SharedSession {

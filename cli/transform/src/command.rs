@@ -154,7 +154,7 @@ pub trait Stores {
 }
 
 /// The secret backend of the process, for a destination whose credential is a secret.
-fn secret_backend() -> Result<Box<dyn SecretBackend>, &'static str> {
+pub(crate) fn secret_backend() -> Result<Box<dyn SecretBackend>, &'static str> {
     composition::secrets()
         .map(|secrets| Box::new(secrets) as Box<dyn SecretBackend>)
         .map_err(|_| "secret_unavailable")
@@ -541,6 +541,11 @@ where
     let execution_reference = cloud_run_execution_reference();
     attach_cloud_run_execution(&mut loaded, execution_reference.clone());
     panic_hook::set_pipeline(&loaded.pipeline_id);
+    clyote_core::destinations::note_declared_place(
+        &loaded.pipeline_id,
+        &loaded.destination_type,
+        &loaded.destination_bytes,
+    );
     let mut runs = 0;
     loop {
         runs += 1;
@@ -781,6 +786,10 @@ const UNNOTED_STEP: &str = "unrecorded";
 /// The URI of the run's manifest object, in the form its destination type gives its objects:
 /// `gs://` for GCS, `file://` for a local directory.
 fn object_manifest_uri(manifest: &RunManifest) -> Option<String> {
+    // A declared control location holds the run records: there is none beside the data.
+    if clyote_core::destinations::declared_record_location(&manifest.pipeline_id).is_some() {
+        return None;
+    }
     let configuration = &manifest.configuration;
     // The destination's own runtime names its manifest object; one without a runtime of its own
     // gives its objects the URI its contract names.
@@ -803,7 +812,11 @@ fn object_manifest_uri(manifest: &RunManifest) -> Option<String> {
 
 fn object_output_lines(manifest: &RunManifest) -> Vec<String> {
     let mut lines = Vec::with_capacity(manifest.outputs.len() + 1);
-    if let Some(uri) = object_manifest_uri(manifest) {
+    if let Some(location) =
+        clyote_core::destinations::declared_record_location(&manifest.pipeline_id)
+    {
+        lines.push(format!("Run record: in the control location {location}"));
+    } else if let Some(uri) = object_manifest_uri(manifest) {
         lines.push(format!("Run record: {uri}"));
     }
     for output in &manifest.outputs {

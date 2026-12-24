@@ -551,7 +551,7 @@ fn open_control(
     dry_run: bool,
 ) -> Result<Option<clyote_core::destinations::ControlHandle>, ControlOpenError> {
     let mut secrets = clyote_runtime::composition::LazySecrets::default();
-    match clyote_core::destinations::open_control(ControlRequest {
+    clyote_core::destinations::open_control(ControlRequest {
         loaded,
         secrets: &mut secrets,
         configured_bucket: std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok(),
@@ -560,31 +560,7 @@ fn open_control(
         } else {
             ControlAccess::ReadWrite
         },
-    }) {
-        Err(ControlOpenError::Unsupported) => open_declared_control(loaded, &mut secrets),
-        other => other,
-    }
-}
-
-/// The control store a destination document declares in its `control` block (a message or sheet
-/// destination keeps its commit pointer there), for a type that has no control store of its own.
-/// `Unsupported` when the document declares none; `None` when the declared location holds nothing.
-fn open_declared_control(
-    loaded: &clyote_core::ValidatedConfiguration,
-    secrets: &mut clyote_runtime::composition::LazySecrets,
-) -> Result<Option<clyote_core::destinations::ControlHandle>, ControlOpenError> {
-    let document: Value = serde_json::from_slice(&loaded.destination_bytes)
-        .map_err(|_| ControlOpenError::Invalid("destination_invalid"))?;
-    let location = clyote_core::destinations::ControlLocation::parse(&document)
-        .map_err(|_| ControlOpenError::Invalid("destination_invalid"))?
-        .ok_or(ControlOpenError::Unsupported)?;
-    match location.open(secrets, StoreAccess::ExistingOnly) {
-        Ok(store) => Ok(Some(clyote_core::destinations::ControlHandle::new(
-            store, "control",
-        ))),
-        Err("destination_control_unavailable") => Ok(None),
-        Err(code) => Err(ControlOpenError::Invalid(code)),
-    }
+    })
 }
 
 fn control_failure(
@@ -598,6 +574,12 @@ fn control_failure(
                 "code": MIGRATION_UNSUPPORTED,
                 "destination_type": loaded.destination_type,
             }))
+        }
+        ControlOpenError::Invalid(
+            code @ (clyote_core::destinations::CONTROL_PLACE_REQUIRED | "control_bucket_invalid"),
+        ) => {
+            note_failure(stage::OPEN, code);
+            Failure::refused(json!({"code": code}))
         }
         ControlOpenError::Invalid(_) => {
             note_failure(stage::OPEN, "CLY-CONFIGURATION-INVALID");

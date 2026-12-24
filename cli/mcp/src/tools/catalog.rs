@@ -6,10 +6,11 @@ use std::path::Path;
 use super::*;
 use clyote_core::authoring::{MAX_DOCUMENTATION, MAX_STREAMS};
 
-const PIPELINE: &str = "Pipeline name or YAML file in the working directory, as is what it links.";
+const PIPELINE: &str = "Pipeline name or YAML file.";
 /// What `confirm` is, for every tool that deletes or resets.
 const CONFIRM: &str =
     "Pipeline id, effect and stream joined by `:`, such as `orders:state_reset:items`.";
+const RESET_CONFIRM: &str = "`orders:state_reset:items`, or with `start_over` `orders:start_over`.";
 /// What `confirm` is for a `run` whose enrich stages spend.
 const ENRICH_CONFIRM: &str = "`<pipeline id>:enrich`, after the person saw the cost: at most the plan's `ceiling`, or about that where `approximate`. Without it a call that would spend answers with the plan and runs nothing.";
 /// What `confirm` is for a taxonomy proposal, which calls a model.
@@ -101,7 +102,7 @@ macro_rules! command_tool {
 const DIR: Property = optional(
     "dir",
     Kind::Bundle,
-    "Bundle directory in the working directory, the default.",
+    "Project folder in the working directory, the default.",
 );
 const DESTINATION_PIPELINE: Property =
     required("pipeline", Kind::Pipeline(Use::Destination), PIPELINE);
@@ -253,7 +254,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle: that writes and uses the network.",
+        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the project: that writes and uses the network.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -329,7 +330,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "force",
                 Kind::Boolean,
-                "Replace the bundle's manifest that exists. Stored cursors are kept.",
+                "Replace the project's manifest that exists. Stored cursors are kept.",
             ),
             optional(
                 WRITE,
@@ -364,7 +365,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "transform_input",
                 Kind::Texts { max: 16 },
-                "What the stage reads: `STREAM`, `STAGE:TABLE` (another stage's table) or `PIPELINE:STREAM` (another Pipeline of the bundle), with `=AS` to name the relation. Default every selected stream.",
+                "What the stage reads: `STREAM`, `STAGE:TABLE` (another stage's table) or `PIPELINE:STREAM` (another Pipeline of the project), with `=AS` to name the relation. Default every selected stream.",
             ),
             optional(
                 "transform_table",
@@ -467,7 +468,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "list_pipelines",
         title: "",
-        description: "`clyote list pipelines`: the pipeline files of a bundle.",
+        description: "`clyote list pipelines`: the pipeline files of a project.",
         class: Class::Read,
         network: false,
         companion: None,
@@ -477,7 +478,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     },
     command_tool!(
         "list_manifests",
-        "`clyote list manifests`: the manifests Clyote ships and those of the bundle.",
+        "`clyote list manifests`: the manifests Clyote ships and those of the project.",
         Class::Read,
         false,
         None,
@@ -486,6 +487,17 @@ pub(crate) const TOOLS: &[Tool] = &[
         [],
         ["--json"]
     ),
+    Tool {
+        name: "list_config_versions",
+        title: "",
+        description: "The published versions of the config, and which one runs read.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[],
+        call: list_config_versions,
+    },
     command_tool!(
         "list_destinations",
         "`clyote list destinations`: the destinations and whether this build can run each.",
@@ -805,6 +817,32 @@ pub(crate) const TOOLS: &[Tool] = &[
         call: run,
     },
     Tool {
+        name: "publish_config",
+        title: "Publish the project's config",
+        description: "Publish the manifests, pipelines and settings of the project as a new version at the address the server was started with, where every run reads it. Ask the person first. With `plan`, write nothing and say what would change. With `version`, make an older version current again.",
+        class: Class::Writes("publishes_config"),
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            DIR,
+            optional(
+                "version",
+                Kind::Integer {
+                    min: 1,
+                    max: u64::MAX,
+                },
+                "An older version to make current, instead of publishing the project.",
+            ),
+            optional(
+                "plan",
+                Kind::Boolean,
+                "Say what would change, and write nothing.",
+            ),
+        ],
+        call: publish_config,
+    },
+    Tool {
         name: "status",
         title: "Status of a pipeline",
         description: "`clyote status`: the last run of a pipeline and of each stage. With `stage`: its last run, batch jobs and token use. Reads `gcs`, `bigquery`, `duckdb` and `local` destinations.",
@@ -883,7 +921,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "reset_state",
         title: "Reset the state of one stream",
-        description: "`clyote reset state`: delete the saved state of one stream (a `gcs`, `local` or `bigquery` store), so its next incremental run reads from the start. Needs `confirm`, or `plan`.",
+        description: "`clyote reset state`: delete one stream's saved state (`gcs`, `local` or `bigquery`), or with `start_over` start over a Pipeline whose `control` moved or was lost. Needs `confirm`, or `plan`.",
         class: Class::Deletes {
             effect: "state_reset",
             scope: Some("stream"),
@@ -893,17 +931,22 @@ pub(crate) const TOOLS: &[Tool] = &[
         one_of: &[],
         properties: &[
             required("pipeline", Kind::Pipeline(Use::Destination), PIPELINE),
-            required(
+            optional(
                 "stream",
                 Kind::Text,
-                "The stream to reset: its name, or `namespace/name`.",
+                "Stream name, or `namespace/name`. Required without `start_over`, not taken with it.",
             ),
             optional(
                 "plan",
                 Kind::Boolean,
                 "Say what would be reset, and write nothing.",
             ),
-            optional("confirm", Kind::Confirm, CONFIRM),
+            optional(
+                "start_over",
+                Kind::Boolean,
+                "Start the whole Pipeline over, with no `stream`.",
+            ),
+            optional("confirm", Kind::Confirm, RESET_CONFIRM),
         ],
         call: reset_state,
     },

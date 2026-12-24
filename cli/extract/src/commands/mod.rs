@@ -31,6 +31,7 @@ pub(crate) mod open;
 mod parallel;
 pub(crate) mod pipeline;
 mod protected;
+pub(crate) mod publish;
 pub(crate) mod reset;
 pub(crate) mod show;
 pub(crate) use clyote_runtime::{limits, log, panic_hook, resources};
@@ -65,6 +66,10 @@ pub(crate) mod values;
 pub(crate) mod webhook;
 
 #[cfg(test)]
+#[path = "../../tests/unit/commands/control_block.rs"]
+mod control_block_tests;
+
+#[cfg(test)]
 #[path = "../../tests/unit/commands/tests.rs"]
 mod tests;
 
@@ -74,6 +79,19 @@ use clyote_core::execution::ExecutionError;
 pub(crate) use clyote_runtime::invocation::{
     configured_pipeline_digest, pipeline_digest_matches, valid_idempotency_key,
 };
+
+/// The bundle a command reads: `--dir`, else the config location, else the folder one is in.
+pub(crate) fn bundle_dir(
+    dir: Option<std::path::PathBuf>,
+    json: bool,
+) -> Result<std::path::PathBuf, std::process::ExitCode> {
+    if let Some(dir) = dir {
+        return Ok(dir);
+    }
+    clyote_runtime::config_location::root()
+        .map(|root| root.unwrap_or_else(|| std::path::PathBuf::from(".")))
+        .map_err(|refusal| refusal.exit(json))
+}
 
 /// The Pipeline document a command was given, resolved: a bare selector names a document in
 /// the configuration directory, so every command resolves it the same way before the core loads
@@ -211,16 +229,6 @@ pub(crate) fn load_executable_source_pipeline_with_ports(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ControlBucketInvalid;
 
-/// The control bucket that keeps a run's state when the destination does not
-/// keep it in its own bucket: the runtime of the destination type answers, and
-/// a type with no runtime in this build fails closed.
-/// Whether a destination type keeps its commit control records in Cloud Storage: `gcs`, and
-/// `bigquery`, whose control records are Cloud Storage objects by design.
-#[cfg(any(feature = "cloud-control", test))]
-pub(crate) fn keeps_control_in_cloud_storage(destination_type: &str) -> bool {
-    matches!(destination_type, "gcs" | "bigquery")
-}
-
 /// The refusal for a destination type a command does not support. The output names the type, so
 /// the operator can tell which document to change.
 pub(crate) fn destination_type_refusal(destination_type: &str) -> serde_json::Value {
@@ -230,6 +238,9 @@ pub(crate) fn destination_type_refusal(destination_type: &str) -> serde_json::Va
     })
 }
 
+/// The control bucket that keeps a run's state when the destination does not
+/// keep it in its own bucket: the runtime of the destination type answers, and
+/// a type with no runtime in this build fails closed.
 pub(crate) fn destination_control_bucket(
     destination_type: &str,
     configured: Option<String>,
@@ -239,6 +250,33 @@ pub(crate) fn destination_control_bucket(
     runtime
         .control_bucket(configured)
         .map_err(|_| ControlBucketInvalid)
+}
+
+/// [`destination_control_bucket`] for a loaded Pipeline, whose destination may name the place of
+/// its control records in a `control` block. The error is the stable code of the refusal.
+pub(crate) fn pipeline_control_bucket(
+    loaded: &clyote_core::ValidatedConfiguration,
+    configured: Option<String>,
+) -> Result<Option<String>, &'static str> {
+    let destination_type = &loaded.destination_type;
+    let bytes = &loaded.destination_bytes;
+    if clyote_core::destinations::control_place_missing(
+        destination_type,
+        bytes,
+        configured.as_deref(),
+    ) {
+        return Err(clyote_core::destinations::CONTROL_PLACE_REQUIRED);
+    }
+    if clyote_core::destinations::declared_place(destination_type, bytes).is_none() {
+        return destination_control_bucket(destination_type, configured)
+            .map_err(|ControlBucketInvalid| "control_bucket_invalid");
+    }
+    clyote_core::destinations::control_bucket_for(destination_type, bytes, configured).map_err(
+        |code| match code {
+            clyote_core::destinations::CONTROL_CONFLICT => code,
+            _ => "control_bucket_invalid",
+        },
+    )
 }
 
 /// The largest PEM file `extra_ca_file` may name: a bundle of certificates, never a key store.

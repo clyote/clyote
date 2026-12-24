@@ -59,6 +59,9 @@ pub const FILE_BUFFER_SLACK_BYTES: usize = 1024 * 1024;
 pub const MAX_FILE_NAME_BYTES: usize = 512;
 /// The published area below the destination prefix that landed files live in.
 pub const RAW_DIRECTORY: &str = "raw";
+/// The directory of the readable folders, `data/<raw_path>/<raw_name>/`, which the landed files
+/// of a local destination without a `path` lie beside.
+pub const DATA_DIRECTORY: &str = "data";
 /// The directory of landed files below `raw/<raw_path>/`:
 /// `raw/<raw_path>/_files/<raw_name>/<name>`. It sits beside the stream directories of committed
 /// data and never inside one, so a stream's table wildcard (`raw/<raw_path>/<raw_name>/*`) never
@@ -165,6 +168,9 @@ impl StreamFiles {
 /// (`raw/<raw_path>/_files/<raw_name>/`; see `crate::raw_names`).
 #[derive(Clone, Default)]
 pub(crate) struct FileLanding {
+    /// The directory `raw_path` lies in: [`RAW_DIRECTORY`], or [`DATA_DIRECTORY`] beside the
+    /// readable folders.
+    area: &'static str,
     raw_path: String,
     streams: BTreeMap<usize, StreamFiles>,
     /// How many workers land a stream's files at once: the partitions its run reads at once
@@ -179,10 +185,19 @@ pub(crate) struct FileLanding {
 impl FileLanding {
     pub(crate) fn new(raw_path: &str, streams: BTreeMap<usize, StreamFiles>) -> Self {
         Self {
+            area: RAW_DIRECTORY,
             raw_path: raw_path.to_owned(),
             streams,
             pools: BTreeMap::new(),
             downloads: None,
+        }
+    }
+
+    /// As [`Self::new`], landing below `data/<raw_path>/_files/`.
+    pub(crate) fn in_data_folders(raw_path: &str, streams: BTreeMap<usize, StreamFiles>) -> Self {
+        Self {
+            area: DATA_DIRECTORY,
+            ..Self::new(raw_path, streams)
         }
     }
 
@@ -262,8 +277,8 @@ impl FileLanding {
     ) -> Option<String> {
         let rendered = render_text(&stream.name_template, config, record, now)?;
         let name = format!(
-            "{RAW_DIRECTORY}/{}/{FILES_DIRECTORY}/{}/{rendered}",
-            self.raw_path, stream.stream_name
+            "{}/{}/{FILES_DIRECTORY}/{}/{rendered}",
+            self.area, self.raw_path, stream.stream_name
         );
         valid_object_name(&name).then_some(name)
     }
@@ -304,7 +319,7 @@ fn render_text(
 /// Whether `name` is `/`-separated segments of `[A-Za-z0-9._-]`, none empty, `.` or `..`, within
 /// [`MAX_FILE_NAME_BYTES`] of the rendered part.
 pub(crate) fn valid_object_name(name: &str) -> bool {
-    // `raw/<pipeline>/_files/<stream>/` comes first; the rest is the rendered name.
+    // `<raw or data>/<raw_path>/_files/<stream>/` comes first; the rest is the rendered name.
     let rendered = name.splitn(5, '/').nth(4).unwrap_or_default();
     !rendered.is_empty()
         && rendered.len() <= MAX_FILE_NAME_BYTES

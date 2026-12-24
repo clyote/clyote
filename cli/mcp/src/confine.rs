@@ -3,6 +3,7 @@
 //! links are followed.
 use std::path::{Component, Path, PathBuf};
 
+use clyote_core::home::Folders;
 use serde_json::Value;
 
 use crate::guard::{env_file_refused, names_env_file};
@@ -48,8 +49,8 @@ const COMPANION_DESTINATIONS: [&str; 2] = ["gcs", "local"];
 const EXPORT_DESTINATIONS: [&str; 2] = ["gcs", "local"];
 /// The destination types `status`, `list_runs`, `show_state` and `show_run` read. Their command
 /// gets no secret value and only the Google Cloud credential settings, so a store that needs more
-/// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself. A `kafka`,
-/// `pubsub` or `sheets` destination has no store that `clyote status` opens.
+/// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself, and so is the
+/// `control` location of a `kafka`, `pubsub` or `sheets` destination.
 const STATUS_DESTINATIONS: [&str; 4] = ["gcs", "bigquery", "duckdb", "local"];
 
 /// What a tool does with the pipeline it was given.
@@ -260,20 +261,22 @@ impl Workdir {
     }
 
     /// The documents a Pipeline reads besides itself, resolved: the manifest its `source` block
-    /// names by id. Only a file inside the working directory is listed. The guard keeps these to
-    /// notice a document that changes between its check and the start of the child.
+    /// names by id, and the `settings.yaml` of its folder. Only a file inside the working
+    /// directory is listed. The guard keeps these to notice a document that changes between its
+    /// check and the start of the child.
     pub(crate) fn bundle_documents(&self, pipeline: &Path) -> Vec<PathBuf> {
         let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
             return Vec::new();
         };
         clyote_core::resolve_pipeline_blocks(pipeline, &document)
             .and_then(|blocks| blocks.source_manifest_path)
-            .and_then(|manifest| {
-                self.inside(&self.root, manifest.to_str()?, "")
+            .into_iter()
+            .chain(clyote_core::settings::file_of(pipeline))
+            .filter_map(|file| {
+                self.inside(&self.root, file.to_str()?, "")
                     .ok()
                     .filter(|path| path.is_file())
             })
-            .into_iter()
             .collect()
     }
 
@@ -304,7 +307,8 @@ impl Workdir {
             return Err(outside());
         }
         let path = resolved(&base.join(text)).ok_or_else(outside)?;
-        if !path.starts_with(&self.root) {
+        // The copy of the config location a call reads is judged like the directory itself.
+        if !path.starts_with(&self.root) && !crate::location::holds(&path) {
             return Err(outside());
         }
         // By the name given and by the file it leads to: a link can have another name.
@@ -528,6 +532,15 @@ impl Workdir {
         ) {
             return Ok(());
         }
+        // Without a `path`, a local destination writes in the folder of its project, or under
+        // the home folder.
+        if destination_type == "local"
+            && ["config", "secrets"]
+                .iter()
+                .all(|section| block.get(section).and_then(|map| map.get("path")).is_none())
+        {
+            self.derived_root(directory, argument)?;
+        }
         // A `kafka`, `pubsub` or `sheets` destination may keep its control records in a local
         // directory, which a run writes.
         if let Some(control) = block.pointer("/config/control")
@@ -555,6 +568,41 @@ impl Workdir {
             }
         }
         Ok(())
+    }
+
+    /// The root a local destination without a `path` keeps `control/` and `data/` in, for a
+    /// Pipeline document in `directory`. It is refused unless it is inside the working directory
+    /// and holds no link in those two folders.
+    pub(crate) fn derived_root(
+        &self,
+        directory: &Path,
+        argument: &str,
+    ) -> Result<PathBuf, Refusal> {
+        let outside = || {
+            Refusal::new(
+                PATH_OUTSIDE,
+                argument,
+                "The local destination names no path, and its project is not inside the working directory, so it would write outside it. Set path to a directory inside the working directory.",
+            )
+        };
+        let root = Folders::of_process()
+            .local_root(&directory.join("pipeline.yaml"))
+            .and_then(|root| {
+                let text = root.to_str()?;
+                self.inside(&self.root, text, argument).ok()
+            })
+            .ok_or_else(outside)?;
+        for area in ["control", "data"] {
+            let folder = self.inside(&root, area, argument)?;
+            if holds_link(&root.join(area)) || holds_link(&folder) {
+                return Err(Refusal::new(
+                    PATH_OUTSIDE,
+                    argument,
+                    "The control/ or data/ folder of the project holds a link or cannot be read.",
+                ));
+            }
+        }
+        Ok(root)
     }
 
     /// The local adapter opens these store internals underneath the directory named in a document.
@@ -634,6 +682,24 @@ impl Workdir {
         }
         Ok(())
     }
+}
+
+/// Whether `folder` is, or holds, a symbolic link, or cannot be read. A folder that is not there
+/// holds none.
+fn holds_link(folder: &Path) -> bool {
+    let metadata = match folder.symlink_metadata() {
+        Ok(metadata) => metadata,
+        Err(error) => return error.kind() != std::io::ErrorKind::NotFound,
+    };
+    if !metadata.is_dir() {
+        return metadata.is_symlink();
+    }
+    let Ok(entries) = folder.read_dir() else {
+        return true;
+    };
+    entries
+        .into_iter()
+        .any(|entry| entry.map_or(true, |entry| holds_link(&entry.path())))
 }
 
 #[cfg(test)]
@@ -788,6 +854,35 @@ mod tests {
                 "{destination}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_local_destination_without_a_path_writes_in_the_folder_of_its_project() {
+        let (dir, workdir) = sandbox("no-path");
+        let no_path = "  manifest: local\n  config:\n    format: parquet\n";
+        let path = bundle(&dir, "", "", API, no_path);
+        for usage in [Use::Read, Use::Write, Use::Destination, Use::Status] {
+            assert_eq!(workdir.pipeline(&path, "/c", usage), Ok(()));
+        }
+        // A link in a folder the run writes in leads elsewhere.
+        std::os::unix::fs::symlink(dir.join("outside"), dir.join("work/data")).unwrap();
+        for usage in [Use::Write, Use::Destination, Use::Status] {
+            assert_eq!(code(workdir.pipeline(&path, "/c", usage)), PATH_OUTSIDE);
+        }
+    }
+
+    #[test]
+    fn a_local_destination_without_a_path_is_refused_when_its_project_is_outside() {
+        let (dir, _) = sandbox("no-path-outside");
+        let no_path = "  manifest: local\n  config:\n    format: parquet\n";
+        bundle(&dir, "", "", API, no_path);
+        // The working directory is the folder of the Pipeline file, below its project.
+        let workdir = Workdir::open(&dir.join("work/pipelines")).unwrap();
+        assert_eq!(
+            code(workdir.derived_root(&dir.join("work/pipelines"), "/c")),
+            PATH_OUTSIDE
+        );
     }
 
     #[test]

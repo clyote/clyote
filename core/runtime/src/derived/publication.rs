@@ -93,9 +93,9 @@ pub fn output_needs_publication(loaded: &ValidatedConfiguration) -> bool {
     let declares_events =
         clyote_core::destinations::destination_document(&loaded.destination_bytes)
             .is_some_and(|destination| destination.get("events").is_some());
-    #[cfg(feature = "gcs")]
+    #[cfg(any(feature = "gcs", feature = "localfs"))]
     let declares_flat_parts = crate::flat_parts::declares(loaded);
-    #[cfg(not(feature = "gcs"))]
+    #[cfg(not(any(feature = "gcs", feature = "localfs")))]
     let declares_flat_parts = false;
     declares_events
         || declares_flat_parts

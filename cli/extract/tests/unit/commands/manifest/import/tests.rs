@@ -23,7 +23,7 @@ fn a_written_manifest_ends_by_naming_the_next_command_for_where_it_went() {
 
     let elsewhere = next_step(Path::new("draft.yaml"), "orders");
     assert!(
-        elsewhere.contains("copy it to manifests/orders/manifest.yaml of a bundle"),
+        elsewhere.contains("copy it to manifests/orders/manifest.yaml of a project"),
         "{elsewhere}"
     );
 }

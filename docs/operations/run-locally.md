@@ -1,10 +1,11 @@
 # Run locally without a cloud account
 
-A `type: local` destination keeps everything a run writes in one directory on your machine: the
-output objects, the commit pointer, the lease, the run records and the history. The commit protocol
-above it is the one a GCS destination uses, so a laptop or a CI job gets the same guarantees with no
+A `type: local` destination writes on your machine, in your project: the rows of each table as files in
+`data/<pipeline id>/<table>/`, which any tool reads, and its own store (the commit pointer, the lease,
+the run records, the history and the committed objects) in `control/<pipeline id>/`. The commit protocol
+is the one a GCS destination uses, so a laptop or a CI job gets the same guarantees with no
 bucket, no credentials and no network beyond the source API. A `transform` stage of the same Pipeline reads
-that directory and writes its own output tables to the same destination ([Derived](#derived-a-transform-stage-reads-that-directory-and-writes-more-tables)).
+what is committed and writes its own output tables to the same destination ([Derived](#derived-a-transform-stage-reads-that-directory-and-writes-more-tables)).
 
 The default `clyote` build includes the `localfs` feature, and the transform stages always have it. A build made
 with `--no-default-features` adds it with `--features localfs` (the `local` profile includes it), see
@@ -12,15 +13,15 @@ with `--no-default-features` adds it with `--features localfs` (the `local` prof
 
 ## The destination block
 
-A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds. The examples load the issues and pull requests of the public repository [rust-lang/log](https://github.com/rust-lang/log), which needs no account and no token.
+A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The project is the folder that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds. The examples load the issues and pull requests of the public repository [rust-lang/log](https://github.com/rust-lang/log), which needs no account and no token.
 
 ```sh
-# 1. A bundle for this guide, and one Pipeline that reads the GitHub manifest shipped inside the binary.
+# 1. A project for this guide, and one Pipeline that reads the GitHub manifest shipped inside the binary.
 mkdir -p target/local-guide && cd target/local-guide
 clyote create pipeline github-issues --source github \
   --source-value owner=rust-lang --source-value 'repositories=["log"]' \
   --stream issues:incremental --write-mode append_deduped \
-  --destination local --destination-value path=data/raw --destination-value format=parquet --yes
+  --destination local --destination-value format=parquet --yes
 
 # 2. Validate offline: no network, nothing written.
 clyote validate pipeline github-issues
@@ -45,7 +46,6 @@ extract:
     manifest: local
     config:
       format: parquet
-      path: data/raw
   streams:
     - name: issues
       sync_mode: incremental
@@ -53,23 +53,29 @@ extract:
     write_mode: append_deduped
 ```
 
-The command also copied the manifest to `manifests/github/manifest.yaml` and pinned it in `product.lock`. The write mode and an optional `prefix` below the directory belong to the Pipeline's `output` block, as for every destination.
+The command also copied the manifest to `manifests/github/manifest.yaml` and pinned it in `product.lock`. The write mode and an optional `prefix` belong to the Pipeline's `output` block, as for every destination.
 
-`path` takes the place of `bucket`. It may be absolute or relative to the directory of the Pipeline file (here `pipelines/github-issues/data/raw`), whatever the working directory is. A leading `./` is allowed; `..` is refused. `clyote validate` checks it offline without creating the store:
+The destination has no `path`, so the store and the tables are in the two folders above. The command also
+added `/control/` and `/data/` to `.gitignore`. They are created at the first run, for their owner alone.
+To keep the store somewhere else, on a volume for example, write a `path`, absolute or relative to the
+folder of the Pipeline file; `..` is refused. [Where the files are](../reference/destinations/local.md#where-the-files-are)
+says what each form writes.
+
+`clyote validate pipeline` checks a `path` offline without creating the store:
 
 | Code | When |
 |---|---|
-| `CLY-VALUE-REQUIRED` | `path` is missing, at `/extract/destination/config/path` |
+| `CLY-DESTINATION-PATH-REQUIRED` | `path` is missing and there is no folder to derive one from, as when `CLYOTE_CONFIG_DIR` is a relative path. At `/extract/destination/config/path` |
 | `CLY-DESTINATION-PATH-INVALID` | a path with a parent, empty or dot segment, a trailing slash, a backslash or a control character; a leading `./` is allowed |
 
-A local destination has no `bucket` and no `table: iceberg`, and its Pipeline has no `output.events` block; each is refused as an unknown field. The control state lives in the same directory, so `CLYOTE_CONTROL_BUCKET` does not apply. A run record URI is a `file://` URI, for example `file:///srv/lake/raw/runs/<pipeline>/<run>.json`.
+A local destination has no `bucket` and no `table: iceberg`, and its Pipeline has no `output.events` block; each is refused as an unknown field. The control records are in the store, so `CLYOTE_CONTROL_BUCKET` does not apply. A run record URI is a `file://` URI that names an object of the store.
 
 ## Raw: Clyote writes a directory
 
 The Pipeline above is the whole configuration of the raw run. Any manifest works in its place. The stream `issues` has a cursor, so step 1 selected it as `incremental` with `--stream issues:incremental`. The stream is written with the schema its manifest declares. This command contacts `api.github.com`, which without a token answers 60 requests an hour; this load takes 8:
 
 ```sh
-# 3. Read the issues of rust-lang/log and commit them to pipelines/github-issues/data/raw.
+# 3. Read the issues of rust-lang/log and commit them: the files are in data/github-issues/issues/.
 clyote run github-issues --idempotency-key github-issues-1
 ```
 
@@ -77,7 +83,7 @@ A rerun with the same `--idempotency-key` returns the stored outcome (`"reused":
 
 ## Export committed data
 
-Because a local store keeps objects under hashed names with a 20-byte header, use `clyote export` to inspect or extract committed rows without modifying the store. Run it from the same bundle:
+The files under `data/` are the committed rows: read them with any tool. `clyote export` prints rows, or writes a copy of one committed state to a folder of its own, and does not change the store. Do not read `control/` with other tools: it keeps objects under hashed names with a 20-byte header. Run it from the same project:
 
 ```sh
 # Decode and print up to 5 committed rows as JSON Lines (default limit: 100)
@@ -91,7 +97,7 @@ A stream in the name, as in `clyote export github-issues.issues`, limits either 
 
 ## Derived: a transform stage reads that directory and writes more tables
 
-A `transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run PIPELINE.STAGE` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table.
+A `transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run PIPELINE.STAGE` runs it alone. It reads what was committed and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table.
 
 ```sh
 # 4. Add a transform stage to the Pipeline. The default is one output table for the one selected stream.
@@ -172,7 +178,7 @@ From the repository root:
 # 1. Build the cloud-free binary (features: http, duckdb, localfs).
 cargo build --release --locked -p clyote --no-default-features --features local
 
-# 2. Copy the GitHub manifest into a bundle and write the Pipeline document.
+# 2. Copy the GitHub manifest into a project and write the Pipeline document.
 mkdir -p target/quickstart/manifests/github target/quickstart/pipelines/github-issues-duckdb
 cp sources/github/0.1.0/manifest.yaml target/quickstart/manifests/github/manifest.yaml
 
@@ -212,11 +218,11 @@ EOF
 
 Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). Count the rows with `duckdb -readonly target/quickstart/pipelines/github-issues-duckdb/github.duckdb "SELECT count(*) FROM clyote_issues"`.
 
-The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the bundle (the parent of `pipelines/`). A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](../../sources/github/0.1.0/manifest.yaml) is written from GitHub's public documentation.
+The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the project (the folder above `pipelines/`). A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](../../sources/github/0.1.0/manifest.yaml) is written from GitHub's public documentation.
 
 ## Guarantees
 
-The directory store gives the commit protocol what it needs from Cloud Storage, and the same
+The store gives the commit protocol what it needs from Cloud Storage, and the same
 [store contract suite](../../core/core/src/commit/store_contract.rs) holds it and an in-memory store to it:
 
 - **One winner.** A create-only write and a compare-and-swap are made under an exclusive lock on the store's
@@ -240,17 +246,17 @@ The argument is written out in the [crate documentation](../../adapters/local/sr
 
 ## Limits
 
-- **One machine, a local file system.** The lock is an advisory `flock`. Do not put the directory on NFS, SMB, a
+- **One machine, a local file system.** The lock is an advisory `flock`. Do not put the store on NFS, SMB, a
   FUSE mount, or a folder a sync client shares (Dropbox, iCloud Drive, a network home): the lock may not exclude
   writers there, and a sync client can copy a store in a state no writer left. Unix only.
 - **Cooperating processes.** The lock protects against other Clyote processes. A process, or a person,
-  that edits or deletes files in the directory is outside the guarantee. The store refuses a counter file that is
+  that edits or deletes files in the store is outside the guarantee. The store refuses a counter file that is
   missing or behind its objects, and a damaged object file, instead of guessing.
-- **A store, not a tree.** Objects are kept under hashed file names so that any object name is a safe file name on
-  every file system. The `file://` URIs name objects; they are not paths to open in other tools. Read the data with
-  `clyote export` or with a `transform` stage.
+- **A store, not a tree.** Objects of the store are kept under hashed file names so that any object name is a safe
+  file name on every file system. The `file://` URIs name objects; they are not paths to open in other tools. Read
+  the data in `data/`, with `clyote export` or with a `transform` stage.
 - **Throughput.** Each write syncs the file and the directory, so a local run is bound by the speed of `fsync`, not
   of the network.
 - **Not supported for a local destination:** Iceberg tables, domain events and `clyote ops repartition`. `clyote status`,
   `clyote reset state` and `clyote ops clean` work on it; the [destination page](../reference/destinations/local.md) lists
-  the operations. Staged objects of an interrupted run stay in the directory until `clyote ops clean` removes them.
+  the operations. Staged objects of an interrupted run stay in the store until `clyote ops clean` removes them.

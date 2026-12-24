@@ -5,6 +5,7 @@
 //!
 //! * [`config`]: the destination document, its validation, and the registration;
 //! * `control`: the pipeline, the control table and the transaction-bound control port;
+//! * `block_control`: the same table as the `control` location of another destination;
 //! * `sink`: page-bounded staging with `COPY` into session-local tables;
 //! * `ddl`: creating and widening the stream tables;
 //! * `publish`: the publication transaction and the decision after a lost commit answer;
@@ -13,7 +14,9 @@
 //!
 //! `types` and `sql` hold the column mapping, the `COPY` text encoding and every statement the
 //! destination sends; nothing else builds SQL.
+mod block_control;
 mod config;
+mod config_store;
 mod control;
 mod ddl;
 mod publish;
@@ -29,6 +32,7 @@ pub use config::{
     CLI_FEATURE, COMMIT_PREFIX, DestinationConfig, LoadedPostgresDestination,
     PostgresDestinationContract, TYPE_NAME, destination_config, register_destination,
 };
+pub use config_store::PgConfigStore;
 pub use control::{OpenError, PgControlStore};
 pub use publish::Attempt;
 pub use receipt::{

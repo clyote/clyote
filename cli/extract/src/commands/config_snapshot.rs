@@ -1,22 +1,17 @@
-//! Bounded, private snapshots of bucket-hosted pipeline documents.
+//! Bounded, private snapshots of bucket-hosted pipeline documents: `gs://`, `s3://` and `az://`.
 use std::path::{Component, Path, PathBuf};
-#[cfg(feature = "cloud-control")]
 use std::time::Duration;
 
-#[cfg(any(feature = "cloud-control", test))]
 use serde_json::Value;
 
-#[cfg(any(feature = "cloud-control", test))]
 const MAX_BYTES: usize = 16 * 1024 * 1024;
-#[cfg(feature = "cloud-control")]
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Why a bucket-hosted configuration was refused: a reason in text, or a destination type that no
-/// command supports over Cloud Storage configuration.
+/// command can run from a bucket.
 #[derive(Debug)]
 pub(super) enum Refusal {
     Reason(&'static str),
-    #[cfg(any(feature = "cloud-control", test))]
     DestinationType(String),
 }
 
@@ -30,13 +25,13 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Reason(reason) => f.write_str(reason),
-            #[cfg(any(feature = "cloud-control", test))]
-            Self::DestinationType(destination_type) => f.write_str(
-                &clyote_core::diagnostic_registry::with_hint(super::destination_type_refusal(
-                    destination_type,
-                ))
-                .to_string(),
-            ),
+            Self::DestinationType(destination_type) => {
+                let mut refusal = super::destination_type_refusal(destination_type);
+                if clyote_core::destinations::keeps_control_on_this_machine(destination_type) {
+                    refusal["reason"] = "a Pipeline read from a bucket cannot name a destination that writes to this machine's disk".into();
+                }
+                f.write_str(&clyote_core::diagnostic_registry::with_hint(refusal).to_string())
+            }
         }
     }
 }
@@ -73,7 +68,6 @@ fn local_manifest_pin_matches_with(manifest: &[u8], pin: Option<&str>) -> bool {
     pin.is_none_or(|pin| digest_matches(manifest, Some(pin)))
 }
 
-#[cfg(any(feature = "cloud-control", test))]
 fn parse(bytes: &[u8]) -> Result<Value, &'static str> {
     if bytes.len() > MAX_BYTES {
         return Err("configuration object exceeds 16 MiB");
@@ -111,11 +105,32 @@ fn normalize(object: &str) -> Result<PathBuf, &'static str> {
     Ok(result)
 }
 
-fn uri(path: &Path) -> Result<Option<(String, PathBuf)>, &'static str> {
+/// The schemes of a Pipeline kept in a bucket.
+const SCHEMES: [&str; 3] = ["gs", "s3", "az"];
+
+/// The address of a Pipeline in a bucket.
+struct Address {
+    scheme: &'static str,
+    bucket: String,
+    object: PathBuf,
+}
+
+/// Reads a bucket address; `None` is a local path. An address names a bucket and an object and
+/// nothing else, so no credential is ever written in one.
+fn uri(path: &Path) -> Result<Option<Address>, &'static str> {
     let text = path.to_str().ok_or("invalid pipeline URI")?;
-    let Some(rest) = text.strip_prefix("gs://") else {
+    let Some((scheme, rest)) = SCHEMES.into_iter().find_map(|scheme| {
+        let rest = text.strip_prefix(scheme)?.strip_prefix("://")?;
+        Some((scheme, rest))
+    }) else {
         return Ok(None);
     };
+    // A query or a fragment is how a signature or a token travels in a URL.
+    if scheme != "gs" && rest.contains(['?', '#']) {
+        return Err(
+            "a configuration address names a bucket and an object only; credentials come from the environment",
+        );
+    }
     let (bucket, object) = rest.split_once('/').ok_or("invalid pipeline URI")?;
     if bucket.is_empty()
         || !bucket
@@ -124,11 +139,13 @@ fn uri(path: &Path) -> Result<Option<(String, PathBuf)>, &'static str> {
     {
         return Err("invalid pipeline bucket");
     }
-    let object = normalize(object)?;
-    Ok(Some((bucket.to_owned(), object)))
+    Ok(Some(Address {
+        scheme,
+        bucket: bucket.to_owned(),
+        object: normalize(object)?,
+    }))
 }
 
-#[cfg(any(feature = "cloud-control", test))]
 fn build<F>(
     path: &Path,
     pipeline_pin: Option<&str>,
@@ -138,7 +155,12 @@ fn build<F>(
 where
     F: FnMut(&str, &str) -> Result<Vec<u8>, &'static str>,
 {
-    let Some((bucket, pipeline_path)) = uri(path)? else {
+    let Some(Address {
+        scheme,
+        bucket,
+        object: pipeline_path,
+    }) = uri(path)?
+    else {
         return Ok(None);
     };
     let fetch = |read: &mut F, object: &Path| -> Result<Vec<u8>, &'static str> {
@@ -159,6 +181,7 @@ where
     if !pipeline.get("source").is_some_and(Value::is_object) {
         return Err(RETIRED_FORM.into());
     }
+    local_files_are_here(&pipeline)?;
     let mut documents = vec![(pipeline_path.clone(), pipeline_bytes)];
     documents.extend(blocks_documents(
         &pipeline,
@@ -170,12 +193,94 @@ where
         let bytes = fetch(&mut read, &object)?;
         documents.push((object, bytes));
     }
+    // A token limit that only the file may hold, for a Pipeline that calls a model.
+    let needs_limit =
+        !clyote_core::transform::stages(&pipeline, clyote_core::transform::Tool::Enrich).is_empty()
+            && std::env::var_os(clyote_core::product::env::TOKEN_LIMIT)
+                .is_none_or(|limit| limit.is_empty());
+    documents.extend(shared_settings(
+        scheme,
+        &bucket,
+        &pipeline_path,
+        needs_limit,
+        &mut read,
+    )?);
     write_snapshot(documents, pipeline_path).map(Some)
+}
+
+/// The folder of the bundle that holds the Pipeline object: the parent of the nearest `pipelines`
+/// folder above it.
+fn bundle_of(pipeline_path: &Path) -> Result<&Path, &'static str> {
+    pipeline_path
+        .parent()
+        .and_then(|directory| {
+            directory.ancestors().find(|directory| {
+                directory
+                    .file_name()
+                    .is_some_and(|name| name == "pipelines")
+            })
+        })
+        .and_then(Path::parent)
+        .ok_or("pipeline must be stored in a pipelines folder of its bundle")
+}
+
+/// The refusal of a run that would lose the token limit of a file it may not read.
+const LIMIT_UNREADABLE: &str = "access to the bundle's settings.yaml was denied, and a token \
+    limit of the file would be lost. A role without s3:ListBucket gets this for a file that is not \
+    there: give it s3:ListBucket on the bucket and s3:GetObject on the bundle.";
+
+/// The `settings.yaml` of the bundle, when it has one. With `needs_limit`, the run goes on only
+/// when the file is read or known to be absent.
+fn shared_settings(
+    scheme: &str,
+    bucket: &str,
+    pipeline_path: &Path,
+    needs_limit: bool,
+    read: &mut impl FnMut(&str, &str) -> Result<Vec<u8>, &'static str>,
+) -> Result<Option<(PathBuf, Vec<u8>)>, &'static str> {
+    let object = bundle_of(pipeline_path)?.join(clyote_core::settings::FILE);
+    let name = object.to_str().ok_or("invalid configuration object link")?;
+    match read(bucket, name) {
+        Ok(bytes) if bytes.len() > MAX_BYTES => Err("configuration object exceeds 16 MiB"),
+        Ok(bytes) => Ok(Some((object, bytes))),
+        Err(clyote_destinations::CONFIG_NOT_FOUND) => Ok(None),
+        // Amazon S3 answers "access denied", not "not found", to a role without s3:ListBucket.
+        // A Pipeline whose records would move without the file is still refused.
+        Err(clyote_destinations::CONFIG_ACCESS_DENIED) if scheme == "s3" => {
+            if needs_limit {
+                eprintln!(
+                    "{}: the Pipeline has an enrich stage and {} is not set. Set it to go on \
+                     without the file.",
+                    clyote_core::product::command::CLI,
+                    clyote_core::product::env::TOKEN_LIMIT
+                );
+                return Err(LIMIT_UNREADABLE);
+            }
+            eprintln!(
+                "{}: access to s3://{bucket}/{name} was denied, so it is not applied. A role without s3:ListBucket gets this for a file that is not there.",
+                clyote_core::product::command::CLI
+            );
+            Ok(None)
+        }
+        Err(reason) => Err(reason),
+    }
+}
+
+/// The one path of this machine a bucket Pipeline may name is the source's `network.extra_ca_file`,
+/// as an image or a mounted volume holds it. It is never fetched from the bucket, so a file that is
+/// not here is refused now, with that said, rather than as a source that cannot be configured.
+fn local_files_are_here(pipeline: &Value) -> Result<(), &'static str> {
+    let settings = clyote_core::TransportSettings::from_pipeline(&pipeline["source"]);
+    if settings.extra_ca_file.is_some_and(|file| !file.is_file()) {
+        return Err(
+            "the source's network.extra_ca_file is read from this machine, not from the bucket, and no file is there",
+        );
+    }
+    Ok(())
 }
 
 /// The SQL files of the Pipeline's transform stages, beside the Pipeline object: `run` and
 /// `serve` run those stages, so their files come with the Pipeline.
-#[cfg(any(feature = "cloud-control", test))]
 fn stage_files(pipeline: &Value, pipeline_path: &Path) -> Result<Vec<PathBuf>, &'static str> {
     let folder = pipeline_path
         .parent()
@@ -205,15 +310,40 @@ fn stage_files(pipeline: &Value, pipeline_path: &Path) -> Result<Vec<PathBuf>, &
 }
 
 /// The refusal of a bucket Pipeline in the retired three-document form.
-#[cfg(any(feature = "cloud-control", test))]
 const RETIRED_FORM: &str = "Source and Destination documents no longer exist: the pipeline must hold source and destination blocks that name each manifest by id; create it with clyote create pipeline";
+
+/// Whether a Pipeline read from a bucket can run into this destination: its control store opens
+/// for `run`, `serve` and the readiness check, and nothing it writes is a file of this machine. The
+/// control store is the destination's own, or the one the `control` block of its `config` names. A
+/// type this build does not hold passes here: loading the Pipeline refuses it and names the feature.
+fn destination_is_served(connector: &str, block: &Value) -> Result<(), Refusal> {
+    use clyote_core::destinations as registry;
+    crate::register_destinations()?;
+    if registry::registered(connector).is_none() {
+        return Ok(());
+    }
+    let refused = || Refusal::DestinationType(connector.to_owned());
+    if registry::keeps_control_on_this_machine(connector) {
+        return Err(refused());
+    }
+    if registry::supports_control_store(connector) {
+        return Ok(());
+    }
+    let control = block["config"][registry::CONTROL_FIELD]["type"]
+        .as_str()
+        .ok_or_else(refused)?;
+    if registry::keeps_control_on_this_machine(control) {
+        return Err(Refusal::Reason(
+            "a Pipeline read from a bucket cannot keep its control records on this machine's disk: control.type names a local store",
+        ));
+    }
+    Ok(())
+}
 
 /// The objects a Pipeline with `source` and `destination` blocks needs besides itself: its source
 /// manifest, at `<bundle>/manifests/<id>/manifest.yaml`, where the bundle is the parent of the
 /// nearest `pipelines` folder above the Pipeline object. The destination manifest is compiled
-/// into the binary, so nothing is fetched for it; only a destination served over Cloud Storage
-/// control is accepted.
-#[cfg(any(feature = "cloud-control", test))]
+/// into the binary, so nothing is fetched for it; [`destination_is_served`] says which are accepted.
 fn blocks_documents(
     pipeline: &Value,
     pipeline_path: &Path,
@@ -235,23 +365,10 @@ fn blocks_documents(
     let connector = clyote_core::destinations::catalog_entry(destination_id)
         .ok_or("pipeline destination names no destination manifest of this binary")?
         .connector;
-    // Refused before anything is fetched: only the Cloud Storage control types are served.
-    if !super::keeps_control_in_cloud_storage(&connector) {
-        return Err(Refusal::DestinationType(connector));
-    }
+    // Refused before anything else is fetched.
+    destination_is_served(&connector, &pipeline["destination"])?;
     let source_id = block_id("source")?;
-    let bundle = pipeline_path
-        .parent()
-        .and_then(|directory| {
-            directory.ancestors().find(|directory| {
-                directory
-                    .file_name()
-                    .is_some_and(|name| name == "pipelines")
-            })
-        })
-        .and_then(Path::parent)
-        .ok_or("pipeline must be stored in a pipelines folder of its bundle")?;
-    let object = bundle
+    let object = bundle_of(pipeline_path)?
         .join("manifests")
         .join(source_id)
         .join("manifest.yaml");
@@ -263,7 +380,6 @@ fn blocks_documents(
 }
 
 /// Writes the fetched objects under a private directory, read-only, and returns it.
-#[cfg(any(feature = "cloud-control", test))]
 fn write_snapshot(
     documents: Vec<(PathBuf, Vec<u8>)>,
     pipeline_path: PathBuf,
@@ -298,36 +414,25 @@ fn write_snapshot(
 }
 
 pub(super) fn load(path: &Path) -> Result<Option<Snapshot>, Refusal> {
-    #[cfg(feature = "cloud-control")]
-    {
-        use clyote_gcs_client::StorageClient;
-        let mut client = clyote_gcs_client::GoogleStorageClient::default();
-        build(
-            path,
-            std::env::var(clyote_core::product::env::PIPELINE_CONFIG_SHA256)
-                .ok()
-                .as_deref(),
-            std::env::var(clyote_core::product::env::MANIFEST_SHA256)
-                .ok()
-                .as_deref(),
-            |bucket, object| {
-                client
-                    .read_latest_bounded(bucket, object, MAX_BYTES, TIMEOUT)
-                    .map_err(|_| "cannot read configuration object from bucket")?
-                    .map(|object| object.bytes)
-                    .ok_or("configuration object was not found in bucket")
-            },
-        )
-    }
-    #[cfg(not(feature = "cloud-control"))]
-    {
-        if uri(path)?.is_some() {
-            return Err(Refusal::Reason(
-                "gs:// configuration needs a build with the gcp feature",
-            ));
-        }
-        Ok(None)
-    }
+    let Some(address) = uri(path)? else {
+        return Ok(None);
+    };
+    let mut read = clyote_destinations::open_config_bucket(
+        address.scheme,
+        &address.bucket,
+        MAX_BYTES,
+        TIMEOUT,
+    )?;
+    build(
+        path,
+        std::env::var(clyote_core::product::env::PIPELINE_CONFIG_SHA256)
+            .ok()
+            .as_deref(),
+        std::env::var(clyote_core::product::env::MANIFEST_SHA256)
+            .ok()
+            .as_deref(),
+        |_, object| read(object),
+    )
 }
 
 #[cfg(test)]
@@ -377,7 +482,10 @@ mod tests {
             manifest_pin,
             |bucket, object| {
                 assert_eq!(bucket, "example");
-                objects.get(object).cloned().ok_or("missing object")
+                objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
             },
         )?
         .ok_or(Refusal::Reason("missing snapshot"))
@@ -399,10 +507,10 @@ mod tests {
 
     #[test]
     fn a_pipeline_with_an_extract_block_is_checked_as_the_older_form_is() {
-        let Err(refusal) = snapshot(&extract_fixture("s3"), None, None) else {
-            panic!("an s3 destination under extract was accepted");
+        let Err(refusal) = snapshot(&extract_fixture("devnull"), None, None) else {
+            panic!("a devnull destination under extract was accepted");
         };
-        assert!(matches!(&refusal, Refusal::DestinationType(t) if t == "s3"));
+        assert!(matches!(&refusal, Refusal::DestinationType(t) if t == "devnull"));
         let objects = extract_fixture("gcs");
         let manifest_pin = clyote_core::digest::sha256_hex(&objects[MANIFEST_KEY]);
         assert!(snapshot(&objects, None, Some("bad")).is_err());
@@ -414,18 +522,18 @@ mod tests {
     }
 
     #[test]
-    fn a_destination_type_without_cloud_storage_control_is_refused() {
-        let objects = blocks_fixture("s3");
+    fn a_destination_type_without_a_control_store_is_refused() {
+        let objects = blocks_fixture("devnull");
         let Err(refusal) = snapshot(&objects, None, None) else {
-            panic!("an s3 destination was accepted as a Cloud Storage configuration");
+            panic!("a devnull destination was accepted from a bucket");
         };
-        assert!(matches!(&refusal, Refusal::DestinationType(t) if t == "s3"));
+        assert!(matches!(&refusal, Refusal::DestinationType(t) if t == "devnull"));
         let text = refusal.to_string();
         assert!(
             text.contains("CLY-DESTINATION-OPERATION-UNSUPPORTED"),
             "{text}"
         );
-        assert!(text.contains("\"destination_type\":\"s3\""), "{text}");
+        assert!(text.contains("\"destination_type\":\"devnull\""), "{text}");
     }
 
     #[test]
@@ -440,7 +548,10 @@ mod tests {
             None,
             |_, object| {
                 reads.push(object.to_owned());
-                objects.get(object).cloned().ok_or("missing object")
+                objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
             },
         );
         assert!(error.is_err());
@@ -508,7 +619,10 @@ mod tests {
             None,
             None,
             |_, object| match object {
-                PIPELINE_KEY => objects.get(object).cloned().ok_or("missing object"),
+                PIPELINE_KEY => objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND),
                 other => panic!("{other} was read"),
             },
         );
@@ -612,7 +726,10 @@ mod tests {
             |bucket, object| {
                 assert_eq!(bucket, "example");
                 fetched.push(object.to_owned());
-                objects.get(object).cloned().ok_or("missing object")
+                objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
             },
         )
         .unwrap()
@@ -621,9 +738,10 @@ mod tests {
             fetched,
             [
                 "_clyote/config/pipelines/pokeapi.yaml",
-                "_clyote/config/manifests/pokeapi/manifest.yaml"
+                "_clyote/config/manifests/pokeapi/manifest.yaml",
+                "_clyote/config/settings.yaml"
             ],
-            "the pipeline, then the one manifest; no destination document"
+            "the pipeline, then the one manifest and the shared settings; no destination document"
         );
         let manifest = snapshot
             .pipeline
@@ -647,33 +765,243 @@ mod tests {
             Path::new("gs://example/_clyote/config/pipelines/pokeapi.yaml"),
             None,
             Some(&wrong),
-            |_, object| objects.get(object).cloned().ok_or("missing object"),
+            |_, object| {
+                objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
+            },
         );
         assert!(
             matches!(refused, Err(Refusal::Reason(reason)) if reason.contains("MANIFEST_SHA256"))
         );
-        // A destination that Cloud Storage control does not serve is refused before the manifest is read.
-        let objects = blocks_fixture("duckdb");
+        // A destination a bucket Pipeline cannot name is refused before the manifest is read.
+        let destination = if cfg!(feature = "duckdb") {
+            "duckdb"
+        } else {
+            "devnull"
+        };
+        let objects = blocks_fixture(destination);
         let refused = build(
             Path::new("gs://example/_clyote/config/pipelines/pokeapi.yaml"),
             None,
             None,
             |_, object| match object {
-                "_clyote/config/pipelines/pokeapi.yaml" => {
-                    objects.get(object).cloned().ok_or("missing object")
-                }
+                "_clyote/config/pipelines/pokeapi.yaml" => objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND),
                 other => panic!("{other} was read"),
             },
         );
-        assert!(matches!(refused, Err(Refusal::DestinationType(kind)) if kind == "duckdb"));
+        assert!(matches!(refused, Err(Refusal::DestinationType(kind)) if kind == destination));
         // A destination manifest the binary does not compile in is refused by id.
         let objects = blocks_fixture("no-such-destination");
         let refused = build(
             Path::new("gs://example/_clyote/config/pipelines/pokeapi.yaml"),
             None,
             None,
-            |_, object| objects.get(object).cloned().ok_or("missing object"),
+            |_, object| {
+                objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
+            },
         );
         assert!(matches!(refused, Err(Refusal::Reason(_))));
+    }
+
+    /// The snapshot of the bundle at `address`, checking that the bucket of the address is read.
+    #[cfg(any(feature = "gcs", feature = "localfs"))]
+    fn snapshot_at(
+        address: &str,
+        objects: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<Snapshot, Refusal> {
+        build(Path::new(address), None, None, |bucket, object| {
+            assert_eq!(bucket, "example");
+            objects
+                .get(object)
+                .cloned()
+                .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
+        })?
+        .ok_or(Refusal::Reason("missing snapshot"))
+    }
+
+    #[cfg(feature = "gcs")]
+    #[test]
+    fn every_bucket_scheme_reads_the_same_bundle() {
+        let objects = blocks_fixture("gcs");
+        for scheme in SCHEMES {
+            let address = format!("{scheme}://example/{PIPELINE_KEY}");
+            let saved = snapshot_at(&address, &objects).unwrap();
+            assert_eq!(
+                std::fs::read(&saved.pipeline).unwrap(),
+                objects[PIPELINE_KEY]
+            );
+        }
+        // A local path is not an address.
+        assert!(uri(Path::new("pipelines/pokeapi.yaml")).unwrap().is_none());
+        assert!(uri(Path::new("s3:pokeapi.yaml")).unwrap().is_none());
+    }
+
+    #[cfg(feature = "gcs")]
+    #[test]
+    fn the_shared_settings_of_a_bundle_come_with_it() {
+        let mut objects = blocks_fixture("gcs");
+        let settings = b"api_version: clyote/v1\nkind: settings\n".to_vec();
+        objects.insert("_clyote/config/settings.yaml".into(), settings.clone());
+        let saved = snapshot(&objects, None, None).unwrap();
+        // Beside the `pipelines` folder of the snapshot, where the load looks for it.
+        let file = clyote_core::settings::file_of(&saved.pipeline).unwrap();
+        assert_eq!(std::fs::read(file).unwrap(), settings);
+        // A bucket that refuses the read is not a bundle without the file, except on Amazon S3,
+        // which answers both alike to a role without s3:ListBucket. Any other failure, such as a
+        // timeout, stops the run there too.
+        let denied = clyote_destinations::CONFIG_ACCESS_DENIED;
+        let failed = "cannot read configuration object from bucket";
+        for (scheme, answer, expected) in [
+            ("gs", denied, false),
+            ("az", denied, false),
+            ("s3", denied, true),
+            ("s3", failed, false),
+        ] {
+            let address = format!("{scheme}://example/{PIPELINE_KEY}");
+            let built = build(Path::new(&address), None, None, |_, object| {
+                if object.ends_with("settings.yaml") {
+                    Err(answer)
+                } else {
+                    objects
+                        .get(object)
+                        .cloned()
+                        .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
+                }
+            });
+            assert_eq!(built.is_ok(), expected, "{scheme} {answer}");
+        }
+    }
+
+    #[test]
+    fn a_denied_read_stops_a_run_that_would_lose_a_token_limit() {
+        let path = Path::new("_clyote/config/pipelines/pokeapi.yaml");
+        let read = |needs_limit, answer: Result<Vec<u8>, &'static str>| {
+            shared_settings("s3", "example", path, needs_limit, &mut |_, _| {
+                answer.clone()
+            })
+            .map(|file| file.is_some())
+        };
+        let denied = Err(clyote_destinations::CONFIG_ACCESS_DENIED);
+        assert_eq!(read(false, denied.clone()), Ok(false));
+        let refused = read(true, denied).unwrap_err();
+        assert!(refused.contains("s3:ListBucket"), "{refused}");
+        // A file known to be absent holds no limit.
+        assert_eq!(
+            read(true, Err(clyote_destinations::CONFIG_NOT_FOUND)),
+            Ok(false)
+        );
+        assert_eq!(read(true, Ok(Vec::new())), Ok(true));
+    }
+
+    #[test]
+    fn an_address_names_a_bucket_and_an_object_under_the_pipelines_folder_only() {
+        for scheme in SCHEMES {
+            for refused in [
+                "example",
+                "/_clyote/config/pipelines/a.yaml",
+                "user@example/_clyote/config/pipelines/a.yaml",
+                "example/pipelines/a.yaml",
+                "example/_clyote/config/pipelines/../../other.yaml",
+                "example/_clyote/config/pipelines/https://elsewhere/a.yaml",
+            ] {
+                let address = format!("{scheme}://{refused}");
+                assert!(uri(Path::new(&address)).is_err(), "{address}");
+            }
+        }
+        // A signature or a token would be written in a query.
+        for scheme in ["s3", "az"] {
+            for tail in ["?sig=abc", "#token"] {
+                let address = format!("{scheme}://example/{PIPELINE_KEY}{tail}");
+                let Err(reason) = uri(Path::new(&address)) else {
+                    panic!("{address} was accepted");
+                };
+                assert!(reason.contains("environment"), "{reason}");
+                assert!(!reason.contains("abc"), "{reason}");
+            }
+        }
+    }
+
+    #[cfg(all(feature = "s3", feature = "azure", feature = "localfs"))]
+    #[test]
+    fn a_bucket_pipeline_names_a_destination_whose_state_is_not_on_this_machine() {
+        for destination in ["s3", "azure_blob"] {
+            let address = format!("s3://example/{PIPELINE_KEY}");
+            assert!(
+                snapshot_at(&address, &blocks_fixture(destination)).is_ok(),
+                "{destination}"
+            );
+        }
+        // This local destination names no `path`: the refusal is by type, so nothing of it is
+        // written under the home folder of the machine either.
+        let address = format!("az://example/{PIPELINE_KEY}");
+        let Err(refusal) = snapshot_at(&address, &blocks_fixture("local")) else {
+            panic!("a local destination was accepted from a bucket");
+        };
+        assert!(matches!(&refusal, Refusal::DestinationType(t) if t == "local"));
+        let text = refusal.to_string();
+        assert!(text.contains("this machine's disk"), "{text}");
+    }
+
+    #[cfg(feature = "gcs")]
+    #[test]
+    fn an_extra_ca_file_is_a_file_of_this_machine() {
+        let folder = std::env::temp_dir().join(format!("clyote-ca-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let file = folder.join("ca.pem");
+        let with_ca = |path: &Path| {
+            let mut objects = blocks_fixture("gcs");
+            let mut pipeline: Value = serde_json::from_slice(&objects[PIPELINE_KEY]).unwrap();
+            pipeline["source"]["network"] = serde_json::json!({"extra_ca_file": path});
+            objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
+            objects
+        };
+        let address = format!("gs://example/{PIPELINE_KEY}");
+        let Err(Refusal::Reason(reason)) = snapshot_at(&address, &with_ca(&file)) else {
+            panic!("a CA file that is not here was accepted");
+        };
+        assert!(reason.contains("read from this machine"), "{reason}");
+        // The bytes are never fetched from the bucket: the file of this machine is what counts.
+        std::fs::write(&file, b"certificates").unwrap();
+        assert!(snapshot_at(&address, &with_ca(&file)).is_ok());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A type that keeps no control store of its own is accepted for the `control` location its
+    /// config names. `devnull` stands for the message and sheet destinations here: loading is what
+    /// says which types take the block.
+    #[cfg(feature = "localfs")]
+    #[test]
+    fn a_destination_is_accepted_for_the_control_location_it_declares() {
+        let address = format!("gs://example/{PIPELINE_KEY}");
+        let with_control = |control: Option<Value>| {
+            let mut objects = blocks_fixture("devnull");
+            let mut pipeline: Value = serde_json::from_slice(&objects[PIPELINE_KEY]).unwrap();
+            let mut config = serde_json::json!({});
+            if let Some(control) = control {
+                config["control"] = control;
+            }
+            pipeline["destination"]["config"] = config;
+            objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
+            objects
+        };
+        let bucket = serde_json::json!({"type": "gcs", "bucket": "state"});
+        assert!(snapshot_at(&address, &with_control(Some(bucket))).is_ok());
+        assert!(matches!(
+            snapshot_at(&address, &with_control(None)),
+            Err(Refusal::DestinationType(kind)) if kind == "devnull"
+        ));
+        let directory = serde_json::json!({"type": "local", "path": "/tmp/state"});
+        assert!(matches!(
+            snapshot_at(&address, &with_control(Some(directory))),
+            Err(Refusal::Reason(reason)) if reason.contains("this machine")
+        ));
     }
 }

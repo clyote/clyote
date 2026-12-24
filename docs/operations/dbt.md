@@ -15,7 +15,7 @@ Do not do the same transformation in both.
 
 ## On a laptop
 
-This form needs the released `clyote` executable and dbt with its DuckDB adapter. The example reads the orders of a shop at `https://api.example.com/v1/`, an example address: put the address of your own API in `manifests/shop/manifest.yaml`. Clyote writes Parquet into a local directory, `clyote export` writes the committed rows as plain files, and dbt reads those files.
+This form needs the released `clyote` executable and dbt with its DuckDB adapter. The example reads the orders of a shop at `https://api.example.com/v1/`, an example address: put the address of your own API in `manifests/shop/manifest.yaml`. Clyote writes Parquet on your machine, `clyote export` writes one committed state as plain files, and dbt reads those files.
 
 The Pipeline:
 
@@ -30,7 +30,6 @@ extract:
   destination:
     manifest: local
     config:
-      path: data
       format: parquet
   streams:
     - name: orders
@@ -51,7 +50,7 @@ dbt show --select orders_by_day --limit 30
 
 `export` writes one folder for each stream: `export/orders/part-00000000.parquet`. It does not write over a file. A second export into the same folder is refused with `export_output_exists` (exit 2), so remove the folder first.
 
-Never let dbt read the destination's own folder: it also holds files that are not committed or were replaced.
+Never let dbt read `control/`, Clyote's own store: it also holds objects that are not committed or were replaced. `data/orders/` has the committed rows as files too, but while a run with `overwrite` replaces them a reader can see the old and the new ones. The export is one committed state.
 
 The source of the dbt project, `models/sources.yml`, names the exported files. `external_location` is how the DuckDB adapter of dbt reads files as a source:
 

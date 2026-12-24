@@ -42,18 +42,18 @@ enum RemoveCommand {
         target: Option<String>,
         #[command(flatten)]
         selector: Selector,
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`.
+        /// The project: the directory that holds `manifests/` and `pipelines/`.
         #[arg(long, default_value = ".")]
         dir: PathBuf,
         #[command(flatten)]
         consent: Consent,
     },
-    /// Remove a manifest of the bundle that no pipeline uses.
+    /// Remove a manifest of the project that no pipeline uses.
     Manifest {
         /// The id of a manifest under `manifests/`.
         #[arg(id = "name", value_name = "MANIFEST")]
         id: String,
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`.
+        /// The project: the directory that holds `manifests/` and `pipelines/`.
         #[arg(long, default_value = ".")]
         dir: PathBuf,
         #[command(flatten)]
@@ -287,21 +287,41 @@ fn others(folder: &Path, gone: &[PathBuf]) -> Vec<PathBuf> {
     found
 }
 
-/// The pipeline files of the `pipelines` folder `folder`.
+/// The pipeline files of the `pipelines` folder `folder`: those in a folder of their own, and
+/// those written as one file.
 fn pipeline_files(folder: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = others(folder, &[])
         .into_iter()
         .map(|entry| entry.join("pipeline.yaml"))
         .filter(|path| path.is_file())
         .collect();
+    found.extend(pipeline_arg::flat_pipelines(folder).into_values());
     found.sort();
+    found.dedup();
     found
 }
 
-/// The name a pipeline file goes by: its folder's.
-fn folder_name(path: &Path) -> String {
-    path.parent()
-        .and_then(Path::file_name)
+/// Whether `folder` is named `pipelines`.
+fn is_pipelines(folder: &Path) -> bool {
+    folder.file_name().is_some_and(|name| name == "pipelines")
+}
+
+/// The folder of its own that the pipeline at `path` has, `pipelines/<name>`.
+fn own_folder(path: &Path) -> Option<&Path> {
+    path.parent().filter(|parent| {
+        path.file_name().is_some_and(|name| name == "pipeline.yaml")
+            && parent.parent().is_some_and(is_pipelines)
+    })
+}
+
+/// The name a pipeline file goes by: its folder's, or its own when it is written as one file.
+fn pipeline_name(path: &Path) -> String {
+    let named = match own_folder(path) {
+        Some(folder) => folder.file_name(),
+        None if path.parent().is_some_and(is_pipelines) => path.file_stem(),
+        None => path.parent().and_then(Path::file_name),
+    };
+    named
         .and_then(|name| name.to_str())
         .unwrap_or_default()
         .to_owned()
@@ -411,15 +431,12 @@ fn plan_pipeline(dir: &Path, target: &str) -> Result<Removal, Refusal> {
     }
 
     // A pipeline another one reads from stays until that input is gone.
-    let folder = path.parent().filter(|parent| {
-        path.file_name().is_some_and(|name| name == "pipeline.yaml")
-            && parent
-                .parent()
-                .and_then(Path::file_name)
-                .is_some_and(|name| name == "pipelines")
-    });
-    if let Some(folder) = folder {
-        let mut names = vec![folder_name(&path)];
+    let folder = own_folder(&path);
+    let listing = folder
+        .and_then(Path::parent)
+        .or_else(|| path.parent().filter(|parent| is_pipelines(parent)));
+    if let Some(listing) = listing {
+        let mut names = vec![pipeline_name(&path)];
         names.extend(
             document
                 .get("id")
@@ -433,7 +450,7 @@ fn plan_pipeline(dir: &Path, target: &str) -> Result<Removal, Refusal> {
                     .map(|stage| stage.id.to_owned()),
             );
         }
-        for other in folder.parent().map(pipeline_files).unwrap_or_default() {
+        for other in pipeline_files(listing) {
             if other == path {
                 continue;
             }
@@ -461,7 +478,7 @@ fn plan_pipeline(dir: &Path, target: &str) -> Result<Removal, Refusal> {
     let id = document
         .get("id")
         .and_then(Value::as_str)
-        .map_or_else(|| folder_name(&path), str::to_owned);
+        .map_or_else(|| pipeline_name(&path), str::to_owned);
     let mut removal = Removal {
         delete: vec![path.clone()],
         ..Removal::default()
@@ -540,7 +557,7 @@ fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
             ))
         })?;
         if uses(&document, &path, id, &manifest) {
-            users.push(folder_name(&path));
+            users.push(pipeline_name(&path));
         }
     }
     if !users.is_empty() {

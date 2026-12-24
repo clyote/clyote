@@ -27,7 +27,7 @@ cargo build -p clyote --release   # target/release/clyote, the default features,
 
 A transform pipeline with a `files` source reads the Parquet objects under each stream's prefix that it has
 not consumed yet, runs one SQL file per output table over them, and commits each output table. Nothing else has
-to run first. A complete bundle is a manifest for the files source and a Pipeline that holds the destination and one stage under `transform`, side by side:
+to run first. A complete project is a manifest for the files source and a Pipeline that holds the destination and one stage under `transform`, side by side:
 
 ```text
 manifests/raw-orders/manifest.yaml
@@ -176,13 +176,15 @@ Its bucket then holds two areas under the prefix:
 ```text
 <prefix>/_clyote/control/pipelines/<pipeline_id>/commit-pointer.json   the commit pointer and the other control records
 <prefix>/_clyote/staging/<pipeline_id>/<run>/<attempt>/...        the committed objects the pointer names
-<prefix>/raw/<raw_path>/<raw_name>/dt=YYYY-MM-DD/part-*.parquet    the published copies (flat_parts)
+<prefix>/data/<raw_path>/<raw_name>/dt=YYYY-MM-DD/part-*.parquet   the published copies (flat_parts)
 ```
+
+A stream that an earlier release published stays in `<prefix>/raw/<raw_path>/<raw_name>/`.
 
 **Through a `view` source** (the committed view, with the commit guarantees). Copy `bucket` and `prefix` from the
 origin Pipeline's `destination.config`, and name each stream by the origin manifest's stream name, which is also the
 relation the SQL reads. `layout`, `raw_path` and `raw_name` play no part: the view reads the objects the pointer
-names, never the `raw/` copies.
+names, never the published copies.
 
 ```yaml
 # manifests/herbarium-view/manifest.yaml, over a pipeline that writes with output.prefix: herbarium
@@ -202,7 +204,7 @@ commits nothing and fails nothing. A run that is idle while the origin is busy u
 The origin's committed schema is checked for the `_clyote_*` control columns through the wrappers its
 destination adds (date partitioning, and the write mode of a stream that sets its own).
 
-**Through `files`** (any Parquet under a prefix, here the published copies). Point the stream's `path` at the raw
+**Through `files`** (any Parquet under a prefix, here the published copies). Point the stream's `path` at the published
 folder of one stream, give it the name the SQL reads, and a primary key, which a deduplicating destination
 requires: the raw-id column the origin wrote is the natural one.
 
@@ -213,7 +215,7 @@ kind: files
 format: parquet
 streams:
   - name: survey_details_query   # the relation the example SQL reads
-    path: gs://example-bucket/herbarium/raw/herbarium/surveys/
+    path: gs://example-bucket/herbarium/data/herbarium/surveys/
     primary_key:
       - _clyote_raw_id
 ```
@@ -257,10 +259,10 @@ transform:
 ```
 
 - **What a stage reads.** `inputs` lists the streams, and is always written: it is never filled from `streams`. Each
-  input is a stream of this Pipeline (`stream: tickets`), or a stream of another Pipeline of the same bundle that
+  input is a stream of this Pipeline (`stream: tickets`), or a stream of another Pipeline of the same project that
   writes to the same destination store and prefix (`pipeline: customers-raw`, `stream: customers` and `as: crm_customers`).
   `stage: tickets-mask` with `table: tickets_masked` reads a table that another stage of the same file wrote. Each input is a relation named by `as`,
-  else by its stream. An input that is not in the bundle, does not select the stream, or is written elsewhere is refused
+  else by its stream. An input that is not in the project, does not select the stream, or is written elsewhere is refused
   with `CLY-STAGE-INPUT-ELSEWHERE`.
 - **Where it reads.** A stage reads the committed view of its Pipeline: the Pipeline's own `id`, its destination's
   store, its `output.prefix` and its format. The Pipeline must have committed first. The destination is `gcs` or
@@ -270,12 +272,14 @@ transform:
   ([Replacing the tables of a stage](#replacing-the-tables-of-a-stage)). `outputs.<table>.schema` is the table's JSON schema. The stage's `output` holds placement
   (`prefix`, `table_prefix`, `raw_path`, `date_partitioning`, `events`) and the `schema_drift` policy of its tables (see
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
+  With `layout: flat_parts`, the files of a table are in `data/<pipeline id>/<table>/`, beside the tables of the Pipeline
+  (see [Where the files are](../reference/destinations/local.md#where-the-files-are)).
 - **Upgrading from 0.1.7.** The stage's pipeline `<stage>` and each output pipeline `<stage>--<table>` hold data of
   output contract version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate
   <file>`, given the document that declares the stage, has moved them (see
   [Stages](../reference/output-contract.md#stages)). The run checks every output before it reads or queries anything.
 - **The stage id names the state.** The pointer is `pipelines/<stage id>/commit-pointer.json`, in the control store
-  of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the bundle
+  of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the project
   (`CLY-STAGE-ID-TAKEN`). Editing a stage does not change what identifies the extraction.
 
 `clyote run`, `clyote validate pipeline`, `clyote sample`, `clyote status`, `clyote show pipeline` and `clyote serve --rules` take one
@@ -291,7 +295,7 @@ A Pipeline whose source is a `view` or a `files` source (the sections above) hol
 then reads the source as it is, and its id may be the Pipeline's `id`. Its `inputs` name streams of that source, which
 the Pipeline selects in `streams`, and may not name another Pipeline. The schema of an input stream is optional: a stream
 item of `streams` may carry a `schema`, which `clyote validate` plans the SQL against when it is complete.
-Inside one bundle, a `view` Pipeline with a stage whose origin is another Pipeline of the bundle on the same store is
+Inside one project, a `view` Pipeline with a stage whose origin is another Pipeline of the project on the same store is
 refused with `CLY-STAGE-BELONGS-IN-ORIGIN`: the stage is written in the Pipeline it reads.
 
 ### `clyote run` runs the stages
@@ -428,7 +432,7 @@ clyote run orders-view.orders-view --idempotency-key "orders-view-${RUN_DATE}" -
 ```
 
 `run PIPELINE.STAGE` runs one stage over what is committed, without extracting. It takes the same document as `clyote run`: a Pipeline whose `source` and `destination` blocks name
-their manifests in the bundle. The Pipeline must hold a
+their manifests in the project. The Pipeline must hold a
 `transform` stage. A stage of a Pipeline that extracts writes to a `gcs` or `local` destination; a stage over a `files`
 or `view` source also writes to the other destinations [A transform stage](#a-transform-stage) lists, DuckDB among them.
 
@@ -857,13 +861,17 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   pointer exists with no mark, because a plain pipeline already has that name, or that another transform marked,
   is refused with `CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE`. Outputs written before the mark existed are refused the
   same way, and need their ID marked by hand or a new pipeline ID.
-- A new pipeline ID over an older pipeline's raw folder is refused, not merged. With `layout: flat_parts`, each
-  output publishes into `raw/<raw_path>/<table>/`, and the first output that publishes there owns the folder
-  (`owners/<raw_path>/<table>.json` names its output pipeline ID). A new pipeline ID gives every output a new
-  ID, so its output run finds the folder owned by the old ID and stops before it writes, and the input run fails in
-  its deduplicating finish with `CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED` (failure kind `configuration`). The marker is
-  not relaxed, because two pipelines publishing into one folder would mix their parts. Set a `raw_path` of its own
-  in the new destination, or keep the old pipeline ID.
+- Two outputs never publish into one folder. With `layout: flat_parts`, the first output that publishes into a folder
+  owns it (`owners/<raw_path>/<table>.json` names its output pipeline ID), and an output that finds it owned takes the
+  folder of its stage, `data/<pipeline id>/<stage id>/<table>/`. A table that an earlier release published stays in
+  `raw/<stage id>--<table>/<table>/`.
+- A new pipeline ID over an older pipeline's published `raw_path` is refused, not merged. When the stage writes
+  `output.raw_path`, each output publishes into `data/<raw_path>/<table>/` (`raw/` for what an earlier release
+  published). A new pipeline ID gives every output a new ID, so its output run finds the folder owned by the old ID and
+  stops before it writes, and the input run fails in its deduplicating finish with
+  `CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED` (failure kind `configuration`). The marker is not relaxed, because two
+  pipelines publishing into one folder would mix their parts. Set a `raw_path` of its own in the new destination, or
+  keep the old pipeline ID.
 - The input run's lease is renewed before each query, before each output's conversion and before each output run.
   Each query runs for at most the time its lease leaves, less a sixth of the lease; a query that passes it stops the
   stage with `CLY-TRANSFORM-STAGE-TIMEOUT` before any commit, so a window cannot fail forever as a lost lease. A

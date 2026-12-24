@@ -114,6 +114,15 @@ mod ports {
             self.store.holds_former_name_store(pipeline_id, timeout)
         }
 
+        fn confirm_place(
+            &mut self,
+            pipeline_id: &str,
+            timeout: Duration,
+        ) -> Result<(), CommitError> {
+            let timeout = self.commit_timeout(timeout)?;
+            self.store.confirm_place(pipeline_id, timeout)
+        }
+
         fn read(
             &mut self,
             path: &str,
@@ -204,11 +213,11 @@ mod ports {
     }
 }
 
-#[cfg(feature = "gcs")]
+#[cfg(any(feature = "gcs", feature = "localfs"))]
 mod published {
     use super::Bounded;
     use clyote_core::commit::{CommitError, ObjectRef, StagedListing};
-    use clyote_gcs::flat_parts::PublishedObjectPort;
+    use clyote_object_store::flat_parts::PublishedObjectPort;
     use std::time::Duration;
 
     impl<D: PublishedObjectPort + ?Sized> PublishedObjectPort for Bounded<&mut D> {

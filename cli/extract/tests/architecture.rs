@@ -321,6 +321,11 @@ const ALLOWED_EDGES: &[(&str, &str, &str)] = &[
         "permanent: Databricks uses the shared hardened HTTP builder",
     ),
     (
+        "clyote-local",
+        "clyote-object-store",
+        "permanent: the local destination publishes its readable folders with the publication of the shared object store, over files",
+    ),
+    (
         "clyote-gcs",
         "clyote-object-store",
         "permanent: the Cloud Storage destination runs the shared object store, which is generic over the storage client port",
@@ -515,6 +520,11 @@ const ALLOWED_EDGES: &[(&str, &str, &str)] = &[
 /// Adapter-to-adapter edges that exist only in `[dev-dependencies]`: a test builds against another
 /// adapter's parts or fixtures, which the product does not link.
 const ALLOWED_DEV_EDGES: &[(&str, &str, &str)] = &[
+    (
+        "clyote-postgres",
+        "clyote-object-store",
+        "permanent: the server test of a control location in PostgreSQL opens the object store of a bucket with that store declared for its records, to prove what is deleted in both",
+    ),
     (
         "clyote-sheets",
         "clyote-local",
@@ -898,18 +908,6 @@ const CLI_TYPE_LITERAL_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
         "bigquery",
         1,
         "follow-up: let a destination type's runtime give the reason it takes no part in a repair",
-    ),
-    (
-        "cli/extract/src/commands/mod.rs",
-        "bigquery",
-        1,
-        "follow-up: let the destination registry say whether a type keeps its control records in Cloud Storage",
-    ),
-    (
-        "cli/extract/src/commands/mod.rs",
-        "gcs",
-        1,
-        "follow-up: let the destination registry say whether a type keeps its control records in Cloud Storage",
     ),
 ];
 
@@ -4792,6 +4790,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "attachments",
     "candidate",
     "commit",
+    "config_versions",
     "cursor_notes",
     "date_partitioning",
     "dedup",
@@ -4833,6 +4832,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "execution::unanswered",
     "expression",
     "file_download",
+    "home",
     "ignored_streams",
     "insecure_http",
     "interval",
@@ -4861,6 +4861,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "secret_paths",
     "schema_drift",
     "secrets",
+    "settings",
     "source_identity",
     "sources",
     "strict_json",
@@ -5002,6 +5003,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::attachments",
     "clyote_core::candidate",
     "clyote_core::commit",
+    "clyote_core::config_versions",
     "clyote_core::date_partitioning",
     "clyote_core::dedup",
     "clyote_core::destinations",
@@ -5019,6 +5021,8 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::events",
     "clyote_core::execution",
     "clyote_core::file_download",
+    // A local store and a configuration name are read from the folder on this machine.
+    "clyote_core::home",
     "clyote_core::load_pipeline",
     "clyote_core::load_pipeline_stream",
     "clyote_core::load_pipeline_with_family",
@@ -5037,6 +5041,8 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::secrets",
     "clyote_core::serve_auth",
     "clyote_core::serve_contract",
+    // The telemetry of a process reads the folder's `settings.yaml`.
+    "clyote_core::settings",
     "clyote_core::sources",
     "clyote_core::stage_inputs",
     "clyote_core::telemetry",
@@ -6415,6 +6421,12 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
         "clyote_formats",
         1,
         "pending: route format writes through runtime",
+    ),
+    (
+        "cli/enrich/src/ledger.rs",
+        "clyote_destinations",
+        1,
+        "permanent: a token ledger in a bucket takes the account settings a Pipeline bundle address takes",
     ),
     (
         "cli/enrich/src/models.rs",

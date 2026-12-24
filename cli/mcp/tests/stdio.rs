@@ -3520,6 +3520,51 @@ fn every_destructive_tool_refuses_without_the_typed_confirmation() {
     session.finish();
 }
 
+/// Starting a whole Pipeline over is another consent than resetting one stream: neither text
+/// stands for the other, and both reach the command only with their own.
+#[test]
+fn reset_state_takes_its_own_confirmation_to_start_over() {
+    let dir = scenario_dir("reset-start-over");
+    write_reset_project(&dir.join("work"));
+    let mut session = Session::start(&dir, &["--allow-effects"], &[]);
+    // A reset names one stream and a start over none.
+    let with = |start_over: bool, confirm: &str| {
+        let mut arguments = json!({
+            "pipeline": "pipelines/pipeline.yaml",
+            "start_over": start_over,
+            "confirm": confirm,
+        });
+        if !start_over {
+            arguments["stream"] = json!("items");
+        }
+        arguments
+    };
+    let mut both = with(true, "orders:start_over");
+    both["stream"] = json!("items");
+    let refused = session.call("reset_state", both);
+    assert_eq!(refusal_codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"]);
+    assert_no_child_ran(&refused);
+    for arguments in [
+        with(true, "orders:state_reset:items"),
+        with(true, "orders:state_reset"),
+        with(false, "orders:start_over"),
+    ] {
+        let refused = session.call("reset_state", arguments.clone());
+        assert_eq!(
+            refusal_codes(&refused),
+            ["CLY-MCP-CONFIRM-REQUIRED"],
+            "{arguments}"
+        );
+        assert_no_child_ran(&refused);
+    }
+    let ran = session.call("reset_state", with(true, "orders:start_over"));
+    assert!(
+        ran["structuredContent"]["exit_code"].is_number(),
+        "the confirmed call reaches clyote: {ran}"
+    );
+    session.finish();
+}
+
 /// `ops_migrate` rewrites committed data, so it takes the typed confirmation of the destructive
 /// class and spends the bound on destructive calls. A plan changes nothing: it needs neither,
 /// and it reaches the command, which stops where it needs a store that holds the Pipeline.
@@ -3748,6 +3793,20 @@ fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
             "{allowed}: {reply}"
         );
     }
+    // A Pipeline written as one file is listed by `list_pipelines` when it is on the list, as
+    // itself or through a link to one that is.
+    let reply = session.call("list_pipelines", json!({"dir": "."}));
+    let paths: Vec<&str> = reply["structuredContent"]["output"]["pipelines"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"))
+        .iter()
+        .filter_map(|entry| entry["path"].as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        ["pipelines/alias.yaml", "pipelines/pipeline.yaml"],
+        "{reply}"
+    );
     for refused in ["pipelines/other-pipeline.yaml", "pipelines/sneaky.yaml"] {
         for (tool, arguments) in [
             ("validate", json!({"pipeline": refused})),

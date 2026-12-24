@@ -420,6 +420,7 @@ fn collect(workspace: &Workspace, now_days: i64, delete: bool) -> LocalFilesGarb
                 raw_path: PIPELINE,
                 file_streams: &streams,
                 selected_keys: &selected,
+                data_root: None,
             },
             Utc::now() + chrono::Duration::days(now_days),
             &options,

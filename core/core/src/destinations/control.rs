@@ -13,7 +13,9 @@ use crate::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, VersionedObject,
 };
 
-use super::ControlRequest;
+use crate::execution::SecretBackend;
+
+use super::{ControlLocation, ControlRequest, DestinationStore, StoreAccess};
 
 /// What the caller will do with the store it asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +40,17 @@ pub enum ControlOpenError {
     Invalid(&'static str),
     /// The store could not be reached or is not a control store of this destination.
     Unavailable,
+}
+
+impl ControlOpenError {
+    /// The refusal of a command for the code a `control` location answered with.
+    #[must_use]
+    pub fn of_code(code: &'static str) -> Self {
+        match code {
+            "destination_connection_failed" => Self::Unavailable,
+            code => Self::Invalid(code),
+        }
+    }
 }
 
 /// An open control store and a description of where it is, for messages that must say where the
@@ -75,6 +88,40 @@ impl CommitControlPort for ControlHandle {
         self.store.holds_former_name_store(pipeline_id, timeout)
     }
 
+    fn keeps_records_only(&mut self) {
+        self.store.keeps_records_only();
+    }
+
+    fn recorded_elsewhere(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.store
+            .recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
+    }
+
+    fn records_lost(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.store.records_lost(pipeline_id, prefix, adopt, timeout)
+    }
+
+    fn refuse_other_data(
+        &mut self,
+        pipeline_id: &str,
+        prefixes: &[Option<String>],
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        self.store.refuse_other_data(pipeline_id, prefixes, timeout)
+    }
+
     fn read(
         &mut self,
         path: &str,
@@ -101,6 +148,10 @@ impl CommitControlPort for ControlHandle {
     ) -> Result<CasResult, CommitError> {
         self.store
             .compare_and_swap(path, expected_generation, bytes, timeout)
+    }
+
+    fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
+        self.store.confirm_place(pipeline_id, timeout)
     }
 
     fn supervise_lease(
@@ -171,18 +222,105 @@ pub fn supports_control_store(destination_type: &str) -> bool {
         .is_some_and(|registration| registration.contract.supports_control_store())
 }
 
-/// Open the control store the run of `request.loaded` writes, through the contract registered for
-/// its destination type. `Ok(None)` is a destination whose control store does not exist yet: no run
+/// Whether the registered contract of `destination_type` writes its data and control records to
+/// this machine's disk. Pure offline check.
+pub fn keeps_control_on_this_machine(destination_type: &str) -> bool {
+    super::registered(destination_type)
+        .is_some_and(|registration| registration.contract.keeps_control_on_this_machine())
+}
+
+/// The `control` location a destination document declares, when it declares one that reads.
+fn declared_location(destination: &[u8]) -> Option<ControlLocation> {
+    let document = super::destination_document(destination)?;
+    ControlLocation::parse(&document).ok().flatten()
+}
+
+/// Whether the control records of a destination can be opened: its type opens a control store, or
+/// its document declares a `control` location. Offline.
+pub fn has_control_store(destination_type: &str, destination: &[u8]) -> bool {
+    supports_control_store(destination_type) || declared_location(destination).is_some()
+}
+
+/// Open the control store the run of `request.loaded` writes: through the contract registered for
+/// its destination type, or, for a type whose target keeps no control records, at the `control`
+/// location its document declares. `Ok(None)` is a control store that does not exist yet: no run
 /// has initialized it, so there is no pipeline to inspect.
 ///
 /// # Errors
-/// [`ControlOpenError::Unsupported`] for a type that is unregistered or registered no opener.
+/// [`ControlOpenError::Unsupported`] for a type that is unregistered, or that registered no opener
+/// and declares no `control` location.
 pub fn open_control(
     request: ControlRequest<'_>,
 ) -> Result<Option<ControlHandle>, ControlOpenError> {
     let registration =
         super::registered(&request.loaded.destination_type).ok_or(ControlOpenError::Unsupported)?;
-    registration.contract.open_control(request)
+    // So that a report of this command names no run record beside the data when the records
+    // are elsewhere.
+    super::note_declared_place(
+        &request.loaded.pipeline_id,
+        &request.loaded.destination_type,
+        &request.loaded.destination_bytes,
+    );
+    if super::control_place_missing(
+        &request.loaded.destination_type,
+        &request.loaded.destination_bytes,
+        request.configured_bucket.as_deref(),
+    ) {
+        return Err(ControlOpenError::Invalid(super::CONTROL_PLACE_REQUIRED));
+    }
+    if registration.contract.supports_control_store() {
+        // A type whose runs name a control bucket opens the place its `control` block names
+        // instead. An object store opens its own, which holds the data, and routes the records.
+        if registration
+            .contract
+            .configured_control_bucket_type()
+            .is_some()
+            && let Some(location) = super::declared_place(
+                &request.loaded.destination_type,
+                &request.loaded.destination_bytes,
+            )
+        {
+            super::control_bucket_for(
+                &request.loaded.destination_type,
+                &request.loaded.destination_bytes,
+                request.configured_bucket.clone(),
+            )
+            .map_err(ControlOpenError::Invalid)?;
+            return open_declared(&location, request);
+        }
+        return registration.contract.open_control(request);
+    }
+    let location = declared_location(&request.loaded.destination_bytes)
+        .ok_or(ControlOpenError::Unsupported)?;
+    open_declared(&location, request)
+}
+
+/// Opens a declared location with the access asked for. Only [`ControlAccess::CreateOrWrite`]
+/// creates a store that is not there.
+pub(super) fn find_declared(
+    location: &ControlLocation,
+    secrets: &mut dyn SecretBackend,
+    access: ControlAccess,
+) -> Result<Option<DestinationStore>, &'static str> {
+    Ok(match access {
+        ControlAccess::ReadOnly => location.find(secrets, StoreAccess::ExistingOnly)?,
+        // A directory opened as it is cannot be written, so a store that is there is opened
+        // again as the run opens it.
+        ControlAccess::ReadWrite => match location.find(secrets, StoreAccess::ExistingOnly)? {
+            None => None,
+            Some(_) => location.find(secrets, StoreAccess::Create)?,
+        },
+        ControlAccess::CreateOrWrite => location.find(secrets, StoreAccess::Create)?,
+    })
+}
+
+fn open_declared(
+    location: &ControlLocation,
+    request: ControlRequest<'_>,
+) -> Result<Option<ControlHandle>, ControlOpenError> {
+    let store = find_declared(location, request.secrets, request.access)
+        .map_err(ControlOpenError::of_code)?;
+    Ok(store.map(|store| ControlHandle::new(store, location.describe())))
 }
 
 #[cfg(test)]

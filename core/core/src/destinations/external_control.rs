@@ -4,8 +4,8 @@
 //! The rows of such a destination go to its target. The commit pointer, the run lease, the cursor
 //! of every incremental stream and the receipt of every run go to a **control location**: the
 //! store of another destination type that offers the commit control port with a conditional write
-//! (an object store, or a directory). The run is the shared commit protocol, so the lease, the
-//! fence and the cursor advance are the ones the object destinations use.
+//! (an object store, a directory or a database table). The run is the shared commit protocol, so
+//! the lease, the fence and the cursor advance are the ones the object destinations use.
 //!
 //! The target is written before the pointer moves. A pointer write that then fails leaves the
 //! rows in the target and the cursor where it was, and the retry sends them again: the delivery
@@ -43,12 +43,21 @@ pub const CONTROL_FIELD: &str = "control";
 /// The destination document field that holds the secret reference the control location needs.
 pub const CONTROL_SECRET_FIELD: &str = "control_secret";
 
+/// The port of a `control` block in a database that names none.
+const DATABASE_PORT: u64 = 5432;
+
+/// The schema of a `control` block in a database that names none: the one published
+/// configuration takes too. A database destination has a default of its own.
+pub const CONTROL_DATABASE_SCHEMA: &str = crate::product::NAME;
+
 /// The time one call to the control store may take.
 const IO: Duration = Duration::from_secs(30);
 
 /// The field of the control block that names the namespace of the store, by the field name the
-/// destination type of the location uses for it: a bucket, a container or a directory.
-const NAMESPACE_FIELDS: [&str; 3] = ["bucket", "container", "path"];
+/// destination type of the location uses for it: a bucket, a container, a directory or a database.
+/// The runtime of the type says which of them it takes
+/// ([`super::DestinationRuntime::check_control_location`]).
+const NAMESPACE_FIELDS: [&str; 4] = ["bucket", "container", "path", "database"];
 
 /// Where the control records of a destination are kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,11 +147,92 @@ impl ControlLocation {
         &self.destination_type
     }
 
-    /// Whether the destination type of the location is registered in this build and opens a
-    /// control store. Offline: it opens nothing.
+    /// The schema of a location in a database: `target_schema`, or the one a block that names
+    /// none takes.
     #[must_use]
-    pub fn is_available(&self) -> bool {
-        super::runtime(&self.destination_type).is_some_and(|runtime| runtime.opens_store())
+    pub fn database_schema(&self) -> &str {
+        self.document
+            .get("target_schema")
+            .and_then(Value::as_str)
+            .unwrap_or(CONTROL_DATABASE_SCHEMA)
+    }
+
+    /// The bucket the location names, when it is a bucket of the store `bucket_type` and has no
+    /// prefix: the same place a configured control bucket of that name is.
+    #[must_use]
+    pub fn bucket_of(&self, bucket_type: &str) -> Option<&str> {
+        (self.destination_type == bucket_type && self.prefix.trim_matches('/').is_empty())
+            .then_some(self.namespace.as_str())
+    }
+
+    /// The name of this control deployment, where a destination names its tables after it: the
+    /// bucket a configured control bucket would give, else a name derived from the place. It does
+    /// not follow the address of a server, so a server that moves keeps the name.
+    #[must_use]
+    pub fn deployment_scope(&self, bucket_type: &str) -> String {
+        if let Some(bucket) = self.bucket_of(bucket_type) {
+            return bucket.to_owned();
+        }
+        let setting = |field: &str| {
+            self.document
+                .get(field)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        };
+        let schema = match setting("target_schema") {
+            "" if self.document.get("database").is_some() => CONTROL_DATABASE_SCHEMA,
+            schema => schema,
+        };
+        let place = [
+            self.destination_type.as_str(),
+            &self.namespace,
+            self.prefix.trim_matches('/'),
+            schema,
+            setting("account"),
+        ]
+        .join("\n");
+        let digest = crate::digest::sha256_hex(place);
+        format!(
+            "{}-control-{}",
+            crate::product::NAME,
+            &digest[..32.min(digest.len())]
+        )
+    }
+
+    /// Whether the location is usable: its destination type is in this build and keeps a control
+    /// store, and its settings are those of that type. Offline: it opens nothing.
+    ///
+    /// # Errors
+    /// The path in the destination document and a stable message.
+    pub fn check(&self) -> Result<(), (&'static str, &'static str)> {
+        self.check_address()?;
+        let Some(runtime) =
+            super::runtime(&self.destination_type).filter(|runtime| runtime.opens_store())
+        else {
+            return Err((
+                "/control/type",
+                super::not_compiled(&self.destination_type).unwrap_or(
+                    "The control location names a destination type that this build does not provide or that keeps no control store.",
+                ),
+            ));
+        };
+        runtime.check_control_location(&self.document)
+    }
+
+    /// Refuse an `endpoint` that holds more than the address of a server, whether or not this
+    /// build has the store: no client takes it, and a credential written there would stay in the
+    /// document. The value is not repeated.
+    ///
+    /// # Errors
+    /// The path in the destination document and a stable message.
+    pub(crate) fn check_address(&self) -> Result<(), (&'static str, &'static str)> {
+        match self.document.get("endpoint").and_then(Value::as_str) {
+            Some(endpoint) if endpoint.contains(['@', '?', '#']) => Err((
+                "/control/endpoint",
+                "endpoint is the address of a server with no user, password, query or fragment.",
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// The reference of the secret the location needs, when it names one.
@@ -162,17 +252,79 @@ impl ControlLocation {
         )
     }
 
+    /// What names the place, for the record kept beside a destination's data: the type, the
+    /// bucket, container or database with its server and schema, the storage account and the
+    /// prefix. No credential, no user name and no address of an object store. A value written
+    /// out and the same value left to its default name one place, and so do two spellings of a
+    /// server name in upper and lower case. A database always says its schema.
+    #[must_use]
+    pub fn place(&self) -> Value {
+        let mut place = Map::new();
+        place.insert("type".to_owned(), self.destination_type.clone().into());
+        let setting = |field: &str| {
+            self.document
+                .get(field)
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+        };
+        for (field, name) in [
+            ("bucket", "bucket"),
+            ("container", "container"),
+            ("account", "account"),
+            ("database", "database"),
+        ] {
+            if let Some(value) = setting(field) {
+                place.insert(name.to_owned(), value.into());
+            }
+        }
+        if let Some(host) = setting("host") {
+            place.insert("host".to_owned(), host.to_ascii_lowercase().into());
+        }
+        if let Some(port) = self
+            .document
+            .get("port")
+            .and_then(Value::as_u64)
+            .filter(|port| *port != DATABASE_PORT)
+        {
+            place.insert("port".to_owned(), port.into());
+        }
+        if let Some(schema) = setting("target_schema")
+            .or_else(|| setting("database").map(|_| CONTROL_DATABASE_SCHEMA))
+        {
+            place.insert("schema".to_owned(), schema.into());
+        }
+        let prefix = self.prefix.trim_matches('/');
+        if !prefix.is_empty() {
+            place.insert("prefix".to_owned(), prefix.into());
+        }
+        Value::Object(place)
+    }
+
     /// Open the store of the location through the runtime registered for its type.
     ///
     /// # Errors
     /// The stable code of the failure: `destination_control_unavailable` when the type has no
-    /// runtime that opens a store, `secret_unavailable` when the secret cannot be read, and the
-    /// code the runtime reports otherwise.
+    /// runtime that opens a store or the store is not there, `secret_unavailable` when the secret
+    /// cannot be read, and the code the runtime reports otherwise.
     pub fn open(
         &self,
         secrets: &mut dyn SecretBackend,
         access: StoreAccess,
     ) -> Result<DestinationStore, &'static str> {
+        self.find(secrets, access)?
+            .ok_or("destination_control_unavailable")
+    }
+
+    /// As [`Self::open`], with `None` for a store that does not exist yet and that
+    /// [`StoreAccess::ExistingOnly`] does not create.
+    ///
+    /// # Errors
+    /// As [`Self::open`].
+    pub fn find(
+        &self,
+        secrets: &mut dyn SecretBackend,
+        access: StoreAccess,
+    ) -> Result<Option<DestinationStore>, &'static str> {
         let runtime = super::runtime(&self.destination_type)
             .filter(|runtime| runtime.opens_store())
             .ok_or("destination_control_unavailable")?;
@@ -188,18 +340,23 @@ impl ControlLocation {
             Ok(Box::new(ResolvedSecrets(resolved.clone())))
         };
         runtime
-            .open_store(StoreRequest {
+            .open_control_store(StoreRequest {
                 destination_bytes: &bytes,
                 bucket: &self.namespace,
                 prefix: &self.prefix,
                 access,
                 secrets: &factory,
             })
+            .map(|store| {
+                store.map(|mut store| {
+                    store.keeps_records_only();
+                    store
+                })
+            })
             .map_err(|refusal| match refusal {
                 StoreRefusal::Unsupported => "destination_control_unavailable",
                 StoreRefusal::Failed(code) => code,
-            })?
-            .ok_or("destination_control_unavailable")
+            })
     }
 }
 
@@ -519,6 +676,27 @@ pub struct PublicationFacts<'a> {
     pub cursor_checkpoints: &'a BTreeMap<usize, commit::CursorCheckpoint>,
     /// How long the write to the target may take.
     pub budget: Duration,
+}
+
+/// The shortest `limits.deadline_seconds` of a run whose control records are at a declared location:
+/// the run keeps the time of one control call for its receipt and its pointer.
+pub const MIN_CONTROLLED_DEADLINE_SECONDS: u64 = IO.as_secs() + 1;
+
+/// What a Pipeline is told whose deadline leaves such a run no time to read.
+const SHORT_DEADLINE: &str = "With a control block, limits.deadline_seconds must be at least 31: a run keeps 30 seconds of it to write the receipt and move the pointer.";
+
+/// The refusal of a deadline too short for a destination that runs under its declared control
+/// location: the path in the Pipeline and the message. `None` for any other destination.
+#[must_use]
+pub fn controlled_deadline_problem(
+    destination_type: &str,
+    destination: &Value,
+    deadline_seconds: u64,
+) -> Option<(&'static str, &'static str)> {
+    (deadline_seconds < MIN_CONTROLLED_DEADLINE_SECONDS
+        && destination.get(CONTROL_FIELD).is_some()
+        && !super::supports_control_store(destination_type))
+    .then_some(("/limits/deadline_seconds", SHORT_DEADLINE))
 }
 
 /// The lease policy of a run under a declared control location. The lease outlives the run
@@ -959,6 +1137,90 @@ mod tests {
 
     use super::*;
     use crate::execution::ExecutionReport;
+
+    #[test]
+    fn a_recorded_place_holds_no_user_name_and_no_secret() {
+        // Built directly: `parse` checks a reference against the syntaxes of the whole process.
+        let location = ControlLocation {
+            destination_type: "records_db".to_owned(),
+            namespace: "state".to_owned(),
+            prefix: "/team/".to_owned(),
+            document: serde_json::json!({
+                "type": "records_db", "host": "db.example.com", "port": 6000,
+                "database": "state", "username": "writer", "target_schema": "ledger",
+                "ssl_mode": "verify-full", "endpoint": "https://user:pw@example.com",
+                "secret": "env:RECORDS_PASSWORD"
+            }),
+            secret: Some("env:RECORDS_PASSWORD".to_owned()),
+        };
+        assert_eq!(
+            location.place(),
+            serde_json::json!({
+                "type": "records_db", "host": "db.example.com", "port": 6000,
+                "database": "state", "schema": "ledger", "prefix": "team"
+            })
+        );
+    }
+
+    #[test]
+    fn a_default_written_out_names_the_same_place_as_one_left_out() {
+        let place = |document: Value| {
+            ControlLocation {
+                destination_type: "postgres".to_owned(),
+                namespace: "state".to_owned(),
+                prefix: String::new(),
+                document,
+                secret: None,
+            }
+            .place()
+        };
+        assert_eq!(
+            place(serde_json::json!({"host": "db.example.com", "database": "state"})),
+            place(serde_json::json!({
+                "host": "DB.Example.com", "database": "state", "port": 5432,
+                "target_schema": "clyote"
+            })),
+        );
+        // The record says the schema, so that nobody has to know the default to find it.
+        assert_eq!(
+            place(serde_json::json!({"host": "db.example.com", "database": "state"})),
+            serde_json::json!({
+                "type": "postgres", "host": "db.example.com", "database": "state",
+                "schema": "clyote"
+            })
+        );
+        // Another server on the same host is another place.
+        assert_ne!(
+            place(serde_json::json!({"host": "db.example.com", "database": "state"})),
+            place(serde_json::json!({
+                "host": "db.example.com", "database": "state", "port": 5433
+            })),
+        );
+    }
+
+    /// Tables named after the deployment keep their names when the default schema is written out.
+    #[test]
+    fn a_default_written_out_keeps_the_name_of_the_deployment() {
+        let scope = |document: Value| {
+            ControlLocation {
+                destination_type: "postgres".to_owned(),
+                namespace: "state".to_owned(),
+                prefix: String::new(),
+                document,
+                secret: None,
+            }
+            .deployment_scope("gcs")
+        };
+        let named = scope(serde_json::json!({"database": "state"}));
+        assert_eq!(
+            named,
+            scope(serde_json::json!({"database": "state", "target_schema": "clyote"}))
+        );
+        assert_ne!(
+            named,
+            scope(serde_json::json!({"database": "state", "target_schema": "public"}))
+        );
+    }
 
     #[test]
     fn the_receipt_carries_the_windows_left_and_the_states_dropped_by_the_published_streams() {

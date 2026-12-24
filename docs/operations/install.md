@@ -17,6 +17,8 @@ The script downloads the archive of the system, checks it against the sha256 fil
 | `CLYOTE_DOWNLOAD_BASE` | Download from a mirror of the release downloads |
 | `--uninstall` | Remove the executable and the record the script wrote, if the executable did not change since |
 
+`--uninstall` leaves your work in place: `~/.clyote`, with your pipelines, manifests and the data of local runs, and the former `~/.config/clyote` when you have one. It also leaves the folders of your projects and every bucket and database. Remove them yourself when you no longer want them.
+
 The sha256 file comes from the same place as the archive, so it finds a damaged download, not a replaced release. To check who built an archive, verify its attestation with the [GitHub CLI](https://cli.github.com/):
 
 ```sh

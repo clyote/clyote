@@ -20,6 +20,7 @@ use crate::redact::Mask;
 use crate::report::{Shape, output_codes, report};
 
 mod catalog;
+mod config;
 mod environment;
 mod export;
 mod help;
@@ -33,6 +34,7 @@ mod run;
 mod summary;
 pub(crate) use catalog::TOOLS;
 use catalog::path_flag;
+use config::{list_config_versions, publish_config};
 pub(crate) use environment::{ChildEnvironment, command_for};
 use listing::list_pipelines;
 use maintenance::{
@@ -224,6 +226,8 @@ impl Tool {
         match self.name {
             _ if self.read_form().is_some_and(enabled) => Class::Read,
             "create_manifest" if enabled("from_registry") => Class::Writes("writes_files"),
+            // Every stream and stage, not one: its own consent.
+            "reset_state" if enabled("start_over") => deletes("start_over"),
             "create_manifest" | "detect_pagination" | "infer_schema"
                 if enabled(WRITE) && !enabled("plan") =>
             {
@@ -271,7 +275,8 @@ impl Tool {
             | "reset_state"
             | "ops_iceberg"
             | "ops_migrate"
-            | "enrich_taxonomy_propose" => Some("plan"),
+            | "enrich_taxonomy_propose"
+            | "publish_config" => Some("plan"),
             _ => None,
         }
     }
@@ -434,6 +439,12 @@ impl<'a> Arguments<'a> {
                 }
             }
         }
+        if tool.name == "publish_config"
+            && arguments.contains_key("version")
+            && arguments.contains_key("dir")
+        {
+            return Err(invalid("dir", "Not with `version`.".into()));
+        }
         // What a command takes only beside another argument.
         let needs: &[(&str, &str)] = match tool.name {
             "sample" => &[
@@ -498,6 +509,18 @@ impl<'a> Arguments<'a> {
                 if arguments.contains_key(name) {
                     return Err(invalid(name, "Not taken with `cache`.".to_owned()));
                 }
+            }
+        }
+        // A start over is of the whole Pipeline, and a reset is of one stream.
+        if tool.name == "reset_state" {
+            let start_over = arguments.get("start_over") == Some(&Value::Bool(true));
+            if start_over == arguments.contains_key("stream") {
+                let message = if start_over {
+                    "Not with `start_over`, which starts the whole Pipeline over."
+                } else {
+                    "Required without `start_over`."
+                };
+                return Err(invalid("stream", message.into()));
             }
         }
         if tool.name == "ops_history_index" {
@@ -661,6 +684,7 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
             server.allow_effects || !tool.class.has_effect() || tool.read_form().is_some()
         })
         .filter(|tool| missing_feature(server, tool).is_none())
+        .filter(|tool| config::not_started_for(&server.policy, tool.name).is_none())
         .filter(|tool| {
             tool.companion
                 .is_none_or(|companion| server.companions.get(companion).is_some())
@@ -767,8 +791,16 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         );
         return called;
     };
+    // A server with a config location reads its current version now, and the call keeps it.
+    let reading = tool.map_or(Ok(None), |tool| {
+        crate::location::enter(&server.policy, tool.name)
+    });
     // `pipeline` as NAME.PART: the call is read as one that gives the part by its argument.
-    let parts = tool.map_or(Ok(None), |tool| part::arguments(server, tool, arguments));
+    let parts = match (&reading, tool) {
+        (Ok(_), Some(tool)) => part::arguments(server, tool, arguments),
+        (Ok(_), None) => Ok(None),
+        (Err(refusal), _) => Err(refusal.clone()),
+    };
     let split = parts.as_ref().ok().and_then(Option::as_ref);
     let read = split.unwrap_or(arguments);
     let (mut called, refusal) = match (malformed, &parts) {
@@ -819,6 +851,10 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
             "",
             format!("{name} requires the {feature} feature in the installed executable."),
         ));
+    }
+    if let Some((how, fix)) = config::not_started_for(&server.policy, tool.name) {
+        let message = format!("This server was not started for `{name}`. {how}");
+        return refuse(Refusal::new(guard::NOT_ALLOWED, "", message).with_hint(fix));
     }
     let class = tool.class_for(arguments);
     if class.has_effect() && !server.allow_effects {
@@ -1463,6 +1499,52 @@ mod tests {
     use std::ffi::OsStr;
 
     #[test]
+    fn a_kept_pipeline_is_taken_by_name_from_the_config_location() {
+        let base =
+            std::env::temp_dir().join(format!("clyote-mcp-tools-keep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        // The files are in the location only: the working directory is empty.
+        let location = base.join("location");
+        std::fs::create_dir_all(base.join("work")).unwrap();
+        let document = |id: &str| {
+            format!(
+                "api_version: clyote/v1\nkind: pipeline\nid: {id}\nstreams:\n  - name: orders\n"
+            )
+        };
+        for id in ["orders", "other"] {
+            let folder = location.join("pipelines").join(id);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("pipeline.yaml"), document(id)).unwrap();
+        }
+        let text = location.display().to_string();
+        let mut policy = crate::guard::Policy::new(Vec::new(), Vec::new(), 1);
+        policy.location = Some(crate::guard::Address {
+            location: clyote_runtime::config_location::Location::parse(&text).unwrap(),
+            text,
+        });
+        let server = Server {
+            workdir: Workdir::open(&base.join("work")).unwrap(),
+            allow_effects: true,
+            clyote: crate::companion::beside("/nonexistent/clyote"),
+            companions: Default::default(),
+            feature_commands: Default::default(),
+            environment: Vec::new(),
+            mask: crate::redact::Mask::new(&[]),
+            running: Default::default(),
+            policy,
+            audit: None,
+        };
+        let _scope = crate::location::enter(&server.policy, "ops_clean").unwrap();
+        let tool = TOOLS.iter().find(|tool| tool.name == "ops_clean").unwrap();
+        let given = json!({"pipeline": "orders", "cache": true, "keep": ["other"]});
+        let arguments = Arguments::checked(tool, given.as_object().unwrap())
+            .unwrap_or_else(|refusal| panic!("{}", refusal.message));
+        guard::admit(&server, tool, &arguments, tool.class)
+            .unwrap_or_else(|refusal| panic!("{}", refusal.message));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
     fn a_span_names_the_effective_effect_of_a_conditional_tool() {
         let tool = |name| TOOLS.iter().find(|tool| tool.name == name);
         let arguments = |value: Value| value.as_object().unwrap().clone();
@@ -1532,6 +1614,17 @@ mod tests {
                 [(clyote_core::product::env::DOTENV, "off"), (names, "")]
             );
         }
+        // Every child gets the folder the server checks paths against.
+        let folder = OsStr::new(clyote_core::product::env::CONFIG_DIR);
+        for environment in [
+            ChildEnvironment::Probe,
+            ChildEnvironment::Clyote,
+            ChildEnvironment::Unkeyed,
+            ChildEnvironment::Status { cloud: false },
+            ChildEnvironment::Companion,
+        ] {
+            assert!(environment.allows(folder));
+        }
         let adc = OsStr::new("GOOGLE_APPLICATION_CREDENTIALS");
         assert!(ChildEnvironment::Companion.allows(adc));
         assert!(ChildEnvironment::Status { cloud: true }.allows(adc));
@@ -1545,6 +1638,10 @@ mod tests {
             "CLYOTE_TOKEN_LIMIT",
             "CLYOTE_TOKEN_LIMIT_PERIOD",
             "CLYOTE_TOKEN_LEDGER",
+            "CLYOTE_TOKEN_LEDGER_USERNAME",
+            "CLYOTE_TOKEN_LEDGER_SECRET",
+            "CLYOTE_TOKEN_LEDGER_SCHEMA",
+            "CLYOTE_TOKEN_LEDGER_SSL_MODE",
         ] {
             assert!(
                 ChildEnvironment::Companion.allows(OsStr::new(name)),
@@ -2588,6 +2685,12 @@ mod tests {
                 json!({"pipeline": "c", "step": "enrich", "confirm": "c:enrich"}),
                 "max_runs",
             ),
+            ("reset_state", json!({"pipeline": "c"}), "stream"),
+            (
+                "reset_state",
+                json!({"pipeline": "c", "stream": "s", "start_over": true}),
+                "stream",
+            ),
         ] {
             assert_eq!(
                 check(name, alone),
@@ -2624,6 +2727,8 @@ mod tests {
                 "run",
                 json!({"pipeline": "c", "step": "enrich", "max_runs": 1}),
             ),
+            ("reset_state", json!({"pipeline": "c", "stream": "s"})),
+            ("reset_state", json!({"pipeline": "c", "start_over": true})),
         ] {
             assert_eq!(check(name, given), Ok(()), "{name}");
         }
@@ -2661,6 +2766,13 @@ mod tests {
                 "repartition_apply",
             ),
             ("reset_state", json!({}), "state_reset"),
+            ("reset_state", json!({"start_over": false}), "state_reset"),
+            ("reset_state", json!({"start_over": true}), "start_over"),
+            (
+                "reset_state",
+                json!({"start_over": true, "plan": true}),
+                "none",
+            ),
             ("reset_state", json!({"plan": true}), "none"),
             ("create_manifest", json!({}), "none"),
             ("create_manifest", json!({"write": true}), "writes_files"),

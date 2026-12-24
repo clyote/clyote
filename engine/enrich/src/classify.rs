@@ -16,6 +16,7 @@ use crate::diagnostics::Diagnostic;
 use crate::digest::{GENERATION_SEED, label_set_digest};
 use crate::model::{Model, ModelError, ModelErrorKind, ModelPart, ModelRequest, Usage};
 use crate::taxonomy::{Label, Taxonomy, TaxonomyIdentity, TaxonomyStatus};
+use crate::template::{self, CODE_PROMPT_LIMIT, Failure};
 
 use crate::prompt::OTHER_LABEL;
 /// The status a run reports while a smart classification has no approved taxonomy file.
@@ -417,13 +418,16 @@ fn render_template(
         other_label => OTHER_LABEL,
         labels => label_values,
     };
-    let mut environment = minijinja::Environment::new();
-    environment.set_undefined_behavior(minijinja::UndefinedBehavior::Strict);
-    environment.render_str(template, context).map_err(|error| {
-        refusal(
+    template::render(template, context).map_err(|failure| match failure {
+        Failure::Limit => refusal(
+            CODE_PROMPT_LIMIT,
+            "A prompt template passes a limit of its size, its work or its text.",
+            "at most 256 KiB of template, 10000000 steps and 64 MiB of text".to_owned(),
+        ),
+        Failure::Template(kind) => refusal(
             "ENR-PROMPT-FILE-UNREADABLE",
             "A prompt file is not a valid MiniJinja template.",
-            error.kind().to_string(),
-        )
+            kind.to_string(),
+        ),
     })
 }

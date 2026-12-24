@@ -264,6 +264,10 @@ fn capabilities() -> destinations::OperationCapabilities {
 struct Contract;
 
 impl DestinationContract for Contract {
+    fn control_block_refusal(&self) -> Option<&'static str> {
+        Some(clyote_core::destinations::ROWS_AND_POINTER_TOGETHER)
+    }
+
     fn storage_requirements(&self) -> destinations::StorageRequirements {
         destinations::StorageRequirements {
             data: destinations::DataStorage::AdapterManaged,

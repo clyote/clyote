@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use clap::Subcommand;
 use clyote_runtime::pipeline_arg::PipelineName;
 
-use super::{destination, discover, pipeline, repair, source, status};
+use super::{destination, discover, pipeline, publish, repair, source, status};
 
 #[derive(clap::Args)]
 #[command(disable_help_subcommand = true, arg_required_else_help = true)]
@@ -16,14 +16,17 @@ pub(crate) struct ListArgs {
 
 #[derive(Subcommand)]
 pub(crate) enum ListCommand {
-    /// List the pipeline files of the bundle, without contacting anything.
+    /// List the pipeline files of the project, without contacting anything.
     Pipelines(pipeline::list::ListArgs),
-    /// List the manifests this binary ships and the ones under the bundle's manifests folder.
+    /// List the manifests this binary ships and the ones under the project's manifests folder.
     Manifests {
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`.
-        #[arg(long, default_value = ".")]
-        dir: PathBuf,
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
+        /// config location, else the current folder.
+        #[arg(long)]
+        dir: Option<PathBuf>,
     },
+    /// List the versions of the config published at the config location.
+    ConfigVersions,
     /// List the destinations in the catalog, and whether this build can run each.
     Destinations,
     /// List the streams a pipeline's source offers, with their schemas.
@@ -59,7 +62,11 @@ pub(crate) enum ListCommand {
 pub(crate) fn run(command: ListCommand, json: bool) -> ExitCode {
     match command {
         ListCommand::Pipelines(args) => pipeline::list::run(&args, json),
-        ListCommand::Manifests { dir } => source::list_command(&dir, json),
+        ListCommand::Manifests { dir } => match super::bundle_dir(dir, json) {
+            Ok(dir) => source::list_command(&dir, json),
+            Err(code) => code,
+        },
+        ListCommand::ConfigVersions => publish::list_versions(json),
         ListCommand::Destinations => destination::list_command(json),
         ListCommand::Streams { name, mut args } => {
             args.json |= json;

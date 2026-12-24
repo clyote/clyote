@@ -6,11 +6,13 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
+use crate::allow::{Takes, prompt_template};
 use crate::block::{Classification, Operation, OperationKind, Source};
 use crate::digest::{GENERATION_SEED, canonical_json};
 use crate::model::{ModelPart, ModelRequest};
 use crate::operations::property_type;
 use crate::taxonomy::Label;
+use crate::template::{self, CODE_PROMPT_LIMIT, Failure};
 
 /// The label every classification may answer when no label fits.
 pub const OTHER_LABEL: &str = "other";
@@ -93,13 +95,15 @@ fn template_value(value: &Value) -> minijinja::Value {
     }
 }
 
-/// `template` rendered with `context`, failing on a name the context does not have.
+/// `template` rendered with `context`, failing on a name the context does not have and on a
+/// template that passes a limit.
 pub(crate) fn render(template: &str, context: &Value) -> Result<String, ItemError> {
-    let mut environment = minijinja::Environment::new();
-    environment.set_undefined_behavior(minijinja::UndefinedBehavior::Strict);
-    environment
-        .render_str(template, template_value(context))
-        .map_err(|_| ItemError::permanent(CODE_INVALID_REQUEST))
+    template::render(template, template_value(context)).map_err(|failure| {
+        ItemError::permanent(match failure {
+            Failure::Limit => CODE_PROMPT_LIMIT,
+            Failure::Template(_) => CODE_INVALID_REQUEST,
+        })
+    })
 }
 
 /// The user turn and instruction of one operation, before they are put in a request.
@@ -166,16 +170,23 @@ pub(crate) fn render_operation(
     audio: Option<AudioRef<'_>>,
 ) -> Result<Rendered, ItemError> {
     let operation = &plan.operation;
-    let input_row = Value::Object(match inputs.allow {
+    let row = match inputs.allow {
         Some(allow) => crate::allow::project(inputs.columns, allow),
         None => inputs.columns.clone(),
-    });
+    };
+    // Each template is given the columns it names and no other: see [`Takes`].
     let metadata = match &operation.metadata {
-        Some(template) => Some(render(template, &input_row)?),
+        Some(template) => Some(render(
+            template,
+            &Value::Object(Takes::by_metadata(template).of(&row)),
+        )?),
         None => None,
     };
+    let input = prompt_template(&operation.kind, plan.prompt_text.as_deref())
+        .map(|template| Takes::by_prompt(template).of(&row))
+        .unwrap_or_default();
     let context = json!({
-        "input": input_row,
+        "input": input,
         "text": inputs.text,
         "metadata": metadata,
     });

@@ -8,7 +8,7 @@
 //! `c` and reusing `a` (it staged a part, which no pointer names). Run 3 dies after landing `d`;
 //! run 4 reuses `d` days later and dies too.
 use super::*;
-use crate::flat_parts::tests::{BUCKET, Store, T, commit_as};
+use crate::flat_parts_tests::{BUCKET, Store, T, commit_as};
 use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{CommitControlPort, parse_pointer_object, pointer_path};
 use clyote_core::execution::{DestinationConfig, RecordSink};
@@ -88,7 +88,7 @@ struct World {
 
 fn world(format: &str) -> World {
     World {
-        store: crate::flat_parts::tests::store().in_prefix("pre"),
+        store: crate::flat_parts_tests::store().in_prefix("pre"),
         documents: documents(format),
         start: "2026-01-01T00:00:00Z".parse().unwrap(),
     }
@@ -218,6 +218,7 @@ impl World {
             key: self.pointer_key(),
             dir: self.raw_name(),
             empty_part: None,
+            home: None,
         }];
         let selected = self
             .documents

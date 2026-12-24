@@ -82,7 +82,13 @@ pub enum CommitError {
     /// The destination holds the control state of a release under the product's former name and
     /// none of this build's: nothing is read, written or migrated.
     FormerNameStore,
+    /// The `control` block names a place that holds no commit pointer of the pipeline, and the
+    /// default place of the destination holds one: a run would start from nothing.
+    ControlMoved,
 }
+
+/// The code of [`CommitError::ControlMoved`].
+pub const CONTROL_MOVED: &str = "CLY-CONTROL-MOVED";
 
 impl CommitError {
     /// The registered diagnostic code of this failure, with no value, path or provider text.
@@ -137,6 +143,7 @@ impl CommitError {
             Self::RepairNotFound => "CLY-REPAIR-NOT-FOUND",
             Self::RepairRunning => "CLY-REPAIR-RUNNING",
             Self::FormerNameStore => super::FORMER_NAME_STORE,
+            Self::ControlMoved => CONTROL_MOVED,
         }
     }
 }
@@ -246,6 +253,78 @@ pub trait CommitControlPort: Send {
         _timeout: std::time::Duration,
     ) -> Result<bool, CommitError> {
         Ok(false)
+    }
+
+    /// Marks a store that holds records and no data, as the store of a `control` block does: it
+    /// keeps no record of where records are. A wrapper forwards it.
+    fn keeps_records_only(&mut self) {}
+
+    /// The place that the location record beside the data names for `pipeline_id`, when this store
+    /// has to start the pipeline over: it finds no commit pointer and the record names another
+    /// place than the one it looks in, or lists this one as left. With `adopt` the record then
+    /// names the place the store looks in, and lists the other as left. `prefix` is the
+    /// destination prefix to look under, when it is not the store's own. `reset state` asks;
+    /// `None` for a store that keeps no such record. A wrapper forwards it.
+    ///
+    /// # Errors
+    /// [`CommitError::ControlMoved`] for a left place that still holds a pointer, for a record
+    /// that cannot be read and for one that can list no further place.
+    fn recorded_elsewhere(
+        &mut self,
+        _pipeline_id: &str,
+        _prefix: Option<&str>,
+        _adopt: bool,
+        _timeout: std::time::Duration,
+    ) -> Result<Option<String>, CommitError> {
+        Ok(None)
+    }
+
+    /// The place where the records of `pipeline_id` were, when the record beside the data says a
+    /// commit pointer was written in the place this store looks in and there is none: the control
+    /// records are lost. With `adopt` the record no longer says so, and the next run starts from
+    /// the beginning. `prefix` is as for [`Self::recorded_elsewhere`]. `reset state --start-over`
+    /// asks; `None` for a store that keeps no such record. A wrapper forwards it.
+    ///
+    /// # Errors
+    /// The failure of a read or of the write.
+    fn records_lost(
+        &mut self,
+        _pipeline_id: &str,
+        _prefix: Option<&str>,
+        _adopt: bool,
+        _timeout: std::time::Duration,
+    ) -> Result<Option<String>, CommitError> {
+        Ok(None)
+    }
+
+    /// Refuse the place this store looks in when it holds a commit pointer of `pipeline_id` and no
+    /// record of the pipeline is beside the data under any of `prefixes`, each as `prefix` of
+    /// [`Self::recorded_elsewhere`]: the pointer is of other data. `reset state --start-over`
+    /// asks before it changes anything; a store that keeps no such record refuses nothing. A
+    /// wrapper forwards it.
+    ///
+    /// # Errors
+    /// [`CommitError::ControlMoved`] for such a pointer, or the failure of a read.
+    fn refuse_other_data(
+        &mut self,
+        _pipeline_id: &str,
+        _prefixes: &[Option<String>],
+        _timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        Ok(())
+    }
+
+    /// Read the record of where the records of `pipeline_id` are again, from the store and not from
+    /// what was read before, and refuse a place the pipeline has left
+    /// ([`CommitError::ControlMoved`]). Every operation that deletes asks just before it does: a
+    /// `reset state` may have moved the pipeline since its pointer was read. A store that keeps no
+    /// such record keeps the default, which asks nothing. A wrapper forwards it.
+    fn confirm_place(
+        &mut self,
+        _pipeline_id: &str,
+        _timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        Ok(())
     }
 
     /// Renew or supervise the active run lease before a destination effect,
@@ -386,6 +465,47 @@ impl CommitControlPort for Box<dyn CommitControlPort> {
         timeout: std::time::Duration,
     ) -> Result<bool, CommitError> {
         (**self).holds_former_name_store(pipeline_id, timeout)
+    }
+
+    fn keeps_records_only(&mut self) {
+        (**self).keeps_records_only();
+    }
+
+    fn recorded_elsewhere(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: std::time::Duration,
+    ) -> Result<Option<String>, CommitError> {
+        (**self).recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
+    }
+
+    fn records_lost(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: std::time::Duration,
+    ) -> Result<Option<String>, CommitError> {
+        (**self).records_lost(pipeline_id, prefix, adopt, timeout)
+    }
+
+    fn refuse_other_data(
+        &mut self,
+        pipeline_id: &str,
+        prefixes: &[Option<String>],
+        timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        (**self).refuse_other_data(pipeline_id, prefixes, timeout)
+    }
+
+    fn confirm_place(
+        &mut self,
+        pipeline_id: &str,
+        timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        (**self).confirm_place(pipeline_id, timeout)
     }
 
     fn supervise_lease(
@@ -542,6 +662,15 @@ impl<S: CommitControlPort + ?Sized> CommitControlPort for UntilDeadline<'_, S> {
     ) -> Result<bool, CommitError> {
         let timeout = self.timeout(timeout)?;
         self.store.holds_former_name_store(pipeline_id, timeout)
+    }
+
+    fn confirm_place(
+        &mut self,
+        pipeline_id: &str,
+        timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        let timeout = self.timeout(timeout)?;
+        self.store.confirm_place(pipeline_id, timeout)
     }
 
     fn supervise_lease(

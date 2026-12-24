@@ -70,6 +70,10 @@ pub const CONFIG_DIRECTORY_NAME: &str = "clyote";
 /// project's `.gitignore` names.
 pub const PROJECT_DIRECTORY: &str = ".clyote";
 
+/// The directory under a person's home folder that the product keeps their configuration and local
+/// runs in ([`crate::home`]).
+pub const HOME_DIRECTORY: &str = ".clyote";
+
 /// The diagnostic codes.
 pub mod diagnostic {
     /// The first characters of every diagnostic code the product prints.
@@ -97,6 +101,9 @@ pub mod telemetry {
     pub const VALIDATE_PIPELINE: &str = "clyote.validate.pipeline";
     pub const VALIDATE_MANIFEST: &str = "clyote.validate.manifest";
     pub const VALIDATE_PROJECT: &str = "clyote.validate.project";
+    /// The spans of `clyote publish config` and of `clyote list config-versions`.
+    pub const PUBLISH_CONFIG: &str = "clyote.publish.config";
+    pub const LIST_CONFIG_VERSIONS: &str = "clyote.list.config_versions";
 }
 
 /// The identifiers of the documents a user writes.
@@ -133,6 +140,9 @@ pub mod event {
     pub const NOTIFY_NOT_DELIVERED: &str = "clyote_notify_not_delivered";
     /// A secret of a Pipeline expires within 14 days, or its date has passed.
     pub const SECRET_EXPIRING: &str = "clyote_secret_expiring";
+    /// The headers of the collector of `settings.yaml` could not be read.
+    pub const TELEMETRY_SETTINGS_SECRET_UNAVAILABLE: &str =
+        "clyote_telemetry_settings_secret_unavailable";
 }
 
 /// The names of HTTP headers and schema keywords the product defines.

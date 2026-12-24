@@ -96,6 +96,6 @@ fn the_export_commands_of_the_guide_run_against_the_pipeline_it_shows() {
         assert!(stderr.contains("pipeline_not_found"), "{line}\n{stderr}");
     }
     assert!(!bundle.join("exported").exists());
-    assert!(!bundle.join("pipelines/github-issues/data").exists());
+    assert!(!bundle.join("control").exists() && !bundle.join("data").exists());
     let _ = fs::remove_dir_all(&bundle);
 }

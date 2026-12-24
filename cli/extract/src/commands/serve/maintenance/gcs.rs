@@ -25,6 +25,9 @@ pub(in crate::commands::serve) struct GcsMaintenance {
     bucket: String,
     prefix: String,
     pipeline_id: String,
+    /// The destination document, whose `control` block may keep the records elsewhere.
+    destination: Vec<u8>,
+    destination_type: String,
     raw_path: String,
     /// The published streams, when the destination declares `layout: flat_parts`.
     flat_streams: Option<Vec<FlatStream>>,
@@ -68,6 +71,8 @@ impl GcsMaintenance {
             bucket: destination.bucket.clone(),
             prefix: destination.prefix.clone(),
             pipeline_id: loaded.pipeline_id.clone(),
+            destination: loaded.destination_bytes.clone(),
+            destination_type: loaded.destination_type.clone(),
             raw_path: loaded.raw_path(),
             flat_streams,
             file_streams: (!file_streams.is_empty()).then(|| {
@@ -78,6 +83,7 @@ impl GcsMaintenance {
                             key,
                             dir,
                             empty_part: None,
+                            home: None,
                         })
                         .collect(),
                     loaded.raw_names().into_keys().collect(),
@@ -113,9 +119,31 @@ impl MaintenancePass for GcsMaintenance {
     fn run(&self, config: &MaintenanceConfig, stopping: &AtomicBool) -> PassSummary {
         let started = Instant::now();
         // Clients are built per pass: construction is lazy and a pass is an hour apart.
+        let declared = match clyote_core::destinations::declared_control(
+            &self.pipeline_id,
+            &self.destination_type,
+            &self.destination,
+            &mut clyote_runtime::composition::LazySecrets::default(),
+            clyote_core::destinations::ControlAccess::ReadWrite,
+        ) {
+            Ok(declared) => declared,
+            Err(code) => {
+                eprintln!("maintenance: the control location did not open ({code})");
+                return PassSummary {
+                    listed: 0,
+                    deleted: 0,
+                    deleted_bytes: 0,
+                    errors: 1,
+                    stopped: false,
+                    duration: started.elapsed(),
+                    collectors: Vec::new(),
+                };
+            }
+        };
         let mut control =
             clyote_gcs::GcsObjectStore::new(self.bucket.clone(), GoogleStorageClient::default())
-                .in_prefix(&self.prefix);
+                .in_prefix(&self.prefix)
+                .with_declared_control(declared);
         let mut data =
             clyote_gcs::GcsObjectStore::new(self.bucket.clone(), GoogleStorageClient::default());
         let target = MaintenanceTarget {

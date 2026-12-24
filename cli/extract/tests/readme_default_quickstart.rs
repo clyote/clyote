@@ -161,7 +161,7 @@ fn the_quickstart_works_as_written_up_to_the_first_request() {
         assert!(bundle.join(document).is_file(), "{document}");
     }
     assert!(
-        !bundle.join("pipelines/github-issues/data").exists(),
+        !bundle.join("data").exists() && !bundle.join("control").exists(),
         "create and validate write no data"
     );
 }
@@ -200,7 +200,7 @@ fn the_whole_quickstart_works_as_written_against_github() {
     assert!(
         scratch
             .0
-            .join("target/quickstart/pipelines/github-issues/data")
+            .join("target/quickstart/data/github-issues/issues")
             .is_dir()
     );
 }

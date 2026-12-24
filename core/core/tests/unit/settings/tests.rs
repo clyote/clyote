@@ -1,0 +1,362 @@
+use super::*;
+use serde_json::json;
+
+const FULL: &str = "api_version: clyote/v1
+kind: settings
+control:
+  type: gcs
+  bucket: acme-control
+  prefix: state
+telemetry:
+  endpoint: https://otel.example.com:4318
+  headers_secret: env:OTEL_HEADERS
+notify:
+  - url: env:ALERT_WEBHOOK_URL
+    on:
+      - failure
+enrich:
+  token_limit: 1000000
+  token_limit_period: month
+  token_ledger: gs://acme-control/tokens
+";
+
+const HEAD: &str = "api_version: clyote/v1\nkind: settings\n";
+
+fn parse(text: &str) -> Result<Settings, ValidationFailure> {
+    Settings::parse(text.as_bytes(), Path::new("/work/settings.yaml"))
+}
+
+fn codes(text: &str) -> Vec<(&'static str, String)> {
+    parse(text)
+        .unwrap_err()
+        .0
+        .into_iter()
+        .map(|error| (error.code, error.path))
+        .collect()
+}
+
+fn folder(name: &str) -> PathBuf {
+    let folder =
+        std::env::temp_dir().join(format!("clyote-settings-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("pipelines")).unwrap();
+    folder
+}
+
+#[test]
+fn every_key_is_read() {
+    let settings = parse(FULL).unwrap();
+    let (control, secret) = settings.control().unwrap();
+    assert_eq!(control["bucket"], "acme-control");
+    assert_eq!(secret, None);
+    assert_eq!(
+        settings.telemetry_endpoint(),
+        Some("https://otel.example.com:4318")
+    );
+    assert_eq!(
+        settings.telemetry_headers_secret(),
+        Some("env:OTEL_HEADERS")
+    );
+    assert_eq!(
+        settings.notify().unwrap()[0]["url"],
+        "env:ALERT_WEBHOOK_URL"
+    );
+    assert_eq!(
+        settings.token_variable("CLYOTE_TOKEN_LIMIT"),
+        Some("1000000".to_owned())
+    );
+    assert_eq!(
+        settings.token_variable("CLYOTE_TOKEN_LIMIT_PERIOD"),
+        Some("month".to_owned())
+    );
+    assert_eq!(
+        settings.token_variable("CLYOTE_TOKEN_LEDGER"),
+        Some("gs://acme-control/tokens".to_owned())
+    );
+    assert_eq!(settings.token_variable("CLYOTE_CONTROL_BUCKET"), None);
+    // A file with no default at all is a file of settings too.
+    assert!(parse(HEAD).unwrap().control().is_none());
+}
+
+#[test]
+fn a_key_the_file_does_not_know_is_refused_wherever_it_is() {
+    for (more, path) in [
+        ("controls: 1\n", "/controls"),
+        (
+            "control:\n  type: gcs\n  bucket: b\n  password: x\n",
+            "/control/password",
+        ),
+        ("telemetry:\n  headers: x\n", "/telemetry/headers"),
+        ("enrich:\n  limit: 1\n", "/enrich/limit"),
+    ] {
+        let found = codes(&format!("{HEAD}{more}"));
+        assert!(
+            found.contains(&("CLY-DOCUMENT-UNKNOWN-FIELD", path.to_owned())),
+            "{more:?}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_value_in_the_place_of_a_reference_is_refused_and_not_repeated() {
+    for (more, path) in [
+        (
+            "control:\n  type: postgres\n  host: h\n  database: d\ncontrol_secret: postgres://u:canary@h/d\n",
+            "/control_secret",
+        ),
+        (
+            "telemetry:\n  endpoint: https://otel.example.com\n  headers_secret: api-key=canary\n",
+            "/telemetry/headers_secret",
+        ),
+    ] {
+        let failure = parse(&format!("{HEAD}{more}")).unwrap_err();
+        assert!(
+            failure
+                .0
+                .iter()
+                .any(|error| error.code == "CLY-INLINE-SECRET" && error.path == path),
+            "{failure:?}"
+        );
+        assert!(!format!("{failure:?}").contains("canary"), "{failure:?}");
+    }
+}
+
+#[test]
+fn an_address_with_a_credential_is_refused_and_not_repeated() {
+    let endpoint = |value: &str| {
+        format!("control:\n  type: s3\n  bucket: acme-control\n  endpoint: \"{value}\"\n")
+    };
+    let ledger = |value: &str| format!("enrich:\n  token_ledger: \"{value}\"\n");
+    let settings_invalid = ("CLY-SETTINGS-INVALID", "/enrich/token_ledger");
+    let control_invalid = ("CLY-CONTROL-LOCATION-INVALID", "/control/endpoint");
+    for (more, (code, path)) in [
+        (
+            endpoint("https://user:canary@store.example"),
+            control_invalid,
+        ),
+        (
+            endpoint("https://store.example/?key=canary"),
+            control_invalid,
+        ),
+        (endpoint("https://store.example/#canary"), control_invalid),
+        (ledger("postgres://user:canary@db/tokens"), settings_invalid),
+        (ledger("s3://acme/tokens?key=canary"), settings_invalid),
+        (ledger("az://account/container#canary"), settings_invalid),
+        (ledger("gs://user:canary@acme/tokens"), settings_invalid),
+    ] {
+        let text = format!("{HEAD}{more}");
+        assert_eq!(codes(&text), [(code, path.to_owned())], "{more:?}");
+        let said = format!("{:?}", parse(&text).unwrap_err());
+        assert!(!said.contains("canary"), "{said}");
+    }
+    // A released `gs://` ledger may have these characters in its prefix.
+    for value in ["gs://acme-control/tokens@eu", "gs://acme-control/a#b?c"] {
+        assert!(
+            parse(&format!("{HEAD}{}", ledger(value))).is_ok(),
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn what_is_not_a_settings_file_or_not_of_its_type_is_refused() {
+    assert_eq!(
+        codes("api_version: clyote/v1\nkind: pipeline\n"),
+        [("CLY-DOCUMENT-KIND-INVALID", "/kind".to_owned())]
+    );
+    assert_eq!(
+        codes("api_version: clyote/v2\nkind: settings\n"),
+        [("CLY-DOCUMENT-VERSION-INVALID", "/api_version".to_owned())]
+    );
+    for (more, path) in [
+        ("control: gs://acme-control\n", "/control"),
+        (
+            "control:\n  type: postgres\n  host: h\n  database: d\n  port: five\n",
+            "/control/port",
+        ),
+        ("control_secret: env:PASSWORD\n", "/control_secret"),
+        (
+            "telemetry:\n  endpoint: https://user@otel.example.com\n",
+            "/telemetry/endpoint",
+        ),
+        (
+            "telemetry:\n  headers_secret: env:OTEL_HEADERS\n",
+            "/telemetry/headers_secret",
+        ),
+        ("enrich:\n  token_limit: 0\n", "/enrich/token_limit"),
+        (
+            "enrich:\n  token_limit_period: week\n",
+            "/enrich/token_limit_period",
+        ),
+        ("enrich:\n  token_ledger: tokens\n", "/enrich/token_ledger"),
+    ] {
+        assert_eq!(
+            codes(&format!("{HEAD}{more}")),
+            [("CLY-SETTINGS-INVALID", path.to_owned())],
+            "{more:?}"
+        );
+    }
+}
+
+#[test]
+fn its_control_reaches_only_the_types_that_see_a_move_and_never_replaces_a_pipelines_own() {
+    let settings = parse(FULL).unwrap();
+    for (kind, takes) in [
+        ("gcs", true),
+        ("s3", true),
+        ("azure_blob", true),
+        ("bigquery", false),
+        ("databricks", false),
+        ("pubsub", false),
+        ("kafka", false),
+        ("postgres", false),
+        ("local", false),
+    ] {
+        let written = settings.written_into(&json!({
+            "destination": {"manifest": kind, "config": {}}
+        }));
+        assert_eq!(
+            written["destination"]["config"].get("control").is_some(),
+            takes,
+            "{kind}"
+        );
+        let mut merged = json!({"type": kind});
+        settings.apply_to_destination(kind, &mut merged);
+        assert_eq!(merged.get("control").is_some(), takes, "{kind}");
+    }
+    let own = json!({
+        "destination": {"manifest": "gcs", "config": {"control": {"type": "gcs", "bucket": "own"}}},
+        "notify": [{"url": "env:OWN"}]
+    });
+    assert_eq!(settings.written_into(&own), own);
+    // A secret of the Pipeline alone says its records are somewhere the Pipeline knows.
+    let secret = json!({
+        "destination": {"manifest": "gcs", "secrets": {"control_secret": "env:OWN"}}
+    });
+    assert!(
+        settings.written_into(&secret)["destination"]
+            .get("config")
+            .is_none()
+    );
+}
+
+#[test]
+fn the_control_secret_goes_with_the_block_and_notify_fills_a_missing_key() {
+    let settings = parse(&format!(
+        "{HEAD}control:\n  type: postgres\n  host: h\n  database: d\ncontrol_secret: env:PASSWORD\nnotify:\n  - url: env:ALERT\n"
+    ))
+    .unwrap();
+    let written = settings.written_into(&json!({
+        "destination": {"manifest": "s3", "config": {"bucket": "b"}}
+    }));
+    assert_eq!(written["destination"]["config"]["control"]["host"], "h");
+    assert_eq!(
+        written["destination"]["secrets"]["control_secret"],
+        "env:PASSWORD"
+    );
+    assert_eq!(written["notify"][0]["url"], "env:ALERT");
+}
+
+#[test]
+fn the_file_is_the_one_beside_the_pipelines_folder() {
+    let root = folder("beside");
+    let pipeline = root.join("pipelines/orders.yaml");
+    assert_eq!(of_pipeline(&pipeline).unwrap(), None);
+    std::fs::write(root.join(FILE), FULL).unwrap();
+    for pipeline in [
+        pipeline.clone(),
+        root.join("pipelines/orders/pipeline.yaml"),
+    ] {
+        let settings = of_pipeline(&pipeline).unwrap().unwrap();
+        assert_eq!(settings.path(), root.join(FILE));
+    }
+    assert_eq!(of_pipeline(&root.join("orders.yaml")).unwrap(), None);
+    assert!(of_folder(&root).unwrap().is_some());
+    // A file that cannot be used is an error, not a folder with no file.
+    std::fs::write(root.join(FILE), "kind: settings\nunknown: 1\n").unwrap();
+    assert!(of_pipeline(&pipeline).is_err());
+    let document = json!({"destination": {"manifest": "gcs", "config": {}}});
+    assert_eq!(written_beside(&pipeline, document.clone()), document);
+    // So is a link that leads nowhere.
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(root.join(FILE)).unwrap();
+        std::os::unix::fs::symlink(root.join("gone.yaml"), root.join(FILE)).unwrap();
+        assert!(of_pipeline(&pipeline).is_err());
+        assert!(control_written_beside(&pipeline, document).is_err());
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_control_settings_are_those_of_the_destination_manifests_and_the_schema() {
+    let names: std::collections::BTreeSet<&str> =
+        CONTROL_SETTINGS.iter().map(|(name, _)| *name).collect();
+    let keys = |value: &Value| -> std::collections::BTreeSet<String> {
+        value.as_object().unwrap().keys().cloned().collect()
+    };
+    let expected: std::collections::BTreeSet<String> =
+        names.iter().map(|name| (*name).to_owned()).collect();
+    let defaults: Vec<&str> = crate::destinations::catalog_ids()
+        .into_iter()
+        .filter(|id| control_applies_to(id))
+        .collect();
+    assert_eq!(defaults, ["azure_blob", "gcs", "s3"]);
+    // `settings.yaml` reaches those three; a Pipeline writes the block on the others too.
+    let mut taking = Vec::new();
+    for kind in crate::destinations::catalog_ids() {
+        let entry = crate::destinations::catalog_entry(kind).unwrap();
+        if let Some(properties) = entry
+            .manifest
+            .pointer("/config_schema/properties/control/properties")
+        {
+            assert_eq!(keys(properties), expected, "{kind}");
+            taking.push(kind);
+        }
+    }
+    taking.sort_unstable();
+    assert_eq!(
+        taking,
+        [
+            "azure_blob",
+            "bigquery",
+            "databricks",
+            "gcs",
+            "kafka",
+            "pubsub",
+            "s3",
+            "sheets"
+        ]
+    );
+    let schema: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/clyote-settings.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        keys(&schema["properties"]["control"]["properties"]),
+        expected
+    );
+    let top: std::collections::BTreeSet<String> =
+        TOP_FIELDS.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(keys(&schema["properties"]), top);
+}
+
+#[test]
+fn every_refusal_of_the_file_names_it() {
+    for text in [
+        "- a list\n",
+        "api_version: clyote/v1\nkind: other\nsurprise: 1\n",
+    ] {
+        let failure = parse(text).unwrap_err();
+        for error in &failure.0 {
+            assert!(
+                error.message.starts_with("/work/settings.yaml: "),
+                "{}",
+                error.message
+            );
+        }
+    }
+}

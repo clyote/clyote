@@ -1064,8 +1064,10 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "clyote"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
+ "base64 0.23.1",
+ "chrono",
  "clyote-core",
  "clyote-enrich-cli",
  "clyote-extract",
@@ -1073,10 +1075,13 @@ dependencies = [
  "clyote-ops",
  "clyote-runtime",
  "clyote-transform-cli",
+ "crc32c",
+ "md5",
  "mysql_async",
  "opentelemetry-proto",
  "postgres",
  "prost 0.14.6",
+ "rcgen",
  "rustls",
  "serde_json",
  "tiberius-ng",
@@ -1087,7 +1092,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-aws-secrets"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1101,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-azure-blob"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-azure-blob-client",
@@ -1116,7 +1121,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-azure-blob-client"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1132,7 +1137,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-bigquery"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1154,7 +1159,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-ci"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "clap",
  "hex",
@@ -1169,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-clickhouse"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1186,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-cloud-run-benchmark"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clap",
@@ -1198,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-core"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -1231,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-databricks"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1251,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-destinations"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-azure-blob",
@@ -1269,6 +1274,7 @@ dependencies = [
  "clyote-local",
  "clyote-mssql",
  "clyote-mysql",
+ "clyote-object-store",
  "clyote-postgres",
  "clyote-pubsub",
  "clyote-redshift",
@@ -1283,7 +1289,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-duckdb"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1301,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-enrich-cli"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "arrow 59.3.3",
  "base64 0.23.1",
@@ -1344,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-enrich-engine"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "hex",
@@ -1359,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-extract"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "apache-avro",
  "base64 0.23.1",
@@ -1424,7 +1430,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-files"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "apache-avro",
  "arrow 59.3.3",
@@ -1443,7 +1449,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-formats"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "apache-avro",
  "arrow-array 59.3.3",
@@ -1464,7 +1470,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-gcp-auth"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "google-cloud-auth",
  "rustls",
@@ -1474,7 +1480,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-gcs"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1501,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-gcs-client"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1524,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-http"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1550,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-iceberg"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1567,7 +1573,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-kafka"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1582,10 +1588,11 @@ dependencies = [
 
 [[package]]
 name = "clyote-local"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
+ "clyote-object-store",
  "hex",
  "jsonschema",
  "serde_json",
@@ -1594,7 +1601,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-mcp"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "clap",
@@ -1613,7 +1620,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-memory-benchmark"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1643,7 +1650,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-mssql"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1663,7 +1670,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-mysql"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1679,17 +1686,19 @@ dependencies = [
 
 [[package]]
 name = "clyote-object-store"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
  "hex",
+ "serde",
+ "serde_json",
  "sha2 0.11.3",
 ]
 
 [[package]]
 name = "clyote-ops"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1727,12 +1736,13 @@ dependencies = [
 
 [[package]]
 name = "clyote-postgres"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
  "clyote-formats",
  "clyote-gcp-auth",
+ "clyote-object-store",
  "fallible-iterator 0.2.0",
  "hex",
  "jsonschema",
@@ -1750,7 +1760,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-pubsub"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1767,7 +1777,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-redshift"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1785,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-reference-reconcile"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "apache-avro",
  "clap",
@@ -1795,7 +1805,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-runtime"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "arrow 59.3.3",
  "base64 0.23.1",
@@ -1809,6 +1819,7 @@ dependencies = [
  "clyote-gcs-client",
  "clyote-iceberg",
  "clyote-local",
+ "clyote-object-store",
  "clyote-pubsub",
  "clyote-secret-manager",
  "ctrlc",
@@ -1832,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-s3"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1847,7 +1858,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-s3-client"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1864,7 +1875,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-secret-manager"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1883,7 +1894,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-sheets"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1896,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-snowflake"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1914,11 +1925,11 @@ dependencies = [
 
 [[package]]
 name = "clyote-test-fixtures"
-version = "0.3.3"
+version = "0.4.0"
 
 [[package]]
 name = "clyote-transform"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "arrow 59.3.3",
  "datafusion",
@@ -1930,7 +1941,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-transform-cli"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "arrow 59.3.3",
  "base64 0.23.1",
@@ -1965,7 +1976,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-view"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "clyote-core",
  "clyote-formats",

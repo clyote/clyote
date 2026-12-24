@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use clap::{Args, ValueEnum};
 use clyote_core::product;
+use clyote_runtime::config_location::Location;
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::{Value, json};
 
@@ -365,6 +366,22 @@ fn entry(host: &Host, client: Client, command: &Install) -> Result<Entry, Failur
     if options.max_destructive_calls != guard::DEFAULT_MAX_DESTRUCTIVE {
         args.push("--max-destructive-calls".to_owned());
         args.push(options.max_destructive_calls.to_string());
+    }
+    if let Some(location) = &options.config_location {
+        args.push("--config-location".to_owned());
+        // A folder is named from where the entry is written, as `--workdir` is.
+        args.push(match Location::parse(location) {
+            Ok(Location::Folder(folder)) => text_of(&host.cwd.join(folder))?,
+            Ok(_) => location.clone(),
+            Err(message) => return Err(Failure::new(ARGUMENT_INVALID, message.to_owned())),
+        });
+    }
+    if let Some(location) = &options.publish_to {
+        // Never written with a password: the address is refused here as the server refuses it.
+        Location::parse(location)
+            .map_err(|message| Failure::new(ARGUMENT_INVALID, message.to_owned()))?;
+        args.push("--publish-to".to_owned());
+        args.push(location.clone());
     }
     let mut env_names = Vec::new();
     for (flag, names) in [

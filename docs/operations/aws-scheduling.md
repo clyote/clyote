@@ -4,11 +4,45 @@ This page says how to schedule `clyote run` on AWS. **Nothing here was run.** No
 
 The `s3` destination is **Emulator-tested** and has never run against Amazon S3 ([S3 destination](../reference/destinations/s3.md)). `awssm:` references to Secrets Manager, which the release image reads, have never run against the live service ([deployment contract](deployment-contract.md#aws-secrets-manager-references)); otherwise give secrets as `env:` references and let the task definition inject them as environment variables.
 
+## Publish the project, then run it by name
+
+The task takes the Pipeline from a bucket that you publish to from your machine: no image layer and no upload by hand. [Published versions](clyote-config-outside-image.md#publish-a-version) are experimental, and in Amazon S3 they were tried only against an emulator.
+
+1. On your machine, in the folder of the project:
+
+   ```sh
+   clyote publish config --to=s3://<config-bucket>
+   ```
+
+2. In the task definition below, set the variable and use the plain release image:
+
+   ```json
+   {"name": "CLYOTE_CONFIG_LOCATION", "value": "s3://<config-bucket>"}
+   ```
+
+   `CLYOTE_CONFIG_DIR` is not needed. Set `AWS_REGION` when the bucket is not in `us-east-1`.
+
+3. Give the command of the task the name of the Pipeline, here `orders`: `["run", "orders", "--json"]`, with `--idempotency-key` as below.
+
+4. Give the rights:
+
+   | Who | Needs |
+   |---|---|
+   | The task role | `s3:GetObject` on `<config-bucket>/_clyote/config/*`; on the destination bucket, what the run reads and writes, with `[<prefix>/]_clyote/location/<pipeline id>/`, which every run reads. |
+   | Whoever publishes | `s3:GetObject` and `s3:PutObject` on `<config-bucket>/_clyote/config/*`. |
+   | Both | `s3:ListBucket` on the bucket: without it S3 answers a missing object as a refused one. |
+
+The next task reads what you published last: register no new task definition. A Pipeline with a `local` or `duckdb` destination cannot run from a published version: name a bucket or a database in it first.
+
+The second way is to upload the documents yourself, or to bake them into an image, as the rest of this page does.
+
 ## What the released image does not give an AWS deployment
 
-The release image has the `s3` destination, `s3://` streams of a `files` source and `awssm:` references. One thing the examples below depend on is not in it, and this page does not hide it.
+The release image has the `s3` destination, `s3://` streams of a `files` source and `awssm:` references. It does not hold your pipeline document, which the task has to be able to read.
 
-- **A pipeline document it can read.** The pipeline argument takes a file path, a bare name that resolves under `CLYOTE_CONFIG_DIR`, or a `gs://` object of the bundle that a Cloud Storage control path reads ([external configuration](clyote-config-outside-image.md)). It does **not** take an `s3://` URI: since 0.1.9 an `s3://` or `az://` prefix is a place a `files` *source* reads its input from, which is a different thing from where the pipeline document is read, and nothing in `clyote` fetches a pipeline document from Amazon S3. Put the bundle where the container finds it as a file: bake it into your own image layer on top of the release image (the example below), or mount it from a volume you populate (unverified on ECS: how a volume is mounted and populated).
+- **A pipeline document it can read.** The pipeline argument takes a file path, a bare name that resolves under `CLYOTE_CONFIG_DIR`, or a `gs://`, `s3://` or `az://` address of a bundle ([external configuration](clyote-config-outside-image.md)). On AWS, put the bundle under `_clyote/config/` of an S3 bucket and give the task role `s3:GetObject` on it. Reading the bundle from Amazon S3 is experimental: it was tried only against an emulator. You can also bake the bundle into your own image layer on top of the release image (the example below), or mount it from a volume you populate (unverified on ECS: how a volume is mounted and populated).
+
+A [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml) with the defaults your Pipelines share goes to `_clyote/config/settings.yaml` of that bucket, or into the image layer beside `pipelines/`. With `s3:GetObject` alone, S3 answers a missing object and a refused one alike: the run warns and goes on without the file, except for a Pipeline with an `enrich` stage and no `CLYOTE_TOKEN_LIMIT`, which stops. Grant `s3:ListBucket` on the bucket as well: a missing object is then skipped without a warning, and a warning means the file is there and was not read, so its token limit and notify targets do not apply.
 
 ## The shape: EventBridge Scheduler to an ECS Fargate task
 

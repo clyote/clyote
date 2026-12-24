@@ -6,15 +6,19 @@
 //! repository or in the image:
 //!
 //! - `$CLYOTE_CONFIG_DIR`, when set;
-//! - otherwise `$XDG_CONFIG_HOME/clyote`;
-//! - otherwise `~/.config/clyote`.
+//! - otherwise `~/.clyote`;
+//! - `$XDG_CONFIG_HOME/clyote` or `~/.config/clyote`, the folder of earlier releases, while
+//!   `~/.clyote` holds no `config/` (see [`clyote_core::home`]).
 //!
 //! The root mirrors the bucket's hidden area, `[<prefix>/]_clyote/`: it holds `config/` and
 //! `control/`. The configuration bundle is `<root>/config/` with the same child names as the
 //! bucket (`pipelines/`, `manifests/`); the runtime's local control area is `<root>/control/`,
 //! with the same child names as `_clyote/control/`. A selector with a path (an absolute path, a
-//! parent directory or a URI) is used as written, so local development and `gs://` bundles keep
-//! working.
+//! parent directory or a URI) is used as written, so local development and `gs://`, `s3://` and
+//! `az://` bundles keep working.
+//!
+//! With a config location the configuration directory is not looked at: a name was looked up in
+//! the location alone before it comes here (see [`clyote_runtime::pipeline_arg`]).
 use std::path::{Path, PathBuf};
 
 pub(crate) use clyote_runtime::pipeline_arg::config_root as root;
@@ -24,8 +28,12 @@ pub(crate) use clyote_runtime::pipeline_arg::config_root as root;
 pub(crate) const PIPELINES: &str = clyote_runtime::pipeline_arg::PIPELINES;
 
 /// Resolve a pipeline selector: a bare name is looked up in `<root>/config/pipelines/`, and
-/// anything that already names a path is returned unchanged.
+/// anything that already names a path is returned unchanged. With a config location every
+/// selector is returned unchanged.
 pub(crate) fn resolve_pipeline(selector: &Path) -> PathBuf {
+    if clyote_runtime::config_location::is_set() {
+        return selector.to_path_buf();
+    }
     resolve_in(&root(), selector)
 }
 

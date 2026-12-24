@@ -19,6 +19,7 @@ use clyote_core::destinations::RunInvocation;
 use clyote_core::execution::{CancellationPort, ExecutionError, RequestObserver};
 use clyote_core::transform::Tool;
 use clyote_runtime::cancellation::{self, SignalCancellation};
+use clyote_runtime::config_location;
 use clyote_runtime::exit::{
     EXIT_NOT_STARTED, EXIT_RUN_CANCELLED, EXIT_SUCCESS, failed_exit_code, run_failure_exit_code,
 };
@@ -88,7 +89,7 @@ pub(crate) struct RunArgs {
     /// Run one stage alone, over what is committed: no extraction.
     #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stage: Option<String>,
-    /// Run every pipeline of the bundle, one after the other. Asks at a terminal and needs --yes
+    /// Run every pipeline of the project, one after the other. Asks at a terminal and needs --yes
     /// elsewhere.
     #[arg(long, conflicts_with_all = ["name", "select", "pipeline"])]
     pub(super) all: bool,
@@ -149,6 +150,14 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     if let Some(pipeline) = args.pipeline.as_deref() {
         args.pipeline = Some(super::config_dir::resolve_pipeline(pipeline));
     }
+    if let Some(refusal) = args
+        .pipeline
+        .as_deref()
+        .and_then(config_location::local_state_refusal)
+    {
+        telemetry.shutdown();
+        return refusal.exit(args.json);
+    }
     let _snapshot = match args
         .pipeline
         .as_deref()
@@ -165,6 +174,13 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     if let Some(snapshot) = &_snapshot {
         args.shown_pipeline = args.pipeline.replace(snapshot.pipeline.clone());
     }
+    // The collector of `settings.yaml`, known only now that the Pipeline is.
+    let settings_logs = Telemetry::take_settings(args.pipeline.as_deref());
+    let telemetry = if settings_logs.is_some() {
+        Telemetry::from_environment()
+    } else {
+        telemetry
+    };
     let host = RunHost {
         cancellation: &SignalCancellation,
         telemetry: &telemetry,
@@ -411,6 +427,8 @@ pub(super) fn extract(
         }
     };
     let deadline_seconds = limits.elapsed.as_secs();
+    // The version of the config the Pipeline came from, which the report says.
+    let config = args.pipeline.as_deref().and_then(config_location::stamp_of);
     let generated_idempotency_key = args
         .idempotency_key
         .is_none()
@@ -833,6 +851,7 @@ pub(super) fn extract(
                                 progress: progress.as_ref(),
                                 read: &read,
                                 warnings: &page_warnings,
+                                config: config.as_ref(),
                             },
                         );
                     }
@@ -849,6 +868,7 @@ pub(super) fn extract(
                     mark_not_modified(&mut value, &manifest, &not_modified);
                     mark_progress(&mut value, &manifest, progress.as_ref());
                     mark_warnings(&mut value, &page_warnings);
+                    mark_config(&mut value, config.as_ref());
                     value["runs"] = serde_json::json!(runs);
                     value["run_ids"] = serde_json::json!(run_ids);
                     console.out(&value.to_string());
@@ -870,6 +890,7 @@ pub(super) fn extract(
                             progress: progress.as_ref(),
                             read: &read,
                             warnings: &page_warnings,
+                            config: config.as_ref(),
                         },
                     );
                 }
@@ -896,11 +917,13 @@ pub(super) fn extract(
                         elapsed: started.elapsed(),
                         destination: (
                             manifest.configuration.destination_type.as_str().to_owned(),
-                            manifest
-                                .configuration
-                                .destination_bucket
-                                .as_str()
-                                .to_owned(),
+                            tables_folder(&loaded).unwrap_or_else(|| {
+                                manifest
+                                    .configuration
+                                    .destination_bucket
+                                    .as_str()
+                                    .to_owned()
+                            }),
                         ),
                     });
                 }
@@ -923,6 +946,18 @@ pub(super) fn extract(
         break;
     }
     EXIT_SUCCESS
+}
+
+/// The folder a person finds the tables in, for a local destination without a `path`: its
+/// directory is the one of Clyote's own store.
+#[cfg(feature = "localfs")]
+fn tables_folder(loaded: &clyote_core::ValidatedConfiguration) -> Option<String> {
+    clyote_runtime::flat_parts::tables_folder(loaded).map(|folder| folder.display().to_string())
+}
+
+#[cfg(not(feature = "localfs"))]
+fn tables_folder(_loaded: &clyote_core::ValidatedConfiguration) -> Option<String> {
+    None
 }
 
 /// The end of a run as a person reads it: the rows of each stream, the time, the destination and
@@ -1051,6 +1086,15 @@ struct ResultNotes<'a> {
     warnings: &'a [String],
     /// What the run read of each stream, by stream key.
     read: &'a BTreeMap<String, u64>,
+    /// The published version of the config the Pipeline came from.
+    config: Option<&'a config_location::Stamp>,
+}
+
+/// Add `config`, the published version the run read: where, which number and its digest.
+pub(super) fn mark_config(value: &mut serde_json::Value, config: Option<&config_location::Stamp>) {
+    if let Some(config) = config {
+        value["config"] = config.to_json();
+    }
 }
 
 /// Add the streams of a succeeded run that answered `304 Not Modified` as `not_modified`: the
@@ -1109,6 +1153,7 @@ fn print_run_result(
         progress,
         warnings,
         read,
+        config,
     } = notes;
     result::print_run_result_with(
         console,
@@ -1145,6 +1190,7 @@ fn print_run_result(
             mark_not_modified(value, manifest, not_modified);
             mark_progress(value, manifest, progress);
             mark_warnings(value, warnings);
+            mark_config(value, config);
             if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
                 && !schema_changes.is_empty()
             {

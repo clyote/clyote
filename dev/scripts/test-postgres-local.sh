@@ -140,6 +140,7 @@ destination_tests=(
   the_migration_renames_the_payload_column_in_one_transaction_and_is_idempotent
   a_table_with_both_column_names_is_refused_and_no_table_changes
   the_winner_of_each_key_follows_the_shared_parity_fixture
+  a_postgres_control_location_lets_the_bucket_be_cleaned
 )
 for test in "${destination_tests[@]}"; do
   check destination "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-postgres --features destination --test destination_db "$test" -- --ignored --exact --nocapture
@@ -153,12 +154,25 @@ source_features=transform,ops,gcs,localfs,secrets,postgres
 for test in postgres_reads_whole_tables postgres_reads_filtered_rows postgres_reads_by_cursor postgres_reads_by_date; do
   check source "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$source_features" --test integration "database_sources::postgresql::$test" -- --ignored --exact --nocapture
 done
-# A Clyote Transform stage and a Clyote Enrich stage write a table of their own on PostgreSQL. Both
-# tests read the password of the hosted fixture through CLYOTE_TEST_PG_PASSWORD.
+# cli/clyote/tests/control_postgres.rs: a topic keeps its cursor, lease and receipts on this server
+# through the `control` block. A loopback server stands in for the source and for Pub/Sub.
+control_features=http,gcs,localfs,secrets,ops,postgres-destination,pubsub
+for test in an_incremental_stream_keeps_its_cursor_in_postgres of_two_competing_runs_one_holds_the_lease a_control_connection_the_server_closed_is_opened_again a_pointer_write_whose_answer_is_lost_is_read_back a_run_killed_between_publication_and_the_pointer_is_published_again pipelines_and_a_postgres_destination_share_one_schema; do
+  check control "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$control_features" --test integration "control_postgres::$test" -- --ignored --exact --nocapture
+done
+# cli/clyote/tests/config_postgres.rs: a project published to this server with `publish config` and
+# run from there.
+for test in a_run_reads_one_version_while_another_is_published of_two_publishers_at_once_the_second_is_refused a_connection_lost_in_a_publication_leaves_a_whole_version_or_none a_reader_reads_without_write_access_and_a_publisher_needs_only_the_listed_rights a_certificate_nobody_signed_is_refused a_password_in_the_address_is_refused_before_anything_connects a_pipeline_written_as_one_file_is_published_and_run_by_its_name; do
+  check config "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$control_features" --test integration "config_postgres::$test" -- --ignored --exact --nocapture
+done
+# A Clyote Transform stage and a Clyote Enrich stage write a table of their own on PostgreSQL, and the
+# token ledger of `enrich` is kept there. They read the password of the hosted fixture through
+# CLYOTE_TEST_PG_PASSWORD.
 export CLYOTE_TEST_PG_PASSWORD=${CLYOTE_TEST_POSTGRES_PASSWORD:-clyote-test}
 for stage in \
   'clyote-transform-cli table_destinations::a_stage_writes_its_own_postgres_table_and_a_replay_adds_no_row' \
-  'clyote-enrich-cli table_destinations::a_stage_enriches_into_its_own_postgres_table'; do
+  'clyote-enrich-cli table_destinations::a_stage_enriches_into_its_own_postgres_table' \
+  'clyote-enrich-cli ledger_postgres::invocations_share_one_total_in_postgres'; do
   read -r package test <<<"$stage"
   check stage "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p "$package" --features postgres-destination --test integration "$test" -- --ignored --exact --nocapture
 done

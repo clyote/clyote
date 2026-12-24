@@ -180,7 +180,9 @@ fn inventory(_args: InventoryArgs) -> Result<ExitCode, Exit> {
 /// Fill the bucket and prefix from the pipeline's destination. The command constructs Cloud
 /// Storage clients, so a destination of any other type is refused first, before any client exists.
 #[cfg(feature = "gcs")]
-fn resolve_pipeline(args: &mut InventoryArgs) -> Result<(), Exit> {
+fn resolve_pipeline(
+    args: &mut InventoryArgs,
+) -> Result<Option<clyote_core::destinations::DeclaredControl>, Exit> {
     let loaded = super::load_pipeline(args.pipeline.as_deref())
         .map_err(|failure| fail(clyote_runtime::load::operator_configuration_code(&failure)))?;
     if loaded.destination_type != clyote_gcs::GCS_DESTINATION_TYPE {
@@ -200,7 +202,7 @@ fn resolve_pipeline(args: &mut InventoryArgs) -> Result<(), Exit> {
     args.pipeline_id = loaded.pipeline_id.clone();
     args.bucket = destination.bucket.clone();
     args.prefix = destination.prefix.clone();
-    Ok(())
+    super::declared_control(&loaded).map_err(fail)
 }
 
 /// The pipeline must exist under the given prefix, or nothing is read.
@@ -215,7 +217,7 @@ fn require_existing(store: &mut clyote_gcs::GcsObjectStore, pipeline_id: &str) -
     )
     .map_err(|missing| {
         eprintln!("{missing}");
-        fail(clyote_gcs::PIPELINE_NOT_FOUND)
+        fail(missing.code())
     })
 }
 
@@ -249,7 +251,7 @@ fn committed_stream_key(
 
 #[cfg(feature = "gcs")]
 fn inventory(mut args: InventoryArgs) -> Result<ExitCode, Exit> {
-    resolve_pipeline(&mut args)?;
+    let declared = resolve_pipeline(&mut args)?;
     if !valid_inventory_args(&args) {
         return Err(fail("attachments_scope_invalid"));
     }
@@ -261,7 +263,8 @@ fn inventory(mut args: InventoryArgs) -> Result<ExitCode, Exit> {
         args.bucket.clone(),
         clyote_gcs_client::GoogleStorageClient::default(),
     )
-    .in_prefix(&args.prefix);
+    .in_prefix(&args.prefix)
+    .with_declared_control(declared);
     require_existing(&mut store, &args.pipeline_id)?;
     // From here on the stream is its key, as the commit pointer names it.
     args.stream =
@@ -316,7 +319,7 @@ struct SyncReport {
 
 #[cfg(all(feature = "gcs", feature = "http", unix))]
 fn sync(mut args: SyncArgs) -> Result<ExitCode, Exit> {
-    resolve_pipeline(&mut args.inventory)?;
+    let declared = resolve_pipeline(&mut args.inventory)?;
     if !valid_inventory_args(&args.inventory)
         || !(1..=100_000).contains(&args.max_attempts)
         || !(1..=1_099_511_627_776).contains(&args.max_transfer_bytes)
@@ -344,7 +347,8 @@ fn sync(mut args: SyncArgs) -> Result<ExitCode, Exit> {
         args.inventory.bucket.clone(),
         clyote_gcs_client::GoogleStorageClient::default(),
     )
-    .in_prefix(&args.inventory.prefix);
+    .in_prefix(&args.inventory.prefix)
+    .with_declared_control(declared);
     require_existing(&mut source, &args.inventory.pipeline_id)?;
     // From here on the stream is its key, as the commit pointer names it.
     args.inventory.stream = committed_stream_key(

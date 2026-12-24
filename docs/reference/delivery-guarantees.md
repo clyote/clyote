@@ -32,8 +32,8 @@ lists the behaviour you can meet and what to do about it.
 | Amazon S3 (emulator only) | A compare-and-set of the commit pointer sends the ETag it read in `If-Match`, and a create uses `If-None-Match: *`. The verified objects and the state become visible together, as on Cloud Storage. Tested against the floci AWS emulator and never run against Amazon S3. See [Amazon S3 destination](#amazon-s3-destination). | Named in [Amazon S3 destination](#amazon-s3-destination) |
 | Azure Blob Storage (emulator only) | A compare-and-set of the commit pointer sends the blob's ETag in `If-Match`, and a create uses `If-None-Match: *`. Tested against the floci-az emulator and never run against Microsoft's service. See [Azure Blob Storage destination](#azure-blob-storage-destination). | Named in [Azure Blob Storage destination](#azure-blob-storage-destination) |
 | Amazon Redshift | One `BatchExecuteStatement` carries the publication: an `UPDATE` of the commit pointer guarded by the generation the run was leased at, a guard that fails unless the pointer holds this run's bytes, the run receipt, and for each stream a `DELETE` (`overwrite` only) and an `INSERT ... SELECT` from its staging table. The Data API is documented to run a batch as one transaction. When two runs of one pipeline saw one generation, the guard makes the second batch fail once the first has moved the pointer; that the service serializes the two writes is not verified here. Written against the Data API description; no test has run it against Amazon Redshift. See the [page](destinations/redshift.md). | The crate's tests use a transport fake; see the [page](destinations/redshift.md) |
-| Google Sheets | An overwrite sends one `spreadsheets.batchUpdate` request for all selected streams. An append makes one request per tab, so a run over several tabs is not atomic, and a retried run appends its rows again. Without a `control` location, neither write mode keeps a commit pointer, a lease or a cursor, and only full refresh runs. With a `control` location (an object store or a directory of another destination type), an incremental append keeps its cursor, the run lease and one receipt per attempt there, and the tabs are written before the pointer: a run whose pointer write fails has already changed the tabs, and its retry appends the same rows again under the same record IDs. That delivery is at-least-once. Written against the Sheets API v4 reference and never run against the live service. See the [page](destinations/sheets.md). | none |
-| Pub/Sub | Each batch of `batch_size` records (default 100, at most 1000) is one `topics:publish` request, and batches are separate requests. Publication is at-least-once: a retried run publishes again the batches an earlier attempt already published. The `_clyote_raw_id` attribute is the same for a record in every attempt of one run, so a subscriber deduplicates on it. Without a `control` location there is no commit pointer, lease or cursor, and only full refresh runs. With one (an object store or a directory of another destination type), an incremental stream keeps its cursor, the run lease and one receipt per attempt there; the batches are published before the pointer, so a run whose pointer write fails leaves the batches published and its retry publishes them again under the same record IDs. It has not been run against the live service in this project's tests. See the [page](destinations/pubsub.md). | none |
+| Google Sheets | An overwrite sends one `spreadsheets.batchUpdate` request for all selected streams. An append makes one request per tab, so a run over several tabs is not atomic, and a retried run appends its rows again. Without a `control` location, neither write mode keeps a commit pointer, a lease or a cursor, and only full refresh runs. With a `control` location (an object store or a directory of another destination type, or a PostgreSQL server), an incremental append keeps its cursor, the run lease and one receipt per attempt there, and the tabs are written before the pointer: a run whose pointer write fails has already changed the tabs, and its retry appends the same rows again under the same record IDs. That delivery is at-least-once. Written against the Sheets API v4 reference and never run against the live service. See the [page](destinations/sheets.md). | none |
+| Pub/Sub | Each batch of `batch_size` records (default 100, at most 1000) is one `topics:publish` request, and batches are separate requests. Publication is at-least-once: a retried run publishes again the batches an earlier attempt already published. The `_clyote_raw_id` attribute is the same for a record in every attempt of one run, so a subscriber deduplicates on it. Without a `control` location there is no commit pointer, lease or cursor, and only full refresh runs. With one (an object store or a directory of another destination type, or a PostgreSQL server), an incremental stream keeps its cursor, the run lease and one receipt per attempt there; the batches are published before the pointer, so a run whose pointer write fails leaves the batches published and its retry publishes them again under the same record IDs. It has not been run against the live service in this project's tests. See the [page](destinations/pubsub.md). | none |
 | Kafka-compatible topics | The messages of a stream are sent to each partition in batches of `batch_max_records`, one request for each batch, and a batch counts as sent only when the brokers acknowledged every message of it (`acks=all`). Delivery is at-least-once: a request the client repeats after a connection error, a batch the brokers did not acknowledge, and a retried run each put a message in the topic a second time, because the client has no idempotent producer. The `_clyote_raw_id` of a message is the same for a record in every attempt of one run, and a consumer deduplicates on the key plus the control columns. Without a `control` location there is no commit pointer, lease or cursor, and only full refresh runs. With one, the cursor and the receipt are written after the last acknowledgement, so a run whose pointer write fails leaves the batches in the topic and its retry sends them again under the same record IDs. It has not been run against a broker. See the [page](destinations/kafka.md). | none |
 | devnull | Nothing is stored. The source is read and every record is discarded, so no commit and no committed view exist. Full refresh only. | none |
 
@@ -323,7 +323,7 @@ pointer history use the same store for a Pipeline.
 | Snowflake | `clyote_control_objects` in the configured target schema. |
 | ClickHouse | No commit pointer. Publication markers are rows of `<table_prefix>_control`, and the lease log is `<table_prefix>_lease_log`, both in the target database. |
 | Redshift | `_clyote_control_objects` in the target schema. |
-| Google Sheets, Pub/Sub, Kafka | The `control` location in `destination.config`, when it declares one: the pointer, lease and cursor in `[<prefix>/]_clyote/control/` of an object store or a directory of another destination type (`gcs`, `s3`, `azure_blob` or `local`), and the receipts of the attempts under `sheets-commits/`, `pubsub-commits/` or `kafka-commits/` of that store. Without it, none: a full refresh keeps no pointer, lease or committed cursor. |
+| Google Sheets, Pub/Sub, Kafka | The `control` location in `destination.config`, when it declares one: the pointer, lease and cursor in `[<prefix>/]_clyote/control/` of an object store or a directory of another destination type (`gcs`, `s3`, `azure_blob` or `local`), or in rows of the control table of a PostgreSQL schema (`postgres`), and the receipts of the attempts under `sheets-commits/`, `pubsub-commits/` or `kafka-commits/` of that store. Without it, none: a full refresh keeps no pointer, lease or committed cursor. |
 | devnull | None. It keeps no commit pointer, lease or committed cursor. |
 
 ## Control tables of the SQL destinations
@@ -661,12 +661,12 @@ writer clears the marker. Test
 ## GCS raw files and events
 
 With `layout: flat_parts`, Clyote copies the committed view to
-`<prefix>/raw/<raw_path>/<raw_name>/` after the pointer commit. `raw_path` is a
+`<prefix>/data/<raw_path>/<raw_name>/` after the pointer commit (a stream that an earlier release published stays in `<prefix>/raw/...`; where this section says `data/`, read `raw/` for it). `raw_path` is a
 field of the destination and defaults to the pipeline ID. `raw_name` is a
 field of the pipeline's stream entry and defaults to the stream name. The
-pointer stays the authority: the `raw/` prefix trails it.
+pointer stays the authority: the `data/` prefix trails it.
 
-- A reader that globs the `raw/` prefix during publication can see a partial
+- A reader that globs the `data/` prefix during publication can see a partial
   copy.
 - During an overwrite, Clyote copies the new parts before it removes the
   superseded ones. A glob can see both generations from the first new copy
@@ -686,17 +686,17 @@ copy that fails after a checkpoint logs `clyote_flat_parts_publication_pending`,
 and the run result can lack a `publication_warnings` entry for it.
 
 A domain event announces rows that a commit made visible. It does not reference
-a raw snapshot, and it does not say which parts of `raw/` hold those rows.
+a raw snapshot, and it does not say which parts of `data/` hold those rows.
 
-- The `raw/` folder of an `overwrite` stream holds the latest completed view of
+- The `data/` folder of an `overwrite` stream holds the latest completed view of
   the stream. It does not hold one folder per run.
-- While a publication runs, `raw/` trails the commit pointer, and it can hold
+- While a publication runs, `data/` trails the commit pointer, and it can hold
   parts of two generations at once.
 - A publication that catches up after a failed copy can release the events of
-  earlier runs after `raw/` already holds a newer view. The rows that such an
-  event announces can be replaced in `raw/` by then.
+  earlier runs after `data/` already holds a newer view. The rows that such an
+  event announces can be replaced in `data/` by then.
 
-Treat an event as a signal to read `raw/` again in full. The view that you read
+Treat an event as a signal to read `data/` again in full. The view that you read
 is the latest completed one, not the view of the run that sent the event.
 
 ## Raw file landing
@@ -870,7 +870,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
 
 - **PostgreSQL capture does not delete on TRUNCATE.** A `TRUNCATE` of a captured table is emitted as a marker row (`_clyote_cdc_op` set to `t`). A destination in append mode appends the marker and deletes nothing, so the rows written before it stay in the committed view. Schema changes are not emitted.
 - **PostgreSQL capture waits for open writers.** The first snapshot of a `replication_method: cdc` stream can wait up to 60 seconds for the transactions that were open when it began.
-- **No live run of the new destinations.** None of Snowflake, Redshift, Google Sheets or Pub/Sub has been run against the live service in this project's tests. ClickHouse ran its write modes against one server and the Kafka-compatible destination its full refresh against one broker, both in containers. The control locations of Google Sheets, Pub/Sub and Kafka, and the cursor markers of ClickHouse, are proven against stand-ins and a local directory only. Their behavior rests on the statements the tests assert and on the service documentation named on each destination's page.
+- **No live run of the new destinations.** None of Snowflake, Redshift, Google Sheets or Pub/Sub has been run against the live service in this project's tests. ClickHouse ran its write modes against one server and the Kafka-compatible destination its full refresh against one broker, both in containers. The control locations of Google Sheets, Pub/Sub and Kafka, and the cursor markers of ClickHouse, are proven against stand-ins and a local directory only; the `postgres` control location is also run with Pub/Sub against a disposable PostgreSQL server. Their behavior rests on the statements the tests assert and on the service documentation named on each destination's page.
 - **Slow staged-part verification can fail a commit.** Before it publishes, a
   run reads back the parts it staged. The reads of one batch of parts share one
   time limit, and the limit is not renewed while they run. On Cloud Storage, a
@@ -967,7 +967,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   `a_split_after_a_delivered_page_is_refused_by_a_real_deduplicating_sink_and_publishes_nothing`
   and `a_reused_failed_key_says_that_a_retry_with_it_does_not_run_again`.
 - **Raw readers driven by events.** See [GCS raw files and events](#gcs-raw-files-and-events)
-  for what an event announces and what `raw/` holds when the event arrives.
+  for what an event announces and what `data/` holds when the event arrives.
 - **Databricks has not run against a workspace.** Its statements and the
   recovery rules are written and type-checked, but no test has run them on a
   warehouse. In `separate` mode, readers can see a partial publication until the

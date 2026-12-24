@@ -2,6 +2,7 @@
 //! allows it.
 use std::path::Path;
 
+use clyote_core::destinations::ControlLocation;
 use serde_json::Value;
 
 use crate::confine::{Refusal, Workdir};
@@ -79,8 +80,92 @@ pub(crate) fn destination_allowed(
     let fields = block.get("config").unwrap_or(block);
     location_values(workdir, directory, kind, fields)
         .filter(|places| locations_allowed(workdir, entries, places))
-        .map(|_| ())
-        .ok_or(None)
+        .ok_or(None)?;
+    if control_allowed(workdir, entries, directory, block) {
+        Ok(())
+    } else {
+        Err(Some(CONTROL))
+    }
+}
+
+/// The block that names another place for the commit pointer, the cursors and the run records.
+const CONTROL: &str = "control";
+
+/// The settings that name a store's namespace. The store opens the first one a `control` block
+/// has, so a block with two is one whose place cannot be told by its type.
+const NAMESPACES: [&str; 4] = ["bucket", "container", "path", "database"];
+
+/// Whether the list allows the place the `control` block of a destination names, where a run of
+/// this Pipeline writes. A destination without the block keeps its records with its data. A block
+/// taken from a secret, of a type this program does not know, or that names two namespaces cannot
+/// be compared, so it is refused. Its own endpoint is held to the list as an address setting.
+fn control_allowed(workdir: &Workdir, entries: &[String], directory: &Path, block: &Value) -> bool {
+    let from_secret = block
+        .get("secrets")
+        .and_then(Value::as_object)
+        .is_some_and(|secrets| {
+            secrets
+                .keys()
+                .any(|key| key == CONTROL || key.starts_with("control."))
+        });
+    if from_secret {
+        return false;
+    }
+    let fields = block.get("config").unwrap_or(block);
+    let Some(control) = fields.get(CONTROL) else {
+        return true;
+    };
+    let Some(kind) = control.get("type").and_then(Value::as_str) else {
+        return false;
+    };
+    let (namespace, settings): (&str, &[&str]) = match kind {
+        "gcs" | "s3" => ("bucket", &["bucket", "endpoint"]),
+        "azure_blob" => ("container", &["account", "container", "endpoint"]),
+        "postgres" => ("database", &[]),
+        "local" => ("path", &["path"]),
+        _ => return false,
+    };
+    let other = NAMESPACES
+        .iter()
+        .any(|name| *name != namespace && control.get(name).is_some());
+    if other || control.get(namespace).is_none() {
+        return false;
+    }
+    if kind == "postgres" {
+        return database_places(fields)
+            .is_some_and(|places| locations_allowed(workdir, entries, &places));
+    }
+    let mut place = serde_json::Map::new();
+    for name in settings {
+        if let Some(value) = control.get(*name) {
+            place.insert((*name).to_owned(), value.clone());
+        }
+    }
+    // The prefix inside a bucket or a container is what a destination calls `path`.
+    if matches!(kind, "gcs" | "s3" | "azure_blob")
+        && let Some(prefix) = control.get("prefix")
+    {
+        place.insert("path".to_owned(), prefix.clone());
+    }
+    location_values(workdir, directory, kind, &Value::Object(place))
+        .is_some_and(|places| locations_allowed(workdir, entries, &places))
+}
+
+/// The places of a `control` block in PostgreSQL: `host/database/schema` and, with a port,
+/// `host:port/database/schema`. So the entry `host/database` allows every schema of that database
+/// and no other database. `fields` is the destination block that holds `control`.
+fn database_places(fields: &Value) -> Option<Vec<String>> {
+    let location = ControlLocation::parse(fields).ok()??;
+    let control = fields.get(CONTROL)?;
+    let part = |value: &str| (!value.is_empty() && !value.contains('/')).then(|| value.to_owned());
+    let text = |name: &str| control.get(name).and_then(Value::as_str).and_then(part);
+    let (host, database) = (text("host")?, text("database")?);
+    let schema = part(location.database_schema())?;
+    let mut places = vec![format!("{host}/{database}/{schema}")];
+    if let Some(port) = control.get("port").and_then(Value::as_u64) {
+        places.push(format!("{host}:{port}/{database}/{schema}"));
+    }
+    Some(places)
 }
 
 /// The places a Destination document names: a bucket, a directory, a database host and schema, a
@@ -118,6 +203,11 @@ fn location_values(
         _ => {}
     }
     let mut places = Vec::new();
+    // A local destination without a `path` writes in the root of its project.
+    if kind == "local" && fields.get("path").is_none() {
+        let root = workdir.derived_root(directory, "").ok()?;
+        return Some(vec![root.display().to_string()]);
+    }
     if let Some(bucket) = text("bucket") {
         let bucket = match fields.get("endpoint") {
             Some(endpoint) => format!("{}/{bucket}", origin(endpoint.as_str()?)?),
@@ -164,6 +254,7 @@ pub(crate) fn destination_kind(pipeline: &Path, holder: &Value) -> String {
 /// The refusal of a destination that the list does not allow.
 pub(crate) fn unlisted_destination(argument: &str, setting: Option<&str>, what: &str) -> Refusal {
     let message = match setting {
+        Some(CONTROL) => "The `control` block of the destination, or that of the settings.yaml beside the Pipeline, names a place for the control records that no --allow-destination-location entry names, or takes it from a secret, which cannot be compared. An operator can add it as gs://bucket, s3://bucket, azure://account/container or host/database.".to_owned(),
         Some(setting) => format!(
             "The destination sets `{setting}`, an address that no --allow-destination-location entry names. An operator can add one as https://host[:port], with /bucket after it for a bucket behind its own endpoint."
         ),

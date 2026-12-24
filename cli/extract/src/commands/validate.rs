@@ -7,6 +7,7 @@ use std::{path::Path, process::ExitCode};
 
 use super::{load_pipeline, load_pipeline_for_source};
 
+mod sources;
 mod words;
 pub(crate) use words::{ValidateArgs, run};
 
@@ -36,7 +37,8 @@ struct ReportWithNotices<'a> {
     /// Present only when the destination keeps no record a changed `protect` is compared with.
     #[serde(skip_serializing_if = "Option::is_none")]
     protect_notice: Option<String>,
-    /// Present only when the declared formats of a cursor show records lost or written again.
+    /// Present only when the declared formats of a cursor show records lost or written again, or
+    /// when no place for the control records is given.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<String>,
     /// The targets of `notify`: the secret reference and the events of each.
@@ -45,6 +47,9 @@ struct ReportWithNotices<'a> {
     /// Present only when the destination keeps no history a `recovery` is read from.
     #[serde(skip_serializing_if = "Option::is_none")]
     notify_notice: Option<String>,
+    /// Present only beside a `settings.yaml`: which file gave each value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings: Option<serde_json::Value>,
 }
 
 /// What the cursor formats of `loaded` already show, in the words of a run's warnings.
@@ -116,6 +121,26 @@ fn experimental_report(destination_type: &str) -> Option<serde_json::Value> {
 fn insecure_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde_json::Value> {
     let hosts = loaded.plan.insecure_http_hosts().entries();
     (!hosts.is_empty()).then(|| super::insecure_transport::report(&hosts))
+}
+
+/// The warnings of `loaded`: those of its cursor formats, then the missing place of its control
+/// records. `CLYOTE_CONTROL_BUCKET` may be set only where the run happens, so this is no refusal.
+fn load_warnings(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> {
+    let mut warnings = cursor_warnings(loaded);
+    if clyote_core::destinations::control_place_missing(
+        &loaded.destination_type,
+        &loaded.destination_bytes,
+        std::env::var(clyote_core::product::env::CONTROL_BUCKET)
+            .ok()
+            .as_deref(),
+    ) {
+        warnings.push(format!(
+            "No place for the control records is given: write a `control` block, or set {} where it runs ({}).",
+            clyote_core::product::env::CONTROL_BUCKET,
+            clyote_core::destinations::CONTROL_PLACE_REQUIRED
+        ));
+    }
+    warnings
 }
 
 /// The `interval_warning` block of the JSON report, when `interval_seconds < deadline_seconds`.
@@ -214,6 +239,8 @@ pub(super) fn check_manifest(
 pub(super) fn checked_manifest(
     path: &Path,
 ) -> Result<serde_json::Value, clyote_core::ValidationFailure> {
+    // A wrong `settings.yaml` stops the folder, also one with no Pipeline to say so.
+    clyote_core::settings::of_manifest(path)?;
     let manifest = clyote_core::read_document_value(path, "source")?;
     check_manifest(&manifest)?;
     Ok(manifest)
@@ -409,6 +436,7 @@ struct Checked {
     kept: Option<String>,
     notify: Option<serde_json::Value>,
     document: serde_json::Value,
+    settings: Option<sources::Sources>,
 }
 
 fn load(
@@ -419,10 +447,16 @@ fn load(
         let held = parallel_notice(pipeline, &mut loaded);
         (loaded, held)
     });
-    let document = super::selected_pipeline(pipeline)
-        .ok()
-        .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok())
+    let path = super::selected_pipeline(pipeline).ok();
+    let document = path
+        .as_deref()
+        .and_then(|path| {
+            clyote_core::read_document_value(path, "pipeline")
+                .ok()
+                .map(|document| clyote_core::settings::written_beside(path, document))
+        })
         .unwrap_or_default();
+    let settings = path.as_deref().and_then(sources::of);
     let kept = kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id));
     let notify = clyote_core::notify::described(&document);
     checked.map(|(loaded, held)| Checked {
@@ -431,6 +465,7 @@ fn load(
         kept,
         notify,
         document,
+        settings,
     })
 }
 
@@ -441,11 +476,12 @@ impl Checked {
         self.held.is_none()
             && self.kept.is_none()
             && self.notify.is_none()
+            && self.settings.is_none()
             && loaded.plan.insecure_http_hosts().is_empty()
             && loaded.plan.interval_shorter_than_deadline().is_none()
             && !is_experimental(&loaded.destination_type)
             && loaded.plan.protection().is_empty()
-            && cursor_warnings(loaded).is_empty()
+            && load_warnings(loaded).is_empty()
     }
 
     /// Whether `validate pipeline` says more of it than that it is valid.
@@ -470,9 +506,10 @@ impl Checked {
             kept_rows_notice: self.kept.clone(),
             protected: super::protected::streams(loaded),
             protect_notice: super::protected::unrecorded(loaded),
-            warnings: cursor_warnings(loaded),
+            warnings: load_warnings(loaded),
             notify_notice: super::notify::unrecorded(&self.document, loaded),
             notify: self.notify.clone(),
+            settings: self.settings.as_ref().map(sources::Sources::json),
         }
     }
 
@@ -523,6 +560,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             held,
             kept,
             document,
+            settings,
             ..
         }) => {
             let stages = stages();
@@ -539,9 +577,13 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
                 super::protected::lines(&loaded),
                 super::protected::warnings(&loaded),
                 super::notify::lines(&document, Some(&loaded)),
+                settings
+                    .as_ref()
+                    .map(sources::Sources::lines)
+                    .unwrap_or_default(),
             ]
             .concat();
-            let warnings = cursor_warnings(&loaded);
+            let warnings = load_warnings(&loaded);
             let report = loaded.report;
             clyote_runtime::outln!("{} selected.", counted(report.selected_streams, "stream"));
             clyote_runtime::outln!("Source type: {}", report.source_type);
@@ -771,7 +813,26 @@ fn check_stages(path: &Path, except: &[String], only: Option<&str>) -> Stages {
 /// `clyote validate project`: the serve project and every Pipeline document it lists,
 /// offline, with the resource options at their defaults. An entry with a transform stage is
 /// checked by `clyote-transform validate` as a child, or skipped with a warning when `clyote-transform` is not installed.
+/// The `settings.yaml` of a project with manifests and no Pipeline, beside the serve project file
+/// `file`: no entry loads a Pipeline of that folder, which would check it.
+fn check_settings_beside(file: &Path) -> Result<(), clyote_core::ValidationFailure> {
+    let Some(folder) = std::path::absolute(file)
+        .ok()
+        .and_then(|file| file.parent().map(Path::to_path_buf))
+    else {
+        return Ok(());
+    };
+    if folder.join("manifests").is_dir() && !folder.join("pipelines").is_dir() {
+        clyote_core::settings::of_folder(&folder)?;
+    }
+    Ok(())
+}
+
 fn validate_serve_project(path: &Path, json: bool) -> u8 {
+    if let Err(failure) = check_settings_beside(path) {
+        refuse(&failure, json);
+        return EXIT_NOT_STARTED;
+    }
     let resources = super::resources::ResourceArgs::default();
     let load = |pipeline: &Path| load_pipeline(Some(pipeline));
     let project = match super::serve::project::read(path, &load, &resources) {

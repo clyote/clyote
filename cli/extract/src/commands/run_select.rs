@@ -23,7 +23,6 @@ const CLI: &str = clyote_core::product::command::CLI;
 /// a refusal, or the runs of several pipelines.
 pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), ExitCode> {
     let json = args.json;
-    let places = Places::of_process();
     let former = args
         .pipeline
         .as_ref()
@@ -34,6 +33,13 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
             json,
         ));
     }
+    let places = if former.is_some() {
+        Places::local()
+    } else if args.all {
+        Places::of_values(&[], json)?
+    } else {
+        Places::of_values(&name.values(), json)?
+    };
     let values = if former.is_some() {
         Vec::new()
     } else if args.all {

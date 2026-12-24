@@ -349,6 +349,617 @@ fn an_upload_whose_response_was_lost_returns_the_object_it_created() {
     );
 }
 
+const RECORD: &str = "bucket/base/_clyote/location/conn/place.json";
+const POINTER: &str = "pipelines/conn/commit-pointer.json";
+
+/// A declared place in the bucket `name`, with a store of its own that holds nothing.
+fn records_in(name: &str) -> clyote_core::destinations::DeclaredControl {
+    use clyote_core::commit::CommitControlPort;
+    let mut records = GcsObjectStore::new(name.into(), FakeStorage::default());
+    records.keeps_records_only();
+    clyote_core::destinations::DeclaredControl {
+        records: Box::new(records),
+        location: format!("gcs:{name}/"),
+        place: serde_json::json!({"type": "gcs", "bucket": name}),
+        data_prefix: "base".into(),
+    }
+}
+
+/// The store of a destination's data, over what `bucket` already holds.
+fn data_store(
+    bucket: FakeStorage,
+    declared: Option<clyote_core::destinations::DeclaredControl>,
+) -> GcsObjectStore<FakeStorage> {
+    GcsObjectStore::new("bucket".into(), bucket)
+        .in_prefix("base")
+        .with_declared_control(declared)
+}
+
+/// The data bucket after a first pointer went to the bucket `records`.
+fn recorded_data_bucket() -> FakeStorage {
+    use clyote_core::commit::CommitControlPort;
+    let mut store = data_store(FakeStorage::default(), Some(records_in("records")));
+    store
+        .compare_and_swap(POINTER, None, b"{}".to_vec(), Duration::from_secs(1))
+        .unwrap();
+    std::mem::take(&mut store.client)
+}
+
+#[test]
+fn the_first_pointer_elsewhere_records_the_place_beside_the_data() {
+    let bucket = recorded_data_bucket();
+    let record: serde_json::Value = serde_json::from_slice(&bucket.control[RECORD].bytes).unwrap();
+    assert_eq!(
+        record,
+        serde_json::json!({
+            "version": 1,
+            "control": {"type": "gcs", "bucket": "records"},
+            "committed": true,
+        })
+    );
+    assert!(
+        !bucket
+            .control
+            .keys()
+            .any(|key| key.contains("commit-pointer")),
+        "the pointer went elsewhere"
+    );
+}
+
+#[test]
+fn a_pointer_missing_where_a_record_names_another_place_is_refused() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    // The block was removed: a run, a view and a command that looks for the pipeline refuse.
+    let mut removed = data_store(recorded_data_bucket(), None);
+    assert_eq!(
+        removed.read(POINTER, timeout),
+        Err(CommitError::ControlMoved)
+    );
+    let location = removed.control_location();
+    assert_eq!(
+        crate::require_pipeline(&mut removed, &location, "conn", timeout),
+        Err(crate::PipelineLookup::Moved)
+    );
+    // The block names another place.
+    let mut changed = data_store(recorded_data_bucket(), Some(records_in("other")));
+    assert_eq!(
+        changed.read(POINTER, timeout),
+        Err(CommitError::ControlMoved)
+    );
+    // The block names the recorded place, and another pipeline has no record.
+    let mut same = data_store(
+        recorded_data_bucket(),
+        Some(records_holding_a_pointer("records")),
+    );
+    assert!(same.read(POINTER, timeout).unwrap().is_some());
+    assert_eq!(
+        same.read("pipelines/new/commit-pointer.json", timeout),
+        Ok(None)
+    );
+    // A store of records only asks nothing.
+    let mut records = data_store(recorded_data_bucket(), None);
+    records.keeps_records_only();
+    assert_eq!(records.read(POINTER, timeout), Ok(None));
+    // A record that cannot be read refuses too.
+    let mut bucket = recorded_data_bucket();
+    bucket.control.get_mut(RECORD).unwrap().bytes = b"{".to_vec();
+    let mut unreadable = data_store(bucket, None);
+    assert_eq!(
+        unreadable.read(POINTER, timeout),
+        Err(CommitError::ControlMoved)
+    );
+}
+
+#[test]
+fn a_collection_deletes_nothing_for_records_left_elsewhere() {
+    let part = "base/_clyote/staging/conn/r1/attempt/stream-00000/part-00000.avro";
+    let mut store = data_store(recorded_data_bucket(), None);
+    store
+        .put(part, b"x".to_vec(), Duration::from_secs(1))
+        .unwrap();
+    let hour = Duration::from_secs(3600);
+    assert!(
+        store
+            .collect_staging_garbage("conn", "base", chrono::Utc::now(), &options(hour, true))
+            .is_err()
+    );
+    assert!(store.client.output.contains_key(&format!("bucket/{part}")));
+}
+
+#[test]
+fn a_reset_makes_the_record_name_where_the_document_points_now() {
+    use clyote_core::commit::CommitControlPort;
+    let timeout = Duration::from_secs(1);
+    let mut store = data_store(recorded_data_bucket(), None);
+    let asked = store.recorded_elsewhere("conn", None, false, timeout);
+    assert_eq!(asked, Ok(Some("gcs:records/".to_owned())));
+    let adopted = store.recorded_elsewhere("conn", None, true, timeout);
+    assert_eq!(adopted, Ok(Some("gcs:records/".to_owned())));
+    assert_eq!(
+        store.recorded_elsewhere("conn", None, false, timeout),
+        Ok(None)
+    );
+    assert_eq!(store.read(POINTER, timeout), Ok(None));
+    let record: serde_json::Value =
+        serde_json::from_slice(&store.client.control[RECORD].bytes).unwrap();
+    assert_eq!(record["control"], serde_json::Value::Null);
+}
+
+/// A declared place in the bucket `name` that holds a commit pointer of `conn`.
+fn records_holding_a_pointer(name: &str) -> clyote_core::destinations::DeclaredControl {
+    let mut declared = records_in(name);
+    declared
+        .records
+        .compare_and_swap(POINTER, None, b"{}".to_vec(), Duration::from_secs(1))
+        .unwrap();
+    declared
+}
+
+/// The data bucket after a `reset state` took `conn` from the bucket `records` to `newer`.
+fn moved_data_bucket() -> FakeStorage {
+    use clyote_core::commit::CommitControlPort;
+    let mut store = data_store(recorded_data_bucket(), Some(records_in("newer")));
+    let moved = store.recorded_elsewhere("conn", None, true, Duration::from_secs(1));
+    assert_eq!(moved, Ok(Some("gcs:records/".to_owned())));
+    std::mem::take(&mut store.client)
+}
+
+fn record_of(bucket: &FakeStorage) -> serde_json::Value {
+    serde_json::from_slice(&bucket.control[RECORD].bytes).unwrap()
+}
+
+#[test]
+fn a_place_left_by_a_reset_is_refused_though_its_pointer_is_still_there() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let bucket = moved_data_bucket();
+    let record = serde_json::json!({
+        "version": 1,
+        "control": {"type": "gcs", "bucket": "newer"},
+        "left": [{"type": "gcs", "bucket": "records"}],
+    });
+    assert_eq!(record_of(&bucket), record);
+    let mut back = data_store(bucket, Some(records_holding_a_pointer("records")));
+    let refused = Err(CommitError::ControlMoved);
+    assert_eq!(back.read(POINTER, timeout), refused);
+    assert_eq!(
+        back.refuse_moved_control("conn", timeout),
+        Err(CommitError::ControlMoved)
+    );
+    assert_eq!(
+        back.confirm_place("conn", timeout),
+        Err(CommitError::ControlMoved)
+    );
+    for adopt in [false, true] {
+        assert_eq!(
+            back.recorded_elsewhere("conn", None, adopt, timeout),
+            Err(CommitError::ControlMoved)
+        );
+    }
+    assert_eq!(record_of(&back.client), record, "a refusal writes nothing");
+}
+
+#[test]
+fn a_left_place_with_no_pointer_starts_again_and_leaves_the_list() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let mut back = data_store(moved_data_bucket(), Some(records_in("records")));
+    assert_eq!(back.read(POINTER, timeout), Err(CommitError::ControlMoved));
+    let asked = back.recorded_elsewhere("conn", None, true, timeout);
+    assert_eq!(asked, Ok(Some("gcs:newer/".to_owned())));
+    assert_eq!(back.read(POINTER, timeout), Ok(None));
+    assert_eq!(
+        record_of(&back.client),
+        serde_json::json!({
+            "version": 1,
+            "control": {"type": "gcs", "bucket": "records"},
+            "left": [{"type": "gcs", "bucket": "newer"}],
+        })
+    );
+    // Asked again, as after an answer that was never heard, nothing is left to do.
+    assert_eq!(
+        back.recorded_elsewhere("conn", None, true, timeout),
+        Ok(None)
+    );
+}
+
+#[test]
+fn the_destination_itself_is_left_like_any_other_place() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    // From `records` to no block, where a run then writes a pointer beside the data.
+    let mut plain = data_store(recorded_data_bucket(), None);
+    plain
+        .recorded_elsewhere("conn", None, true, timeout)
+        .unwrap();
+    plain
+        .compare_and_swap(POINTER, None, b"{}".to_vec(), timeout)
+        .unwrap();
+    // On to a third place: the pointer left beside the data does not stop it.
+    let mut next = data_store(std::mem::take(&mut plain.client), Some(records_in("third")));
+    assert!(
+        next.recorded_elsewhere("conn", None, true, timeout)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(next.read(POINTER, timeout), Ok(None));
+    // And back beside the data is refused, pointer and all.
+    let mut back = data_store(std::mem::take(&mut next.client), None);
+    assert_eq!(back.read(POINTER, timeout), Err(CommitError::ControlMoved));
+}
+
+#[test]
+fn a_record_lists_at_most_32_left_places() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let mut bucket = recorded_data_bucket();
+    for place in 0..32 {
+        let mut store = data_store(bucket, Some(records_in(&format!("place-{place}"))));
+        assert!(
+            store
+                .recorded_elsewhere("conn", None, true, timeout)
+                .unwrap()
+                .is_some()
+        );
+        bucket = std::mem::take(&mut store.client);
+    }
+    let mut more = data_store(bucket, Some(records_in("one-more")));
+    for adopt in [false, true] {
+        assert_eq!(
+            more.recorded_elsewhere("conn", None, adopt, timeout),
+            Err(CommitError::ControlMoved)
+        );
+    }
+    assert_eq!(
+        record_of(&more.client)["left"].as_array().unwrap().len(),
+        32
+    );
+    // Going back to a left place with no pointer takes one off the list and puts one on.
+    let mut back = data_store(
+        std::mem::take(&mut more.client),
+        Some(records_in("records")),
+    );
+    assert!(
+        back.recorded_elsewhere("conn", None, true, timeout)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn a_pointer_at_a_place_neither_recorded_nor_left_is_taken() {
+    use clyote_core::commit::CommitControlPort;
+    // A server with a new name, its records copied by the database's own tools.
+    let mut renamed = data_store(
+        recorded_data_bucket(),
+        Some(records_holding_a_pointer("copy")),
+    );
+    assert!(
+        renamed
+            .read(POINTER, Duration::from_secs(1))
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn a_pointer_elsewhere_with_no_record_beside_the_data_is_of_other_data() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let refused = Err(CommitError::ControlMoved);
+    // Another copy of the project wrote the pointer: this bucket holds nothing.
+    let other_copy = || {
+        data_store(
+            FakeStorage::default(),
+            Some(records_holding_a_pointer("records")),
+        )
+    };
+    assert_eq!(other_copy().read(POINTER, timeout), refused);
+    assert_eq!(
+        other_copy().refuse_moved_control("conn", timeout),
+        Err(CommitError::ControlMoved)
+    );
+    let mut store = other_copy();
+    let location = store.control_location();
+    assert_eq!(
+        crate::require_pipeline(&mut store, &location, "conn", timeout),
+        Err(crate::PipelineLookup::Moved)
+    );
+    assert!(store.client.control.is_empty(), "a refusal writes nothing");
+    // The record is there, beside the data under the prefix it was written with, and not under
+    // another one.
+    let mut prefixed = data_store(
+        recorded_data_bucket(),
+        Some(records_holding_a_pointer("records")),
+    )
+    .in_prefix("other");
+    assert_eq!(prefixed.read(POINTER, timeout), refused);
+    prefixed.set_control_prefix("base");
+    assert!(prefixed.read(POINTER, timeout).unwrap().is_some());
+    // A reset finds nothing to start over, and the read that follows it refuses.
+    let mut store = other_copy();
+    for adopt in [false, true] {
+        assert_eq!(
+            store.recorded_elsewhere("conn", None, adopt, timeout),
+            Ok(None)
+        );
+    }
+    assert_eq!(store.read(POINTER, timeout), refused);
+    assert!(store.client.control.is_empty(), "a refusal writes nothing");
+    // A start over asks the same, with every prefix a record may lie under.
+    let base = Some("base".to_owned());
+    let mut elsewhere = data_store(
+        recorded_data_bucket(),
+        Some(records_holding_a_pointer("records")),
+    )
+    .in_prefix("other");
+    assert_eq!(
+        elsewhere.refuse_other_data("conn", &[None], timeout),
+        Err(CommitError::ControlMoved)
+    );
+    assert_eq!(
+        elsewhere.refuse_other_data("conn", &[None, base], timeout),
+        Ok(())
+    );
+    let mut nothing = data_store(FakeStorage::default(), Some(records_in("records")));
+    assert_eq!(nothing.refuse_other_data("conn", &[None], timeout), Ok(()));
+    // A store of records only, which holds no data, asks nothing.
+    let mut records = other_copy();
+    records.keeps_records_only();
+    assert!(records.read(POINTER, timeout).unwrap().is_some());
+}
+
+#[test]
+fn a_run_stopped_between_the_record_and_the_first_pointer_goes_on() {
+    use clyote_core::commit::{CasResult, CommitControlPort};
+    let timeout = Duration::from_secs(1);
+    // The record is beside the data and the other place holds no pointer yet.
+    let mut again = data_store(stopped_data_bucket(), Some(records_in("records")));
+    assert_eq!(again.refuse_moved_control("conn", timeout), Ok(()));
+    assert_eq!(again.read(POINTER, timeout), Ok(None));
+    assert!(matches!(
+        again.compare_and_swap(POINTER, None, b"{}".to_vec(), timeout),
+        Ok(CasResult::Written { .. })
+    ));
+    assert!(again.read(POINTER, timeout).unwrap().is_some());
+    assert_eq!(record_of(&again.client)["committed"], true);
+}
+
+/// The data bucket of a run that stopped before the record said that a pointer was written.
+fn stopped_data_bucket() -> FakeStorage {
+    let mut bucket = recorded_data_bucket();
+    bucket.control.get_mut(RECORD).unwrap().bytes =
+        br#"{"version":1,"control":{"type":"gcs","bucket":"records"}}"#.to_vec();
+    bucket
+}
+
+#[test]
+fn a_run_stopped_between_the_first_pointer_and_its_mark_marks_it_later() {
+    use clyote_core::commit::{CasResult, CommitControlPort};
+    let timeout = Duration::from_secs(1);
+    let mut store = data_store(
+        stopped_data_bucket(),
+        Some(records_holding_a_pointer("records")),
+    );
+    let pointer = store.read(POINTER, timeout).unwrap().unwrap();
+    assert_eq!(store.confirm_place("conn", timeout), Ok(()));
+    assert!(
+        record_of(&store.client).get("committed").is_none(),
+        "a reader writes nothing"
+    );
+    // The next write of the pointer, as the claim of the next run.
+    assert!(matches!(
+        store.compare_and_swap(POINTER, Some(pointer.generation), b"{}".to_vec(), timeout),
+        Ok(CasResult::Written { .. })
+    ));
+    assert_eq!(record_of(&store.client)["committed"], true);
+}
+
+#[test]
+fn a_pointer_gone_where_the_record_says_one_was_written_is_refused() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let refused = Err(CommitError::ControlMoved);
+    // The recorded place is there and holds nothing: emptied, made again or restored without it.
+    let mut lost = data_store(recorded_data_bucket(), Some(records_in("records")));
+    assert_eq!(lost.read(POINTER, timeout), refused);
+    assert_eq!(
+        lost.refuse_moved_control("conn", timeout),
+        Err(CommitError::ControlMoved)
+    );
+    let location = lost.control_location();
+    assert_eq!(
+        crate::require_pipeline(&mut lost, &location, "conn", timeout),
+        Err(crate::PipelineLookup::Moved)
+    );
+    assert_eq!(
+        lost.recorded_elsewhere("conn", None, true, timeout),
+        Ok(None),
+        "nothing moved"
+    );
+    assert_eq!(
+        record_of(&lost.client),
+        record_of(&recorded_data_bucket()),
+        "a refusal writes nothing"
+    );
+    // Another pipeline, which never committed, starts.
+    assert_eq!(
+        lost.read("pipelines/new/commit-pointer.json", timeout),
+        Ok(None)
+    );
+}
+
+#[test]
+fn a_start_over_of_lost_records_starts_again_in_the_same_place() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let was = Ok(Some("gcs:records/".to_owned()));
+    let mut lost = data_store(recorded_data_bucket(), Some(records_in("records")));
+    assert_eq!(lost.records_lost("conn", None, false, timeout), was);
+    assert_eq!(record_of(&lost.client)["committed"], true);
+    assert_eq!(lost.records_lost("conn", None, true, timeout), was);
+    assert!(record_of(&lost.client).get("committed").is_none());
+    assert_eq!(lost.records_lost("conn", None, true, timeout), Ok(None));
+    assert_eq!(lost.read(POINTER, timeout), Ok(None));
+    lost.compare_and_swap(POINTER, None, b"{}".to_vec(), timeout)
+        .unwrap();
+    assert_eq!(record_of(&lost.client)["committed"], true);
+
+    // Nothing is lost with the pointer there, with a run that stopped before its mark, or with a
+    // block that names another place.
+    let mut kept = data_store(
+        recorded_data_bucket(),
+        Some(records_holding_a_pointer("records")),
+    );
+    assert_eq!(kept.records_lost("conn", None, true, timeout), Ok(None));
+    let mut stopped = data_store(stopped_data_bucket(), Some(records_in("records")));
+    assert_eq!(stopped.records_lost("conn", None, true, timeout), Ok(None));
+    let mut removed = data_store(recorded_data_bucket(), None);
+    assert_eq!(removed.records_lost("conn", None, true, timeout), Ok(None));
+    assert_eq!(record_of(&removed.client)["committed"], true);
+    assert_eq!(
+        removed.read(POINTER, timeout),
+        Err(CommitError::ControlMoved)
+    );
+}
+
+#[test]
+fn a_first_run_and_its_stages_read_the_pointers_they_write() {
+    use clyote_core::commit::CommitControlPort;
+    let timeout = Duration::from_secs(1);
+    let mut store = data_store(FakeStorage::default(), Some(records_in("records")));
+    for id in ["conn", "names-stage", "names-stage--item_names"] {
+        let pointer = clyote_core::commit::pointer_path(id);
+        assert_eq!(store.read(&pointer, timeout), Ok(None));
+        store
+            .compare_and_swap(&pointer, None, b"{}".to_vec(), timeout)
+            .unwrap();
+        assert!(store.read(&pointer, timeout).unwrap().is_some(), "{id}");
+        assert_eq!(store.confirm_place(id, timeout), Ok(()));
+    }
+}
+
+#[test]
+fn the_record_is_read_again_before_a_found_pointer_is_refused() {
+    use clyote_core::commit::CommitControlPort;
+    let timeout = Duration::from_secs(1);
+    let mut store = data_store(
+        FakeStorage::default(),
+        Some(records_holding_a_pointer("records")),
+    );
+    // Asked before anything is deleted, with no record and no refusal: a destination that has
+    // only paid results has neither a record nor a pointer.
+    assert_eq!(store.confirm_place("conn", timeout), Ok(()));
+    // Another handle of the same data writes the record after that.
+    store.client.control.insert(
+        RECORD.to_owned(),
+        recorded_data_bucket().control[RECORD].clone(),
+    );
+    assert!(store.read(POINTER, timeout).unwrap().is_some());
+}
+
+#[test]
+fn a_record_that_cannot_be_read_is_never_overwritten() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let mut bucket = recorded_data_bucket();
+    bucket.control.get_mut(RECORD).unwrap().bytes = br#"{"version":2}"#.to_vec();
+    let mut store = data_store(bucket, None);
+    assert_eq!(
+        store.recorded_elsewhere("conn", None, true, timeout),
+        Err(CommitError::ControlMoved)
+    );
+    assert_eq!(record_of(&store.client), serde_json::json!({"version": 2}));
+}
+
+#[test]
+fn a_collection_reads_the_record_again_before_it_deletes() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let mut store = garbage_store(2).with_declared_control(None);
+    // Read while the Pipeline was here; a `reset state` then moves it.
+    assert!(store.read(POINTER, timeout).unwrap().is_some());
+    store.client.inner.control.insert(
+        RECORD.to_owned(),
+        VersionedObject {
+            bytes: br#"{"version":1,"control":{"type":"gcs","bucket":"newer"},"left":[null]}"#
+                .to_vec(),
+            generation: 99,
+        },
+    );
+    assert!(
+        store.read(POINTER, timeout).unwrap().is_some(),
+        "what was read is kept for the run"
+    );
+    let report = store.collect_staging_garbage(
+        "conn",
+        "base",
+        chrono::Utc::now(),
+        &options(Duration::from_secs(3600), true),
+    );
+    assert_eq!(report.err(), Some(CommitError::ControlMoved));
+    assert!(store.client.delete_timeouts.is_empty());
+    assert_eq!(store.client.inner.output.len(), 2);
+}
+
+#[test]
+fn staging_garbage_of_records_kept_elsewhere_keeps_what_their_pointer_names() {
+    use clyote_core::commit::CommitControlPort;
+    let part =
+        |run: &str| format!("base/_clyote/staging/conn/{run}/attempt/stream-00000/part-00000.avro");
+    let mut store = data_store(FakeStorage::default(), Some(records_in("records")));
+    for run in ["r1", "r2"] {
+        store
+            .put(&part(run), b"x".to_vec(), Duration::from_secs(1))
+            .unwrap();
+    }
+    let pointer = serde_json::json!({
+        "schema_version": clyote_core::commit::POINTER_SCHEMA_VERSION,
+        "streams": {"[null,\"items\"]": {
+            "identity": {"schema": "a".repeat(64), "format": "b".repeat(64)},
+            "objects": [{
+                "path": part("r1"), "generation": 1, "sha256": "c".repeat(64), "bytes": 1, "records": 1
+            }]
+        }}
+    });
+    store
+        .compare_and_swap(
+            "pipelines/conn/commit-pointer.json",
+            None,
+            serde_json::to_vec(&pointer).unwrap(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+    // The pointer went to the other place, and the collection reads it there.
+    let pointers = |store: &GcsObjectStore<FakeStorage>| {
+        store
+            .client
+            .control
+            .keys()
+            .any(|key| key.contains("commit-pointer"))
+    };
+    assert!(!pointers(&store));
+    let hour = Duration::from_secs(3600);
+    let report = store
+        .collect_staging_garbage("conn", "base", chrono::Utc::now(), &options(hour, true))
+        .unwrap();
+    assert_eq!(
+        report
+            .deleted
+            .iter()
+            .map(|object| object.path.clone())
+            .collect::<Vec<_>>(),
+        [part("r2")]
+    );
+    assert!(
+        store
+            .client
+            .output
+            .contains_key(&format!("bucket/{}", part("r1")))
+    );
+}
+
 #[test]
 fn staging_garbage_is_listed_and_deleted_only_when_nothing_references_it() {
     use clyote_core::commit::CommitControlPort;
@@ -1182,4 +1793,27 @@ fn a_destination_with_its_own_marker_is_not_refused_for_a_former_pointer_beside_
             clyote_core::output_contract::CONTRACT_VERSION
         ))
     );
+}
+
+#[test]
+fn a_record_that_a_tool_names_in_full_stays_beside_the_data() {
+    use clyote_core::commit::CommitControlPort;
+    use clyote_core::commit::hidden_area::{control_object_name, hidden_root};
+
+    let second = Duration::from_secs(1);
+    // The name `clyote enrich` gives an entry of its cache, as in 0.3.3.
+    let name = control_object_name(&hidden_root("base"), "enrich/shared/cache/summary/a.json")
+        .into_owned();
+    assert_eq!(
+        name,
+        "base/_clyote/control/enrich/shared/cache/summary/a.json"
+    );
+
+    let mut store = data_store(FakeStorage::default(), Some(records_in("records")));
+    store
+        .create_immutable(&name, b"{}".to_vec(), second)
+        .unwrap();
+    // A store with no `control` block, over the same bucket, finds it.
+    let mut plain = data_store(std::mem::take(&mut store.client), None);
+    assert!(plain.read(&name, second).unwrap().is_some());
 }

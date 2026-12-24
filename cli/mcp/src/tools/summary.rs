@@ -5,6 +5,7 @@ use std::path::Path;
 use clyote_core::commit::stream_label;
 use clyote_core::execution::SourceHttpDiagnostic;
 use clyote_core::transform::{Tool, stages as stages_of, unlabelled};
+use clyote_runtime::config_location::Location;
 use clyote_runtime::exit::EXIT_RETRY_LATER;
 use serde_json::{Map, Value, json};
 
@@ -162,6 +163,7 @@ pub(super) fn described(
         &enrich,
         reply,
     );
+    say_beside_location(server, tool.name, arguments, reply);
     let pipeline = pipeline.or_else(|| {
         let wrote = tool.name == "create_pipeline"
             && !reply.is_error
@@ -176,6 +178,44 @@ pub(super) fn described(
     if matches!(tool.name, "create_stage" | "repair") {
         in_argument_words(tool, arguments, &mut reply.body);
     }
+}
+
+/// What `next` says first after a tool wrote a file in the working directory, on a server whose
+/// config location is another place: the other tools look a name up there.
+const WRITTEN_NOT_THERE: &str = "The file is in the working directory, not at the config location where this server looks names up: give `pipeline` as the file's path, or have it published or copied there.";
+
+fn say_beside_location(
+    server: &Server,
+    tool: &str,
+    arguments: &Map<String, Value>,
+    reply: &mut Reply,
+) {
+    let folder = arguments.get("dir").and_then(Value::as_str).unwrap_or("");
+    let wrote = matches!(tool, "create_pipeline" | "create_stage")
+        && !reply.is_error
+        && arguments.get("plan") != Some(&Value::Bool(true));
+    let Some(address) = server.policy.location.as_ref().filter(|_| wrote) else {
+        return;
+    };
+    lead_next(
+        &address.location,
+        &server.workdir.root().join(folder),
+        &mut reply.body,
+    );
+}
+
+/// Puts [`WRITTEN_NOT_THERE`] before `next`, unless `location` is the folder `written` in.
+fn lead_next(location: &Location, written: &Path, body: &mut Value) {
+    if let Location::Folder(folder) = location
+        && let (Ok(folder), Ok(written)) = (folder.canonicalize(), written.canonicalize())
+        && folder == written
+    {
+        return;
+    }
+    let Some(next) = body.get("next").and_then(Value::as_str) else {
+        return;
+    };
+    body["next"] = Value::from(format!("{WRITTEN_NOT_THERE} {next}"));
 }
 
 /// Write what the command of `tool` says about its options with the arguments of the tool, in the
@@ -967,6 +1007,14 @@ fn usual_next(
         return Some(next);
     }
     Some(match (status, name) {
+        ("timed_out", "publish_config") if !planned => {
+            "Call list_config_versions before publishing again: the version may have been published."
+        }
+        ("failed", "publish_config")
+            if output_codes(body).contains(&"CLY-CONFIG-OUTCOME-UNKNOWN") =>
+        {
+            "The outcome is unknown: call list_config_versions to see whether the version was published."
+        }
         ("timed_out", _) if writes => "Call status before running again: the run may have written.",
         ("timed_out", "ops_attachments_sync") if ops_writes => {
             "The call may have written before it was stopped: look at the target before calling this again."
@@ -1078,7 +1126,7 @@ fn usual_next(
         ("ok", "repair") if planned => {
             "Nothing was written. Ask the person, then call repair with the `run_arguments`."
         }
-        ("ok", "run" | "reset_state") if planned => {
+        ("ok", "run" | "reset_state" | "publish_config") if planned => {
             "Nothing was written. Ask the person before the call without `plan`."
         }
         ("ok", "run") if body["output"]["windows_remaining"] == true => {
@@ -1891,5 +1939,25 @@ mod tests {
         }]});
         let result = summarized("status", json!({"run_id": "r"}), refused, true);
         assert!(result["cause"].get("file").is_none(), "{result}");
+    }
+
+    #[test]
+    fn a_file_written_beside_a_config_location_is_said_to_be_elsewhere() {
+        let here = std::env::temp_dir();
+        let next = |location: &str| {
+            let mut body = json!({"next": "Call validate, then sample."});
+            lead_next(&Location::parse(location).unwrap(), &here, &mut body);
+            body["next"].as_str().unwrap().to_owned()
+        };
+        let told = next("gs://example-bucket/config");
+        assert!(
+            told.starts_with("The file is in the working directory"),
+            "{told}"
+        );
+        assert!(told.ends_with("Call validate, then sample."), "{told}");
+        assert_eq!(
+            next(&here.display().to_string()),
+            "Call validate, then sample."
+        );
     }
 }

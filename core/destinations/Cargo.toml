@@ -14,12 +14,12 @@ description = "The destination runtimes that run through the commit protocol's o
 default = []
 secrets = ["clyote-runtime/secrets"]
 # The GCS control client that a destination keeps its records with.
-cloud-control = ["dep:clyote-gcs", "dep:clyote-gcs-client"]
+cloud-control = ["dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-object-store"]
 gcp = ["cloud-control", "secrets"]
 gcs = ["cloud-control", "clyote-runtime/gcs"]
 localfs = ["dep:clyote-local", "clyote-runtime/localfs"]
-s3 = ["dep:clyote-s3", "dep:clyote-http", "clyote-runtime/object", "clyote-iceberg/object-store"]
-azure = ["dep:clyote-azure-blob", "dep:clyote-http", "clyote-runtime/object", "clyote-iceberg/object-store"]
+s3 = ["dep:clyote-s3", "dep:clyote-http", "dep:clyote-object-store", "clyote-runtime/object", "clyote-iceberg/object-store"]
+azure = ["dep:clyote-azure-blob", "dep:clyote-http", "dep:clyote-object-store", "clyote-runtime/object", "clyote-iceberg/object-store"]
 bigquery = ["gcp", "dep:clyote-bigquery"]
 databricks = ["gcp", "dep:clyote-databricks"]
 mssql = ["dep:clyote-mssql"]
@@ -43,29 +43,30 @@ snowflake = ["dep:clyote-snowflake"]
 redshift = ["dep:clyote-redshift"]
 
 [dependencies]
-clyote-core = { path = "../core", version = "=0.3.3" }
-clyote-runtime = { path = "../runtime", version = "=0.3.3", default-features = false }
-clyote-http = { path = "../http", version = "=0.3.3", optional = true }
-clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.3.3", default-features = false, optional = true }
-clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.3.3", optional = true }
-clyote-local = { path = "../../adapters/local", version = "=0.3.3", optional = true }
-clyote-s3 = { path = "../../providers/aws/s3", version = "=0.3.3", optional = true }
-clyote-azure-blob = { path = "../../providers/azure/blob", version = "=0.3.3", optional = true }
-clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.3.3", default-features = false }
-clyote-bigquery = { path = "../../providers/gcp/bigquery", version = "=0.3.3", optional = true }
-clyote-databricks = { path = "../../adapters/databricks", version = "=0.3.3", optional = true }
-clyote-mssql = { path = "../../adapters/mssql", version = "=0.3.3", optional = true }
-clyote-mysql = { path = "../../adapters/mysql", version = "=0.3.3", optional = true }
-clyote-duckdb = { path = "../../adapters/duckdb", version = "=0.3.3", optional = true }
-clyote-postgres = { path = "../../adapters/postgres", version = "=0.3.3", optional = true }
-clyote-view = { path = "../../adapters/clyote-view", version = "=0.3.3", optional = true }
-clyote-files = { path = "../../adapters/files", version = "=0.3.3", optional = true }
-clyote-sheets = { path = "../../adapters/sheets", version = "=0.3.3", optional = true }
-clyote-pubsub = { path = "../../providers/gcp/pubsub", version = "=0.3.3", optional = true }
-clyote-kafka = { path = "../../adapters/kafka", version = "=0.3.3", optional = true }
-clyote-clickhouse = { path = "../../adapters/clickhouse", version = "=0.3.3", optional = true }
-clyote-snowflake = { path = "../../adapters/snowflake", version = "=0.3.3", optional = true }
-clyote-redshift = { path = "../../adapters/redshift", version = "=0.3.3", optional = true }
+clyote-core = { path = "../core", version = "=0.4.0" }
+clyote-runtime = { path = "../runtime", version = "=0.4.0", default-features = false }
+clyote-http = { path = "../http", version = "=0.4.0", optional = true }
+clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.4.0", default-features = false, optional = true }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.4.0", optional = true }
+clyote-local = { path = "../../adapters/local", version = "=0.4.0", optional = true }
+clyote-object-store = { path = "../object-store", version = "=0.4.0", optional = true }
+clyote-s3 = { path = "../../providers/aws/s3", version = "=0.4.0", optional = true }
+clyote-azure-blob = { path = "../../providers/azure/blob", version = "=0.4.0", optional = true }
+clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.4.0", default-features = false }
+clyote-bigquery = { path = "../../providers/gcp/bigquery", version = "=0.4.0", optional = true }
+clyote-databricks = { path = "../../adapters/databricks", version = "=0.4.0", optional = true }
+clyote-mssql = { path = "../../adapters/mssql", version = "=0.4.0", optional = true }
+clyote-mysql = { path = "../../adapters/mysql", version = "=0.4.0", optional = true }
+clyote-duckdb = { path = "../../adapters/duckdb", version = "=0.4.0", optional = true }
+clyote-postgres = { path = "../../adapters/postgres", version = "=0.4.0", optional = true }
+clyote-view = { path = "../../adapters/clyote-view", version = "=0.4.0", optional = true }
+clyote-files = { path = "../../adapters/files", version = "=0.4.0", optional = true }
+clyote-sheets = { path = "../../adapters/sheets", version = "=0.4.0", optional = true }
+clyote-pubsub = { path = "../../providers/gcp/pubsub", version = "=0.4.0", optional = true }
+clyote-kafka = { path = "../../adapters/kafka", version = "=0.4.0", optional = true }
+clyote-clickhouse = { path = "../../adapters/clickhouse", version = "=0.4.0", optional = true }
+clyote-snowflake = { path = "../../adapters/snowflake", version = "=0.4.0", optional = true }
+clyote-redshift = { path = "../../adapters/redshift", version = "=0.4.0", optional = true }
 chrono.workspace = true
 jsonschema.workspace = true
 serde_json.workspace = true

@@ -31,6 +31,10 @@ impl<S: CommitControlPort> CommitControlPort for SupervisedReads<'_, '_, S> {
         let bounded = self.bound(timeout)?;
         self.inner.holds_former_name_store(pipeline_id, bounded)
     }
+    fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
+        let bounded = self.bound(timeout)?;
+        self.inner.confirm_place(pipeline_id, bounded)
+    }
     fn read(
         &mut self,
         path: &str,

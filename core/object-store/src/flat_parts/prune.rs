@@ -1,8 +1,8 @@
 //! Prune published names outside a stream's current list: names a crashed or superseded
 //! publisher left.
 use super::{
-    FlatPartsTarget, FlatStream, MAX_LISTED_OBJECTS, PublishedObjectPort, published_name,
-    raw_stream_prefix, read_state,
+    FlatPartsState, FlatPartsTarget, FlatStream, MAX_LISTED_OBJECTS, PublishedObjectPort,
+    published_name, read_state,
 };
 use clyote_core::commit::{CommitControlPort, CommitError, ListingFailure};
 use std::time::Duration;
@@ -54,7 +54,12 @@ where
     C: CommitControlPort + ?Sized,
     D: PublishedObjectPort + ?Sized,
 {
-    let stream_prefix = raw_stream_prefix(target.prefix, target.raw_path, &stream.dir);
+    // Where the stream is published never changes, so it is read before the listing. A record that
+    // cannot be read is reported by the read after it.
+    let recorded = read_state(control, target.pipeline_id, stream, timeout)
+        .map(|(state, _)| state)
+        .unwrap_or_else(|_| FlatPartsState::empty(target.pipeline_id, &stream.key));
+    let stream_prefix = recorded.folder(target.prefix, target.raw_path, &stream.dir);
     let listed = data.list_published(&stream_prefix, MAX_LISTED_OBJECTS, timeout)?;
     // The record is read after the listing. A publisher records the numbers of its parts before it
     // copies them, so every name in the listing that a publisher running beside this prune created
@@ -75,12 +80,24 @@ where
         pruned.publication_pending = true;
         return Ok(pruned);
     }
-    for object in listed {
-        if published_name(&stream_prefix, &object.path)
-            .is_some_and(|name| !state.holds_current(&name))
-            && data
-                .delete_published(&object.path, object.generation, timeout)
-                .map_err(after_listing)?
+    // In the readable folders only a number the record handed out is Clyote's to delete: a file
+    // someone else put there stays.
+    let outside: Vec<_> = listed
+        .into_iter()
+        .filter(|object| {
+            published_name(&stream_prefix, &object.path)
+                .is_some_and(|name| !state.holds_current(&name) && state.may_delete(&name))
+        })
+        .collect();
+    if !outside.is_empty() {
+        control
+            .confirm_place(target.pipeline_id, timeout)
+            .map_err(after_listing)?;
+    }
+    for object in outside {
+        if data
+            .delete_published(&object.path, object.generation, timeout)
+            .map_err(after_listing)?
         {
             pruned.deleted += 1;
             pruned.deleted_bytes += object.bytes;

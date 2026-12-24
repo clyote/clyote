@@ -87,13 +87,13 @@ otel = ["clyote-extract/otel", "clyote-transform-cli?/otel", "clyote-enrich-cli?
 otel-otlp = ["clyote-extract/otel-otlp", "clyote-transform-cli?/otel-otlp", "clyote-enrich-cli?/otel-otlp", "clyote-ops?/otel-otlp", "clyote-mcp?/otel-otlp"]
 
 [dependencies]
-clyote-core = { path = "../../core/core", version = "=0.3.3" }
-clyote-runtime = { path = "../../core/runtime", version = "=0.3.3", default-features = false }
-clyote-extract = { path = "../extract", version = "=0.3.3", default-features = false }
-clyote-transform-cli = { path = "../transform", version = "=0.3.3", default-features = false, optional = true }
-clyote-enrich-cli = { path = "../enrich", version = "=0.3.3", default-features = false, optional = true }
-clyote-ops = { path = "../ops", version = "=0.3.3", default-features = false, optional = true }
-clyote-mcp = { path = "../mcp", version = "=0.3.3", default-features = false, optional = true }
+clyote-core = { path = "../../core/core", version = "=0.4.0" }
+clyote-runtime = { path = "../../core/runtime", version = "=0.4.0", default-features = false }
+clyote-extract = { path = "../extract", version = "=0.4.0", default-features = false }
+clyote-transform-cli = { path = "../transform", version = "=0.4.0", default-features = false, optional = true }
+clyote-enrich-cli = { path = "../enrich", version = "=0.4.0", default-features = false, optional = true }
+clyote-ops = { path = "../ops", version = "=0.4.0", default-features = false, optional = true }
+clyote-mcp = { path = "../mcp", version = "=0.4.0", default-features = false, optional = true }
 # `main` installs the workspace's crypto provider (src/main.rs).
 rustls.workspace = true
 
@@ -101,6 +101,13 @@ rustls.workspace = true
 serde_json.workspace = true
 # The fake source and the fake model of `tests/stages.rs`, and its OTLP receiver.
 tiny_http.workspace = true
+# The self-signed certificate of `tests/config_postgres.rs`, and the clock it compares with.
+rcgen.workspace = true
+chrono.workspace = true
+# The fake Cloud Storage of `tests/control_elsewhere.rs`.
+base64.workspace = true
+crc32c.workspace = true
+md5.workspace = true
 # The receiver decodes what the binary exports, as the other command crates do.
 opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic-messages", "trace", "metrics", "logs"] }
 prost = "0.14.6"
