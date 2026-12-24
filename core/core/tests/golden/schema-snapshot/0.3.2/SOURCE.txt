@@ -1,0 +1,7 @@
+release: 0.3.2
+commit: 196d499beaf6277ee97a9cce5eb2e0f1c29bfe9e
+Tag v0.3.2 points at this commit.
+Taken without compiling, byte for byte:
+  for f in $(git ls-tree --name-only 196d499beaf6277ee97a9cce5eb2e0f1c29bfe9e schemas/ | grep '\.schema\.json$'); do git show 196d499beaf6277ee97a9cce5eb2e0f1c29bfe9e:$f > 0.3.2/$(basename $f); done
+  (cd 0.3.2 && sha256sum *.schema.json > SHA256SUMS)
+Never edit these files: they are what that release published.
