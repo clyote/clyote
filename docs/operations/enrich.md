@@ -71,7 +71,8 @@ served Pipeline after each commit only when the stage says `serve: true`.
 The stage reads the committed view of its Pipeline (its own `id`, destination store, `output.prefix` and format), so
 `clyote run` must have committed first; `input` may also name a stream of another Pipeline of the project in the same
 store and prefix (`pipeline: <id>` and `stream: <name>`). It writes its own tables through the output pipelines
-`<stage>--<table>`, never the table of the stream it reads. The stage id names its state, its spend records and its
+`<stage>--<table>`, never the table of the stream it reads. With `layout: flat_parts` their files are in
+`data/<pipeline id>/<table>/` (see [Where the files are](../reference/destinations/local.md#where-the-files-are)). The stage id names its state, its spend records and its
 token limit, so each stage has a limit of its own, and editing a stage does not change what identifies the extraction.
 The rules of stage ids, inputs and placement are the ones of [transform stages](transform.md#stages-in-the-pipeline).
 

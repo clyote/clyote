@@ -13,8 +13,74 @@
 //!
 //! In the readable folders (`data/<raw_path>/<raw_name>/`) each name is one folder, spelled by
 //! [`folder_name`].
+//!
+//! The table of a stage lies beside the tables of its Pipeline, see [`StageHome`].
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The stream the owner marker of a stage's own folder names: the folder holds the folders of the
+/// stage's tables, so no table takes it.
+pub const STAGE_TABLES: &str = "(the tables of the stage)";
+
+/// Where the tables of one stage are published: beside the tables of its Pipeline, in
+/// `data/<raw_path>/<table>/`, and in `data/<raw_path>/<stage>/<table>/` for a table whose name is
+/// taken. The first publication of a table decides which.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageHome {
+    raw_path: String,
+    stage_id: String,
+    /// The folder names, in lower case, of the Pipeline's streams and of the tables of its other
+    /// stages.
+    taken: BTreeSet<String>,
+    /// The folder names, in lower case, of the stage's own tables.
+    own: BTreeSet<String>,
+}
+
+impl StageHome {
+    /// The home of the stage `stage_id` of a Pipeline whose raw path is `raw_path`, whose streams
+    /// and other stages' tables take the folder names `taken`, and whose own tables take `own`.
+    pub fn new(
+        raw_path: impl Into<String>,
+        stage_id: impl Into<String>,
+        taken: impl IntoIterator<Item = String>,
+        own: impl IntoIterator<Item = String>,
+    ) -> Self {
+        let lower = |name: String| name.to_ascii_lowercase();
+        Self {
+            raw_path: raw_path.into(),
+            stage_id: stage_id.into(),
+            taken: taken.into_iter().map(lower).collect(),
+            own: own.into_iter().map(lower).collect(),
+        }
+    }
+
+    /// The stage id.
+    pub fn stage_id(&self) -> &str {
+        &self.stage_id
+    }
+
+    /// The raw path of the Pipeline, where a table lies beside the Pipeline's own.
+    pub fn beside(&self) -> &str {
+        &self.raw_path
+    }
+
+    /// The raw path of the stage's own folder, where a table whose name is taken lies.
+    pub fn within(&self) -> String {
+        format!("{}/{}", self.raw_path, self.stage_id)
+    }
+
+    /// Whether no stream of the Pipeline and no table of another stage takes the folder `name`.
+    pub fn name_is_free(&self, name: &str) -> bool {
+        !self.taken.contains(&name.to_ascii_lowercase())
+    }
+
+    /// Whether the stage's own folder can be made: a stream or a table named as the stage would
+    /// hold the tables of the stage inside its own folder.
+    pub fn stage_folder_is_free(&self) -> bool {
+        let stage = self.stage_id.to_ascii_lowercase();
+        !self.taken.contains(&stage) && !self.own.contains(&stage)
+    }
+}
 
 /// The destination field naming the folder below `raw/` (default: the pipeline ID).
 pub const RAW_PATH_FIELD: &str = "raw_path";
@@ -184,6 +250,29 @@ impl std::fmt::Display for RawFolderClaim {
             Self::Unavailable => f.write_str("raw_folder_claim_unavailable"),
         }
     }
+}
+
+/// What the owner marker of `<raw_path>/<raw_name>/` says: `None` when there is none, and whether
+/// it names this pipeline and stream when there is one.
+pub fn owns_raw_folder(
+    store: &mut (impl crate::commit::CommitControlPort + ?Sized),
+    pipeline_id: &str,
+    stream: &str,
+    raw_path: &str,
+    raw_name: &str,
+    timeout: std::time::Duration,
+) -> Result<Option<bool>, RawFolderClaim> {
+    let Some(stored) = store
+        .read(&owner_marker_path(raw_path, raw_name), timeout)
+        .map_err(|_| RawFolderClaim::Unavailable)?
+    else {
+        return Ok(None);
+    };
+    let owner: Value =
+        serde_json::from_slice(&stored.bytes).map_err(|_| RawFolderClaim::Unavailable)?;
+    Ok(Some(
+        owner == serde_json::json!({"pipeline_id": pipeline_id, "stream": stream}),
+    ))
 }
 
 /// Claim each `(stream key, raw name)` of `pipeline_id` under `raw_path`, before the run writes:

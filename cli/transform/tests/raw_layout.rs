@@ -1068,6 +1068,28 @@ fn the_refusal_of_a_second_pipeline_prints_its_code_and_the_fix_to_stderr() {
     );
 }
 
+/// With no `raw_path` of its own, the table of a stage lies in the folder of its Pipeline, and
+/// nothing is published under the id of the run that writes it.
+#[test]
+fn the_table_of_a_stage_is_published_in_the_folder_of_its_pipeline() {
+    let world = world(&["2026-11-20"], 2);
+    project(&world, "beside", "view", &view_source());
+    let path = world.dir.join("beside/pipeline.json");
+    let mut pipeline: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    pipeline["destination"]["config"]["layout"] = json!("flat_parts");
+    pipeline["id"] = json!("derived-beside");
+    std::fs::write(&path, serde_json::to_vec(&pipeline).unwrap()).unwrap();
+
+    let (code, result, stderr) = transform_run_published(&world, "beside", "beside-1");
+    assert_eq!(code, 0, "{result} {stderr}");
+    let data = "herbarium-surveys-derived/data/";
+    let published = world
+        .derived
+        .names_under(&format!("{data}derived-beside/survey_readings/"));
+    assert!(!published.is_empty(), "{stderr}");
+    assert_eq!(world.derived.names_under(data), published, "{stderr}");
+}
+
 // ---- a raw publication that did not finish is finished by a run that stages nothing ----------------
 
 /// The derived bucket as a flat-parts data store whose copies a test can refuse.

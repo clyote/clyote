@@ -63,6 +63,7 @@ destination:
 About the readable folders:
 
 - `<table>` is the stream name, or its `raw_name`. `raw_path` of the Pipeline's `output` takes the place of `<pipeline id>`.
+- The table of a `transform` or `enrich` stage lies there too, `data/<pipeline id>/<table>/`. When a stream of the Pipeline or a table of another stage has that name, it lies in `data/<pipeline id>/<stage id>/<table>/` (and in `data/<stage id>--<table>/<table>/` when a stream or a table is also named as the stage). The first publication of the table decides, and the table stays there whatever you add later: a stream added with its name is refused until it has a `raw_name` of its own. A stage that writes `output.raw_path` publishes in `data/<raw_path>/<table>/`. The same holds in a bucket with `layout: flat_parts`.
 - Files appear after each commit. `append` adds files. `overwrite` writes the new files and then removes the ones they replace, so a reader can see both for a moment. A file is complete once it has its name.
 - The commit pointer is what counts, not the folder. A run that stops after its commit leaves the folder behind, and the next run brings it up to date. A run says what it did: `table <folder>: files added 2, removed 1`.
 - To start a table over, use [`clyote reset state`](../cli.md). If you delete `control/<pipeline id>/` by hand and keep its folder of `data/`, Clyote publishes nothing into a folder that still holds its parts, and replaces no file there: the run says `published_name_taken`; move the folder away and run again, and the whole table is published.

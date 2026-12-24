@@ -434,6 +434,85 @@ fn run_extracts_and_transforms_and_enriches_only_when_told() {
     );
 }
 
+/// The bundle's Pipeline with its transform stage only, writing its `local` destination with no
+/// `path`, so that its folders are those of the project, and its table named `table`.
+fn readable(bundle: &Bundle, table: &str) {
+    let file = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&file).expect("the Pipeline");
+    let (kept, _) = text.split_once("enrich:\n").expect("the enrich block");
+    let path = format!("    path: {}\n", bundle.dir.join("data").display());
+    assert!(kept.contains(&path), "{kept}");
+    let text = kept.replace(&path, "").replace(
+        "      species:\n        sql:",
+        &format!("      {table}:\n        sql:"),
+    );
+    std::fs::write(&file, text).expect("write");
+}
+
+/// The part files directly in the folder `relative` of the bundle.
+fn parts(bundle: &Bundle, relative: &str) -> Vec<String> {
+    let mut names = std::fs::read_dir(bundle.dir.join(relative))
+        .into_iter()
+        .flatten()
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|name| name.starts_with("part-"))
+        .collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
+#[test]
+fn the_table_of_a_stage_is_published_beside_the_tables_of_its_pipeline() {
+    let bundle = Bundle::new("beside", "SELECT id, name FROM items", "string", "");
+    readable(&bundle, "species");
+    let (code, result, stderr) = bundle.run("key-1", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(
+        parts(&bundle, "data/items/items"),
+        ["part-00000000.parquet"]
+    );
+    assert_eq!(
+        parts(&bundle, "data/items/species"),
+        ["part-00000000.parquet"],
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("data/items/species/: files added 1"),
+        "{stderr}"
+    );
+    assert!(
+        !bundle.dir.join("data/species-stage--species").exists(),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_stage_table_named_as_a_stream_is_published_in_the_folder_of_its_stage() {
+    let bundle = Bundle::new("collides", "SELECT id, name FROM items", "string", "");
+    readable(&bundle, "items");
+    let (code, result, stderr) = bundle.run("key-1", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(
+        parts(&bundle, "data/items/items"),
+        ["part-00000000.parquet"],
+        "{stderr}"
+    );
+    assert_eq!(
+        parts(&bundle, "data/items/species-stage/items"),
+        ["part-00000000.parquet"],
+        "{stderr}"
+    );
+    // The stream's folder holds no folder of the stage.
+    assert!(!bundle.dir.join("data/items/items/species-stage").exists());
+    assert!(!bundle.dir.join("data/species-stage--items").exists());
+}
+
 #[test]
 fn a_run_without_the_flag_names_the_enrich_stage_it_left() {
     let bundle = Bundle::new("pending", "SELECT id, name FROM items", "string", "");

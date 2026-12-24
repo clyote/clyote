@@ -228,6 +228,8 @@ pub(super) fn load_registered_source(
             resolver_elapsed: Duration::ZERO,
             normalized_config: Value::Null,
             file_sha256: None,
+            stage_home: None,
+            table_home: None,
             pipeline_dir: Some(
                 pipeline_path
                     .parent()
@@ -636,6 +638,8 @@ pub(super) fn load_registered_source(
         resolver_elapsed: Duration::ZERO,
         normalized_config: Value::Null,
         file_sha256: None,
+        stage_home: None,
+        table_home: None,
         pipeline_dir: Some(
             pipeline_path
                 .parent()

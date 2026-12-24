@@ -218,6 +218,7 @@ impl World {
             key: self.pointer_key(),
             dir: self.raw_name(),
             empty_part: None,
+            home: None,
         }];
         let selected = self
             .documents

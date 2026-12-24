@@ -152,6 +152,13 @@ pub fn output_configurations(
                 Path::new("derived-source.json"),
                 SOURCE_TYPE,
             )?;
+            // A raw path the stage writes is where its tables go, as it was written.
+            if destination
+                .get(clyote_core::raw_names::RAW_PATH_FIELD)
+                .is_none()
+            {
+                output_loaded.table_home.clone_from(&loaded.stage_home);
+            }
             output_loaded
                 .plan
                 .set_resources(loaded.plan.resources())

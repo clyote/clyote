@@ -357,6 +357,7 @@ fn collect_files(
             key,
             dir,
             empty_part: None,
+            home: None,
         })
         .collect::<Vec<_>>();
     if file_streams.is_empty() {
