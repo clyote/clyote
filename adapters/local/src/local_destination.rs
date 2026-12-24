@@ -149,7 +149,7 @@ impl DestinationContract for LocalDestinationContract {
         });
         properties[LAYOUT_FIELD] = json!({
             "type": "string", "enum": [STAGING_LAYOUT, FLAT_PARTS_LAYOUT],
-            "description": "flat_parts: after each commit, the committed rows are also written as files to data/<pipeline id>/<table>/, which any tool can read; the default when path is left out. staging: only Clyote's own store; the default when path is written."
+            "description": "flat_parts: after each commit, the committed rows are also written as files to data/<pipeline id>/<table>/, which any tool can read; the default when path is left out. staging: only the destination's own store; the default when path is written."
         });
         // Left out, `path` is derived from the Pipeline's place.
         if let Some(required) = spec["connection_specification"]["required"].as_array_mut() {
@@ -287,7 +287,7 @@ impl DestinationContract for LocalDestinationContract {
         for error in &mut errors {
             if error.code == "CLY-DESTINATION-BUCKET-REQUIRED" {
                 error.code = "CLY-DESTINATION-PATH-REQUIRED";
-                error.message = "A local destination without path needs a home folder or CLYOTE_CONFIG_DIR to keep its data in; set one, or write path.";
+                error.message = "A local destination without path needs a home folder to keep its data in; set HOME, or write path.";
             }
         }
         errors.extend(validate_layout(destination));
@@ -305,7 +305,7 @@ impl DestinationContract for LocalDestinationContract {
                     code: "CLY-DESTINATION-PATH-INVALID",
                     document: "destination",
                     path: format!("/{DATA_ROOT_FIELD}"),
-                    message: "data_root is set by Clyote for a destination without a path; remove it.",
+                    message: "data_root is set for a destination without a path, never written; remove it.",
                 });
             }
         }

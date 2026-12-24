@@ -93,7 +93,7 @@ config_schema:
       description: "append_deduped: merge by key while keeping committed objects whose keys did not change by reference instead of rewriting the whole view. Applies to unpartitioned incremental streams with compact_every_runs 1."
       type: boolean
     layout:
-      description: "flat_parts: after each commit, the committed rows are also written as files to data/<pipeline id>/<table>/, which any tool can read; the default when path is left out. staging: only Clyote's own store; the default when path is written."
+      description: "flat_parts: after each commit, the committed rows are also written as files to data/<pipeline id>/<table>/, which any tool can read; the default when path is left out. staging: only the destination's own store; the default when path is written."
       enum:
         - staging
         - flat_parts

@@ -175,11 +175,10 @@ fn a_destination_without_a_path_keeps_control_and_data_in_the_project() {
     assert_eq!(destination["data_root"], root.to_str().unwrap());
     assert_eq!(destination["layout"], "flat_parts");
     assert!(LocalDestinationContract.files_in_data_folders(&destination));
-    assert!(
-        LocalDestinationContract
-            .validate(&destination, &[])
-            .is_empty()
-    );
+    // With the fields the Pipeline gives, what was derived validates as a written path does.
+    destination["write_mode"] = json!("append");
+    destination["schema"] = json!({"type": "object", "properties": {"id": {"type": "integer"}}});
+    assert_eq!(codes(&destination), []);
     let mut staging = json!({"type": "local", "format": "parquet", "layout": "staging"});
     LocalDestinationContract.default_settings("orders", Some(&document), &mut staging);
     assert_eq!(staging["layout"], "staging");

@@ -154,8 +154,6 @@ fn a_long_name_is_cut_and_stays_its_own() {
     // The cut never splits an escape, and the longest escapes still fit.
     let slashes = folder_name(&"/".repeat(100));
     assert!(slashes.len() <= MAX_FOLDER_NAME_BYTES, "{slashes}");
-    assert!(
-        slashes.split("~~").next().unwrap().len() % 3 == 0,
-        "{slashes}"
-    );
+    let kept = slashes.split("~~").next().unwrap().len();
+    assert!(kept.is_multiple_of(3), "{slashes}");
 }
