@@ -228,7 +228,7 @@ CLY-STAGE-INPUT-INVALID	stage	clyote-core	A stage input is not stream, stage wit
 CLY-STAGE-INPUT-REQUIRED	stage	clyote-core	A stage names no input stream, and the Pipeline does not select exactly one for it to default to.	Add inputs (transform stage) or input.stream (enrich stage) to the stage.
 CLY-STAGE-INVALID	stage	clyote-core	A stage is not an object, or holds a key its tool does not define.	Write the stage as a map of the tool's keys; see the stage schema.
 CLY-STAGE-OUTPUT-INVALID	stage	clyote-core	A stage's output block holds a key that is not placement or schema_drift, or a write_mode its stage cannot take, or a value of the wrong type.	Keep placement and schema_drift; write_mode: overwrite needs a transform stage whose inputs are all overwrite streams.
-CLY-STAGE-REQUIRED	stage	clyote-core	The Pipeline holds several stages for this tool and --stage names none.	Pass --stage with one of the stage ids.
+CLY-STAGE-REQUIRED	stage	clyote-core	The Pipeline holds several stages for this tool and none is named.	Name one as NAME.STAGE, or with `stage` in an MCP call.
 CLY-STATE-IDENTITY-MISMATCH	state	clyote-core	A stream's cursor meaning changed. The run went on from the stored value, or started the stream again, and removed nothing. A new source_identity refuses it.	The warning names the change. To cover the gap, run clyote repair --plan or set a lookback. To read it again, run clyote reset state, or restore the setting.
 CLY-STREAM-DESCRIPTOR-INVALID	stream	clyote-core	Each selected stream requires a non-empty name and optional string namespace.	Give each selected stream a non-empty name and, when it has one, a string namespace.
 CLY-STREAM-DUPLICATE	stream	clyote-core	Stream is selected more than once.	Select each stream once.

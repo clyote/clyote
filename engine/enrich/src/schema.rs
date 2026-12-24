@@ -114,7 +114,7 @@ pub fn check_stream_schemas(
                         "ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN",
                         "pipeline",
                         format!("{base}/properties/{}", segment(name)),
-                        "A property is neither an input column nor a column an operation or the row produces. `clyote show pipeline <file> --stage <id>` prints the columns.",
+                        "A property is neither an input column nor a column an operation or the row produces. `clyote show pipeline <name>.<stage>` prints the columns.",
                     )
                     .with_detail(format!("property `{name}`")),
                 );

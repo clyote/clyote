@@ -66,7 +66,7 @@ fn a_stage_that_is_not_in_the_pipeline_is_refused() {
     assert_eq!(stdout, "");
     assert_eq!(
         stderr,
-        "CLY-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /enrich (stage `nope`; the pipeline's stage is `herbarium-memos-enriched`)\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; clyote show pipeline prints the stage ids.\nRun `clyote explain CLY-STAGE-NOT-FOUND` for what this code means.\n"
+        "CLY-STAGE-NOT-FOUND [pipeline] The stage named is not one the pipeline holds. at /enrich (stage `nope`; the pipeline's stage is `herbarium-memos-enriched`)\n  Action: Name a stage the pipeline holds, or no stage when it holds one; clyote show pipeline prints the stage ids.\nRun `clyote explain CLY-STAGE-NOT-FOUND` for what this code means.\n"
     );
 }
 

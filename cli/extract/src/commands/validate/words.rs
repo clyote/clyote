@@ -121,8 +121,8 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
         }) => pipeline_word(PipelineName { name, selector }, json, stage.or(args.stage)),
         Some(_) if args.stage.is_some() => Err(usage(
             &format!(
-                "`--stage` names a stage of a pipeline: `{CLI} validate pipeline PIPELINE \
-                 --stage NAME`."
+                "`--stage` names a stage of a pipeline: `{CLI} validate pipeline \
+                 PIPELINE.STAGE`."
             ),
             json,
         )),

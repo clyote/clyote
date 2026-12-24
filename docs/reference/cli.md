@@ -91,12 +91,12 @@ A part is written after the name and a dot, in the argument or after `-s`:
 |---|---|
 | `orders.extract` | The extraction. |
 | `orders.transform`, `orders.enrich` | Every stage of that tool. |
-| `orders.orders_clean` | The stage `orders_clean`. |
+| `orders.orders-transform` | The stage `orders-transform`. |
 | `orders.items` | The stream `items`, also as `orders.sales/items` with its namespace. |
 
 ```sh
-clyote run orders.orders_clean
-clyote sample orders.orders_clean
+clyote run orders.orders-transform
+clyote sample orders.orders-transform
 clyote repair orders.items --from 2026-01-01 --plan
 clyote export -s orders.items --jsonl
 ```

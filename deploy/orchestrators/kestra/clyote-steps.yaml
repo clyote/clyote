@@ -18,8 +18,8 @@ tasks:
       image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
     commands:
       - >-
-        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml
-        --step extract --idempotency-key kestra-{{ execution.id }} --json
+        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.extract
+        --idempotency-key kestra-{{ execution.id }} --json
   - id: transform
     type: io.kestra.plugin.scripts.shell.Commands
     taskRunner:
@@ -27,8 +27,8 @@ tasks:
       image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
     commands:
       - >-
-        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml
-        --step transform --idempotency-key kestra-{{ execution.id }} --json
+        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.transform
+        --idempotency-key kestra-{{ execution.id }} --json
   - id: enrich
     type: io.kestra.plugin.scripts.shell.Commands
     taskRunner:
@@ -36,8 +36,8 @@ tasks:
       image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
     commands:
       - >-
-        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml
-        --step enrich --with-enrich --idempotency-key kestra-{{ execution.id }} --json
+        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.enrich
+        --with-enrich --idempotency-key kestra-{{ execution.id }} --json
 triggers:
   - id: hourly
     type: io.kestra.plugin.core.trigger.Schedule

@@ -110,7 +110,7 @@ fn stand_in_manifest(pipeline: &Value) -> Value {
         .map(|stream| {
             let mut schema = json!({"type": "object", "properties": {
                 "id": {"type": "string"},
-                "updated_at": {"type": "string"},
+                "updated_at": {"type": "string", "format": "date-time"},
             }});
             // The fields the Pipeline protects, as a source that sends them declares them.
             for path in keys(stream.get("protect")) {

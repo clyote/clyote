@@ -78,7 +78,7 @@ fn read_stages(args: &DescribeArgs) -> Result<Vec<Valid>, crate::validate::Failu
                 "CLY-STAGE-NOT-FOUND",
                 "pipeline",
                 "/enrich",
-                "--stage names a stage the pipeline does not hold.",
+                "The stage named is not one the pipeline holds.",
             )
             .with_detail(format!(
                 "stage `{named}`; the pipeline's stage is `{}`",

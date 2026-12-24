@@ -1213,7 +1213,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `ENR-REQUIRED-COLUMN-MISSING` | The table's schema does not require or declare a column every row has: the primary key, _clyote_enrich_status, or a taxonomy version. | Add the column to required and to properties; `clyote show pipeline <file> --stage <id>` prints them. |
+| `ENR-REQUIRED-COLUMN-MISSING` | The table's schema does not require or declare a column every row has: the primary key, _clyote_enrich_status, or a taxonomy version. | Add the column to required and to properties; `clyote show pipeline <name>.<stage>` prints them. |
 
 ## result
 
@@ -1241,14 +1241,14 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-RUN-BUDGET` | A declared or measured count, size, or memory use exceeds a Clyote limit, so the run or compile stops. | Raise the limit the run names, such as limits.max_pages. If none is named, check limits.max_records and --memory-limit-bytes, or do less per run. |
-| `CLY-RUN-ENRICH-NOT-ALLOWED` | run --stage or --step enrich was given without --with-enrich. It calls a model, which costs money, and naming it is not consent to pay. | Add --with-enrich to run the stage, or --plan to see what it would call. |
+| `CLY-RUN-ENRICH-NOT-ALLOWED` | run was given an enrich stage, or the part enrich, without --with-enrich. It calls a model, which costs money, and naming it is not consent to pay. | Add --with-enrich to run the stage, or --plan to see what it would call. |
 | `CLY-RUN-IDEMPOTENCY-KEY-INVALID` | --idempotency-key is not 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`, so the run did not start. | Pass a key in that form, or leave it out to have one generated. |
 | `CLY-RUN-MAX-RUNS-INVALID` | --max-runs is outside 1 to 1000, so the run did not start. | Pass a --max-runs from 1 to 1000. |
-| `CLY-RUN-NO-EXTRACTION` | --step extract was given for a view or files source, which only its stages read: there is no extraction to run. | Leave --step out, or run the stages with --step transform or --step enrich. |
+| `CLY-RUN-NO-EXTRACTION` | The part extract was named for a view or files source, which only its stages read: there is no extraction to run. | Leave the part out, or run the stages with NAME.transform or NAME.enrich. |
 | `CLY-RUN-NO-PROGRESS` | A run succeeded but advanced no cursor and wrote no record, though a stream could have moved: its stepped window or its parent's window did not finish. | Shorten the stream's incremental step or raise the run's deadline; for a child stream, do the same for its parent. A caught-up stream is not reported. |
 | `CLY-RUN-PIPELINE-CONFIG-MISMATCH` | The Pipeline document's SHA-256 differs from the pin in CLYOTE_PIPELINE_CONFIG_SHA256, so the run did not start. | Deploy the Pipeline document the pin names, or set the pin to the SHA-256 that validate prints for the document. |
-| `CLY-RUN-STAGE-FAILED` | clyote run committed the extraction and a transform or enrich stage then failed. The extraction is not undone. | Read the stage's code on stderr. Where it is not retryable, fix its cause first; then run the stage alone with clyote run --stage. |
-| `CLY-RUN-STEP-ABSENT` | --step names a step the Pipeline does not have, so the run did not start. | Pass a step the Pipeline has; the message on stderr names them. |
+| `CLY-RUN-STAGE-FAILED` | clyote run committed the extraction and a transform or enrich stage then failed. The extraction is not undone. | Read the stage's code on stderr. Where it is not retryable, fix its cause first; then run the stage alone with clyote run NAME.STAGE. |
+| `CLY-RUN-STEP-ABSENT` | The part named is not one the Pipeline has, so the run did not start. | Name a part the Pipeline has; the message on stderr names them. |
 | `CLY-RUN-WEBHOOK-LISTENER-FAILED` | The webhook listener could not start: --webhook-bind is not an IP address, the port is in use, or two streams declare the same path. | Pass an IP address to --webhook-bind, free the port or choose another with --webhook-port, and give each webhook stream its own path. |
 | `CLY-RUN-WEBHOOK-NOT-CONFIGURED` | The pipeline declares a webhook stream and --webhook-port was not given, so the run did not start. | Pass --webhook-port, or remove the webhook stream; clyote serve project mode does not host webhook pipelines. |
 | `CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE` | A secret named by the webhook auth block is missing from source.secrets, could not be read, or is empty, so the run did not start. | Supply the secret in source.secrets as a reference such as env:NAME, and make sure the variable is set and not empty. |
@@ -1376,9 +1376,9 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-STAGE-INPUT-INVALID` | A stage input is not stream, stage with table, or pipeline with stream; or it names a stream, stage or table that is not there. | Write stream for what extract reads, stage and table for a stage's output, or pipeline and stream for another Pipeline of the bundle. |
 | `CLY-STAGE-INPUT-REQUIRED` | A stage names no input stream, and the Pipeline does not select exactly one for it to default to. | Add inputs (transform stage) or input.stream (enrich stage) to the stage. |
 | `CLY-STAGE-INVALID` | A stage is not an object, or holds a key its tool does not define. | Write the stage as a map of the tool's keys; see the stage schema. |
-| `CLY-STAGE-NOT-FOUND` | --stage names a stage the pipeline does not hold. | Name a stage the pipeline holds, or leave --stage out when it holds one; clyote show pipeline prints the stage ids. |
+| `CLY-STAGE-NOT-FOUND` | The stage named is not one the pipeline holds. | Name a stage the pipeline holds, or no stage when it holds one; clyote show pipeline prints the stage ids. |
 | `CLY-STAGE-OUTPUT-INVALID` | A stage's output block holds a key that is not placement or schema_drift, or a write_mode its stage cannot take, or a value of the wrong type. | Keep placement and schema_drift; write_mode: overwrite needs a transform stage whose inputs are all overwrite streams. |
-| `CLY-STAGE-REQUIRED` | The Pipeline holds several stages for this tool and --stage names none. | Pass --stage with one of the stage ids. |
+| `CLY-STAGE-REQUIRED` | The Pipeline holds several stages for this tool and none is named. | Name one as NAME.STAGE, or with `stage` in an MCP call. |
 | `ENR-STAGE-REQUIRED` | The pipeline holds no enrich stage, so there is no enrich stage to run. | Add a stage under enrich, or run the pipeline with `clyote run` without --with-enrich. |
 
 ## state
@@ -1415,8 +1415,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-STREAM-LIMIT-EXCEEDED` | A pipeline may select at most 256 streams. | Select at most 256 streams, or split the pipeline into several pipelines. |
 | `CLY-STREAM-SELECTION-REQUIRED` | Source execution could not resolve any streams to select. | Select at least one stream, and check that the source declares streams the pipeline can resolve. |
 | `CLY-STREAM-UNDECLARED` | Selected stream is not declared in the manifest of the source. | Select a stream the manifest declares; clyote show manifest <id> lists them. |
-| `ENR-STREAM-SCHEMA-MISSING` | An output table has no schema under enrich.<stage>.outputs.<table>.schema. | Declare the table's schema; `clyote show pipeline <file> --stage <id>` prints one to copy. |
-| `ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN` | A property of a table's schema is neither an input column nor a column an operation or the row produces. | Remove it, or fix the name; `clyote show pipeline <file> --stage <id>` lists the columns. |
+| `ENR-STREAM-SCHEMA-MISSING` | An output table has no schema under enrich.<stage>.outputs.<table>.schema. | Declare the table's schema; `clyote show pipeline <name>.<stage>` prints one to copy. |
+| `ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN` | A property of a table's schema is neither an input column nor a column an operation or the row produces. | Remove it, or fix the name; `clyote show pipeline <name>.<stage>` lists the columns. |
 | `ENR-STREAM-SCHEMA-REQUIRED-NULLABLE` | A table's schema requires a column that the stage can leave empty, so a run would fail on a row after paying for it. | Add "null" to the list of the column's types, or leave schema out to use the one the describe command prints. |
 | `ENR-STREAM-SCHEMA-TYPE-MISMATCH` | A table's schema declares a type that cannot hold what is written to the column. | Declare the type the diagnostic names, or leave schema out to use the one the describe command prints. |
 | `ENR-STREAM-SCHEMA-UNKNOWN-TABLE` | A table schema is declared for a table that is not an output of the enrich stage. | Remove the schema or add the output under enrich.<stage>.outputs. |

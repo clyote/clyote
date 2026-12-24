@@ -56,7 +56,7 @@ extract:
 
 The identity of the run needs `roles/secretmanager.secretAccessor` on each secret it reads.
 
-**AWS Secrets Manager** needs a build with the `aws-secrets` feature, which the release image does not have, and
+**AWS Secrets Manager** is read by every release since 0.3.2 (the `aws-secrets` feature in a build of your own), and
 has never run against the live service. The reference is `awssm:<region>/<secret>`, and the identity of the run
 needs `secretsmanager:GetSecretValue`. See
 [AWS Secrets Manager references](deployment-contract.md#aws-secrets-manager-references).
