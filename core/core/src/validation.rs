@@ -84,11 +84,11 @@ fn plain_https_address(text: &str) -> bool {
     })
 }
 
-/// Whether `value` at `path` is where an Iceberg catalog's OAuth token is asked for: an address,
+/// Whether `value` at `path` is where a table catalog's OAuth token is asked for: an address,
 /// whatever its name says. This one setting only, and only an `https` or `http` address with no
 /// userinfo, query or fragment, each of which can carry a credential.
 fn catalog_token_address(path: &str, value: &Value) -> bool {
-    path.ends_with("/iceberg/catalog/auth/token_uri")
+    path.ends_with("/catalog/auth/token_uri")
         && value.as_str().is_some_and(|text| {
             (text.starts_with("https://") || text.starts_with("http://"))
                 && url::Url::parse(text).is_ok_and(|url| {

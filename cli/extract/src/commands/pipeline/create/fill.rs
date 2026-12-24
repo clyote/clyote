@@ -66,22 +66,12 @@ pub(super) fn fallback(
 }
 
 /// The secret a type cannot run without and its schema cannot mark as required, because another
-/// value decides it: how the user logs in.
+/// value decides it: how the user logs in. The type's adapter says which.
 fn needed_by_type(role: Role, kind: &str, block: &Block) -> Option<&'static str> {
-    let user_without_token =
-        |token: &str| block.config.contains_key("username") && !block.secrets.contains_key(token);
-    match (role, kind) {
-        (Role::Source, "postgres")
-            if block.config.get("auth").and_then(Value::as_str) != Some("gcp_iam") =>
-        {
-            Some("password")
-        }
-        (Role::Source, "mysql") => Some("password"),
-        (Role::Source, "mssql") if user_without_token("access_token") => Some("password"),
-        (Role::Destination, "mssql") if user_without_token("access_token_secret") => {
-            Some("password_secret")
-        }
-        _ => None,
+    let given = |name: &str| block.secrets.contains_key(name);
+    match role {
+        Role::Source => clyote_core::sources::login_secret(kind, &block.config, &given),
+        Role::Destination => clyote_core::destinations::login_secret(kind, &block.config, &given),
     }
 }
 

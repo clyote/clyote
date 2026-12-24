@@ -59,6 +59,15 @@ impl SourceAdapter for PostgresSource {
         SOURCE_TYPE
     }
 
+    fn login_secret(
+        &self,
+        config: &serde_json::Map<String, serde_json::Value>,
+        _given: &dyn Fn(&str) -> bool,
+    ) -> Option<&'static str> {
+        let auth = config.get("auth").and_then(serde_json::Value::as_str);
+        (auth != Some("gcp_iam")).then_some("password")
+    }
+
     fn record_shape(&self) -> clyote_core::sources::RecordShape {
         clyote_core::sources::RecordShape::Table
     }

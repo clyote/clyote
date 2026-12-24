@@ -281,7 +281,7 @@ pub(super) fn refusal_as_json(message: &str) -> String {
         return message.to_owned();
     }
     let code = message.split([' ', ':']).next().filter(|code| {
-        code.starts_with("CLY-")
+        clyote_core::product::diagnostic::has_prefix(code)
             && code
                 .chars()
                 .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-')

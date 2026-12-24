@@ -419,6 +419,17 @@ pub trait SourceAdapter: Send + Sync {
         serde_json::json!({})
     }
 
+    /// The secret this type cannot log in without although its configuration schema cannot mark
+    /// it required, as another way to log in takes its place. `config` is the configuration given,
+    /// and `given` says whether a secret of a name is. `None` (the default): no such secret.
+    fn login_secret(
+        &self,
+        _config: &serde_json::Map<String, Value>,
+        _given: &dyn Fn(&str) -> bool,
+    ) -> Option<&'static str> {
+        None
+    }
+
     /// The key column of records that are committed rows of another output.
     /// Such a record already carries its control columns, so the sink writes it
     /// as it arrives instead of mapping it again: mapping would refuse those
@@ -579,6 +590,15 @@ pub(crate) fn source_type_of_document_kind(kind: &str) -> Option<&'static str> {
 
 pub(crate) fn supports(source_type: &str) -> bool {
     source_type == SourceType::API.as_str() || registered(source_type).is_some()
+}
+
+/// [`SourceAdapter::login_secret`] of the registered type `source_type`.
+pub fn login_secret(
+    source_type: &str,
+    config: &serde_json::Map<String, Value>,
+    given: &dyn Fn(&str) -> bool,
+) -> Option<&'static str> {
+    registered(source_type)?.login_secret(config, given)
 }
 
 /// The committed-record key of a registered family, if it has one.

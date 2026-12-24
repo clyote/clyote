@@ -42,6 +42,14 @@ impl SourceAdapter for MysqlSource {
         SOURCE_TYPE
     }
 
+    fn login_secret(
+        &self,
+        _config: &serde_json::Map<String, serde_json::Value>,
+        _given: &dyn Fn(&str) -> bool,
+    ) -> Option<&'static str> {
+        Some("password")
+    }
+
     fn record_shape(&self) -> clyote_core::sources::RecordShape {
         clyote_core::sources::RecordShape::Table
     }
