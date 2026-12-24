@@ -656,7 +656,7 @@ fn enrich_of(document: &Map<String, Value>, errors: &mut Vec<Diagnostic>) -> Tok
         if ledger.is_none() {
             errors.push(invalid(
                 "/enrich/token_ledger",
-                "token_ledger is an absolute directory, or a gs://, s3://, az:// or postgres:// address.",
+                "token_ledger is an absolute directory, or the address of a bucket or a database.",
             ));
         }
         ledger.map(str::to_owned)
