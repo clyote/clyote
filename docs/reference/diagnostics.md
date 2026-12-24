@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1013 codes in 118 families.
+1014 codes in 118 families.
 
 ## adapter
 
@@ -283,7 +283,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-CONTROL-CONFLICT` | The control block and CLYOTE_CONTROL_BUCKET name two different places for the run records. | Unset CLYOTE_CONTROL_BUCKET, or remove the block. Records of earlier runs are in the bucket the variable names. |
 | `CLY-CONTROL-DESTINATION-UNSUPPORTED` | This destination commits its rows and the commit pointer in one transaction, so it takes no control block. | Remove the control block and control_secret. |
 | `CLY-CONTROL-LOCATION-INVALID` | The control block of a destination cannot be used as written. | Name a gcs, s3 or azure_blob bucket, or postgres, with the settings that store needs. |
-| `CLY-CONTROL-MOVED` | The control records are not where the document points, or those found there are not of the data beside it. | Do what the line above says: it names the settings to write, or how to start from the beginning. No command moves records. |
+| `CLY-CONTROL-MOVED` | The control records are not where the document points or not there any more, or those found are not of the data beside it. | Do what the line above says: it names the settings to write, or how to start from the beginning. No command moves records. |
 | `control_state_invalid` | The control state could not be validated. | Check the selected control location and investigate pointer or manifest integrity. |
 | `lease_lost` | The operation lost its control-store lease. | Check for a concurrent operation and retry once the pipeline is idle. |
 | `lease_policy_invalid` | The configured lease policy is invalid. | Check the lease duration and renewal settings. |
@@ -389,13 +389,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-PAYLOAD-RESERVED` | The destination schema declares _clyote_record_json, a property Clyote reserves for unmapped source fields. | Rename or remove the _clyote_record_json property from the destination schema. |
 | `CLY-DESTINATION-PREFIX-INVALID` | Object prefix must be relative and cannot contain dot-segments or backslashes. | Set the prefix to a relative path with no dot-segments and no backslashes. |
 | `CLY-DESTINATION-PREFIX-RESERVED` | The destination prefix starts with _clyote or a control directory, where Clyote keeps its own records. | Choose a prefix whose first segment is not _clyote, pipelines, runs, commits, outcomes or maintenance. |
-| `CLY-DESTINATION-STORE-SHARED` | The directory of a local destination without path holds the state of a Pipeline of this id in another folder. | Write path, with a directory of its own; if the folder was renamed, delete the file the line above names. |
 | `CLY-DESTINATION-RAW-PATH-INVALID` | The output raw_path is not one path segment of letters, digits, dots, underscores or hyphens starting with a letter or a digit. | Set output.raw_path to a name such as orders, or remove it to use the pipeline ID. |
 | `CLY-DESTINATION-REGISTRATION-FAILED` | Destination type registration failed at startup. | Check the compiled features and retry. |
 | `CLY-DESTINATION-RESUME-INVALID` | A resume_full_refresh or resume_max_age_seconds setting does not fit the write mode or the selected streams. | Correct the resume setting the message names, and use resume_full_refresh only with full-refresh streams. |
 | `CLY-DESTINATION-SCHEMA-INCOMPATIBLE` | The output schema gives a column a type that no value of the manifest's schema for the stream can have. | Give the column a type the manifest's schema allows, or remove the schema to write the stream with the manifest's. |
 | `CLY-DESTINATION-SCHEMA-INVALID` | Destination schema must be a valid self-contained JSON Schema; remote references are not loaded. | Make the destination schema a valid JSON Schema that holds every definition it uses, with no remote references. |
 | `CLY-DESTINATION-SCHEMA-REQUIRED` | A selected stream has no schema: neither the source nor the pipeline declares one. | Declare output.schema, or the stream's schema, in the Pipeline document. |
+| `CLY-DESTINATION-STORE-SHARED` | The directory of a local destination without path holds the state of a Pipeline of this id in another folder. | Write path, with a directory of its own; if the folder was renamed, delete the file the line above names. |
 | `CLY-DESTINATION-TABLE-INVALID` | The destination table names no table format this build writes, so it must be files or a registered table format. | Set table to files or to a table format the message names. |
 | `CLY-DESTINATION-TYPE-UNAVAILABLE` | This build has no runtime or specification for the destination type, so Clyote cannot check it. | Install a build that includes the destination type, or choose one this build has; clyote list destinations shows what it includes. |
 | `CLY-DESTINATION-UNSUPPORTED` | The destination type is not registered in this build. | Set destination type to one of the supported types the message names. |

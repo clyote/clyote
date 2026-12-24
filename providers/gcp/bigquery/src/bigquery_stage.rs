@@ -204,7 +204,8 @@ pub(crate) fn new_tables(
             format!(
                 "bigquery: a new table starts for stream {}: {}.{}.{}. The control store holds no \
                  commit of the stream. A table's name follows the control settings, so rows loaded \
-                 under other settings stay in the table they are in.",
+                 under other settings stay in the table they are in. If this table already has rows, \
+                 the records of an earlier run are gone, and they are loaded again.",
                 clyote_core::commit::stream_label(stream),
                 target.project,
                 target.dataset,

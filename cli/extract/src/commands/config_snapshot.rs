@@ -225,7 +225,9 @@ fn bundle_of(pipeline_path: &Path) -> Result<&Path, &'static str> {
 }
 
 /// The refusal of a run that would lose the token limit of a file it may not read.
-const LIMIT_UNREADABLE: &str = "access to the bundle's settings.yaml was denied. The Pipeline has an enrich stage and CLYOTE_TOKEN_LIMIT is not set, so a token limit of the file would be lost. A role without s3:ListBucket gets this for a file that is not there: give it s3:ListBucket on the bucket and s3:GetObject on the bundle, or set CLYOTE_TOKEN_LIMIT.";
+const LIMIT_UNREADABLE: &str = "access to the bundle's settings.yaml was denied, and a token \
+    limit of the file would be lost. A role without s3:ListBucket gets this for a file that is not \
+    there: give it s3:ListBucket on the bucket and s3:GetObject on the bundle.";
 
 /// The `settings.yaml` of the bundle, when it has one. With `needs_limit`, the run goes on only
 /// when the file is read or known to be absent.
@@ -246,6 +248,12 @@ fn shared_settings(
         // A Pipeline whose records would move without the file is still refused.
         Err(clyote_destinations::CONFIG_ACCESS_DENIED) if scheme == "s3" => {
             if needs_limit {
+                eprintln!(
+                    "{}: the Pipeline has an enrich stage and {} is not set. Set it to go on \
+                     without the file.",
+                    clyote_core::product::command::CLI,
+                    clyote_core::product::env::TOKEN_LIMIT
+                );
                 return Err(LIMIT_UNREADABLE);
             }
             eprintln!(

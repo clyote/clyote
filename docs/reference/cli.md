@@ -66,7 +66,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote export [pipeline] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)). | `--out` |
 | `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental). | nothing |
 | `clyote repair pipeline.stream --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
-| `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. With `--start-over`, starts the whole Pipeline over after its control records moved. | the state |
+| `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. With `--start-over`, starts the whole Pipeline over after its control records moved or were lost. | the state |
 
 The bundle is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children. An old command name, such as `pipeline create` or `dry-run`, is refused
@@ -842,8 +842,8 @@ arguments the parser refuses.
   and `cleared`), and a refusal is one object on standard error (`code`, `message`).
 - `clyote reset state <pipeline.yaml>.<stream> --start-over --yes` starts the whole Pipeline over, every
   stream and stage, when its [control records are in another place](destinations/README.md#do-not-move-the-records-of-a-pipeline-that-has-run)
-  (`CLY-CONTROL-MOVED`). The stream names the Pipeline's consent at a terminal. It is refused when
-  nothing moved, and a reset of one stream is refused when something did. The answer then has
+  or [are gone](destinations/README.md#if-the-control-store-is-lost) (`CLY-CONTROL-MOVED`). The stream names the Pipeline's consent at a terminal. It is refused when
+  nothing moved or was lost, and a reset of one stream is refused when something moved. The answer then has
   `starts_over: true`, and `recorded_place` names the place left behind.
 
 ## clyote repair

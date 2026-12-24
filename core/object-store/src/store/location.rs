@@ -2,18 +2,20 @@
 //! `control` block names another place: `[<prefix>/]_clyote/location/<pipeline id>/place.json`, in a
 //! folder of the pipeline, so that an identity granted per pipeline folder can be granted it.
 //!
-//! `{"version": 1, "control": <place>, "left": [<place>, ...]}`: the place the records are in, and
-//! the places a `reset state` took the pipeline away from. A place is `null` for the destination
-//! itself. It holds no credential.
+//! `{"version": 1, "control": <place>, "committed": true, "left": [<place>, ...]}`: the place the
+//! records are in, whether a commit pointer was written there, and the places a `reset state` took
+//! the pipeline away from. A place is `null` for the destination itself. It holds no credential.
 //!
-//! It is written before the first commit pointer goes to a declared place, and changed only by
-//! `reset state`. A store of the data reads it once for each pipeline whose pointer it reads, found
+//! It is written before the first commit pointer goes to a declared place, without `committed`.
+//! Every write of the pointer there then makes sure the record says `committed`, so a process that
+//! stops between the two is made good by the next run; a reader writes nothing. Else only
+//! `reset state` changes it. A store of the data reads it once for each pipeline whose pointer it reads, found
 //! or not, so a plain run makes one GET of it (almost always a 404), and each stage and stage
 //! output one more. What was read lasts as long as the store, which is one run, one command, one
 //! maintenance pass or one readiness probe of `serve`. Every command that deletes reads it again
 //! just before it deletes ([`CommitControlPort::confirm_place`]).
 //!
-//! Three refusals, all `CLY-CONTROL-MOVED`:
+//! Four refusals, all `CLY-CONTROL-MOVED`:
 //!
 //! - a commit pointer is found in a declared place and there is no record beside this data. The
 //!   record is written before the first pointer, so the pointer describes other data: another copy
@@ -22,7 +24,10 @@
 //! - the store looks in a place listed in `left`: the records there, if any, are stale, and a run
 //!   would go on from them and `ops clean` would delete files that only the newer records name;
 //! - the store finds no pointer and the record names another place: the pipeline does not start
-//!   from nothing, and no command takes the absent pointer to mean that the data is unused.
+//!   from nothing, and no command takes the absent pointer to mean that the data is unused;
+//! - the store finds no pointer in the recorded place and the record says `committed`: the control
+//!   records are lost (the store was emptied, replaced or restored without them), and a run would
+//!   load everything again. A store that cannot be read is an error, not an absent pointer.
 //!
 //! A place that holds a pointer and is neither the recorded one nor a left one is taken: it is a
 //! database server that has a new name, with its records copied by the database's own tools. The
@@ -30,7 +35,7 @@
 //! passed this check before a `reset state` moved the pipeline goes on: the leases of two places
 //! do not see each other.
 //!
-//! `control` and `left` change in one conditional write, so no crash leaves one without the
+//! `control`, `committed` and `left` change in one conditional write, so no crash leaves one without the
 //! other. A record that this build cannot read refuses everything, and is never overwritten.
 
 use super::ObjectStore;
@@ -55,6 +60,8 @@ pub(super) const MAX_LEFT: usize = 32;
 #[derive(Clone)]
 struct Record {
     control: Value,
+    /// A commit pointer was written in `control`.
+    committed: bool,
     left: Vec<Value>,
 }
 
@@ -84,6 +91,8 @@ enum Refusal {
     Elsewhere,
     /// A pointer in a declared place, and no record beside this data.
     Unrecorded,
+    /// No pointer in the recorded place, where the record says one was written.
+    Lost,
     Unreadable,
 }
 
@@ -99,8 +108,11 @@ fn record_name(root: &str, pipeline_id: &str) -> String {
 }
 
 /// The bytes of a record.
-fn record_bytes(control: &Value, left: &[Value]) -> Vec<u8> {
+fn record_bytes(control: &Value, committed: bool, left: &[Value]) -> Vec<u8> {
     let mut record = json!({"version": VERSION, "control": control});
+    if committed {
+        record["committed"] = Value::Bool(true);
+    }
     if !left.is_empty() {
         record["left"] = Value::Array(left.to_vec());
     }
@@ -117,8 +129,13 @@ fn parse(bytes: &[u8]) -> Option<Record> {
         None => Vec::new(),
         Some(left) => left.as_array()?.clone(),
     };
+    let committed = match record.get("committed") {
+        None => false,
+        Some(committed) => committed.as_bool()?,
+    };
     Some(Record {
         control: record.get("control")?.clone(),
+        committed,
         left,
     })
 }
@@ -339,10 +356,21 @@ impl<C: StorageClient> ObjectStore<C> {
                      would take the records from the data they belong to."
                 );
             }
+            Refusal::Lost => {
+                clyote_core::errln!(
+                    "{CONTROL_MOVED}: {address} says the control records of pipeline \
+                     {pipeline_id} were in {control}, and they are not there now: the store was \
+                     emptied, replaced or restored without them. Nothing was read or changed. To \
+                     go on, restore them, or write the former endpoint if the one of the block \
+                     changed. To start the whole Pipeline over, which reads everything again, run \
+                     `reset state <pipeline>.<stream>` with --start-over."
+                );
+            }
             Refusal::Unreadable => {
                 // With no control block the records are beside the data: `null`.
                 let written =
-                    String::from_utf8_lossy(&record_bytes(&self.place_here(), &[])).into_owned();
+                    String::from_utf8_lossy(&record_bytes(&self.place_here(), false, &[]))
+                        .into_owned();
                 clyote_core::errln!(
                     "{CONTROL_MOVED}: {address} cannot be understood by this build. It says where \
                      the control records of pipeline {pipeline_id} are, so nothing was done. If a \
@@ -382,10 +410,93 @@ impl<C: StorageClient> ObjectStore<C> {
             Refusal::Left(found)
         } else if !found && record.control != here {
             Refusal::Elsewhere
+        } else if !found && self.lost_here(&record) {
+            Refusal::Lost
         } else {
             return Ok(());
         };
         Err(self.refused(&name, pipeline_id, Some(&record), refusal))
+    }
+
+    /// Whether `record` says a pointer was written in the declared place this store looks in.
+    fn lost_here(&self, record: &Record) -> bool {
+        self.elsewhere.is_some() && record.committed && record.control == self.place_here()
+    }
+
+    /// Whether the record of the pipeline whose pointer is at `path`, read now, says that a
+    /// pointer was written here. A reader that found none asks, and reads the pointer again: a
+    /// first run may have written both since.
+    pub(super) fn says_committed(
+        &mut self,
+        path: &str,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        let (Some(pipeline_id), true) = (pipeline_of(path), self.records_read.is_some()) else {
+            return Ok(false);
+        };
+        let name = record_name(&self.control_root, pipeline_id);
+        Ok(matches!(
+            self.stored_record(&name, pipeline_id, false, timeout)?,
+            Stored::Record(record) if self.lost_here(&record)
+        ))
+    }
+
+    /// After a pointer was written at `path` in the declared place, make the record beside the data
+    /// say so: a pointer that is not there later is then known to be lost. The pointer is written
+    /// whatever happens here, so a failure warns, and the next write of the pointer tries again.
+    pub(super) fn mark_committed(&mut self, path: &str, timeout: Duration) {
+        let (Some(pipeline_id), true) = (pipeline_of(path), self.records_read.is_some()) else {
+            return;
+        };
+        let name = record_name(&self.control_root, pipeline_id);
+        // Nothing to read or write once this store has seen the mark.
+        if matches!(
+            self.records_read.as_ref().and_then(|records| records.read.get(&name)),
+            Some(Stored::Record(record)) if record.committed
+        ) {
+            return;
+        }
+        if self.write_mark(&name, timeout).is_ok() {
+            return;
+        }
+        let address = self.address(&name);
+        if self
+            .records_read
+            .as_mut()
+            .is_some_and(|records| records.said.insert(format!("{name} mark")))
+        {
+            clyote_core::errln!(
+                "warning: {address} could not be updated, so a later loss of the control records \
+                 of pipeline {pipeline_id} would not be noticed. Give the run the right to \
+                 overwrite that object."
+            );
+        }
+    }
+
+    fn write_mark(&mut self, name: &str, timeout: Duration) -> Result<(), CommitError> {
+        let here = self.place_here();
+        let Some(object) = self.client.read_control(&self.bucket, name, timeout)? else {
+            return Ok(());
+        };
+        let Some(mut record) = parse(&object.bytes) else {
+            return Ok(());
+        };
+        // A record of another place, as of a server with a new name, is left as it is.
+        if !record.committed && record.control == here && !record.left.contains(&here) {
+            let written = self.client.compare_exchange_control(
+                &self.bucket,
+                name,
+                Some(object.generation),
+                record_bytes(&here, true, &record.left),
+                timeout,
+            )?;
+            if written == CasResult::Conflict {
+                return Ok(());
+            }
+            record.committed = true;
+        }
+        self.remember(name, Stored::Record(record));
+        Ok(())
     }
 
     /// A commit pointer was found at `path` in a declared place: refuse it when there is no record
@@ -456,7 +567,7 @@ impl<C: StorageClient> ObjectStore<C> {
             &self.bucket,
             &name,
             None,
-            record_bytes(&here, &[]),
+            record_bytes(&here, false, &[]),
             timeout,
         )?;
         if written == CasResult::Conflict {
@@ -479,6 +590,7 @@ impl<C: StorageClient> ObjectStore<C> {
             &name,
             Stored::Record(Record {
                 control: here,
+                committed: false,
                 left: Vec::new(),
             }),
         );
@@ -557,7 +669,7 @@ impl<C: StorageClient> ObjectStore<C> {
                 &self.bucket,
                 &name,
                 Some(object.generation),
-                record_bytes(&here, &left),
+                record_bytes(&here, false, &left),
                 timeout,
             )?;
             if written == CasResult::Conflict {
@@ -567,7 +679,63 @@ impl<C: StorageClient> ObjectStore<C> {
                 &name,
                 Stored::Record(Record {
                     control: here,
+                    committed: false,
                     left,
+                }),
+            );
+        }
+        Ok(Some(describe(&record.control)))
+    }
+
+    /// [`clyote_core::commit::CommitControlPort::records_lost`].
+    ///
+    /// With `adopt`, one conditional write takes `committed` from the record, so the next run
+    /// starts from the beginning in the same place.
+    pub(super) fn lost_records(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        if self.records_read.is_none() {
+            return Ok(None);
+        }
+        let path = pointer_path(pipeline_id);
+        let holds = match self.records(&path) {
+            Some(records) => records.read(&path, timeout)?.is_some(),
+            None => return Ok(None),
+        };
+        let root = prefix.map_or_else(|| self.control_root.clone(), hidden_root);
+        let name = record_name(&root, pipeline_id);
+        let Some(object) = self.read_record(&name, pipeline_id, timeout)? else {
+            return Ok(None);
+        };
+        // A record that cannot be read is refused by what reads the pointer.
+        let Some(record) = parse(&object.bytes) else {
+            return Ok(None);
+        };
+        let here = self.place_here();
+        if holds || record.left.contains(&here) || !self.lost_here(&record) {
+            return Ok(None);
+        }
+        if adopt {
+            let written = self.client.compare_exchange_control(
+                &self.bucket,
+                &name,
+                Some(object.generation),
+                record_bytes(&here, false, &record.left),
+                timeout,
+            )?;
+            if written == CasResult::Conflict {
+                return Err(CommitError::ConcurrentModification);
+            }
+            self.remember(
+                &name,
+                Stored::Record(Record {
+                    control: here,
+                    committed: false,
+                    left: record.left,
                 }),
             );
         }

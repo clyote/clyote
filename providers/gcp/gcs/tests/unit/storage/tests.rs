@@ -391,7 +391,11 @@ fn the_first_pointer_elsewhere_records_the_place_beside_the_data() {
     let record: serde_json::Value = serde_json::from_slice(&bucket.control[RECORD].bytes).unwrap();
     assert_eq!(
         record,
-        serde_json::json!({"version": 1, "control": {"type": "gcs", "bucket": "records"}})
+        serde_json::json!({
+            "version": 1,
+            "control": {"type": "gcs", "bucket": "records"},
+            "committed": true,
+        })
     );
     assert!(
         !bucket
@@ -424,8 +428,11 @@ fn a_pointer_missing_where_a_record_names_another_place_is_refused() {
         Err(CommitError::ControlMoved)
     );
     // The block names the recorded place, and another pipeline has no record.
-    let mut same = data_store(recorded_data_bucket(), Some(records_in("records")));
-    assert_eq!(same.read(POINTER, timeout), Ok(None));
+    let mut same = data_store(
+        recorded_data_bucket(),
+        Some(records_holding_a_pointer("records")),
+    );
+    assert!(same.read(POINTER, timeout).unwrap().is_some());
     assert_eq!(
         same.read("pipelines/new/commit-pointer.json", timeout),
         Ok(None)
@@ -691,7 +698,7 @@ fn a_run_stopped_between_the_record_and_the_first_pointer_goes_on() {
     use clyote_core::commit::{CasResult, CommitControlPort};
     let timeout = Duration::from_secs(1);
     // The record is beside the data and the other place holds no pointer yet.
-    let mut again = data_store(recorded_data_bucket(), Some(records_in("records")));
+    let mut again = data_store(stopped_data_bucket(), Some(records_in("records")));
     assert_eq!(again.refuse_moved_control("conn", timeout), Ok(()));
     assert_eq!(again.read(POINTER, timeout), Ok(None));
     assert!(matches!(
@@ -699,6 +706,105 @@ fn a_run_stopped_between_the_record_and_the_first_pointer_goes_on() {
         Ok(CasResult::Written { .. })
     ));
     assert!(again.read(POINTER, timeout).unwrap().is_some());
+    assert_eq!(record_of(&again.client)["committed"], true);
+}
+
+/// The data bucket of a run that stopped before the record said that a pointer was written.
+fn stopped_data_bucket() -> FakeStorage {
+    let mut bucket = recorded_data_bucket();
+    bucket.control.get_mut(RECORD).unwrap().bytes =
+        br#"{"version":1,"control":{"type":"gcs","bucket":"records"}}"#.to_vec();
+    bucket
+}
+
+#[test]
+fn a_run_stopped_between_the_first_pointer_and_its_mark_marks_it_later() {
+    use clyote_core::commit::{CasResult, CommitControlPort};
+    let timeout = Duration::from_secs(1);
+    let mut store = data_store(
+        stopped_data_bucket(),
+        Some(records_holding_a_pointer("records")),
+    );
+    let pointer = store.read(POINTER, timeout).unwrap().unwrap();
+    assert_eq!(store.confirm_place("conn", timeout), Ok(()));
+    assert!(
+        record_of(&store.client).get("committed").is_none(),
+        "a reader writes nothing"
+    );
+    // The next write of the pointer, as the claim of the next run.
+    assert!(matches!(
+        store.compare_and_swap(POINTER, Some(pointer.generation), b"{}".to_vec(), timeout),
+        Ok(CasResult::Written { .. })
+    ));
+    assert_eq!(record_of(&store.client)["committed"], true);
+}
+
+#[test]
+fn a_pointer_gone_where_the_record_says_one_was_written_is_refused() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let refused = Err(CommitError::ControlMoved);
+    // The recorded place is there and holds nothing: emptied, made again or restored without it.
+    let mut lost = data_store(recorded_data_bucket(), Some(records_in("records")));
+    assert_eq!(lost.read(POINTER, timeout), refused);
+    assert_eq!(
+        lost.refuse_moved_control("conn", timeout),
+        Err(CommitError::ControlMoved)
+    );
+    let location = lost.control_location();
+    assert_eq!(
+        crate::require_pipeline(&mut lost, &location, "conn", timeout),
+        Err(crate::PipelineLookup::Moved)
+    );
+    assert_eq!(
+        lost.recorded_elsewhere("conn", None, true, timeout),
+        Ok(None),
+        "nothing moved"
+    );
+    assert_eq!(
+        record_of(&lost.client),
+        record_of(&recorded_data_bucket()),
+        "a refusal writes nothing"
+    );
+    // Another pipeline, which never committed, starts.
+    assert_eq!(
+        lost.read("pipelines/new/commit-pointer.json", timeout),
+        Ok(None)
+    );
+}
+
+#[test]
+fn a_start_over_of_lost_records_starts_again_in_the_same_place() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let was = Ok(Some("gcs:records/".to_owned()));
+    let mut lost = data_store(recorded_data_bucket(), Some(records_in("records")));
+    assert_eq!(lost.records_lost("conn", None, false, timeout), was);
+    assert_eq!(record_of(&lost.client)["committed"], true);
+    assert_eq!(lost.records_lost("conn", None, true, timeout), was);
+    assert!(record_of(&lost.client).get("committed").is_none());
+    assert_eq!(lost.records_lost("conn", None, true, timeout), Ok(None));
+    assert_eq!(lost.read(POINTER, timeout), Ok(None));
+    lost.compare_and_swap(POINTER, None, b"{}".to_vec(), timeout)
+        .unwrap();
+    assert_eq!(record_of(&lost.client)["committed"], true);
+
+    // Nothing is lost with the pointer there, with a run that stopped before its mark, or with a
+    // block that names another place.
+    let mut kept = data_store(
+        recorded_data_bucket(),
+        Some(records_holding_a_pointer("records")),
+    );
+    assert_eq!(kept.records_lost("conn", None, true, timeout), Ok(None));
+    let mut stopped = data_store(stopped_data_bucket(), Some(records_in("records")));
+    assert_eq!(stopped.records_lost("conn", None, true, timeout), Ok(None));
+    let mut removed = data_store(recorded_data_bucket(), None);
+    assert_eq!(removed.records_lost("conn", None, true, timeout), Ok(None));
+    assert_eq!(record_of(&removed.client)["committed"], true);
+    assert_eq!(
+        removed.read(POINTER, timeout),
+        Err(CommitError::ControlMoved)
+    );
 }
 
 #[test]

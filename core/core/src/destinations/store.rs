@@ -95,6 +95,16 @@ impl<T: CommitControlPort> CommitControlPort for ControlOnly<T> {
             .recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
     }
 
+    fn records_lost(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.0.records_lost(pipeline_id, prefix, adopt, timeout)
+    }
+
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
         self.0.confirm_place(pipeline_id, timeout)
     }
@@ -267,6 +277,16 @@ impl CommitControlPort for DestinationStore {
     ) -> Result<Option<String>, CommitError> {
         self.ports
             .recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
+    }
+
+    fn records_lost(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.ports.records_lost(pipeline_id, prefix, adopt, timeout)
     }
 
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {

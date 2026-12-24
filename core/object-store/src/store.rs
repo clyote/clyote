@@ -133,8 +133,8 @@ impl<C: StorageClient> ObjectStore<C> {
     }
 
     /// Refuse, before a run reads anything, a place that `pipeline_id` has left, a declared place
-    /// whose commit pointer of it is of other data, and a declared place that holds none while this
-    /// bucket holds one. Without a declared place no pointer is read here: only the record beside
+    /// whose commit pointer of it is of other data or is lost, and a declared place that holds none
+    /// while this bucket holds one. Without a declared place no pointer is read here: only the record beside
     /// the data.
     ///
     /// # Errors
@@ -556,6 +556,16 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         self.record_elsewhere(pipeline_id, prefix, adopt, timeout)
     }
 
+    fn records_lost(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.lost_records(pipeline_id, prefix, adopt, timeout)
+    }
+
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
         // The pointer was read before anything was found to delete.
         let path = clyote_core::commit::pointer_path(pipeline_id);
@@ -585,8 +595,15 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
         if let Some(records) = self.records(path) {
-            let found = records.read(path, timeout)?;
+            let mut found = records.read(path, timeout)?;
             if clyote_core::commit::is_pointer_path(path) {
+                if found.is_none()
+                    && self.says_committed(path, timeout)?
+                    && let Some(records) = self.records(path)
+                {
+                    // Read again: a first run may have written both between the two reads.
+                    found = records.read(path, timeout)?;
+                }
                 self.check_record(path, found.is_some(), false, timeout)?;
                 if found.is_some() {
                     self.refuse_unrecorded(path, timeout)?;
@@ -615,7 +632,9 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
             self.record_place(path, timeout)?;
         }
         if let Some(records) = self.records(path) {
-            return records.create_immutable(path, bytes, timeout);
+            let generation = records.create_immutable(path, bytes, timeout)?;
+            self.mark_committed(path, timeout);
+            return Ok(generation);
         }
         self.client
             .put(
@@ -638,7 +657,11 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
             self.record_place(path, timeout)?;
         }
         if let Some(records) = self.records(path) {
-            return records.compare_and_swap(path, expected_generation, bytes, timeout);
+            let result = records.compare_and_swap(path, expected_generation, bytes, timeout)?;
+            if matches!(result, CasResult::Written { .. }) {
+                self.mark_committed(path, timeout);
+            }
+            return Ok(result);
         }
         self.client.compare_exchange_control(
             &self.bucket,

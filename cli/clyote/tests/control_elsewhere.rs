@@ -447,6 +447,47 @@ fn a_pointer_of_other_data_is_refused_before_the_source_is_read() {
     bundle.run("third");
 }
 
+/// A records store that was emptied, made again or restored without the records: the next run
+/// does not read everything again in silence.
+#[test]
+fn control_records_that_are_gone_are_refused_until_the_pipeline_starts_over() {
+    let bundle = Bundle::new("lost", BLOCK);
+    bundle.run("first");
+    let records = bundle.names(RECORDS);
+    assert!(
+        bundle
+            .gcs
+            .delete_matching(|name| records.iter().any(|record| record == name))
+            > 0
+    );
+    let data = bundle.gcs.objects(DATA);
+    let requests = bundle.source.request_count();
+    let stream = format!("{PIPELINE}.items");
+    for args in [
+        &["run", PIPELINE, "--idempotency-key", "second"][..],
+        &["reset", "state", &stream, "--yes"][..],
+        &["ops", "clean", PIPELINE, "--yes"][..],
+    ] {
+        let (code, stdout, stderr) = bundle.clyote(args);
+        assert_ne!(code, Some(0), "{args:?}\n{stdout}\n{stderr}");
+        assert!(
+            format!("{stdout}{stderr}").contains("CLY-CONTROL-MOVED"),
+            "{args:?}\n{stdout}\n{stderr}"
+        );
+    }
+    assert_eq!(bundle.source.request_count(), requests, "nothing was read");
+    assert_eq!(bundle.gcs.objects(DATA), data, "nothing changed");
+    assert!(bundle.names(RECORDS).is_empty());
+
+    bundle.ok(&["reset", "state", &stream, "--start-over", "--yes"]);
+    bundle.run("third");
+    assert!(
+        bundle.has_pointer(RECORDS, "items"),
+        "{:?}",
+        bundle.names(RECORDS)
+    );
+}
+
 #[test]
 fn a_removed_control_block_is_refused_until_the_state_is_reset() {
     let bundle = Bundle::new("removed", BLOCK);

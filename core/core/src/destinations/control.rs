@@ -103,6 +103,16 @@ impl CommitControlPort for ControlHandle {
             .recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
     }
 
+    fn records_lost(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: Duration,
+    ) -> Result<Option<String>, CommitError> {
+        self.store.records_lost(pipeline_id, prefix, adopt, timeout)
+    }
+
     fn read(
         &mut self,
         path: &str,

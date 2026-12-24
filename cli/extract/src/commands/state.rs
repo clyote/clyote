@@ -121,6 +121,7 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
                 pipeline_id: loaded.pipeline_id,
                 stream: moved.stream,
                 place: moved.place,
+                lost: moved.lost,
             });
         }
         let stream = stream_state(&args, &loaded, &mut control)?;
@@ -152,15 +153,34 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
             pipeline_id,
             stream,
             place,
+            lost,
         }) if json => {
-            outln!("{}", started_over_json(&pipeline_id, &stream, &place));
+            let warning = if lost {
+                lost_warning(&place)
+            } else {
+                left_behind_warning(&place)
+            };
+            outln!(
+                "{}",
+                started_over_json(&pipeline_id, &stream, &place, &warning)
+            );
             ExitCode::from(EXIT_SUCCESS)
         }
-        Ok(Reset::StartedOver { place, .. }) => {
+        Ok(Reset::StartedOver {
+            place, lost: false, ..
+        }) => {
             eprintln!("Warning: {}", left_behind_warning(&place));
             outln!(
                 "The next run of this Pipeline starts from the beginning. Its control records \
                  were in {place}."
+            );
+            ExitCode::from(EXIT_SUCCESS)
+        }
+        Ok(Reset::StartedOver { place, .. }) => {
+            eprintln!("Warning: {}", lost_warning(&place));
+            outln!(
+                "What had lost its control records in {place} starts from the beginning on the \
+                 next run."
             );
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -173,14 +193,16 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
 enum Reset {
     /// The cursor of a stream was released.
     Released(Box<clyote_core::commit::StateResetReceipt>),
-    /// The records of the Pipeline are in another place than its document now names. The record
-    /// beside the data now names the place the document does.
+    /// The records of the Pipeline are in another place than its document now names, or are not
+    /// there any more. The record beside the data now names the place the document does, and says
+    /// nothing was committed there.
     StartedOver {
         pipeline_id: String,
         /// The key of the stream that was named.
         stream: String,
-        /// The place the records were left in.
+        /// The place the records were left in, or lost from.
         place: String,
+        lost: bool,
     },
 }
 
@@ -193,15 +215,24 @@ fn left_behind_warning(place: &str) -> String {
     )
 }
 
+/// What a start over says when the records are lost.
+fn lost_warning(place: &str) -> String {
+    format!(
+        "`ops clean` removes the data that only the lost records named, once a run has committed; \
+         until then a reader of the files may see rows twice. Do not restore the former records in \
+         {place} over the new ones."
+    )
+}
+
 /// The receipt of a start over as `--json` says it.
-fn started_over_json(pipeline_id: &str, stream: &str, place: &str) -> Value {
+fn started_over_json(pipeline_id: &str, stream: &str, place: &str, warning: &str) -> Value {
     serde_json::json!({
         "pipeline_id": pipeline_id,
         "stream": clyote_core::commit::stream_label(stream),
         "reset": true,
         "starts_over": true,
         "recorded_place": place,
-        "warning": left_behind_warning(place),
+        "warning": warning,
     })
 }
 
@@ -353,7 +384,11 @@ fn consented_move(
     adopt: bool,
 ) -> Result<Option<Moved>, Cow<'static, str>> {
     // Looked at without a write first: nothing changes before the consent is known to fit.
-    let moved = moved_from(args, loaded, control, false)?;
+    let mut moved = moved_from(args, loaded, control, false)?;
+    let ask_lost = moved.is_none() && args.start_over;
+    if ask_lost {
+        moved = lost_from(args, loaded, control, false)?;
+    }
     if moved.is_none() && args.start_over {
         // Records where the document points that are of other data are refused here, and that is
         // what to say: a start over would not be of this Pipeline's records.
@@ -369,6 +404,7 @@ fn consented_move(
         args.start_over,
     )?;
     match moved {
+        Some(_) if adopt && ask_lost => lost_from(args, loaded, control, true),
         Some(_) if adopt => moved_from(args, loaded, control, true),
         other => Ok(other),
     }
@@ -392,12 +428,25 @@ fn asked_for(moved_from: Option<&str>, start_over: bool) -> Result<(), String> {
     }
 }
 
-/// Where the records of a Pipeline that has to start over were left.
+/// Where the records of a Pipeline that has to start over were left, or lost from.
 struct Moved {
     place: String,
     /// The key of the stream that was named.
     stream: String,
+    /// The records are not there any more.
+    lost: bool,
 }
+
+/// What a store is asked about the records of one pipeline ID: the place they were made in,
+/// when a start over is what makes the next run go on. With `true` it adopts the place the
+/// document names.
+type Ask = fn(
+    &mut ControlHandle,
+    &str,
+    Option<&str>,
+    bool,
+    Duration,
+) -> Result<Option<String>, clyote_core::commit::CommitError>;
 
 /// The place the control records of the Pipeline were made in, when its document now points
 /// somewhere with none. With `adopt` the records beside the data, those of its stages included,
@@ -410,44 +459,90 @@ fn moved_from(
     adopt: bool,
 ) -> Result<Option<Moved>, Cow<'static, str>> {
     let timeout = Duration::from_secs(10);
-    let Some(place) = control
-        .recorded_elsewhere(&loaded.pipeline_id, None, false, timeout)
+    let ask: Ask = CommitControlPort::recorded_elsewhere;
+    let Some(place) = ask(control, &loaded.pipeline_id, None, false, timeout)
         .map_err(|error| state_commit_error(&error))?
     else {
         return Ok(None);
     };
-    // A mistyped stream drops nothing.
-    let known: BTreeSet<String> = selected(loaded).collect();
-    let Ok(Some(stream)) =
-        clyote_core::commit::find_stream_key(&args.stream, known.iter().map(String::as_str))
-    else {
-        return Err(format!(
-            "{STREAM_UNKNOWN}: the pipeline does not select stream `{}`, so nothing was reset.",
-            args.stream
-        )
-        .into());
-    };
+    let stream = known_stream(args, loaded)?;
     // Every stage is asked before anything changes, so that one that is refused leaves the
     // whole Pipeline where it was.
     let stages = stage_records(args, loaded);
     for (id, prefix) in &stages {
-        control
-            .recorded_elsewhere(id, prefix.as_deref(), false, timeout)
+        ask(control, id, prefix.as_deref(), false, timeout)
             .map_err(|error| state_commit_error(&error))?;
     }
     if adopt {
         // The stages first: a reset that stops half way finds the Pipeline still to be moved
         // and is run again.
         for (id, prefix) in &stages {
-            control
-                .recorded_elsewhere(id, prefix.as_deref(), true, timeout)
+            ask(control, id, prefix.as_deref(), true, timeout)
                 .map_err(|error| state_commit_error(&error))?;
         }
-        control
-            .recorded_elsewhere(&loaded.pipeline_id, None, true, timeout)
+        ask(control, &loaded.pipeline_id, None, true, timeout)
             .map_err(|error| state_commit_error(&error))?;
     }
-    Ok(Some(Moved { place, stream }))
+    Ok(Some(Moved {
+        place,
+        stream,
+        lost: false,
+    }))
+}
+
+/// The place the control records of the Pipeline, or of one of its stages, are lost from: the
+/// document still points there, and there are none. With `adopt` the records beside the data no
+/// longer say something was committed, so the next run starts those from the beginning.
+fn lost_from(
+    args: &ResetStateArgs,
+    loaded: &ValidatedConfiguration,
+    control: &mut ControlHandle,
+    adopt: bool,
+) -> Result<Option<Moved>, Cow<'static, str>> {
+    let timeout = Duration::from_secs(10);
+    let ask: Ask = CommitControlPort::records_lost;
+    let mut records = stage_records(args, loaded);
+    records.push((loaded.pipeline_id.clone(), None));
+    let mut lost = None;
+    for (id, prefix) in &records {
+        if let Some(place) = ask(control, id, prefix.as_deref(), false, timeout)
+            .map_err(|error| state_commit_error(&error))?
+        {
+            lost = Some(place);
+        }
+    }
+    let Some(place) = lost else {
+        return Ok(None);
+    };
+    let stream = known_stream(args, loaded)?;
+    if adopt {
+        // The Pipeline last, as for a move.
+        for (id, prefix) in &records {
+            ask(control, id, prefix.as_deref(), true, timeout)
+                .map_err(|error| state_commit_error(&error))?;
+        }
+    }
+    Ok(Some(Moved {
+        place,
+        stream,
+        lost: true,
+    }))
+}
+
+/// The key of the stream that was named: a mistyped one drops nothing.
+fn known_stream(
+    args: &ResetStateArgs,
+    loaded: &ValidatedConfiguration,
+) -> Result<String, Cow<'static, str>> {
+    let known: BTreeSet<String> = selected(loaded).collect();
+    match clyote_core::commit::find_stream_key(&args.stream, known.iter().map(String::as_str)) {
+        Ok(Some(stream)) => Ok(stream),
+        _ => Err(format!(
+            "{STREAM_UNKNOWN}: the pipeline does not select stream `{}`, so nothing was reset.",
+            args.stream
+        )
+        .into()),
+    }
 }
 
 /// Every pipeline ID a stage of the Pipeline keeps records under, with each destination prefix

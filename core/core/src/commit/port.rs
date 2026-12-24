@@ -279,6 +279,24 @@ pub trait CommitControlPort: Send {
         Ok(None)
     }
 
+    /// The place where the records of `pipeline_id` were, when the record beside the data says a
+    /// commit pointer was written in the place this store looks in and there is none: the control
+    /// records are lost. With `adopt` the record no longer says so, and the next run starts from
+    /// the beginning. `prefix` is as for [`Self::recorded_elsewhere`]. `reset state --start-over`
+    /// asks; `None` for a store that keeps no such record. A wrapper forwards it.
+    ///
+    /// # Errors
+    /// The failure of a read or of the write.
+    fn records_lost(
+        &mut self,
+        _pipeline_id: &str,
+        _prefix: Option<&str>,
+        _adopt: bool,
+        _timeout: std::time::Duration,
+    ) -> Result<Option<String>, CommitError> {
+        Ok(None)
+    }
+
     /// Read the record of where the records of `pipeline_id` are again, from the store and not from
     /// what was read before, and refuse a place the pipeline has left
     /// ([`CommitError::ControlMoved`]). Every operation that deletes asks just before it does: a
@@ -444,6 +462,16 @@ impl CommitControlPort for Box<dyn CommitControlPort> {
         timeout: std::time::Duration,
     ) -> Result<Option<String>, CommitError> {
         (**self).recorded_elsewhere(pipeline_id, prefix, adopt, timeout)
+    }
+
+    fn records_lost(
+        &mut self,
+        pipeline_id: &str,
+        prefix: Option<&str>,
+        adopt: bool,
+        timeout: std::time::Duration,
+    ) -> Result<Option<String>, CommitError> {
+        (**self).records_lost(pipeline_id, prefix, adopt, timeout)
     }
 
     fn confirm_place(

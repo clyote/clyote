@@ -53,7 +53,7 @@ const SHARED_ROOT_FIELD: &str = "shared_root";
 /// used: where the state of a Pipeline whose `path` was removed still is.
 const FORMER_PATHS: [&str; 2] = ["data", "data/raw"];
 /// The file of such a store that names the folder of the documents it belongs to.
-const DOCUMENT_FOLDER_FILE: &str = ".clyote-document-folder";
+const DOCUMENT_FOLDER_FILE: &str = ".document-folder";
 /// Object-destination fields this type does not take: Iceberg tables are published through a
 /// catalog this type has none of.
 const NOT_LOCAL: &[&str] = &["bucket", "table", "iceberg"];
