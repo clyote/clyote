@@ -4499,6 +4499,28 @@ fn source_check_does_not_apply_destination_mapping() {
 }
 
 #[test]
+fn a_check_reads_a_stream_the_pipeline_selects() {
+    let (mut source, mut pipeline) = documents();
+    source["streams"] = json!([stream("items"), stream("other")]);
+    source["check"] = json!({"type":"StreamCheck","stream_names":["items"]});
+    pipeline["streams"] = json!([{"name":"other","sync_mode":"full_refresh"}]);
+    let mut plan = compile(&source, &pipeline).unwrap();
+    assert_eq!(plan.check_selected_streams(), BTreeSet::from([1]));
+    let mut http = Http::new(vec![(200, json!({"items":[{"id":1}]}))]);
+    let (result, _) = run(&plan, &mut http, Mode::Check, &Limits::default());
+    assert_eq!(result.unwrap().report.checked_streams, 1);
+    assert!(http.requests[0].url.ends_with("/other"));
+
+    // The manifest's own check stream, when it is selected, stays the one that is read.
+    pipeline["streams"] = json!([
+        {"name":"other","sync_mode":"full_refresh"},
+        {"name":"items","sync_mode":"full_refresh"}
+    ]);
+    let mut plan = compile(&source, &pipeline).unwrap();
+    assert_eq!(plan.check_selected_streams(), BTreeSet::from([0]));
+}
+
+#[test]
 fn check_dynamic_stream_uses_bounded_stream_count() {
     let (mut source, mut pipeline) = documents();
     source["streams"] = json!([stream("items"), stream("other")]);

@@ -724,6 +724,28 @@ impl ExecutionPlan {
         !self.schema_drift.unchecked
     }
 
+    /// Makes a connection check read what the Pipeline selects: the check streams of the manifest
+    /// that are selected, else the first selected stream. Returns the source indexes a check will
+    /// read, none for a source that has no check streams of its own.
+    pub fn check_selected_streams(&mut self) -> BTreeSet<usize> {
+        if self.source_document_plan.is_some() || !self.check_availability {
+            return BTreeSet::new();
+        }
+        let mut checks: Vec<usize> = self
+            .checks
+            .iter()
+            .copied()
+            .filter(|index| self.selected.contains(index))
+            .collect();
+        if checks.is_empty() {
+            checks.extend(self.selected.first());
+        }
+        if !checks.is_empty() {
+            self.checks = checks;
+        }
+        self.checks.iter().copied().collect()
+    }
+
     /// The schema drift policy of the stream at source index `index`.
     pub fn schema_drift_of(&self, index: usize) -> crate::schema_drift::DriftPolicy {
         self.schema_drift.of(index)
