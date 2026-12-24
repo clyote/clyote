@@ -10,6 +10,10 @@ use std::process::{Command, Output, Stdio};
 #[path = "stages.rs"]
 mod stages;
 
+#[cfg(all(feature = "ops", feature = "files", feature = "localfs"))]
+#[path = "history_index_remove.rs"]
+mod history_index_remove;
+
 // The database sources, read through the binary and read back with `export`.
 #[cfg(all(
     feature = "localfs",

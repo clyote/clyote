@@ -30,9 +30,10 @@ pub enum RunIndexStatus {
     Current,
     /// The pointer has no archive chain yet: nothing to index, nothing was written.
     NotArchived,
-    /// The pointer no longer references an index and is back at a version older binaries read.
+    /// The pointer no longer references an index and is at the oldest version, from 8 up, that
+    /// holds everything else it holds.
     Removed,
-    /// The pointer referenced no index and was already at an older version: nothing was written.
+    /// The pointer referenced no index and no older version holds it: nothing was written.
     NotIndexed,
 }
 
@@ -223,9 +224,17 @@ fn covers<S: CommitControlPort + ?Sized>(
     }
 }
 
-/// Whether `pointer` is one the release before the index reads, so that there is nothing to remove.
+/// Whether there is nothing to remove: no index, and no older version holds what is left.
 fn without_index(pointer: &CommitPointer) -> bool {
-    pointer.run_index.is_none() && pointer.schema_version < POINTER_SCHEMA_VERSION_RUN_INDEX
+    pointer.run_index.is_none() && version_without_index(pointer) == pointer.schema_version
+}
+
+/// The version of `pointer` once its index is gone: version 8, the newest one the release before
+/// the index reads, unless a field it holds needs a later one.
+fn version_without_index(pointer: &CommitPointer) -> u32 {
+    let mut without = pointer.clone();
+    without.run_index = None;
+    without.oldest_version_from(POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE)
 }
 
 /// What [`index_run_history`], or with `remove` [`remove_run_index`], would do now, writing
@@ -314,10 +323,11 @@ pub fn index_run_history<S: CommitControlPort + ?Sized>(
     Err(CommitError::ConcurrentModification)
 }
 
-/// Write the pointer back without its run index, at the newest version the release before the
-/// index reads ([`POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE`]), so that release can run the
-/// pipeline again. The index objects stay, unreachable. `None` when the pipeline has no
-/// pointer.
+/// Write the pointer back without its run index. Everything else the pointer holds stays, and so
+/// does the version each of those fields needs; a pointer with none that needs more goes back to
+/// the newest version the release before the index reads
+/// ([`POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE`]). The index objects stay, unreachable.
+/// `None` when the pipeline has no pointer.
 ///
 /// # Errors
 /// `LeaseAlreadyHeld` while a run holds the pipeline, `ConcurrentModification` when the pointer
@@ -345,10 +355,8 @@ pub fn remove_run_index<S: CommitControlPort + ?Sized>(
                 history,
             )));
         }
+        pointer.schema_version = version_without_index(&pointer);
         pointer.run_index = None;
-        pointer.schema_version = pointer
-            .schema_version
-            .min(POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE);
         if let Some(written) = swap(store, pipeline_id, generation, &pointer, timeout, history)? {
             return Ok(Some(report(
                 RunIndexStatus::Removed,

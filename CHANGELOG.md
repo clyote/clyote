@@ -55,6 +55,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 
 ### Fixed
 
+- `clyote ops history index --remove` no longer leaves a pipeline that every command refuses with `control_state_invalid`, as 0.3.0 and 0.3.1 did after an ordinary run. A pipeline left that way is read again.
 - The progress line and the events of a run name the stream that was read when a stream before it in the manifest is not selected. Before, they gave its number, or the name of another stream.
 - A run into DuckDB names the committed table as a query takes it, `clyote_orders`; before, it printed `clyote.clyote_orders`, a schema the file does not have.
 - The result of `run` says what was read where the stream holds more: `755 records` after reading one record is now `1 record read, 755 in the table` (or `in the files written`).

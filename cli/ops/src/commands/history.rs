@@ -49,8 +49,8 @@ struct HistoryIndexArgs {
     /// Say what would be written or deleted, and write nothing.
     #[arg(long, conflicts_with = "yes")]
     plan: bool,
-    /// Write the pointer back without its run index, at pointer version 8, so the release before
-    /// the index can run the pipeline; lookups then walk the archive chain.
+    /// Write the pointer back without its run index and with everything else it holds; lookups
+    /// then walk the archive chain until the index is built again.
     #[arg(long)]
     remove: bool,
     /// Delete the run index objects the pointer's index does not reach (superseded by later

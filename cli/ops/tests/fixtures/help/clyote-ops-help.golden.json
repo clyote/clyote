@@ -789,7 +789,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Write the pointer back without its run index, at pointer version 8, so the release before the index can run the pipeline; lookups then walk the archive chain"
+          "help": "Write the pointer back without its run index and with everything else it holds; lookups then walk the archive chain until the index is built again"
         },
         {
           "long": "--collect",
