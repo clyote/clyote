@@ -15,7 +15,7 @@ pub use control_place::{
     CONTROL_CONFLICT, CONTROL_LOCATION_INVALID, CONTROL_NOT_TAKEN, DeclaredControl,
     ROWS_AND_POINTER_TOGETHER, control_block_problem, control_block_refusal, control_bucket_for,
     declared_control, declared_control_for_store, declared_place, declared_record_location,
-    specify_control,
+    note_declared_place, specify_control,
 };
 pub use external_control::{
     CONTROL_FIELD, CONTROL_SECRET_FIELD, ControlLocation, ControlReceipt, ControlReceiptReader,

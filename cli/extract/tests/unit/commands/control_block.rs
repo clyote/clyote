@@ -144,3 +144,61 @@ fn a_load_job_needs_its_control_records_in_a_gcs_bucket() {
         "{refused:?}"
     );
 }
+
+#[test]
+fn the_control_of_settings_yaml_is_the_default_of_the_types_that_record_the_place() {
+    crate::register_destinations().unwrap();
+    for id in clyote_core::destinations::catalog_ids() {
+        let entry = clyote_core::destinations::catalog_entry(id).unwrap();
+        let Some(registration) = clyote_core::destinations::registered(&entry.connector) else {
+            continue;
+        };
+        let contract = &registration.contract;
+        assert_eq!(
+            clyote_core::settings::control_applies_to(&entry.connector),
+            contract.takes_control_block()
+                && contract.supports_control_store()
+                && contract.configured_control_bucket_type().is_none(),
+            "{id}"
+        );
+    }
+}
+
+#[cfg(all(feature = "http", feature = "gcs", feature = "localfs"))]
+#[test]
+fn the_control_of_settings_yaml_reaches_a_loaded_pipeline_that_names_none() {
+    crate::register_destinations().unwrap();
+    let fixture = FixtureDir::new();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    fixture.write(
+        "manifests/pokeapi/manifest.yaml",
+        &std::fs::read_to_string(repo.join("sources/pokeapi/0.1.0/manifest.yaml")).unwrap(),
+    );
+    let pipeline = fixture.write(
+        "pipelines/pipeline.yaml",
+        "api_version: clyote/v1\nkind: pipeline\nid: pokeapi-control\nsource:\n  manifest: pokeapi\ndestination:\n  manifest: gcs\n  config:\n    bucket: data-bucket\n    format: parquet\nstreams:\n  - name: pokemon\n    sync_mode: full_refresh\noutput:\n  prefix: pokeapi\n  write_mode: overwrite\n",
+    );
+    let place = |loaded: &clyote_core::ValidatedConfiguration| {
+        clyote_core::destinations::declared_place("gcs", &loaded.destination_bytes)
+            .map(|location| location.describe())
+    };
+    assert_eq!(place(&load_pipeline(Some(&pipeline)).unwrap()), None);
+    fixture.write(
+        "settings.yaml",
+        "api_version: clyote/v1\nkind: settings\ncontrol:\n  type: gcs\n  bucket: records-bucket\n",
+    );
+    let described = place(&load_pipeline(Some(&pipeline)).unwrap()).expect("the default applies");
+    assert!(described.contains("records-bucket"), "{described}");
+    // A file that is wrong stops the Pipeline: it never runs as if the file were not there.
+    fixture.write(
+        "settings.yaml",
+        "api_version: clyote/v1\nkind: settings\ncontrols: 1\n",
+    );
+    assert!(load_pipeline(Some(&pipeline)).is_err());
+    fixture.write(
+        "settings.yaml",
+        "api_version: clyote/v1\nkind: settings\ncontrol:\n  type: local\n  path: records\n",
+    );
+    let refused = codes(load_pipeline(Some(&pipeline)));
+    assert_eq!(refused, ["CLY-CONTROL-LOCATION-INVALID"]);
+}

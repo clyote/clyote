@@ -3,7 +3,7 @@ use super::config::{
 };
 use super::exporter::RedactedExporter;
 use opentelemetry::logs::{AnyValue, LogRecord, Logger, LoggerProvider, Severity};
-use opentelemetry_otlp::{LogExporter, Protocol, WithExportConfig};
+use opentelemetry_otlp::{LogExporter, Protocol, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::logs::{SdkLogger, SdkLoggerProvider};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -51,6 +51,7 @@ impl LogExport {
                     .with_protocol(Protocol::HttpBinary)
                     .with_timeout(EXPORT_TIMEOUT)
                     .with_endpoint(endpoint)
+                    .with_headers(super::settings::settings_headers())
                     .build()
             });
         let Ok(exporter) = exporter else {

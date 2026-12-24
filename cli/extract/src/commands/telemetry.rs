@@ -419,7 +419,11 @@ impl Telemetry {
     /// `otel-otlp` is on, the SDK is not switched off and the endpoint is set.
     pub(crate) fn from_environment() -> Self {
         let disabled = std::env::var("OTEL_SDK_DISABLED").ok();
-        let endpoint = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").ok();
+        // The collector of `settings.yaml`, taken only when the environment names no endpoint.
+        let endpoint = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| clyote_runtime::telemetry::settings_endpoint().map(str::to_owned));
         let traces = std::env::var("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT").ok();
         let metrics = std::env::var("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT").ok();
         let logs = std::env::var("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT").ok();
@@ -430,6 +434,22 @@ impl Telemetry {
             metrics.as_deref(),
             logs.as_deref(),
         )
+    }
+
+    /// Take the collector of the `settings.yaml` beside `pipeline`, when the environment names
+    /// no endpoint, and start the log export for it. The value is kept until the command ends;
+    /// [`from_environment`](Self::from_environment) then sees the collector.
+    pub(crate) fn take_settings(
+        pipeline: Option<&std::path::Path>,
+    ) -> Option<clyote_runtime::telemetry::LogExport> {
+        pipeline
+            .is_some_and(clyote_runtime::telemetry::take_settings_collector)
+            .then(|| {
+                clyote_runtime::telemetry::LogExport::from_environment(
+                    clyote_core::product::binary::CLI,
+                    env!("CARGO_PKG_VERSION"),
+                )
+            })
     }
 
     #[cfg(test)]

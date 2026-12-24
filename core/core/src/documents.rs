@@ -208,6 +208,22 @@ pub(crate) struct MergedDocuments {
     pub(crate) destination: Value,
 }
 
+/// Refuse a document that does not declare the `api_version` this program reads.
+pub(crate) fn check_api_version(
+    value: &Value,
+    document: &'static str,
+    errors: &mut Vec<Diagnostic>,
+) {
+    if value.get("api_version").and_then(Value::as_str) != Some(API_VERSION) {
+        errors.push(diagnostic(
+            "CLY-DOCUMENT-VERSION-INVALID",
+            document,
+            "/api_version",
+            "Document api_version must be clyote/v1.",
+        ));
+    }
+}
+
 /// Checks the envelope and returns whether the document is a JSON object.
 fn check_envelope(
     value: &Value,
@@ -224,14 +240,7 @@ fn check_envelope(
         ));
         return false;
     }
-    if value.get("api_version").and_then(Value::as_str) != Some(API_VERSION) {
-        errors.push(diagnostic(
-            "CLY-DOCUMENT-VERSION-INVALID",
-            document,
-            "/api_version",
-            "Document api_version must be clyote/v1.",
-        ));
-    }
+    check_api_version(value, document, errors);
     if document_kind(value) != Some(expected) {
         errors.push(diagnostic(
             "CLY-DOCUMENT-KIND-INVALID",

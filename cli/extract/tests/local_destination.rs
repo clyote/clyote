@@ -181,7 +181,7 @@ fn validate_accepts_an_absolute_path_and_touches_no_file() {
 #[test]
 fn validate_refuses_a_missing_path_with_a_clear_diagnostic() {
     let workspace = Workspace::new("validate-missing");
-    // With no home folder there is no default, and `path` is required.
+    // With no home folder there is no default, and the destination itself asks for `path`.
     let (code, report) = validate_in(&workspace, &destination_document(""), |command| {
         command.env_remove("HOME").env_remove("CLYOTE_CONFIG_DIR");
     });
@@ -189,7 +189,7 @@ fn validate_refuses_a_missing_path_with_a_clear_diagnostic() {
     assert_eq!(
         codes(&report),
         [(
-            "CLY-VALUE-REQUIRED".to_owned(),
+            "CLY-DESTINATION-PATH-REQUIRED".to_owned(),
             "/destination/config/path".to_owned()
         )]
     );
@@ -359,9 +359,10 @@ fn the_destination_description_is_the_local_one() {
     let values = described["values"].as_array().unwrap();
     let named = |name: &str| values.iter().find(|value| value["name"] == name);
     assert!(named("bucket").is_none());
+    // A run has a default for `path`, so a Pipeline need not name one.
     assert_eq!(
-        named("path").expect("local asks for a path")["required"],
-        true
+        named("path").expect("local describes a path")["required"],
+        false
     );
 }
 

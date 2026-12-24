@@ -77,6 +77,11 @@ const DOCUMENTED_ELSEWHERE: &[(&str, &str, &str)] = &[
         "described with the resource summary of a run",
     ),
     (
+        "clyote_telemetry_settings_secret_unavailable",
+        "docs/operations/deployment-contract.md",
+        "described with the telemetry of `settings.yaml`",
+    ),
+    (
         "clyote_serve_after_coalesced",
         "docs/operations/transform.md",
         "described with the `after` trigger of a serve project",
@@ -130,6 +135,10 @@ const HELPER_EVENTS: &[(&str, &str)] = &[
     ("clyote_parallel_adjusted", "core/core/src/product.rs"),
     ("clyote_notify_not_delivered", "core/core/src/product.rs"),
     ("clyote_secret_expiring", "core/core/src/product.rs"),
+    (
+        "clyote_telemetry_settings_secret_unavailable",
+        "core/core/src/product.rs",
+    ),
 ];
 
 /// `clyote_` strings that are not events: a table, a column, a header, a slot, a key (name, what).

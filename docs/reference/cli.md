@@ -64,7 +64,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote export [pipeline] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)). | `--out` |
 | `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental). | nothing |
 | `clyote repair pipeline.stream --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
-| `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. | the state |
+| `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. With `--start-over`, starts the whole Pipeline over after its control records moved. | the state |
 
 The bundle is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children. An old command name, such as `pipeline create` or `dry-run`, is refused
@@ -271,7 +271,9 @@ which file is the source and which one connects it.
 At a terminal a question shows the values a setting allows and, in brackets, the one the destination
 suggests, which Enter takes. Without a terminal, or with `--yes`, a required value of the destination
 that has a suggestion takes it, and the output says so. For `local` these are `format: parquet` and
-`path: data`, a folder beside the Pipeline file. The commands with `--source shop` read the manifest of an
+`path: data`, a folder beside the Pipeline file. A run can do without `path`
+([local destination](destinations/local.md)); a new Pipeline names one, so that two projects do not
+share the default folder. The commands with `--source shop` read the manifest of an
 example shop, at `manifests/shop/manifest.yaml` ([one to copy](../examples/shop-transform/manifests/shop/manifest.yaml),
 whose address `https://api.example.com/v1/` is an example). With it in the bundle, this is a whole command:
 
@@ -826,8 +828,13 @@ arguments the parser refuses.
   the Pipeline does not select and holds no state for is refused
   (`CLY-STATE-RESET-STREAM-UNKNOWN`), and nothing is written. `--plan` reads the state and refuses
   what the reset would refuse. With `--json` the answer is one object on standard output
-  (`pipeline_id`, `stream`, `reset`, and after a reset `pointer_generation`, `reset_id` and
-  `cleared`), and a refusal is one object on standard error (`code`, `message`).
+  (`pipeline_id`, `stream`, `reset`, `starts_over`, and after a reset `pointer_generation`, `reset_id`
+  and `cleared`), and a refusal is one object on standard error (`code`, `message`).
+- `clyote reset state <pipeline.yaml>.<stream> --start-over --yes` starts the whole Pipeline over, every
+  stream and stage, when its [control records are in another place](destinations/README.md#do-not-move-the-records-of-a-pipeline-that-has-run)
+  (`CLY-CONTROL-MOVED`). The stream names the Pipeline's consent at a terminal. It is refused when
+  nothing moved, and a reset of one stream is refused when something did. The answer then has
+  `starts_over: true`, and `recorded_place` names the place left behind.
 
 ## clyote repair
 

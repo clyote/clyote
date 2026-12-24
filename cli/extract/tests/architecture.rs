@@ -4850,6 +4850,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "secret_paths",
     "schema_drift",
     "secrets",
+    "settings",
     "source_identity",
     "sources",
     "strict_json",
@@ -5028,6 +5029,8 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::secrets",
     "clyote_core::serve_auth",
     "clyote_core::serve_contract",
+    // The telemetry of a process reads the folder's `settings.yaml`.
+    "clyote_core::settings",
     "clyote_core::sources",
     "clyote_core::stage_inputs",
     "clyote_core::telemetry",

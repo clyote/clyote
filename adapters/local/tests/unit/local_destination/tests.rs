@@ -89,12 +89,12 @@ fn the_gcs_and_iceberg_fields_are_not_local_fields() {
 }
 
 #[test]
-fn the_specification_asks_for_a_path_and_no_bucket() {
+fn the_specification_takes_a_path_it_does_not_require_and_no_bucket() {
     let spec = LocalDestinationContract.specification().unwrap();
     let schema = &spec["connection_specification"];
     assert_eq!(
         schema["required"],
-        json!(["type", "path", "format", "write_mode", "schema"])
+        json!(["type", "format", "write_mode", "schema"])
     );
     assert!(schema["properties"].get("bucket").is_none());
     assert!(schema["properties"].get("iceberg").is_none());
