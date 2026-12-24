@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use clyote_runtime::pipeline_arg::{Places, config_root};
+use clyote_runtime::config_location::Location;
 use serde_json::Value;
 
 use crate::confine::{
@@ -125,6 +125,16 @@ pub(crate) struct Policy {
     /// The calls of tools that delete or reset that one process allows.
     pub(crate) max_destructive: usize,
     used: AtomicUsize,
+    /// `--config-location`, or the variable: where the tools that read take the project from.
+    pub(crate) location: Option<Address>,
+    /// `--publish-to`: where `publish_config` publishes. Without it the tool is not offered.
+    pub(crate) publish_to: Option<Address>,
+}
+
+/// A config location of the server: as it was written, which holds no secret, and as it reads.
+pub(crate) struct Address {
+    pub(crate) text: String,
+    pub(crate) location: Location,
 }
 
 /// The default bound on destructive calls in one process.
@@ -141,7 +151,20 @@ impl Policy {
             locations,
             max_destructive,
             used: AtomicUsize::new(0),
+            location: None,
+            publish_to: None,
         }
+    }
+
+    /// The address whose versions `list_config_versions` shows: the config location when it
+    /// keeps versions, else where the server publishes.
+    pub(crate) fn versions_address(&self) -> Option<&str> {
+        self.location
+            .iter()
+            .filter(|address| !matches!(address.location, Location::Folder(_)))
+            .chain(&self.publish_to)
+            .map(|address| address.text.as_str())
+            .next()
     }
 
     /// No list, and the default bound.
@@ -322,7 +345,14 @@ pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(),
             format!("{what} is not on a list this server was started with."),
         )
     };
-    if !policy.pipelines.is_empty() && !policy.pipelines.iter().any(|entry| entry == path) {
+    // A list names files of the project: in a config location the same file is the same one.
+    let named = crate::location::root()
+        .and_then(|copy| path.strip_prefix(copy).ok().map(Path::to_path_buf))
+        .map_or_else(
+            || path.to_path_buf(),
+            |below| server.workdir.root().join(below),
+        );
+    if !policy.pipelines.is_empty() && !policy.pipelines.contains(&named) {
         return Err(refuse("This Pipeline"));
     }
     if !policy.locations.is_empty() {
@@ -380,7 +410,10 @@ fn manifest_alone(
     let file = if is_file_spelling(&server.workdir, text) {
         text.to_owned()
     } else if clyote_core::valid_document_id(text) {
-        format!("manifests/{text}/manifest.yaml")
+        let below = format!("manifests/{text}/manifest.yaml");
+        crate::location::root().map_or(below.clone(), |copy| {
+            copy.join(&below).display().to_string()
+        })
     } else {
         return Err(Refusal::new(
             ARGUMENT_INVALID,
@@ -606,7 +639,10 @@ fn bundle(
 ) -> Result<(), Refusal> {
     let workdir = &server.workdir;
     let at = &pointer("dir");
-    let dir = workdir.inside(workdir.root(), arguments.text("dir").unwrap_or("."), at)?;
+    // Without `dir`, a tool that reads takes the bundle of the config location.
+    let bundle = crate::location::root().map(|copy| copy.display().to_string());
+    let dir = arguments.text("dir").or(bundle.as_deref()).unwrap_or(".");
+    let dir = workdir.inside(workdir.root(), dir, at)?;
     if !dir.is_dir() {
         return Err(Refusal::new(
             ARGUMENT_INVALID,
@@ -1055,11 +1091,7 @@ fn pipeline_file(server: &Server, text: &str, argument: &str) -> Result<String, 
     if is_file_spelling(&server.workdir, text) {
         return Ok(text.to_owned());
     }
-    let places = Places {
-        project: server.workdir.root().to_path_buf(),
-        config: config_root(),
-    };
-    places
+    crate::location::places(server.workdir.root())
         .pipelines()
         .remove(text)
         .and_then(|path| path.into_os_string().into_string().ok())

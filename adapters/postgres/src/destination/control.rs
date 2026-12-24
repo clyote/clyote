@@ -47,7 +47,7 @@ impl Connector {
         }
     }
 
-    fn connect(&self) -> Result<Client, ()> {
+    pub(super) fn connect(&self) -> Result<Client, ()> {
         let mut options = self.options.clone();
         let mode = if self.tls {
             // The rustls connector validates the chain and the host name; `Require` forces TLS.

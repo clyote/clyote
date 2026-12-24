@@ -6,9 +6,10 @@ use std::{path::PathBuf, process::ExitCode};
 
 #[derive(clap::Args)]
 pub(crate) struct ListArgs {
-    /// The bundle: the directory that holds `manifests/` and `pipelines/`.
-    #[arg(long, default_value = ".")]
-    dir: PathBuf,
+    /// The bundle: the directory that holds `manifests/` and `pipelines/`. Without it, the
+    /// config location, else the current folder.
+    #[arg(long)]
+    dir: Option<PathBuf>,
 }
 
 /// One Pipeline file, as listed.
@@ -104,14 +105,18 @@ fn read(dir: &std::path::Path, id: &str) -> Option<Listed> {
 }
 
 pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
-    let ids = match pipeline_folders(&args.dir) {
+    let dir = match super::super::bundle_dir(args.dir.clone(), json) {
+        Ok(dir) => dir,
+        Err(code) => return code,
+    };
+    let ids = match pipeline_folders(&dir) {
         Ok(ids) => ids,
         Err(message) => {
             eprintln!("{}", clyote_runtime::view::refusal(&message));
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    let listed: Vec<Listed> = ids.iter().filter_map(|id| read(&args.dir, id)).collect();
+    let listed: Vec<Listed> = ids.iter().filter_map(|id| read(&dir, id)).collect();
     if json {
         let all: Vec<Value> = listed.iter().map(Listed::to_json).collect();
         clyote_runtime::result::print_line(

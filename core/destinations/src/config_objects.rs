@@ -76,10 +76,10 @@ where
 
 /// One environment variable; an empty one counts as unset.
 #[cfg(any(feature = "s3", feature = "azure"))]
-type Environment<'a> = &'a dyn Fn(&str) -> Option<String>;
+pub(crate) type Environment<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 #[cfg(any(feature = "s3", feature = "azure"))]
-fn process_environment(name: &str) -> Option<String> {
+pub(crate) fn process_environment(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
@@ -100,7 +100,7 @@ fn s3_document(bucket: &str, environment: Environment<'_>) -> serde_json::Value 
 }
 
 #[cfg(feature = "s3")]
-fn s3_client(
+pub(crate) fn s3_client(
     bucket: &str,
     environment: Environment<'_>,
 ) -> Result<clyote_s3::S3StorageClient, &'static str> {
@@ -178,7 +178,7 @@ fn azure_settings(
 }
 
 #[cfg(feature = "azure")]
-fn azure_client(
+pub(crate) fn azure_client(
     container: &str,
     environment: Environment<'_>,
 ) -> Result<clyote_azure_blob::AzureBlobClient, &'static str> {

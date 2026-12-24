@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use clyote_core::transform::{Tool, stages};
 use serde_json::Value;
 
-use super::{PipelineName, Places, Selection, refuse_unknown, select, shown_in};
+use super::{PipelineName, Places, Selection, refuse_unknown, select};
 use crate::exit::EXIT_USAGE;
 
 const CLI: &str = clyote_core::product::command::CLI;
@@ -378,6 +378,16 @@ fn old_part(takes: &Takes<'_>) -> Option<(&'static str, String)> {
     Some((option, value.clone()))
 }
 
+/// The commands that read a Pipeline and nothing it keeps: they work on any published one.
+const READS_THE_DOCUMENT_ONLY: [&str; 6] = [
+    "validate pipeline",
+    "transform validate",
+    "enrich validate",
+    "list streams",
+    "show pipeline",
+    "sample",
+];
+
 impl PipelineName {
     /// What the command line wrote of the selector: the values of `-s`, or the position.
     #[must_use]
@@ -399,7 +409,6 @@ impl PipelineName {
         command: &str,
         json: bool,
     ) -> Result<(), ExitCode> {
-        let places = Places::of_process();
         let former = pipeline.as_ref().map(|path| path.display().to_string());
         if former.is_some() && !self.selector.select.is_empty() {
             return Err(Refused::Said(
@@ -416,6 +425,7 @@ impl PipelineName {
         if values.is_empty() {
             self.select_into(pipeline, json)?;
         } else {
+            let places = Places::of_values(&values, json)?;
             let mut chosen = choose(&places, &values).map_err(|refused| refused.print(json))?;
             if chosen.len() > 1 {
                 let named: Vec<&str> = chosen.iter().map(|one| one.name.as_str()).collect();
@@ -436,9 +446,16 @@ impl PipelineName {
             fill(takes, &one, command).map_err(|message| Refused::Said(message).print(json))?;
             *pipeline = Some(one.path);
         }
+        if !READS_THE_DOCUMENT_ONLY.contains(&command)
+            && let Some(refusal) = pipeline
+                .as_deref()
+                .and_then(crate::config_location::local_state_refusal)
+        {
+            return Err(refusal.exit(json));
+        }
         let shown = pipeline
             .as_deref()
-            .map_or_else(|| "PIPELINE".to_owned(), |path| shown_in(&places, path));
+            .map_or_else(|| "PIPELINE".to_owned(), super::shown);
         if let Some(former) = former {
             say_old(
                 &format!("--pipeline {former}"),

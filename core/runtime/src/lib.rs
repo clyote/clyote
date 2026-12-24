@@ -26,6 +26,7 @@ pub mod cli;
 pub mod cloud_execution;
 pub mod companion;
 pub mod composition;
+pub mod config_location;
 pub mod consent;
 #[cfg(feature = "derived")]
 pub mod derived;
