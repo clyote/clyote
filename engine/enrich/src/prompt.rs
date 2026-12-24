@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
+use crate::allow::{Takes, prompt_template};
 use crate::block::{Classification, Operation, OperationKind, Source};
 use crate::digest::{GENERATION_SEED, canonical_json};
 use crate::model::{ModelPart, ModelRequest};
@@ -169,16 +170,23 @@ pub(crate) fn render_operation(
     audio: Option<AudioRef<'_>>,
 ) -> Result<Rendered, ItemError> {
     let operation = &plan.operation;
-    let input_row = Value::Object(match inputs.allow {
+    let row = match inputs.allow {
         Some(allow) => crate::allow::project(inputs.columns, allow),
         None => inputs.columns.clone(),
-    });
+    };
+    // Each template is given the columns it names and no other: see [`Takes`].
     let metadata = match &operation.metadata {
-        Some(template) => Some(render(template, &input_row)?),
+        Some(template) => Some(render(
+            template,
+            &Value::Object(Takes::by_metadata(template).of(&row)),
+        )?),
         None => None,
     };
+    let input = prompt_template(&operation.kind, plan.prompt_text.as_deref())
+        .map(|template| Takes::by_prompt(template).of(&row))
+        .unwrap_or_default();
     let context = json!({
-        "input": input_row,
+        "input": input,
         "text": inputs.text,
         "metadata": metadata,
     });

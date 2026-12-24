@@ -30,6 +30,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- The list of what an `enrich` stage sends (`sends`) left out a column that a template read only through a slice (`{{ input.body[:100] }}`), in the value of a `set` of the same name (`{% set body = body[:3] %}`) or in the filter of a block, so the column went to the model without being listed. All three are listed now, and a template is given the columns it names and no other, so a column that is not on the list cannot be sent.
 - `status`, `show state`, `show run`, `list runs`, `reset state` and `serve` open the `control` location of a Pub/Sub, Google Sheets or Kafka pipeline. Before, they answered that the destination keeps no run state.
 - `status`, `transform` and `enrich` no longer name a run record beside the data for a Pipeline whose records are in a `control` location.
 - `ops migrate` could write to a `local` control location that it had opened only for reading.

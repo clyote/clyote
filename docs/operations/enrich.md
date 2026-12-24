@@ -516,8 +516,9 @@ The column `_clyote_enrich_model` of each row lists the distinct model names tha
 
 `clyote show pipeline <file>.<stage>` and `clyote run --plan` list what of each row goes to the model, and to which host;
 with `--json` the list is `sends`. It holds the names of columns, `the audio file` for an operation that reads audio, or
-`every column` when a prompt template takes the row as a whole (`{{ input }}`, or a loop over it). With `allow_input` it names only
-what that list lets through. Read it before the first run over rows that hold personal data.
+`every column` when a template takes the row as a whole (`{{ input }}`, a loop over it, `input['body']`, `set row = input`
+or `debug()`). With `allow_input` it names only what that list lets through. A template is given the columns it names and
+no other, so what reaches the model is on the list. Read it before the first run over rows that hold personal data.
 
 A prompt or `metadata` template has limits in each render: 256 KiB of template, 10000000 steps of the engine and
 64 MiB of text. A template that passes one, such as a loop inside a loop with no end in practice, fails that operation
@@ -525,7 +526,7 @@ on that row with `ENR-PROMPT-LIMIT` in `_clyote_enrich_errors_json`.
 
 ## Sending less to the model: `allow_input`
 
-By default an operation sees every column of the input row through its `metadata` template and the instruction.
+By default the `metadata` template and the instruction of an operation can name any column of the input row.
 `enrich.<stage>.allow_input` is a list that narrows that to what the model needs:
 
 ```yaml
@@ -541,9 +542,9 @@ enrich:
 
 An entry is an input column (`body`) or a path of names joined by dots into a JSON column
 (`payload.customer.note`, at most 8 names; a path reaches objects, not array elements). At most 64 entries. The list is applied where a
-prompt is rendered, before anything is counted, hashed, cached, batched or sent: the `input` the instruction and the
-`metadata` template see holds the allowed fields and nothing else, so a template that names another column renders it
-empty. Without `allow_input` nothing changes.
+prompt is rendered, before anything is counted, hashed, cached, batched or sent: the row the instruction and the
+`metadata` template see holds the allowed fields and nothing else, so a template that names another column fails that
+operation on that row. Without `allow_input` any column can be named.
 
 - `clyote validate` refuses an entry whose first name is not an input column (`ENR-ALLOW-PATH-UNKNOWN`), and an operation that reads a
   whole column with `from: input.<column>` that the list does not name (`ENR-INPUT-NOT-ALLOWED`).
