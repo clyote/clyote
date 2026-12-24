@@ -784,6 +784,23 @@ fn a_csv_destination_runs_twice_through_the_binary() {
     let planned = reset_state(&["--stream", "items", "--plan"]);
     assert!(planned.status.success(), "{}", rendered(&planned));
     assert_eq!(before, pointer(&workspace.raw(), "raw-items"));
+    // With `--json` the plan is one object on stdout, and a refusal one on stderr.
+    let planned = reset_state(&["--stream", "items", "--plan", "--json"]);
+    let planned: Value = serde_json::from_slice(&planned.stdout).unwrap();
+    assert_eq!(planned["stream"], "items", "{planned}");
+    assert_eq!(planned["reset"], false, "{planned}");
+    let refused = reset_state(&["--stream", "itms", "--yes", "--json"]);
+    assert_eq!(refused.status.code(), Some(2), "{}", rendered(&refused));
+    assert!(refused.stdout.is_empty(), "{}", rendered(&refused));
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .any(|line| line["code"] == "CLY-STATE-RESET-STREAM-UNKNOWN"),
+        "{stderr}"
+    );
+    assert_eq!(before, pointer(&workspace.raw(), "raw-items"));
 
     let reset = reset_state(&["--stream", "items", "--yes"]);
     assert!(reset.status.success(), "{}", rendered(&reset));

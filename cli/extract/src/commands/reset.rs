@@ -38,7 +38,7 @@ pub(crate) fn run(args: ResetArgs, json: bool) -> ExitCode {
         Ok(pipeline) => match args.given.take() {
             Some(stream) => {
                 args.stream = stream;
-                state::reset_state(args)
+                state::reset_state(args, json)
             }
             None => Refused::Said(needs_stream(COMMAND, &name, &pipeline)).print(json),
         },

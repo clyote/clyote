@@ -814,7 +814,9 @@ arguments the parser refuses.
   clears the state of one stream. `<stream>` is the stream's name, or `namespace/name`. A stream that
   the Pipeline does not select and holds no state for is refused
   (`CLY-STATE-RESET-STREAM-UNKNOWN`), and nothing is written. `--plan` reads the state and refuses
-  what the reset would refuse.
+  what the reset would refuse. With `--json` the answer is one object on standard output
+  (`pipeline_id`, `stream`, `reset`, and after a reset `pointer_generation`, `reset_id` and
+  `cleared`), and a refusal is one object on standard error (`code`, `message`).
 
 ## clyote repair
 
