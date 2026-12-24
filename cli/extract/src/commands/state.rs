@@ -1,7 +1,7 @@
 //! `clyote reset state`: release the committed state of one stream.
 use clyote_core::commit::CommitPointer;
 use clyote_core::destinations::{ControlAccess, ControlHandle};
-use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::outln;
 use std::{borrow::Cow, collections::BTreeSet, path::PathBuf, process::ExitCode};
 
@@ -75,7 +75,14 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
             Err(error) => failed(&error, json),
         };
     }
-    let confirmed = args.yes || typed_back(&args.stream) == Some(true);
+    let answer = if args.yes {
+        Some(true)
+    } else {
+        typed_back(&args.stream)
+    };
+    let Some(confirmed) = answer else {
+        return unasked(json);
+    };
     let result = reset_state_with(&args, confirmed, || {
         let (pipeline_id, mut control, stream) =
             open_stream_state(&args, ControlAccess::ReadWrite)?;
@@ -104,6 +111,29 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
         }
         Err(error) => failed(&error, json),
     }
+}
+
+/// A reset with no `--yes` and no terminal to ask at: a usage error that names the option, as for
+/// every command that asks first.
+fn unasked(json: bool) -> ExitCode {
+    const CODE: &str = "CLY-STATE-RESET-CONFIRMATION-REQUIRED";
+    let message = format!(
+        "`{} reset state` asks first, and there is no terminal to ask at: pass --yes, or --plan \
+         to see what it would do.",
+        clyote_core::product::command::CLI
+    );
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::json!({"error": "usage", "code": CODE, "message": message})
+        );
+    } else {
+        eprintln!(
+            "{}",
+            clyote_runtime::view::refusal(&format!("error: {message} ({CODE})"))
+        );
+    }
+    ExitCode::from(EXIT_USAGE)
 }
 
 /// The receipt of a reset as `--json` says it. `cleared` is null when the reset had already been

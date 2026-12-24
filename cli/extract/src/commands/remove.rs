@@ -126,6 +126,9 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
                     return Refused::Said(message).print(json);
                 }
             };
+            if let Some(refused) = not_a_pipeline(&dir, &target) {
+                return refused.print(json);
+            }
             (plan_pipeline(&dir, &target), consent)
         }
         RemoveCommand::Manifest { id, dir, consent } => (plan_manifest(&dir, &id), consent),
@@ -357,29 +360,42 @@ fn is_output_of(from: &str, id: &str) -> bool {
             .is_some_and(|rest| rest.starts_with("--"))
 }
 
-fn plan_pipeline(dir: &Path, target: &str) -> Result<Removal, Refusal> {
-    let cli = clyote_core::product::command::CLI;
+/// Where the pipelines of the bundle at `dir` are looked up.
+fn places_of(dir: &Path) -> Places {
     let project = if dir == Path::new(".") {
         PathBuf::new()
     } else {
         dir.to_path_buf()
     };
-    let places = Places {
+    Places {
         project,
         config: pipeline_arg::config_root(),
-    };
-    let path = match pipeline_arg::select(&places, Some(target)) {
-        Selection::Named(path) => path,
-        Selection::Unknown { names, .. } if names.is_empty() => {
-            return Err(refused(format!("no pipeline named `{target}`.")));
-        }
-        Selection::Unknown { names, .. } => {
-            return Err(refused(format!(
-                "no pipeline named `{target}`. Pipelines found: {}.",
-                names.join(", ")
-            )));
-        }
-        _ => return Err(refused(format!("no pipeline named `{target}`."))),
+    }
+}
+
+/// The usage error of a target that names no whole pipeline: a part of one, or a name that no
+/// pipeline has.
+fn not_a_pipeline(dir: &Path, target: &str) -> Option<Refused> {
+    let places = places_of(dir);
+    if pipeline_arg::split(&places, &places.pipelines(), target)
+        .1
+        .is_some()
+    {
+        return Some(Refused::Said(format!(
+            "`{} remove pipeline` works on a whole pipeline: `{target}` names a part of it.",
+            clyote_core::product::command::CLI
+        )));
+    }
+    match pipeline_arg::select(&places, Some(target)) {
+        Selection::Unknown { name, names } => Some(Refused::Unknown { name, names }),
+        _ => None,
+    }
+}
+
+fn plan_pipeline(dir: &Path, target: &str) -> Result<Removal, Refusal> {
+    let cli = clyote_core::product::command::CLI;
+    let Selection::Named(path) = pipeline_arg::select(&places_of(dir), Some(target)) else {
+        return Err(refused(format!("no pipeline named `{target}`.")));
     };
     let document = read_document_value(&path, "pipeline")
         .map_err(|failure| refused(failure.to_string().trim_end().to_owned()))?;

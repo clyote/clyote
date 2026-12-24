@@ -95,3 +95,37 @@ fn repair_and_reset_without_a_stream_say_the_form_and_the_streams() {
         assert!(!text.contains("--stream"), "{args:?}: {text}");
     }
 }
+
+#[test]
+fn remove_pipeline_refuses_an_unknown_name_and_a_part_as_usage() {
+    let dir = bundle("remove");
+    let (code, text) = answer(&dir, &["remove", "pipeline", "nada", "--plan"]);
+    assert_eq!(code, Some(64), "{text}");
+    assert!(
+        text.contains("no pipeline named `nada`. Pipelines found: shop."),
+        "{text}"
+    );
+    for args in [
+        &["remove", "pipeline", "shop.orders", "--plan"][..],
+        &["remove", "pipeline", "-s", "shop.orders", "--plan"],
+    ] {
+        let (code, text) = answer(&dir, args);
+        assert_eq!(code, Some(64), "{args:?}: {text}");
+        assert!(
+            text.contains("works on a whole pipeline: `shop.orders` names a part of it."),
+            "{args:?}: {text}"
+        );
+    }
+    assert!(dir.join("pipelines/shop/pipeline.yaml").is_file());
+}
+
+#[test]
+fn reset_state_with_nobody_to_ask_names_yes() {
+    let dir = bundle("unasked");
+    let (code, text) = answer(&dir, &["reset", "state", "shop.orders"]);
+    assert_eq!(code, Some(64), "{text}");
+    assert!(
+        text.contains("pass --yes") && text.contains("CLY-STATE-RESET-CONFIRMATION-REQUIRED"),
+        "{text}"
+    );
+}

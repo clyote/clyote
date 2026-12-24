@@ -86,9 +86,9 @@ fn rows() -> Vec<Row> {
         },
         Row {
             args: &["reset", "state", "--pipeline", "c.yaml", "--stream", "s"],
-            code: 2,
+            code: 64,
             stdout: "",
-            stderr: "State reset failed: CLY-STATE-RESET-CONFIRMATION-REQUIRED\n",
+            stderr: "error: `clyote reset state` asks first, and there is no terminal to ask at: pass --yes, or --plan to see what it would do. (CLY-STATE-RESET-CONFIRMATION-REQUIRED)\n",
         },
         Row {
             args: &["show", "run", "r", "--pipeline", "c.yaml"],
