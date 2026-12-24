@@ -184,7 +184,7 @@
           "enum": ["day", "month"]
         },
         "token_ledger": {
-          "description": "Where the running total lives, as CLYOTE_TOKEN_LEDGER: an absolute directory or gs:// location.",
+          "description": "Where the running total lives, as CLYOTE_TOKEN_LEDGER: an absolute directory, or a gs://, s3://, az:// or postgres:// address. A postgres:// ledger takes its user and password reference from the CLYOTE_TOKEN_LEDGER_USERNAME and CLYOTE_TOKEN_LEDGER_SECRET variables.",
           "type": "string",
           "minLength": 1
         }

@@ -1,6 +1,8 @@
-//! The one MiniJinja environment of `clyote enrich`, with limits: a prompt or a `metadata`
-//! template that loops or builds text without end fails, and neither hangs the run nor takes the
-//! memory of the machine.
+//! The one MiniJinja environment of `clyote enrich`, with three limits on a prompt or `metadata`
+//! template: the length of its source, the steps of a render and the text a render writes. A
+//! value built inside a render and not written has no limit of its own.
+
+mod names;
 
 use std::collections::HashSet;
 use std::io::{self, Write};
@@ -66,9 +68,11 @@ pub(crate) fn check(source: &str) -> Result<(), Failure> {
 /// The names `source` may look up, each with the attributes written after it. A template that does
 /// not parse renders nothing, so it names nothing.
 pub(crate) fn variables(source: &str) -> HashSet<String> {
-    let environment = environment();
-    parse(&environment, source)
-        .map(|template| template.undeclared_variables(true))
+    if source.len() > MAX_SOURCE_BYTES {
+        return HashSet::new();
+    }
+    minijinja::machinery::parse(source, "<prompt>", Default::default())
+        .map(|template| names::looked_up(&template))
         .unwrap_or_default()
 }
 

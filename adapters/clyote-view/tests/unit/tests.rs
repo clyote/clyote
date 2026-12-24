@@ -15,6 +15,9 @@ struct Origin {
     objects: BTreeMap<String, VersionedObject>,
     /// Output reads the origin served, so a test can show a refusal came before any read.
     output_reads: usize,
+    /// The place record beside the origin's data says the control records are elsewhere, so the
+    /// store refuses to read the pointer here.
+    moved: bool,
 }
 
 impl CommitControlPort for Origin {
@@ -24,6 +27,9 @@ impl CommitControlPort for Origin {
         _timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
         if path == pointer_path(ORIGIN) {
+            if self.moved {
+                return Err(CommitError::ControlMoved);
+            }
             return Ok(self.pointer.clone().map(|bytes| VersionedObject {
                 bytes,
                 generation: self.generation,
@@ -1268,4 +1274,36 @@ fn an_origin_at_the_current_version_or_without_data_is_read() {
         },
     );
     require_current_origins(&mut origin, [ORIGIN].into_iter()).unwrap();
+}
+
+#[test]
+fn an_origin_whose_records_are_elsewhere_is_refused_and_not_read_as_empty() {
+    let mut origin = Origin {
+        moved: true,
+        ..Origin::default()
+    };
+    let refused = require_current_origins(&mut origin, [ORIGIN].into_iter())
+        .expect_err("the records are elsewhere");
+    assert!(
+        refused.to_string().contains("CLY-CONTROL-MOVED"),
+        "{refused}"
+    );
+    // The read of a stream refuses too: it neither emits nothing as a new origin would, nor
+    // types an empty relation that a transform would replace a table with.
+    let refused = read_new_records(
+        &mut origin,
+        ORIGIN,
+        "surveys",
+        None,
+        |_, _, _| -> Result<Vec<Value>, ExecutionError> { panic!("no object is read") },
+        |_| panic!("no row is emitted"),
+        |_, _| panic!("the stream is not idle"),
+    )
+    .expect_err("the records are elsewhere");
+    assert!(
+        refused.to_string().contains("CLY-CONTROL-MOVED"),
+        "{refused}"
+    );
+    assert_eq!(origin.output_reads, 0, "an object was read");
+    let _ = clyote_core::sources::failure::take_failure();
 }

@@ -46,6 +46,10 @@ impl ChildEnvironment {
                                 | clyote_core::product::env::TOKEN_LIMIT
                                 | clyote_core::product::env::TOKEN_LIMIT_PERIOD
                                 | clyote_core::product::env::TOKEN_LEDGER
+                                | clyote_core::product::env::TOKEN_LEDGER_USERNAME
+                                | clyote_core::product::env::TOKEN_LEDGER_SECRET
+                                | clyote_core::product::env::TOKEN_LEDGER_SCHEMA
+                                | clyote_core::product::env::TOKEN_LEDGER_SSL_MODE
                                 | clyote_core::product::env::INSTANCE_MEMORY_BYTES
                                 | clyote_core::product::env::DEDUP_SPILL_DIR
                                 | clyote_core::product::env::DEDUP_SPILL_MAX_BYTES

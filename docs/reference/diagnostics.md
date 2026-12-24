@@ -283,7 +283,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-CONTROL-CONFLICT` | The control block and CLYOTE_CONTROL_BUCKET name two different places for the run records. | Unset CLYOTE_CONTROL_BUCKET, or remove the block. Records of earlier runs are in the bucket the variable names. |
 | `CLY-CONTROL-DESTINATION-UNSUPPORTED` | This destination commits its rows and the commit pointer in one transaction, so it takes no control block. | Remove the control block and control_secret. |
 | `CLY-CONTROL-LOCATION-INVALID` | The control block of a destination cannot be used as written. | Name a gcs, s3 or azure_blob bucket, or postgres, with the settings that store needs. |
-| `CLY-CONTROL-MOVED` | The pipeline has control records in another place than the document names, and none there: the run would start from nothing. | Write the control block as it was; no command moves records. The line above names both places and the way to start from the beginning. |
+| `CLY-CONTROL-MOVED` | The control records of the pipeline are not where the document points: it names a place with none, or one that `reset state` moved the pipeline away from. | Write the control block the line above names; no command moves records. That line also says how to start from the beginning. |
 | `control_state_invalid` | The control state could not be validated. | Check the selected control location and investigate pointer or manifest integrity. |
 | `lease_lost` | The operation lost its control-store lease. | Check for a concurrent operation and retry once the pipeline is idle. |
 | `lease_policy_invalid` | The configured lease policy is invalid. | Check the lease duration and renewal settings. |
@@ -1514,8 +1514,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `ENR-TOKEN-LEDGER-INVALID` | A CLYOTE_TOKEN_* variable holds a value `clyote enrich` cannot read. | Set CLYOTE_TOKEN_LIMIT to a positive integer, CLYOTE_TOKEN_LIMIT_PERIOD to day or month, and CLYOTE_TOKEN_LEDGER to an absolute directory or a gs:// location. |
-| `ENR-TOKEN-LEDGER-REQUIRED` | CLYOTE_TOKEN_LIMIT is set but CLYOTE_TOKEN_LEDGER is not, so the installation total has nowhere to live. | Set CLYOTE_TOKEN_LEDGER to an absolute directory or a gs:// location. |
+| `ENR-TOKEN-LEDGER-INVALID` | A CLYOTE_TOKEN_* variable holds a value `clyote enrich` cannot read. | Fix the variable the message names: the limit is a positive integer, the period day or month, the ledger a directory or a store address. |
+| `ENR-TOKEN-LEDGER-REQUIRED` | CLYOTE_TOKEN_LIMIT is set but CLYOTE_TOKEN_LEDGER is not, so the installation total has nowhere to live. | Set CLYOTE_TOKEN_LEDGER to a directory or a gs://, s3://, az:// or postgres:// address. |
 | `ENR-TOKEN-LEDGER-UNREACHABLE` | CLYOTE_TOKEN_LIMIT is set and the token ledger cannot be read or written, so no model call was made. | Restore access to the ledger named by CLYOTE_TOKEN_LEDGER and run again. |
 | `ENR-TOKEN-LIMIT-REACHED` | The next model call would pass the stage total (budget.max_tokens) or the installation total (CLYOTE_TOKEN_LIMIT), so no call was made. | Raise the named key or wait for the period to end; the window is published when it completes and paid results are reused from the cache. |
 | `ENR-TOKEN-LIMIT-REQUIRED` | The stage sets no budget.max_tokens, so nothing bounds what it may spend. | Set enrich.<stage>.budget.max_tokens, and an optional enrich.<stage>.budget.period (day or month). |

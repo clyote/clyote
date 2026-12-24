@@ -418,6 +418,17 @@ fn a_prompt_template_replaces_the_built_in_prompt() {
     assert_eq!(found[0].code, "ENR-PROMPT-FILE-UNREADABLE");
 }
 
+/// The classification template is rendered with the same limits as a prompt.
+#[test]
+fn a_classification_template_over_a_limit_is_refused() {
+    let block = block();
+    let op = operation(&block, "visit_reason");
+    let template =
+        "{% for a in range(10000) %}{% for b in range(10000) %}x{% endfor %}{% endfor %}";
+    let found = Classifier::plan(&op, None, Some(template)).expect_err("over a limit");
+    assert_eq!(found[0].code, "ENR-PROMPT-LIMIT");
+}
+
 #[test]
 fn a_non_classification_operation_is_refused() {
     let block = block();

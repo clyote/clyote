@@ -1196,6 +1196,7 @@ where
     // publication repeats it.
     let mut retired = 0;
     if next.retire || !owed.is_empty() {
+        control.confirm_place(target.pipeline_id, timeout)?;
         if next.retire {
             retired += retire_below_first(data, &stream_prefix, &next, timeout)?;
             // Compacted files of the replaced list are named by the compaction record, not by name.

@@ -100,6 +100,14 @@ impl clyote_core::commit::CommitControlPort for BackfillControl {
         )
     }
 
+    fn confirm_place(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<(), clyote_core::commit::CommitError> {
+        clyote_core::commit::CommitControlPort::confirm_place(&mut self.real, pipeline_id, timeout)
+    }
+
     fn read(
         &mut self,
         path: &str,

@@ -132,8 +132,9 @@ impl<C: StorageClient> ObjectStore<C> {
         self
     }
 
-    /// Refuse, before a run reads anything, a declared place that holds no commit pointer of
-    /// `pipeline_id` while this bucket holds one. Without a declared place nothing is read.
+    /// Refuse, before a run reads anything, a place that `pipeline_id` has left, and a declared
+    /// place that holds no commit pointer of it while this bucket holds one. Without a declared
+    /// place no pointer is read here: only the record beside the data.
     ///
     /// # Errors
     /// [`CommitError::ControlMoved`], or the failure of the read.
@@ -142,14 +143,14 @@ impl<C: StorageClient> ObjectStore<C> {
         pipeline_id: &str,
         timeout: Duration,
     ) -> Result<(), CommitError> {
+        let path = clyote_core::commit::pointer_path(pipeline_id);
         if self.elsewhere.is_some() {
-            CommitControlPort::read(
-                self,
-                &clyote_core::commit::pointer_path(pipeline_id),
-                timeout,
-            )?;
+            CommitControlPort::read(self, &path, timeout)?;
+            Ok(())
+        } else {
+            // As if found: a missing pointer is for the run's own read to judge.
+            self.check_record(&path, true, false, timeout)
         }
-        Ok(())
     }
 
     /// The declared place, when `path` is one it holds.
@@ -358,6 +359,15 @@ impl<C: StorageClient> ObjectStore<C> {
             &mut history,
         )
         .map_err(after_listing)?;
+        // A `reset state` may have moved the pipeline since its pointer was read. With no time
+        // left nothing is asked, and nothing is deleted below either.
+        if options.delete
+            && !garbage.is_empty()
+            && let Ok(timeout) = history.timeout(options.timeout)
+        {
+            self.confirm_place(pipeline_id, timeout)
+                .map_err(after_listing)?;
+        }
         let mut pending = garbage.into_iter();
         while let Some(object) = pending.next() {
             if !options.delete {
@@ -545,6 +555,12 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         self.record_elsewhere(pipeline_id, prefix, adopt, timeout)
     }
 
+    fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
+        // The pointer was read before anything was found to delete.
+        let path = clyote_core::commit::pointer_path(pipeline_id);
+        self.check_record(&path, true, true, timeout)
+    }
+
     fn supervise_lease(
         &mut self,
         now: chrono::DateTime<chrono::Utc>,
@@ -569,9 +585,11 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
     ) -> Result<Option<VersionedObject>, CommitError> {
         if let Some(records) = self.records(path) {
             let found = records.read(path, timeout)?;
-            if found.is_none() && clyote_core::commit::is_pointer_path(path) {
-                self.refuse_left_behind(path, timeout)?;
-                self.refuse_recorded_elsewhere(path, timeout)?;
+            if clyote_core::commit::is_pointer_path(path) {
+                self.check_record(path, found.is_some(), false, timeout)?;
+                if found.is_none() && !self.left_the_destination(path, timeout)? {
+                    self.refuse_left_behind(path, timeout)?;
+                }
             }
             return Ok(found);
         }
@@ -580,9 +598,7 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
             &control_object_name(&self.control_root, path),
             timeout,
         )?;
-        if found.is_none() {
-            self.refuse_recorded_elsewhere(path, timeout)?;
-        }
+        self.check_record(path, found.is_some(), false, timeout)?;
         Ok(found)
     }
 

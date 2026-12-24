@@ -666,8 +666,9 @@ fn enrich_of(document: &Map<String, Value>, errors: &mut Vec<Diagnostic>) -> Tok
         period.map(str::to_owned)
     });
     let ledger = enrich.get("token_ledger").and_then(|value| {
-        // Which stores hold a ledger is the ledger's own rule, as for the variable.
-        let ledger = value.as_str().filter(|text| {
+        // Which stores hold a ledger is the ledger's own rule, as for the variable, which also
+        // drops the spaces around it.
+        let ledger = value.as_str().map(str::trim).filter(|text| {
             text.split_once("://").map_or_else(
                 || Path::new(text).is_absolute(),
                 |(scheme, rest)| !scheme.is_empty() && !rest.is_empty() && !rest.starts_with('/'),
@@ -676,7 +677,7 @@ fn enrich_of(document: &Map<String, Value>, errors: &mut Vec<Diagnostic>) -> Tok
         if ledger.is_none() {
             errors.push(invalid(
                 "/enrich/token_ledger",
-                "token_ledger is an absolute directory or the address of a bucket.",
+                "token_ledger is an absolute directory, or the address of a bucket or a database.",
             ));
         }
         ledger.map(str::to_owned)

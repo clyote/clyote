@@ -164,12 +164,14 @@ done
 for test in a_run_reads_one_version_while_another_is_published of_two_publishers_at_once_the_second_is_refused a_connection_lost_in_a_publication_leaves_a_whole_version_or_none a_reader_reads_without_write_access_and_a_publisher_needs_only_the_listed_rights a_certificate_nobody_signed_is_refused a_password_in_the_address_is_refused_before_anything_connects; do
   check config "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$control_features" --test integration "config_postgres::$test" -- --ignored --exact --nocapture
 done
-# A Clyote Transform stage and a Clyote Enrich stage write a table of their own on PostgreSQL. Both
-# tests read the password of the hosted fixture through CLYOTE_TEST_PG_PASSWORD.
+# A Clyote Transform stage and a Clyote Enrich stage write a table of their own on PostgreSQL, and the
+# token ledger of `enrich` is kept there. They read the password of the hosted fixture through
+# CLYOTE_TEST_PG_PASSWORD.
 export CLYOTE_TEST_PG_PASSWORD=${CLYOTE_TEST_POSTGRES_PASSWORD:-clyote-test}
 for stage in \
   'clyote-transform-cli table_destinations::a_stage_writes_its_own_postgres_table_and_a_replay_adds_no_row' \
-  'clyote-enrich-cli table_destinations::a_stage_enriches_into_its_own_postgres_table'; do
+  'clyote-enrich-cli table_destinations::a_stage_enriches_into_its_own_postgres_table' \
+  'clyote-enrich-cli ledger_postgres::invocations_share_one_total_in_postgres'; do
   read -r package test <<<"$stage"
   check stage "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p "$package" --features postgres-destination --test integration "$test" -- --ignored --exact --nocapture
 done

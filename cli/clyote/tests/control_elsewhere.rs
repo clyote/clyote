@@ -454,3 +454,125 @@ fn a_removed_control_block_is_refused_until_the_state_is_reset() {
         bundle.names(DATA)
     );
 }
+
+#[test]
+fn going_back_to_a_place_the_pipeline_left_is_refused() {
+    let bundle = Bundle::new("back", BLOCK);
+    bundle.run("first");
+    let path = bundle.dir.join(PIPELINE);
+    let with = std::fs::read_to_string(&path).expect("the pipeline");
+    std::fs::write(&path, with.replacen(BLOCK, "", 1)).expect("the pipeline");
+    let stream = format!("{PIPELINE}.items");
+    bundle.ok(&["reset", "state", &stream, "--start-over", "--yes"]);
+    bundle.run("second");
+
+    // The block is written again: its pointer of the first run is still there.
+    std::fs::write(&path, &with).expect("the pipeline");
+    let (data, records) = (bundle.gcs.objects(DATA), bundle.gcs.objects(RECORDS));
+    let requests = bundle.source.request_count();
+    for args in [
+        &["run", PIPELINE, "--idempotency-key", "third"][..],
+        &["reset", "state", &stream, "--yes"][..],
+        &["reset", "state", &stream, "--start-over", "--yes"][..],
+        &["ops", "clean", PIPELINE, "--yes"][..],
+    ] {
+        let (code, stdout, stderr) = bundle.clyote(args);
+        assert_ne!(code, Some(0), "{args:?}\n{stdout}\n{stderr}");
+        assert!(
+            format!("{stdout}{stderr}").contains("CLY-CONTROL-MOVED"),
+            "{args:?}\n{stdout}\n{stderr}"
+        );
+    }
+    assert_eq!(bundle.source.request_count(), requests, "nothing was read");
+    assert_eq!(bundle.gcs.objects(DATA), data, "nothing changed");
+    assert_eq!(bundle.gcs.objects(RECORDS), records, "nothing changed");
+}
+
+/// A `clyote-view` of the origin, which keeps its records elsewhere, with `control` as the
+/// `origin.control` of the view: a Pipeline with one stage that copies the items.
+fn write_view(bundle: &Bundle, control: &str) {
+    bundle.write(
+        "manifests/items-view/manifest.yaml",
+        &format!(
+            "api_version: clyote/v1
+kind: clyote-view
+origin:
+  pipeline_id: items
+  bucket: {DATA}
+  prefix: lake
+  format: parquet
+{control}streams:
+  - name: items
+"
+        ),
+    );
+    bundle.write(
+        "pipelines/item-copy/sql/copy.sql",
+        "SELECT id, name FROM items",
+    );
+    bundle.write(
+        "pipelines/item-copy/pipeline.yaml",
+        "api_version: clyote/v1
+kind: pipeline
+id: item-copy
+source:
+  manifest: items-view
+destination:
+  manifest: gcs
+  config:
+    bucket: copy-bucket
+    format: parquet
+streams:
+  - name: items
+    sync_mode: incremental
+transform:
+  copy-stage:
+    inputs: [{stream: items}]
+    outputs:
+      copied_items:
+        sql: sql/copy.sql
+        primary_key: [id]
+        schema:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: integer}
+            name: {type: string}
+",
+    );
+}
+
+/// A view that does not name the place of its origin's records must not take the origin for one
+/// that committed nothing: it is refused with the block to write.
+#[test]
+fn a_view_without_the_control_of_its_origin_is_refused_with_the_block_to_write() {
+    let bundle = Bundle::new("view", BLOCK);
+    bundle.run("first");
+    write_view(&bundle, "");
+    let view = "pipelines/item-copy/pipeline.yaml";
+    let copies = |bundle: &Bundle| {
+        bundle
+            .names("copy-bucket")
+            .into_iter()
+            .filter(|name| name.ends_with(".parquet"))
+            .count()
+    };
+
+    let (code, stdout, stderr) = bundle.clyote(&["run", view, "--idempotency-key", "one"]);
+    assert_ne!(code, Some(0), "{stdout}\n{stderr}");
+    for part in [
+        "CLY-CONTROL-MOVED",
+        "origin.control",
+        "control:\n  type: gcs\n  bucket: records-bucket",
+    ] {
+        assert!(stderr.contains(part), "{part}\n{stdout}\n{stderr}");
+    }
+    assert_eq!(copies(&bundle), 0, "nothing was written");
+
+    write_view(
+        &bundle,
+        "  control:\n    type: gcs\n    bucket: records-bucket\n",
+    );
+    bundle.ok(&["run", view, "--idempotency-key", "two"]);
+    assert!(copies(&bundle) > 0, "the view read its origin");
+}

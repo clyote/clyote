@@ -115,7 +115,7 @@ pub(super) fn remove_if_superseded<C, D>(
     let Ok((winner, Some(_))) = read_state(control, target.pipeline_id, stream, timeout) else {
         return;
     };
-    if winner.base == ours.base {
+    if winner.base == ours.base || control.confirm_place(target.pipeline_id, timeout).is_err() {
         return;
     }
     for (name, generation) in created {

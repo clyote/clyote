@@ -1572,6 +1572,10 @@ mod tests {
             "CLYOTE_TOKEN_LIMIT",
             "CLYOTE_TOKEN_LIMIT_PERIOD",
             "CLYOTE_TOKEN_LEDGER",
+            "CLYOTE_TOKEN_LEDGER_USERNAME",
+            "CLYOTE_TOKEN_LEDGER_SECRET",
+            "CLYOTE_TOKEN_LEDGER_SCHEMA",
+            "CLYOTE_TOKEN_LEDGER_SSL_MODE",
         ] {
             assert!(
                 ChildEnvironment::Companion.allows(OsStr::new(name)),

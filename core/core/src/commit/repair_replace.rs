@@ -168,6 +168,7 @@ pub fn settle_superseded(
             .collect::<HashSet<_>>(),
         None => HashSet::new(),
     };
+    store.confirm_place(pipeline_id, timeout)?;
     let mut settled = SettledSuperseded::default();
     for object in &record.objects {
         if held.contains(&object.path) {
@@ -259,10 +260,15 @@ pub(super) fn collect_orphan_parts(
         result.failed += 1;
         return result;
     };
-    for object in listed {
-        if held.contains(&object.path) {
-            continue;
-        }
+    let doomed: Vec<_> = listed
+        .into_iter()
+        .filter(|object| !held.contains(&object.path))
+        .collect();
+    if !doomed.is_empty() && store.confirm_place(pipeline_id, timeout).is_err() {
+        result.failed += 1;
+        return result;
+    }
+    for object in doomed {
         match store.delete_object_generation(&object.path, object.generation, timeout) {
             Ok(true) => result.deleted += 1,
             Ok(false) => {}

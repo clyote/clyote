@@ -752,6 +752,7 @@ pub fn settle_superseded_parts(
         }
         None => std::collections::HashSet::new(),
     };
+    store.confirm_place(pipeline_id, timeout)?;
     for object in &record.objects {
         if held.contains(&object.path) {
             continue;

@@ -20,7 +20,8 @@ use crate::flat_parts::FlatStream;
 #[cfg(test)]
 use crate::storage::GcsObjectStore;
 use clyote_core::commit::{
-    CommitError, HistoryReadContext, HistoryReadDiagnostic, StagedListing, strike_file_references,
+    CommitControlPort, CommitError, HistoryReadContext, HistoryReadDiagnostic, StagedListing,
+    strike_file_references,
 };
 use clyote_core::execution::CancellationPort;
 use clyote_gcs_client::StorageClient;
@@ -207,11 +208,20 @@ impl<C: StorageClient> FileGarbageCollection for ObjectStore<C> {
             .map_err(after_listing)?;
         report.unmatched = garbage.is_none();
         let garbage = garbage.unwrap_or_default();
-        let mut pending = listed
+        let doomed = listed
             .into_iter()
             .filter(|object| garbage.contains(&key(object)))
-            .collect::<Vec<_>>()
-            .into_iter();
+            .collect::<Vec<_>>();
+        // A `reset state` may have moved the pipeline since its pointer was read. With no time
+        // left nothing is asked, and nothing is deleted below either.
+        if options.delete
+            && !doomed.is_empty()
+            && let Ok(timeout) = history.timeout(options.timeout)
+        {
+            self.confirm_place(target.pipeline_id, timeout)
+                .map_err(after_listing)?;
+        }
+        let mut pending = doomed.into_iter();
         while let Some(object) = pending.next() {
             if !options.delete {
                 report.found.push(object);

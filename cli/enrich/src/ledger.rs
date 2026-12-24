@@ -3,8 +3,17 @@
 //!
 //! - `CLYOTE_TOKEN_LIMIT`: the total. Without it there is no installation total.
 //! - `CLYOTE_TOKEN_LIMIT_PERIOD`: `day` or `month` (UTC), optional. Without it the total never restarts.
-//! - `CLYOTE_TOKEN_LEDGER`: where the running total lives, an absolute directory or
-//!   `gs://<bucket>[/<prefix>]`. Required when the limit is set.
+//! - `CLYOTE_TOKEN_LEDGER`: where the running total lives, an absolute directory,
+//!   `gs://<bucket>[/<prefix>]`, `s3://<bucket>[/<prefix>]`, `az://<container>[/<prefix>]` or
+//!   `postgres://<host>[:<port>]/<database>`. Required when the limit is set.
+//! - For a `postgres://` ledger: `CLYOTE_TOKEN_LEDGER_USERNAME`, `CLYOTE_TOKEN_LEDGER_SECRET` (a
+//!   reference to the password, such as `env:LEDGER_PASSWORD`), and optionally
+//!   `CLYOTE_TOKEN_LEDGER_SCHEMA` and `CLYOTE_TOKEN_LEDGER_SSL_MODE`.
+//!
+//! A `gs://`, `s3://` or `az://` address takes everything else from the provider's standard
+//! variables, as a configuration address of the same scheme does. A `postgres://` ledger is opened
+//! as a `control` block of `type: postgres` with the same settings is: the same TLS rules, the same
+//! secret references, the same table.
 //!
 //! One record per invocation, `enrich/shared/tokens/<period key>/<invocation id>.json` under the ledger's
 //! control area (`<ledger>/[<prefix>/]_clyote/control/`), holds `{reserved, used}`. Only the
@@ -15,7 +24,11 @@
 //! passes the limit it takes its reservation back and refuses. After the call it moves the estimate
 //! from `reserved` to the actual usage in `used`. Because every invocation writes its reservation
 //! before it lists, two invocations that race each see the other's reservation, and neither
-//! proceeds on a total that omits it.
+//! proceeds on a total that omits it. This rests on a store that lists what was just written, as
+//! every one above does.
+//!
+//! **A write whose answer is lost** may have been taken by the store, so its tokens count as spent:
+//! the call is not made, the invocation goes on counting them, and its next write carries them.
 //!
 //! **The bound on overshoot** is the estimation error only. Output never exceeds the reserved
 //! `max_output_tokens_per_item`, so the total can be passed by at most the sum, over the calls in
@@ -38,7 +51,7 @@
 //! **Unreachable.** When the limit is set and the ledger cannot be read or written, no call is made
 //! (`ENR-TOKEN-LEDGER-UNREACHABLE`).
 
-use clyote_core::destinations::DestinationStore;
+use clyote_core::destinations::{ControlLocation, DestinationStore, StoreAccess};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -50,7 +63,7 @@ use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::documents::{GCS, LOCAL};
 use crate::notice;
@@ -59,6 +72,21 @@ use crate::store::{ProcessStores, ResultStore};
 pub const ENV_LIMIT: &str = clyote_core::product::env::TOKEN_LIMIT;
 pub const ENV_PERIOD: &str = clyote_core::product::env::TOKEN_LIMIT_PERIOD;
 pub const ENV_LEDGER: &str = clyote_core::product::env::TOKEN_LEDGER;
+pub const ENV_USERNAME: &str = clyote_core::product::env::TOKEN_LEDGER_USERNAME;
+pub const ENV_SECRET: &str = clyote_core::product::env::TOKEN_LEDGER_SECRET;
+pub const ENV_SCHEMA: &str = clyote_core::product::env::TOKEN_LEDGER_SCHEMA;
+pub const ENV_SSL_MODE: &str = clyote_core::product::env::TOKEN_LEDGER_SSL_MODE;
+
+/// The destination types of the stores an address names.
+const S3: &str = "s3";
+const AZURE_BLOB: &str = "azure_blob";
+const POSTGRES: &str = "postgres";
+
+/// What `CLYOTE_TOKEN_LEDGER` takes. The value itself is never printed: an address written with a
+/// password in it is refused.
+const EXPECTED_LEDGER: &str = "an absolute directory, or an address gs://<bucket>[/<prefix>], \
+    s3://<bucket>[/<prefix>], az://<container>[/<prefix>] or \
+    postgres://<host>[:<port>]/<database> with no user, password, `?` or `#`";
 
 /// The name a batch job's entry starts with: `job-<job id>`.
 pub const JOB_ENTRY_PREFIX: &str = "job-";
@@ -71,40 +99,277 @@ const SWAPS: usize = 4;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Location {
     Directory(PathBuf),
-    Gcs { bucket: String, prefix: String },
+    Gcs {
+        bucket: String,
+        prefix: String,
+    },
+    /// A bucket or a container, with the destination document that opens it.
+    S3 {
+        bucket: String,
+        prefix: String,
+        document: Value,
+    },
+    AzureBlob {
+        container: String,
+        prefix: String,
+        document: Value,
+    },
+    /// A database, as the `control` block that opens it.
+    Postgres {
+        address: String,
+        control: Box<ControlLocation>,
+    },
+}
+
+/// The bucket and the prefix of what follows the scheme of an address.
+fn bucket_and_prefix(rest: &str) -> Option<(String, String)> {
+    let (bucket, prefix) = rest.split_once('/').unwrap_or((rest, ""));
+    (!bucket.is_empty()).then(|| (bucket.to_owned(), prefix.trim_matches('/').to_owned()))
+}
+
+/// The host and port of `<host>[:<port>]`; an IPv6 address is written in brackets.
+fn host_and_port(server: &str) -> Option<(&str, Option<u16>)> {
+    let (host, port) = if let Some(bracketed) = server.strip_prefix('[') {
+        let (host, rest) = bracketed.split_once(']')?;
+        match rest {
+            "" => (host, None),
+            _ => (host, Some(rest.strip_prefix(':')?)),
+        }
+    } else {
+        match server.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (server, None),
+        }
+    };
+    let port = match port {
+        Some(port) => Some(port.parse::<u16>().ok().filter(|port| *port != 0)?),
+        None => None,
+    };
+    (!host.is_empty()).then_some((host, port))
+}
+
+fn invalid(name: &str, expected: &str) -> Refusal {
+    Refusal {
+        code: "ENR-TOKEN-LEDGER-INVALID",
+        message: format!("{name} must be {expected}."),
+    }
+}
+
+/// Refuses a store of `destination_type` that this build does not have.
+fn require_store(destination_type: &str) -> Result<(), Refusal> {
+    crate::documents::register();
+    if clyote_core::destinations::runtime(destination_type).is_some() {
+        return Ok(());
+    }
+    Err(Refusal {
+        code: "ENR-TOKEN-LEDGER-INVALID",
+        message: format!(
+            "{ENV_LEDGER} names a store that this build cannot open: {}",
+            clyote_core::destinations::not_compiled(destination_type)
+                .unwrap_or("it has no destination of this type.")
+        ),
+    })
 }
 
 impl Location {
-    fn parse(text: &str) -> Option<Self> {
+    /// Reads the address `text`, and through `get` the variables its scheme takes. Offline: it
+    /// opens nothing.
+    fn parse(text: &str, get: &dyn Fn(&str) -> Option<String>) -> Result<Self, Refusal> {
+        let not_an_address = || invalid(ENV_LEDGER, EXPECTED_LEDGER);
         if let Some(rest) = text.strip_prefix("gs://") {
-            let (bucket, prefix) = rest.split_once('/').unwrap_or((rest, ""));
-            let prefix = prefix.trim_matches('/');
-            return (!bucket.is_empty()).then(|| Self::Gcs {
-                bucket: bucket.to_owned(),
-                prefix: prefix.to_owned(),
+            let (bucket, prefix) = bucket_and_prefix(rest).ok_or_else(not_an_address)?;
+            return Ok(Self::Gcs { bucket, prefix });
+        }
+        for scheme in ["s3", "az"] {
+            let Some(rest) = text
+                .strip_prefix(scheme)
+                .and_then(|rest| rest.strip_prefix("://"))
+            else {
+                continue;
+            };
+            // No signature or token is written in an address.
+            if rest.contains(['?', '#', '@']) {
+                return Err(not_an_address());
+            }
+            let (bucket, prefix) = bucket_and_prefix(rest).ok_or_else(not_an_address)?;
+            require_store(if scheme == "s3" { S3 } else { AZURE_BLOB })?;
+            let document = clyote_destinations::bucket_address_document(scheme, &bucket, &|name| {
+                get(name).filter(|value| !value.is_empty())
+            })
+            .map_err(|message| Refusal {
+                code: "ENR-TOKEN-LEDGER-INVALID",
+                message: format!("{ENV_LEDGER}: {message}"),
+            })?;
+            return Ok(if scheme == "s3" {
+                Self::S3 {
+                    bucket,
+                    prefix,
+                    document,
+                }
+            } else {
+                Self::AzureBlob {
+                    container: bucket,
+                    prefix,
+                    document,
+                }
             });
         }
+        if let Some(rest) = text.strip_prefix("postgres://") {
+            return Self::postgres(rest, get);
+        }
         let path = PathBuf::from(text);
-        path.is_absolute().then_some(Self::Directory(path))
+        if path.is_absolute() {
+            Ok(Self::Directory(path))
+        } else {
+            Err(not_an_address())
+        }
+    }
+
+    fn postgres(rest: &str, get: &dyn Fn(&str) -> Option<String>) -> Result<Self, Refusal> {
+        let not_an_address = || invalid(ENV_LEDGER, EXPECTED_LEDGER);
+        // A password is never part of the address, in any of the places one can be written.
+        if rest.contains(['?', '#', '@']) {
+            return Err(not_an_address());
+        }
+        let (server, database) = rest
+            .trim_end_matches('/')
+            .split_once('/')
+            .filter(|(_, database)| !database.is_empty() && !database.contains('/'))
+            .ok_or_else(not_an_address)?;
+        let (host, port) = host_and_port(server).ok_or_else(not_an_address)?;
+        let setting = |name: &str| {
+            get(name)
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+        };
+        let username = setting(ENV_USERNAME).ok_or_else(|| {
+            invalid(
+                ENV_USERNAME,
+                "set to the user of a postgres:// token ledger",
+            )
+        })?;
+        let secret_expected = "a secret reference to the password of the postgres:// token \
+            ledger, such as env:LEDGER_PASSWORD, never the password itself";
+        let secret = setting(ENV_SECRET).ok_or_else(|| invalid(ENV_SECRET, secret_expected))?;
+        let mut control = json!({
+            "type": POSTGRES,
+            "host": host,
+            "database": database,
+            "username": username,
+        });
+        if let Some(port) = port {
+            control["port"] = port.into();
+        }
+        if let Some(schema) = setting(ENV_SCHEMA) {
+            control["target_schema"] = schema.into();
+        }
+        if let Some(mode) = setting(ENV_SSL_MODE) {
+            control["ssl_mode"] = mode.into();
+        }
+        require_store(POSTGRES)?;
+        let document = json!({"control": control, "control_secret": secret});
+        let refused = |path: &str, message: &str| match path {
+            "/control/username" => invalid(ENV_USERNAME, "the name of a database user"),
+            "/control_secret" => invalid(ENV_SECRET, secret_expected),
+            "/control/target_schema" => invalid(ENV_SCHEMA, "the name of a PostgreSQL schema"),
+            "/control/ssl_mode" => invalid(
+                ENV_SSL_MODE,
+                "`verify-full`, or `disable` for a server on this machine only",
+            ),
+            "/control/host" | "/control/port" | "/control/database" | "/control" => {
+                not_an_address()
+            }
+            _ => Refusal {
+                code: "ENR-TOKEN-LEDGER-INVALID",
+                message: format!("{ENV_LEDGER}: {message}"),
+            },
+        };
+        let control = ControlLocation::parse(&document)
+            .map_err(|path| refused(path, "the location is not usable."))?
+            .ok_or_else(not_an_address)?;
+        control
+            .check()
+            .map_err(|(path, message)| refused(path, message))?;
+        Ok(Self::Postgres {
+            address: format!("postgres://{server}/{database}"),
+            control: Box::new(control),
+        })
     }
 
     /// The location as the person wrote it.
     pub fn text(&self) -> String {
+        let bucket_text = |scheme: &str, bucket: &str, prefix: &str| {
+            if prefix.is_empty() {
+                format!("{scheme}://{bucket}")
+            } else {
+                format!("{scheme}://{bucket}/{prefix}")
+            }
+        };
         match self {
             Self::Directory(path) => path.display().to_string(),
-            Self::Gcs { bucket, prefix } if prefix.is_empty() => format!("gs://{bucket}"),
-            Self::Gcs { bucket, prefix } => format!("gs://{bucket}/{prefix}"),
+            Self::Gcs { bucket, prefix } => bucket_text("gs", bucket, prefix),
+            Self::S3 { bucket, prefix, .. } => bucket_text("s3", bucket, prefix),
+            Self::AzureBlob {
+                container, prefix, ..
+            } => bucket_text("az", container, prefix),
+            Self::Postgres { address, .. } => address.clone(),
         }
     }
 
-    fn open(&self) -> Result<ResultStore<DestinationStore>, &'static str> {
-        let (kind, bucket, prefix) = match self {
-            Self::Directory(path) => (LOCAL, path.to_string_lossy().into_owned(), String::new()),
-            Self::Gcs { bucket, prefix } => (GCS, bucket.clone(), prefix.clone()),
+    /// The store of the ledger, created where the store has something to create. It is a control
+    /// store of its own: no local paid-result directory beside it.
+    fn open(&self) -> Result<ResultStore<DestinationStore>, String> {
+        let (kind, document, bucket, prefix) = match self {
+            Self::Directory(path) => (LOCAL, None, path.to_string_lossy().into_owned(), ""),
+            Self::Gcs { bucket, prefix } => (GCS, None, bucket.clone(), prefix.as_str()),
+            Self::S3 {
+                bucket,
+                prefix,
+                document,
+            } => (S3, Some(document), bucket.clone(), prefix.as_str()),
+            Self::AzureBlob {
+                container,
+                prefix,
+                document,
+            } => (
+                AZURE_BLOB,
+                Some(document),
+                container.clone(),
+                prefix.as_str(),
+            ),
+            Self::Postgres { control, .. } => {
+                let store = Self::database(control, StoreAccess::Create)?
+                    .ok_or("destination_control_unavailable")?;
+                return Ok(ResultStore::new(store, ""));
+            }
         };
-        let store = ProcessStores::open_document(kind, b"{}", &bucket, &prefix)?;
-        // The ledger is a control store of its own: no local paid-result directory beside it.
-        Ok(ResultStore::new(store, &prefix))
+        let document = match document {
+            Some(document) => serde_json::to_vec(document).map_err(|error| error.to_string())?,
+            None => b"{}".to_vec(),
+        };
+        let store = ProcessStores::open_document(kind, &document, &bucket, prefix)?;
+        Ok(ResultStore::new(store, prefix))
+    }
+
+    /// As [`Self::open`], for a command that only reads: `None` for a database that has no control
+    /// table yet, which holds nothing and is left as it is.
+    fn open_to_read(&self) -> Result<Option<ResultStore<DestinationStore>>, String> {
+        match self {
+            Self::Postgres { control, .. } => {
+                Ok(Self::database(control, StoreAccess::ExistingOnly)?
+                    .map(|store| ResultStore::new(store, "")))
+            }
+            _ => self.open().map(Some),
+        }
+    }
+
+    fn database(
+        control: &ControlLocation,
+        access: StoreAccess,
+    ) -> Result<Option<DestinationStore>, String> {
+        crate::documents::register();
+        let mut secrets = crate::store::secret_backend()?;
+        Ok(control.find(&mut *secrets, access)?)
     }
 }
 
@@ -130,10 +395,6 @@ impl GlobalConfig {
     /// A variable that cannot be read (`ENR-TOKEN-LEDGER-INVALID`), or a limit with no ledger
     /// (`ENR-TOKEN-LEDGER-REQUIRED`).
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, Refusal> {
-        let invalid = |name: &str, expected: &str| Refusal {
-            code: "ENR-TOKEN-LEDGER-INVALID",
-            message: format!("{name} must be {expected}."),
-        };
         let Some(limit) = get(ENV_LIMIT) else {
             return Ok(None);
         };
@@ -153,12 +414,11 @@ impl GlobalConfig {
             return Err(Refusal {
                 code: "ENR-TOKEN-LEDGER-REQUIRED",
                 message: format!(
-                    "{ENV_LIMIT} is set but {ENV_LEDGER} is not: set it to an absolute directory or a gs:// location, the same one for every Pipeline that shares the limit."
+                    "{ENV_LIMIT} is set but {ENV_LEDGER} is not: set it to a directory or a gs://, s3://, az:// or postgres:// address, the same one for every Pipeline that shares the limit."
                 ),
             });
         };
-        let location = Location::parse(ledger.trim())
-            .ok_or_else(|| invalid(ENV_LEDGER, "an absolute directory or a gs:// location"))?;
+        let location = Location::parse(ledger.trim(), &get)?;
         Ok(Some(Self {
             limit,
             period,
@@ -319,18 +579,25 @@ impl<C: CommitControlPort + Send> Ledger<C> {
         }
     }
 
-    /// Writes `next` as this invocation's record. A record an operator changed is read again.
+    /// Writes `next` as this invocation's record. A record an operator changed is read again, and
+    /// so is one an earlier write reached although its answer was lost.
+    ///
+    /// `next` is what the invocation holds from here on, whether the write succeeds or not: the
+    /// store may have taken a write whose answer did not arrive, so its tokens count as spent, and
+    /// the next write carries them.
     fn write(&self, own: &mut (Record, Option<u64>), next: Record) -> Result<(), String> {
+        own.0 = next;
         let text = serde_json::to_string(&next).map_err(|error| error.to_string())?;
         for _ in 0..SWAPS {
             match self.store.swap_object(&self.path, own.1, &text)? {
                 Some(generation) => {
-                    *own = (next, Some(generation));
+                    own.1 = Some(generation);
                     return Ok(());
                 }
                 None => {
-                    // Another writer got there first: `clyote enrich ledger release`. Its record is the
-                    // base; this invocation's own figures are the ones it wrote last.
+                    // Another writer got there first: `clyote enrich ledger release`, or a write of
+                    // this invocation whose answer was lost. This invocation's own figures are the
+                    // ones it holds.
                     own.1 = self.store.read_versioned(&self.path)?.map(|(_, g)| g);
                 }
             }
@@ -415,12 +682,22 @@ impl<C: CommitControlPort + Send> GlobalTokens for Ledger<C> {
         .map_err(|error| GlobalError::Unreachable(error.to_string()))?;
         // Create-only: a hold that is already there is this job's own, from a submission that was
         // retried, and it counts once.
-        let Some(generation) = self
+        let generation = match self
             .store
             .swap_object(&path, None, &held)
             .map_err(GlobalError::Unreachable)?
-        else {
-            return Ok(self.key.clone());
+        {
+            Some(generation) => generation,
+            // The store's client may send one write twice and be told the second time that the
+            // object is there: a hold equal to this one is checked against the limit like a new one.
+            None => match self
+                .store
+                .read_versioned(&path)
+                .map_err(GlobalError::Unreachable)?
+            {
+                Some((text, generation)) if text == held => generation,
+                _ => return Ok(self.key.clone()),
+            },
         };
         // The hold stays counted when the ledger cannot be read: the safe side.
         let total = self.total().map_err(GlobalError::Unreachable)?;
@@ -496,9 +773,12 @@ impl EntryView {
 pub fn entries(config: &GlobalConfig, now: DateTime<Utc>) -> Result<Vec<EntryView>, String> {
     let store = config
         .location
-        .open()
+        .open_to_read()
         .map_err(|code| format!("the ledger cannot be opened ({code})"))?;
-    entries_in(&store, &period_key(config.period, now))
+    match store {
+        Some(store) => entries_in(&store, &period_key(config.period, now)),
+        None => Ok(Vec::new()),
+    }
 }
 
 /// [`entries`] over an open store, for the period folder `key`.
@@ -551,12 +831,15 @@ impl Usage {
 pub fn usage(config: &GlobalConfig, now: DateTime<Utc>) -> Result<Usage, String> {
     let store = config
         .location
-        .open()
+        .open_to_read()
         .map_err(|code| format!("the ledger cannot be opened ({code})"))?;
-    let ledger = Ledger::new(Arc::new(store), config, "display", now);
+    let used = match store {
+        Some(store) => Ledger::new(Arc::new(store), config, "display", now).used()?,
+        None => 0,
+    };
     Ok(Usage {
         config: config.clone(),
-        used: ledger.used()?,
+        used,
     })
 }
 
@@ -624,13 +907,20 @@ fn release_with(
         Ok(Some(config)) => config,
         Ok(None) => {
             // Releasing needs only the ledger's location.
-            let Some(location) = get(ENV_LEDGER).as_deref().and_then(Location::parse) else {
+            let Some(text) = get(ENV_LEDGER).filter(|text| !text.trim().is_empty()) else {
                 refuse(
                     console,
                     "ENR-TOKEN-LEDGER-REQUIRED",
                     "Set CLYOTE_TOKEN_LEDGER to the ledger to release from.",
                 );
                 return ExitCode::from(EXIT_NOT_STARTED);
+            };
+            let location = match Location::parse(text.trim(), &get) {
+                Ok(location) => location,
+                Err(refusal) => {
+                    refuse(console, refusal.code, &refusal.message);
+                    return ExitCode::from(EXIT_NOT_STARTED);
+                }
             };
             GlobalConfig {
                 limit: 1,
@@ -643,7 +933,13 @@ fn release_with(
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    let store = match config.location.open() {
+    // A plan writes nothing, so it creates nothing either.
+    let opened = if args.plan {
+        config.location.open_to_read()
+    } else {
+        config.location.open().map(Some)
+    };
+    let store = match opened {
         Ok(store) => store,
         Err(code) => {
             refuse(
@@ -655,7 +951,11 @@ fn release_with(
         }
     };
     if args.plan {
-        return match reserved_in(&store, &args.entry) {
+        let reserved = match &store {
+            Some(store) => reserved_in(store, &args.entry),
+            None => Ok(0),
+        };
+        return match reserved {
             Ok(reserved) => {
                 if args.json {
                     console.out(
@@ -683,7 +983,12 @@ fn release_with(
     if let Err(exit) = consent::require(args.yes, &question, "enrich ledger release", args.json) {
         return exit.0;
     }
-    match release_in(&store, &args.entry) {
+    // Without `--plan` the store was opened for writing.
+    let released = match &store {
+        Some(store) => release_in(store, &args.entry),
+        None => Ok(0),
+    };
+    match released {
         Ok(released) => {
             if args.json {
                 console.out(&json!({"entry": args.entry, "released_tokens": released}).to_string());

@@ -330,6 +330,11 @@ fn prune_store(
     }
     let plan = clyote_enrich::prune_plan(&entries, live, Utc::now(), args.retention_days);
     if let Some(store) = store.as_ref().filter(|_| args.delete) {
+        if !plan.deletable.is_empty() {
+            store
+                .confirm_place(&loaded.pipeline_id)
+                .map_err(|_| "control_location")?;
+        }
         for path in &plan.deletable {
             match store.delete_object(path) {
                 Ok(true) => total.deleted += 1,
