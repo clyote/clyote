@@ -22,7 +22,7 @@ mod s3;
 
 #[cfg(feature = "azure")]
 pub use azure::AzureBlobRuntime;
-pub use config_objects::{ConfigReader, open_config_bucket};
+pub use config_objects::{ConfigReader, bucket_address_document, open_config_bucket};
 #[cfg(feature = "gcs")]
 pub use gcs::GcsRuntime;
 #[cfg(feature = "localfs")]

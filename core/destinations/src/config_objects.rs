@@ -56,6 +56,44 @@ pub fn open_config_bucket(
     }
 }
 
+/// The destination document of the bucket an `s3://` or `az://` address names: everything the
+/// address does not say comes from the provider's standard variables, read through `environment`,
+/// where an empty one must count as unset. A secret is a reference to its variable, never a value.
+/// A tool that keeps records of its own at such an address opens its store with this document.
+///
+/// # Errors
+/// A stable message: the build lacks the feature of the scheme, or the bucket name or a variable is
+/// not usable.
+pub fn bucket_address_document(
+    scheme: &str,
+    bucket: &str,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<serde_json::Value, &'static str> {
+    // Unused in a build with neither store.
+    let _ = (bucket, environment);
+    match scheme {
+        #[cfg(feature = "s3")]
+        "s3" => {
+            let document = s3_document(bucket, environment);
+            clyote_s3::S3DestinationConfig::parse(&document)
+                .map_err(|diagnostic| diagnostic.message)?;
+            Ok(document)
+        }
+        #[cfg(not(feature = "s3"))]
+        "s3" => Err("an s3:// address needs a build with the s3 feature"),
+        #[cfg(feature = "azure")]
+        "az" => {
+            let (document, _) = azure_settings(bucket, environment)?;
+            clyote_azure_blob::AzureBlobConfig::parse(&document)
+                .map_err(|diagnostic| diagnostic.message)?;
+            Ok(document)
+        }
+        #[cfg(not(feature = "azure"))]
+        "az" => Err("an az:// address needs a build with the azure feature"),
+        _ => Err("this address starts with neither s3:// nor az://"),
+    }
+}
+
 #[cfg(any(feature = "cloud-control", feature = "s3", feature = "azure"))]
 fn reader<C>(mut client: C, bucket: &str, max_bytes: usize, timeout: Duration) -> ConfigReader
 where
@@ -141,7 +179,7 @@ fn azure_settings(
     environment: Environment<'_>,
 ) -> Result<(serde_json::Value, Option<String>), &'static str> {
     let account = environment("AZURE_STORAGE_ACCOUNT").ok_or(
-        "az:// configuration needs AZURE_STORAGE_ACCOUNT, the storage account of the container",
+        "an az:// address needs AZURE_STORAGE_ACCOUNT, the storage account of the container",
     )?;
     let mut document = serde_json::json!({"container": container, "account": &account});
     let endpoint = environment("AZURE_STORAGE_SERVICE_ENDPOINT");

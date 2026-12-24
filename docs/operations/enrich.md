@@ -800,8 +800,8 @@ the totals, because the spend record of the first payment stays.
 
 **The installation total.** `CLYOTE_TOKEN_LIMIT` is the total, in tokens, of every Pipeline that shares the
 ledger. `CLYOTE_TOKEN_LIMIT_PERIOD` (`day` or `month`, UTC) restarts it; without it the total never restarts.
-`CLYOTE_TOKEN_LEDGER`, required with the limit, is an absolute directory or a `gs://<bucket>[/<prefix>]`
-location, the same one for every Pipeline that shares the limit. Each `clyote run --with-enrich` process writes one record,
+`CLYOTE_TOKEN_LEDGER`, required with the limit, names where the total lives (see
+[Where the ledger lives](#where-the-ledger-lives)), the same place for every Pipeline that shares the limit. Each `clyote run --with-enrich` process writes one record,
 `enrich/shared/tokens/<period>/<entry>.json` in the ledger's control area, with the tokens it has reserved and the
 tokens it has used; it writes the entry on standard error when it starts, as the `ledger_entry` field of the
 `clyote_enrich_ledger_entry` line (see [Observability](observability.md#clyote-enrich-log-events)).
@@ -827,11 +827,53 @@ tokens it has used; it writes the entry on standard error when it starts, as the
   call and never loses it. `clyote enrich ledger release --entry ID` sets the reserved tokens of that invocation to zero
   in every period; the tokens it used stay counted. It asks first: without a terminal it needs `--yes`, and `--plan`
   says how many tokens would be released and writes nothing.
+- **A write whose answer is lost** may have reached the store, so its tokens count as spent: the call is not made, and
+  the invocation's next write carries them.
 - **An unreachable ledger** (it cannot be opened, read or written) lets no call through: the run stops with
   `ENR-TOKEN-LEDGER-UNREACHABLE` and exit code 3, and the window publishes nothing. `CLYOTE_TOKEN_LIMIT` without
   `CLYOTE_TOKEN_LEDGER`, and a value that cannot be read, stop the run before it starts (exit code 2).
 - A period is the UTC day or month in which the run started. One run that runs across midnight
   keeps writing to the record of the period in which it started.
+
+### Where the ledger lives
+
+| `CLYOTE_TOKEN_LEDGER` | Build feature | What the environment gives |
+|---|---|---|
+| An absolute directory | `localfs` | Nothing. It is shared only by the processes that see the directory. |
+| `gs://<bucket>[/<prefix>]` | `gcp` | Application default credentials. |
+| `s3://<bucket>[/<prefix>]` | `s3` | The region from `AWS_REGION` or `AWS_DEFAULT_REGION` (else `us-east-1`) and the credential chain of the `s3` destination. Another endpoint: `AWS_ENDPOINT_URL_S3`, else `AWS_ENDPOINT_URL`. |
+| `az://<container>[/<prefix>]` | `azure` | The storage account from `AZURE_STORAGE_ACCOUNT`, required. The authorization is the first one set: `AZURE_STORAGE_KEY`, `AZURE_STORAGE_SAS_TOKEN`, a workload identity (`AZURE_FEDERATED_TOKEN_FILE`), else the managed identity (`AZURE_CLIENT_ID` picks one). Another endpoint: `AZURE_STORAGE_SERVICE_ENDPOINT`. |
+| `postgres://<host>[:<port>]/<database>` | `postgres-destination` | The settings below. |
+
+The default build has all of them. `s3://`, `az://` and `postgres://` ledgers are experimental: they were tried only
+against emulators and a disposable server. A custom endpoint is `https`, or plain `http` on a loopback address.
+An address holds no user, password, signature or token: one with `@`, `?` or `#` is refused.
+
+A `postgres://` ledger is opened like a [`control` block](../reference/destinations/README.md) of `type: postgres`,
+with the same TLS rules:
+
+| Variable | Required | What it is |
+|---|---|---|
+| `CLYOTE_TOKEN_LEDGER_USERNAME` | Yes | The database user. |
+| `CLYOTE_TOKEN_LEDGER_SECRET` | Yes | A [secret reference](deployment-contract.md#secret-references) to the password, such as `env:LEDGER_PASSWORD`. Never the password itself. |
+| `CLYOTE_TOKEN_LEDGER_SCHEMA` | No | The schema of the table. Default: `public`. |
+| `CLYOTE_TOKEN_LEDGER_SSL_MODE` | No | `verify-full` (default), or `disable` for a server on this machine only. |
+
+```sh
+export CLYOTE_TOKEN_LIMIT=5000000
+export CLYOTE_TOKEN_LIMIT_PERIOD=month
+export CLYOTE_TOKEN_LEDGER=postgres://db.example.com/state
+export CLYOTE_TOKEN_LEDGER_USERNAME=clyote
+export CLYOTE_TOKEN_LEDGER_SECRET=env:LEDGER_PASSWORD
+clyote run -s orders --with-enrich
+```
+
+The records are rows of the table `clyote_control_objects`, which the first use creates, so one database and schema
+can hold them beside the records of a `control` block. The user needs `SELECT`, `INSERT` and `UPDATE` on the table,
+and the right to create the schema and the table the first time.
+
+A ledger is not moved: a new address starts from zero. The records of a directory or a `gs://` ledger written by an
+earlier release are read as they are.
 
 **Reading the state.** `clyote status FILE.STAGE [--json]` prints, for one stage, the limits and the
 tokens used in the period at the stage and installation levels, the batch state (open jobs, the last poll and submit,

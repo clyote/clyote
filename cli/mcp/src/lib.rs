@@ -217,10 +217,14 @@ fn refusal(code: &str, message: &str) -> String {
 }
 
 /// The variables of the installation's token limit, passed to every child that has them.
-const TOKEN_ENVIRONMENT: [&str; 3] = [
+const TOKEN_ENVIRONMENT: [&str; 7] = [
     clyote_core::product::env::TOKEN_LIMIT,
     clyote_core::product::env::TOKEN_LIMIT_PERIOD,
     clyote_core::product::env::TOKEN_LEDGER,
+    clyote_core::product::env::TOKEN_LEDGER_USERNAME,
+    clyote_core::product::env::TOKEN_LEDGER_SECRET,
+    clyote_core::product::env::TOKEN_LEDGER_SCHEMA,
+    clyote_core::product::env::TOKEN_LEDGER_SSL_MODE,
 ];
 
 /// The environment of a `clyote` child and the mask over the secret values in it.

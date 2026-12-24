@@ -29,6 +29,9 @@ mod drift;
 mod drift_events;
 #[path = "help.rs"]
 mod help;
+#[cfg(feature = "postgres-destination")]
+#[path = "ledger_postgres.rs"]
+mod ledger_postgres;
 #[path = "limits_in_pipeline.rs"]
 mod limits_in_pipeline;
 #[path = "object_store_destinations.rs"]

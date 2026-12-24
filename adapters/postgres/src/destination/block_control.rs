@@ -221,9 +221,13 @@ impl CommitControlPort for BlockControlStore {
     ) -> Result<Vec<ListedObject>, CommitError> {
         let name = row_name(&self.root, prefix);
         let mut listed = self.live().list_objects(&name, max_objects, timeout)?;
-        for object in &mut listed {
-            if let Some(logical) = logical_control_path(&self.root, &object.path) {
-                object.path = logical.to_owned();
+        // As an object store answers: a logical prefix gets logical paths back, and a caller that
+        // named the rows themselves gets their names.
+        if name != prefix {
+            for object in &mut listed {
+                if let Some(logical) = logical_control_path(&self.root, &object.path) {
+                    object.path = logical.to_owned();
+                }
             }
         }
         Ok(listed)
