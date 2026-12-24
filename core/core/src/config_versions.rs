@@ -3,12 +3,12 @@
 //! `clyote_runtime::config_location`.
 use std::collections::BTreeMap;
 
+use crate::settings;
+
 /// The files of one version, by their path below the project: `pipelines/…`, `manifests/…` and
-/// [`SETTINGS_FILE`].
+/// [`settings::FILE`], published with them when the project has one.
 pub type Files = BTreeMap<String, Vec<u8>>;
 
-/// The settings file beside `pipelines/`, published with them when the project has one.
-pub const SETTINGS_FILE: &str = "settings.yaml";
 /// The largest file of a version.
 pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
 /// The largest version, all its files together.
@@ -17,11 +17,12 @@ pub const MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_FILES: usize = 1000;
 /// The longest path of a file of a version, in bytes.
 const MAX_PATH_BYTES: usize = 512;
-/// Whether a version may hold a file at `path`: [`SETTINGS_FILE`], or a file below `pipelines/` or
+
+/// Whether a version may hold a file at `path`: [`settings::FILE`], or a file below `pipelines/` or
 /// `manifests/` with no hidden part. A reader writes no other path, whatever a store holds.
 #[must_use]
 pub fn is_version_path(path: &str) -> bool {
-    if path == SETTINGS_FILE {
+    if path == settings::FILE {
         return true;
     }
     if path.len() > MAX_PATH_BYTES || path.contains(['\\', ':']) {

@@ -46,6 +46,22 @@ fn a_version_becomes_a_private_read_only_folder_that_names_it() {
 }
 
 #[test]
+fn the_settings_of_a_version_are_read_beside_its_pipelines() {
+    let publication = publication(&[
+        ("pipelines/orders.yaml", "version: 1\n"),
+        (
+            "settings.yaml",
+            "api_version: clyote/v1\nkind: settings\nnotify:\n  - url: env:ORDERS_HOOK\n    on:\n      - failure\n",
+        ),
+    ]);
+    let loaded = snapshot(&server(), &publication).unwrap();
+    let pipeline = loaded.root.join("pipelines/orders.yaml");
+    let settings = clyote_core::settings::of_pipeline(&pipeline).unwrap();
+    assert!(settings.is_some_and(|settings| settings.notify().is_some()));
+    std::fs::remove_dir_all(loaded.root).unwrap();
+}
+
+#[test]
 fn files_that_are_not_the_ones_of_the_digest_are_refused() {
     let mut publication = publication(&[("pipelines/orders.yaml", "version: 1\n")]);
     publication

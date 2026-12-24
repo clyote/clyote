@@ -134,6 +134,18 @@ fn a_link_that_leaves_the_project_is_refused_and_one_inside_is_followed() {
 }
 
 #[test]
+fn a_settings_file_that_cannot_be_read_stops_the_publication() {
+    let project = Project::new(&[
+        ("pipelines/orders.yaml", "a"),
+        ("settings.yaml/notes.md", "b"),
+    ]);
+    assert_eq!(
+        collect(&project.0).unwrap_err(),
+        "settings.yaml is not a file."
+    );
+}
+
+#[test]
 fn a_folder_without_a_project_is_refused() {
     let project = Project::new(&[("notes.md", "a")]);
     assert!(collect(&project.0).unwrap_err().contains("--dir"));

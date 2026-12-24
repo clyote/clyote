@@ -8,8 +8,9 @@
 use std::path::{Path, PathBuf};
 
 use clyote_core::config_versions::{
-    Files, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, SETTINGS_FILE, is_version_path,
+    Files, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, is_version_path,
 };
+use clyote_core::settings::FILE as SETTINGS_FILE;
 use clyote_runtime::pipeline_arg::{MANIFESTS, PIPELINES};
 
 /// The extensions of the files a document can name.
@@ -73,13 +74,20 @@ pub(super) fn collect(folder: &Path) -> Result<Collected, String> {
         ));
     }
     let settings = project.root.join(SETTINGS_FILE);
-    if let Ok(metadata) = settings.symlink_metadata() {
-        if metadata.is_symlink() {
-            project.inside(&settings, SETTINGS_FILE)?;
-        }
-        if settings.is_file() {
+    // Only a file that is not there is left out: a version without the one on disk would run with
+    // other defaults than the project.
+    match settings.symlink_metadata() {
+        Ok(metadata) => {
+            if metadata.is_symlink() {
+                project.inside(&settings, SETTINGS_FILE)?;
+            }
+            if !settings.is_file() {
+                return Err(format!("{SETTINGS_FILE} is not a file."));
+            }
             found.take(&settings, SETTINGS_FILE)?;
         }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err(format!("{SETTINGS_FILE} could not be read.")),
     }
     Ok(found)
 }

@@ -384,6 +384,11 @@ fn a_run_reads_one_version_while_another_is_published() {
     let project = Project::new("pinned", &source.authority, &data);
     let location = address(port, "clyote_test", PASSWORD_VARIABLE, &config.name);
     let elsewhere = super::scratch("config-pinned-elsewhere");
+    std::fs::write(
+        project.root.join("settings.yaml"),
+        "api_version: clyote/v1\nkind: settings\n",
+    )
+    .expect("write the settings");
 
     let first = publish(&project, &location);
     assert_eq!(first["status"], "published", "{first}");
@@ -425,6 +430,20 @@ fn a_run_reads_one_version_while_another_is_published() {
         "{said}"
     );
     assert!(!said.contains("password_secret"), "{said}");
+
+    // The `settings.yaml` of the version is read beside its pipelines.
+    let checked = document(&clyote(
+        &elsewhere,
+        &[
+            "validate",
+            "pipeline",
+            "orders",
+            "--json",
+            "--config-location",
+            &location,
+        ],
+    ));
+    assert!(checked["settings"].is_object(), "{checked}");
 
     // An older version is made current again, from a folder with no project.
     let back = document(&clyote(
