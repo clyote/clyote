@@ -624,6 +624,10 @@ fn read_pipeline_blocks(
         &manifest,
         destination.as_ref().map(|(schema, _)| schema),
     )?;
+    // Where this Pipeline's secrets may come from besides the environment. Only a Pipeline read
+    // from a file says so: a document built in memory is read with the folder of the one the
+    // person named.
+    crate::secrets::dotenv::pipeline_of(bundle_root(path).as_deref());
     let destination_type = destination.map(|(_, connector)| {
         resolved
             .and_then(|blocks| blocks.destination_type)
@@ -654,8 +658,6 @@ fn merged_from_blocks(
     let destination_type = destination_type.unwrap_or_default();
     let merged = merge_pipeline_blocks(&pipeline, &destination_type);
     let destination_bytes = canonical(&merged.destination)?;
-    // Where this Pipeline's secrets may come from besides the environment.
-    crate::secrets::dotenv::pipeline_of(bundle_root(path).as_deref());
     crate::secrets::dotenv::destination(&destination_type, merged.destination.get("control"));
     // The destination's own document does not exist: its relative `path` of a local destination
     // binds to the Pipeline's directory.

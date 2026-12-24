@@ -3,8 +3,11 @@
 //! failure adds it to the source's answer.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, Once, PoisonError};
 
+use serde_json::{Map, Value};
+
+use super::request::header_value_ok;
 use super::{ExecutionError, SourceHttpDiagnostic};
 use crate::secrets::SecretRef;
 
@@ -27,6 +30,44 @@ pub(crate) fn refused(
     if let Some(note) = words(status, references, no_auth) {
         *NOTE.lock().unwrap_or_else(PoisonError::into_inner) = Some((status, note));
     }
+}
+
+/// Says which secrets of the source hold a character that a header cannot carry, when a request
+/// was refused as unsafe: their names and references, never the character and never the value.
+pub(crate) fn unsendable(
+    error: &ExecutionError,
+    references: &BTreeMap<String, SecretRef>,
+    config: &Map<String, Value>,
+) {
+    if !matches!(error.primary_error(), ExecutionError::UnsafeRequest) {
+        return;
+    }
+    if let Some(line) = unsendable_words(references, config) {
+        // Every stream of the source is refused for the same key, and once is enough.
+        static TOLD: Once = Once::new();
+        TOLD.call_once(|| eprintln!("{line}"));
+    }
+}
+
+fn unsendable_words(
+    references: &BTreeMap<String, SecretRef>,
+    config: &Map<String, Value>,
+) -> Option<String> {
+    let held: Vec<String> = references
+        .iter()
+        .filter(|(name, _)| {
+            crate::secret_paths::lookup(config, name)
+                .and_then(Value::as_str)
+                .is_some_and(|value| !header_value_ok(value))
+        })
+        .map(|(name, reference)| format!("`{name}` ({reference})"))
+        .collect();
+    (!held.is_empty()).then(|| {
+        format!(
+            "The secret {} holds a character that a header cannot carry, so the request was not sent. Copy the key again as the API gave it: no line break, accent or symbol added.",
+            held.join(", ")
+        )
+    })
 }
 
 fn words(status: u16, references: &BTreeMap<String, SecretRef>, no_auth: bool) -> Option<String> {

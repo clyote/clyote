@@ -33,6 +33,7 @@ pub mod invocation;
 pub mod limits;
 pub mod load;
 pub mod log;
+pub mod needed_secrets;
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 pub mod object;
 pub mod panic_hook;

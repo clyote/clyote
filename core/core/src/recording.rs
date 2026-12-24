@@ -786,17 +786,17 @@ impl<S: SecretPort> SecretPort for RecordingSecrets<S> {
 }
 
 /// The secrets of a replay: every reference answers [`REDACTED`], which is what a recording
-/// holds in place of every secret value.
+/// holds in place of every secret value, with a version its syntax accepts.
 pub struct ReplaySecrets;
 
 impl SecretPort for ReplaySecrets {
     fn access(
         &mut self,
-        _resource: &str,
+        resource: &str,
         _timeout: Duration,
     ) -> Result<SecretValue, ExecutionError> {
         Ok(SecretValue {
-            version: "replay".to_owned(),
+            version: crate::secrets::stand_in_pin(resource),
             value: REDACTED.to_owned(),
         })
     }

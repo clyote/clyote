@@ -221,9 +221,10 @@ pub(super) fn credential_option(v: &Value) -> Result<OptionField> {
     Ok(o)
 }
 
-/// A header value without control characters other than tab.
+/// A header value the transport can send: printable ASCII and tab. Anything else is refused here,
+/// before the request, and not by the client, whose refusal reads as a request with no answer.
 pub(super) fn header_value_ok(value: &str) -> bool {
-    !value.bytes().any(|b| (b < 32 && b != b'\t') || b == 127)
+    value.bytes().all(|b| (32..127).contains(&b) || b == b'\t')
 }
 
 /// Sets `path` in a JSON object, creating the objects on the way. A field that is already there,

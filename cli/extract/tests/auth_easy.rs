@@ -40,14 +40,17 @@ impl Api {
         thread::spawn(move || {
             for socket in listener.incoming() {
                 let Ok(mut socket) = socket else { continue };
-                let mut buffer = [0u8; 8192];
-                let read = socket.read(&mut buffer).unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                // The whole request, a body included: closing on unread bytes resets the answer.
+                let request = whole_request(&mut socket);
                 counted.fetch_add(1, Ordering::SeqCst);
-                let (status, body) = if request.contains(&format!("Bearer {KEY}")) {
+                // The token endpoint of an OAuth grant hands the key out as the access token.
+                let granted = format!(r#"{{"access_token":"{KEY}","expires_in":3600}}"#);
+                let (status, body) = if request.starts_with("POST /oauth/token ") {
+                    (200, granted.as_str())
+                } else if request.contains(&format!("Bearer {KEY}")) {
                     (
                         200,
-                        r#"{"data":{"items":[{"order_id":1,"status":"open"}]}}"#,
+                        r#"{"data":{"items":[{"order_id":1,"status":"open","updated_at":"2026-02-01T00:00:00Z"}]}}"#,
                     )
                 } else {
                     (refusal, r#"{"error":"refused"}"#)
@@ -64,6 +67,28 @@ impl Api {
 
     fn requests(&self) -> usize {
         self.requests.load(Ordering::SeqCst)
+    }
+}
+
+/// The request on `socket`: its head, and as much body as its `Content-Length` says.
+fn whole_request(socket: &mut std::net::TcpStream) -> String {
+    let mut held = Vec::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        let read = socket.read(&mut buffer).unwrap_or(0);
+        held.extend_from_slice(&buffer[..read]);
+        let text = String::from_utf8_lossy(&held);
+        let complete = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+            let length = head.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())?
+            });
+            body.len() >= length.unwrap_or(0)
+        });
+        if complete || read == 0 {
+            return text.into_owned();
+        }
     }
 }
 
@@ -236,10 +261,95 @@ fn a_secret_nobody_gave_is_written_as_a_reference_and_no_request_leaves_without_
         &["infer", "schema", "--pipeline", PIPELINE],
     ];
     for arguments in others {
-        let output = project.run(arguments, &[]);
-        assert_eq!(api.requests(), 0, "{arguments:?}: {}", said(&output));
+        let text = failed(&project.run(arguments, &[]));
+        assert!(text.contains(VARIABLE), "{arguments:?}: {text}");
+        assert!(text.contains("`.env`"), "{arguments:?}: {text}");
+        assert_eq!(api.requests(), 0, "{arguments:?}: {text}");
     }
     assert_eq!(api.requests(), 0);
+}
+
+/// Changes the Pipeline `orders` as `edit` says.
+fn edit_pipeline(project: &Project, edit: impl FnOnce(&mut Value)) {
+    let path = project.0.join(PIPELINE);
+    let mut document: Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    edit(&mut document);
+    std::fs::write(path, serde_saphyr::to_string(&document).unwrap()).unwrap();
+}
+
+#[test]
+fn every_secret_with_no_value_is_named_at_once_and_nothing_is_sent() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    edit_pipeline(&project, |document| {
+        document["notify"] = json!([{"url": "env:MADE_UP_HOOK_URL", "on": ["failure"]}]);
+    });
+    let text = failed(&project.run(&["check", "orders", "--notify"], &[]));
+    for named in [
+        "`secrets.api_token` of the source",
+        &format!("env:{VARIABLE}"),
+        "`notify[0].url`",
+        "env:MADE_UP_HOOK_URL",
+    ] {
+        assert!(text.contains(named), "{named}: {text}");
+    }
+    assert_eq!(api.requests(), 0, "{text}");
+}
+
+#[test]
+fn a_destination_with_no_access_check_does_not_fail_check() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    edit_pipeline(&project, |document| {
+        document["extract"]["destination"] = json!({"manifest": "devnull"});
+    });
+    let key = [(VARIABLE, KEY)];
+    let text = succeeded(&project.run(&["check", "orders"], &key));
+    assert!(text.contains("Destination: not checked"), "{text}");
+    assert!(!text.contains("Destination: reachable"), "{text}");
+    let output = project.run(&["check", "orders", "--json"], &key);
+    succeeded(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["destination"]["status"], "not_checked", "{report}");
+    // The source is still checked, and its failure still fails the command.
+    let text = failed(&project.run(&["check", "orders"], &[(VARIABLE, WRONG_KEY)]));
+    assert!(text.contains("401"), "{text}");
+}
+
+/// A destination secret is named like a source secret, before the source is asked; `sample`
+/// writes to no destination and asks for none of its secrets.
+#[cfg(feature = "azure")]
+#[test]
+fn a_missing_destination_secret_is_named_before_any_request() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    edit_pipeline(&project, |document| {
+        document["extract"]["destination"] = json!({
+            "manifest": "azure_blob",
+            "config": {"account": "madeupaccount", "container": "made-up", "format": "jsonl"},
+            "secrets": {"secret": "env:MADE_UP_ACCOUNT_KEY"},
+        });
+    });
+    let key = [(VARIABLE, KEY)];
+    for arguments in [&["check", "orders"][..], &["run", "orders"]] {
+        let text = failed(&project.run(arguments, &key));
+        assert!(
+            text.contains("`secrets.secret` of the destination reads env:MADE_UP_ACCOUNT_KEY"),
+            "{arguments:?}: {text}"
+        );
+        assert_eq!(api.requests(), 0, "{arguments:?}: {text}");
+        // With the source key missing as well, one message names both.
+        let text = failed(&project.run(arguments, &[]));
+        assert!(text.contains(VARIABLE), "{arguments:?}: {text}");
+        assert!(
+            text.contains("MADE_UP_ACCOUNT_KEY"),
+            "{arguments:?}: {text}"
+        );
+        assert_eq!(api.requests(), 0, "{arguments:?}: {text}");
+    }
+    succeeded(&project.run(&["sample", "orders"], &key));
+    assert!(api.requests() > 0);
 }
 
 #[test]
@@ -418,4 +528,131 @@ fn an_expiry_of_a_secret_that_is_not_there_is_refused() {
         ));
         assert!(text.contains("CLY-VALUE-INVALID"), "{given}: {text}");
     }
+}
+
+/// `repair` says of a refused key what `run` says, and does not offer itself as the way on.
+#[test]
+fn a_repair_with_a_refused_key_names_the_secret_and_is_not_retryable() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    // The stream gets a datetime cursor, which a repair ranges over.
+    let manifest = project.0.join("manifests/orders-api/manifest.yaml");
+    let mut document: Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    let stream = &mut document["streams"][0];
+    stream["primary_key"] = json!(["order_id"]);
+    stream["incremental"] = json!({
+        "cursor_field": "updated_at",
+        "format": "%Y-%m-%dT%H:%M:%SZ",
+        "start": "2026-01-01T00:00:00Z",
+        "end": "{{ now_utc() }}",
+        "start_param": "since",
+        "end_param": "until",
+        "inject_into": "request_parameter",
+    });
+    stream["schema"] = json!({"type": "object", "properties": {
+        "order_id": {"type": "integer"},
+        "updated_at": {"type": "string", "format": "date-time"},
+    }});
+    std::fs::write(&manifest, serde_saphyr::to_string(&document).unwrap()).unwrap();
+    edit_pipeline(&project, |document| {
+        document["extract"]["streams"] = json!([{"name": "orders", "sync_mode": "incremental"}]);
+        document["extract"]["output"] = json!({"write_mode": "append"});
+    });
+    succeeded(&project.run(&["run", "orders"], &[(VARIABLE, KEY)]));
+
+    let repair = [
+        "repair",
+        "orders.orders",
+        "--yes",
+        "--dedup",
+        "replace",
+        "--step",
+        "P1D",
+        "--from",
+        "2026-01-01T00:00:00Z",
+        "--to",
+        "2026-01-02T00:00:00Z",
+    ];
+    let used = format!("Secrets the source used: `api_token` (env:{VARIABLE}).");
+    let before = api.requests();
+    let text = failed(&project.run(&repair, &[(VARIABLE, WRONG_KEY)]));
+    assert_eq!(api.requests(), before + 1, "{text}");
+    assert!(text.contains("status=401"), "{text}");
+    assert!(text.contains(&used), "{text}");
+    assert!(text.contains("Fix the key or its access first"), "{text}");
+    assert!(!text.contains("\nContinue with:"), "{text}");
+    no_key_in(&text);
+
+    let mut json_repair = repair.to_vec();
+    json_repair.push("--json");
+    let output = project.run(&json_repair, &[(VARIABLE, WRONG_KEY)]);
+    let text = failed(&output);
+    no_key_in(&text);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["http_error"]["status"], 401, "{report}");
+    assert_eq!(report["retryable"], false, "{report}");
+    assert_eq!(report["retry_class"], "config", "{report}");
+    assert!(
+        report["credentials"].as_str().unwrap().contains(&used),
+        "{report}"
+    );
+}
+
+/// A key that no header can carry is refused at once, by the name of its secret.
+#[test]
+fn a_key_with_a_character_no_header_carries_sends_nothing() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    for broken in ["made-up-chavé-31", "made-up-🔑-31", "made-up-31\n"] {
+        for arguments in [
+            &["check", "orders"][..],
+            &["sample", "orders"],
+            &["run", "orders"],
+        ] {
+            let text = failed(&project.run(arguments, &[(VARIABLE, broken)]));
+            assert!(
+                text.contains("holds a character that a header cannot carry"),
+                "{arguments:?}: {text}"
+            );
+            assert!(text.contains("`api_token`"), "{arguments:?}: {text}");
+            assert!(!text.contains("made-up"), "{arguments:?}: {text}");
+            assert_eq!(api.requests(), 0, "{arguments:?}: {text}");
+        }
+    }
+}
+
+/// The token of an OAuth grant is asked for with a POST, which the GET-only probe lets through.
+#[test]
+fn detect_pagination_takes_an_oauth_grant() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    let manifest = project.0.join("manifests/orders-api/manifest.yaml");
+    let mut document: Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    document["auth"] = json!({
+        "type": "oauth2_client_credentials",
+        "token_url": format!("http://127.0.0.1:{}/oauth/token", api.port),
+        "client_id": "{{ config.client_id }}",
+        "client_secret": "{{ config.api_token }}",
+    });
+    document["config_schema"]["properties"]["client_id"] = json!({"type": "string"});
+    std::fs::write(&manifest, serde_saphyr::to_string(&document).unwrap()).unwrap();
+    edit_pipeline(&project, |document| {
+        document["extract"]["source"]["config"] = json!({"client_id": "made-up-client"});
+    });
+    let text = succeeded(&project.run(
+        &[
+            "detect",
+            "pagination",
+            "--pipeline",
+            PIPELINE,
+            "--stream",
+            "orders",
+        ],
+        &[(VARIABLE, "made-up-client-secret")],
+    ));
+    assert!(!text.contains("CLY-EXECUTION-CONFIGURATION"), "{text}");
+    assert!(api.requests() >= 2, "{text}");
+    no_key_in(&text);
 }

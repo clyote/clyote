@@ -8,6 +8,7 @@ use clyote_enrich::{
     Pricing, Provider, TokenCount,
 };
 use clyote_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
+use reqwest::header::HeaderValue;
 
 use crate::batch::port::BatchPort;
 use crate::chat::{ChatConfig, ChatModel};
@@ -70,10 +71,23 @@ fn config(block: &EnrichBlock) -> VertexConfig {
 /// key, or the key is there.
 pub(crate) fn unreadable_key(block: &EnrichBlock) -> Option<Diagnostic> {
     let reference = block.model.api_key_secret.as_deref()?;
-    if crate::chat::read_key(reference, request_timeout(block))
-        .is_some_and(|key| !key.trim().is_empty())
+    let key = crate::chat::read_key(reference, request_timeout(block));
+    if let Some(key) = key.as_deref().map(str::trim)
+        && !key.is_empty()
     {
-        return None;
+        // The key goes in a header of every call, so one that no header carries stops here.
+        if HeaderValue::from_str(&format!("Bearer {key}")).is_ok() {
+            return None;
+        }
+        return Some(
+            Diagnostic::new(
+                "CLY-SECRET-BACKEND-UNAVAILABLE",
+                "pipeline",
+                "/enrich/model/api_key_secret",
+                "The key of the model endpoint holds a character that a header cannot carry: copy it again as the server gave it. No model was called.",
+            )
+            .with_detail(format!("the key that {reference} names")),
+        );
     }
     let detail = match reference.strip_prefix("env:") {
         Some(name) => format!("the environment variable {name} has no value"),

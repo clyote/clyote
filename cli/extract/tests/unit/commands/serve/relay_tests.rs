@@ -37,6 +37,7 @@ fn the_list_carries_the_events_the_relay_added_once_each() {
         "clyote_parallel_adjusted",
         "clyote_notify_not_delivered",
         "clyote_secret_expiring",
+        "clyote_run_start_failed",
     ] {
         assert_eq!(
             FORWARDED_EVENTS
@@ -53,6 +54,21 @@ fn the_list_carries_the_events_the_relay_added_once_each() {
         FORWARDED_EVENTS.len(),
         "a name is listed twice"
     );
+}
+
+#[test]
+fn a_run_that_could_not_start_is_in_the_service_log_with_its_code() {
+    let event = forwarded(&clyote_runtime::result::start_failed_event(
+        None,
+        "CLY-SECRET-BACKEND-UNAVAILABLE",
+        "secrets",
+    ))
+    .unwrap();
+    assert_eq!(event["severity"], "ERROR");
+    assert_eq!(event["error_code"], "CLY-SECRET-BACKEND-UNAVAILABLE");
+    assert_eq!(event["reason"], "secrets");
+    assert_eq!(event["component"], "run");
+    assert_eq!(event["step"], "start");
 }
 
 #[test]

@@ -161,6 +161,14 @@ pub(crate) fn open_pipeline<'a>(open: &Open<'a>) -> Result<Opened<'a>, OpenFailu
     let control_database =
         super::composition::control_database(&offline.destination_type, open.control_database)
             .map_err(start)?;
+    // Every environment secret the extraction reads or writes with is looked at before anything is
+    // prepared or sent, and all with no value are named at once.
+    if let Some(details) = super::needed::to_run(open.pipeline, true, &[]) {
+        return Err(OpenFailure::Start {
+            code: "CLY-SECRET-BACKEND-UNAVAILABLE".to_owned(),
+            details: Some(details),
+        });
+    }
     // Local secrets and a local control database are checked before the run opens anything. Cloud
     // secrets keep their lazy access, so their preflight waits for the full load.
     if (secrets.is_local() || control_database.is_some())

@@ -100,6 +100,12 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
     if wanted.is_empty() && !targets.is_empty() && !args.quiet {
         eprintln!("Nothing to do: every stream already declares its pagination.");
     }
+    // Every secret with no value is named at once, before the first request.
+    if !wanted.is_empty()
+        && let Some(failure) = crate::commands::needed::to_probe(&selected)
+    {
+        return Err(failure.to_string().trim_end().to_owned());
+    }
     let mut gap_header = String::new();
     let mut failures = Vec::new();
     for target in &wanted {
@@ -588,6 +594,19 @@ impl<H: HttpPort> HttpPort for GetProbeHttpPort<H> {
         options: &clyote_core::execution::HttpTransportOptions,
     ) -> bool {
         self.inner.supports_transport_options(options)
+    }
+
+    // An OAuth grant and a session login are POSTs that read no data: without them a source that
+    // takes one could never be probed. They are not a probe, so they count against no budget.
+    fn send_for_token(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        self.inner
+            .send_for_token(request, max_bytes, timeout)
+            .inspect_err(|error| self.failed = Some(error.clone()))
     }
 
     fn send(
@@ -1239,6 +1258,27 @@ mod tests {
                 body: (self.0)(&request.url).to_string().into_bytes(),
             })
         }
+    }
+
+    #[test]
+    fn the_probe_refuses_a_post_but_not_the_request_of_a_token() {
+        let post = HttpRequest {
+            url: "https://auth.example.test/token".to_owned(),
+            method: HttpMethod::Post,
+            headers: BTreeMap::new(),
+            body: None,
+            json_rpc_id: None,
+            transport: Default::default(),
+        };
+        let mut http = GetProbeHttpPort::new(Api(|_: &str| json!({})), 1);
+        let wait = Duration::from_secs(1);
+        assert!(http.send(&post, 1024, wait).is_err());
+        assert!(http.send_for_token(&post, 1024, wait).is_ok());
+        assert!(
+            http.first_exchange.is_none(),
+            "a token is not the probed page"
+        );
+        assert_eq!(http.requests_sent, 0);
     }
 
     /// The number a query parameter of `url` carries.

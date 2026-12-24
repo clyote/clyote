@@ -62,3 +62,38 @@ fn a_server_masks_the_names_it_asks_for_and_no_other() {
     assert_eq!(values_of(&folder, &["ASKED", "ABSENT"]), ["made-up-one"]);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn the_setting_takes_the_usual_spellings_of_off_in_any_letter_case() {
+    for word in ["off", "OFF", "Off", "0", "false", "no", "never", " off "] {
+        assert_eq!(setting_of(word), Some(false), "{word}");
+    }
+    assert_eq!(setting_of("always"), Some(true));
+    assert_eq!(setting_of("ALWAYS"), Some(true));
+    assert_eq!(setting_of(""), None);
+    // A word that is none of them leaves the file unread.
+    assert_eq!(setting_of("of"), Some(false));
+}
+
+#[test]
+fn only_a_regular_file_of_text_is_read() {
+    let folder = std::env::temp_dir().join(format!("clyote-dotenv-kinds-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("directory")).unwrap();
+    assert_eq!(text_of(&folder.join("absent")), None);
+    assert_eq!(
+        text_of(&folder.join("directory")),
+        Some(Err(Unread::NotAFile))
+    );
+    std::fs::write(folder.join("bytes"), [0xff, 0xfe]).unwrap();
+    assert_eq!(text_of(&folder.join("bytes")), Some(Err(Unread::NotText)));
+    // A pipe with no writer: opening it would wait for ever.
+    #[cfg(unix)]
+    {
+        let pipe = folder.join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        if made.is_ok_and(|status| status.success()) {
+            assert_eq!(text_of(&pipe), Some(Err(Unread::NotAFile)));
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}

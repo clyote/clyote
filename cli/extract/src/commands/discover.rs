@@ -90,6 +90,9 @@ pub(crate) fn discover_catalog(
     args: &DiscoverArgs,
 ) -> Result<serde_json::Value, SourceOperationError> {
     use clyote_core::execution::SystemClock;
+    if let Some(failure) = super::needed::to_discover(args.pipeline.as_deref()) {
+        return Err(SourceOperationError::from(failure));
+    }
     let limits = limits::probe_limits(&clyote_core::read_pipeline_limits(args.pipeline.as_deref()));
     let mut http = super::source_client(clyote_core::read_pipeline_transport(
         args.pipeline.as_deref(),

@@ -437,6 +437,10 @@ fn stop_diagnostic(stop: &StopReason, stage: &str) -> Diagnostic {
             "ENR-MODEL-AUTH-FAILED",
             "The model refused the credentials, so the evaluation stopped.",
         ),
+        StopReason::KeyUnreadable => (
+            "CLY-SECRET-BACKEND-UNAVAILABLE",
+            "The secret of model.api_key_secret could not be read, so nothing was sent to the model.",
+        ),
         StopReason::ModelNotFound(_) => (
             "ENR-MODEL-NOT-FOUND",
             "The server has no such model, so the evaluation stopped.",

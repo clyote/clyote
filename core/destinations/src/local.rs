@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use clyote_core::commit::{RunManifest, TerminalStatus};
 use clyote_core::destinations::{
-    DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
-    RunInvocation, RunOutputs, RunResult, SecretSource, StoreAccess, StoreRefusal, StoreRequest,
+    Access, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets,
+    Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, StoreAccess, StoreRefusal,
+    StoreRequest,
 };
 use clyote_local::{LocalObjectStore, local_run_manifest_uri, valid_local_path};
 use serde_json::Value;
@@ -123,13 +124,14 @@ impl DestinationRuntime for LocalRuntime {
         destination: &Value,
         _secrets: SecretSource<'_>,
         timeout: Duration,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Access, &'static str> {
         let path = destination["path"]
             .as_str()
             .ok_or_else(|| noted_code(COMPONENT, step::CHECK_CONFIG, CONFIG_INVALID))?;
         open(path)
             .map_err(|_| noted_code(COMPONENT, step::CHECK_CLIENT, CHECK_FAILED))?
             .check_writable(timeout)
+            .map(|()| Access::Reached)
             .map_err(|_| noted_code(COMPONENT, step::CHECK_WRITE, CHECK_FAILED))
     }
 

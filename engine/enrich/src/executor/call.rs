@@ -243,6 +243,7 @@ impl Shared<'_, '_> {
             // An answer that every other row would get too: no further call is made.
             let every_row = match error.kind {
                 ModelErrorKind::Auth => Some(StopReason::Auth),
+                ModelErrorKind::KeyUnreadable => Some(StopReason::KeyUnreadable),
                 ModelErrorKind::ModelNotFound => {
                     Some(StopReason::ModelNotFound(request.model.clone()))
                 }

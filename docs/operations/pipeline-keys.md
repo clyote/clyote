@@ -1,8 +1,21 @@
 # Give a pipeline its keys
 
 A Pipeline never holds a key. Under `secrets` it holds a reference that says where to read it, and `validate`
-refuses a key pasted in its place (`CLY-INLINE-SECRET`). `validate` needs no key at all. `check`, `sample` and
-`run` read it when they start, and nothing is sent to the API while a required one is missing.
+refuses a key pasted in its place (`CLY-INLINE-SECRET`). `validate` needs no key at all.
+
+Before its first request, a command looks at every `env:` reference it is going to read, names all that have no
+value in one message, and sends nothing:
+
+| Command | What it needs |
+| --- | --- |
+| `run`, `repair` | The source, the destination, the key of `protect`, and the model key and destination of each stage that runs. |
+| `check` | What it reaches: the source and `protect`, the destination, the model key of each enrich stage and, with `--notify`, the addresses of `notify`. |
+| `sample` | The source and the key of `protect`. It writes to no destination and asks for none of its secrets. |
+| `list streams`, `infer schema`, `detect pagination` | The source. |
+
+A reference of a secret store is read when it is needed; one that cannot be read is named, with the cause. A key
+that holds a character a header cannot carry, such as a line break or an accented letter, is refused before the
+request that would send it, by the name of its secret.
 
 | Where the pipeline runs | Reference | Where the key lives |
 | --- | --- | --- |
@@ -85,8 +98,9 @@ Warning: api_token expires in 9 days
 ```
 
 A log reader gets the event `clyote_secret_expiring` with severity `WARNING`, the secret's name, the date and the
-days left. Over OpenTelemetry it is exported by `run` only: `validate`, `check` and `sample` export nothing. Days are counted in UTC. The date is a notice only: the exit
-code does not change, and after it the run still tries. A 401 then adds that the key has probably expired.
+days left. With an OpenTelemetry endpoint set, all four export it, as they export their other events. Days are
+counted in UTC. The date is a notice only: the exit code does not change, and after it the run still tries. A 401
+then adds that the key has probably expired.
 `show pipeline` lists the dates.
 
 A Clyote older than this form refuses such a file with `CLY-SECRET-REFERENCE-INVALID`: upgrade every place that

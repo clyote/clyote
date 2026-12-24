@@ -158,4 +158,11 @@ impl SecretSyntax for SlashPathSyntax {
             self.version_literal
         )
     }
+
+    fn stand_in_pin(&self, reference: &str) -> String {
+        if !self.parses(reference) || self.is_pinned(reference) {
+            return reference.to_owned();
+        }
+        format!("{}/{}/1", self.secret_of(reference), self.version_literal)
+    }
 }

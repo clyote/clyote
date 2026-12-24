@@ -126,6 +126,10 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
         );
     }
 
+    // Every secret with no value is named at once, before the first request.
+    if let Some(failure) = crate::commands::needed::to_probe(&pipeline) {
+        return Err(failure.to_string().trim_end().to_owned());
+    }
     let transport = clyote_core::read_pipeline_transport(pipeline_file.as_deref());
     let mut http = crate::commands::source_client(transport).map_err(|error| error.to_string())?;
     let mut secrets = crate::commands::composition::secrets().map_err(|error| error.to_string())?;

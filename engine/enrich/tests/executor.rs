@@ -628,6 +628,7 @@ fn the_output_cap_limits_the_call() {
 fn an_answer_that_every_row_would_get_stops_the_run_at_the_first_call() {
     for (kind, name) in [
         (ModelErrorKind::Auth, "auth_failed"),
+        (ModelErrorKind::KeyUnreadable, "key_unreadable"),
         (ModelErrorKind::ModelNotFound, "model_not_found"),
         (ModelErrorKind::RequestRejected, "request_rejected"),
     ] {

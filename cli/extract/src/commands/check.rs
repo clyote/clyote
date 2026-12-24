@@ -11,6 +11,7 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::{Value, json};
 
 use super::execute::{self, ExecutionArgs};
+use super::needed;
 
 #[derive(clap::Args)]
 pub(crate) struct CheckArgs {
@@ -84,6 +85,17 @@ fn check_models(path: &Path, keyless_only: bool) -> Models {
     models
 }
 
+/// What is said of a destination that has no access check: the Pipeline's own, or a stage's.
+fn not_checked_words(stage: Option<&str>) -> String {
+    let which = stage.map_or_else(
+        || "Destination".to_owned(),
+        |stage| format!("Destination of stage {stage}"),
+    );
+    format!(
+        "{which}: not checked, this destination type has no access check. The first run proves it."
+    )
+}
+
 /// Whether the pipeline at `path` names a destination: one used only to read names none.
 fn names_destination(path: Option<&Path>) -> bool {
     path.and_then(|path| clyote_core::read_document_value(path, "pipeline").ok())
@@ -93,19 +105,38 @@ fn names_destination(path: Option<&Path>) -> bool {
 pub(crate) fn run(args: CheckArgs) -> ExitCode {
     let execution = &args.execution;
     super::expiry::warn(execution.pipeline.as_deref());
+    let asked_destination = args.only != Some(Side::Source)
+        && (args.only.is_some() || names_destination(execution.pipeline.as_deref()));
+    // A replay reaches nothing. Else every secret the check will read is looked at before the
+    // first request, and all with no value are named at once.
+    if execution.replay.is_none() {
+        let reached = needed::Reached {
+            source: args.only != Some(Side::Destination),
+            destination: asked_destination,
+            models: args.only.is_none() && !args.keyless_models,
+            notify: args.notify,
+        };
+        if let Some(failure) = needed::to_check(execution.pipeline.as_deref(), &reached) {
+            return execute::refuse_validation(failure, execution.json);
+        }
+    }
     let source = (args.only != Some(Side::Destination)).then(|| execute::check(execution));
     // A replay reads a recording and reaches nothing. A pipeline used only to read names no
     // destination, unless one is asked for.
-    let destination = (args.only != Some(Side::Source)
-        && execution.replay.is_none()
-        && (args.only.is_some() || names_destination(execution.pipeline.as_deref())))
-    .then(|| {
+    let destination = (asked_destination && execution.replay.is_none()).then(|| {
         super::destination::check_destination(
             execution.pipeline.as_deref(),
             Duration::from_secs(args.timeout_seconds),
         )
     });
-    let reached = matches!(destination, Some(Ok(())));
+    // What is said of the destinations: one line each, and whether every one was asked.
+    let asked = destination.as_ref().and_then(|answer| answer.as_ref().ok());
+    let reached = asked.is_some_and(|not_checked| !not_checked.contains(&None));
+    let not_checked: Vec<String> = asked
+        .into_iter()
+        .flatten()
+        .map(|stage| not_checked_words(stage.as_deref()))
+        .collect();
     // A replay reaches nothing, and `--only` names a side that is not the model.
     let models = match execution.pipeline.as_deref() {
         Some(path) if args.only.is_none() && execution.replay.is_none() => {
@@ -125,7 +156,10 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             .and_then(|source| source.as_ref().ok())
             .and_then(|text| serde_json::from_str::<Value>(text).ok())
             .unwrap_or_else(|| json!({}));
-        if reached {
+        if !not_checked.is_empty() {
+            report["destination"] =
+                json!({"status": "not_checked", "message": not_checked.join(" ")});
+        } else if reached {
             report["destination"] = json!({"status": "succeeded"});
         }
         if !models.reached.is_empty() {
@@ -158,6 +192,9 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             } else {
                 println!("Destination: reachable.");
             }
+        }
+        for line in &not_checked {
+            println!("{line}");
         }
         for (stage, said) in &models.reached {
             println!("Model ({stage}): {said}");

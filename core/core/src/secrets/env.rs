@@ -136,6 +136,13 @@ impl SecretSyntax for EnvSyntax {
     fn latest(&self, reference: &str) -> String {
         reference.to_owned()
     }
+
+    fn stand_in_pin(&self, reference: &str) -> String {
+        variable_of(reference).map_or_else(
+            || reference.to_owned(),
+            |name| format!("{PREFIX}{name}{RESOLVED_SUFFIX}"),
+        )
+    }
 }
 
 #[cfg(test)]

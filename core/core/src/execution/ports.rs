@@ -143,6 +143,19 @@ pub trait HttpPort {
         timeout: Duration,
     ) -> Result<HttpResponse>;
 
+    /// Send the request an authenticator makes for its token or its session: the one request
+    /// that does not ask the source for data. The default is [`send`](Self::send). A transport
+    /// that limits what a data request may be lets this one through, and a transport that wraps
+    /// another passes it on.
+    fn send_for_token(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse> {
+        self.send(request, max_bytes, timeout)
+    }
+
     /// A credential the run obtained through this transport: a token an authenticator got, or one a
     /// token endpoint's answer holds. A recorder takes it out of what it writes and every other
     /// transport ignores it. A transport that wraps another passes it on.

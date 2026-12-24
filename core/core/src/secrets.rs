@@ -80,6 +80,10 @@ pub trait SecretSyntax: Send + Sync + 'static {
 
     /// The reference to the newest version of the same secret.
     fn latest(&self, reference: &str) -> String;
+
+    /// A version that [`Self::check_pin`] accepts for `reference`, for a run that reads no
+    /// secret: it names no version that exists.
+    fn stand_in_pin(&self, reference: &str) -> String;
 }
 
 static REGISTRY: LazyLock<RwLock<Vec<Arc<dyn SecretSyntax>>>> =
@@ -171,6 +175,15 @@ pub fn is_pinned(reference: &str) -> bool {
 /// registered syntax parses `reference`.
 pub fn check_pin(reference: &str, resolved: &str) -> bool {
     first_parsing(reference).is_some_and(|syntax| syntax.check_pin(reference, resolved))
+}
+
+/// The stand-in version of `reference` (see [`SecretSyntax::stand_in_pin`]). The reference is
+/// returned unchanged when no syntax parses it.
+pub fn stand_in_pin(reference: &str) -> String {
+    first_parsing(reference).map_or_else(
+        || reference.to_owned(),
+        |syntax| syntax.stand_in_pin(reference),
+    )
 }
 
 /// `Ok` when `pin` is a version the syntax of `reference` accepts; the secret error otherwise.

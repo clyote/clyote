@@ -60,6 +60,20 @@ impl Failure {
                     "The model refused the credentials (401 or 403). Grant the caller the Vertex AI user role in the project.".to_owned()
                 },
             ),
+            StopReason::KeyUnreadable => {
+                let reference = model.api_key_secret.as_deref().unwrap_or_default();
+                let next = if reference.starts_with("env:") {
+                    clyote_core::secrets::dotenv::hint(reference)
+                } else {
+                    "Check the reference, and that this machine may read it.".to_owned()
+                };
+                (
+                    "CLY-SECRET-BACKEND-UNAVAILABLE",
+                    format!(
+                        "The key of the model endpoint, model.api_key_secret ({reference}), could not be read, so nothing was sent to the model. {next}"
+                    ),
+                )
+            }
             _ => return None,
         };
         Some(Self {

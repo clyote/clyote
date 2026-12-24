@@ -192,3 +192,18 @@ fn a_reference_check_with_no_backend_refuses_everything_but_the_environment() {
         Err(ExecutionError::Secret)
     ));
 }
+
+/// A read that fails in a secret store is named: the reference and one of a closed list of causes.
+#[test]
+fn a_secret_that_a_store_cannot_give_is_named_with_its_cause() {
+    let reference = "projects/made-up/secrets/orders-key/versions/latest";
+    for class in SecretClass::ALL {
+        let line = unread_words(reference, class);
+        assert!(
+            line.starts_with(&format!("The secret {reference} could not be read: ")),
+            "{line}"
+        );
+    }
+    assert!(unread_words(reference, SecretClass::NotFound).contains("no secret"));
+    assert!(unread_words(reference, SecretClass::Denied).contains("denied"));
+}

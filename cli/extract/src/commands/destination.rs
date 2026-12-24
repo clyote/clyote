@@ -1,5 +1,6 @@
 //! The destinations of this build (`list destinations`, `show destination`) and the check of the one
 //! a pipeline names, which `check` runs.
+use clyote_core::destinations::Access;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::outln;
 use clyote_runtime::table;
@@ -208,13 +209,18 @@ fn describe(id: &str, json: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// The destinations a check asked nothing, because their type has no access check: `None` is the
+/// Pipeline's own, `Some` the one of a stage.
+pub(crate) type NotChecked = Vec<Option<String>>;
+
 /// Check access to the destination of a Pipeline. The Pipeline is loaded as `validate` loads
 /// it, so its values are checked against both manifests before the adapter is asked; the adapter
-/// then checks the merged destination and publishes nothing.
+/// then checks the merged destination and publishes nothing. A destination type with no check is
+/// not a failure: it is named in the answer.
 pub(crate) fn check_destination(
     pipeline: Option<&std::path::Path>,
     timeout: std::time::Duration,
-) -> Result<(), String> {
+) -> Result<NotChecked, String> {
     if timeout.is_zero() {
         return Err("CLY-DESTINATION-CHECK-DEADLINE".to_owned());
     }
@@ -222,14 +228,20 @@ pub(crate) fn check_destination(
         .map_err(|failure| failure.to_string().trim_end().to_owned())?;
     let destination: serde_json::Value = serde_json::from_slice(&loaded.destination_bytes)
         .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID".to_owned())?;
-    reach(pipeline, &loaded.destination_type, destination, timeout)?;
+    let mut not_checked = NotChecked::new();
+    if reach(pipeline, &loaded.destination_type, destination, timeout)? == Access::NotChecked {
+        not_checked.push(None);
+    }
     let path = super::selected_pipeline(pipeline)
         .map_err(|failure| failure.to_string().trim_end().to_owned())?;
     for (stage, destination_type, values) in stage_destinations(&path) {
-        reach(Some(&path), &destination_type, values, timeout)
+        let access = reach(Some(&path), &destination_type, values, timeout)
             .map_err(|code| format!("{code}: the destination of stage {stage}"))?;
+        if access == Access::NotChecked {
+            not_checked.push(Some(stage));
+        }
     }
-    Ok(())
+    Ok(not_checked)
 }
 
 /// The destinations the stages of the Pipeline at `path` name for themselves: each stage's id, the
@@ -271,7 +283,7 @@ fn reach(
     destination_type: &str,
     mut destination: serde_json::Value,
     timeout: std::time::Duration,
-) -> Result<(), String> {
+) -> Result<Access, String> {
     // A relative setting, such as the `path` of a local directory, binds to the Pipeline's
     // directory, as the load of a run binds it.
     if let Some(registered) = clyote_core::destinations::registered(destination_type) {

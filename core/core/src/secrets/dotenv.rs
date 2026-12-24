@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, Once, PoisonError};
 
 use serde_json::Value;
 
@@ -31,6 +31,8 @@ pub const MIN_LISTED_BYTES: usize = 6;
 /// What `CLYOTE_DOTENV` says to a process, and so to the children it starts.
 const NEVER: &str = "off";
 const ASKED: &str = "always";
+/// Other ways a person writes [`NEVER`].
+const ALSO_NEVER: [&str; 4] = ["0", "false", "no", "never"];
 
 #[derive(Default)]
 struct State {
@@ -79,7 +81,8 @@ fn folder_of_bundle(root: &Path) -> PathBuf {
     }
 }
 
-/// A Pipeline of the bundle at `root` was loaded.
+/// A Pipeline of the bundle at `root` was read from a file. A Pipeline that the program builds in
+/// memory, such as the one of a stage's output table, never calls this: it has no folder of its own.
 pub(crate) fn pipeline_of(root: Option<&Path>) {
     let folder = root.map(folder_of_bundle);
     let mut state = state();
@@ -159,11 +162,34 @@ pub fn passed_on() -> Option<&'static str> {
 
 /// Whether the person asked for the file, and whether it is never read.
 fn told(state: &State) -> (bool, bool) {
-    let inherited = std::env::var(env::DOTENV).unwrap_or_default();
+    let inherited = setting_of(&std::env::var(env::DOTENV).unwrap_or_default());
     (
-        state.asked || inherited == ASKED,
-        state.forbidden || inherited == NEVER,
+        state.asked || inherited == Some(true),
+        state.forbidden || inherited == Some(false),
     )
+}
+
+/// What a value of `CLYOTE_DOTENV` asks: `Some(true)` to read the file, `Some(false)` never to,
+/// `None` nothing. The letter case is not told apart. A word that is none of them leaves the file
+/// unread, and is said once: it may have been meant as `off`.
+fn setting_of(value: &str) -> Option<bool> {
+    static SAID: Once = Once::new();
+    let word = value.trim().to_ascii_lowercase();
+    if word.is_empty() {
+        None
+    } else if word == ASKED {
+        Some(true)
+    } else {
+        if word != NEVER && !ALSO_NEVER.contains(&word.as_str()) {
+            SAID.call_once(|| {
+                eprintln!(
+                    "Warning: {} takes `{NEVER}` or `{ASKED}`; it holds another word, so `.env` is not read.",
+                    env::DOTENV
+                );
+            });
+        }
+        Some(false)
+    }
 }
 
 /// The value the `.env` of the project holds for `name`, when the file is read at all.
@@ -208,12 +234,46 @@ pub fn withheld_for(connector: &str) -> bool {
 /// What a message about the unset variable of `reference` adds after naming it.
 #[must_use]
 pub fn hint(reference: &str) -> String {
-    let name = reference.strip_prefix("env:").unwrap_or(reference);
+    hint_for(&[reference])
+}
+
+/// [`hint`] for the variables of several references, said once when it is the same for all.
+#[must_use]
+pub fn hint_for(references: &[&str]) -> String {
+    let several = references.len() > 1;
+    let mut said: Vec<(&str, String)> = Vec::new();
+    for reference in references {
+        let name = reference.strip_prefix("env:").unwrap_or(reference);
+        let text = hint_of(name, several);
+        if !said.iter().any(|(_, each)| *each == text) {
+            said.push((name, text));
+        }
+    }
+    match said.as_slice() {
+        [(_, one)] => one.clone(),
+        several => several
+            .iter()
+            .map(|(name, text)| format!("{name}: {text}"))
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+fn hint_of(name: &str, several: bool) -> String {
     if listed().is_some_and(|listed| !is_listed(&listed, name)) {
         return format!(
             "The MCP server takes only the names it was started with: start it with `--secret-env {name}`."
         );
     }
+    let it = if several { "them" } else { "it" };
+    // A variable that is set wins over `.env`, even when it is empty.
+    if std::env::var_os(name).is_some_and(|value| value.is_empty()) {
+        return format!(
+            "{name} is set and empty, and a variable that is set wins over `.env`: give it the value or unset it, then run the command again."
+        );
+    }
+    // Before the lock below: this reads the file.
+    let empty_line = value(name).is_some_and(|value| value.is_empty());
     let state = state();
     let (asked, forbidden) = told(&state);
     let has_file = state
@@ -221,14 +281,18 @@ pub fn hint(reference: &str) -> String {
         .as_ref()
         .is_some_and(|folder| folder.join(FILE).is_file());
     if forbidden {
-        "Set it, then run the command again.".to_owned()
+        format!("Set {it}, then run the command again.")
     } else if state.shared && !asked && has_file {
         format!(
-            "Set it, then run the command again. `.env` is not read while the run's state is not on this machine: pass `--dotenv`, or set {}={ASKED}, to read it.",
+            "Set {it}, then run the command again. `.env` is not read while the run's state is not on this machine: pass `--dotenv`, or set {}={ASKED}, to read it.",
             env::DOTENV
         )
+    } else if empty_line {
+        format!(
+            "`.env` holds {name} with no value: write the value there, then run the command again."
+        )
     } else {
-        "Set it, or write it in the project's `.env`, then run the command again.".to_owned()
+        format!("Set {it}, or write {it} in the project's `.env`, then run the command again.")
     }
 }
 
@@ -246,19 +310,41 @@ pub fn values_of(folder: &Path, names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The text of the file: `None` when there is none, `Err` when it cannot be read.
-fn text_of(path: &Path) -> Option<Result<String, ()>> {
+/// Why the file that is there is not read.
+#[derive(Debug, PartialEq, Eq)]
+enum Unread {
+    /// A directory, a pipe or a device: opening a pipe would wait for a writer.
+    NotAFile,
+    /// It cannot be looked at, opened or read.
+    Refused(std::io::ErrorKind),
+    TooLarge,
+    NotText,
+}
+
+/// The text of the file: `None` when there is none, `Err` when it is not read.
+fn text_of(path: &Path) -> Option<Result<String, Unread>> {
+    let refused = |error: std::io::Error| match error.kind() {
+        std::io::ErrorKind::NotFound => None,
+        kind => Some(Err(Unread::Refused(kind))),
+    };
+    // Looked at before it is opened.
+    match std::fs::metadata(path) {
+        Ok(found) if !found.is_file() => return Some(Err(Unread::NotAFile)),
+        Ok(_) => {}
+        Err(error) => return refused(error),
+    }
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(_) => return Some(Err(())),
+        Err(error) => return refused(error),
     };
-    let mut text = String::new();
-    let read = file.take(MAX_FILE_BYTES + 1).read_to_string(&mut text);
-    Some(match read {
-        Ok(_) if text.len() as u64 <= MAX_FILE_BYTES => Ok(text),
-        _ => Err(()),
-    })
+    let mut bytes = Vec::new();
+    if let Err(error) = file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes) {
+        return refused(error);
+    }
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Some(Err(Unread::TooLarge));
+    }
+    Some(String::from_utf8(bytes).map_err(|_| Unread::NotText))
 }
 
 /// Read the file, saying on stderr what is wrong with it: a line by its number, never its
@@ -267,8 +353,19 @@ fn load(path: &Path) -> BTreeMap<String, String> {
     let shown = path.display();
     let text = match text_of(path) {
         Some(Ok(text)) => text,
-        Some(Err(())) => {
-            eprintln!("Warning: {shown} cannot be read as text of at most 1 MiB.");
+        Some(Err(why)) => {
+            eprintln!(
+                "Warning: {shown} {}",
+                match why {
+                    Unread::NotAFile => "is not a regular file, so it is not read.".to_owned(),
+                    Unread::Refused(std::io::ErrorKind::PermissionDenied) =>
+                        "cannot be opened: permission denied. `chmod 600` lets its owner read it."
+                            .to_owned(),
+                    Unread::Refused(kind) => format!("cannot be read: {kind}."),
+                    Unread::TooLarge => "is larger than 1 MiB, so it is not read.".to_owned(),
+                    Unread::NotText => "is not UTF-8 text, so it is not read.".to_owned(),
+                }
+            );
             return BTreeMap::new();
         }
         None => return BTreeMap::new(),

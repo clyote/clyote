@@ -24,6 +24,7 @@ pub(crate) mod inspect;
 pub(crate) mod kinds;
 pub(crate) mod list;
 pub(crate) mod manifest;
+mod needed;
 mod notify;
 pub(crate) mod nulls;
 pub(crate) mod open;

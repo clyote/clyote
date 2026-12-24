@@ -379,3 +379,20 @@ fn recording_secrets_remember_values_and_never_rotate_and_replay_secrets_answer_
         .unwrap();
     assert_eq!(value.value, REDACTED);
 }
+
+/// A run checks that each value it read carries a version of the secret it asked for, and a
+/// replay reads through the same check.
+#[test]
+fn replay_secrets_answer_a_version_that_the_reference_accepts() {
+    for reference in [
+        "env:ANY",
+        "projects/p/secrets/s/versions/latest",
+        "projects/p/secrets/s/versions/7",
+    ] {
+        let value = ReplaySecrets
+            .access(reference, Duration::from_secs(1))
+            .unwrap();
+        crate::secrets::validate_pin(reference, &value.version)
+            .unwrap_or_else(|_| panic!("{reference}: {}", value.version));
+    }
+}

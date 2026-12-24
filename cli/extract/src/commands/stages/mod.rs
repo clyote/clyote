@@ -407,6 +407,29 @@ pub(crate) fn run(
             }
         }
     }
+    // Every secret the run and its stages read is looked at before the first request, so that a
+    // stage's missing key does not stop the run after the extraction has committed. A run of a
+    // part reads the committed rows and not the source.
+    let running: Vec<(Tool, &str)> = stages
+        .listed(args)
+        .filter(|step| stages.runs(step, args))
+        .map(|step| (step.tool, step.id.as_str()))
+        .collect();
+    let reads_source = stages.extracts(args) || stages.in_place;
+    if let Some(failure) = super::needed::to_run(Some(pipeline), reads_source, &running) {
+        let code = "CLY-SECRET-BACKEND-UNAVAILABLE";
+        crate::commands::notify::not_started(code);
+        host.telemetry
+            .record_start_failure(result::start_failure_class(code, true));
+        return result::start_failed(
+            console,
+            args.json,
+            None,
+            args.idempotency_key.as_deref(),
+            code,
+            Some(failure),
+        );
+    }
     let mut key = None;
     let mut extraction = None;
     let mut tail = Tail::default();

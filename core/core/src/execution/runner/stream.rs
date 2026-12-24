@@ -621,6 +621,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     self.plan.secret_references(),
                     stream.auth.is_none(),
                 );
+                execution::credentials::unsendable(
+                    error,
+                    self.plan.secret_references(),
+                    &self.config,
+                );
             })
     }
 

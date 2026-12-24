@@ -50,6 +50,16 @@ impl HttpPort for GuardedHttp<'_> {
         self.inner.send(request, max_bytes, timeout)
     }
 
+    fn send_for_token(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse> {
+        check(&self.hosts, request)?;
+        self.inner.send_for_token(request, max_bytes, timeout)
+    }
+
     fn send_streaming(
         &mut self,
         request: &HttpRequest,
@@ -123,6 +133,16 @@ impl HttpPort for GuardedFork {
     ) -> Result<HttpResponse> {
         check(&self.hosts, request)?;
         self.inner.send(request, max_bytes, timeout)
+    }
+
+    fn send_for_token(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse> {
+        check(&self.hosts, request)?;
+        self.inner.send_for_token(request, max_bytes, timeout)
     }
 
     fn send_streaming(

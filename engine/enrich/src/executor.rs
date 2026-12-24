@@ -152,6 +152,8 @@ pub enum StopReason {
     Unreachable,
     /// The provider refused the credentials.
     Auth,
+    /// The secret reference of the model's key could not be read, so nothing was sent.
+    KeyUnreadable,
     /// The provider has no model of this name, so no row can succeed.
     ModelNotFound(String),
     /// The provider refuses this model or the form of the request, so no row can succeed.
@@ -176,6 +178,7 @@ impl StopReason {
             Self::CircuitOpen => "circuit_open",
             Self::Unreachable => "unreachable",
             Self::Auth => "auth_failed",
+            Self::KeyUnreadable => "key_unreadable",
             Self::ModelNotFound(_) => "model_not_found",
             Self::RequestRejected(_) => "request_rejected",
             Self::Cache(_) => "cache_failed",
