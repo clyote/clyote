@@ -51,6 +51,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- The progress line and the events of a run name the stream that was read when a stream before it in the manifest is not selected. Before, they gave its number, or the name of another stream.
 - A run into DuckDB names the committed table as a query takes it, `clyote_orders`; before, it printed `clyote.clyote_orders`, a schema the file does not have.
 - The result of `run` says what was read where the stream holds more: `755 records` after reading one record is now `1 record read, 755 in the table` (or `in the files written`).
 - `clyote export --jsonl | head` and other commands whose reader closes the pipe end quietly, with their own exit code. Before, `export` failed with `export_output_failed` and others could end with `clyote_panic`.
