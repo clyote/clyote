@@ -228,6 +228,25 @@ pub(crate) fn check_destination(
         .map_err(|failure| failure.to_string().trim_end().to_owned())?;
     let destination: serde_json::Value = serde_json::from_slice(&loaded.destination_bytes)
         .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID".to_owned())?;
+    // The access check writes nothing and reads no control record, so a destination with no place
+    // for them would be called reachable and then refused by the run.
+    if clyote_core::destinations::control_place_missing(
+        &loaded.destination_type,
+        &loaded.destination_bytes,
+        std::env::var(clyote_core::product::env::CONTROL_BUCKET)
+            .ok()
+            .as_deref(),
+    ) {
+        return Err(clyote_core::ValidationFailure(vec![clyote_core::diagnostic(
+            clyote_core::destinations::CONTROL_PLACE_REQUIRED,
+            "pipeline",
+            "/destination",
+            "This destination holds rows only and no place for the control records is given.",
+        )])
+        .to_string()
+        .trim_end()
+        .to_owned());
+    }
     let mut not_checked = NotChecked::new();
     if reach(pipeline, &loaded.destination_type, destination, timeout)? == Access::NotChecked {
         not_checked.push(None);

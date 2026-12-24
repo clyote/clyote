@@ -575,6 +575,12 @@ fn control_failure(
                 "destination_type": loaded.destination_type,
             }))
         }
+        ControlOpenError::Invalid(
+            code @ (clyote_core::destinations::CONTROL_PLACE_REQUIRED | "control_bucket_invalid"),
+        ) => {
+            note_failure(stage::OPEN, code);
+            Failure::refused(json!({"code": code}))
+        }
         ControlOpenError::Invalid(_) => {
             note_failure(stage::OPEN, "CLY-CONFIGURATION-INVALID");
             Failure::refused(json!({"code": "CLY-CONFIGURATION-INVALID"}))

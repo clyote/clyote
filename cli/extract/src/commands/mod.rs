@@ -260,6 +260,13 @@ pub(crate) fn pipeline_control_bucket(
 ) -> Result<Option<String>, &'static str> {
     let destination_type = &loaded.destination_type;
     let bytes = &loaded.destination_bytes;
+    if clyote_core::destinations::control_place_missing(
+        destination_type,
+        bytes,
+        configured.as_deref(),
+    ) {
+        return Err(clyote_core::destinations::CONTROL_PLACE_REQUIRED);
+    }
     if clyote_core::destinations::declared_place(destination_type, bytes).is_none() {
         return destination_control_bucket(destination_type, configured)
             .map_err(|ControlBucketInvalid| "control_bucket_invalid");

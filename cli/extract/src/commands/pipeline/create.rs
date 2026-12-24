@@ -152,6 +152,8 @@ struct Done {
     notes: Vec<String>,
     /// What the command's own choices will do that a person may not want.
     warnings: Vec<String>,
+    /// The destination holds rows only, and the Pipeline has no `control` block.
+    needs_control_place: bool,
     /// With `--plan`: the Pipeline document that was not written.
     planned: Option<String>,
     /// The references written for required secrets nobody gave.
@@ -1162,7 +1164,18 @@ fn create(
         })
         .into_iter()
         .collect();
+    let needs_control_place = destination_side
+        .as_ref()
+        .and_then(|side| clyote_core::destinations::registered(&side.id))
+        .is_some_and(|registered| {
+            registered
+                .contract
+                .configured_control_bucket_type()
+                .is_some()
+        })
+        && !destination_block.config.contains_key("control");
     Ok(Done {
+        needs_control_place,
         name: id,
         source: source_id,
         destination: args.destination,

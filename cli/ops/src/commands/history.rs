@@ -171,6 +171,9 @@ fn open_history_control(
             "code": clyote_core::destinations::OPERATION_UNSUPPORTED,
             "destination_type": loaded.destination_type,
         }),
+        clyote_core::destinations::ControlOpenError::Invalid(
+            code @ (clyote_core::destinations::CONTROL_PLACE_REQUIRED | "control_bucket_invalid"),
+        ) => serde_json::json!({"code": code}),
         clyote_core::destinations::ControlOpenError::Invalid(_) => {
             serde_json::json!({"code": "CLY-CONFIGURATION-INVALID"})
         }

@@ -468,7 +468,10 @@ fn check_control_store(loaded: &clyote_core::ValidatedConfiguration) -> Result<(
         std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok(),
     ) {
         Ok(_) => Ok(()),
-        Err(code @ clyote_core::destinations::CONTROL_CONFLICT) => Err(
+        Err(
+            code @ (clyote_core::destinations::CONTROL_CONFLICT
+            | clyote_core::destinations::CONTROL_PLACE_REQUIRED),
+        ) => Err(
             clyote_core::diagnostic_registry::with_hint(serde_json::json!({ "code": code }))
                 .to_string(),
         ),
