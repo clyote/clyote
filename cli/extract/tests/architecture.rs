@@ -321,6 +321,11 @@ const ALLOWED_EDGES: &[(&str, &str, &str)] = &[
         "permanent: Databricks uses the shared hardened HTTP builder",
     ),
     (
+        "clyote-local",
+        "clyote-object-store",
+        "permanent: the local destination publishes its readable folders with the publication of the shared object store, over files",
+    ),
+    (
         "clyote-gcs",
         "clyote-object-store",
         "permanent: the Cloud Storage destination runs the shared object store, which is generic over the storage client port",

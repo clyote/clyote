@@ -596,6 +596,65 @@ pub trait PublishedObjectPort {
     }
 }
 
+/// A publication port chosen at run time, as a destination's type chooses it.
+impl<P: PublishedObjectPort + ?Sized> PublishedObjectPort for Box<P> {
+    fn copy_create_only(
+        &mut self,
+        source: &ObjectRef,
+        name: &str,
+        timeout: Duration,
+    ) -> Result<Option<u64>, CommitError> {
+        (**self).copy_create_only(source, name, timeout)
+    }
+
+    fn holds_exactly(
+        &mut self,
+        name: &str,
+        bytes: u64,
+        sha256: &str,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        (**self).holds_exactly(name, bytes, sha256, timeout)
+    }
+
+    fn list_published(
+        &mut self,
+        prefix: &str,
+        max_objects: usize,
+        timeout: Duration,
+    ) -> Result<Vec<StagedListing>, CommitError> {
+        (**self).list_published(prefix, max_objects, timeout)
+    }
+
+    fn delete_published(
+        &mut self,
+        name: &str,
+        generation: u64,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        (**self).delete_published(name, generation, timeout)
+    }
+
+    fn read_published(
+        &mut self,
+        name: &str,
+        generation: u64,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, CommitError> {
+        (**self).read_published(name, generation, max_bytes, timeout)
+    }
+
+    fn put_create_only(
+        &mut self,
+        name: &str,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<u64, CommitError> {
+        (**self).put_create_only(name, bytes, timeout)
+    }
+}
+
 impl<C: crate::StorageClient> PublishedObjectPort for crate::ObjectStore<C> {
     fn copy_create_only(
         &mut self,

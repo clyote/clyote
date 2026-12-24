@@ -156,6 +156,9 @@ pub enum RawFolderClaim {
         owner_pipeline: String,
         owner_stream: String,
     },
+    /// `<raw_path>/<raw_name>/` differs only in letter case from a folder that is there, and the
+    /// two are one folder on macOS and Windows.
+    LetterCase { folder: String, existing: String },
     /// The control store could not be read or written, or holds an unreadable marker.
     Unavailable,
 }
@@ -173,6 +176,10 @@ impl std::fmt::Display for RawFolderClaim {
             } => write!(
                 f,
                 "{RAW_FOLDER_OWNED}: the folder {folder}/ belongs to pipeline {owner_pipeline}, stream {owner_stream}; give this pipeline its own raw_path or the stream its own raw_name"
+            ),
+            Self::LetterCase { folder, existing } => write!(
+                f,
+                "{RAW_FOLDER_OWNED}: the folder {folder}/ differs only in letter case from {existing}/, which is one folder on macOS and Windows; give the pipeline its own raw_path or the stream its own raw_name"
             ),
             Self::Unavailable => f.write_str("raw_folder_claim_unavailable"),
         }

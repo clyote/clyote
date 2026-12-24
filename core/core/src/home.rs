@@ -1,6 +1,6 @@
 //! Where Clyote keeps what a person tries out on their own machine: `~/.clyote`, with `config/`
 //! (pipelines and manifests), `control/` and `data/`. `CLYOTE_CONFIG_DIR` names another folder and
-//! wins over it.
+//! wins over it. A project, a folder with `pipelines/`, keeps its own `control/` and `data/`.
 //!
 //! The folder of earlier releases, `$XDG_CONFIG_HOME/clyote` or `~/.config/clyote`, is still read
 //! while the new one holds no `config/`, with one line on stderr that says how to move it. Its
@@ -15,8 +15,8 @@ use std::sync::Once;
 
 /// The folder of the configuration bundle below a root.
 const CONFIG: &str = "config";
-/// The folder below a root where a `local` destination without a `path` keeps its stores.
-const DATA: &str = "data";
+/// The folder of a project that holds its Pipelines.
+const PIPELINES: &str = "pipelines";
 
 /// What the environment says about where the folders are. A variable that is empty is unset.
 #[derive(Clone, Debug, Default)]
@@ -191,15 +191,33 @@ impl Folders {
         root.is_absolute().then_some((root, boundary))
     }
 
-    /// The store of a `local` destination that names no `path`: `data/<pipeline id>` of the
-    /// folder Clyote writes in. `None` when there is no such folder, or for an ID that is not one
-    /// path segment.
+    /// The folder a `local` destination without a `path` writes `control/` and `data/` in, for
+    /// the Pipeline in `document`: `CLYOTE_CONFIG_DIR` when it is set; else the folder above the
+    /// `pipelines/` folder that holds the document (above `config/` when that holds `pipelines/`);
+    /// else `~/.clyote`. `None` when there is no such folder.
     #[must_use]
-    pub fn data_directory(&self, pipeline_id: &str) -> Option<PathBuf> {
-        if !crate::commit::valid_segment(pipeline_id) {
-            return None;
+    pub fn local_root(&self, document: &Path) -> Option<PathBuf> {
+        if let Some(named) = &self.config_dir {
+            let named = PathBuf::from(named);
+            return named.is_absolute().then_some(named);
         }
-        Some(self.written_root()?.0.join(DATA).join(pipeline_id))
+        let document = std::path::absolute(document).ok()?;
+        // The folder of the document as the file system spells it, so that one project is one
+        // folder however it was named. A Pipeline checked before it is written has none yet.
+        let folder = document.parent()?;
+        let folder =
+            std::fs::canonicalize(folder).unwrap_or_else(|_| crate::candidate::resolved(folder));
+        let project = folder
+            .ancestors()
+            .find(|ancestor| ancestor.file_name().is_some_and(|name| name == PIPELINES))
+            .and_then(Path::parent);
+        match project {
+            Some(above) if above.file_name().is_some_and(|name| name == CONFIG) => {
+                above.parent().map(Path::to_path_buf)
+            }
+            Some(above) => Some(above.to_path_buf()),
+            None => self.written_root().map(|(root, _)| root),
+        }
     }
 
     /// For a path inside the folder Clyote writes in, the folder no symbolic link may leave. A

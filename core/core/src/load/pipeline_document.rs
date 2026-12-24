@@ -659,7 +659,7 @@ fn merged_from_blocks(
     let has_destination = destination_type.is_some();
     let destination_type = destination_type.unwrap_or_default();
     let mut merged = merge_pipeline_blocks(&pipeline, &destination_type);
-    super::destination_settings::default_settings(&pipeline, &mut merged.destination);
+    super::destination_settings::default_settings(&pipeline, Some(path), &mut merged.destination);
     let destination_bytes = canonical(&merged.destination)?;
     crate::secrets::dotenv::destination(&destination_type, merged.destination.get("control"));
     // The destination's own document does not exist: its relative `path` of a local destination
@@ -958,7 +958,7 @@ fn stage_destination(
     let pipeline = json!({"destination": block});
     let mut destination = merge_pipeline_blocks(&pipeline, &connector).destination;
     // A stage is written by its Pipeline, so a default of the destination is that Pipeline's.
-    super::destination_settings::default_settings(whole, &mut destination);
+    super::destination_settings::default_settings(whole, Some(document_path), &mut destination);
     crate::secrets::dotenv::destination(&connector, destination.get("control"));
     let bytes = canonical(&destination)?;
     super::destination_settings::parse_destination(&bytes, document_path).map_err(|failure| {

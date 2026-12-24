@@ -89,12 +89,12 @@ fn the_gcs_and_iceberg_fields_are_not_local_fields() {
 }
 
 #[test]
-fn the_specification_asks_for_a_path_and_no_bucket() {
+fn the_specification_asks_for_no_bucket_and_no_path() {
     let spec = LocalDestinationContract.specification().unwrap();
     let schema = &spec["connection_specification"];
     assert_eq!(
         schema["required"],
-        json!(["type", "path", "format", "write_mode", "schema"])
+        json!(["type", "format", "write_mode", "schema"])
     );
     assert!(schema["properties"].get("bucket").is_none());
     assert!(schema["properties"].get("iceberg").is_none());
@@ -155,4 +155,54 @@ fn a_relative_path_is_bound_to_the_document_and_parent_traversal_is_refused() {
             "{invalid}"
         );
     }
+}
+
+#[test]
+fn a_destination_without_a_path_keeps_control_and_data_in_the_project() {
+    let project = std::env::temp_dir().join(format!("clyote-local-root-{}", std::process::id()));
+    let document = project.join("pipelines/orders/pipeline.yaml");
+    std::fs::create_dir_all(document.parent().unwrap()).unwrap();
+    // `CLYOTE_CONFIG_DIR` wins over the project, when the test's environment sets it.
+    let root = clyote_core::home::Folders::of_process()
+        .local_root(&document)
+        .unwrap();
+    let mut destination = json!({"type": "local", "format": "parquet"});
+    LocalDestinationContract.default_settings("orders", Some(&document), &mut destination);
+    assert_eq!(
+        destination["path"],
+        root.join("control/orders").to_str().unwrap()
+    );
+    assert_eq!(destination["data_root"], root.to_str().unwrap());
+    assert_eq!(destination["layout"], "flat_parts");
+    assert!(LocalDestinationContract.files_in_data_folders(&destination));
+    assert!(
+        LocalDestinationContract
+            .validate(&destination, &[])
+            .is_empty()
+    );
+    let mut staging = json!({"type": "local", "format": "parquet", "layout": "staging"});
+    LocalDestinationContract.default_settings("orders", Some(&document), &mut staging);
+    assert_eq!(staging["layout"], "staging");
+    // A written path means what it did before: nothing is added.
+    let mut written = json!({"type": "local", "path": "data"});
+    LocalDestinationContract.default_settings("orders", Some(&document), &mut written);
+    assert_eq!(written, json!({"type": "local", "path": "data"}));
+    assert!(!LocalDestinationContract.files_in_data_folders(&written));
+    std::fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
+fn a_data_root_that_is_not_the_stores_is_refused() {
+    let mut chosen = document();
+    chosen["data_root"] = json!("/srv/elsewhere");
+    assert_eq!(
+        codes(&chosen),
+        [("CLY-DESTINATION-PATH-INVALID", "/data_root".to_owned())]
+    );
+    let mut layout = document();
+    layout["layout"] = json!("tables");
+    assert_eq!(
+        codes(&layout),
+        [("CLY-DESTINATION-LAYOUT-INVALID", "/layout".to_owned())]
+    );
 }

@@ -1884,7 +1884,7 @@ FROM pokemon"#;
             self.spent.0.lock().unwrap().push((got, started.elapsed()));
             // What the production publication does when its store gave no answer in time.
             manifest.publication_warnings.push(
-                "Flat parts publication pending (storage_failed). A later successful run can finish publishing the current raw view."
+                "Flat parts publication pending (storage_failed). A later successful run can finish publishing the current view."
                     .to_owned(),
             );
         }

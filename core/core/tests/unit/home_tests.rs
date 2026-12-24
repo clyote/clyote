@@ -25,8 +25,8 @@ fn the_root_is_the_folder_under_home_and_nothing_is_created() {
     assert_eq!(found.notice(), None);
     assert!(!home.join(".clyote").exists());
     assert_eq!(
-        folders(None, Some(&home), None).data_directory("orders"),
-        Some(home.join(".clyote/data/orders"))
+        folders(None, Some(&home), None).local_root(&home.join("orders/pipeline.yaml")),
+        Some(home.join(".clyote"))
     );
 }
 
@@ -39,8 +39,8 @@ fn the_named_folder_wins_and_holds_the_data_too() {
     assert_eq!(folders.config_root().path, named);
     assert_eq!(folders.config_root().notice(), None);
     assert_eq!(
-        folders.data_directory("orders"),
-        Some(named.join("data/orders"))
+        folders.local_root(&home.join("project/pipelines/orders/pipeline.yaml")),
+        Some(named.clone())
     );
     assert_eq!(
         folders.boundary_of(&named.join("data/orders")),
@@ -101,21 +101,51 @@ fn the_former_folder_under_xdg_is_the_one_read() {
 fn without_a_home_folder_the_former_rule_stands() {
     let none = folders(None, None, None);
     assert_eq!(none.config_root().path, PathBuf::from(".config/clyote"));
-    assert_eq!(none.data_directory("orders"), None);
+    assert_eq!(
+        none.local_root(Path::new("/srv/orders/pipeline.yaml")),
+        None
+    );
     let xdg = folders(None, None, Some(Path::new("/srv/xdg")));
     assert_eq!(xdg.config_root().path, PathBuf::from("/srv/xdg/clyote"));
-    assert_eq!(xdg.data_directory("orders"), None);
+    assert_eq!(xdg.local_root(Path::new("/srv/orders/pipeline.yaml")), None);
 }
 
 #[test]
 fn a_folder_that_is_not_absolute_holds_no_data() {
     assert_eq!(
-        folders(Some(Path::new("here")), None, None).data_directory("orders"),
+        folders(Some(Path::new("here")), None, None)
+            .local_root(Path::new("/srv/pipelines/orders/pipeline.yaml")),
         None
     );
+}
+
+#[test]
+fn a_project_keeps_its_data_above_its_pipelines_folder() {
+    let home = home("project");
+    let folders = folders(None, Some(&home), None);
+    let project = std::fs::canonicalize(&home).unwrap().join("shop");
+    std::fs::create_dir_all(project.join("pipelines/orders")).unwrap();
+    for document in [
+        project.join("pipelines/orders/pipeline.yaml"),
+        project.join("pipelines/orders.yaml"),
+        // Not written yet, as `create pipeline` checks it.
+        project.join("pipelines/customers/pipeline.yaml"),
+    ] {
+        assert_eq!(
+            folders.local_root(&document),
+            Some(project.clone()),
+            "{}",
+            document.display()
+        );
+    }
+    std::fs::create_dir_all(project.join("config/pipelines/orders")).unwrap();
     assert_eq!(
-        folders(None, Some(Path::new("/home/a")), None).data_directory("../x"),
-        None
+        folders.local_root(&project.join("config/pipelines/orders/pipeline.yaml")),
+        Some(project.clone())
+    );
+    assert_eq!(
+        folders.local_root(&project.join("orders/pipeline.yaml")),
+        Some(home.join(".clyote"))
     );
 }
 

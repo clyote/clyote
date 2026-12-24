@@ -1590,6 +1590,7 @@ version = "0.3.3"
 dependencies = [
  "chrono",
  "clyote-core",
+ "clyote-object-store",
  "hex",
  "jsonschema",
  "serde_json",
@@ -1815,6 +1816,7 @@ dependencies = [
  "clyote-gcs-client",
  "clyote-iceberg",
  "clyote-local",
+ "clyote-object-store",
  "clyote-pubsub",
  "clyote-secret-manager",
  "ctrlc",

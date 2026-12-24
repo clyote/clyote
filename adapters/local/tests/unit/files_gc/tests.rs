@@ -163,6 +163,7 @@ impl Fixture {
             raw_path: CONN,
             file_streams: &streams,
             selected_keys: &selected,
+            data_root: None,
         };
         self.store.collect_file_garbage(
             target,

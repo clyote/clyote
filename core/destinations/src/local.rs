@@ -1,10 +1,11 @@
 //! The local runtime: one run through the core's commit protocol, staging Avro or Parquet objects
 //! with the configured format adapter into a directory. The control state and the objects share the
-//! destination's directory, and the run path is the one the GCS runtime uses.
+//! destination's directory, and the run path is the one the GCS runtime uses. After the commit the
+//! readable folders follow, `<root>/data/<pipeline>/<table>/` for a destination without a `path`.
 use std::path::PathBuf;
 use std::time::Duration;
 
-use clyote_core::commit::{RunManifest, TerminalStatus};
+use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
     Access, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets,
     Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, StoreAccess, StoreRefusal,
@@ -13,7 +14,7 @@ use clyote_core::destinations::{
 use clyote_local::{LocalObjectStore, local_run_manifest_uri, valid_local_path};
 use serde_json::Value;
 
-use clyote_runtime::object::run_with_ports;
+use clyote_runtime::object::{events_prepare_run, publish_after_run, run_with_ports};
 
 use crate::failure::{
     component::LOCAL as COMPONENT, noted, noted_code, noted_commit, refused, step,
@@ -56,10 +57,18 @@ impl DestinationRuntime for LocalRuntime {
             .expect("validated local destination");
         // The directory is the destination's data namespace, and it holds the control state too:
         // `control_bucket` never names another store for this type.
-        let objects =
+        let mut objects =
             open(&destination.bucket).map_err(|code| refused(COMPONENT, step::STORE_OPEN, code))?;
         let mut control = objects.clone();
-        run_with_ports(
+        // Landed files lie beside the readable tables, not in the control directory.
+        if let Some(root) = clyote_runtime::flat_parts::data_root(loaded) {
+            objects = objects.with_files_root(root);
+        }
+        #[allow(clippy::let_unit_value)]
+        let events_before =
+            events_prepare_run(&mut control, &loaded.pipeline_id, &loaded.destination_bytes)
+                .map_err(RunFailure::Execution)?;
+        let mut manifest = run_with_ports(
             loaded,
             run_id,
             attempt_id,
@@ -74,7 +83,9 @@ impl DestinationRuntime for LocalRuntime {
             clyote_core::commit::object_run_lease_policy(deadline_seconds)
                 .map_err(noted_commit(COMPONENT, step::LEASE_POLICY))?,
         )
-        .map_err(noted(COMPONENT, step::RUN))
+        .map_err(noted(COMPONENT, step::RUN))?;
+        publish_after_run(&mut control, loaded, &mut manifest.0, run_id, events_before);
+        Ok(manifest)
     }
 
     fn opens_store(&self) -> bool {
@@ -98,8 +109,8 @@ impl DestinationRuntime for LocalRuntime {
         Ok(Some(DestinationStore::new(store).in_directory(root)))
     }
 
-    /// A repair of a local directory is a run that commits each window: the directory has no raw
-    /// folder to publish to afterwards, so the commit is all there is.
+    /// A repair of a local directory is a run that commits each window, and a `flat_parts`
+    /// table's folder follows the commit pointer window by window.
     fn repair_support(
         &self,
         _loaded: &clyote_core::ValidatedConfiguration,
