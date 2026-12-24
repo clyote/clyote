@@ -66,7 +66,6 @@ pub(super) fn example_note(kind: &str, document: &Value, manifest: &Path) -> Opt
     })
 }
 
-/// Whether the values of the type choose between whole tables and only changes.
 /// A streaming stream, such as a webhook, is read incrementally and no other way: that is its mode
 /// when neither `--mode` nor a `NAME:MODE` chose one.
 pub(super) fn read_streaming_incrementally(
@@ -93,6 +92,7 @@ pub(super) fn read_streaming_incrementally(
     }
 }
 
+/// Whether the values of the type choose between whole tables and only changes.
 pub(super) fn offers_changes(schema: &Value) -> bool {
     schema["properties"]["replication_method"]["enum"]
         .as_array()
