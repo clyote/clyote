@@ -647,6 +647,50 @@ fn gcs_matches_the_golden_directory_and_the_modeline_resolves() {
     assert_eq!(files(&repo), files(&second.repo()));
 }
 
+#[test]
+fn a_new_folder_named_without_a_leading_dot_is_created() {
+    let workspace = Workspace::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["create", "pipeline", "--dir", "repo"])
+        .args(workspace.local())
+        .arg("--yes")
+        .current_dir(&workspace.0)
+        .env_remove("CLYOTE_CONFIG_DIR")
+        .output()
+        .unwrap();
+    success(&output);
+    assert!(
+        workspace
+            .repo()
+            .join("pipelines/pokemon/pipeline.yaml")
+            .is_file()
+    );
+}
+
+/// A project of an earlier release takes another Pipeline: its lock and schemas are brought up to
+/// this release.
+#[test]
+fn a_project_of_an_earlier_release_takes_another_pipeline() {
+    let workspace = Workspace::new();
+    success(&workspace.run_local(&["--yes"]));
+    let lock_path = workspace.repo().join("product.lock");
+    let written = std::fs::read(&lock_path).unwrap();
+    let mut lock: Value = serde_json::from_slice(&written).unwrap();
+    lock["clyote_version"] = "0.3.1".into();
+    lock["schemas_sha256"] = "0".repeat(64).into();
+    std::fs::write(&lock_path, lock.to_string()).unwrap();
+    let schema = workspace.repo().join("schemas/clyote-pipeline.schema.json");
+    let shipped = std::fs::read(&schema).unwrap();
+    std::fs::write(&schema, "{}").unwrap();
+    let mut flags = workspace.local();
+    flags[2] = "second".into();
+    flags.push("--yes".into());
+    let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
+    success(&workspace.create(&flags));
+    assert_eq!(std::fs::read(&schema).unwrap(), shipped);
+    assert_eq!(std::fs::read(&lock_path).unwrap(), written);
+}
+
 /// `--all --mode incremental` writes `append`; a stream without a cursor is read in full, so its
 /// rows are added again on every run. The command names those streams and what to change.
 #[test]
@@ -1487,6 +1531,29 @@ fn the_address_of_a_list_becomes_a_source_a_pipeline_and_a_sample_in_one_command
     success(&validate(
         &workspace.repo().join("pipelines/orders/pipeline.yaml"),
     ));
+}
+
+#[cfg(feature = "duckdb")]
+#[test]
+fn a_duckdb_database_of_another_name_is_ignored_by_git() {
+    let workspace = Workspace::new();
+    success(&workspace.create(&[
+        "--source",
+        "pokeapi",
+        "pokemon",
+        "--destination",
+        "duckdb",
+        "--destination-value",
+        "path=warehouse.db",
+        "--stream",
+        "pokemon",
+        "--yes",
+    ]));
+    let ignored = std::fs::read_to_string(workspace.repo().join(".gitignore")).unwrap();
+    for name in ["warehouse.db", "warehouse.db.wal"] {
+        let line = format!("pipelines/pokemon/{name}");
+        assert!(ignored.lines().any(|held| held == line), "{ignored}");
+    }
 }
 
 #[test]

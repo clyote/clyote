@@ -179,7 +179,8 @@ fn text(problems: &[Problem]) -> String {
         .join("\n")
 }
 
-/// A selection of every stream the manifest declares; one without a schema is read as an open object.
+/// A selection of every stream the manifest declares. The source loader takes no `schema` in it:
+/// that says how a stream is written, and `read_pipeline_source` leaves it out too.
 fn every_stream(document: &Value) -> Vec<Value> {
     document["streams"]
         .as_array()
@@ -193,9 +194,6 @@ fn every_stream(document: &Value) -> Vec<Value> {
             });
             if let Some(namespace) = declared["namespace"].as_str() {
                 selected["namespace"] = json!(namespace);
-            }
-            if declared.get("schema").is_none() {
-                selected["schema"] = json!({"type": "object"});
             }
             Some(selected)
         })

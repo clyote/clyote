@@ -123,3 +123,31 @@ fn a_failing_command_names_its_code_on_stderr_and_keeps_stdout_for_the_json_docu
     }
     assert!(violations.is_empty(), "{}", violations.join("\n"));
 }
+
+/// Both sides of `check` load the Pipeline: what stops the load is said once.
+#[test]
+fn check_says_once_why_a_pipeline_does_not_load() {
+    let dir = std::env::temp_dir().join(format!("clyote-check-once-{}", std::process::id()));
+    let folder = dir.join("pipelines/once");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("pipeline.yaml"),
+        "api_version: clyote/v1\nkind: pipeline\nid: once\nextract:\n  source:\n    manifest: nosuch\n  destination:\n    manifest: local\n    config:\n      format: parquet\n      path: data\n  streams:\n    - name: nosuch\n      sync_mode: full_refresh\n  output:\n    write_mode: overwrite\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["check", "-s", "pipelines/once/pipeline.yaml"])
+        .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+        .current_dir(&dir)
+        .stdin(Stdio::null())
+        .output()
+        .expect("run clyote");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert_eq!(
+        stderr.matches("CLY-MANIFEST-NOT-FOUND [").count(),
+        1,
+        "{stderr}"
+    );
+}

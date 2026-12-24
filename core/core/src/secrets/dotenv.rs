@@ -294,16 +294,29 @@ fn hint_of(name: &str, several: bool) -> String {
         format!("Set {it}, then run the command again.")
     } else if state.shared && !asked {
         // Said with or without a file: one written now would not be read either.
-        format!(
-            "Set {it}, then run the command again. `.env` is not read while the run's state is not on this machine: to write {it} there instead, pass `--dotenv` or set {}={ASKED}.",
-            env::DOTENV
-        )
+        unread_here(it, listed().is_some())
     } else if empty_line {
         format!(
             "`.env` holds {name} with no value: write the value there, then run the command again."
         )
     } else {
         format!("Set {it}, or write {it} in the project's `.env`, then run the command again.")
+    }
+}
+
+/// What to do where `.env` is not read because the run's state is not on this machine. A command
+/// the MCP server started has no option to pass: the person changes the server's entry.
+fn unread_here(it: &str, of_the_server: bool) -> String {
+    let setting = format!("{}={ASKED}", env::DOTENV);
+    if of_the_server {
+        format!(
+            "Set {it} in the `env` of the MCP server's entry, keep `--secret-env NAME`, then restart the server. `.env` is not read while the run's state is not on this machine: to read it there, set {setting} in that `env` and add `--pass-env {}`.",
+            env::DOTENV
+        )
+    } else {
+        format!(
+            "Set {it}, then run the command again. `.env` is not read while the run's state is not on this machine: to write {it} there instead, pass `--dotenv` or set {setting}."
+        )
     }
 }
 

@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-993 codes in 116 families.
+996 codes in 116 families.
 
 ## adapter
 
@@ -555,6 +555,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-WAIT-EXCEEDS-BUDGET` | A backoff or API-budget wait does not fit the retry-delay budget or the time left before the run deadline. | Raise limits.max_retry_delay_seconds or limits.deadline_seconds, or run again after the rate limit of the source has reset. |
 | `CLY-EXECUTION-WAIT-EXCEEDS-MAXIMUM` | A server-directed wait reached the strategy's max_waiting_time_in_seconds, so the run stops instead of waiting. | Raise max_waiting_time_in_seconds of the strategy, or run again after the wait the source asks for. |
 | `CLY-EXECUTION-XML-NAME-COLLISION` | An xml decoder with namespaces: strip met two names that become equal once their prefixes are dropped (a:id and b:id), so it refuses the body. | Set namespaces: keep to read the names as written, or ask the endpoint for a response whose names differ without their prefixes. A retry fails the same way. |
+| `deadline_invalid` | The time limit of the run is shorter than 20 seconds, so it did not start. | Set limits.deadline_seconds of the Pipeline to 20 or more. |
 | `empty_overwrite_rejected` | A run that replaces data read no record for a selected stream, so nothing was changed. | Check the source and its filters. To allow an empty overwrite, set reject_empty_overwrite to false in the destination. |
 | `enrich_invalid` | The enrich stage was refused before it started. | Run validate on the pipeline and fix the diagnostics of the stage. |
 | `execution_failed` | The run failed while it ran. Its cause, events and run record name the component, the diagnostic and any HTTP status. | Fix what the diagnostic and the status name, then run again. |
@@ -1200,6 +1201,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-REPAIR-WINDOW-INVALID` | A repair's --from or --to is not an RFC 3339 instant or a date, or --from is not before --to, so the repair stops before its first request. | Give two instants, --from first. |
 | `CLY-REPAIR-WINDOW-UNALIGNED` | A repair's --from or --to cannot be written exactly in the cursor's format, so the repair stops before its first request. | Use the instants the message names. |
 | `CLY-REPAIR-WRITE-MODE-UNSUPPORTED` | A repair names a stream whose write mode is not append or append_deduped, which this release does not repair. | Run the pipeline. |
+| `low_ratio_invalid` | The --low-ratio of a repair is negative or not a number, so nothing was planned. | Pass a --low-ratio of 0 or more, or leave it out. |
+| `max_runs_invalid` | The --max-runs of a repair is outside 1 to 1000, so nothing ran. | Pass a --max-runs from 1 to 1000. |
 
 ## repartition
 
@@ -1362,16 +1365,16 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SOURCE-DEDUPLICATION-REQUIRED` | A source that can deliver a record again needs each selected stream written with a deduplicating mode keyed only on its record column. | Set write_mode to append_deduped for the stream, with the record column as its only primary key. |
 | `CLY-SOURCE-HTTP` | A source HTTP request failed; the message gives its status, failure category, retry action and attempts. | Read the status, category and attempts in the message: fix the credentials on a 401 or 403, or run again later on a 429 or a 5xx. |
 | `CLY-SOURCE-IDENTITY-INVALID` | source_identity must be 1 to 128 ASCII letters, digits, dots, hyphens, underscores, or single slashes, and never a reference to a secret. | Set source_identity to a non-secret operator label of 1 to 128 allowed characters, or omit it. |
-| `CLY-SOURCE-PULL-ARGUMENT-INVALID` | create manifest --from-registry was given an argument that is not <id> or <id>@<version> with the version as x.y.z, so nothing was fetched. | Write the id from clyote list manifests, optionally followed by @ and a version such as 0.1.0. |
+| `CLY-SOURCE-PULL-ARGUMENT-INVALID` | create manifest --from-registry was given an argument that is not <id> or <id>@<version> with the version as x.y.z, so nothing was fetched. | Write an id, or id@version such as id@0.1.0. The published ids are at https://github.com/clyote/clyote-sources. |
 | `CLY-SOURCE-PULL-HASH-MISMATCH` | A file downloaded by create manifest --from-registry does not match the SHA-256 of the index, so no file of that version was written. | Retry, or use another mirror; a file that does not verify is never installed. |
 | `CLY-SOURCE-PULL-HTTP-STATUS` | The server answered create manifest --from-registry with a status other than 200 for the index or a file of the version, so nothing was written. | Check the address in CLYOTE_SOURCES_URL, or that the version is published in the clyote-sources repository, and retry. |
-| `CLY-SOURCE-PULL-ID-UNKNOWN` | The index read by create manifest --from-registry has no manifest with the id asked for. | Run clyote list manifests to see the ids this release publishes. |
+| `CLY-SOURCE-PULL-ID-UNKNOWN` | The index read by create manifest --from-registry has no manifest with the id asked for. | See the published ids at https://github.com/clyote/clyote-sources. |
 | `CLY-SOURCE-PULL-INDEX-INVALID` | The index downloaded by create manifest --from-registry is not usable: not JSON, a bad version, digest, date or file, or a version listed twice. | Use a mirror of the clyote-sources repository, or leave CLYOTE_SOURCES_URL unset. |
 | `CLY-SOURCE-PULL-MANIFEST-INVALID` | The manifest downloaded by create manifest --from-registry matches the index but does not load, so nothing was written and the manifest is unchanged. | Upgrade Clyote, or pull an older version of the id; the message names the code and location of the first finding. |
 | `CLY-SOURCE-PULL-OFFLINE` | create manifest --from-registry could not reach the server, or was pointed at plain HTTP for a host that is not this machine, so nothing was written. | Check the network and retry, or set CLYOTE_SOURCES_URL to a mirror reachable over HTTPS. |
 | `CLY-SOURCE-PULL-REPLACE-REQUIRED` | create manifest --from-registry would replace a file of the bundle that differs from the one pulled, and --force was not given. | Run it again with --force; stored cursors are kept. The message names both versions. |
 | `CLY-SOURCE-PULL-RESPONSE-TOO-LARGE` | The index or a file answered to create manifest --from-registry is larger than the command reads (1 MiB and 4 MiB). | Use a mirror of the clyote-sources repository. |
-| `CLY-SOURCE-PULL-VERSION-UNKNOWN` | The index lists no such version of the manifest asked for, or no version at all. | Pick one of the versions the message lists, or run clyote list manifests. |
+| `CLY-SOURCE-PULL-VERSION-UNKNOWN` | The index lists no such version of the manifest asked for, or no version at all. | Pick one of the versions the message lists, or see https://github.com/clyote/clyote-sources. |
 | `CLY-SOURCE-PULL-VERSION-UNSUPPORTED` | The version asked for needs a newer Clyote than this binary, or every version of the id does. | Upgrade Clyote, or pull a version whose min_clyote this binary meets. |
 | `CLY-SOURCE-PULL-WRITE-FAILED` | create manifest --from-registry could not write the files of the version: a link or a file is in the way, the folder is not writable or the disk is full. | Remove what is in the way, or choose another --dir, and run it again. |
 | `CLY-SOURCE-TYPE-UNSUPPORTED` | Selected source type is not registered in this build. | Choose a source type this build includes, or install a build that includes the one the pipeline names. |

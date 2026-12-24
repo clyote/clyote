@@ -7,6 +7,28 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-24
+
+Claude Code shows every tool of `clyote mcp`, and a first use meets fewer dead ends.
+
+### Fixed
+
+- **Claude Code left out four tools of `clyote mcp`: `create_manifest`, `detect_pagination`, `infer_schema` and `validate`,** and `ops_repartition` with `--allow-effects`. Their input schemas had `oneOf` or `anyOf` at the top, which the Anthropic API does not accept. The rule is now a sentence in the description of the tool, and the server refuses a call that breaks it, as before. 0.3.0 to 0.3.2 have the fault. Upgrade `clyote` and restart the client: the entry that `clyote mcp install` wrote stays as it is.
+- `clyote create pipeline --dir NAME` creates a new folder that is named without `./`.
+- `clyote create pipeline` works in a project that an earlier release made. It writes `product.lock` and `schemas/` again for this release, where before it stopped with `product.lock differs`. See [Upgrading](docs/operations/upgrading.md#from-032-or-earlier-to-033).
+- The `.gitignore` that `clyote create pipeline` writes covers the DuckDB database of the Pipeline whatever its name or folder, such as `warehouse.db`.
+- `clyote detect pagination` and `clyote infer schema` take a manifest whose stream has no `schema`.
+- `clyote create manifest` names the variable of a secret that has no value, not only the code.
+- `clyote check` says once why a Pipeline does not load.
+- Over MCP, the advice for a secret with no value names what to change in the entry of the server, not `--dotenv`, which no tool has.
+- `deadline_invalid`, `low_ratio_invalid` and `max_runs_invalid`, which `clyote repair` can print, are registered: `clyote explain` knows them and they come with an action.
+- A manifest that `--from-registry` does not find sends to <https://github.com/clyote/clyote-sources>, where the published ones are.
+
+### Changed
+
+- `clyote explain CODE --json` prints one object with `code`, `meaning` and `action`. Before, it printed text.
+- The bash completions offer `--log-format`, `--verbose` and `--dotenv`.
+
 ## [0.3.2] - 2026-12-24
 
 Every connector in the release, keys from `.env`, a local model for `enrich`, and one way to name a pipeline and its parts.

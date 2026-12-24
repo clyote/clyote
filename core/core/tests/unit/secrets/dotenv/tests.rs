@@ -55,6 +55,15 @@ fn a_listed_name_is_a_whole_name() {
 }
 
 #[test]
+fn over_mcp_the_advice_is_about_the_entry_of_the_server() {
+    let text = unread_here("it", true);
+    assert!(!text.contains("--dotenv"), "{text}");
+    assert!(text.contains("`--secret-env NAME`"), "{text}");
+    assert!(text.contains("`--pass-env CLYOTE_DOTENV`"), "{text}");
+    assert!(unread_here("it", false).contains("pass `--dotenv`"));
+}
+
+#[test]
 fn a_server_masks_the_names_it_asks_for_and_no_other() {
     let folder = std::env::temp_dir().join(format!("clyote-dotenv-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();

@@ -130,6 +130,9 @@ fn look(api: &Api, id: &str, yaml: &str, report: bool) -> Result<Looked, Vec<Pro
         looked.lacking = lacking;
         return Ok(looked);
     }
+    // A read says only the code of a secret with no value: this names its variable.
+    let unset = crate::commands::needed::to_probe(&json!({ "secrets": secrets }))
+        .map(|failure| failure.to_string().trim_end().to_owned());
     let scratch = Scratch::new(id, yaml.as_bytes()).map_err(unstaged)?;
     scratch
         .write_pipeline(&config, &secrets, &names)
@@ -142,7 +145,7 @@ fn look(api: &Api, id: &str, yaml: &str, report: bool) -> Result<Looked, Vec<Pro
         let documented = api.documented.get(name).copied();
         looked
             .streams
-            .push(read(&scratch, name, documented, report).map_err(unstaged)?);
+            .push(read(&scratch, name, documented, unset.as_deref(), report).map_err(unstaged)?);
     }
     if !report && !looked.others.is_empty() {
         eprintln!(
@@ -164,6 +167,7 @@ fn read(
     scratch: &Scratch,
     name: &str,
     documented: Option<bool>,
+    unset: Option<&str>,
     report: bool,
 ) -> Result<Found, String> {
     // `--quiet` leaves out the steps, never what failed.
@@ -189,9 +193,10 @@ fn read(
     let page = match probe::read_page(&scratch.pipeline, name) {
         Ok(page) => Some(page),
         Err(why) => {
-            let why = match clyote_core::diagnostic_registry::lookup(&why) {
-                Some(entry) => format!("{why}: {}", entry.summary),
-                None => why,
+            let why = match (unset, clyote_core::diagnostic_registry::lookup(&why)) {
+                (Some(said), _) if why == "CLY-EXECUTION-SECRET" => said.to_owned(),
+                (_, Some(entry)) => format!("{why}: {}", entry.summary),
+                (_, None) => why,
             };
             failed(
                 &mut found.problems,

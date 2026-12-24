@@ -1033,14 +1033,17 @@ fn create(
     }
     let mut lock = json!({"api_version": clyote_core::product::document::API_VERSION, "clyote_version": env!("CARGO_PKG_VERSION"), "schemas_sha256": digest.finalize_hex(), "manifests": {}});
     let lock_path = args.dir.join("product.lock");
+    let mut upgraded = false;
     install::check_path(&args.dir, Path::new("product.lock")).map_err(refused)?;
     if lock_path.exists() {
         let bytes =
             std::fs::read(&lock_path).map_err(|_| refused("product.lock could not be read"))?;
         let existing: Value =
             serde_json::from_slice(&bytes).map_err(|_| refused("product.lock is invalid"))?;
+        upgraded = install::from_an_earlier_release(&existing, &lock);
         if !args.force
-            && ["api_version", "clyote_version", "schemas_sha256"]
+            && !upgraded
+            && ["api_version", install::RELEASE, "schemas_sha256"]
                 .iter()
                 .any(|key| existing[key] != lock[key])
         {
@@ -1066,15 +1069,28 @@ fn create(
     );
     // A project somebody already has keeps its own README.md and .gitattributes, and its
     // .gitignore only gains lines.
+    let mut wanted = vec![
+        format!("{}/", clyote_core::product::PROJECT_DIRECTORY),
+        "pipelines/*/data/".to_owned(),
+        // A relative DuckDB path is beside the Pipeline; the last `*` takes its write-ahead log.
+        "pipelines/*/*.duckdb*".to_owned(),
+        clyote_core::secrets::dotenv::FILE.to_owned(),
+    ];
+    // A database of another name, or in another folder, has lines of its own.
+    if let Some(registered) = destination_side
+        .as_ref()
+        .and_then(|side| clyote_core::destinations::registered(&side.id))
+        && let Some(setting) = registered.contract.database_file_setting()
+        && let Some(path) = destination_block
+            .config
+            .get(setting)
+            .and_then(Value::as_str)
+    {
+        wanted.extend(install::database_ignores(&args.dir, &id, path));
+    }
     let ignored = install::with_lines(
         &std::fs::read(args.dir.join(".gitignore")).unwrap_or_default(),
-        &[
-            format!("{}/", clyote_core::product::PROJECT_DIRECTORY),
-            "pipelines/*/data/".to_owned(),
-            // A relative DuckDB path is beside the Pipeline; the last `*` takes its write-ahead log.
-            "pipelines/*/*.duckdb*".to_owned(),
-            clyote_core::secrets::dotenv::FILE.to_owned(),
-        ],
+        &wanted,
     );
     files.insert(PathBuf::from(".gitignore"), ignored);
     if !install::has_files_of_its_own(&args.dir) {
@@ -1085,7 +1101,7 @@ fn create(
             files.insert(PathBuf::from(name), text.as_bytes().to_vec());
         }
     }
-    install::preflight(&args.dir, &files, &[id.as_str()], args.force).map_err(refused)?;
+    install::preflight(&args.dir, &files, &[id.as_str()], args.force, upgraded).map_err(refused)?;
     let held = clyote_core::candidate::hold(
         files
             .iter()

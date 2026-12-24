@@ -1,5 +1,11 @@
 # Upgrading
 
+## From 0.3.2 or earlier to 0.3.3
+
+If an agent uses Clyote over MCP, restart its client after you upgrade: Claude Code then shows the four tools it left out. The entry that `clyote mcp install` wrote stays as it is.
+
+There is nothing to do in a project. The first `clyote create pipeline` writes `product.lock` and the files of `schemas/` again for the new release: commit them. Your pipelines and manifests are not changed. A project that a newer release wrote is refused as before: upgrade `clyote`, or add `--force` to replace the generated files.
+
 ## From 0.3.1 to 0.3.2
 
 Your data, state and documents stay as they are, and the commands you use still run. A former spelling prints one line on standard error with the new one: `clyote validate NAME` is `clyote validate pipeline NAME`, and `--stage`, `--step` and `--stream` are now part of the name, as in `orders.transform`. Thirteen things behave differently:

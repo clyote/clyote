@@ -77,7 +77,7 @@ fn a_manifest_alone_is_read_with_the_values_of_the_flags() {
         json!({
             "id": "orders",
             "streams": [
-                {"name": "orders", "sync_mode": "full_refresh", "schema": {"type": "object"}},
+                {"name": "orders", "sync_mode": "full_refresh"},
                 {"name": "refunds", "sync_mode": "full_refresh"},
             ],
             "config": {"region": "eu"},
@@ -87,6 +87,29 @@ fn a_manifest_alone_is_read_with_the_values_of_the_flags() {
     let file = bundle.0.join("manifests/orders/manifest.yaml");
     args.name = Some(file.display().to_string());
     assert_eq!(open(&args, false).unwrap().manifest, file);
+}
+
+/// `detect pagination` and `infer schema` load the manifest they complete with this selection: a
+/// stream the manifest gives no schema is not a reason to refuse it.
+#[cfg(feature = "http")]
+#[test]
+fn a_stream_without_a_schema_loads_with_the_selection() {
+    let bundle = Bundle::new();
+    let mut args = bundle.args("orders");
+    args.source_secret = vec!["api_token=env:ORDERS_API_TOKEN".to_owned()];
+    let alone = open(&args, false).unwrap();
+    bundle.pipeline("shop");
+    let read = open(&bundle.args("orders"), false).unwrap();
+    for subject in [alone, read] {
+        assert_eq!(
+            crate::commands::manifest::validate_manifest_offline(
+                &subject.manifest,
+                ORDERS,
+                &subject.pipeline
+            ),
+            Ok(())
+        );
+    }
 }
 
 #[test]

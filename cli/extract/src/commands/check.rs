@@ -124,9 +124,13 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
         }
     }
     let source = (args.only != Some(Side::Destination)).then(|| execute::check(execution));
+    // A Pipeline that does not load was refused by the source check: the other checks would load
+    // it again and say the same.
+    let refused = matches!(source, Some(Err(_)))
+        && super::load_pipeline(execution.pipeline.as_deref()).is_err();
     // A replay reads a recording and reaches nothing. A pipeline used only to read names no
     // destination, unless one is asked for.
-    let destination = (asked_destination && execution.replay.is_none()).then(|| {
+    let destination = (asked_destination && !refused && execution.replay.is_none()).then(|| {
         super::destination::check_destination(
             execution.pipeline.as_deref(),
             Duration::from_secs(args.timeout_seconds),
@@ -142,7 +146,9 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
         .collect();
     // A replay reaches nothing, and `--only` names a side that is not the model.
     let models = match execution.pipeline.as_deref() {
-        Some(path) if args.only.is_none() && !args.no_models && execution.replay.is_none() => {
+        Some(path)
+            if args.only.is_none() && !args.no_models && !refused && execution.replay.is_none() =>
+        {
             check_models(path, args.keyless_models)
         }
         _ => Models::default(),
