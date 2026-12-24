@@ -293,6 +293,8 @@ pub fn companion_command(program: impl AsRef<OsStr>) -> Command {
     if let Some(value) = clyote_core::secrets::dotenv::passed_on() {
         command.env(clyote_core::product::env::DOTENV, value);
     }
+    // And the version of the config this process read.
+    crate::config_location::pass_to(&mut command);
     command
 }
 

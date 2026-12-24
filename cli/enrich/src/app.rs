@@ -317,6 +317,11 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Describe(args) => describe(&args),
         Command::Taxonomy { mut command } => {
+            // `propose` and `approve` write beside the pipeline's files: the project's, not the
+            // copy of a config location.
+            if !matches!(command, TaxonomyCommand::Drift(_)) {
+                clyote_runtime::config_location::ignore();
+            }
             let words = command.words();
             let (documents, json) = command.documents();
             let taken = Takes::Stage(&mut documents.stage);

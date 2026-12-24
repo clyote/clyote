@@ -967,6 +967,14 @@ fn usual_next(
         return Some(next);
     }
     Some(match (status, name) {
+        ("timed_out", "publish_config") if !planned => {
+            "Call list_config_versions before publishing again: the version may have been published."
+        }
+        ("failed", "publish_config")
+            if output_codes(body).contains(&"CLY-CONFIG-OUTCOME-UNKNOWN") =>
+        {
+            "The outcome is unknown: call list_config_versions to see whether the version was published."
+        }
         ("timed_out", _) if writes => "Call status before running again: the run may have written.",
         ("timed_out", "ops_attachments_sync") if ops_writes => {
             "The call may have written before it was stopped: look at the target before calling this again."
@@ -1078,7 +1086,7 @@ fn usual_next(
         ("ok", "repair") if planned => {
             "Nothing was written. Ask the person, then call repair with the `run_arguments`."
         }
-        ("ok", "run" | "reset_state") if planned => {
+        ("ok", "run" | "reset_state" | "publish_config") if planned => {
             "Nothing was written. Ask the person before the call without `plan`."
         }
         ("ok", "run") if body["output"]["windows_remaining"] == true => {

@@ -101,6 +101,8 @@ rustls.workspace = true
 serde_json.workspace = true
 # The fake source and the fake model of `tests/stages.rs`, and its OTLP receiver.
 tiny_http.workspace = true
+# The self-signed certificate of `tests/config_postgres.rs`.
+rcgen.workspace = true
 # The fake Cloud Storage of `tests/control_elsewhere.rs`.
 base64.workspace = true
 crc32c.workspace = true

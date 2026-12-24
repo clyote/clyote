@@ -103,13 +103,18 @@ fn leading_words(args: &[OsString]) -> (bool, Vec<&str>) {
     while let Some(Some(argument)) = rest.next() {
         match argument {
             "--json" | "-q" | "--quiet" | "--verbose" | "--dotenv" => {}
-            "--log-level" | "--log_level" | "--log-format" => {
+            "--log-level" | "--log_level" | "--log-format" | "--config-location" => {
                 let _ = rest.next();
             }
             "help" if words.is_empty() => help = true,
-            _ if ["--log-level=", "--log_level=", "--log-format="]
-                .iter()
-                .any(|flag| argument.starts_with(flag)) => {}
+            _ if [
+                "--log-level=",
+                "--log_level=",
+                "--log-format=",
+                "--config-location=",
+            ]
+            .iter()
+            .any(|flag| argument.starts_with(flag)) => {}
             _ if argument.starts_with('-') => break,
             _ => {
                 words.push(argument);

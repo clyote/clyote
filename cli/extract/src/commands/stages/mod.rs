@@ -543,6 +543,12 @@ fn finish(
             });
         }
         value["stages"] = Value::Array(std::mem::take(&mut outcome.entries));
+        // The extraction's report says it already; a run of stages alone has it from here.
+        let config = args
+            .pipeline
+            .as_deref()
+            .and_then(clyote_runtime::config_location::stamp_of);
+        super::run::mark_config(&mut value, config.as_ref());
         match outcome.exit {
             EXIT_SUCCESS | EXIT_RUN_CANCELLED => {}
             // Nothing failed: a stage is held by another run.

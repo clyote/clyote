@@ -14,6 +14,7 @@ mod companion;
 mod confine;
 mod guard;
 mod install;
+mod location;
 mod part;
 mod places;
 mod prompts;
@@ -31,14 +32,16 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
+use clyote_core::config_location::Location;
 use clyote_core::product;
 use clyote_runtime::companion::{Located, LocationSource};
+use clyote_runtime::config_location;
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 
 use audit::Audit;
 use companion::{Companion, Executables};
 use confine::{Workdir, too_broad};
-use guard::Policy;
+use guard::{Address, Policy};
 use redact::{MIN_SECRET_BYTES, Mask};
 use tools::{CLYOTE_UNAVAILABLE, ChildEnvironment, Server};
 
@@ -133,6 +136,16 @@ struct ServerOptions {
     /// Give `clyote` this environment variable, which holds no secret. Repeat for several.
     #[arg(long, value_name = "NAME")]
     pass_env: Vec<String>,
+    /// Take pipelines and manifests from a folder, or from the version published at a `gs://`,
+    /// `s3://`, `az://` or `postgres://` address, read again at each call. Without it,
+    /// `CLYOTE_CONFIG_LOCATION`. No tool argument names it.
+    #[arg(long, value_name = "LOCATION")]
+    config_location: Option<String>,
+    /// Offer `publish_config`, which publishes the project of the working directory to this
+    /// address. Needs --allow-effects, and is not taken with an allow-list: a publication holds
+    /// every pipeline of the project.
+    #[arg(long, value_name = "LOCATION")]
+    publish_to: Option<String>,
 }
 
 impl Default for ServerOptions {
@@ -146,6 +159,8 @@ impl Default for ServerOptions {
             max_destructive_calls: guard::DEFAULT_MAX_DESTRUCTIVE,
             secret_env: Vec::new(),
             pass_env: Vec::new(),
+            config_location: None,
+            publish_to: None,
         }
     }
 }
@@ -161,6 +176,8 @@ impl ServerOptions {
             && self.max_destructive_calls == guard::DEFAULT_MAX_DESTRUCTIVE
             && self.secret_env.is_empty()
             && self.pass_env.is_empty()
+            && self.config_location.is_none()
+            && self.publish_to.is_none()
     }
 }
 
@@ -399,11 +416,53 @@ fn policy(cli: &Cli, workdir: &Workdir) -> Result<Policy, String> {
             "--allow-destination-location needs a bucket, a directory or a host and schema.",
         ));
     }
-    Ok(Policy::new(
+    let mut policy = Policy::new(
         pipelines,
         cli.server.allow_destination_location.clone(),
         cli.server.max_destructive_calls,
-    ))
+    );
+    policy.location = cli
+        .server
+        .config_location
+        .clone()
+        .or_else(|| {
+            std::env::var(product::env::CONFIG_LOCATION)
+                .ok()
+                .filter(|value| !value.is_empty())
+        })
+        .map(address)
+        .transpose()?;
+    if let Some(text) = &cli.server.publish_to {
+        if !cli.server.allow_effects {
+            return Err(refusal(
+                confine::ARGUMENT_INVALID,
+                "--publish-to needs --allow-effects, since publishing writes.",
+            ));
+        }
+        if !policy.pipelines.is_empty() || !policy.locations.is_empty() {
+            return Err(refusal(
+                ALLOW_LIST_INVALID,
+                "--publish-to publishes every pipeline of the project, which no allow-list can \
+                 bound: leave out --allow-pipeline and --allow-destination-location.",
+            ));
+        }
+        let address = address(text.clone())?;
+        if matches!(address.location, Location::Folder(_)) {
+            return Err(refusal(
+                config_location::LOCATION_INVALID,
+                "--publish-to takes a gs://, s3://, az:// or postgres:// address, not a folder.",
+            ));
+        }
+        policy.publish_to = Some(address);
+    }
+    Ok(policy)
+}
+
+/// A config location of the server, read without connecting to it.
+fn address(text: String) -> Result<Address, String> {
+    let location = Location::parse(&text)
+        .map_err(|message| refusal(config_location::LOCATION_INVALID, message))?;
+    Ok(Address { text, location })
 }
 
 /// The working directory: `--workdir`, or the current directory for a server that only reads.
@@ -646,6 +705,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     let running = std::sync::Arc::clone(&server.running);
     let _ = clyote_runtime::cancellation::on_termination(move || {
         running.terminate_current();
+        location::discard();
         clyote_runtime::telemetry::shutdown();
         std::process::exit(i32::from(EXIT_SUCCESS));
     });

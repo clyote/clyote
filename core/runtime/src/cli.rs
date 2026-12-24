@@ -84,7 +84,10 @@ pub fn command_path_from_args(args: impl IntoIterator<Item = String>) -> Vec<Str
             break;
         }
         if path.is_empty() {
-            if arg == "--log-level" || arg == "--log_level" || arg == "--log-format" {
+            if matches!(
+                arg.as_str(),
+                "--log-level" | "--log_level" | "--log-format" | "--config-location"
+            ) {
                 let _ = iter.next();
                 continue;
             }

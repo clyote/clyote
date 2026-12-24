@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1001 codes in 116 families.
+1010 codes in 117 families.
 
 ## adapter
 
@@ -244,6 +244,20 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-COMPANION-INCOMPATIBLE` | The selected executable failed its identity check or reported a different product or version. | Install the expected companion from the same release as clyote and point the binary override at its absolute path. |
 | `CLY-COMPANION-NOT-FOUND` | A command this build of clyote leaves out was asked for, and no override or file beside clyote gives it; PATH is not searched. | Use a clyote with that command built in (the default), or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN, CLYOTE_OPS_BIN or CLYOTE_MCP_BIN to its path. |
 | `CLY-COMPANION-START-FAILED` | The executable for a transform stage or for enrich, ops or mcp passed its check, but the system refused to start it. | Check that the file is a program of this platform and from the same release as clyote, then run it directly to see the reason. |
+
+## config
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-CONFIG-FILE-REFUSED` | A file of the project stops the publication: it looks like a key, leaves the project through a link, or is too large. | Move the named file out of manifests/ and pipelines/, or keep its value as a secret reference, and publish again. |
+| `CLY-CONFIG-LOCAL-DESTINATION` | A pipeline of a published version writes, or keeps its records, on this machine's disk, in a temporary folder. | Run it from the project folder, or use a destination that keeps its records outside this machine. |
+| `CLY-CONFIG-LOCATION-INVALID` | The config location is not a project folder or a gs://, s3://, az:// or postgres:// address, or this command cannot use one. | Give a project folder or an address with no password in it. A command that writes project files takes no location. |
+| `CLY-CONFIG-NOT-PUBLISHED` | The config location has no published version, or not the one asked for. | Publish with clyote publish config, or take a number from clyote list config-versions. |
+| `CLY-CONFIG-OUTCOME-UNKNOWN` | The store answered neither yes nor no to a publication that was sent, and reading it did not settle it. | Run clyote list config-versions before publishing again; publishing what is already current writes nothing. |
+| `CLY-CONFIG-PUBLISH-INVALID` | The project did not pass validation, so nothing was published. | Run clyote validate in the project, fix what it says, and publish again. |
+| `CLY-CONFIG-STORE-UNAVAILABLE` | The store of the config location could not be opened, read or written. | Check the address, the credentials, the network and the rights on the bucket or on the config tables. |
+| `CLY-CONFIG-VERSION-DAMAGED` | The files of a published version do not match its digest or its limits, so nothing was read. | Publish the project again, and check who can write the bucket prefix or the config tables. |
+| `CLY-CONFIG-VERSION-MOVED` | Another publication became current while this one was being prepared; nothing was changed. | Run clyote publish config again; add --plan to see first what differs from the new current version. |
 
 ## configuration
 

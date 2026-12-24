@@ -63,6 +63,8 @@ The agent writes the SQL and the answer. Clyote returns the rows, and says when 
 | `--max-destructive-calls N` | The calls of tools that delete or reset that one process allows. Default 10. |
 | `--secret-env NAME` | Give `clyote` this environment variable, which holds a secret, or the line `NAME=value` of a project's `.env`; a set variable wins. A variable that is empty, or still holds the reference an entry wrote (`$NAME`, `${NAME}`, `${env:NAME}`), counts as not set. Its value must be UTF-8 and at least 6 bytes; it is masked in everything the server sends. A name that is not listed is taken from neither. Repeatable. |
 | `--pass-env NAME` | Give `clyote` this environment variable, which holds no secret. Repeatable. |
+| `--config-location LOCATION` | Take pipelines and manifests from a folder, `gs://`, `s3://`, `az://` or `postgres://` address instead of `--workdir`. Without it, `CLYOTE_CONFIG_LOCATION`. See [Config at a location](#config-at-a-location). |
+| `--publish-to LOCATION` | Offer `publish_config`, which publishes the project of `--workdir` to this address. Needs `--allow-effects`; not taken with `--allow-pipeline` or `--allow-destination-location`. |
 
 > **Warning — outbound secret exfiltration with `--secret-env`:** The agent writes the Pipeline's `source` block, including its `base_url` and `network.allow_hosts`. A secret passed with `--secret-env` can therefore be sent in an outbound HTTP request to any public host that document names: masking covers what comes back from `clyote` to the client and the start-up line, not where requests go. Pass only credentials scoped to the API under test, and never pass production credentials.
 
@@ -120,6 +122,8 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote list streams` | `list_streams` |
 | `clyote list runs` | `list_runs` |
 | `clyote list repairs` | `list_repairs` |
+| `clyote list config-versions` | `list_config_versions` |
+| `clyote publish config` | `publish_config` |
 | `clyote show pipeline` | `show_pipeline` |
 | `clyote show manifest` | `show_manifest` |
 | `clyote show destination` | `show_destination` |
@@ -189,6 +193,14 @@ The tools accept named arguments in closed JSON schemas. Each tool's schema desc
 `check` writes no data. With `notify: true` it sends one test notice to each [`notify`](notify.md) target, which needs `--allow-effects`. A read-only server reaches the source alone; with `--allow-effects` it reaches the destination too, asking it for write access with the server's credentials (a `local` destination gets the store's lock file). `ops_migrate` moves the data of a Pipeline's destination to the current output contract version, in place (`clyote ops migrate`): it rewrites committed data, so it is of the delete class and takes the typed `confirm` `<pipeline id>:migrate`. `plan` reports what would be rewritten or renamed and writes, renames and deletes nothing; a call with `plan` true needs no `confirm`, is the read class and does not count against `--max-destructive-calls`. `timeout_seconds` is 1 to 900 (the server stops any tool after 900 seconds, while the command's own bound is longer); a migration that stopped halfway is finished by calling the tool again. A destination that cannot be migrated, or a Pipeline whose run is active, is refused by the command, with its own code. `run` takes `max_runs` (1 to 1000, default 1, as the command's `--max-runs`): it runs again while each run succeeds leaving windows for the next, and a streaming source ignores it. `ops_history_index` rebuilds a run index. With `collect` it deletes the index objects nothing reaches, and with `remove` it takes the index off the pointer; `plan` says what would be done and writes nothing. Deletion or reset flags require typed confirm in addition to the flag.
 
 `validate` takes one of `pipeline`, `manifest` or `serve_project`, as `clyote validate` takes the word `pipeline`, `manifest` or `project`. Every Pipeline named in a serve project goes through confinement and allow-list checks. Network and paid operations use credentials configured by the operator. `run` with `plan` makes no model calls. `enrich_taxonomy_propose` follows a run `with_enrich`: without `confirm`, or with `plan`, it answers with the plan and calls no model; the call that pays takes the typed `confirm` and needs the same approval digest and model restrictions.
+
+### Config at a location
+
+With `--config-location`, or `CLYOTE_CONFIG_LOCATION` in the environment of the server, the tools that read a project take it from that [config location](clyote-config-outside-image.md#publish-a-version) and not from `--workdir`: `list_pipelines`, `list_manifests`, `show_manifest`, `validate`, `sample`, `run`, `status` and the rest. Each call reads the version that is current when it starts, and keeps it until it answers. A pipeline given as a file is still the file in `--workdir`. The tools that write files (`create_pipeline`, `create_manifest`, `create_stage`, `detect_pagination`, `infer_schema` and the taxonomy tools) work on `--workdir` alone. `--allow-pipeline` names a file by its path in the project, and allows the file of the same path at the location.
+
+The person who starts the server chooses the location, and no argument of a tool names it. A `postgres://` address takes its user and password from environment variables: the server reads them from its own environment, and the commands it starts are given the files it read, not the credentials.
+
+`publish_config` is offered only by a server started with `--publish-to`. It runs `clyote publish config` for the project of `--workdir` (or `dir` inside it) with that address: with `plan` it writes nothing and says what would change, and with `version` it makes an older version current again. It changes what every later run reads, so the client asks the person first, as for `run`. Give the variables its credentials are in with `--secret-env` or `--pass-env`. `list_config_versions` is offered when the server has an address that keeps versions.
 
 ### Writing the manifest
 
@@ -289,6 +301,8 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `list_streams` | `streams`: each stream with `name`, `namespace`, `json_schema`, `supported_sync_modes`, `source_mode`, `primary_key`, `cursor_field`. | real result and a recorded one |
 | `list_runs` | `pointer_generation`, `active_run`, `runs` (each `run_id`, `state`, `started_at`, `finished_at`, `rows`, `error_code`, `exit_code`), `more`. | recorded result |
 | `list_repairs` | `pipeline_id`, `active_repair_id` and `repairs`, each with its range, status and counts. | recorded result |
+| `list_config_versions` | `location` and `versions`, each with `version`, `published_at`, `digest` and `current`. | recorded result |
+| `publish_config` | `location`, `status` (`planned`, `published` or `unchanged`), `version`, `digest`, the `files` taken, `added`, `changed`, `removed`, `left_out` and `notes`. | recorded result |
 | `show_pipeline` | What the Pipeline selects: `kind`, `selected_streams`, and the config, secrets and quality checks it holds. With `stage`: `stages`, each with what it reads and writes, and for `enrich` its model, token `limits` and cost. | real result and a recorded one |
 | `show_manifest` | `id`, `version`, `kind`, `origin`, `streams` and `values` (each with the `create pipeline` flag that gives it); for a manifest file, the document. | real result and a recorded one |
 | `show_destination` | `write_modes`, `formats`, `dual_source`, `cdc_supported`, `schema_drift` and `values`; for a destination file, the document. | real result and a recorded one |

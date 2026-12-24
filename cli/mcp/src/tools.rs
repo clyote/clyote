@@ -20,6 +20,7 @@ use crate::redact::Mask;
 use crate::report::{Shape, output_codes, report};
 
 mod catalog;
+mod config;
 mod environment;
 mod export;
 mod help;
@@ -33,6 +34,7 @@ mod run;
 mod summary;
 pub(crate) use catalog::TOOLS;
 use catalog::path_flag;
+use config::{list_config_versions, publish_config};
 pub(crate) use environment::{ChildEnvironment, command_for};
 use listing::list_pipelines;
 use maintenance::{
@@ -271,7 +273,8 @@ impl Tool {
             | "reset_state"
             | "ops_iceberg"
             | "ops_migrate"
-            | "enrich_taxonomy_propose" => Some("plan"),
+            | "enrich_taxonomy_propose"
+            | "publish_config" => Some("plan"),
             _ => None,
         }
     }
@@ -433,6 +436,12 @@ impl<'a> Arguments<'a> {
                     return Err(invalid(other, "Not with `from_registry`.".into()));
                 }
             }
+        }
+        if tool.name == "publish_config"
+            && arguments.contains_key("version")
+            && arguments.contains_key("dir")
+        {
+            return Err(invalid("dir", "Not with `version`.".into()));
         }
         // What a command takes only beside another argument.
         let needs: &[(&str, &str)] = match tool.name {
@@ -661,6 +670,7 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
             server.allow_effects || !tool.class.has_effect() || tool.read_form().is_some()
         })
         .filter(|tool| missing_feature(server, tool).is_none())
+        .filter(|tool| config::not_started_for(&server.policy, tool.name).is_none())
         .filter(|tool| {
             tool.companion
                 .is_none_or(|companion| server.companions.get(companion).is_some())
@@ -767,8 +777,16 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         );
         return called;
     };
+    // A server with a config location reads its current version now, and the call keeps it.
+    let reading = tool.map_or(Ok(None), |tool| {
+        crate::location::enter(&server.policy, tool.name)
+    });
     // `pipeline` as NAME.PART: the call is read as one that gives the part by its argument.
-    let parts = tool.map_or(Ok(None), |tool| part::arguments(server, tool, arguments));
+    let parts = match (&reading, tool) {
+        (Ok(_), Some(tool)) => part::arguments(server, tool, arguments),
+        (Ok(_), None) => Ok(None),
+        (Err(refusal), _) => Err(refusal.clone()),
+    };
     let split = parts.as_ref().ok().and_then(Option::as_ref);
     let read = split.unwrap_or(arguments);
     let (mut called, refusal) = match (malformed, &parts) {
@@ -818,6 +836,13 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
             clyote_runtime::exit::COMMAND_NOT_COMPILED,
             "",
             format!("{name} requires the {feature} feature in the installed executable."),
+        ));
+    }
+    if let Some(how) = config::not_started_for(&server.policy, tool.name) {
+        return refuse(Refusal::new(
+            guard::NOT_ALLOWED,
+            "",
+            format!("This server was not started for `{name}`. {how}"),
         ));
     }
     let class = tool.class_for(arguments);

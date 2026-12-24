@@ -12,6 +12,8 @@ pub(super) const NAMES: &[&str] = &[
     "create_manifest",
     "create_pipeline",
     "create_stage",
+    "list_config_versions",
+    "publish_config",
     "list_manifests",
     "list_destinations",
     "list_pipelines",
@@ -27,6 +29,55 @@ fn text_or_null() -> Value {
 
 fn text_list() -> Value {
     json!({"type": "array", "items": {"type": "string"}})
+}
+
+/// `list config-versions --json` (`publish.rs`).
+fn config_versions() -> Value {
+    object(
+        json!({
+            "schema_version": counter(),
+            "location": {"type": "string"},
+            "versions": {
+                "type": "array",
+                "items": object(
+                    json!({
+                        "version": counter(),
+                        "published_at": {"type": "string"},
+                        "digest": {"type": "string"},
+                        "current": {"type": "boolean"}
+                    }),
+                    &["version", "published_at", "digest", "current"],
+                )
+            }
+        }),
+        &["schema_version", "location", "versions"],
+    )
+}
+
+/// `publish config --json` (`publish.rs`, `Report::to_json`).
+fn publication() -> Value {
+    object(
+        json!({
+            "schema_version": counter(),
+            "location": {"type": "string"},
+            "status": {"type": "string", "enum": ["planned", "published", "unchanged"]},
+            "version": {"type": ["integer", "null"], "description": "The version now current, or the one a plan was compared with."},
+            "digest": {"type": "string"},
+            "files": text_list(),
+            "added": text_list(),
+            "changed": text_list(),
+            "removed": text_list(),
+            "left_out": {
+                "type": "array",
+                "items": object(
+                    json!({"path": {"type": "string"}, "reason": {"type": "string"}}),
+                    &["path", "reason"],
+                )
+            },
+            "notes": text_list()
+        }),
+        &["schema_version", "location", "status", "digest"],
+    )
 }
 
 /// One value a `config_schema` asks for (`values.rs`, `ValueDescription::to_json`), as
@@ -370,6 +421,8 @@ pub(super) fn success(name: &str) -> Option<Success> {
         "list_pipelines" => document(pipeline_list()),
         "create_pipeline" => document(pipeline_create()),
         "create_stage" => document(pipeline_add()),
+        "list_config_versions" => document(config_versions()),
+        "publish_config" => document(publication()),
         _ => return None,
     })
 }

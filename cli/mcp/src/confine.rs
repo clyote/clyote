@@ -304,7 +304,8 @@ impl Workdir {
             return Err(outside());
         }
         let path = resolved(&base.join(text)).ok_or_else(outside)?;
-        if !path.starts_with(&self.root) {
+        // The copy of the config location a call reads is judged like the directory itself.
+        if !path.starts_with(&self.root) && !crate::location::holds(&path) {
             return Err(outside());
         }
         // By the name given and by the file it leads to: a link can have another name.

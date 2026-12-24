@@ -486,6 +486,17 @@ pub(crate) const TOOLS: &[Tool] = &[
         [],
         ["--json"]
     ),
+    Tool {
+        name: "list_config_versions",
+        title: "",
+        description: "`clyote list config-versions`: the published versions of the config, and which one runs read.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[],
+        call: list_config_versions,
+    },
     command_tool!(
         "list_destinations",
         "`clyote list destinations`: the destinations and whether this build can run each.",
@@ -803,6 +814,32 @@ pub(crate) const TOOLS: &[Tool] = &[
             DETAILED,
         ],
         call: run,
+    },
+    Tool {
+        name: "publish_config",
+        title: "Publish the project's config",
+        description: "`clyote publish config`: publish the manifests, pipelines and settings of the project as a new version at the address the server was started with, where every run reads it. Ask the person first. With `plan`, write nothing and say what would change. With `version`, make an older version current again.",
+        class: Class::Writes("publishes_config"),
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            DIR,
+            optional(
+                "version",
+                Kind::Integer {
+                    min: 1,
+                    max: u64::MAX,
+                },
+                "An older version to make current, instead of publishing the project.",
+            ),
+            optional(
+                "plan",
+                Kind::Boolean,
+                "Say what would change, and write nothing.",
+            ),
+        ],
+        call: publish_config,
     },
     Tool {
         name: "status",

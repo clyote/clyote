@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use crate::config_location;
 use crate::exit::EXIT_USAGE;
 
 mod selector;
@@ -24,6 +25,19 @@ pub const PIPELINES: &str = "pipelines";
 
 /// The folder of the manifests, in a project and in a configuration bundle.
 pub const MANIFESTS: &str = "manifests";
+
+/// A folder that no system has: what a config location that cannot be read holds.
+const NO_PLACE: &str = "/dev/null/clyote-config";
+
+/// Reads the config location, when there is one, before a name is looked up in it.
+///
+/// # Errors
+/// The exit code of the command, after the refusal is written.
+pub fn require_config(json: bool) -> Result<(), ExitCode> {
+    config_location::root()
+        .map(|_| ())
+        .map_err(|refusal| refusal.exit(json))
+}
 
 /// The `[PIPELINE]` argument of a command, beside its hidden `--pipeline`.
 #[derive(clap::Args, Clone, Debug, Default)]
@@ -70,10 +84,13 @@ impl PipelineName {
     pub fn select_into(&self, pipeline: &mut Option<PathBuf>, json: bool) -> Result<(), ExitCode> {
         if let Some(given) = pipeline.as_mut() {
             // The former `--pipeline` takes a name as the position does.
-            name_to_file(&Places::of_process(), given);
+            if let Some(text) = given.to_str().map(str::to_owned) {
+                name_to_file(&Places::of_values(&[text], json)?, given);
+            }
             return Ok(());
         }
-        match select(&Places::of_process(), self.name.as_deref()) {
+        let written: Vec<String> = self.name.iter().cloned().collect();
+        match select(&Places::of_values(&written, json)?, self.name.as_deref()) {
             Selection::Named(path) => *pipeline = Some(path),
             Selection::Only { name, path } => {
                 if !json {
@@ -235,11 +252,22 @@ fn other_kind(kind: &str, path: &Path) -> Option<String> {
     }
 }
 
+/// Where a name was looked for, in a message that says no pipeline has it.
+#[must_use]
+pub fn looked_in() -> String {
+    match config_location::location() {
+        Some(Ok(location)) if config_location::is_set() => format!("in {location}"),
+        _ if config_location::is_set() => "in the config location".to_owned(),
+        _ => format!("in {PIPELINES}/ or in the configuration directory"),
+    }
+}
+
 fn refuse_unknown(name: &str, names: &[String], json: bool) {
     let message = if names.is_empty() {
         format!(
-            "no pipeline named `{name}`: there is none in {PIPELINES}/ or in the configuration \
-             directory. Create one with `{} create pipeline`, or pass the path of its file.",
+            "no pipeline named `{name}`: there is none {}. Create one with \
+             `{} create pipeline`, or pass the path of its file.",
+            looked_in(),
             clyote_core::product::command::CLI
         )
     } else {
@@ -268,9 +296,49 @@ pub struct Places {
 }
 
 impl Places {
-    /// The places of this process.
+    /// The places of this process: the folder one is in and the configuration directory, or, with
+    /// a config location, that location alone. A command that looks a name up calls
+    /// [`require_config`] first, which says why the location cannot be read; a location that
+    /// cannot be read holds no name here, and the folder one is in is never taken for it.
     #[must_use]
     pub fn of_process() -> Self {
+        if !config_location::is_set() {
+            return Self {
+                project: PathBuf::new(),
+                config: config_root(),
+            };
+        }
+        let root = config_location::root()
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| PathBuf::from(NO_PLACE));
+        Self {
+            project: root.clone(),
+            config: root,
+        }
+    }
+
+    /// The places `values` are looked up in: [`of_process`](Self::of_process), after the config
+    /// location was read. When every value is a file, it is read as it is written and no store is
+    /// asked: [`local`](Self::local).
+    ///
+    /// # Errors
+    /// As [`require_config`].
+    pub fn of_values(values: &[String], json: bool) -> Result<Self, ExitCode> {
+        if !values.is_empty()
+            && values
+                .iter()
+                .all(|value| is_file_spelling(Path::new(""), value))
+        {
+            return Ok(Self::local());
+        }
+        require_config(json)?;
+        Ok(Self::of_process())
+    }
+
+    /// The folder one is in and the configuration directory, whatever the config location.
+    #[must_use]
+    pub fn local() -> Self {
         Self {
             project: PathBuf::new(),
             config: config_root(),
@@ -359,6 +427,10 @@ pub fn shown_in(places: &Places, path: &Path) -> String {
 /// [`shown_in`] the places of this process: the one way a hint names a Pipeline.
 #[must_use]
 pub fn shown(path: &Path) -> String {
+    // A config location that nothing has read cannot hold the file, and a hint does not read it.
+    if config_location::is_set() && config_location::loaded_root().is_none() {
+        return path.display().to_string();
+    }
     shown_in(&Places::of_process(), path)
 }
 
@@ -429,7 +501,9 @@ pub fn select(places: &Places, argument: Option<&str>) -> Selection {
         // A file here is this file: a bare `--pipeline` word is also looked up in the
         // configuration directory, and `./` keeps the two apart.
         return Selection::Named(
-            if path.components().count() == 1 && places.project.join(&path).is_file() {
+            if path.components().count() == 1
+                && (places.project.join(&path).is_file() || path.is_file())
+            {
                 Path::new(".").join(path)
             } else {
                 path

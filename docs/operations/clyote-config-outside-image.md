@@ -2,8 +2,9 @@
 
 The release image contains the binaries and the official manifests. A Pipeline names its
 manifest by id, and `clyote create pipeline --source github` copies the shipped manifest into
-`manifests/github/` of the bundle and pins it in `product.lock`. Publish a Pipeline
-outside the image and deploy a service with this command (all names are placeholders):
+`manifests/github/` of the bundle and pins it in `product.lock`. Publish the project with
+`clyote publish config` ([Publish a version](#publish-a-version)), or upload a Pipeline and its
+manifest yourself and deploy a service with this command (all names are placeholders):
 
 ```sh
 clyote serve gs://<bucket>/_clyote/config/pipelines/<name>.yaml --port 8080
@@ -19,6 +20,93 @@ destination as blocks that name a manifest by id. The service fetches the Pipeli
 fetched for it. A
 Pipeline in the retired form, which linked Source and Destination documents, is refused. A link
 cannot select another bucket or escape the expected prefix. Each fetched object is limited to 16 MiB.
+
+## Publish a version
+
+`clyote publish config` publishes the `manifests/`, `pipelines/` and `settings.yaml` of a project as one numbered version at a config location. The commands that look a pipeline up by name read it from there. Experimental.
+
+```sh
+clyote publish config --to=gs://<bucket>/<folder>
+clyote run orders --config-location=gs://<bucket>/<folder>
+```
+
+Set `CLYOTE_CONFIG_LOCATION` once instead of writing `--config-location` on each command. `run`, `serve`, `validate`, `list`, `show`, `status`, the other commands that take a pipeline by name and the [MCP server](mcp.md#config-at-a-location) use it.
+
+| Location | What it is |
+|---|---|
+| A folder | A project folder with `pipelines/` or `manifests/`. It is read where it is, and keeps no versions. |
+| `gs://<bucket>/<folder>`, `s3://<bucket>/<folder>`, `az://<container>/<folder>` | Versions under `<folder>/_clyote/config/published/`. The folder is optional. Credentials, region and endpoint come from the environment, as [below](#a-bundle-in-cloud-storage-amazon-s3-or-azure-blob-storage). |
+| `postgres://<host>:<port>/<database>?username=<name>&password_secret=env:<VARIABLE>` | Two tables, `config_versions` and `config_files`, in the schema `clyote`, or in the one `target_schema` names. |
+
+- `--config-location` wins over `CLYOTE_CONFIG_LOCATION`, which wins over the project folder you are in.
+- With a location, a name is looked up there only: the folder you are in and `~/.clyote` are not read. A pipeline given as a file is still that file.
+- A command says once, on standard error, where the config came from, with the version and its digest.
+- `create`, `remove`, `detect` and `infer` write the files of a project: they refuse `--config-location` and take no notice of the variable. So do `clyote enrich taxonomy propose` and `approve`.
+
+### A PostgreSQL address
+
+The address takes `username`, `password_secret`, `target_schema`, `ssl_mode`, `connect_timeout_seconds` and `statement_timeout_seconds`, with the rules of the [`control` block of `type: postgres`](../reference/destinations/pubsub.md#a-control-location-in-postgresql). `username` and `password_secret` are both required, and `username` may be a reference such as `env:PGUSER`. The password is always a reference, read from the environment of the process; a `.env` file is not read for it. An address with a password in it, or with a parameter that carries one, is refused before anything connects, and the message does not repeat it.
+
+`ssl_mode` is `verify-full`: TLS is required and the certificate and host name of the server are checked against the trust store of the machine. `ssl_mode=disable` is accepted only for a server on this machine.
+
+```sh
+export CLYOTE_CONFIG_LOCATION='postgres://db.example.com:5432/warehouse?username=clyote&password_secret=env:CLYOTE_PG_PASSWORD'
+clyote publish config
+clyote run orders
+```
+
+### What is published
+
+- The files under `manifests/` and `pipelines/` that end in `.yaml`, `.yml`, `.json`, `.sql`, `.md`, `.txt`, `.j2`, `.pb` or `.proto`, and `settings.yaml`. The command lists them, and lists what it left out with the reason.
+- Never `.env`, `control/`, `data/`, a hidden file, the store of a `local` destination, a recording, a file outside the project or a symbolic link that leaves it.
+- A file that looks like a key, such as a service account or a private key, stops the publication with its name.
+- A version holds up to 1000 files, 4 MiB each and 16 MiB in all.
+
+Every document is validated first, over the files that would be published and no others, and nothing is written when one is invalid. A version is written whole or not at all, and never changes. Publishing what is already current writes nothing and says so.
+
+At a terminal the command asks before it writes; elsewhere it needs `--yes`. `--plan` says what would change against the current version and writes nothing.
+
+When two people publish at once, the second is refused with `CLY-CONFIG-VERSION-MOVED` and the number that got in between; nothing is merged. When a connection breaks after the publication was sent, the command reads the location again and says whether the version was written. If the location does not answer, it says `CLY-CONFIG-OUTCOME-UNKNOWN`: run `clyote list config-versions`.
+
+```sh
+clyote list config-versions
+clyote publish config --version 3
+```
+
+`--version N` makes an older version the current one again. Old versions are kept: Clyote removes none.
+
+### What a run reads
+
+A run reads one version, all of it, when it starts, and keeps it to the end: a publication in the middle changes nothing for it. Its `--json` result has `config`, with the `location`, the `version` and the `digest`. `serve` reads the version that is current when it starts; restart it to take another. The MCP server reads for each call.
+
+The version is kept in a temporary folder of the process, readable by its user alone, which is removed at the end. So a pipeline read from a version cannot name a destination, or a `control` block, that writes to this machine's disk, such as `local` or `duckdb`: it is refused with `CLY-CONFIG-LOCAL-DESTINATION`. `publish config` says which pipelines that applies to.
+
+### Rights
+
+A run needs read rights only.
+
+In a bucket, a reader reads the objects under `<folder>/_clyote/config/`. A publisher also creates objects there and replaces `published/current.json`; on Cloud Storage, replacing an object needs `storage.objects.delete`. Whoever can write there decides what a run reads, where it sends it and which secrets of the environment it names.
+
+In PostgreSQL, for a reader:
+
+```sql
+GRANT USAGE ON SCHEMA clyote TO clyote_reader;
+GRANT SELECT ON clyote.config_versions, clyote.config_files TO clyote_reader;
+```
+
+For a publisher:
+
+```sql
+GRANT USAGE ON SCHEMA clyote TO clyote_publisher;
+GRANT SELECT, INSERT ON clyote.config_versions, clyote.config_files TO clyote_publisher;
+GRANT UPDATE (is_current) ON clyote.config_versions TO clyote_publisher;
+```
+
+The first publication creates the schema and the two tables, so its role also needs `CREATE` on the database, or on a schema made for it beforehand. Run the grants above after it.
+
+### Published versions and the objects you upload yourself
+
+In a bucket, a run can also be given the full address of one Pipeline object that you uploaded, as the rest of this page describes. That works as before, and `publish config` never writes or changes those objects: its versions are under `_clyote/config/published/`. To move to versions, publish the project once and replace the full address by the name and the location: `clyote run <name> --config-location=gs://<bucket>`. A version adds what the objects lack: validation before anything is written, one change for all files, a number and a digest in each report, and a way back. When the bucket root still holds an uploaded object for a pipeline you publish, the command names it.
 
 ## A bundle in Cloud Storage, Amazon S3 or Azure Blob Storage
 

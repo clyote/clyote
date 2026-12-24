@@ -23,6 +23,7 @@ mod tests;
 use clyote_runtime::cli::{
     REASON_CONTROL_STORE, REASON_DUCKDB_PATH, REASON_PIPELINE_ID, RemovedFlag,
 };
+use clyote_runtime::config_location;
 use clyote_runtime::help::is_experimental;
 use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector, Takes};
 use clyote_runtime::view::{self, LogFormat};
@@ -37,6 +38,7 @@ use commands::export::ExportArgs;
 use commands::help::HelpArgs;
 use commands::infer::InferArgs;
 use commands::list::ListArgs;
+use commands::publish::PublishArgs;
 use commands::query::QueryArgs;
 use commands::read::ReadArgs;
 use commands::remove::RemoveArgs;
@@ -56,6 +58,7 @@ pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
     ),
     ("Check", &["validate", "check", "sample"]),
     ("Run", &["run", "serve", "status"]),
+    ("Share", &["publish"]),
     ("Data", &["export", "query", "repair", "reset"]),
     ("Tools", &["enrich", "ops", "mcp"]),
     ("Help", &["explain", "completions", "help"]),
@@ -123,6 +126,10 @@ pub(crate) struct Cli {
     /// reads it.
     #[arg(long, global = true)]
     dotenv: bool,
+    /// Read pipelines and manifests from a folder, or from the version published at a `gs://`,
+    /// `s3://`, `az://` or `postgres://` address. Overrides `CLYOTE_CONFIG_LOCATION`.
+    #[arg(long, global = true, value_name = "LOCATION")]
+    config_location: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -219,6 +226,8 @@ enum Command {
     Repair(Box<RepairArgs>),
     /// Give up committed state, so that data is read again.
     Reset(ResetArgs),
+    /// Publish a project's config, where every run reads it.
+    Publish(PublishArgs),
     // The command surfaces beside extract and load. The product binary runs a surface it holds
     // before anything here reads the arguments; this `run` hands the process to the executable
     // beside it when the word is the first argument and the surface is not held. The variants exist
@@ -357,6 +366,14 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
         Ann {
             path: &["list", "manifests"],
             takes_documents: &["source_manifest:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["list", "config-versions"],
+            takes_documents: &[],
             effect: Effect::None,
             effect_flags: &[],
             reaches: &[],
@@ -570,6 +587,18 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             reaches: &[Reach::Destination],
             unavailable_feature: None,
         },
+        Ann {
+            path: &["publish", "config"],
+            takes_documents: &[
+                "pipeline:reads",
+                "source_manifest:reads",
+                "destination_manifest:reads",
+            ],
+            effect: Effect::ChangesState,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
         // The forwarding commands carry the strongest effect of the executable they start: what
         // `help --json` says of them must not read as safer than what the sibling can do.
         Ann {
@@ -650,6 +679,10 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (&["list", "pipelines"], observed("clyote.list.pipelines")),
     (&["list", "manifests"], observed("clyote.list.manifests")),
     (
+        &["list", "config-versions"],
+        observed("clyote.list.config_versions"),
+    ),
+    (
         &["list", "destinations"],
         observed("clyote.list.destinations"),
     ),
@@ -710,6 +743,7 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (&["query"], CommandTelemetry::Skipped),
     (&["repair"], observed("clyote.repair")),
     (&["reset", "state"], observed("clyote.reset.state")),
+    (&["publish", "config"], observed("clyote.publish.config")),
     (&["enrich"], CommandTelemetry::Skipped),
     (&["ops"], CommandTelemetry::Skipped),
     (&["mcp"], CommandTelemetry::Skipped),
@@ -853,6 +887,12 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         return code;
     }
     settle_view(&cli);
+    // A location is read by the first command that looks a name up in it, and its temporary copy
+    // goes when this function returns.
+    install_config_location();
+    let _copy = config_location::Cleanup;
+    config_location::set_flag(cli.config_location.clone());
+    config_location::set_quiet(cli.quiet || view::program_asked());
     if cli.dotenv {
         clyote_core::secrets::dotenv::ask();
     }
@@ -875,6 +915,24 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         )
     });
     dispatch(cli)
+}
+
+/// Gives the process the stores a config location can name. A surface other than this one calls
+/// it too, since it may look a name up in a location.
+pub fn install_config_location() {
+    clyote_destinations::install_config_stores();
+}
+
+/// The commands that write the files of a project: a config location is where published files are
+/// read, so none applies to them.
+fn writes_project_files(command: &Command) -> Option<&'static str> {
+    match command {
+        Command::Create(_) => Some("create"),
+        Command::Remove(_) => Some("remove"),
+        Command::Detect(_) => Some("detect"),
+        Command::Infer(_) => Some("infer"),
+        _ => None,
+    }
 }
 
 /// Who reads this process: every command but `serve`, whose events are its output, and the words
@@ -933,6 +991,20 @@ fn dispatch(cli: Cli) -> ExitCode {
     if let Err(message) = register_destinations() {
         return registration_failure_exit(message);
     }
+    if let Some(word) = writes_project_files(&cli.command) {
+        if config_location::has_flag() {
+            return config_location::Refusal::new(
+                config_location::LOCATION_INVALID,
+                format!(
+                    "`{word}` writes the files of a project and takes no --config-location: run \
+                     it in the project, then `{} publish config`.",
+                    clyote_core::product::command::CLI
+                ),
+            )
+            .exit(cli.json);
+        }
+        config_location::ignore();
+    }
     match cli.command {
         Command::Create(args) => commands::create::run(args, cli.json),
         Command::Remove(args) => commands::remove::run(args, cli.json),
@@ -964,6 +1036,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             }
         }
         Command::Run { name, args } => commands::run::run(name, args),
+        Command::Publish(args) => commands::publish::run(args, cli.json),
         Command::Repair(args) => commands::repair::repair(*args),
         Command::Reset(args) => commands::reset::run(args, cli.json),
         Command::Status { name, mut args } => {
