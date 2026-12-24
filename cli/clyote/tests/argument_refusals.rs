@@ -129,3 +129,13 @@ fn reset_state_with_nobody_to_ask_names_yes() {
         "{text}"
     );
 }
+
+#[test]
+fn a_command_started_with_a_kind_names_the_help_of_the_kind() {
+    let dir = bundle("kind");
+    let (code, text) = answer(&dir, &["pipeline", "run", "shop", "--json"]);
+    assert_eq!(code, Some(64), "{text}");
+    let said: serde_json::Value = serde_json::from_str(text.trim()).expect("JSON");
+    assert_eq!(said["help"], serde_json::json!(["pipeline"]), "{said}");
+    assert_eq!(said["help_command"], "clyote help pipeline", "{said}");
+}

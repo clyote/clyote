@@ -245,7 +245,12 @@ pub(crate) fn refusal(args: &[OsString]) -> Option<ExitCode> {
     if words.iter().any(|word| word == "--json") {
         eprintln!(
             "{}",
-            serde_json::json!({"error": "usage", "message": message, "help": ["help", kind]})
+            serde_json::json!({
+                "error": "usage",
+                "message": message,
+                "help": [kind],
+                "help_command": format!("{CLI} help {kind}"),
+            })
         );
     } else {
         eprintln!(
