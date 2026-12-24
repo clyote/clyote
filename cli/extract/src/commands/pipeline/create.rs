@@ -1073,6 +1073,8 @@ fn create(
         &[
             format!("{}/", clyote_core::product::PROJECT_DIRECTORY),
             "pipelines/*/data/".to_owned(),
+            // A relative DuckDB path is beside the Pipeline; the last `*` takes its write-ahead log.
+            "pipelines/*/*.duckdb*".to_owned(),
             clyote_core::secrets::dotenv::FILE.to_owned(),
         ],
     );

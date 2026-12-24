@@ -191,7 +191,7 @@ extract:
   destination:
     manifest: duckdb
     config:
-      path: target/github.duckdb
+      path: github.duckdb
   streams:
     - name: issues
       sync_mode: incremental
@@ -206,13 +206,13 @@ EOF
 # 4. Read a few sample pages and check them against the schema. Writes nothing.
 ./target/release/clyote sample target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 
-# 5. Load the issues of rust-lang/log into target/github.duckdb.
+# 5. Load the issues of rust-lang/log into github.duckdb, beside the Pipeline.
 ./target/release/clyote run target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 ```
 
-Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). Count the rows with `duckdb -readonly target/github.duckdb "SELECT count(*) FROM clyote_issues"`.
+Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). Count the rows with `duckdb -readonly target/quickstart/pipelines/github-issues-duckdb/github.duckdb "SELECT count(*) FROM clyote_issues"`.
 
-The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the bundle (the parent of `pipelines/`). The DuckDB `path` is used as written, so it is relative to the directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](../../sources/github/0.1.0/manifest.yaml) is written from GitHub's public documentation.
+The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the bundle (the parent of `pipelines/`). A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](../../sources/github/0.1.0/manifest.yaml) is written from GitHub's public documentation.
 
 ## Guarantees
 

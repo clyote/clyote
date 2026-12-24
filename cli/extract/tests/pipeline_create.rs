@@ -1507,7 +1507,7 @@ fn a_project_keeps_its_own_files_and_its_gitignore_only_gains_lines() {
     assert_eq!(
         std::fs::read_to_string(repo.join(".gitignore")).unwrap(),
         format!(
-            "target/\n{}/\npipelines/*/data/\n.env\n",
+            "target/\n{}/\npipelines/*/data/\npipelines/*/*.duckdb*\n.env\n",
             clyote_core::product::PROJECT_DIRECTORY
         )
     );

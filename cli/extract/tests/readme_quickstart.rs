@@ -52,6 +52,9 @@ fn quickstart() -> String {
 /// The comment that opens the first step that sends a request.
 const FIRST_NETWORK_STEP: &str = "\n# 4. ";
 
+/// The database step 5 writes, beside the Pipeline.
+const DATABASE: &str = "target/quickstart/pipelines/github-issues-duckdb/github.duckdb";
+
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -204,7 +207,7 @@ fn the_quickstart_runs_as_written_up_to_the_first_request() {
         assert!(scratch.0.join("target/quickstart").join(document).is_file());
     }
     assert!(
-        !scratch.0.join("target/github.duckdb").exists(),
+        !scratch.0.join(DATABASE).exists(),
         "validate writes nothing"
     );
 }
@@ -232,5 +235,5 @@ fn the_whole_quickstart_runs_as_written_against_github() {
             .any(|line| line.starts_with("Run ") && line.ends_with(": succeeded")),
         "{stdout}"
     );
-    assert!(scratch.0.join("target/github.duckdb").is_file());
+    assert!(scratch.0.join(DATABASE).is_file());
 }
