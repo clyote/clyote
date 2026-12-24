@@ -41,10 +41,13 @@ pub(super) fn refuse(console: &mut dyn Console, json: bool, code: &str, detail: 
             value["message"] = json!(detail);
         }
         console.err(&value.to_string());
-    } else if detail.is_empty() {
-        console.err(code);
     } else {
-        console.err(&format!("{code}: {detail}"));
+        let plain = if detail.is_empty() {
+            code.to_owned()
+        } else {
+            format!("{code}: {detail}")
+        };
+        console.err(&clyote_runtime::view::failure_lines(code, plain));
     }
     EXIT_NOT_STARTED
 }

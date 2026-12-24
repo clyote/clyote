@@ -177,6 +177,19 @@ fn open_history_control(
 }
 
 /// Print a refusal before any history walk runs. The text names the destination type when present.
+/// Why the `verb` of the history failed, on standard error.
+fn say_history_failure(verb: &str, value: &serde_json::Value) {
+    let code = value["code"].as_str().unwrap_or("history_unavailable");
+    let mut plain = format!("History {verb} failed: {code}");
+    if let Some(diagnostic) = value.get("history_error") {
+        plain.push_str(&format!("\nHistory progress: {diagnostic}"));
+    }
+    if let Some(message) = value["message"].as_str() {
+        plain.push_str(&format!("\n{message}"));
+    }
+    eprintln!("{}", clyote_runtime::view::failure_lines(code, plain));
+}
+
 fn refuse(json: bool, value: serde_json::Value, verb: &str) -> ExitCode {
     if json {
         eprintln!(
@@ -186,17 +199,16 @@ fn refuse(json: bool, value: serde_json::Value, verb: &str) -> ExitCode {
         println!("{}", with_hint(value));
     } else {
         let code = value["code"].as_str().unwrap_or_default();
-        match value["destination_type"].as_str() {
+        let plain = match value["destination_type"].as_str() {
             Some(destination_type) => {
-                eprintln!("History {verb} failed: {code} for destination type {destination_type}")
+                format!("History {verb} failed: {code} for destination type {destination_type}")
             }
-            None => {
-                eprintln!("History {verb} failed: {code}");
-                if let Some(message) = value["message"].as_str() {
-                    eprintln!("{message}");
-                }
-            }
-        }
+            None => match value["message"].as_str() {
+                Some(message) => format!("History {verb} failed: {code}\n{message}"),
+                None => format!("History {verb} failed: {code}"),
+            },
+        };
+        eprintln!("{}", clyote_runtime::view::failure_lines(code, plain));
     }
     ExitCode::from(EXIT_NOT_STARTED)
 }
@@ -281,16 +293,7 @@ fn audit(args: HistoryAuditArgs) -> ExitCode {
             value["pointer_generation"]
         );
     } else {
-        eprintln!(
-            "History audit failed: {}",
-            value["code"].as_str().unwrap_or("history_unavailable")
-        );
-        if let Some(diagnostic) = value.get("history_error") {
-            eprintln!("History progress: {diagnostic}");
-        }
-        if let Some(message) = value["message"].as_str() {
-            eprintln!("{message}");
-        }
+        say_history_failure("audit", &value);
     }
     ExitCode::from(exit_code)
 }
@@ -471,16 +474,7 @@ fn index(args: HistoryIndexArgs) -> ExitCode {
     } else if exit_code == EXIT_SUCCESS {
         println!("{}", index_summary(&value));
     } else {
-        eprintln!(
-            "History index failed: {}",
-            value["code"].as_str().unwrap_or("history_unavailable")
-        );
-        if let Some(diagnostic) = value.get("history_error") {
-            eprintln!("History progress: {diagnostic}");
-        }
-        if let Some(message) = value["message"].as_str() {
-            eprintln!("{message}");
-        }
+        say_history_failure("index", &value);
     }
     ExitCode::from(exit_code)
 }

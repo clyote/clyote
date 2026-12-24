@@ -758,6 +758,11 @@ fn print_failure_step(
     if *reused || manifest.status != TerminalStatus::Failed {
         return;
     }
+    // A person at a terminal reads the step with the failure, after the run's status.
+    if clyote_runtime::view::errors_for_people() {
+        clyote_runtime::result::note_failed_at(noted.cloned(), Vec::new());
+        return;
+    }
     let line = match noted {
         Some(failure) => failure.to_string(),
         None => format!(

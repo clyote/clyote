@@ -1027,15 +1027,21 @@ fn finish(json: bool, dry_run: bool, result: Result<Outcome, Failure>) -> ExitCo
         }
         Err(failure) => {
             let code = failure.value["code"].as_str().unwrap_or("migrate_failed");
-            eprintln!("Migration failed: {code}");
+            let mut plain = format!("Migration failed: {code}");
             if let Some(pipeline_id) = failure.value["pipeline_id"].as_str() {
-                eprintln!("The pipeline that stopped it is {pipeline_id}.");
+                plain.push_str(&format!("\nThe pipeline that stopped it is {pipeline_id}."));
             }
             if let Some(message) = failure.value["message"].as_str() {
-                eprintln!("{message}");
+                plain.push_str(&format!("\n{message}"));
             }
-            let value = with_hint(failure.value);
-            if let Some(hint) = value["hint"].as_str() {
+            let value = with_hint(failure.value.clone());
+            // A person reads the hint as what to do; a program gets it as a line of its own.
+            let people = clyote_runtime::view::errors_for_people();
+            if let Some(hint) = value["hint"].as_str().filter(|_| people) {
+                plain.push_str(&format!("\nAction: {hint}"));
+            }
+            eprintln!("{}", clyote_runtime::view::failure_lines(code, plain));
+            if let Some(hint) = value["hint"].as_str().filter(|_| !people) {
                 eprintln!("{hint}");
             }
             if json {

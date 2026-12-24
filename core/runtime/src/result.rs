@@ -7,8 +7,10 @@ use clyote_core::execution::{
     ExecutionError, ExecutionFailure, InstanceLimits, PARTITION_STATE_EVICTION_WARNING,
     ResourceLimits, SourceHttpDiagnostic,
 };
+use clyote_core::sources::failure::StepFailure;
 use clyote_core::{ValidatedConfiguration, ValidationFailure};
 use serde_json::Value;
+use std::cell::RefCell;
 use std::io::IsTerminal;
 
 use crate::{log, resources, view};
@@ -735,6 +737,109 @@ pub fn stream_counts(
     counts
 }
 
+thread_local! {
+    /// What the run printed next stopped at, which its record does not hold.
+    static FAILED_AT: RefCell<Option<FailedAt>> = const { RefCell::new(None) };
+}
+
+/// Where a run of this process stopped, and what a component said about it.
+#[derive(Default)]
+struct FailedAt {
+    step: Option<StepFailure>,
+    said: Vec<String>,
+}
+
+/// Keeps what a person at a terminal is told of the failed run whose result is printed next: the
+/// step a component noted and the lines it said, which a program gets as lines of their own.
+pub fn note_failed_at(step: Option<StepFailure>, said: Vec<String>) {
+    FAILED_AT.with(|at| *at.borrow_mut() = Some(FailedAt { step, said }));
+}
+
+/// The failure of `manifest` as a person reads it: the cause, what to do and the code, with the
+/// outcome code and the step as details.
+fn failed_run_text(manifest: &RunManifest) -> String {
+    let at = FAILED_AT
+        .with(|at| at.borrow_mut().take())
+        .unwrap_or_default();
+    let outcome = manifest
+        .safe_error_code
+        .as_deref()
+        .unwrap_or("execution_failed");
+    let http = manifest.http_error.as_ref();
+    let code = at
+        .step
+        .as_ref()
+        .map(|step| step.code.as_str())
+        .filter(|code| code.starts_with("CLY-"))
+        .unwrap_or(match (outcome, http) {
+            ("empty_overwrite_rejected", _) => "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED",
+            (_, Some(_)) => "CLY-SOURCE-HTTP",
+            _ => outcome,
+        });
+    let mut said = at.said;
+    let own = said
+        .iter()
+        .position(|line| line.starts_with(code))
+        .map(|position| said.remove(position));
+    let mut action = None;
+    let cause = if outcome == "empty_overwrite_rejected" {
+        action = Some(empty_overwrite_action(manifest));
+        "A selected stream gave no row, so the overwrite was refused and the destination was left as it was."
+            .to_owned()
+    } else if let Some(line) = own {
+        line[code.len()..].trim_start_matches(':').trim().to_owned()
+    } else if let Some(diagnostic) = http {
+        diagnostic.to_string()
+    } else {
+        clyote_core::diagnostic_registry::lookup(code)
+            .map_or("The run failed.", |entry| entry.summary.as_str())
+            .to_owned()
+    };
+    let mut block = format!("{code}: {cause}\n");
+    said.extend(clyote_core::execution::unanswered_note(http));
+    said.extend(clyote_core::execution::credential_note(http));
+    if let Some(step) = at.step.as_ref().filter(|step| step.step != "unrecorded") {
+        said.push(format!("Stopped in: {} step={}", step.component, step.step));
+        if let Some(record) = &step.record {
+            said.push(format!(
+                "Record: stream={} field={} record={}",
+                record.stream, record.field, record.ordinal
+            ));
+        }
+    }
+    if let Some(failure) = &manifest.execution_failure {
+        said.push(format!(
+            "Execution failure: step={} kind={}",
+            failure.step.as_str(),
+            failure.kind.as_str()
+        ));
+    }
+    said.push(format!("Outcome code: {outcome}"));
+    for line in said {
+        block.push_str(&line);
+        block.push('\n');
+    }
+    if let Some(action) = action {
+        block.push_str(&format!("Action: {action}\n"));
+    }
+    view::failure_lines(code, block)
+}
+
+/// What to do about an overwrite of nothing, by whether the destination can allow it.
+fn empty_overwrite_action(manifest: &RunManifest) -> String {
+    let sample = format!(
+        "See why no row came (`{} sample {}`)",
+        clyote_core::product::command::CLI,
+        manifest.pipeline_id
+    );
+    match manifest.configuration.destination_type.as_str() {
+        "sheets" | "redshift" | "snowflake" => format!("{sample}, then run again."),
+        _ => format!(
+            "{sample}. To let an empty result replace the data, set `reject_empty_overwrite: false` in `destination.config`."
+        ),
+    }
+}
+
 /// [`print_run_result_with`] for the reader named.
 #[allow(clippy::too_many_arguments)]
 fn print_run_result_to(
@@ -808,10 +913,18 @@ fn print_run_result_to(
                     clyote_core::product::binary::CLI
                 ));
             }
-        } else if let Some(code) = &manifest.safe_error_code {
+        }
+        // A person at a terminal reads a failure in the one shape of every failure.
+        let worded = manifest.status == TerminalStatus::Failed && view::errors_for_people();
+        if worded {
+            console.err(&failed_run_text(manifest));
+        } else if manifest.idle.is_none()
+            && manifest.status != TerminalStatus::Succeeded
+            && let Some(code) = &manifest.safe_error_code
+        {
             console.err(&format!("Outcome code: {code}"));
         }
-        if let Some(diagnostic) = &manifest.http_error {
+        if let Some(diagnostic) = manifest.http_error.as_ref().filter(|_| !worded) {
             console.err(&ExecutionError::SourceHttp(diagnostic.clone()).to_string());
             if let Some(note) = clyote_core::execution::unanswered_note(Some(diagnostic)) {
                 console.err(&note);
@@ -824,7 +937,7 @@ fn print_run_result_to(
                 console.err(&note);
             }
         }
-        if let Some(failure) = &manifest.execution_failure {
+        if let Some(failure) = manifest.execution_failure.as_ref().filter(|_| !worded) {
             console.err(&format!(
                 "Execution failure: step={} kind={}",
                 failure.step.as_str(),

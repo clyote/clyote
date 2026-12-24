@@ -280,3 +280,78 @@ fn a_name_in_single_quotes_is_in_backticks_for_a_person() {
         assert_eq!(ticked(kept), kept);
     }
 }
+
+fn failures(items: &[(&str, &str)]) -> String {
+    let items: Vec<(&str, String)> = items
+        .iter()
+        .map(|(code, block)| (*code, (*block).to_owned()))
+        .collect();
+    super::failure_text(&items, "✗ error:", PLAIN)
+}
+
+#[test]
+fn a_source_status_reads_as_cause_details_what_to_do_and_code() {
+    let text = failures(&[(
+        "CLY-SOURCE-HTTP",
+        "CLY-SOURCE-HTTP: Source HTTP resource was not found. status=404 category=system_error action=FAIL attempts=1 retry_exhausted=false\n",
+    )]);
+    let action = super::http_action(404).unwrap();
+    assert!(
+        text.starts_with(&format!(
+            "✗ error: Source HTTP resource was not found.\n  status=404 category=system_error action=FAIL attempts=1 retry_exhausted=false\n  What to do: {action}\n  Code: CLY-SOURCE-HTTP\n"
+        )),
+        "{text}"
+    );
+    assert!(text.contains("explain CLY-SOURCE-HTTP"), "{text}");
+}
+
+#[test]
+fn a_commands_own_line_gives_way_to_the_message_under_it() {
+    let text = failures(&[(
+        "pipeline_not_found",
+        "Export failed: pipeline_not_found\nnothing is committed yet for pipeline nf.\n",
+    )]);
+    assert!(
+        text.starts_with("✗ error: nothing is committed yet for pipeline nf.\n"),
+        "{text}"
+    );
+    assert!(text.contains("  Code: pipeline_not_found\n"), "{text}");
+    assert!(!text.contains("Export failed"), "{text}");
+}
+
+#[test]
+fn a_diagnostic_says_its_file_and_key_and_a_line_without_a_code_stays_with_it() {
+    let text = failures(&[
+        (
+            "CLY-MANIFEST-INVALID",
+            "CLY-MANIFEST-INVALID [source] Remove this unknown field. at /network\n",
+        ),
+        ("The", "The second line.\n"),
+    ]);
+    assert!(
+        text.starts_with(
+            "✗ error: Remove this unknown field.\n  In the source file, at /network.\n  The second line.\n"
+        ),
+        "{text}"
+    );
+    assert_eq!(text.matches("✗ error:").count(), 1, "{text}");
+}
+
+#[test]
+fn a_host_that_did_not_answer_is_the_cause_whatever_limit_stopped_the_run() {
+    let text = failures(&[(
+        "CLY-EXECUTION-WAIT-EXCEEDS-BUDGET",
+        "CLY-EXECUTION-WAIT-EXCEEDS-BUDGET: Source transport failed. status=none attempts=1\nNothing answers at api.example.com: the name was not found.\n",
+    )]);
+    assert!(
+        text.starts_with("✗ error: Nothing answers at api.example.com: the name was not found.\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "What to do: {}",
+            clyote_core::execution::UNANSWERED_ACTION
+        )),
+        "{text}"
+    );
+}

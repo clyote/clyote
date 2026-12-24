@@ -114,6 +114,7 @@ pub use diagnostics::{
     EXPLAIN_COMMAND, diagnostic, dynamic_message, explain_line as diagnostic_explain_line,
     hint_lines as diagnostic_hint_lines, stderr_text as diagnostic_stderr_text,
     stderr_text_of_lines as diagnostic_stderr_text_of_lines, text_line as diagnostic_text_line,
+    word_stderr_for_people,
 };
 pub use document::parse_config_yaml;
 pub use strict_json::parse_strict_json;

@@ -108,11 +108,26 @@ pub fn hint_lines(code: &str) -> Vec<String> {
     lines
 }
 
+/// What words the items of [`stderr_text`] for a person, or `None` when a program reads.
+pub type PeopleText = fn(&[(&str, String)]) -> Option<String>;
+
+static PEOPLE_TEXT: std::sync::OnceLock<PeopleText> = std::sync::OnceLock::new();
+
+/// Gives [`stderr_text`] the words for a person at a terminal. The front end knows who reads;
+/// the first caller of a process wins.
+pub fn word_stderr_for_people(words: PeopleText) {
+    let _ = PEOPLE_TEXT.set(words);
+}
+
 /// The text of diagnostics for standard error. Each item is a code and the text of its diagnostic as
 /// it is printed (one or more lines). The text of an item is kept as it is, and the registry action
 /// of its code follows it, indented, the first time the code appears. The last line is
 /// [`explain_line`] over the codes. Standard output and every JSON form are not written from here.
 pub fn stderr_text<'a>(rendered: impl IntoIterator<Item = (&'a str, String)>) -> String {
+    let rendered: Vec<(&'a str, String)> = rendered.into_iter().collect();
+    if let Some(text) = PEOPLE_TEXT.get().and_then(|words| words(&rendered)) {
+        return text;
+    }
     let mut text = String::new();
     let mut codes: Vec<&str> = Vec::new();
     for (code, block) in rendered {

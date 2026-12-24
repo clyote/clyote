@@ -93,7 +93,14 @@ pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
 }
 
 fn failed(error: &str) -> ExitCode {
-    eprintln!("State reset failed: {error}");
+    let code = error
+        .split_whitespace()
+        .next()
+        .map_or("", |word| word.trim_end_matches(':'));
+    eprintln!(
+        "{}",
+        clyote_runtime::view::failure_lines(code, format!("State reset failed: {error}"))
+    );
     ExitCode::from(EXIT_NOT_STARTED)
 }
 

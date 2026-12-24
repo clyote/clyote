@@ -26,7 +26,13 @@ pub(crate) fn refuse_destination_type(json: bool, destination_type: &str) -> Exi
     let code = clyote_core::destinations::OPERATION_UNSUPPORTED;
     // The diagnostic with its code is on stderr in both modes; with `--json` stdout also holds the
     // document.
-    eprintln!("Operation refused for destination type {destination_type}: {code}");
+    eprintln!(
+        "{}",
+        clyote_runtime::view::failure_lines(
+            code,
+            format!("Operation refused for destination type {destination_type}: {code}"),
+        )
+    );
     if json {
         println!(
             "{}",

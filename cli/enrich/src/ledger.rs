@@ -588,7 +588,10 @@ fn release_with(
         if args.json {
             console.err(&json!({"code": code, "message": message}).to_string());
         } else {
-            console.err(&format!("enrich: {code}: {message}"));
+            console.err(&clyote_runtime::view::failure_lines(
+                code,
+                format!("enrich: {code}: {message}"),
+            ));
         }
     };
     let config = match GlobalConfig::from_env(&get) {

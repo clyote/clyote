@@ -191,7 +191,10 @@ impl PlanFile {
 pub(super) fn fail(json: bool, code: &str) -> Exit {
     // The diagnostic with its code is on stderr in both modes; with `--json` stdout also holds the
     // document.
-    eprintln!("Repartition failed: {code}");
+    eprintln!(
+        "{}",
+        clyote_runtime::view::failure_lines(code, format!("Repartition failed: {code}"))
+    );
     if json {
         println!("{}", with_hint(serde_json::json!({"code":code})));
     }
