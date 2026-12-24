@@ -6,10 +6,10 @@ use super::*;
 pub(super) fn not_started_for(policy: &Policy, tool: &str) -> Option<&'static str> {
     match tool {
         "publish_config" if policy.publish_to.is_none() => {
-            Some("A person can start clyote mcp with --publish-to to offer it.")
+            Some("A person can start this server with --publish-to to offer it.")
         }
         "list_config_versions" if policy.versions_address().is_none() => Some(
-            "A person can start clyote mcp with --config-location, naming an address that keeps versions, to offer it.",
+            "A person can start this server with --config-location, naming an address that keeps versions, to offer it.",
         ),
         _ => None,
     }

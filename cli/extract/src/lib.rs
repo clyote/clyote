@@ -680,7 +680,7 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (&["list", "manifests"], observed("clyote.list.manifests")),
     (
         &["list", "config-versions"],
-        observed("clyote.list.config_versions"),
+        observed(clyote_core::product::telemetry::LIST_CONFIG_VERSIONS),
     ),
     (
         &["list", "destinations"],
@@ -743,7 +743,10 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (&["query"], CommandTelemetry::Skipped),
     (&["repair"], observed("clyote.repair")),
     (&["reset", "state"], observed("clyote.reset.state")),
-    (&["publish", "config"], observed("clyote.publish.config")),
+    (
+        &["publish", "config"],
+        observed(clyote_core::product::telemetry::PUBLISH_CONFIG),
+    ),
     (&["enrich"], CommandTelemetry::Skipped),
     (&["ops"], CommandTelemetry::Skipped),
     (&["mcp"], CommandTelemetry::Skipped),

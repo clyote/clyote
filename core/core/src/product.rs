@@ -101,6 +101,9 @@ pub mod telemetry {
     pub const VALIDATE_PIPELINE: &str = "clyote.validate.pipeline";
     pub const VALIDATE_MANIFEST: &str = "clyote.validate.manifest";
     pub const VALIDATE_PROJECT: &str = "clyote.validate.project";
+    /// The spans of `clyote publish config` and of `clyote list config-versions`.
+    pub const PUBLISH_CONFIG: &str = "clyote.publish.config";
+    pub const LIST_CONFIG_VERSIONS: &str = "clyote.list.config_versions";
 }
 
 /// The identifiers of the documents a user writes.

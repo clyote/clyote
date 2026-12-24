@@ -48,8 +48,8 @@ pub const CONTROL_BUCKET: &str = "CLYOTE_CONTROL_BUCKET";
 pub const OAUTH_COORDINATION_BUCKET: &str = "CLYOTE_OAUTH_COORDINATION_BUCKET";
 /// The directory of a user's configuration and control mirror.
 pub const CONFIG_DIR: &str = "CLYOTE_CONFIG_DIR";
-/// Where pipelines and manifests are read from: a folder, `gs://`, `s3://`, `az://` or
-/// `postgres://`. `--config-location` says it for one command.
+/// Where pipelines and manifests are read from: a folder, or the address of a published version.
+/// `--config-location` says it for one command.
 pub const CONFIG_LOCATION: &str = "CLYOTE_CONFIG_LOCATION";
 /// The folder that holds the config a parent process already read, set for its children so that
 /// they use the same version. Not for a person to set.

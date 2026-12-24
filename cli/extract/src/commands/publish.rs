@@ -8,11 +8,11 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 use clap::Subcommand;
-use clyote_core::config_location::{
-    ConfigStore, Files, Location, Outcome, StoreError, Version, digest,
-};
+use clyote_core::config_versions::{ConfigStore, Files, Outcome, StoreError, Version, digest};
 use clyote_core::product::env;
-use clyote_runtime::config_location::{self, LOCATION_INVALID, Refusal, refusal_of, short};
+use clyote_runtime::config_location::{
+    self, LOCATION_INVALID, Location, Refusal, refusal_of, short,
+};
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::{consent, outln, table};
 use serde_json::{Value, json};
@@ -381,7 +381,12 @@ impl Drop for Scratch {
 
 impl Scratch {
     fn with(files: &Files) -> std::io::Result<Self> {
-        let root = std::env::temp_dir().join(format!("clyote-publish-{}", uuid::Uuid::new_v4()));
+        let name = format!(
+            "{}-publish-{}",
+            clyote_core::product::NAME,
+            uuid::Uuid::new_v4()
+        );
+        let root = std::env::temp_dir().join(name);
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {

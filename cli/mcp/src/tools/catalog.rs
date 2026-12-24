@@ -489,7 +489,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "list_config_versions",
         title: "",
-        description: "`clyote list config-versions`: the published versions of the config, and which one runs read.",
+        description: "The published versions of the config at the address of the server, and which one runs read.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -818,7 +818,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "publish_config",
         title: "Publish the project's config",
-        description: "`clyote publish config`: publish the manifests, pipelines and settings of the project as a new version at the address the server was started with, where every run reads it. Ask the person first. With `plan`, write nothing and say what would change. With `version`, make an older version current again.",
+        description: "Publish the manifests, pipelines and settings of the project as a new version at the address the server was started with, where every run reads it. Ask the person first. With `plan`, write nothing and say what would change. With `version`, make an older version current again.",
         class: Class::Writes("publishes_config"),
         network: true,
         companion: None,

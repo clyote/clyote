@@ -7,7 +7,7 @@
 //! project that is not the one on disk.
 use std::path::{Path, PathBuf};
 
-use clyote_core::config_location::{
+use clyote_core::config_versions::{
     Files, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, SETTINGS_FILE, is_version_path,
 };
 use clyote_runtime::pipeline_arg::{MANIFESTS, PIPELINES};

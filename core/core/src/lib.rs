@@ -24,7 +24,7 @@ pub mod candidate;
 mod clyote_template;
 pub mod commit;
 mod components;
-pub mod config_location;
+pub mod config_versions;
 pub mod cursor_notes;
 pub mod date_partitioning;
 pub mod dedup;

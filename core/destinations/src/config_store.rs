@@ -10,14 +10,16 @@
 //!
 //! A reader reads `current.json` once and then objects that never change, so all it reads is of
 //! one version.
+use clyote_core::config_versions::ConfigStore;
 #[cfg(any(feature = "cloud-control", feature = "s3", feature = "azure"))]
-use clyote_core::config_location::{
-    BucketLocation, Files, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, Outcome, Publication,
-    StoreError, Version, digest, is_version_path,
+use clyote_core::config_versions::{
+    Files, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, Outcome, Publication, StoreError, Version,
+    digest, is_version_path,
 };
-use clyote_core::config_location::{ConfigStore, Location};
+#[cfg(any(feature = "cloud-control", feature = "s3", feature = "azure"))]
+use clyote_runtime::config_location::BucketLocation;
 use clyote_runtime::config_location::{
-    Hooks, LOCATION_INVALID, Refusal, STORE_UNAVAILABLE, install,
+    Hooks, LOCATION_INVALID, Location, Refusal, STORE_UNAVAILABLE, install,
 };
 #[cfg(any(feature = "cloud-control", feature = "s3", feature = "azure"))]
 use serde_json::{Value, json};
@@ -54,7 +56,7 @@ pub fn open_config_store(location: &Location) -> Result<Box<dyn ConfigStore>, Re
 
 #[cfg(feature = "postgres-destination")]
 fn open_postgres(
-    server: &clyote_core::config_location::PostgresLocation,
+    server: &clyote_runtime::config_location::PostgresLocation,
 ) -> Result<Box<dyn ConfigStore>, Refusal> {
     use clyote_core::execution::resolve_destination_secret;
     use clyote_runtime::composition::LazySecrets;
@@ -135,7 +137,7 @@ fn open_postgres(
 
 #[cfg(not(feature = "postgres-destination"))]
 fn open_postgres(
-    _server: &clyote_core::config_location::PostgresLocation,
+    _server: &clyote_runtime::config_location::PostgresLocation,
 ) -> Result<Box<dyn ConfigStore>, Refusal> {
     Err(Refusal::new(
         STORE_UNAVAILABLE,
@@ -145,7 +147,7 @@ fn open_postgres(
 
 #[cfg(not(any(feature = "cloud-control", feature = "s3", feature = "azure")))]
 fn open_bucket(
-    _bucket: &clyote_core::config_location::BucketLocation,
+    _bucket: &clyote_runtime::config_location::BucketLocation,
 ) -> Result<Box<dyn ConfigStore>, Refusal> {
     Err(Refusal::new(
         STORE_UNAVAILABLE,

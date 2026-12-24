@@ -11,11 +11,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use clyote_core::config_location::{
-    ConfigStore, Location, Publication, StoreError, digest, within_bounds,
-};
+use clyote_core::config_versions::{ConfigStore, Publication, StoreError, digest, within_bounds};
 use clyote_core::product::env;
 use serde_json::{Value, json};
+
+mod address;
+pub use address::{
+    BucketLocation, DEFAULT_SCHEMA, Location, POSTGRES_PARAMETERS, PostgresLocation,
+};
 
 use crate::exit::EXIT_NOT_STARTED;
 
@@ -28,7 +31,7 @@ pub const DAMAGED: &str = "CLY-CONFIG-VERSION-DAMAGED";
 pub const LOCAL_DESTINATION: &str = "CLY-CONFIG-LOCAL-DESTINATION";
 
 /// What a temporary folder of a version says of itself, for the children that are given it.
-const MARKER: &str = ".clyote-config-version.json";
+const MARKER: &str = ".config-version.json";
 
 /// Why the config was not read or written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -425,7 +428,12 @@ fn snapshot(location: &Location, publication: &Publication) -> Result<Loaded, Re
             "cannot write the private temporary copy of the config.",
         )
     };
-    let root = std::env::temp_dir().join(format!("clyote-config-{}", uuid::Uuid::new_v4()));
+    let name = format!(
+        "{}-config-{}",
+        clyote_core::product::NAME,
+        uuid::Uuid::new_v4()
+    );
+    let root = std::env::temp_dir().join(name);
     private_folder(&root).map_err(failed)?;
     // With every link resolved, so that a file of it compares as one of it.
     let root = root.canonicalize().map_err(failed)?;

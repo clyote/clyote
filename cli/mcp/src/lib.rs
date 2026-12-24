@@ -32,10 +32,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
-use clyote_core::config_location::Location;
 use clyote_core::product;
 use clyote_runtime::companion::{Located, LocationSource};
-use clyote_runtime::config_location;
+use clyote_runtime::config_location::{self, Location};
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 
 use audit::Audit;

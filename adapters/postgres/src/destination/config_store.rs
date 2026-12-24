@@ -8,7 +8,7 @@
 use super::config::DestinationConfig;
 use super::control::{Connector, connection_lost};
 use super::sql::{qualified, quote_ident};
-use clyote_core::config_location::{
+use clyote_core::config_versions::{
     ConfigStore, Files, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, Outcome, Publication,
     StoreError, Version, digest, is_version_path,
 };
@@ -94,7 +94,7 @@ impl PgConfigStore {
         client
             .query_one(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                &[&format!("clyote:{name}:{schema}")],
+                &[&format!("{}:{name}:{schema}", clyote_core::product::NAME)],
             )
             .map(|_| ())
     }

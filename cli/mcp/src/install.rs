@@ -21,8 +21,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use clap::{Args, ValueEnum};
-use clyote_core::config_location::Location;
 use clyote_core::product;
+use clyote_runtime::config_location::Location;
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::{Value, json};
 

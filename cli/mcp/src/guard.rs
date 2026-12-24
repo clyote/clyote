@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use clyote_core::config_location::Location;
+use clyote_runtime::config_location::Location;
 use serde_json::Value;
 
 use crate::confine::{

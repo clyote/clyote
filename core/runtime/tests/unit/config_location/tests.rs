@@ -1,4 +1,4 @@
-use clyote_core::config_location::{Files, Version};
+use clyote_core::config_versions::{Files, Version};
 
 use super::*;
 

@@ -27,7 +27,7 @@ pub const PIPELINES: &str = "pipelines";
 pub const MANIFESTS: &str = "manifests";
 
 /// A folder that no system has: what a config location that cannot be read holds.
-const NO_PLACE: &str = "/dev/null/clyote-config";
+const NO_PLACE: &str = "/dev/null/no-config-location";
 
 /// Reads the config location, when there is one, before a name is looked up in it.
 ///
