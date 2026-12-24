@@ -156,9 +156,9 @@ where
     F: FnMut(&str, &str) -> Result<Vec<u8>, &'static str>,
 {
     let Some(Address {
+        scheme,
         bucket,
         object: pipeline_path,
-        ..
     }) = uri(path)?
     else {
         return Ok(None);
@@ -193,7 +193,49 @@ where
         let bytes = fetch(&mut read, &object)?;
         documents.push((object, bytes));
     }
+    documents.extend(shared_settings(scheme, &bucket, &pipeline_path, &mut read)?);
     write_snapshot(documents, pipeline_path).map(Some)
+}
+
+/// The folder of the bundle that holds the Pipeline object: the parent of the nearest `pipelines`
+/// folder above it.
+fn bundle_of(pipeline_path: &Path) -> Result<&Path, &'static str> {
+    pipeline_path
+        .parent()
+        .and_then(|directory| {
+            directory.ancestors().find(|directory| {
+                directory
+                    .file_name()
+                    .is_some_and(|name| name == "pipelines")
+            })
+        })
+        .and_then(Path::parent)
+        .ok_or("pipeline must be stored in a pipelines folder of its bundle")
+}
+
+/// The `settings.yaml` of the bundle, when it has one.
+fn shared_settings(
+    scheme: &str,
+    bucket: &str,
+    pipeline_path: &Path,
+    read: &mut impl FnMut(&str, &str) -> Result<Vec<u8>, &'static str>,
+) -> Result<Option<(PathBuf, Vec<u8>)>, &'static str> {
+    let object = bundle_of(pipeline_path)?.join(clyote_core::settings::FILE);
+    let name = object.to_str().ok_or("invalid configuration object link")?;
+    match read(bucket, name) {
+        Ok(bytes) if bytes.len() > MAX_BYTES => Err("configuration object exceeds 16 MiB"),
+        Ok(bytes) => Ok(Some((object, bytes))),
+        Err(clyote_destinations::CONFIG_NOT_FOUND) => Ok(None),
+        // Amazon S3 answers "access denied", not "not found", to a role without s3:ListBucket.
+        // A Pipeline whose records would move without the file is still refused.
+        Err(_) if scheme == "s3" => {
+            errln!(
+                "clyote: s3://{bucket}/{name} could not be read, so it is not applied. A role without s3:ListBucket gets this for a file that is not there."
+            );
+            Ok(None)
+        }
+        Err(reason) => Err(reason),
+    }
 }
 
 /// The one path of this machine a bucket Pipeline may name is the source's `network.extra_ca_file`,
@@ -298,18 +340,7 @@ fn blocks_documents(
     // Refused before anything else is fetched.
     destination_is_served(&connector, &pipeline["destination"])?;
     let source_id = block_id("source")?;
-    let bundle = pipeline_path
-        .parent()
-        .and_then(|directory| {
-            directory.ancestors().find(|directory| {
-                directory
-                    .file_name()
-                    .is_some_and(|name| name == "pipelines")
-            })
-        })
-        .and_then(Path::parent)
-        .ok_or("pipeline must be stored in a pipelines folder of its bundle")?;
-    let object = bundle
+    let object = bundle_of(pipeline_path)?
         .join("manifests")
         .join(source_id)
         .join("manifest.yaml");
@@ -423,7 +454,10 @@ mod tests {
             manifest_pin,
             |bucket, object| {
                 assert_eq!(bucket, "example");
-                objects.get(object).cloned().ok_or("missing object")
+                objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
             },
         )?
         .ok_or(Refusal::Reason("missing snapshot"))
@@ -486,7 +520,10 @@ mod tests {
             None,
             |_, object| {
                 reads.push(object.to_owned());
-                objects.get(object).cloned().ok_or("missing object")
+                objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
             },
         );
         assert!(error.is_err());
@@ -554,7 +591,10 @@ mod tests {
             None,
             None,
             |_, object| match object {
-                PIPELINE_KEY => objects.get(object).cloned().ok_or("missing object"),
+                PIPELINE_KEY => objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND),
                 other => panic!("{other} was read"),
             },
         );
@@ -658,7 +698,10 @@ mod tests {
             |bucket, object| {
                 assert_eq!(bucket, "example");
                 fetched.push(object.to_owned());
-                objects.get(object).cloned().ok_or("missing object")
+                objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
             },
         )
         .unwrap()
@@ -667,9 +710,10 @@ mod tests {
             fetched,
             [
                 "_clyote/config/pipelines/pokeapi.yaml",
-                "_clyote/config/manifests/pokeapi/manifest.yaml"
+                "_clyote/config/manifests/pokeapi/manifest.yaml",
+                "_clyote/config/settings.yaml"
             ],
-            "the pipeline, then the one manifest; no destination document"
+            "the pipeline, then the one manifest and the shared settings; no destination document"
         );
         let manifest = snapshot
             .pipeline
@@ -693,7 +737,12 @@ mod tests {
             Path::new("gs://example/_clyote/config/pipelines/pokeapi.yaml"),
             None,
             Some(&wrong),
-            |_, object| objects.get(object).cloned().ok_or("missing object"),
+            |_, object| {
+                objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
+            },
         );
         assert!(
             matches!(refused, Err(Refusal::Reason(reason)) if reason.contains("MANIFEST_SHA256"))
@@ -710,9 +759,10 @@ mod tests {
             None,
             None,
             |_, object| match object {
-                "_clyote/config/pipelines/pokeapi.yaml" => {
-                    objects.get(object).cloned().ok_or("missing object")
-                }
+                "_clyote/config/pipelines/pokeapi.yaml" => objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND),
                 other => panic!("{other} was read"),
             },
         );
@@ -723,7 +773,12 @@ mod tests {
             Path::new("gs://example/_clyote/config/pipelines/pokeapi.yaml"),
             None,
             None,
-            |_, object| objects.get(object).cloned().ok_or("missing object"),
+            |_, object| {
+                objects
+                    .get(object)
+                    .cloned()
+                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
+            },
         );
         assert!(matches!(refused, Err(Refusal::Reason(_))));
     }
@@ -736,7 +791,10 @@ mod tests {
     ) -> Result<Snapshot, Refusal> {
         build(Path::new(address), None, None, |bucket, object| {
             assert_eq!(bucket, "example");
-            objects.get(object).cloned().ok_or("missing object")
+            objects
+                .get(object)
+                .cloned()
+                .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
         })?
         .ok_or(Refusal::Reason("missing snapshot"))
     }
@@ -756,6 +814,34 @@ mod tests {
         // A local path is not an address.
         assert!(uri(Path::new("pipelines/pokeapi.yaml")).unwrap().is_none());
         assert!(uri(Path::new("s3:pokeapi.yaml")).unwrap().is_none());
+    }
+
+    #[cfg(feature = "gcs")]
+    #[test]
+    fn the_shared_settings_of_a_bundle_come_with_it() {
+        let mut objects = blocks_fixture("gcs");
+        let settings = b"api_version: clyote/v1\nkind: settings\n".to_vec();
+        objects.insert("_clyote/config/settings.yaml".into(), settings.clone());
+        let saved = snapshot(&objects, None, None).unwrap();
+        // Beside the `pipelines` folder of the snapshot, where the load looks for it.
+        let file = clyote_core::settings::file_of(&saved.pipeline).unwrap();
+        assert_eq!(std::fs::read(file).unwrap(), settings);
+        // A bucket that refuses the read is not a bundle without the file, except on Amazon S3,
+        // which answers both alike to a role without s3:ListBucket.
+        for (scheme, expected) in [("gs", false), ("az", false), ("s3", true)] {
+            let address = format!("{scheme}://example/{PIPELINE_KEY}");
+            let built = build(Path::new(&address), None, None, |_, object| {
+                if object.ends_with("settings.yaml") {
+                    Err("cannot read configuration object from bucket")
+                } else {
+                    objects
+                        .get(object)
+                        .cloned()
+                        .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
+                }
+            });
+            assert_eq!(built.is_ok(), expected, "{scheme}");
+        }
     }
 
     #[test]

@@ -213,6 +213,19 @@ pub fn start_telemetry(service: &'static str, version: &'static str) -> ProcessT
     ProcessTelemetry::from_environment(service, version)
 }
 
+/// The exporters of the collector that the `settings.yaml` beside `pipeline` names, for a command
+/// that runs that Pipeline and found no endpoint in its environment. Hold the result until the
+/// command ends.
+pub fn settings_telemetry(
+    pipeline: Option<&std::path::Path>,
+    service: &'static str,
+    version: &'static str,
+) -> Option<ProcessTelemetry> {
+    pipeline
+        .is_some_and(crate::telemetry::take_settings_collector)
+        .then(|| ProcessTelemetry::from_environment(service, version))
+}
+
 /// The telemetry that `table` names for the command `args` select; `None` for arguments that select
 /// no command of the table (a command that moved, or arguments that did not parse).
 pub fn command_telemetry<'table>(

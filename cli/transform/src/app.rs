@@ -190,6 +190,13 @@ fn dispatch(cli: Cli) -> ExitCode {
             let taken = Takes::Stage(&mut args.stage);
             match name.apply_to(&mut args.pipeline, taken, "transform run", quiet) {
                 Ok(()) => {
+                    // What `settings.yaml` names is read with the secret syntaxes of this build.
+                    command::register();
+                    let _collector = bootstrap::settings_telemetry(
+                        args.pipeline.as_deref(),
+                        product::binary::TRANSFORM,
+                        env!("CARGO_PKG_VERSION"),
+                    );
                     clyote_runtime::telemetry::command("transform.run", || command::run(&args))
                 }
                 Err(code) => code,

@@ -37,7 +37,6 @@ config_schema:
   type: object
   additionalProperties: false
   required:
-    - path
     - format
   properties:
     compact_every_runs:

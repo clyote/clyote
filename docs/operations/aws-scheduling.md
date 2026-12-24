@@ -10,6 +10,8 @@ The release image has the `s3` destination, `s3://` streams of a `files` source 
 
 - **A pipeline document it can read.** The pipeline argument takes a file path, a bare name that resolves under `CLYOTE_CONFIG_DIR`, or a `gs://`, `s3://` or `az://` address of a bundle ([external configuration](clyote-config-outside-image.md)). On AWS, put the bundle under `_clyote/config/` of an S3 bucket and give the task role `s3:GetObject` on it. Reading the bundle from Amazon S3 is experimental: it was tried only against an emulator. You can also bake the bundle into your own image layer on top of the release image (the example below), or mount it from a volume you populate (unverified on ECS: how a volume is mounted and populated).
 
+A [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml) with the defaults your Pipelines share goes to `_clyote/config/settings.yaml` of that bucket, or into the image layer beside `pipelines/`. With `s3:GetObject` alone, S3 answers a missing object and a refused one alike: the run warns and goes on without the file. Grant `s3:ListBucket` on the bucket as well: a missing object is then skipped without a warning, and a warning means the file is there and was not read, so its token limit and notify targets do not apply.
+
 ## The shape: EventBridge Scheduler to an ECS Fargate task
 
 One scheduled call starts one Fargate task that runs `clyote run` once and exits.

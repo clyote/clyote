@@ -638,6 +638,12 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
             Ok(configured) => configured,
             Err(message) => return refuse(&message),
         };
+    let _settings_logs = Telemetry::take_settings(
+        project
+            .entries
+            .first()
+            .map(|entry| entry.pipeline.as_path()),
+    );
     let telemetry = Arc::new(Telemetry::from_environment());
     // Counts the budget groups of the process; each run's own scope passes on to the telemetry.
     let observer = Arc::new(ServeObserver::new(None));

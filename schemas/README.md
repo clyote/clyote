@@ -10,6 +10,7 @@ These schemas describe the documents you write, so an editor can validate and co
 - `transform-stage.schema.json`: the `transform` key of a Pipeline document: a map of named stages, each with `inputs`, `output` (placement and `schema_drift`), `limits` and `outputs.<table>.{sql,primary_key,order_by,schema}`. `clyote validate` is authoritative for it.
 - `enrich-taxonomy.schema.json`: a taxonomy document (`kind: taxonomy`, `api_version: enrich/v1`), the versioned label set of a classification.
 - `clyote-serve.schema.json`: a serve project (`kind: serve`), the Pipeline documents one `clyote serve --serve-project` hosts and the limits of the process. `clyote validate project FILE` is authoritative for it.
+- `clyote-settings.schema.json`: the optional `settings.yaml` (`kind: settings`) beside `pipelines/` and `manifests/`, with the defaults the Pipelines of the folder share.
 - `clyote-files.schema.json`: the document of a `files` source (`kind: files`, `api_version: clyote/v1`), which the `source.manifest` of a Pipeline names; see [files source](../docs/reference/sources/files.md).
 
 ## Editor setup
@@ -20,7 +21,7 @@ Add a modeline as the first line of a document. The path is relative to the docu
 # yaml-language-server: $schema=clyote-pipeline.schema.json
 ```
 
-Use `clyote-manifest.schema.json`, `clyote-files.schema.json`, `clyote-view.schema.json` or `clyote-serve.schema.json` for the other files.
+Use `clyote-manifest.schema.json`, `clyote-files.schema.json`, `clyote-view.schema.json`, `clyote-serve.schema.json` or `clyote-settings.schema.json` for the other files.
 
 The schemas check shape only. `clyote validate` stays authoritative: it checks document links, stream declarations, secrets and the rules of each source and destination type.
 

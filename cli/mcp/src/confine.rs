@@ -260,20 +260,22 @@ impl Workdir {
     }
 
     /// The documents a Pipeline reads besides itself, resolved: the manifest its `source` block
-    /// names by id. Only a file inside the working directory is listed. The guard keeps these to
-    /// notice a document that changes between its check and the start of the child.
+    /// names by id, and the `settings.yaml` of its folder. Only a file inside the working
+    /// directory is listed. The guard keeps these to notice a document that changes between its
+    /// check and the start of the child.
     pub(crate) fn bundle_documents(&self, pipeline: &Path) -> Vec<PathBuf> {
         let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
             return Vec::new();
         };
         clyote_core::resolve_pipeline_blocks(pipeline, &document)
             .and_then(|blocks| blocks.source_manifest_path)
-            .and_then(|manifest| {
-                self.inside(&self.root, manifest.to_str()?, "")
+            .into_iter()
+            .chain(clyote_core::settings::file_of(pipeline))
+            .filter_map(|file| {
+                self.inside(&self.root, file.to_str()?, "")
                     .ok()
                     .filter(|path| path.is_file())
             })
-            .into_iter()
             .collect()
     }
 

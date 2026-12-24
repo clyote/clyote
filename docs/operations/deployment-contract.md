@@ -187,6 +187,45 @@ Do not set these in a production deployment.
 | `CLYOTE_TEST_HOLD_AT` | `core/runtime/src/flat_parts.rs` (`hold_at`) | No | Test only. `after_upload:N` makes the run wait for good, after one `clyote_test_hold` WARNING line on stderr, once the Nth part of the process is staged and before its commit, so a test can kill it there with a signal. |
 | `CLYOTE_GCS_LOOPBACK_ENDPOINT` | `core/runtime/src/composition.rs` (`gcs_client`) | No | Test only. Points the GCS data client and the control client of a `clyote run`, and the client of `clyote check` for a `gcs` destination, at an `http://` loopback endpoint (`127.0.0.0/8`, `[::1]` or `localhost`, with an explicit port) with anonymous credentials (`providers/gcp/gcs-client/src/loopback.rs`). A value that is not such an endpoint fails the run; the real endpoint is never a fallback. A set variable prints one `clyote_gcs_loopback_endpoint_active` WARNING line on stderr for each client it builds. |
 
+## Shared settings: `settings.yaml`
+
+A folder of Pipelines may hold one `settings.yaml`, beside `pipelines/` and `manifests/`, with the defaults those Pipelines share. It is optional: no command creates it or asks for it.
+
+```yaml
+api_version: clyote/v1
+kind: settings
+control:
+  type: gcs
+  bucket: acme-control
+telemetry:
+  endpoint: https://otel.example.com:4318
+  headers_secret: env:OTEL_HEADERS
+notify:
+  - url: env:ALERT_WEBHOOK_URL
+    on:
+      - failure
+      - recovery
+enrich:
+  token_limit: 1000000
+  token_limit_period: month
+  token_ledger: gs://acme-control/tokens
+```
+
+A value is taken from the first of these that gives it: a flag, the environment, the Pipeline, `settings.yaml`, the built-in default. The file holds references to secrets, never a value, and a key it does not know is refused. A file that is wrong stops every Pipeline of the folder. `clyote validate pipeline <name>` prints the file and says which file gave each value that is not a default; `--json` has the same under `settings`. The shape is [`clyote-settings.schema.json`](../../schemas/clyote-settings.schema.json).
+
+| Key | What it is the default of |
+| --- | --- |
+| `control`, `control_secret` | The [control location](../reference/destinations/README.md#control-records-in-another-place) of every `gcs`, `s3` and `azure_blob` destination that names neither. |
+| `telemetry.endpoint`, `telemetry.headers_secret` | Where `clyote run`, `clyote transform run`, `clyote enrich run` and `clyote serve` send [telemetry](observability.md) when no `OTEL_EXPORTER_OTLP_*ENDPOINT` variable is set. `headers_secret` is read from the environment or a secret manager, not from `.env`. A command that the MCP server starts does not take telemetry from this file. |
+| `notify` | The [targets](notify.md) of a Pipeline that has no `notify` key. |
+| `enrich.token_limit`, `token_limit_period`, `token_ledger` | `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD` and `CLYOTE_TOKEN_LEDGER`, when the variable is not set. |
+
+**`control` and other destination types.** `bigquery`, `databricks`, `pubsub`, `sheets`, `kafka` and the database types do not take `control` from this file, and that is no error: `validate` says so once, with the reason. A directory of a machine (`type: local`) is refused here.
+
+**A Pipeline that has run.** Adding, changing or removing `control` here moves the control records of every Pipeline that takes it, as the same change in the Pipeline would. A Pipeline that has records in the former place is refused (`CLY-CONTROL-MOVED`) before the source is read, and nothing starts from zero: see [do not move the records of a Pipeline that has run](../reference/destinations/README.md#do-not-move-the-records-of-a-pipeline-that-has-run). Before you add the block to a folder whose Pipelines have run, give each of those Pipelines its own `control` block that names where its records are, or leave the block out.
+
+**Where the file travels.** It goes with the folder: to git, into the image, or under `_clyote/config/settings.yaml` of a `gs://`, `s3://` or `az://` bundle ([external configuration](clyote-config-outside-image.md)), where whoever can write the object decides where the records of every Pipeline go. A run of an `s3://` bundle that cannot read the object goes on without it and warns, because Amazon S3 answers a missing object and a refused one alike to a role without `s3:ListBucket`. `CLYOTE_PIPELINE_CONFIG_SHA256` pins the Pipeline document only, not this file.
+
 ## Configuration pin
 
 `CLYOTE_PIPELINE_CONFIG_SHA256` pins the SHA-256 of the exact bytes of the pipeline document. The product computes `report.pipeline_sha256` as the hash of the bytes it read from that file (`core/core/src/load.rs:421`, `core/core/src/load.rs:1122`, `core/core/src/document.rs:111-113`, `core/core/src/document.rs:127-150`). `clyote validate --json` prints it in the report, and `clyote validate` prints it, through a pipe or with `--verbose`, as `Pipeline SHA-256:` (`cli/extract/src/commands/validate.rs:14-18`, `cli/extract/src/commands/validate.rs:37`).

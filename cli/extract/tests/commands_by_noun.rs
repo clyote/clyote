@@ -462,7 +462,7 @@ fn u7_t16_destination_list_and_describe() {
     let values = described["values"].as_array().unwrap();
     let path = values.iter().find(|value| value["name"] == "path").unwrap();
     assert_eq!(path["path"], "/extract/destination/config/path");
-    assert_eq!(path["required"], true);
+    assert_eq!(path["required"], false);
     assert_eq!(path["flag"], "--destination-value path=VALUE");
     assert_eq!(path["type"], "string");
     // Required values come first.

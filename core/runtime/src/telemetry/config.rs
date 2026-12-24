@@ -72,8 +72,19 @@ pub(super) struct EndpointConfig {
 }
 
 impl EndpointConfig {
+    /// The configuration of the process: the environment, and where it names no endpoint the one
+    /// taken from `settings.yaml`.
     pub(super) fn from_environment() -> Self {
-        Self::from_reader(|key| std::env::var(key).ok())
+        Self::from_reader(|key| {
+            std::env::var(key)
+                .ok()
+                .filter(|value| key != "OTEL_EXPORTER_OTLP_ENDPOINT" || !value.trim().is_empty())
+                .or_else(|| {
+                    (key == "OTEL_EXPORTER_OTLP_ENDPOINT")
+                        .then(|| super::settings_endpoint().map(str::to_owned))
+                        .flatten()
+                })
+        })
     }
 
     /// The configuration `read` gives for the standard variable names.
@@ -159,7 +170,9 @@ pub fn trace_metric_providers(
 > {
     use super::exporter::{CountedSpans, RedactedExporter};
     use opentelemetry::metrics::MeterProvider;
-    use opentelemetry_otlp::{MetricExporter, Protocol, SpanExporter, WithExportConfig};
+    use opentelemetry_otlp::{
+        MetricExporter, Protocol, SpanExporter, WithExportConfig, WithHttpConfig,
+    };
     use opentelemetry_sdk::metrics::SdkMeterProvider;
     use opentelemetry_sdk::trace::{BatchSpanProcessor, SdkTracerProvider};
 
@@ -172,6 +185,7 @@ pub fn trace_metric_providers(
                         .with_protocol(Protocol::HttpBinary)
                         .with_timeout(EXPORT_TIMEOUT)
                         .with_endpoint(endpoint)
+                        .with_headers(super::settings::settings_headers())
                         .build()
                 })
                 .transpose()
@@ -183,6 +197,7 @@ pub fn trace_metric_providers(
                         .with_protocol(Protocol::HttpBinary)
                         .with_timeout(EXPORT_TIMEOUT)
                         .with_endpoint(endpoint)
+                        .with_headers(super::settings::settings_headers())
                         .with_temporality(metrics_temporality(
                             std::env::var("OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE")
                                 .ok()

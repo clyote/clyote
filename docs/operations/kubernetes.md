@@ -67,6 +67,8 @@ gcloud iam service-accounts add-iam-policy-binding \
 
 If you launch pods through the Airflow [`KubernetesPodOperator` example](../../deploy/orchestrators/airflow/clyote_kubernetes_dag.py), ensure the target namespace has the `clyote-pipeline-config` ConfigMap and `clyote-workload-identity` ServiceAccount and keep `labels={"app": "clyote-sync"}` on the task so `gke-networkpolicy.yaml` matches the pod.
 
+A [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml) with the defaults your Pipelines share is one more key of the ConfigMap (`--from-file=settings.yaml=settings.yaml`), projected to `settings.yaml` at the root of the bundle, `/etc/clyote/config/settings.yaml`, beside `pipelines/` and `manifests/`. Add its item to the `items` of the volume in the template.
+
 ## Operational constraints
 
 - **One pipeline per CronJob**: Create one `CronJob` per pipeline (and one `Deployment` per single-pipeline `clyote serve` instance, or use `--serve-project` for a multi-pipeline `serve` pod).
