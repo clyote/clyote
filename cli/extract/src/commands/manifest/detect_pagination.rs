@@ -47,6 +47,14 @@ pub(crate) struct DetectPaginationArgs {
 
 /// Probe and write. `Ok` names the file written; `None` with `--plan`.
 pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String> {
+    run_keeping(args, None)
+}
+
+/// [`run`], keeping in `said` what `--json` answers with.
+pub(crate) fn run_keeping(
+    args: DetectPaginationArgs,
+    mut said: Option<&mut super::Said>,
+) -> Result<Option<PathBuf>, String> {
     if args.max_requests == 0 || args.max_requests > MAX_REQUESTS_CAP {
         return Err(format!(
             "CLY-MANIFEST-DETECT-LIMIT: --max-requests must be between 1 and {MAX_REQUESTS_CAP}."
@@ -117,7 +125,10 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             Ok(None) => {}
             // With one stream the failure is the command's; with several, the others are tried.
             Err(message) if wanted.len() > 1 => {
-                eprintln!("{}", view::refusal(&message));
+                match said.as_deref_mut() {
+                    Some(said) => said.errors.push(message.clone()),
+                    None => eprintln!("{}", view::refusal(&message)),
+                }
                 failures.push(message);
             }
             Err(message) => return Err(message),
@@ -139,6 +150,7 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             print_unchanged: args.print_unchanged,
         },
         &selected,
+        said,
     )
 }
 

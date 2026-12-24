@@ -101,18 +101,28 @@ fn import_openapi(args: &ImportArgs) -> Result<(), Refusal> {
     }
     let looked = looked.map_err(Refusal::Flags)?;
     let yaml = looked.as_ref().map_or(&yaml, |found| &found.yaml);
-    super::create::deliver(&target, yaml, flags.force, args.plan).map_err(|undelivered| {
-        match undelivered.problem(&target) {
-            Ok(problem) => problem.text(),
-            Err(message) => message,
-        }
-    })?;
+    // A plan of `--json` prints no YAML of its own: the document holds it.
+    if !(args.plan && flags.document) {
+        super::create::deliver(&target, yaml, flags.force, args.plan).map_err(|undelivered| {
+            match undelivered.problem(&target) {
+                Ok(problem) => problem.text(),
+                Err(message) => message,
+            }
+        })?;
+    }
     if flags.report_json {
         let mut report = serde_json::json!({"status": "ok", "id": id, "gaps": gaps.len()});
         if let Some(found) = &looked {
             report["looked_at"] = found.report();
         }
-        eprintln!("{report}");
+        if flags.document {
+            let manifest = clyote_core::parse_config_yaml(yaml.as_bytes())
+                .map_err(|_| "the draft manifest is not YAML".to_owned())?;
+            super::create::describe(&mut report, &manifest);
+            super::create::print_document(report, yaml, args.plan);
+        } else {
+            eprintln!("{report}");
+        }
     } else if let Some(found) = &looked {
         eprintln!("{}", found.closing(&target, &id, flags.force, args.plan));
     } else if args.plan {

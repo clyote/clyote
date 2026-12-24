@@ -47,6 +47,10 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
     let loaded = match super::load_pipeline(args.pipeline.as_deref()) {
         Ok(loaded) => loaded,
         Err(failure) => {
+            if json {
+                let found: Vec<serde_json::Value> = failure.0.iter().map(found).collect();
+                say(&serde_json::json!({"status": "error", "diagnostics": found}));
+            }
             eprintln!("The configuration of `ops iceberg` is invalid.");
             eprint!("{}", failure.stderr_text());
             return ExitCode::from(EXIT_NOT_STARTED);
@@ -55,7 +59,11 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
     let mut secrets = match clyote_runtime::composition::secrets() {
         Ok(secrets) => secrets,
         Err(_) => {
-            eprintln!("`ops iceberg` could not open its secret store.");
+            let message = "`ops iceberg` could not open its secret store.";
+            if json {
+                say(&serde_json::json!({"status": "error", "message": message}));
+            }
+            eprintln!("{message}");
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
@@ -77,12 +85,29 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
     };
     match result {
         Ok(report) => {
-            for line in &report.lines {
-                println!("{line}");
-            }
             let mut codes = report.refused;
             codes.sort_unstable();
             codes.dedup();
+            if json {
+                let mut document = serde_json::json!({
+                    "schema_version": 1,
+                    "status": if codes.is_empty() { "ok" } else { "error" },
+                    "pipeline": loaded.pipeline_id,
+                    "plan": args.plan,
+                    "retain_snapshots": retain,
+                    "lines": report.lines,
+                });
+                if let Some(code) = codes.first() {
+                    document["code"] = serde_json::json!(code);
+                    document["codes"] = serde_json::json!(codes);
+                    document = clyote_core::diagnostic_registry::with_hint(document);
+                }
+                say(&document);
+            } else {
+                for line in &report.lines {
+                    println!("{line}");
+                }
+            }
             if codes.is_empty() {
                 ExitCode::from(EXIT_SUCCESS)
             } else {
@@ -91,8 +116,31 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
             }
         }
         Err(reason) => {
+            if json {
+                say(&serde_json::json!({
+                    "status": "error",
+                    "pipeline": loaded.pipeline_id,
+                    "message": reason.to_string(),
+                }));
+            }
             eprintln!("iceberg maintenance failed ({reason})");
             ExitCode::from(EXIT_FAILURE)
         }
     }
+}
+
+/// The one document of `--json`, on standard output; the text of a failure stays on standard error.
+#[cfg(feature = "iceberg-rest")]
+fn say(document: &serde_json::Value) {
+    println!("{document}");
+}
+
+#[cfg(feature = "iceberg-rest")]
+fn found(diagnostic: &clyote_core::Diagnostic) -> serde_json::Value {
+    clyote_core::diagnostic_registry::with_hint(serde_json::json!({
+        "code": diagnostic.code,
+        "document": diagnostic.document,
+        "path": diagnostic.path,
+        "message": diagnostic.message,
+    }))
 }

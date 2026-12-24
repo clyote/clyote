@@ -264,8 +264,9 @@ transform:
 - **Where it reads.** A stage reads the committed view of its Pipeline: the Pipeline's own `id`, its destination's
   store, its `output.prefix` and its format. The Pipeline must have committed first. The destination is `gcs` or
   `local` (`CLY-STAGE-DESTINATION-UNSUPPORTED` otherwise).
-- **What it writes.** Each output is a table of its own, written by the output pipeline `<stage>--<table>`, always
-  `append_deduped`. `outputs.<table>.schema` is the table's JSON schema. The stage's `output` holds placement
+- **What it writes.** Each output is a table of its own, written by the output pipeline `<stage>--<table>` with
+  `append_deduped`, or replaced whole each run with `output.write_mode: overwrite`
+  ([Replacing the tables of a stage](#replacing-the-tables-of-a-stage)). `outputs.<table>.schema` is the table's JSON schema. The stage's `output` holds placement
   (`prefix`, `table_prefix`, `raw_path`, `date_partitioning`, `events`) and the `schema_drift` policy of its tables (see
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
 - **Upgrading from 0.1.7.** The stage's pipeline `<stage>` and each output pipeline `<stage>--<table>` hold data of
@@ -427,7 +428,8 @@ clyote run orders-view.orders-view --idempotency-key "orders-view-${RUN_DATE}" -
 
 `run PIPELINE.STAGE` runs one stage over what is committed, without extracting. It takes the same document as `clyote run`: a Pipeline whose `source` and `destination` blocks name
 their manifests in the bundle. The Pipeline must hold a
-`transform` stage, and the stage must write to a `gcs` or `local` destination.
+`transform` stage. A stage of a Pipeline that extracts writes to a `gcs` or `local` destination; a stage over a `files`
+or `view` source also writes to the other destinations [A transform stage](#a-transform-stage) lists, DuckDB among them.
 
 | Flag | Meaning |
 | --- | --- |
@@ -723,7 +725,8 @@ output) and domain events (`events` in the stage's `output`) after each output r
   the events pending for the next run (including an idle run), reporting what was published in the idle `--json` result
   and `clyote_run_lifecycle`.
 
-`clyote run` does not yet emit OpenTelemetry signals.
+`clyote run` emits OpenTelemetry signals for its stages as for the extraction, in one trace
+([Observability](observability.md)).
 
 ## Trying a stage on a local file
 
@@ -915,7 +918,7 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   `CLYOTE_DEDUP_SPILL_MAX_BYTES=4294967296`, at 128 MiB. A table is still at most 1,000,000 rows, new and committed
   together, the most `limits.max_records` accepts.
 - A `.sql` file is read from inside the pipeline directory: a link whose real path leaves it is refused with
-  `CLY-TRANSFORM-SQL-UNREADABLE`. Only `clyote run` reads the SQL files.
+  `CLY-TRANSFORM-SQL-UNREADABLE`. `clyote run`, `clyote validate` and `clyote sample` read the SQL files.
 - After each output commits, `clyote run` publishes any declared Iceberg snapshot (`iceberg` feature) first and then
   any new-key domain events (`events` feature), while the input run commits only the source cursor (or releases idle
   when no new rows arrived, retrying any pending output snapshot or events).

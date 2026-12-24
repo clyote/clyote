@@ -188,6 +188,11 @@ impl SourceAdapter for FilesSource {
         }))
     }
 
+    fn stand_in_pipeline(&self, _source_document: &Value) -> Value {
+        // An `az://` path takes its storage account from the Pipeline.
+        json!({"config": {"account": "account"}})
+    }
+
     fn compile_source_document(
         &self,
         source_document: &Value,

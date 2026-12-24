@@ -22,8 +22,8 @@ or local destination. The `enrich` stages of a Pipeline document say what runs a
 
 A run takes the flags of `clyote run` and has its exit codes. The result of the stage adds `provider_calls`, `cache_hits`,
 `cost_usd`, `skipped`, `items`, `input_tokens` and `output_tokens`. The default build of `clyote` holds the stage; a build
-without the `enrich` feature runs a `clyote-enrich` executable found [as the one of a transform stage is](transform.md#where-the-stage-runs-from)
-is found: a missing one exits 2 with `CLY-COMPANION-NOT-FOUND`, one of another release with `CLY-COMPANION-INCOMPATIBLE`.
+without the `enrich` feature runs a `clyote-enrich` executable found [as the one of a transform stage is](transform.md#where-the-stage-runs-from):
+a missing one exits 2 with `CLY-COMPANION-NOT-FOUND`, one of another release with `CLY-COMPANION-INCOMPATIBLE`.
 
 ## Stages in the Pipeline
 
@@ -492,7 +492,7 @@ Pick the model for each task from your own labelled sample, not from its name. A
 }
 ```
 
-**What `plan` prints.** `plan` does not print a model name. It prints the stage's totals, then one line per operation, in the format of `cli/enrich/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
+**What `plan` prints.** It prints the stage's totals, then for each operation its calls and, under them, the model it will call and its cost line, in the format of `cli/enrich/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
 
 ```text
 Plan for <pipeline id>:
@@ -501,10 +501,12 @@ Plan for <pipeline id>:
   <input tokens> input token(s), at most <output tokens> output token(s).
   Estimated cost: at most $<usd>.
   tickets_enriched.topic: <calls> call(s), <hits> cache hit(s), $<usd>
+    model and cost: gemini-2.5-flash-lite, online <rates>; batch no price declared; the operation's own model, priced by the stage's list
   tickets_enriched.summary: <calls> call(s), <hits> cache hit(s), $<usd>
+    model and cost: gemini-2.5-flash, online <rates>; batch no price declared
 ```
 
-`plan --json` carries the same per operation as `calls`, `cache_hits`, `input_tokens`, `audio_tokens`, `max_output_tokens` and `usd`, under `tables[].operations[]`, and no model field either.
+`plan --json` carries the same per operation as `model`, `cost`, `calls`, `cache_hits`, `input_tokens`, `audio_tokens`, `max_output_tokens` and `usd`, under `tables[].operations[]`.
 
 **Prices with two models.** `enrich.<stage>.model.pricing` is one list for the whole stage ([above](#the-model)), so the USD figures of `plan` and of the reports price every operation with the same three rates, whichever model it ran. With two models they are therefore not the cost of either. The token counts are what the model reported and are not affected. To keep the dollar figure an upper bound, put in `pricing` the highest of the rates of the models you use for each of the three prices, and take the real bill from your provider's invoice. A separate price per model is not yet a feature.
 
@@ -547,7 +549,8 @@ empty. Without `allow_input` nothing changes.
 
 **Masking before enrich.** `allow_input` removes fields; it does not rewrite values. To mask the text itself (an email address,
 a number, a name) before it leaves, add a [`transform` stage](transform.md#stages-in-the-pipeline) that reads the table and writes
-the masked table, and point the `clyote enrich` stage at that output:
+the masked table, and point the `clyote enrich` stage at that output, in a Pipeline that extracts (a stage over a `files` or
+`view` source reads no other stage's table):
 
 ```yaml
 transform:
@@ -563,6 +566,13 @@ transform:
           type: object
           required:
             - id
+          properties:
+            id:
+              type: string
+            body:
+              type:
+                - string
+                - "null"
 enrich:
   tickets-enrich:
     input:
@@ -570,6 +580,7 @@ enrich:
       table: tickets_masked
     allow_input:
       - body
+    # model, budget and outputs
 ```
 
 ```sql
@@ -619,7 +630,7 @@ view. **Unverified.** The command calls a model; it has been written and has not
 `kind: analysis` answers a set of fields in one call per row. The fields are the built-in `summary` and `sentiment`
 (`automatic:`), and manual JSON-schema properties (`fields:`). `groups:` lists fields that are asked and cached
 together. The full design is `docs/architecture/enrich-analysis-operation-2026-11-21.md`; the example is
-`examples/herbarium-memos/pipelines/growth-cause-analysis.yaml` (31 fields in six groups).
+`cli/enrich/examples/herbarium-memos/pipelines/growth-cause-analysis.yaml` (31 fields in six groups).
 
 ```yaml
 cx:
@@ -685,7 +696,7 @@ model or a store). `--json` prints the result as JSON; a refusal prints its diag
 ### `clyote enrich taxonomy propose`
 
 ```sh
-clyote enrich taxonomy propose enrich/pipelines/herbarium-memos-enriched.yaml \
+clyote enrich taxonomy propose cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-enriched.yaml \
   --seed 7 --sample-size 300 --out-dir /tmp/drafts
 ```
 
@@ -727,7 +738,7 @@ check writes `reason: drift`.
 ### `clyote enrich taxonomy approve`
 
 ```sh
-clyote enrich taxonomy approve enrich/pipelines/herbarium-memos-enriched.yaml \
+clyote enrich taxonomy approve cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-enriched.yaml \
   --draft /tmp/drafts/v1.draft.yaml --by owner
 ```
 
@@ -885,7 +896,7 @@ and the draft stays.
 failure on stderr (`clyote_enrich_warning`). `clyote enrich taxonomy drift` is the same check by hand:
 
 ```sh
-clyote enrich taxonomy drift enrich/pipelines/herbarium-memos-enriched.yaml --json
+clyote enrich taxonomy drift cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-enriched.yaml --json
 ```
 
 Flags override the block (`--threshold` 0 to 1, `--min-items`, `--window-days`, `--max-labels`), and without a block

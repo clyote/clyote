@@ -421,6 +421,8 @@ pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
             _ => None,
         }
     };
+    // The modes of a source type's stream are the type's, as `list streams` gives them.
+    let by_type = clyote_core::sources::check_document(document).and_then(Result::ok);
     document
         .get("streams")
         .and_then(Value::as_array)
@@ -433,7 +435,15 @@ pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
                 .or_else(|| stream.get("cursor_field"))
                 .and_then(key_text);
             let mut modes = vec!["full_refresh"];
-            if stream.get("incremental").is_some() || cursor.is_some() {
+            let incremental = by_type.as_ref().is_some_and(|plan| {
+                plan.streams.iter().any(|declared| {
+                    declared.name == name
+                        && declared
+                            .supported_sync_modes
+                            .contains(&clyote_core::execution::SyncMode::Incremental)
+                })
+            });
+            if stream.get("incremental").is_some() || cursor.is_some() || incremental {
                 modes.push("incremental");
             }
             let primary_key: Vec<String> = match stream.get("primary_key") {
@@ -447,8 +457,10 @@ pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
                 "sync_modes": modes,
                 "primary_key": primary_key,
                 "cursor_field": cursor,
+                // A `files` stream declares its schema as `columns`.
                 "schema_declared": stream.get("schema").is_some_and(Value::is_object)
-                    || stream.get("json_schema").is_some_and(Value::is_object),
+                    || stream.get("json_schema").is_some_and(Value::is_object)
+                    || stream.get("columns").is_some_and(Value::is_array),
             }))
         })
         .collect()
@@ -573,8 +585,9 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
         )
     })?;
     let schema = schema_of(&document)?;
-    // A source kind such as `postgres` is not a manifest `validate` reads; a manifest is.
-    if document["kind"] == "manifest" {
+    // A manifest that `validate` refuses is not described as if it were one.
+    // A type this build lacks is still described: its values are in the document.
+    if document["kind"] == "manifest" || clyote_core::sources::check_document(&document).is_some() {
         super::validate::check_manifest(&document)
             .map_err(|failure| failure.to_string().trim_end().to_owned())?;
     }

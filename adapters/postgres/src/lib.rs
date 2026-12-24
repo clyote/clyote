@@ -98,6 +98,22 @@ impl SourceAdapter for PostgresSource {
         }))
     }
 
+    fn stand_in_pipeline(&self, source_document: &Value) -> Value {
+        let mut pipeline = json!({
+            "config": {"host": "host", "database": "database", "username": "username"},
+            "secrets": {"password": "env:PASSWORD"},
+        });
+        // A manifest that declares streams is read for the ones a Pipeline selects.
+        if let Some(streams) = source_document["streams"].as_array() {
+            pipeline["streams"] = streams
+                .iter()
+                .filter_map(|stream| stream["name"].as_str())
+                .map(|name| json!({"name": name, "sync_mode": "full_refresh"}))
+                .collect();
+        }
+        pipeline
+    }
+
     fn compile_source_document(
         &self,
         source_document: &Value,

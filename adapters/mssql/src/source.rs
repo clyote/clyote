@@ -102,6 +102,13 @@ impl SourceAdapter for MssqlSource {
         }))
     }
 
+    fn stand_in_pipeline(&self, _source_document: &Value) -> Value {
+        json!({
+            "config": {"host": "host", "database": "source_database", "username": "username"},
+            "secrets": {"password": "env:PASSWORD"},
+        })
+    }
+
     fn compile_source_document(
         &self,
         source_document: &Value,

@@ -64,6 +64,12 @@ pub(super) fn gc_local(
         );
         fail(args.json, PIPELINE_NOT_FOUND)
     };
+    // A data directory that is not there yet holds no run, and a store is not opened on it.
+    let absent =
+        std::fs::metadata(&root).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+    if root.is_absolute() && absent {
+        return Err(not_found());
+    }
     // A listing only reads. A deletion needs a store opened for writing, and neither creates
     // anything in a directory that holds no store.
     let mut store = if args.delete {

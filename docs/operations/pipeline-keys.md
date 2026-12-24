@@ -1,8 +1,9 @@
 # Give a pipeline its keys
 
 A Pipeline never holds a key. Under `secrets` it holds a reference that says where to read it, and `validate`
-refuses a key pasted in its place (`CLY-INLINE-SECRET`). `validate` needs no key at all. `check`, `sample` and
-`run` read it when they start, and nothing is sent to the API while a required one is missing.
+refuses anything else there (`CLY-SECRET-REFERENCE-INVALID`), as it refuses a key pasted under `config`
+(`CLY-INLINE-SECRET`). `validate` needs no key at all. `check`, `sample` and `run` read it when they start,
+and nothing is sent to the API while a required one is missing.
 
 | Where the pipeline runs | Reference | Where the key lives |
 | --- | --- | --- |

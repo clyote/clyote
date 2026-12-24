@@ -89,7 +89,7 @@ The state works in both directions: 0.2.0 goes on from what 0.3.0 committed. Kee
 
 ### Old and new names
 
-An old command does not run. It prints the new one and exits 64. The one exception is `--pipeline PATH`: it still works, hidden from the help, until 0.4.0. Write the name instead: `clyote run orders`.
+An old command does not run. It prints the new one and exits 64. The one exception is `--pipeline PATH`: it still works, hidden from the help, until a later release removes it. Write the name instead: `clyote run orders`.
 
 <!-- command-check: off -->
 | 0.2.0 | 0.3.0 |

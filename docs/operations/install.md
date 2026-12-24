@@ -20,7 +20,7 @@ The script downloads the archive of the system, checks it against the sha256 fil
 The sha256 file comes from the same place as the archive, so it finds a damaged download, not a replaced release. To check who built an archive, verify its attestation with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh attestation verify clyote-0.3.0-linux-amd64.tar.gz --repo clyote/clyote
+gh attestation verify clyote-X.Y.Z-linux-amd64.tar.gz --repo clyote/clyote
 ```
 
 ## Homebrew

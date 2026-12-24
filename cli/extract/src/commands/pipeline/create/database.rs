@@ -13,6 +13,7 @@ use crate::commands::{
     source::source_type,
 };
 use serde_json::{Map, Value, json};
+use std::path::Path;
 
 /// Whether the source kind reads the tables of a database, which a Pipeline names by itself.
 pub(super) fn reads_tables(kind: &str) -> bool {
@@ -52,6 +53,17 @@ pub(super) fn declared_streams(kind: &str, document: &Value) -> Vec<Offered> {
             })
         })
         .collect()
+}
+
+/// What to say of the streams the manifest of a source type declares, written to `manifest`:
+/// they are an example. The streams of an API manifest are the API's own.
+pub(super) fn example_note(kind: &str, document: &Value, manifest: &Path) -> Option<String> {
+    (kind != "manifest" && !declared_streams(kind, document).is_empty()).then(|| {
+        format!(
+            "The streams in {} are an example: replace them with yours",
+            manifest.display()
+        )
+    })
 }
 
 /// Whether the values of the type choose between whole tables and only changes.

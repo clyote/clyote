@@ -43,7 +43,7 @@ pub(crate) struct SubjectArgs {
 impl SubjectArgs {
     /// `--pipeline` as other commands read it: a file, or the name of a pipeline, looked up in
     /// the bundle of `--dir` first.
-    pub(crate) fn name_pipeline(&mut self, command: &str) -> Result<(), ExitCode> {
+    pub(crate) fn name_pipeline(&mut self, command: &str, json: bool) -> Result<(), ExitCode> {
         use clyote_runtime::pipeline_arg::{PIPELINES, resolve_flag};
         // Without the option the manifest is what was named; no pipeline is picked for it.
         let Some(typed) = self.pipeline.as_deref().and_then(Path::to_str) else {
@@ -54,7 +54,7 @@ impl SubjectArgs {
             self.pipeline = Some(in_bundle);
             return Ok(());
         }
-        resolve_flag(&mut self.pipeline, command, false)
+        resolve_flag(&mut self.pipeline, command, json)
     }
 
     /// The manifest of a Pipeline, as that Pipeline reads it.

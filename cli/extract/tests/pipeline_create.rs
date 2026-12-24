@@ -1032,6 +1032,58 @@ fn azure_blob_writes_a_reference_to_fill_unless_an_identity_method_is_chosen() {
     ));
 }
 
+/// A database needs its password although its schema cannot require it, since another way to log
+/// in takes its place: the reference is written and listed, as for a required secret.
+#[test]
+fn a_database_password_nobody_gave_is_written_as_a_reference_to_fill() {
+    for (source, built) in [
+        ("postgres", cfg!(feature = "postgres")),
+        ("mysql", cfg!(feature = "mysql")),
+        ("mssql", cfg!(feature = "mssql")),
+    ] {
+        if !built {
+            continue;
+        }
+        let workspace = Workspace::new();
+        let output = workspace.create(&[
+            "orders",
+            "--source",
+            source,
+            "--source-value",
+            "host=db.example.test",
+            "--source-value",
+            "database=app",
+            "--source-value",
+            "username=reader",
+            "--stream",
+            "orders",
+            "--destination",
+            "local",
+            "--destination-value",
+            "path=data",
+            "--destination-value",
+            "format=parquet",
+            "--yes",
+            "--json",
+        ]);
+        success(&output);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let reference = format!("env:{}_PASSWORD", source.to_uppercase());
+        assert_eq!(
+            report["references_to_fill"],
+            serde_json::json!([{"role": "source", "name": "password", "reference": reference}]),
+            "{source}"
+        );
+        let pipeline = workspace.repo().join("pipelines/orders/pipeline.yaml");
+        let written = std::fs::read_to_string(&pipeline).unwrap();
+        assert!(
+            written.contains(&format!("password: {reference}")),
+            "{written}"
+        );
+        success(&validate(&pipeline));
+    }
+}
+
 /// What a shipped source is created with: the values its manifest requires, a user and a password
 /// where it takes them, and for a source type one table where the manifest declares none.
 fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {

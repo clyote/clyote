@@ -41,7 +41,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - `clyote validate NAME` and `clyote validate FILE` still run and print one line with the new form. They go away in a later release.
 - `--stage`, `--step`, `--stream` and `--pipeline` still run where they did, and print one line with the new form. They go away in a later release. On `create stage`, `remove stage`, `show run`, `detect pagination` and `infer schema`, `--pipeline` stays, and `--stream` stays where it declares a stream or picks a table of a stage.
 - `clyote ops repartition` and `clyote ops attachments` take `--memory-limit-bytes`, the name the other commands use. `--memory-bytes` still works and prints one line with the new name; it goes away in a later release.
-- `clyote create manifest --json` gives the JSON report that `--report-json` gave. `--report-json` still works and prints one line with the new name; it goes away in a later release.
+- `clyote create manifest --json` prints one JSON document on standard output: the fields of the report, and the manifest under `content`. `--report-json` still works as it did, with the report on standard error, and prints one line with the new name; it goes away in a later release.
 - Help names what a position takes: `[PIPELINE]`, `[MANIFEST]`, `[STAGE]` or `[DESTINATION]`, not `[NAME]`.
 - A command that needs a pipeline and finds several says so in one message, with their names.
 - Every command that reads the committed state of a pipeline that never ran, `status`, `list runs`, `show run`, `show state`, `list repairs`, `repair`, `reset state`, `export` and `ops clean`, says that nothing is committed and gives the `clyote run` command. The code is still `pipeline_not_found`.

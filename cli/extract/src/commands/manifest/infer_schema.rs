@@ -44,6 +44,14 @@ pub(crate) struct InferSchemaArgs {
 
 /// Sample and write. `Ok` names the file written; `None` with `--plan`.
 pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
+    run_keeping(args, None)
+}
+
+/// [`run`], keeping in `said` what `--json` answers with.
+pub(crate) fn run_keeping(
+    args: InferSchemaArgs,
+    said: Option<&mut super::Said>,
+) -> Result<Option<PathBuf>, String> {
     if args.max_pages == 0 || args.max_pages > MAX_PAGES_CAP {
         return Err(format!(
             "CLY-MANIFEST-INFER-LIMIT: --max-pages must be between 1 and {MAX_PAGES_CAP}."
@@ -123,6 +131,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
                 print_unchanged: args.print_unchanged,
             },
             &pipeline,
+            said,
         );
     }
 
@@ -285,6 +294,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
             print_unchanged: args.print_unchanged,
         },
         &pipeline,
+        said,
     )?;
 
     for said in guessed.iter().filter(|_| !args.quiet) {

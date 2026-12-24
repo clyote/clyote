@@ -285,3 +285,65 @@ fn a_stage_that_its_companion_accepts_leaves_standard_output_one_json_document()
         "{stderr}"
     );
 }
+
+/// A Pipeline whose stage is refused is never called valid, and a stage it does not hold is
+/// refused before anything is said of the Pipeline.
+#[cfg(unix)]
+#[test]
+fn a_pipeline_with_a_refused_stage_does_not_read_as_valid() {
+    let pipeline = configuration(
+        "stage-refused",
+        Some(&stage(&output(
+            "pokemon_abilities",
+            Some("[pokemon_id, ability_name]"),
+        ))),
+    );
+    let companion = accepting(&pipeline, clyote_core::product::command::TRANSFORM);
+    let script = std::fs::read_to_string(&companion).expect("the companion");
+    std::fs::write(
+        &companion,
+        script.replace("validate) exit 0", "validate) exit 2"),
+    )
+    .expect("make the companion refuse");
+    let checked = |more: &[&str]| -> Output {
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["validate", "pipeline"])
+            .arg(&pipeline)
+            .args(more)
+            .env(clyote_core::product::env::TRANSFORM_BIN, &companion)
+            .output()
+            .expect("run the Clyote CLI")
+    };
+
+    let text = checked(&[]);
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    let stderr = String::from_utf8_lossy(&text.stderr);
+    assert_eq!(text.status.code(), Some(2), "{stdout}{stderr}");
+    assert!(stdout.starts_with("Pipeline "), "{stdout}");
+    assert!(stdout.contains(" is not valid."), "{stdout}");
+    assert!(!stdout.contains(" is valid."), "{stdout}");
+    assert!(
+        stderr.contains("Stage pokemon-derived (transform) is not valid"),
+        "{stderr}"
+    );
+
+    let json = checked(&["--json"]);
+    assert_eq!(json.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&json.stdout).expect("one document");
+    assert_eq!(report["failed_stage"], "pokemon-derived", "{report}");
+
+    for more in [
+        &["--stage", "nothing"][..],
+        &["--stage", "nothing", "--json"],
+    ] {
+        let unknown = checked(more);
+        let stderr = String::from_utf8_lossy(&unknown.stderr);
+        assert_eq!(unknown.status.code(), Some(2), "{stderr}");
+        assert!(unknown.stdout.is_empty(), "{more:?}");
+        assert!(stderr.contains("has no stage nothing"), "{stderr}");
+        if more.contains(&"--json") {
+            let found: Value = serde_json::from_slice(&unknown.stderr).expect("diagnostics");
+            assert_eq!(found[0]["code"], "CLY-STAGE-NOT-FOUND", "{found}");
+        }
+    }
+}

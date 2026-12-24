@@ -928,8 +928,8 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Remove(args) => commands::remove::run(args, cli.json),
         Command::List(args) => commands::list::run(args.command, cli.json),
         Command::Show(args) => commands::show::run(args.command, cli.json),
-        Command::Detect(args) => commands::detect::run(args),
-        Command::Infer(args) => commands::infer::run(args),
+        Command::Detect(args) => commands::detect::run(args, cli.json),
+        Command::Infer(args) => commands::infer::run(args, cli.json),
         Command::Check { name, mut args } => {
             args.execution.json |= cli.json;
             let json = args.execution.json;

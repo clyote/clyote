@@ -90,7 +90,7 @@ fn a_planned_import_prints_the_manifest() {
 }
 
 #[test]
-fn manifest_import_writes_file_and_reports_on_stderr() {
+fn manifest_import_writes_file_and_reports_one_document() {
     let dir = temp_dir("file");
     let path = dir.join("subdirectory/native.yaml");
     let output = import(
@@ -102,15 +102,37 @@ fn manifest_import_writes_file_and_reports_on_stderr() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(output.stdout.is_empty());
     let native = clyote_core::read_document_value(&path, "source").unwrap();
-    // The report is the last line of stderr: the gaps of the draft come before it, one per line.
+    let written = std::fs::read_to_string(&path).unwrap();
+    // The gaps of the draft are lines of stderr; the report is all of stdout.
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    let report: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-    std::fs::remove_dir_all(dir).unwrap();
+    assert!(
+        !stderr.lines().any(|line| line.starts_with('{')),
+        "{stderr}"
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(native["kind"], "manifest");
     assert_eq!(report["status"], "ok");
     assert_eq!(report["id"], "creatures");
+    assert_eq!(report["content"], written.as_str());
+    assert!(report.get("plan").is_none(), "{report}");
+
+    // With `--plan` the document holds the manifest, and nothing is written.
+    let other = dir.join("planned.yaml");
+    let planned = import(
+        &spec(&dir, "creatures.json"),
+        &["--out", other.to_str().unwrap(), "--plan", "--json"],
+    );
+    assert!(
+        planned.status.success(),
+        "{}",
+        String::from_utf8_lossy(&planned.stderr)
+    );
+    let report: Value = serde_json::from_slice(&planned.stdout).unwrap();
+    assert_eq!(report["plan"], true);
+    assert_eq!(report["content"], written.as_str());
+    assert!(!other.exists());
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 fn imported_id(input: &Path, options: &[&str]) -> Value {
@@ -183,6 +205,8 @@ fn the_former_report_option_still_gives_the_report() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    // Byte for byte as it was: nothing on stdout, the report on stderr.
+    assert!(output.stdout.is_empty());
     let said = String::from_utf8(output.stderr).unwrap();
     assert_eq!(
         said.lines().next(),

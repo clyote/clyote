@@ -412,6 +412,13 @@ pub trait SourceAdapter: Send + Sync {
         ))
     }
 
+    /// A Pipeline with a placeholder for everything this family asks of one, so that
+    /// [`check_document`] reads `source_document` alone as the load of a Pipeline reads it. A
+    /// family whose document is checked with no value of a Pipeline keeps the default.
+    fn stand_in_pipeline(&self, _source_document: &Value) -> Value {
+        serde_json::json!({})
+    }
+
     /// The key column of records that are committed rows of another output.
     /// Such a record already carries its control columns, so the sink writes it
     /// as it arrives instead of mapping it again: mapping would refuse those
@@ -543,6 +550,21 @@ pub(crate) fn compile_source_document(
     let plan = adapter.compile_source_document(source_document, pipeline)?;
     plan.validate()?;
     Ok(plan)
+}
+
+/// What the manifest `document` of a registered family declares, checked without a Pipeline:
+/// what the load of one refuses in the document is refused here, with no value, secret or
+/// request. `None` when no registered family reads the `kind` of `document`.
+pub fn check_document(document: &Value) -> Option<Result<SourceDocumentPlan, Diagnostic>> {
+    let source_type = source_type_of_document_kind(document.get("kind")?.as_str()?)?;
+    let adapter = registered(source_type)?;
+    let mut document = document.clone();
+    // The values a Pipeline gives are checked against the type's own schema, as at a load.
+    if let Some(keys) = document.as_object_mut() {
+        keys.remove("config_schema");
+    }
+    let pipeline = adapter.stand_in_pipeline(&document);
+    Some(compile_source_document(source_type, &document, &pipeline))
 }
 
 /// The source type whose manifest documents declare `kind`, among the registered families.

@@ -114,7 +114,18 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     if flags.report_json {
         eprintln!("`--report-json` is now `--json`; the old name goes away in a later release.");
     }
+    // The former name keeps its report on standard error.
+    flags.document = json && !flags.report_json;
     flags.report_json |= json;
+    // With `--json` a refusal that is a sentence alone is a JSON object too.
+    let document = flags.document;
+    let refuse = |message: &str| {
+        if document {
+            refused(&manifest::refusal_as_json(message))
+        } else {
+            refused(message)
+        }
+    };
     if flags.id.is_none() && from_openapi.is_none() {
         return needs_name("");
     }
@@ -133,7 +144,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
             // A file names the manifest when MANIFEST is not given; an address has no name of its own.
             let fetched = if manifest::openapi::is_address(&location) {
                 if api.offline {
-                    return refused(
+                    return refuse(
                         "--offline contacts nothing: download the document and give the file to --from-openapi.",
                     );
                 }
@@ -142,7 +153,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
                 }
                 match manifest::openapi::fetch(&location) {
                     Ok(fetched) => Some(fetched),
-                    Err(message) => return refused(&message),
+                    Err(message) => return refuse(&message),
                 }
             } else {
                 None
@@ -162,7 +173,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     };
     match written {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
-        Err(message) => refused(&message),
+        Err(message) => refuse(&message),
     }
 }
 

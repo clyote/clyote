@@ -107,6 +107,18 @@ fn iceberg_maintain_refuses_a_destination_that_does_not_declare_an_iceberg_table
         ),
         "{stderr}"
     );
+    assert!(output.stdout.is_empty());
+
+    // With `--json` the refusal is a document too.
+    let output = maintain(&["--yes", "--json", "--pipeline", pipeline.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(document["status"], "error");
+    assert_eq!(document["pipeline"], "iceberg-maintain");
+    assert_eq!(
+        document["message"],
+        "the destination does not declare table: iceberg"
+    );
 }
 
 #[test]

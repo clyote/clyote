@@ -917,6 +917,7 @@ fn create(
         fill_secrets(
             role,
             &side.id,
+            if role == Role::Source { kind } else { &side.id },
             &side.schema,
             &side.descriptions,
             block,
@@ -1216,15 +1217,11 @@ fn create(
         None
     };
     let equivalent = asked.then(|| equivalent_command(&args, &source_block, &destination_block));
-    let notes =
-        if manifest.path.is_none() && !database::declared_streams(kind, &document).is_empty() {
-            vec![format!(
-                "The streams in {} are an example: replace them with yours",
-                manifest_relative.display()
-            )]
-        } else {
-            Vec::new()
-        };
+    let example = database::example_note(kind, &document, &manifest_relative);
+    let notes = example
+        .filter(|_| manifest.path.is_none())
+        .into_iter()
+        .collect();
     // Only of a mode this command chose: one given with `--write-mode` is what was asked for.
     let warnings = destination_side
         .as_ref()

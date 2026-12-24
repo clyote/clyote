@@ -60,7 +60,7 @@ Or with Homebrew: `brew install clyote/tap/clyote`. The script checks the SHA-25
 
 - **Archive.** Take the one for your platform from a [release](https://github.com/clyote/clyote/releases), check it with its `.sha256` file and unpack it.
 - **Container image.** `ghcr.io/clyote/clyote:X.Y.Z`, signed; there is no `latest` tag. [Verify it](docs/operations/release.md#verify-a-published-image) before you pin it.
-- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles everything, which took 48 minutes on a machine with 2 cores. This is also how you [add features](docs/operations/build-features.md).
+- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles every source and destination but DuckDB, which needs its C++ library, and takes a long time: an earlier, smaller build took 48 minutes on a machine with 2 cores. This is also how you [add features](docs/operations/build-features.md).
 
 </details>
 
@@ -87,13 +87,15 @@ clyote run github-issues
 Step 2 shows the first rows and step 3 what it loaded:
 
 ```text
-Run 025e752b: succeeded
-  issues: 755 rows
-Finished in 7.3 s. Destination: local pipelines/github-issues/data.
-Next: clyote export github-issues --max-records 10
+  issues: 755 records, 8 pages, 7 s
+Run 5a24622a: succeeded
+  ✓ issues       755 rows
+  ✓ Finished     in 7.6 s. Destination: local pipelines/github-issues/data
+
+  Next: clyote export github-issues --max-records 10
 ```
 
-Run step 3 again and it asks GitHub only for what changed since: here one record in 0.7 seconds, and still one row for each issue. Then ask the rows a question:
+Run step 3 again and it asks GitHub only for what changed since: here one row in 0.6 seconds, and still one row for each issue. Then ask the rows a question:
 
 ```sh
 clyote query github-issues "SELECT number, title FROM issues
@@ -192,7 +194,7 @@ enrich:
 | `clyote run github-issues --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages, which call a model. Experimental |
 | `clyote run -s github-issues.transform` | Runs one part alone, for [a job of its own](docs/operations/orchestrators.md#one-task-for-each-step) in Airflow, Dagster, Prefect or Argo |
 | `clyote query github-issues "SELECT …"` | Answers a question from the committed rows |
-| `clyote status` | Shows the last runs |
+| `clyote status` | Shows the last run |
 
 The manifest that describes an API writes itself from a URL: `clyote create manifest shop --url https://api.example.com/v1/orders` finds the records, the pagination and the fields. The [authoring guide](docs/operations/create-a-manifest.md) covers the rest.
 

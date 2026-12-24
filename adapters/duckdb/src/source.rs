@@ -79,6 +79,10 @@ impl SourceAdapter for DuckDbSource {
         }))
     }
 
+    fn stand_in_pipeline(&self, _source_document: &Value) -> Value {
+        json!({"config": {"path": "source.duckdb"}})
+    }
+
     fn compile_source_document(
         &self,
         source_document: &Value,

@@ -435,6 +435,7 @@ fn draft_from_url(
         out: None,
         force: false,
         report_json: false,
+        document: false,
     };
     let manifest = manifest_create::build(&created)?;
     // A signed link and the like, which the manifest's own rules do not name.
@@ -490,6 +491,7 @@ fn source_values(
     fill_secrets(
         Role::Source,
         id,
+        "manifest",
         &schema,
         &descriptions,
         &mut block,

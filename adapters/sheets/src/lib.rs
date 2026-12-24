@@ -86,6 +86,17 @@ impl SourceAdapter for GoogleSheetsSource {
         }))
     }
 
+    fn stand_in_pipeline(&self, source_document: &Value) -> Value {
+        let tabs: Vec<Value> = source_document["sheets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|sheet| sheet["name"].as_str())
+            .map(|name| json!({"name": name, "sync_mode": "full_refresh"}))
+            .collect();
+        json!({"config": {"spreadsheet": "stand-in-spreadsheet-id"}, "streams": tabs})
+    }
+
     fn compile_source_document(
         &self,
         source_document: &Value,
