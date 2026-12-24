@@ -268,7 +268,7 @@ fn inventory(mut args: InventoryArgs) -> Result<ExitCode, Exit> {
         committed_stream_key(&mut store, &args.pipeline_id, &args.stream).map_err(fail)?;
     let report = inventory_with(&mut store, &args, &descriptor).map_err(fail)?;
     let pending = !report.inventory_complete;
-    println!(
+    clyote_runtime::outln!(
         "{}",
         serde_json::to_string(&report).map_err(|_| fail("attachments_output_failed"))?
     );
@@ -380,7 +380,7 @@ fn sync(mut args: SyncArgs) -> Result<ExitCode, Exit> {
     .map_err(fail)?;
     let pending =
         report.pending_items != 0 || report.parent_gaps != 0 || !report.inventory_complete;
-    println!(
+    clyote_runtime::outln!(
         "{}",
         serde_json::to_string(&report).map_err(|_| fail("attachments_output_failed"))?
     );

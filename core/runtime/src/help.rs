@@ -476,7 +476,7 @@ pub fn run_help_command_with_companions(
                 if path.is_empty() {
                     tree.companions = companions;
                 }
-                println!(
+                crate::outln!(
                     "{}",
                     serde_json::to_string_pretty(&tree).expect("help tree serializes")
                 );
@@ -503,11 +503,11 @@ pub fn run_help_command_with_companions(
     } else {
         match render_text_help(cmd, path) {
             Ok(text) => {
-                print!("{text}");
+                crate::out!("{text}");
                 if path.is_empty()
                     && let Some(section) = companions_text
                 {
-                    println!("\n{section}");
+                    crate::outln!("\n{section}");
                 }
                 ExitCode::from(EXIT_SUCCESS)
             }

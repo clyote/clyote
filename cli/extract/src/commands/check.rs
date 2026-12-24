@@ -145,25 +145,25 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             None => {}
         }
         if report.as_object().is_some_and(|object| !object.is_empty()) {
-            println!("{report}");
+            clyote_runtime::outln!("{report}");
         }
     } else {
         if let Some(Ok(text)) = &source {
-            println!("{text}");
+            clyote_runtime::outln!("{text}");
         }
         if reached {
             if clyote_runtime::view::steps_on_stdout() {
                 let line = clyote_runtime::view::step_line_out("Destination", "reachable", "");
-                println!("{line}");
+                clyote_runtime::outln!("{line}");
             } else {
-                println!("Destination: reachable.");
+                clyote_runtime::outln!("Destination: reachable.");
             }
         }
         for (stage, said) in &models.reached {
-            println!("Model ({stage}): {said}");
+            clyote_runtime::outln!("Model ({stage}): {said}");
         }
         if matches!(notified, Some(Ok(()))) {
-            println!("Notify: the test notice was accepted.");
+            clyote_runtime::outln!("Notify: the test notice was accepted.");
         }
     }
     if matches!(source, Some(Ok(_)))
@@ -173,7 +173,7 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
         if execution.json {
             eprintln!("{note}");
         } else {
-            println!("{note}");
+            clyote_runtime::outln!("{note}");
         }
     }
     if let Some(Err(reason)) = notified {

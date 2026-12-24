@@ -43,7 +43,7 @@ const MAX_DAY_BYTES_RANGE: std::ops::RangeInclusive<u64> = (1 << 20)..=(4 << 30)
 
 fn fail(json: bool, code: &str) -> Exit {
     if json {
-        println!("{}", with_hint(serde_json::json!({ "code": code })));
+        clyote_runtime::outln!("{}", with_hint(serde_json::json!({ "code": code })));
     } else {
         super::eprint_failure(format!("Flat parts publication failed: {code}"), code, &[]);
     }
@@ -66,7 +66,7 @@ fn fail_with_diagnostics(json: bool, code: &str, diagnostics: &[clyote_core::Dia
                 }))
             })
             .collect::<Vec<_>>();
-        println!(
+        clyote_runtime::outln!(
             "{}",
             with_hint(serde_json::json!({ "code": code, "diagnostics": listed }))
         );
@@ -342,7 +342,7 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
             None => serde_json::Value::Null,
         };
         if !args.json {
-            println!(
+            clyote_runtime::outln!(
                 "{} {outcome} pruned={pruned} compacted={compacted}",
                 publication.stream
             );
@@ -355,7 +355,7 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
         }));
     }
     if args.json {
-        println!("{}", serde_json::json!({ "streams": report }));
+        clyote_runtime::outln!("{}", serde_json::json!({ "streams": report }));
     }
     Ok(if failed {
         ExitCode::from(EXIT_FAILURE)

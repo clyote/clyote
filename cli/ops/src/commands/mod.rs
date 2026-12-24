@@ -34,7 +34,7 @@ pub(crate) fn refuse_destination_type(json: bool, destination_type: &str) -> Exi
         )
     );
     if json {
-        println!(
+        clyote_runtime::outln!(
             "{}",
             clyote_core::diagnostic_registry::with_hint(serde_json::json!({
                 "code": code,

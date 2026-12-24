@@ -78,7 +78,7 @@ pub(super) fn write_or_print_manifest(
         output
     };
     let Some(target_path) = target else {
-        print!("{yaml_text}");
+        clyote_runtime::out!("{yaml_text}");
         return Ok(());
     };
     let temp_path = stage_manifest(target_path, yaml_text)?;

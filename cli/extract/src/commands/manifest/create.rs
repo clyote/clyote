@@ -182,7 +182,7 @@ pub(crate) fn deliver(
     plan: bool,
 ) -> Result<(), Undelivered> {
     if plan {
-        print!("{yaml}");
+        clyote_runtime::out!("{yaml}");
         return Ok(());
     }
     // The check is early advice; the publication is what decides, atomically.

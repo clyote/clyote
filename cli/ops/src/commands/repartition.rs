@@ -196,7 +196,7 @@ pub(super) fn fail(json: bool, code: &str) -> Exit {
         clyote_runtime::view::failure_lines(code, format!("Repartition failed: {code}"))
     );
     if json {
-        println!("{}", with_hint(serde_json::json!({"code":code})));
+        clyote_runtime::outln!("{}", with_hint(serde_json::json!({"code":code})));
     }
     Exit::code(EXIT_NOT_STARTED)
 }
@@ -699,14 +699,16 @@ fn plan(args: PlanArgs) -> Result<(), Exit> {
             .map_err(|code| fail(args.json, code))?;
     }
     if args.json {
-        println!(
+        clyote_runtime::outln!(
             "{}",
             serde_json::json!({"status":"planned","input_objects":objects,"input_bytes":bytes,"records":records})
         );
     } else if args.out.is_some() {
-        println!("Plan saved: {objects} input objects, {bytes} bytes, {records} records.");
+        clyote_runtime::outln!(
+            "Plan saved: {objects} input objects, {bytes} bytes, {records} records."
+        );
     } else {
-        println!(
+        clyote_runtime::outln!(
             "Would rewrite {objects} input objects, {bytes} bytes, {records} records. Nothing \
              was written; --out FILE saves the plan to run."
         );
@@ -767,9 +769,9 @@ fn apply(args: ApplyArgs) -> Result<(), Exit> {
         .map_err(|code| fail(args.json, code))?
     {
         if args.json {
-            println!("{}", serde_json::json!({"status":"reused"}));
+            clyote_runtime::outln!("{}", serde_json::json!({"status":"reused"}));
         } else {
-            println!("Repartition was already published.");
+            clyote_runtime::outln!("Repartition was already published.");
         }
         return Ok(());
     }
@@ -828,7 +830,7 @@ fn apply(args: ApplyArgs) -> Result<(), Exit> {
         fail(args.json, safe_repartition_error(&error))
     })?;
     if args.json {
-        println!(
+        clyote_runtime::outln!(
             "{}",
             serde_json::json!({"status":if result.reused {"reused"} else {"succeeded"},
                 "input_objects": file.evidence.source_object_count(),
@@ -836,9 +838,9 @@ fn apply(args: ApplyArgs) -> Result<(), Exit> {
                 "records": output_metrics.get().map(|(_, records)| records)})
         );
     } else if result.reused {
-        println!("Repartition was already published.");
+        clyote_runtime::outln!("Repartition was already published.");
     } else {
-        println!("Repartition published.");
+        clyote_runtime::outln!("Repartition published.");
     }
     Ok(())
 }

@@ -210,7 +210,7 @@ fn summary(removal: &Removal, would: bool) -> String {
 fn report(removal: &Removal, plan: bool, json: bool) {
     if json {
         let changed: Vec<&PathBuf> = removal.rewrite.iter().map(|(path, _)| path).collect();
-        println!(
+        clyote_runtime::outln!(
             "{}",
             serde_json::to_string_pretty(&json!({
                 "schema_version": 1,
@@ -224,9 +224,9 @@ fn report(removal: &Removal, plan: bool, json: bool) {
         );
         return;
     }
-    print!("{}", summary(removal, plan));
+    clyote_runtime::out!("{}", summary(removal, plan));
     if plan {
-        println!("Nothing was written.");
+        clyote_runtime::outln!("Nothing was written.");
     }
 }
 

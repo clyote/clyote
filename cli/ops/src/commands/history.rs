@@ -133,7 +133,7 @@ fn finish_missing(json: bool, message: &str) -> ExitCode {
     if json {
         // The diagnostic and its code are on stderr; stdout holds the document.
         eprintln!("{message}");
-        println!(
+        clyote_runtime::outln!(
             "{}",
             with_hint(serde_json::json!({"code": PIPELINE_NOT_FOUND, "message": message}))
         );
@@ -196,7 +196,7 @@ fn refuse(json: bool, value: serde_json::Value, verb: &str) -> ExitCode {
             "History {verb} failed: {}",
             value["code"].as_str().unwrap_or_default()
         );
-        println!("{}", with_hint(value));
+        clyote_runtime::outln!("{}", with_hint(value));
     } else {
         let code = value["code"].as_str().unwrap_or_default();
         let plain = match value["destination_type"].as_str() {
@@ -278,9 +278,9 @@ fn audit(args: HistoryAuditArgs) -> ExitCode {
                 value["code"].as_str().unwrap_or("history_unavailable")
             );
         }
-        println!("{}", with_hint(value));
+        clyote_runtime::outln!("{}", with_hint(value));
     } else if exit_code == EXIT_SUCCESS {
-        println!(
+        clyote_runtime::outln!(
             "Archive chain verified: {} archive segments, {} history entries, {} terminal outcomes, {} state reset audits ({} ms).",
             value["segments_verified"],
             value["history_entries"],
@@ -288,7 +288,7 @@ fn audit(args: HistoryAuditArgs) -> ExitCode {
             value["state_reset_audits"],
             value["elapsed_ms"]
         );
-        println!(
+        clyote_runtime::outln!(
             "Pointer generation: {}. Entry business rules, terminal payloads, output objects and append-view segments were not audited.",
             value["pointer_generation"]
         );
@@ -470,9 +470,9 @@ fn index(args: HistoryIndexArgs) -> ExitCode {
                 value["code"].as_str().unwrap_or("history_unavailable")
             );
         }
-        println!("{}", with_hint(value));
+        clyote_runtime::outln!("{}", with_hint(value));
     } else if exit_code == EXIT_SUCCESS {
-        println!("{}", index_summary(&value));
+        clyote_runtime::outln!("{}", index_summary(&value));
     } else {
         say_history_failure("index", &value);
     }

@@ -130,7 +130,7 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                     report["plan"] = serde_json::json!(true);
                     report["content"] = serde_json::json!(lines);
                 }
-                println!(
+                clyote_runtime::outln!(
                     "{}",
                     serde_json::to_string_pretty(&report).expect("a result serializes")
                 );
@@ -138,16 +138,16 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                 if let Some(warning) = &done.warning {
                     eprintln!("warning: {warning}");
                 }
-                println!(
+                clyote_runtime::outln!(
                     "Nothing was written. Without --plan this adds stage {} to {}:\n{lines}",
                     done.stage,
                     done.pipeline.display()
                 );
                 for file in &done.files {
-                    println!("and writes {}", file.display());
+                    clyote_runtime::outln!("and writes {}", file.display());
                 }
                 if done.replaces_tables {
-                    println!("{REPLACED_TABLES}");
+                    clyote_runtime::outln!("{REPLACED_TABLES}");
                 }
             } else {
                 if let Some(warning) = &done.warning {
@@ -155,13 +155,13 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                 }
                 if clyote_runtime::view::steps_on_stdout() {
                     let added = format!("stage {} to {}", done.stage, done.pipeline.display());
-                    println!(
+                    clyote_runtime::outln!(
                         "{}\n\n  {}",
                         clyote_runtime::view::step_line_out("Added", &added, ""),
                         next_step(&done).replace('\n', "\n  ")
                     );
                 } else {
-                    println!(
+                    clyote_runtime::outln!(
                         "Added stage {} to {}.\n{}",
                         done.stage,
                         done.pipeline.display(),
@@ -169,10 +169,10 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                     );
                 }
                 if done.replaces_tables {
-                    println!("{REPLACED_TABLES}");
+                    clyote_runtime::outln!("{REPLACED_TABLES}");
                 }
                 for line in crate::commands::stages::label_steps_of(&done.pipeline, &done.stage) {
-                    println!("{line}");
+                    clyote_runtime::outln!("{line}");
                 }
             }
             ExitCode::from(EXIT_SUCCESS)

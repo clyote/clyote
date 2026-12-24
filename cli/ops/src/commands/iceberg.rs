@@ -78,7 +78,7 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
     match result {
         Ok(report) => {
             for line in &report.lines {
-                println!("{line}");
+                clyote_runtime::outln!("{line}");
             }
             let mut codes = report.refused;
             codes.sort_unstable();

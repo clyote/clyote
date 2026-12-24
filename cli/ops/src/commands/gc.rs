@@ -47,7 +47,7 @@ fn fail(json: bool, code: &str) -> Exit {
         clyote_runtime::view::failure_lines(code, format!("Garbage collection failed: {code}"))
     );
     if json {
-        println!("{}", with_hint(serde_json::json!({ "code": code })));
+        clyote_runtime::outln!("{}", with_hint(serde_json::json!({ "code": code })));
     }
     Exit::code(EXIT_NOT_STARTED)
 }
@@ -228,7 +228,7 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
         ))
     });
     if args.json {
-        println!(
+        clyote_runtime::outln!(
             "{}",
             serde_json::json!({
                 "bucket": bucket,
@@ -259,13 +259,14 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
             ("not attempted", &report.not_attempted),
         ] {
             for object in objects {
-                println!(
+                clyote_runtime::outln!(
                     "{label} gs://{bucket}/{}#{}",
-                    object.path, object.generation
+                    object.path,
+                    object.generation
                 );
             }
         }
-        println!(
+        clyote_runtime::outln!(
             "{} unreferenced, {} deleted, {} skipped (gone or rewritten), {} failed.",
             report.found.len(),
             report.deleted.len(),
@@ -273,7 +274,7 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
             report.failed.len()
         );
         if let Some(code) = stopped {
-            println!(
+            clyote_runtime::outln!(
                 "Stopped before deleting {} objects: {code}. Run again to continue.",
                 report.not_attempted.len()
             );
@@ -287,13 +288,14 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
                 ("file not attempted", &files.report.not_attempted),
             ] {
                 for object in objects {
-                    println!(
+                    clyote_runtime::outln!(
                         "{label} gs://{bucket}/{}#{}",
-                        object.path, object.generation
+                        object.path,
+                        object.generation
                     );
                 }
             }
-            println!(
+            clyote_runtime::outln!(
                 "{} files listed, {} unreferenced, {} deleted, {} skipped (gone or rewritten), {} failed.",
                 files.report.listed,
                 files.report.found.len(),
@@ -302,7 +304,7 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
                 files.report.failed.len()
             );
             if let Some(code) = files.stopped.filter(|_| !files.report.unmatched) {
-                println!(
+                clyote_runtime::outln!(
                     "Stopped before deleting {} files: {code}. Run again to continue.",
                     files.report.not_attempted.len()
                 );

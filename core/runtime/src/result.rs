@@ -11,7 +11,7 @@ use clyote_core::sources::failure::StepFailure;
 use clyote_core::{ValidatedConfiguration, ValidationFailure};
 use serde_json::Value;
 use std::cell::RefCell;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write as _};
 
 use crate::{log, resources, view};
 
@@ -57,6 +57,24 @@ pub fn print_line(line: &str) {
 macro_rules! outln {
     ($($arg:tt)*) => {
         $crate::result::print_line(&format!($($arg)*))
+    };
+}
+
+/// [`print_line`] for a text that carries its own line breaks: nothing is added to it.
+pub fn print_text(text: &str) {
+    let mut out = std::io::stdout().lock();
+    if let Err(error) = write!(out, "{text}")
+        && !reader_closed(&error)
+    {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+/// `print!` for what a person reads or pipes: a closed pipe is not a failure ([`print_text`]).
+#[macro_export]
+macro_rules! out {
+    ($($arg:tt)*) => {
+        $crate::result::print_text(&format!($($arg)*))
     };
 }
 
