@@ -660,15 +660,14 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         RUN_STAGE_FAILED => Some(
             "`messages` names the stage and says why: fix it, then call run with `stage` naming it.",
         ),
-        _ => told.as_deref().or_else(|| {
-            diagnostic["hint"]
-                .as_str()
-                .or(named.as_deref())
-                .or_else(|| {
-                    clyote_core::diagnostic_registry::lookup(code)
-                        .map(|entry| entry.action.as_ref())
-                })
-        }),
+        // What this failure said holds before what the registry says of its code.
+        _ => diagnostic["hint"]
+            .as_str()
+            .or(told.as_deref())
+            .or(named.as_deref())
+            .or_else(|| {
+                clyote_core::diagnostic_registry::lookup(code).map(|entry| entry.action.as_ref())
+            }),
     };
     if let Some(fix) = fix {
         // The server gives its children only the variables its start names.
@@ -1685,8 +1684,13 @@ mod tests {
                 .unwrap()
                 .contains("`messages`")
         );
+        // A call that samples no stage takes the words alone, and no stage code.
         let result = summarized("sample", json!({}), body, true);
-        assert!(result.get("cause").is_none(), "{result}");
+        assert_eq!(
+            result["cause"],
+            json!({"message": "transform output a: no table columns"}),
+            "{result}"
+        );
         let body = json!({"exit_code": 3, "output": {"code": "CLY-RUN-STAGE-FAILED"}});
         let result = summarized("run", json!({}), body, true);
         let fix = result["cause"]["fix"].as_str().unwrap();

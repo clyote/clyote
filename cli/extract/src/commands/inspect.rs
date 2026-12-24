@@ -17,13 +17,11 @@ use serde_json::Value;
 /// The code of a file that is none of the documents `show` knows.
 const DOCUMENT_UNKNOWN: &str = "CLY-INSPECT-DOCUMENT-UNKNOWN";
 
-/// The schema of a destination manifest.
-const DESTINATION_SCHEMA: &str =
-    include_str!("../../packaged/schemas/clyote-destination-manifest.schema.json");
-/// The schema of the manifest of a `files` source.
-const FILES_SCHEMA: &str = include_str!("../../packaged/schemas/clyote-files.schema.json");
-/// The schema of the manifest of a `view` source.
-const VIEW_SCHEMA: &str = include_str!("../../packaged/schemas/clyote-view.schema.json");
+/// The endings of the names of the packaged schemas of the manifests `show` checks: a destination
+/// manifest, and the manifest of a `files` or `view` source.
+const DESTINATION_SCHEMA: &str = "-destination-manifest.schema.json";
+const FILES_SCHEMA: &str = "-files.schema.json";
+const VIEW_SCHEMA: &str = "-view.schema.json";
 
 /// `clyote show` of a file: a pipeline, a manifest, a destination manifest or a run record.
 pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
@@ -141,8 +139,12 @@ fn source_manifest_kind(kind: &str, value: &Value) -> Option<&'static str> {
 
 /// Whether `value` follows the bundled `schema`. A validation error quotes the value, so none is
 /// read.
-fn follows(schema: &str, value: &Value) -> bool {
-    let schema: Value = serde_json::from_str(schema).expect("a bundled schema is JSON");
+fn follows(ending: &str, value: &Value) -> bool {
+    let (_, schema) = super::assets::SCHEMAS
+        .iter()
+        .find(|(name, _)| name.ends_with(ending))
+        .expect("the schema is packaged");
+    let schema: Value = serde_json::from_slice(schema).expect("a bundled schema is JSON");
     jsonschema::validator_for(&schema)
         .expect("a bundled schema is valid")
         .is_valid(value)

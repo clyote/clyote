@@ -516,10 +516,22 @@ mod tests {
             "repair",
             "reset_state",
             "check",
-            "ops_clean",
         ] {
             assert!(writes.contains(&name), "{name}");
         }
+        // `ops_clean` deletes with `delete`, so it is not listed as read only where that is taken.
+        let mut with_ops = server(true, &[]);
+        with_ops
+            .companions
+            .set(Companion::Ops, beside("/nonexistent/clyote-ops"));
+        let mut lines = handshake();
+        lines.push(request(2, "tools/list", json!({})));
+        let ops = exchange(&with_ops, &lines)[1]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let clean = named(&ops, "ops_clean").expect("a tool of the ops companion");
+        assert_eq!(clean["annotations"]["readOnlyHint"], false, "{clean}");
         // `write` is offered where the server allows effects, and nowhere else.
         for name in ["create_manifest", "detect_pagination", "infer_schema"] {
             let offered = |tools: &[Value]| {
