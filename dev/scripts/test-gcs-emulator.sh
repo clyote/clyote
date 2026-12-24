@@ -63,6 +63,7 @@ test_log=$(mktemp)
   cargo test --locked -p clyote-extract --test emulator_repair -- --ignored gcs_emulator_repair --nocapture
   cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored drift::gcs --nocapture
   cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored migration::gcs --nocapture
+  cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored bucket_config::gcs --nocapture
   cargo test --locked -p clyote-extract --test write_modes -- --ignored gcs:: --nocapture
   cargo test --locked -p clyote-ops --features gcs --test emulator_object_stores -- --ignored gcs:: --nocapture
   cargo test --locked -p clyote-transform-cli --test emulator_object_stores -- --ignored gcs_emulator_stage --nocapture
@@ -73,6 +74,6 @@ if grep -q ': skipped, ' "$test_log"; then
   exit 1
 fi
 # The count of what ran: the script fails when no test ran or a test binary ran none.
-# The floor is counted by reading the `#[ignore]` attributes the commands above select: the 20 of the first four commands, two for the proof command (the end-to-end proof and the notify recovery), one each for drift, the contract migration proof (`gcs_contract_migration_proof`), ops and the two stage tests, the nine of the write-mode suite (the eight scenarios and `full_gcs_resumes_after_a_crash`, each over every format of the manifest), and the fourteen `gcs_emulator_repair_*` and proof-cell tests of the repair file at the least.
+# The floor is counted by reading the `#[ignore]` attributes the commands above select: the 20 of the first four commands, two for the proof command (the end-to-end proof and the notify recovery), one each for drift, the contract migration proof (`gcs_contract_migration_proof`), ops and the two stage tests, one for the published config (`gcs_bucket_publication_proof`), the nine of the write-mode suite (the eight scenarios and `full_gcs_resumes_after_a_crash`, each over every format of the manifest), and the fourteen `gcs_emulator_repair_*` and proof-cell tests of the repair file at the least.
 # A filter that stops matching drops the count under it and fails the script.
-dev/scripts/count-executed-tests.sh 'Cloud Storage emulator' "$test_log" 48+
+dev/scripts/count-executed-tests.sh 'Cloud Storage emulator' "$test_log" 49+

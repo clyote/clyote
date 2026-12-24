@@ -453,6 +453,7 @@ jobs:
             cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored gcs_proof:: --nocapture
             cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored drift::gcs --nocapture
             cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored migration::gcs --nocapture
+            cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored bucket_config::gcs --nocapture
             cargo test --locked -p clyote-extract --test write_modes -- --ignored gcs:: --nocapture
           } 2>&1 | tee target/ci/gcs-emulator/tests.log
           # A test that finds no emulator returns early and counts as passed, so a skip fails the job.
@@ -461,8 +462,8 @@ jobs:
             exit 1
           fi
           # How many tests ran, were ignored or filtered out; fails when none ran.
-          # 33 = 12 (the client: 10 and 2 in two files), 2 (conformance), 4 (flat parts run), 2 (audit battery), 2 (end-to-end proof and notify recovery), 1 (schema drift proof), 1 (contract migration proof) and 9 (write-mode suite: the 8 scenarios and the resume after a crash, each over every output format).
-          dev/scripts/count-executed-tests.sh 'Cloud Storage emulator (gate subset)' target/ci/gcs-emulator/tests.log 33
+          # 34 = 12 (the client: 10 and 2 in two files), 2 (conformance), 4 (flat parts run), 2 (audit battery), 2 (end-to-end proof and notify recovery), 1 (schema drift proof), 1 (contract migration proof), 1 (published config) and 9 (write-mode suite: the 8 scenarios and the resume after a crash, each over every output format).
+          dev/scripts/count-executed-tests.sh 'Cloud Storage emulator (gate subset)' target/ci/gcs-emulator/tests.log 34
       - name: Retain the emulator's own log
         if: always()
         run: docker logs ${{ job.services.floci-gcp.id }} > target/ci/gcs-emulator/emulator.log 2>&1 || true

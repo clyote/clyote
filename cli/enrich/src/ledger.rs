@@ -595,8 +595,13 @@ pub struct ReleaseArgs {
 /// Takes back the reservations of an invocation that died: its `reserved` becomes zero in every
 /// period it wrote, and its `used` stays. Nothing else is written. Effect: `changes_state`.
 pub fn release(args: &ReleaseArgs) -> ExitCode {
-    // No Pipeline is named here: the settings are those of the configuration folder.
-    clyote_core::settings::note_folder(&clyote_core::home::config_root());
+    // No Pipeline is named here: the settings are those of the config location, else of the
+    // configuration folder.
+    let folder = match clyote_runtime::config_location::root() {
+        Ok(root) => root.unwrap_or_else(clyote_core::home::config_root),
+        Err(refusal) => return refusal.exit(args.json),
+    };
+    clyote_core::settings::note_folder(&folder);
     release_with(args, &mut Process, process_variable)
 }
 

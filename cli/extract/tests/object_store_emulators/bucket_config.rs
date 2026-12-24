@@ -2,6 +2,9 @@
 //! address, the refusals of a wrong pin and of an object that is not there, and `clyote serve`
 //! answering ready on the same address. The address carries the bucket and the object; the
 //! endpoint and the credentials come from the provider's environment variables.
+//!
+//! And a project published to a bucket with `publish config`, then run from a folder that holds
+//! nothing, on `gs://`, `s3://` and `az://`.
 use super::*;
 use clyote_gcs_client::StorageClient;
 
@@ -228,6 +231,126 @@ fn control_elsewhere_battery<S: ProofStore, F: FnMut(&str, &str) -> S>(
     );
 }
 
+/// `clyote <args> --json` in `workspace`, which must succeed; its document.
+fn answered(workspace: &Workspace, args: &[&str], envs: &[(&str, &str)]) -> Value {
+    let args: Vec<&str> = args.iter().copied().chain(["--json"]).collect();
+    let (output, document) = run_sync(workspace, &args, envs);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{args:?}: {document} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    document
+}
+
+/// The publication of one scheme: a version is written once, a run reads the current one and
+/// reports it, and an older one is made current again.
+fn publication_battery(label: &str, location: &str, destination_yaml: &str, envs: &[(&str, &str)]) {
+    let row = |id: u64, day: &str| json!({"id": id, "name": "a", "updated_at": day});
+    let source = LocalHttpSource::start(vec![row(1, "2026-01-02"), row(2, "2026-01-03")]);
+    let project = Workspace::new(&format!("{label}-project"));
+    write_manifest(&project, &source.authority);
+    let id = format!("{label}-published");
+    let flat = write_pipeline(
+        &project,
+        &id,
+        &source.authority,
+        destination_yaml,
+        &id,
+        "incremental",
+        "append",
+    );
+    // A name is looked up as `pipelines/<name>/pipeline.yaml`.
+    let folder = project.path().join("pipelines").join(&id);
+    fs::create_dir_all(&folder).unwrap();
+    let pipeline = folder.join("pipeline.yaml");
+    fs::rename(flat, &pipeline).unwrap();
+    let to = format!("--to={location}");
+    let at = format!("--config-location={location}");
+    let publish = ["publish", "config", to.as_str(), "--yes"];
+
+    let first = answered(&project, &publish, envs);
+    assert_eq!(first["status"], "published", "{first}");
+    assert_eq!(first["version"], 1, "{first}");
+    let again = answered(&project, &publish, envs);
+    assert_eq!(again["status"], "unchanged", "{again}");
+    assert_eq!(again["version"], 1, "{again}");
+
+    let elsewhere = Workspace::new(&format!("{label}-elsewhere"));
+    let run = |key: &str| {
+        answered(
+            &elsewhere,
+            &["run", &id, &at, "--idempotency-key", key],
+            envs,
+        )
+    };
+    let result = run("published-1");
+    assert_eq!(result["status"], "succeeded", "{result}");
+    assert_eq!(result["config"]["version"], 1, "{result}");
+    assert_eq!(result["config"]["digest"], first["digest"], "{result}");
+
+    let text = fs::read_to_string(&pipeline).unwrap();
+    fs::write(&pipeline, text.replace("page_size: 50", "page_size: 40")).unwrap();
+    let second = answered(&project, &publish, envs);
+    assert_eq!(second["version"], 2, "{second}");
+    let result = run("published-2");
+    assert_eq!(result["config"]["version"], 2, "{result}");
+    assert!(
+        source
+            .requests()
+            .last()
+            .is_some_and(|url| url.contains("limit=40")),
+        "{:?}",
+        source.requests()
+    );
+
+    let back = answered(
+        &elsewhere,
+        &["publish", "config", to.as_str(), "--version", "1", "--yes"],
+        envs,
+    );
+    assert_eq!(back["status"], "published", "{back}");
+    let listed = answered(&elsewhere, &["list", "config-versions", &at], envs);
+    let current: Vec<(u64, bool)> = listed["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|version| {
+            (
+                version["version"].as_u64().unwrap(),
+                version["current"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(current, [(1, true), (2, false)], "{listed}");
+}
+
+mod gcs {
+    use super::*;
+
+    #[test]
+    #[ignore = "needs the floci-gcp emulator"]
+    fn gcs_bucket_publication_proof() {
+        if std::env::var_os("CLYOTE_TEST_FLOCI_GCP").is_none() {
+            eprintln!("gcs_bucket_publication_proof: skipped, no floci-gcp emulator");
+            return;
+        }
+        let endpoint = std::env::var("CLYOTE_FLOCI_GCP_ENDPOINT")
+            .unwrap_or_else(|_| "http://127.0.0.1:4588".to_owned());
+        let data = crate::gcs_proof::create_bucket(&endpoint);
+        let configs = crate::gcs_proof::create_bucket(&endpoint);
+        publication_battery(
+            "gcs",
+            &format!("gs://{configs}/team"),
+            &format!(
+                "destination:\n  manifest: gcs\n  config:\n    bucket: {data}\n    format: parquet\n"
+            ),
+            &[("CLYOTE_GCS_LOOPBACK_ENDPOINT", &endpoint)],
+        );
+    }
+}
+
 #[cfg(feature = "s3")]
 mod s3 {
     use super::*;
@@ -272,6 +395,32 @@ mod s3 {
                     store.in_prefix(prefix)
                 }
             },
+        );
+    }
+
+    #[test]
+    #[ignore = "needs the floci AWS emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
+    fn s3_bucket_publication_proof() {
+        if std::env::var("CLYOTE_TEST_FLOCI_AWS").ok().as_deref() != Some("1") {
+            eprintln!("s3_bucket_publication_proof: skipped, no floci AWS emulator");
+            return;
+        }
+        let endpoint = std::env::var("FLOCI_AWS_ENDPOINT")
+            .unwrap_or_else(|_| "http://127.0.0.1:4566".to_owned());
+        let data = crate::s3_proof::create_bucket(&endpoint);
+        let configs = crate::s3_proof::create_bucket(&endpoint);
+        publication_battery(
+            "s3",
+            &format!("s3://{configs}/team"),
+            &format!(
+                "destination:\n  manifest: s3\n  config:\n    bucket: {data}\n    region: us-east-1\n    endpoint: {endpoint}\n    allow_insecure_loopback: true\n    format: parquet\n"
+            ),
+            &[
+                ("AWS_ACCESS_KEY_ID", "test"),
+                ("AWS_SECRET_ACCESS_KEY", "test"),
+                ("AWS_REGION", "us-east-1"),
+                ("AWS_ENDPOINT_URL_S3", &endpoint),
+            ],
         );
     }
 
@@ -367,6 +516,32 @@ mod azure {
                     store.in_prefix(prefix)
                 }
             },
+        );
+    }
+
+    #[test]
+    #[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
+    fn azure_bucket_publication_proof() {
+        let Ok(base) = std::env::var("CLYOTE_TEST_FLOCI_AZ") else {
+            eprintln!("azure_bucket_publication_proof: skipped, no floci-az emulator");
+            return;
+        };
+        let key = std::env::var(KEY_ENV).unwrap_or_else(|_| KEY_DEFAULT.to_owned());
+        let data = create_container(&base);
+        let configs = create_container(&base);
+        let service = format!("{}/{ACCOUNT}", base.trim_end_matches('/'));
+        publication_battery(
+            "az",
+            &format!("az://{configs}/team"),
+            &format!(
+                "destination:\n  manifest: azure_blob\n  config:\n    account: {ACCOUNT}\n    container: {data}\n    endpoint: {base}\n    allow_insecure_loopback: true\n    auth: shared_key\n    format: parquet\n  secrets:\n    secret: env:{KEY_ENV}\n"
+            ),
+            &[
+                (KEY_ENV, &key),
+                ("AZURE_STORAGE_ACCOUNT", ACCOUNT),
+                ("AZURE_STORAGE_KEY", &key),
+                ("AZURE_STORAGE_SERVICE_ENDPOINT", &service),
+            ],
         );
     }
 

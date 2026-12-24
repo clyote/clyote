@@ -31,6 +31,7 @@ pub(crate) mod open;
 mod parallel;
 pub(crate) mod pipeline;
 mod protected;
+pub(crate) mod publish;
 pub(crate) mod reset;
 pub(crate) mod show;
 pub(crate) use clyote_runtime::{limits, log, panic_hook, resources};
@@ -78,6 +79,19 @@ use clyote_core::execution::ExecutionError;
 pub(crate) use clyote_runtime::invocation::{
     configured_pipeline_digest, pipeline_digest_matches, valid_idempotency_key,
 };
+
+/// The bundle a command reads: `--dir`, else the config location, else the folder one is in.
+pub(crate) fn bundle_dir(
+    dir: Option<std::path::PathBuf>,
+    json: bool,
+) -> Result<std::path::PathBuf, std::process::ExitCode> {
+    if let Some(dir) = dir {
+        return Ok(dir);
+    }
+    clyote_runtime::config_location::root()
+        .map(|root| root.unwrap_or_else(|| std::path::PathBuf::from(".")))
+        .map_err(|refusal| refusal.exit(json))
+}
 
 /// The Pipeline document a command was given, resolved: a bare selector names a document in
 /// the configuration directory, so every command resolves it the same way before the core loads

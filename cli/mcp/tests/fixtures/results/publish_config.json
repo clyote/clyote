@@ -1,0 +1,26 @@
+{
+  "exit_code": 0,
+  "output": {
+    "schema_version": 1,
+    "location": "postgres://db.internal:5432/clyote",
+    "status": "published",
+    "version": 2,
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "files": [
+      "manifests/orders/manifest.yaml",
+      "pipelines/orders/pipeline.yaml"
+    ],
+    "added": [],
+    "changed": [
+      "pipelines/orders/pipeline.yaml"
+    ],
+    "removed": [],
+    "left_out": [
+      {
+        "path": "pipelines/data/",
+        "reason": "data or state"
+      }
+    ],
+    "notes": []
+  }
+}

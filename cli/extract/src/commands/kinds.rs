@@ -175,7 +175,7 @@ pub(crate) fn help(kind: &str, json: bool, surfaces: Vec<(&str, HelpTree)>) -> E
 fn past_options(mut words: &[String]) -> &[String] {
     while let Some(first) = words.first() {
         let taken = match first.as_str() {
-            "--log-level" | "--log_level" | "--log-format" => 2,
+            "--log-level" | "--log_level" | "--log-format" | "--config-location" => 2,
             word if word.starts_with('-') => 1,
             _ => break,
         };

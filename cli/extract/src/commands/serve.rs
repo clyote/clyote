@@ -227,6 +227,14 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     if let Some(pipeline) = args.pipeline.as_deref() {
         args.pipeline = Some(super::config_dir::resolve_pipeline(pipeline));
     }
+    // A server reads one version of the config, when it starts.
+    if let Some(refusal) = args
+        .pipeline
+        .as_deref()
+        .and_then(clyote_runtime::config_location::local_state_refusal)
+    {
+        return refusal.exit(false);
+    }
     let _snapshot = match args
         .pipeline
         .as_deref()
