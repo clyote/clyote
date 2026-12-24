@@ -16,7 +16,7 @@ use std::{path::Path, process::ExitCode};
 pub(crate) struct SourceManifest {
     pub(crate) id: String,
     pub(crate) bytes: Vec<u8>,
-    /// Relative to the bundle; `None` for a shipped manifest.
+    /// Relative to the project; `None` for a shipped manifest.
     pub(crate) path: Option<String>,
     pub(crate) shadows_shipped: bool,
 }

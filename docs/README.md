@@ -6,7 +6,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 - [Install](operations/install.md): `install.sh`, the systems it covers and what to do on the others.
 - [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `transform` stage over it, and `clyote export`. The [CLI reference](reference/cli.md#clyote-create-pipeline) has the flags of `create pipeline`, and the [GitHub manifest](../sources/github/0.1.0/manifest.yaml) is the manifest it uses.
-- [Extract and transform example](examples/shop-transform/README.md): a whole bundle: the orders of an example shop, a local directory and a `transform` stage.
+- [Extract and transform example](examples/shop-transform/README.md): a whole project: the orders of an example shop, a local directory and a `transform` stage.
 - [Give a pipeline its keys](operations/pipeline-keys.md): `.env` on your machine, Secret Manager and AWS Secrets Manager in the cloud, expiry dates, and what an agent sees over MCP.
 - [Discover and select streams from the terminal](operations/stream-selection.md)
 - [Create a manifest from documentation](operations/create-a-manifest.md)

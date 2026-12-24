@@ -27,9 +27,41 @@ Shared hardening and volume layout across the pod specs (the pinned image refere
 - **Serve token, probes, and memory awareness**: Non-loopback binds (`0.0.0.0`) require `CLYOTE_SERVE_AUTH_TOKEN` (at least 32 bytes; shorter values fail startup with `CLY-SERVE-AUTH-TOKEN-TOO-SHORT` and exit code `2`), read from Secret `clyote-serve-auth` key `token` (`CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN` supports rotation). The token is printable ASCII with no space or newline, so store it without a trailing newline (`CLY-SERVE-AUTH-TOKEN-MALFORMED` otherwise). Callers send the token in `X-Clyote-Token` (overridable via `CLYOTE_SERVE_AUTH_HEADER`, never `Authorization`; `clyote serve --rules` uses `X-Clyote-Transform-Token` from `CLYOTE_TRANSFORM_SERVE_TOKEN`) or in `Authorization: Bearer` when no IAM proxy consumes `Authorization`. `GET /healthz` and `GET /readyz` are routed to the dedicated probe pool before the token check (`cli/extract/src/commands/serve/routes.rs`), so Kubernetes `httpGet` probes require no token headers. `POST /pubsub` (and `clyote serve --rules`'s `POST /commit`) stays behind the token check, so Pub/Sub push and Eventarc cannot call it while the token is set. `CLYOTE_INSTANCE_MEMORY_BYTES` is populated via the Downward API from `limits.memory` (and on Linux the runtime also reads cgroup v2/v1 memory limits when unset).
 - **Workload Identity ServiceAccount**: Both `gke-cronjob.yaml` and `gke-deployment.yaml` include the `clyote-workload-identity` `ServiceAccount` so a CronJob-only apply succeeds; applying both files is idempotent.
 
+## Publish the project, then run it by name
+
+The pods take the Pipeline from a bucket that you publish to from your machine, so there is no ConfigMap to keep in step. [Published versions](clyote-config-outside-image.md#publish-a-version) are experimental, and this form was not run in a cluster.
+
+1. On your machine, in the folder of the project:
+
+   ```sh
+   clyote publish config --to=gs://<config-bucket>
+   ```
+
+2. In `gke-cronjob.yaml`, give the name of the Pipeline, here `orders`, in place of the file path, and add the variable. Remove the volume `clyote-config` and its mount, and keep `/tmp`: the version a pod reads is copied there.
+
+   ```yaml
+   args:
+     - "run"
+     - "orders"
+     - "--idempotency-key"
+     - "$(CLYOTE_JOB_NAME)"
+     - "--json"
+   env:
+     - name: CLYOTE_CONFIG_LOCATION
+       value: "gs://<config-bucket>"
+   ```
+
+   The other entries of `env` stay. In `gke-deployment.yaml` the arguments are `serve orders --bind 0.0.0.0 --port 8080`.
+
+3. Give the Google service account of the pods, below, `roles/storage.objectViewer` on `_clyote/config/` of the config bucket, besides the rights of the destination. Whoever publishes needs to create and replace those objects (`roles/storage.objectUser`). A `postgres://` config location also needs an egress rule for its port in `gke-networkpolicy.yaml`.
+
+A CronJob reads what you published last at its next run. `serve` reads it when a pod starts: restart the Deployment to move it. A Pipeline with a `local` or `duckdb` destination cannot run from a published version: name a bucket or a database in it first.
+
 ## Creating the ConfigMap, Secret, and Workload Identity binding
 
-Generate a bundle locally (see [`deploy/example/README.md`](../../deploy/example/README.md)), then create the ConfigMap and Secret in the target namespace before applying the manifests:
+The ConfigMap is the second way to hand the pods a Pipeline: you keep it in step with the project yourself. The Secret and the binding are needed either way.
+
+Generate a project locally (see [`deploy/example/README.md`](../../deploy/example/README.md)), then create the ConfigMap and Secret in the target namespace before applying the manifests:
 
 ```sh
 kubectl create configmap clyote-pipeline-config \
@@ -53,7 +85,7 @@ For GKE Workload Identity:
 
 1. Ensure Workload Identity is enabled on the GKE cluster and node pool.
 2. Create the Google service account (`clyote-worker@<project-id>.iam.gserviceaccount.com`) and grant it only the runtime roles required by the [deployment contract](deployment-contract.md#runtime-identities-and-permissions):
-   - `roles/storage.objectAdmin` on the pipeline's managed folders (`_clyote/control/pipelines/<id>/`, `commits/<id>/`, `outcomes/<id>/`, `runs/<id>/`, `<prefix>/_clyote/staging/<id>/`, `<prefix>/data/<id>/`, and `<prefix>/raw/<id>/` for what an earlier release published) in the destination/control bucket (not bucket-wide).
+   - `roles/storage.objectAdmin` on the pipeline's managed folders (`_clyote/control/pipelines/<id>/`, `commits/<id>/`, `outcomes/<id>/`, `runs/<id>/`, `<prefix>/_clyote/staging/<id>/`, `<prefix>/data/<id>/`, `<prefix>/raw/<id>/` for what an earlier release published, and `<prefix>/_clyote/location/<id>/`, which every run reads) in the destination/control bucket (not bucket-wide). Add the folders of each stage and stage output too.
    - `roles/secretmanager.secretAccessor` on each exact Secret Manager secret named in the Pipeline's `source.secrets` and `destination.secrets` (plus `roles/secretmanager.secretVersionAdder` and conditioned `roles/storage.objectAdmin` on `oauth-rotations/<sha256>/guard.json` only for rotating OAuth refresh tokens).
    - For BigQuery destinations only: `roles/bigquery.jobUser` on the project, `roles/bigquery.metadataViewer` on the dataset, and table write access (such as `roles/bigquery.dataEditor` on the target dataset).
 3. Bind the Kubernetes `ServiceAccount` (`clyote-workload-identity` in `<namespace>`) to the Google service account:

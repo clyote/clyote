@@ -14,11 +14,16 @@ One term for each concept. This page is a review rule: a change to a schema, a c
 | **write mode** | How a stream is written: `append`, `overwrite`, `append_deduped` or `overwrite_deduped`. What each promises on any destination is stated once, in [Write modes: one contract](delivery-guarantees.md#write-modes-one-contract). | destination sync mode |
 | **cursor field** | The record field that orders an incremental read. | |
 | **state** | The saved position of each stream of a pipeline. | cursor state, cursor checkpoint; checkpoint as a synonym of state |
+| **control records** | What a destination keeps to run a pipeline again: the commit pointer with the state, the run lease, the run records and the history. A `control` block names another place for them. | run state, control state |
 | **commit** | The atomic publication of what a run read, together with the state. The file that holds it is the commit pointer, a name used only where the storage layout is documented. | |
 | **run** | One execution of a pipeline. | invocation |
 | **attempt** | One try inside a run. | |
 | **run record** | The JSON record of a run, written in the destination. | run manifest |
-| **config** | The values a source gives to its manifest, validated by the manifest's `config_schema`. | spec, connection specification; `--config` as a name for the pipeline a command takes |
+| **config** | Two meanings, told apart by what stands beside the word. In a `source` or `destination` block: the values it is given, such as those a source gives to its manifest, validated by the manifest's `config_schema`. In **config location** and `publish config`: the files of a project that are published. | spec, connection specification; `--config` as a name for the pipeline a command takes |
+| **project** | The folder that holds `pipelines/`, `manifests/` and, when written, `settings.yaml`. `--dir` names it. **Bundle** is only for the files of a project in a bucket or in an image. | bundle for a folder on your machine |
+| **settings file** | The `settings.yaml` of a project: the defaults its Pipelines share. | |
+| **config location** | Where commands read a project from when it is not the folder you are in: a folder, or the address it was published to. `--config-location` and `CLYOTE_CONFIG_LOCATION` name it. | |
+| **config version** | One numbered publication of a project at a config location. It never changes, and one of them is current. | release, revision |
 | **secret** | A sensitive value, always given by reference: `secrets` in the source, `secret: true` in the `config_schema`. | secret reference as the name of the field or of the concept, `secret_references` |
 | **transform stage** | One entry of the `transform` key of a `kind: pipeline` document, a map from stage id to stage: the streams it reads and the SQL files that `clyote run` runs over the pipeline's committed rows, one output table each. The stage id names its state. | |
 | **enrich stage** | One entry of the `enrich` key of a `kind: pipeline` document, a map from stage id to stage: the stream it reads, the operations that `clyote enrich` runs over each input row and the output tables that hold the results. The stage id names its state. | |

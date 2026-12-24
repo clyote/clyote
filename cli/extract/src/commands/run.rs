@@ -89,7 +89,7 @@ pub(crate) struct RunArgs {
     /// Run one stage alone, over what is committed: no extraction.
     #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stage: Option<String>,
-    /// Run every pipeline of the bundle, one after the other. Asks at a terminal and needs --yes
+    /// Run every pipeline of the project, one after the other. Asks at a terminal and needs --yes
     /// elsewhere.
     #[arg(long, conflicts_with_all = ["name", "select", "pipeline"])]
     pub(super) all: bool,

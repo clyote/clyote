@@ -4,6 +4,38 @@ This page says how to schedule `clyote run` on AWS. **Nothing here was run.** No
 
 The `s3` destination is **Emulator-tested** and has never run against Amazon S3 ([S3 destination](../reference/destinations/s3.md)). `awssm:` references to Secrets Manager, which the release image reads, have never run against the live service ([deployment contract](deployment-contract.md#aws-secrets-manager-references)); otherwise give secrets as `env:` references and let the task definition inject them as environment variables.
 
+## Publish the project, then run it by name
+
+The task takes the Pipeline from a bucket that you publish to from your machine: no image layer and no upload by hand. [Published versions](clyote-config-outside-image.md#publish-a-version) are experimental, and in Amazon S3 they were tried only against an emulator.
+
+1. On your machine, in the folder of the project:
+
+   ```sh
+   clyote publish config --to=s3://<config-bucket>
+   ```
+
+2. In the task definition below, set the variable and use the plain release image:
+
+   ```json
+   {"name": "CLYOTE_CONFIG_LOCATION", "value": "s3://<config-bucket>"}
+   ```
+
+   `CLYOTE_CONFIG_DIR` is not needed. Set `AWS_REGION` when the bucket is not in `us-east-1`.
+
+3. Give the command of the task the name of the Pipeline, here `orders`: `["run", "orders", "--json"]`, with `--idempotency-key` as below.
+
+4. Give the rights:
+
+   | Who | Needs |
+   |---|---|
+   | The task role | `s3:GetObject` on `<config-bucket>/_clyote/config/*`; on the destination bucket, what the run reads and writes, with `[<prefix>/]_clyote/location/<pipeline id>/`, which every run reads. |
+   | Whoever publishes | `s3:GetObject` and `s3:PutObject` on `<config-bucket>/_clyote/config/*`. |
+   | Both | `s3:ListBucket` on the bucket: without it S3 answers a missing object as a refused one. |
+
+The next task reads what you published last: register no new task definition. A Pipeline with a `local` or `duckdb` destination cannot run from a published version: name a bucket or a database in it first.
+
+The second way is to upload the documents yourself, or to bake them into an image, as the rest of this page does.
+
 ## What the released image does not give an AWS deployment
 
 The release image has the `s3` destination, `s3://` streams of a `files` source and `awssm:` references. It does not hold your pipeline document, which the task has to be able to read.

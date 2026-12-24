@@ -61,7 +61,8 @@ fn publication() -> Value {
             "schema_version": counter(),
             "location": {"type": "string"},
             "status": {"type": "string", "enum": ["planned", "published", "unchanged"]},
-            "version": {"type": ["integer", "null"], "description": "The version now current, or the one a plan was compared with."},
+            "version": {"type": ["integer", "null"], "description": "The version that is current after a publication, or the one the `version` argument named. `null` in the plan of a new publication."},
+            "compared_with": {"type": ["integer", "null"], "description": "The version that was current when the command started, which it compared with. `null` when nothing was published there."},
             "digest": {"type": "string"},
             "files": text_list(),
             "added": text_list(),
@@ -127,7 +128,7 @@ fn source_list() -> Value {
                         "version": text_or_null(),
                         "kind": {"type": "string"},
                         "origin": {"type": "string", "description": "`shipped` or `local`."},
-                        "path": {"type": ["string", "null"], "description": "Relative to the bundle; `null` for a shipped manifest."},
+                        "path": {"type": ["string", "null"], "description": "Relative to the project; `null` for a shipped manifest."},
                         "shadows_shipped": {"type": "boolean"},
                         "versions": {"type": "array", "items": version_entry()}
                     }),
@@ -195,7 +196,7 @@ fn source_pull() -> Value {
                 "description": "Every file of the version, the manifest first.",
                 "items": object(
                     json!({
-                        "path": {"type": "string", "description": "Relative to the bundle."},
+                        "path": {"type": "string", "description": "Relative to the project."},
                         "sha256": {"type": "string"}
                     }),
                     &["path", "sha256"],
@@ -203,7 +204,7 @@ fn source_pull() -> Value {
             },
             "replaced": {"type": "boolean"},
             "previous_version": text_or_null(),
-            "unchanged": {"type": "boolean", "description": "The bundle already held these bytes: nothing was written."},
+            "unchanged": {"type": "boolean", "description": "The project already held these bytes: nothing was written."},
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."}
         }),
         &[
@@ -287,7 +288,7 @@ fn pipeline_list() -> Value {
                         "source": {"type": ["string", "null"], "description": "The manifest the source names."},
                         "destination": {"type": ["string", "null"], "description": "The manifest the destination names."},
                         "streams": text_list(),
-                        "path": {"type": "string", "description": "Relative to the bundle."},
+                        "path": {"type": "string", "description": "Relative to the project."},
                         "problem": {"type": ["string", "null"], "description": "The diagnostic of a file that does not parse."}
                     }),
                     &["id", "source", "destination", "streams", "path", "problem"],
@@ -302,8 +303,8 @@ fn pipeline_create() -> Value {
     object(
         json!({
             "schema_version": counter(),
-            "pipeline": {"type": "string", "description": "The path of the new Pipeline document, relative to the bundle."},
-            "files": {"type": "array", "items": {"type": "string"}, "description": "The files written, relative to the bundle; with `plan`, the ones that would be."},
+            "pipeline": {"type": "string", "description": "The path of the new Pipeline document, relative to the project."},
+            "files": {"type": "array", "items": {"type": "string"}, "description": "The files written, relative to the project; with `plan`, the ones that would be."},
             "equivalent_command": {"type": ["string", "null"], "description": "The command line that gives the same result, when values were asked for."},
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
             "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."},

@@ -2,15 +2,17 @@
 //! person who started the server gave. No argument of a tool names it.
 use super::*;
 
-/// Why this server does not offer `tool`, when it was not started for it.
-pub(super) fn not_started_for(policy: &Policy, tool: &str) -> Option<&'static str> {
+/// Why this server does not offer `tool`, when it was not started for it, and what fixes that.
+pub(super) fn not_started_for(policy: &Policy, tool: &str) -> Option<(&'static str, &'static str)> {
     match tool {
-        "publish_config" if policy.publish_to.is_none() => {
-            Some("A person can start this server with --publish-to to offer it.")
-        }
-        "list_config_versions" if policy.versions_address().is_none() => Some(
-            "A person can start this server with --config-location, naming an address that keeps versions, to offer it.",
-        ),
+        "publish_config" if policy.publish_to.is_none() => Some((
+            "A person can start this server with --publish-to to offer it.",
+            "Ask the person to start this server with `--publish-to` and the address to publish to, beside `--allow-effects`.",
+        )),
+        "list_config_versions" if policy.versions_address().is_none() => Some((
+            "A person can start this server with --config-location or --publish-to, naming an address that keeps versions, to offer it.",
+            "Ask the person to start this server with `--config-location` or `--publish-to` and a gs://, s3://, az:// or postgres:// address.",
+        )),
         _ => None,
     }
 }
@@ -47,4 +49,25 @@ pub(super) fn list_config_versions(
     let mut argv = words(&["list", "config-versions", "--json"]);
     argv.push(format!("--config-location={address}").into());
     Ok(command_report(clyote(server, id, admitted, argv)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_not_started_for_a_config_tool_says_what_to_start_it_with() {
+        let policy = Policy::open();
+        for (tool, option) in [
+            ("publish_config", "`--publish-to`"),
+            (
+                "list_config_versions",
+                "`--config-location` or `--publish-to`",
+            ),
+        ] {
+            let (_, fix) = not_started_for(&policy, tool).unwrap();
+            assert!(fix.contains(option), "{fix}");
+        }
+        assert!(not_started_for(&policy, "validate").is_none());
+    }
 }

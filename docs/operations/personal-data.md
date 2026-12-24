@@ -45,7 +45,6 @@ extract:
     manifest: local
     config:
       format: parquet
-      path: data
   streams:
     - name: customers
       sync_mode: full_refresh

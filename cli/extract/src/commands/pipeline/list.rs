@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 
 #[derive(clap::Args)]
 pub(crate) struct ListArgs {
-    /// The bundle: the directory that holds `manifests/` and `pipelines/`. Without it, the
+    /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
     /// config location, else the current folder.
     #[arg(long)]
     dir: Option<PathBuf>,

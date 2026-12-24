@@ -128,6 +128,7 @@ pub(crate) struct Cli {
     dotenv: bool,
     /// Read pipelines and manifests from a folder, or from the version published at a `gs://`,
     /// `s3://`, `az://` or `postgres://` address. Overrides `CLYOTE_CONFIG_LOCATION`.
+    /// Experimental.
     #[arg(long, global = true, value_name = "LOCATION")]
     config_location: Option<String>,
     #[command(subcommand)]
@@ -226,7 +227,7 @@ enum Command {
     Repair(Box<RepairArgs>),
     /// Give up committed state, so that data is read again.
     Reset(ResetArgs),
-    /// Publish a project's config, where every run reads it.
+    /// Publish a project's config for every run to read.
     Publish(PublishArgs),
     // The command surfaces beside extract and load. The product binary runs a surface it holds
     // before anything here reads the arguments; this `run` hands the process to the executable

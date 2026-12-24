@@ -19,7 +19,7 @@ pub(crate) use yaml::manifest_yaml;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf};
 
-/// The files one creation writes, by path relative to the bundle.
+/// The files one creation writes, by path relative to the project.
 type Files = BTreeMap<PathBuf, Vec<u8>>;
 
 /// One selected stream of the Pipeline's source, as a stage needs it.

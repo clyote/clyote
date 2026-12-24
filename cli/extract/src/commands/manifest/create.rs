@@ -71,7 +71,7 @@ pub(crate) struct CreateArgs {
     /// opened or fetched. Repeatable.
     #[arg(long, value_name = "REFERENCE")]
     pub(crate) documentation: Vec<String>,
-    /// Write the manifest to this file, not to `manifests/MANIFEST/manifest.yaml` of the bundle.
+    /// Write the manifest to this file, not to `manifests/MANIFEST/manifest.yaml` of the project.
     #[arg(short = 'o', long)]
     pub(crate) out: Option<PathBuf>,
     /// Replace the manifest when its file exists.

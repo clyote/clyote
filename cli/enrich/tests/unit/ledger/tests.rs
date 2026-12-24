@@ -758,7 +758,7 @@ fn a_release_reads_the_settings_a_run_reads() {
     let manifests = folder.join("manifests-only");
     std::fs::create_dir_all(project.join("pipelines")).unwrap();
     std::fs::create_dir_all(manifests.join("manifests")).unwrap();
-    let home = || PathBuf::from("/home/.clyote");
+    let home = || PathBuf::from("/clyote-home/.clyote");
     let of = |location: Option<&str>, here: &Path| {
         settings_folder(location.map(PathBuf::from), here, home)
     };
@@ -768,6 +768,6 @@ fn a_release_reads_the_settings_a_run_reads() {
     assert_eq!(of(None, &project), project);
     assert_eq!(of(None, &manifests), manifests);
     // Else `config/` of the configuration folder, where the Pipelines kept there are.
-    assert_eq!(of(None, &folder), Path::new("/home/.clyote/config"));
+    assert_eq!(of(None, &folder), Path::new("/clyote-home/.clyote/config"));
     std::fs::remove_dir_all(&folder).unwrap();
 }

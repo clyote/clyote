@@ -32,7 +32,7 @@ pub(crate) struct AddArgs {
     kind: String,
     #[arg(skip)]
     transform_stage: Option<String>,
-    /// What the stage reads: STREAM, or STAGE:TABLE for a table another stage of this file writes. For transform: repeatable, also PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation; default every selected stream. For enrich: one of them, needed when the Pipeline selects several streams.
+    /// What the stage reads: STREAM, or STAGE:TABLE for a table another stage of this file writes. For transform: repeatable, also PIPELINE:STREAM for another Pipeline of the project, with =AS to name the relation; default every selected stream. For enrich: one of them, needed when the Pipeline selects several streams.
     #[arg(long = "stream", value_name = "STREAM")]
     stream: Vec<String>,
     /// The output table of an input, TABLE=RELATION. Repeatable. Default `<stream>_clean` for each stream it reads.
@@ -46,7 +46,7 @@ pub(crate) struct AddArgs {
     /// What the model reads: text:COLUMN, file, or files:CONTENT_TYPE_PREFIX.
     #[arg(long = "enrich-input", value_name = "INPUT")]
     enrich_input: Option<String>,
-    /// An approved taxonomy file of the bundle. Default: a taxonomy to propose and approve.
+    /// An approved taxonomy file of the project. Default: a taxonomy to propose and approve.
     #[arg(long = "enrich-taxonomy", value_name = "FILE")]
     enrich_taxonomy: Option<String>,
     /// The classification operation's name. Default `classification`.

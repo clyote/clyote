@@ -68,7 +68,7 @@ impl Refusal {
 /// One file a pull put in the bundle.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct PulledFile {
-    /// Relative to the bundle: `manifests/<id>/<name>`.
+    /// Relative to the project: `manifests/<id>/<name>`.
     pub(crate) path: String,
     pub(crate) sha256: String,
 }
@@ -83,7 +83,7 @@ pub(crate) struct Pulled {
     /// The version the replaced manifest declared, when a manifest was replaced.
     pub(crate) previous_version: Option<String>,
     pub(crate) replaced: bool,
-    /// The bundle already held these bytes: nothing was written.
+    /// The project already held these bytes: nothing was written.
     pub(crate) unchanged: bool,
 }
 
@@ -277,7 +277,7 @@ fn check_lowers(id: &str, version: &str, bytes: &[u8]) -> Result<(), Refusal> {
         Refusal::new(
             "CLY-SOURCE-PULL-MANIFEST-INVALID",
             format!(
-                "Version {version} of {id} does not load in this Clyote ({finding}). Nothing was written and the manifest in the bundle is unchanged. Upgrade Clyote, or pull an older version of {id}."
+                "Version {version} of {id} does not load in this Clyote ({finding}). Nothing was written and the manifest in the project is unchanged. Upgrade Clyote, or pull an older version of {id}."
             ),
         )
     };
@@ -368,7 +368,7 @@ fn check_target(bundle: &Path, id: &str) -> Result<(), Refusal> {
     let unusable = || {
         Refusal::new(
             "CLY-SOURCE-PULL-WRITE-FAILED",
-            "The manifest path of the bundle holds a link or a file where a folder belongs. Nothing was written. Remove it or choose another --dir.",
+            "The manifest path of the project holds a link or a file where a folder belongs. Nothing was written. Remove it or choose another --dir.",
         )
     };
     let mut path = bundle.to_path_buf();
@@ -464,7 +464,7 @@ pub(crate) fn pull(
             Err(_) => {
                 return Err(Refusal::new(
                     "CLY-SOURCE-PULL-WRITE-FAILED",
-                    "A file of the bundle could not be read. Nothing was written. Check its permissions or choose another --dir.",
+                    "A file of the project could not be read. Nothing was written. Check its permissions or choose another --dir.",
                 ));
             }
         }
@@ -512,7 +512,7 @@ fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
     let failed = || {
         Refusal::new(
             "CLY-SOURCE-PULL-WRITE-FAILED",
-            "The manifest could not be written to the bundle. Check that --dir is writable and has room.",
+            "The manifest could not be written to the project. Check that --dir is writable and has room.",
         )
     };
     fs::create_dir_all(folder).map_err(|_| failed())?;

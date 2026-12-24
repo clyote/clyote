@@ -10,7 +10,7 @@ The release images and tarballs are the default features of the package and `duc
 
 The release image is published at `ghcr.io/clyote/clyote`. [`deploy/resolve-image.sh`](../../deploy/resolve-image.sh) resolves a release tag to its digest, verifies the signature and can copy the image to a registry of your own; see [the deployment contract](deployment-contract.md#resolve-a-release-image).
 
-The builder checks each manifest against the [SHA-256 allowlist](../../sources/image-manifest-allowlist.sha256) before installing it under `/usr/share/clyote/manifests/<name>.yaml`. `clyote create pipeline --source <name>` copies a shipped manifest into `manifests/<name>/` of the bundle, where a Pipeline that names the manifest by id finds it. Supply other manifests through the [deployment configuration](clyote-config-outside-image.md).
+The builder checks each manifest against the [SHA-256 allowlist](../../sources/image-manifest-allowlist.sha256) before installing it under `/usr/share/clyote/manifests/<name>.yaml`. `clyote create pipeline --source <name>` copies a shipped manifest into `manifests/<name>/` of the project, where a Pipeline that names the manifest by id finds it. Supply other manifests through the [deployment configuration](clyote-config-outside-image.md).
 
 ## Release assets
 

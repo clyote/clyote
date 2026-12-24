@@ -21,7 +21,7 @@ pub(crate) struct SubjectArgs {
     /// A Pipeline that reads the manifest: its values, secrets and network settings are used.
     #[arg(long)]
     pub(crate) pipeline: Option<PathBuf>,
-    /// The bundle: the directory that holds `manifests/` and `pipelines/`.
+    /// The project: the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".")]
     pub(crate) dir: PathBuf,
     /// A non-secret value of the source, NAME=VALUE. Repeatable.

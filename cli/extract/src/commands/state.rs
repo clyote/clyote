@@ -352,7 +352,10 @@ fn not_loaded(failure: &clyote_core::ValidationFailure) -> Cow<'static, str> {
     if let Some(diagnostic) = failure.0.iter().find(|diagnostic| diagnostic.code == code) {
         return Cow::Owned(format!("{code}: {}", diagnostic.message));
     }
-    Cow::Borrowed(code)
+    match clyote_runtime::load::settings_cause(failure) {
+        Some(cause) => Cow::Owned(format!("{code}: {cause}")),
+        None => Cow::Borrowed(code),
+    }
 }
 
 /// The Pipeline of the reset.

@@ -8,6 +8,44 @@ Often nothing does. Start with a Job, and use the Service only when something mu
 - **To see what happened,** you do not call the container either. State, run history and rows are in the destination: from your machine, with read access to the bucket, `clyote status`, `clyote query` and `clyote export` on the same Pipeline file answer.
 - **A Cloud Run Service** (`clyote serve`) is for a load that an HTTP request starts, or for runs less than a minute apart. It has an address, so it asks for a token. The caller sends the token; the service can hold only its SHA-256 digest (`clyote serve token-digest`), which cannot be used to call it.
 
+## Publish the project, then run it by name
+
+The Job and the Service take the Pipeline from a bucket that you publish to from your machine: no image build and no upload by hand. [Published versions](clyote-config-outside-image.md#publish-a-version) are experimental.
+
+1. On your machine, in the folder of the project:
+
+   ```sh
+   clyote publish config --to=gs://<config-bucket>
+   ```
+
+2. Give the Job the variable and the name of the Pipeline, here `orders`. These `gcloud` lines were not run.
+
+   ```sh
+   gcloud run jobs deploy clyote-orders \
+     --image=<artifact-registry-image>@sha256:<image-digest> \
+     --region=<region> \
+     --service-account=<runtime-service-account> \
+     --set-env-vars=CLYOTE_CONFIG_LOCATION=gs://<config-bucket> \
+     --args=run,orders
+
+   gcloud run jobs execute clyote-orders --region=<region>
+   ```
+
+   In [`cloud-run-job.yaml`](../../deploy/gcp/cloud-run-job.yaml) that is `args: ["run", "orders"]` and one more entry of `env`. A Service takes the arguments `serve orders --port 8080` and the same variable, with the serve token below. Add the secrets the Pipeline names as `env:` references with `--set-secrets`, and `CLYOTE_CONTROL_BUCKET` for a `bigquery` destination.
+
+3. Give the rights:
+
+   | Who | Needs |
+   |---|---|
+   | The service account of the Job or the Service | To read the objects under `_clyote/config/` of the config bucket (`roles/storage.objectViewer`), and the [rights of the destination](deployment-contract.md#runtime-identities-and-permissions), with the folder `<prefix>/_clyote/location/<pipeline id>/`. |
+   | Whoever publishes | To create and replace those objects (`roles/storage.objectUser`). |
+
+The next execution of a Job reads what you published last: deploy nothing again. A Service reads the version that is current when an instance starts, so deploy a new revision to move it. A Pipeline with a `local` or `duckdb` destination cannot run from a published version: name a bucket or a database in it first.
+
+### Upload the documents yourself
+
+The second way: upload the Pipeline and its manifest under `_clyote/config/`, give the Job the full address, `run gs://<config-bucket>/_clyote/config/pipelines/orders.yaml`, and pin the bytes with `CLYOTE_PIPELINE_CONFIG_SHA256`. See [A bundle in a bucket](clyote-config-outside-image.md#a-bundle-in-cloud-storage-amazon-s3-or-azure-blob-storage).
+
 The rest of this page is about the Service.
 
 ## The two checks of the Service
