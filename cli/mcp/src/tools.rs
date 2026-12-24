@@ -201,7 +201,7 @@ pub(crate) struct Tool {
     pub(crate) network: bool,
     /// The companion executable the tool runs. The tool is offered only when the server found it.
     pub(crate) companion: Option<Companion>,
-    /// Exactly one of these arguments is given, when there are any.
+    /// Exactly one of these arguments is given, when there are any: see [`one_of_rule`].
     one_of: &'static [&'static str],
     pub(crate) properties: &'static [Property],
     call: fn(&Server, &Arguments<'_>, &Value, &Admitted) -> Result<Reply, Stop>,
@@ -522,12 +522,13 @@ impl<'a> Arguments<'a> {
                 .filter(|name| arguments.contains_key(**name) && !replaces(name))
                 .count();
             if given != 1 {
-                let names: Vec<String> =
-                    tool.one_of.iter().map(|name| format!("`{name}`")).collect();
-                return Err(invalid(
-                    first,
-                    format!("Give exactly one of {}.", names.join(" or ")),
-                ));
+                // Two sources of `create_manifest` mean that one of them is `from_registry`.
+                let message = if given > 1 && tool.name == "create_manifest" {
+                    "`from_registry` takes neither `url` nor `from_openapi`.".to_owned()
+                } else {
+                    one_of_rule(tool).unwrap_or_default()
+                };
+                return Err(invalid(first, message));
             }
         }
         Ok(Self(arguments))
@@ -566,6 +567,28 @@ impl<'a> Arguments<'a> {
             Some(Value::String(text)) => argv.push(format!("{flag}={text}").into()),
             Some(value) => argv.push(format!("{flag}={value}").into()),
         }
+    }
+}
+
+/// The rule of [`Tool::one_of`] in words, for the description of the tool and for the refusal of
+/// a call that gives none. No input schema can say it: the Anthropic API takes no combinator at the
+/// top of a schema, and Claude Code leaves out a tool that has one.
+fn one_of_rule(tool: &Tool) -> Option<String> {
+    // `create_manifest` takes `url` beside `from_openapi`.
+    let count = if tool.name == "create_manifest" {
+        "at least"
+    } else {
+        "exactly"
+    };
+    let names: Vec<String> = tool.one_of.iter().map(|name| format!("`{name}`")).collect();
+    (!names.is_empty()).then(|| format!("Give {count} one of {}.", names.join(" or ")))
+}
+
+/// What `tools/list` says of `tool`.
+fn description(tool: &Tool) -> String {
+    match one_of_rule(tool) {
+        Some(rule) => format!("{} {rule}", tool.description),
+        None => tool.description.to_owned(),
     }
 }
 
@@ -618,26 +641,13 @@ fn input_schema(tool: &Tool, effects: bool) -> Value {
             required.push(property.name);
         }
     }
-    let mut schema = json!({
+    // Nothing else at the top: see `one_of_rule`.
+    json!({
         "type": "object",
         "properties": properties,
         "required": required,
         "additionalProperties": false,
-    });
-    if !tool.one_of.is_empty() {
-        // `create_manifest` takes `url` beside `from_openapi`, so a call may match two of them.
-        let among = if tool.name == "create_manifest" {
-            "anyOf"
-        } else {
-            "oneOf"
-        };
-        schema[among] = tool
-            .one_of
-            .iter()
-            .map(|name| json!({"required": [name]}))
-            .collect();
-    }
-    schema
+    })
 }
 
 /// The `tools/list` result: the tools this server offers with the options it was started with.
@@ -678,7 +688,7 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
             }
             let mut listed = json!({
                 "name": tool.name,
-                "description": tool.description,
+                "description": description(tool),
                 "inputSchema": schema,
                 "annotations": {
                     "readOnlyHint": reads,
@@ -1841,6 +1851,112 @@ mod tests {
             assert_eq!(refusal.code, ARGUMENT_INVALID, "{}", tool.name);
             assert_eq!(refusal.path, "/arguments/no_such_argument");
         }
+    }
+
+    /// The Anthropic API refuses a combinator at the top of an input schema, and Claude Code
+    /// leaves such a tool out. It also takes no property name outside `[a-zA-Z0-9_.-]{1,64}`.
+    #[test]
+    fn no_input_schema_has_what_a_client_leaves_a_tool_out_for() {
+        for tool in TOOLS {
+            for effects in [false, true] {
+                let schema = input_schema(tool, effects);
+                assert_eq!(schema["type"], "object", "{}", tool.name);
+                let mut top: Vec<&str> = schema
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .map(String::as_str)
+                    .collect();
+                top.sort_unstable();
+                assert_eq!(
+                    top,
+                    ["additionalProperties", "properties", "required", "type"],
+                    "{}",
+                    tool.name
+                );
+                for (name, property) in schema["properties"].as_object().unwrap() {
+                    assert!(
+                        (1..=64).contains(&name.len())
+                            && name
+                                .chars()
+                                .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)),
+                        "{} {name}",
+                        tool.name
+                    );
+                    assert!(property["type"].is_string(), "{} {name}", tool.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tool_of_one_of_several_arguments_says_the_rule_and_enforces_it() {
+        const EXACTLY_A_SOURCE: &str = "Give exactly one of `pipeline` or `manifest`.";
+        const A_SOURCE: &str = "Give at least one of `url` or `from_openapi` or `from_registry`.";
+        const A_TARGET: &str = "Give exactly one of `pipeline` or `manifest` or `serve_project`.";
+        const A_STEP: &str = "Give exactly one of `out` or `from_plan`.";
+        let rules = [
+            ("create_manifest", A_SOURCE),
+            ("detect_pagination", EXACTLY_A_SOURCE),
+            ("infer_schema", EXACTLY_A_SOURCE),
+            ("validate", A_TARGET),
+            ("ops_repartition", A_STEP),
+        ];
+        for tool in TOOLS {
+            let rule = rules.iter().find(|(name, _)| *name == tool.name);
+            assert_eq!(
+                one_of_rule(tool).as_deref(),
+                rule.map(|(_, rule)| *rule),
+                "{}",
+                tool.name
+            );
+            if let Some((_, rule)) = rule {
+                assert!(
+                    description(tool).ends_with(&format!(" {rule}")),
+                    "{}",
+                    tool.name
+                );
+            }
+        }
+        let refused = |name: &str, arguments: Value| {
+            let tool = TOOLS.iter().find(|tool| tool.name == name).unwrap();
+            let refusal = Arguments::checked(tool, arguments.as_object().unwrap())
+                .err()
+                .unwrap_or_else(|| panic!("{name} {arguments}"));
+            assert_eq!(refusal.code, ARGUMENT_INVALID, "{name} {arguments}");
+            refusal.message
+        };
+        assert_eq!(refused("create_manifest", json!({"name": "a"})), A_SOURCE);
+        assert_eq!(
+            refused(
+                "create_manifest",
+                json!({"name": "a", "url": "https://api.example.com", "from_registry": true})
+            ),
+            "`from_registry` takes neither `url` nor `from_openapi`."
+        );
+        for name in ["detect_pagination", "infer_schema"] {
+            assert_eq!(refused(name, json!({})), EXACTLY_A_SOURCE);
+            assert_eq!(
+                refused(name, json!({"pipeline": "c.yaml", "manifest": "a"})),
+                EXACTLY_A_SOURCE
+            );
+        }
+        assert_eq!(refused("validate", json!({})), A_TARGET);
+        assert_eq!(
+            refused("validate", json!({"pipeline": "c.yaml", "manifest": "a"})),
+            A_TARGET
+        );
+        assert_eq!(
+            refused("ops_repartition", json!({"pipeline": "c.yaml"})),
+            A_STEP
+        );
+        assert_eq!(
+            refused(
+                "ops_repartition",
+                json!({"pipeline": "c.yaml", "out": "p.json", "from_plan": "q.json"})
+            ),
+            A_STEP
+        );
     }
 
     #[test]

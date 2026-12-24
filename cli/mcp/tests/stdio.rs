@@ -776,6 +776,76 @@ fn the_tools_and_the_resources_are_listed() {
     assert!(String::from_utf8_lossy(&log).contains("tools that write: off"));
 }
 
+/// The whole list of a server, read-only, with effects and with an allow-list: no input schema
+/// has at its top a keyword that makes a client leave the tool out. A tool that takes one of
+/// several arguments says so in its description, and a call with none is refused by name.
+#[test]
+fn every_listed_tool_has_a_schema_a_client_takes() {
+    let dir = scenario_dir("schema-top");
+    let transform = stub_companion(&dir, "clyote-transform");
+    let enrich = stub_companion(&dir, "clyote-enrich");
+    let envs = [
+        ("CLYOTE_TRANSFORM_BIN", transform.to_str().unwrap()),
+        ("CLYOTE_ENRICH_BIN", enrich.to_str().unwrap()),
+    ];
+    let modes: [&[&str]; 3] = [
+        &[],
+        &["--allow-effects"],
+        &[
+            "--allow-effects",
+            "--allow-pipeline",
+            "pipelines/pipeline.yaml",
+        ],
+    ];
+    write(&dir.join("work"), "pipelines/pipeline.yaml", "id: orders\n");
+    for options in modes {
+        let mut session = Session::start(&dir, options, &envs);
+        let listed = session.request("tools/list", json!({}));
+        let tools = listed["result"]["tools"].as_array().expect("tools");
+        for tool in tools {
+            let schema = &tool["inputSchema"];
+            assert_eq!(schema["type"], "object", "{tool}");
+            for keyword in ["oneOf", "anyOf", "allOf", "not", "if", "enum", "$ref"] {
+                assert!(schema.get(keyword).is_none(), "{keyword}: {tool}");
+            }
+        }
+        for (name, arguments, rule) in [
+            (
+                "create_manifest",
+                json!({"name": "orders-api"}),
+                "Give at least one of `url` or `from_openapi` or `from_registry`.",
+            ),
+            (
+                "detect_pagination",
+                json!({}),
+                "Give exactly one of `pipeline` or `manifest`.",
+            ),
+            (
+                "infer_schema",
+                json!({}),
+                "Give exactly one of `pipeline` or `manifest`.",
+            ),
+            (
+                "validate",
+                json!({}),
+                "Give exactly one of `pipeline` or `manifest` or `serve_project`.",
+            ),
+        ] {
+            let tool = tools
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            let description = tool["description"].as_str().unwrap();
+            assert!(description.ends_with(rule), "{description}");
+            let refused = session.call(name, arguments);
+            assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"], "{refused}");
+            let diagnostic = &refused["structuredContent"]["diagnostics"][0];
+            assert_eq!(diagnostic["message"], rule, "{refused}");
+        }
+        session.finish();
+    }
+}
+
 /// The pipeline schema a client reads through the protocol is the one of the repository: it
 /// names the schema drift policy of the pipeline and of a stream.
 #[test]
