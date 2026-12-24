@@ -1043,7 +1043,7 @@ fn create(
         upgraded = install::from_an_earlier_release(&existing, &lock);
         if !args.force
             && !upgraded
-            && ["api_version", "clyote_version", "schemas_sha256"]
+            && ["api_version", install::RELEASE, "schemas_sha256"]
                 .iter()
                 .any(|key| existing[key] != lock[key])
         {

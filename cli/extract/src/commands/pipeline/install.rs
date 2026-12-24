@@ -132,15 +132,18 @@ pub(super) fn database_ignores(root: &Path, id: &str, path: &str) -> Vec<String>
         .to_vec()
 }
 
+/// The member of `product.lock` that names the release that wrote it.
+pub(super) const RELEASE: &str = "clyote_version";
+
 /// Whether the `product.lock` `existing` was written by an earlier release for the same documents
 /// as `lock`, the one of this release. Its `schemas/` and its lock are then written again.
 pub(super) fn from_an_earlier_release(existing: &Value, lock: &Value) -> bool {
     let release = |lock: &Value| -> Option<Vec<u64>> {
-        let version = lock["clyote_version"].as_str()?.split(['-', '+']).next()?;
+        let version = lock[RELEASE].as_str()?.split(['-', '+']).next()?;
         version.split('.').map(|part| part.parse().ok()).collect()
     };
     existing["api_version"] == lock["api_version"]
-        && existing["clyote_version"] != lock["clyote_version"]
+        && existing[RELEASE] != lock[RELEASE]
         && matches!((release(existing), release(lock)), (Some(old), Some(new)) if old <= new)
 }
 
