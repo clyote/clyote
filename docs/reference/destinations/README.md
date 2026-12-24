@@ -29,7 +29,7 @@ The release archives and images hold every feature of the last column. A default
 
 A run keeps control records: the commit pointer with the cursors, the run lease, run records and the rest of the history. By default they are where they have always been. `gcs`, `s3` and `azure_blob` keep them in the destination bucket, under `[<prefix>/]_clyote/control/`. `bigquery` and `databricks` keep them in the bucket `CLYOTE_CONTROL_BUCKET` names.
 
-A `control` block in the destination names another place for them: a bucket of `gcs`, `s3` or `azure_blob`, or `postgres`. It takes `type` and `prefix` (optional); `bucket` for `gcs` and `s3`; `container` for `azure_blob`; `region` and `endpoint` for `s3`; `account`, `endpoint`, `auth` and `client_id` for `azure_blob`. The settings of `postgres` are those of the [control location in PostgreSQL](pubsub.md#a-control-location-in-postgresql) on the Pub/Sub page; without `target_schema` the records are in the schema `clyote`. `control_secret` goes under `secrets` when the store needs a credential. A directory on this machine is refused.
+A `control` block in the destination names another place for them: a bucket of `gcs`, `s3` or `azure_blob`, or `postgres`. It takes `type` and `prefix` (optional); `bucket` for `gcs` and `s3`; `container` for `azure_blob`; `region` and `endpoint` for `s3`; `account`, `endpoint`, `auth` and `client_id` for `azure_blob`. The settings of `postgres` are those in "A control location in PostgreSQL" on the `pubsub` page, linked in the table above; without `target_schema` the records are in the schema `clyote`. `control_secret` goes under `secrets` when the store needs a credential. A directory on this machine is refused.
 
 ```yaml
 destination:
