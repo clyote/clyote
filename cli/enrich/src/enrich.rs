@@ -853,6 +853,7 @@ pub(crate) fn stopped(stop: &StopReason) -> ExecutionError {
         StopReason::CircuitOpen => stop_with_code(reason, "ENR-CIRCUIT-OPEN"),
         StopReason::Unreachable => stop_with_code(reason, "ENR-MODEL-UNREACHABLE"),
         StopReason::Auth => stop_with_code(reason, "ENR-MODEL-AUTH-FAILED"),
+        StopReason::KeyUnreadable => stop_with_code(reason, "CLY-SECRET-BACKEND-UNAVAILABLE"),
         StopReason::ModelNotFound(_) => stop_with_code(reason, "ENR-MODEL-NOT-FOUND"),
         StopReason::RequestRejected(_) => stop_with_code(reason, "ENR-MODEL-REQUEST-REFUSED"),
         // The run never pays for a result it cannot keep.

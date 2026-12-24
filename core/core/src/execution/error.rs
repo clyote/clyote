@@ -1062,7 +1062,12 @@ pub fn retry_class(
         Some(
             "CLY-QUERY-SQL-INVALID" | "CLY-QUERY-TABLE-AMBIGUOUS" | "CLY-QUERY-TABLE-UNKNOWN",
         ) => "input",
-        Some("CLY-EXECUTION-SECRET" | "CLY-EXECUTION-EGRESS-REFUSED") => "config",
+        // A secret that has no value, or a store that cannot be opened, stays so until it is set.
+        Some(
+            "CLY-EXECUTION-SECRET"
+            | "CLY-SECRET-BACKEND-UNAVAILABLE"
+            | "CLY-EXECUTION-EGRESS-REFUSED",
+        ) => "config",
         // The model's name, the form of the request or the key stays until somebody changes it.
         Some("ENR-MODEL-AUTH-FAILED" | "ENR-MODEL-NOT-FOUND" | "ENR-MODEL-REQUEST-REFUSED") => {
             "config"

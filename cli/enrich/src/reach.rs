@@ -68,6 +68,11 @@ fn execute(args: &ValidateArgs, console: &mut dyn Console) -> u8 {
                     ModelErrorKind::Auth => format!(
                         "ENR-MODEL-AUTH-FAILED: the server at {address} refused the key (401 or 403). Check model.api_key_secret."
                     ),
+                    ModelErrorKind::KeyUnreadable => format!(
+                        "{}: model.api_key_secret ({}) could not be read, so nothing was sent to {address}.",
+                        "CLY-SECRET-BACKEND-UNAVAILABLE",
+                        block.model.api_key_secret.as_deref().unwrap_or_default()
+                    ),
                     _ => format!(
                         "The server at {address} did not say which models it has. Run check again."
                     ),

@@ -82,6 +82,8 @@ fn reject_component(path: &str, errors: &mut Vec<Diagnostic>) {
 struct Rules<'a> {
     secret_references: &'a BTreeSet<String>,
     config: &'a Map<String, Value>,
+    /// The manifest's `config_schema`, when the document holds one.
+    schema: Option<&'a Value>,
     /// Children a selective authenticator leaves out: validated
     /// structurally only, so their credentials need not exist.
     unselected: crate::execution::Unselected<'a>,
@@ -97,9 +99,94 @@ pub(crate) fn validate_component_semantics(
     let rules = Rules {
         secret_references,
         config,
+        schema: value.pointer("/spec/connection_specification"),
         unselected: unselected_authenticators(value, config),
     };
+    let before = errors.len();
     semantics(value, path, &rules, errors);
+    name_missing_references(value, &rules, &mut errors[before..]);
+}
+
+/// Whether the `config_schema` declares the field that `template` reads and nothing else: one a
+/// person is expected to give.
+fn reads_a_declared_field(schema: Option<&Value>, template: &str) -> bool {
+    let (Some(schema), Some(path)) = (schema, config_reference_path(template)) else {
+        return false;
+    };
+    path.split('.')
+        .try_fold(schema, |node, name| node.get("properties")?.get(name))
+        .is_some()
+}
+
+/// The config keys the authenticators of `source` read that the Pipeline neither names under
+/// `secrets` nor sets. When the `config_schema` marks some of them `secret`, only those.
+fn keys_without_a_value(source: &Value, rules: &Rules<'_>) -> BTreeSet<String> {
+    fn read(node: &Value, in_auth: bool, found: &mut BTreeSet<String>) {
+        match node {
+            Value::String(text) if in_auth => {
+                if let Ok(template) = crate::expression::Template::parse(text) {
+                    match template.sole_config_path() {
+                        Some(key) => {
+                            found.insert(key);
+                        }
+                        None => found.extend(template.required_config_keys()),
+                    }
+                }
+            }
+            Value::Object(object) => {
+                for (key, child) in object {
+                    read(child, in_auth || key == "request_auth", found);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    read(item, in_auth, found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = BTreeSet::new();
+    read(source, false, &mut found);
+    found.retain(|key| {
+        let mapped = rules.secret_references.iter().any(|name| {
+            name.strip_prefix(key.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        });
+        !mapped && crate::secret_paths::lookup(rules.config, key).is_none()
+    });
+    let secret = rules
+        .schema
+        .map(crate::secret_paths::spec_secret_paths)
+        .unwrap_or_default();
+    if found.iter().any(|key| secret.contains(key)) {
+        found.retain(|key| secret.contains(key));
+    }
+    found
+}
+
+/// Says in each refusal for a missing reference which fields have none, and what to write.
+fn name_missing_references(source: &Value, rules: &Rules<'_>, errors: &mut [Diagnostic]) {
+    const CODE: &str = "CLY-SECRET-REFERENCE-REQUIRED";
+    if !errors.iter().any(|error| error.code == CODE) {
+        return;
+    }
+    let keys = keys_without_a_value(source, rules);
+    if keys.is_empty() {
+        return;
+    }
+    let listed = |form: fn(&String) -> String| keys.iter().map(form).collect::<Vec<_>>().join(", ");
+    let message = crate::diagnostics::dynamic_message(
+        format!(
+            "Authentication reads {}, and the Pipeline gives no secret for it. Write {} under `secrets` of the source.",
+            listed(|key| format!("`{key}`")),
+            listed(|key| format!("`{key}: env:NAME`")),
+        ),
+        "Authentication credentials must map to Clyote secret references.",
+    );
+    for error in errors.iter_mut().filter(|error| error.code == CODE) {
+        error.message = message;
+    }
 }
 
 fn push_issue(issue: AuthIssue, path: &str, errors: &mut Vec<Diagnostic>) {
@@ -490,14 +577,21 @@ fn semantics(value: &Value, path: &str, rules: &Rules<'_>, errors: &mut Vec<Diag
                                             .is_some_and(|key| {
                                                 crate::secret_paths::lookup(config, &key).is_some()
                                             });
+                                    // A password read from a field the manifest declares is one a
+                                    // person is expected to give: without it nothing is sent. A
+                                    // manifest with no password on purpose leaves it out, or reads
+                                    // a name it does not declare.
                                     let placeholder = field == "password"
                                         && text.is_some_and(|text| {
                                             crate::execution::password_placeholder(text)
-                                                || crate::execution::undefined_password(
+                                                || (crate::execution::undefined_password(
                                                     text,
                                                     config,
                                                     |key| secret_references.contains(key),
-                                                )
+                                                ) && !reads_a_declared_field(
+                                                    rules.schema,
+                                                    text,
+                                                ))
                                         });
                                     // Text in the manifest names the user when the password is a secret
                                     // reference (`api` beside the key).

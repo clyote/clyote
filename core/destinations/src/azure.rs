@@ -12,8 +12,8 @@ use clyote_azure_blob::{
 };
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
-    DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
-    RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
+    Access, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets,
+    Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
 };
 use clyote_core::execution::SecretBackend;
 use serde_json::Value;
@@ -183,7 +183,7 @@ impl DestinationRuntime for AzureBlobRuntime {
         destination: &Value,
         secrets: SecretSource<'_>,
         timeout: Duration,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Access, &'static str> {
         let config = AzureBlobConfig::parse(destination)
             .map_err(|_| noted_code(COMPONENT, step::CHECK_CONFIG, CONFIG_INVALID))?;
         let secret = match config.secret_reference() {
@@ -203,6 +203,7 @@ impl DestinationRuntime for AzureBlobRuntime {
         let mut store = ObjectStore::new(config.container().to_owned(), client);
         store
             .check_write_access(timeout)
+            .map(|()| Access::Reached)
             .map_err(|_| noted_code(COMPONENT, step::CHECK_WRITE, CHECK_FAILED))
     }
 

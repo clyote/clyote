@@ -99,6 +99,21 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - A secret of a Pipeline with `dynamic_streams` whose environment variable is not set now says which secret and which variable, not that the resolution failed within its bounds.
 - `clyote detect pagination --plan` and `clyote infer schema --plan` print no manifest when there is nothing to add to it.
 - The former `--pipeline` option takes a pipeline name, as the position does. Before, `clyote run --pipeline orders` read `orders` as a file.
+- A secret with no value is named before any request is sent, and all of them at once: of the source, the destination, `protect`, the model key of an enrich stage and, with `check --notify`, the address of the notice. Before, `check` and `sample` called the API first, and a run could commit the extraction before it said that the model key was missing.
+- `sample --all`, `list streams`, `infer schema` and `detect pagination` name a missing secret, as `run` does, in place of a bare `CLY-EXECUTION-SECRET`.
+- `run --json` no longer marks a secret with no value as `retryable`.
+- `clyote check` no longer fails a Pipeline whose destination has no access check, such as DuckDB or PostgreSQL, with `CLY-DESTINATION-TYPE-UNAVAILABLE`. It says that the destination was not checked (`destination.status: "not_checked"` in `--json`).
+- `repair` with a key the source refuses names the secret and its reference, as `run` does, and no longer offers the same command as the way on.
+- An enrich stage whose model key cannot be read says so and sends nothing; before, it said that the server refused the key.
+- A secret in Secret Manager or AWS Secrets Manager that cannot be read is named on standard error, with the cause.
+- A key with a character that a header cannot carry, such as an accented letter or a line break at its end, is reported at once with the name of the secret. Before, nothing was sent and the run blamed a rate limit or the URL.
+- `--replay` works for a source that has a secret, and needs no value for it.
+- `detect pagination` works with the OAuth grants and session login.
+- `serve` logs `clyote_run_start_failed` for a run that could not start, such as one with a missing secret. Before, it answered 502 and logged nothing.
+- A `basic` password read from a field that `config_schema` declares needs its secret; before, the request went out with an empty password. A manifest for an API with no password leaves `password` out.
+- `CLY-SECRET-REFERENCE-REQUIRED` names the fields that have no secret and what to write.
+- A variable that holds only spaces or line breaks counts as missing.
+- A recording made with `--record` removes an echoed `Basic` header and an echoed secret in Base64 without padding.
 - `clyote show run` with several pipelines asks for `--pipeline NAME`, and a value that is no run ID is answered with where the IDs are.
 - `--json` of `detect pagination`, `infer schema` and `ops iceberg` prints one JSON document, also for a refusal. Before, they answered in text.
 - `clyote validate pipeline` no longer says a Pipeline is valid and then refuses one of its stages.

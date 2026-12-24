@@ -90,10 +90,13 @@ impl ChatModel {
             return Ok(None);
         };
         if self.authorization.is_none() {
-            let auth = || ModelError::new(ModelErrorKind::Auth);
-            let key = (self.keys)(reference, self.config.request_timeout).ok_or_else(auth)?;
+            // Not a refusal by the server: nothing has been sent.
+            let unread = || ModelError::new(ModelErrorKind::KeyUnreadable);
+            let key = (self.keys)(reference, self.config.request_timeout)
+                .filter(|key| !key.trim().is_empty())
+                .ok_or_else(unread)?;
             let mut value =
-                HeaderValue::from_str(&format!("Bearer {}", key.trim())).map_err(|_| auth())?;
+                HeaderValue::from_str(&format!("Bearer {}", key.trim())).map_err(|_| unread())?;
             value.set_sensitive(true);
             self.authorization = Some(value);
         }

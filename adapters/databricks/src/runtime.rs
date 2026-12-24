@@ -7,8 +7,8 @@ use crate::{Config, DESTINATION_TYPE};
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::signals;
 use clyote_core::destinations::{
-    DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RunInvocation,
-    RunOutputs, RunResult, SecretSource,
+    Access, DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
+    RunInvocation, RunOutputs, RunResult, SecretSource,
 };
 use clyote_gcs::GcsObjectStore;
 use clyote_gcs_client::GoogleStorageClient;
@@ -122,13 +122,16 @@ impl DestinationRuntime for DatabricksRuntime {
         document: &Value,
         secrets: SecretSource<'_>,
         timeout: Duration,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Access, &'static str> {
         let config = Config::parse(document)?;
         let mut backend = secrets()?;
         let (mut client, _) =
             crate::connect(&config, &mut DynSecrets(backend.as_mut()), None, timeout)
                 .map_err(|error| error.code())?;
-        client.check(timeout).map_err(|error| error.code())
+        client
+            .check(timeout)
+            .map(|()| Access::Reached)
+            .map_err(|error| error.code())
     }
 
     fn describe_outputs(&self, manifest: &RunManifest) -> RunOutputs {

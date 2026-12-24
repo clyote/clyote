@@ -152,6 +152,8 @@ pub enum ModelErrorKind {
     InvalidRequest,
     /// Credentials missing, or the provider answered 401 or 403. A run-level stop.
     Auth,
+    /// The secret reference of the key could not be read, so nothing was sent. A run-level stop.
+    KeyUnreadable,
     /// The provider has no such model (404). No row can succeed. A run-level stop.
     ModelNotFound,
     /// The provider refuses the model or the form of the request, which every row shares. A
@@ -207,6 +209,7 @@ impl ModelError {
         match self.kind {
             ModelErrorKind::InvalidRequest => "invalid_request",
             ModelErrorKind::Auth => "auth",
+            ModelErrorKind::KeyUnreadable => "key_unreadable",
             ModelErrorKind::ModelNotFound => "model_not_found",
             ModelErrorKind::RequestRejected => "request_rejected",
             ModelErrorKind::Permanent => "permanent",

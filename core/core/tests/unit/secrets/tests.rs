@@ -29,6 +29,9 @@ impl SecretSyntax for PrefixSyntax {
     fn latest(&self, _reference: &str) -> String {
         format!("{}/latest", self.secret)
     }
+    fn stand_in_pin(&self, _reference: &str) -> String {
+        self.secret.to_owned()
+    }
 }
 
 #[test]

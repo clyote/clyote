@@ -384,11 +384,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             RequestPurpose::TokenEndpoint,
             None,
             request.method.as_str(),
-            || self.http.send(request, max_bytes, timeout),
+            || self.http.send_for_token(request, max_bytes, timeout),
             |response| response.status,
         );
         #[cfg(not(feature = "otel"))]
-        let sent = self.http.send(request, max_bytes, timeout);
+        let sent = self.http.send_for_token(request, max_bytes, timeout);
         if let (Some(observer), Some(started)) = (&self.plan.request_observer, started) {
             observer.auxiliary_attempt_finished(
                 RequestPurpose::TokenEndpoint,

@@ -39,6 +39,9 @@ pub(crate) fn read(args: ReadArgs) -> ExitCode {
 
 fn checked_read(args: ReadArgs) -> Result<(), Exit> {
     let cursor_states = read_state(args.state.as_deref()).map_err(fail)?;
+    if let Some(failure) = super::needed::to_read(args.pipeline.as_deref()) {
+        return Err(fail_text(failure.stderr_text()));
+    }
     let limits = limits::probe_limits(&clyote_core::read_pipeline_limits(args.pipeline.as_deref()));
     let mut http = super::source_client(clyote_core::read_pipeline_transport(
         args.pipeline.as_deref(),

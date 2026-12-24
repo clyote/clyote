@@ -242,6 +242,40 @@ fn a_token_the_run_obtained_is_removed_in_every_spelling() {
     assert_eq!(login["inner"], r#"{"t":"redacted"}"#);
 }
 
+/// An answer may echo the `Basic` header, whose token holds the Base64 of neither half, or a
+/// Base64 without its padding: each is removed, percent-encoded and JSON-escaped too.
+#[test]
+fn an_echoed_basic_token_and_an_unpadded_secret_are_removed() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+    // Lengths that leave padding on the Base64 of the pair and of the password alone.
+    let password = "made-up/orders+key=5521";
+    let pair = STANDARD.encode(format!("made-up-user1:{password}"));
+    let unpadded = pair.trim_end_matches('=');
+    assert_ne!(pair, unpadded);
+    let bare = STANDARD_NO_PAD.encode(password);
+    let percent = pair.replace('=', "%3D");
+    let escaped = pair.replace('=', "\\u003d");
+    let mut recorder = Recorder::new(Canned {
+        answers: vec![answer(&format!(
+            r#"{{"unpadded":"{unpadded}","percent":"{percent}","escaped":"{escaped}","bare":"{bare}","items":[1]}}"#
+        ))],
+    });
+    send(
+        &mut recorder,
+        &request(
+            "https://api.example/a",
+            None,
+            &[("Authorization", &format!("Basic {pair}"))],
+        ),
+    );
+    let files = files_of(recorder, &[password]).unwrap();
+    let written = text(&files);
+    for part in [unpadded, bare.as_str()] {
+        assert!(!written.contains(part), "{part}: {written}");
+    }
+}
+
 #[test]
 fn a_short_token_is_refused() {
     let mut recorder = Recorder::new(Canned {
@@ -378,4 +412,21 @@ fn recording_secrets_remember_values_and_never_rotate_and_replay_secrets_answer_
         .access("env:ANY", Duration::from_secs(1))
         .unwrap();
     assert_eq!(value.value, REDACTED);
+}
+
+/// A run checks that each value it read carries a version of the secret it asked for, and a
+/// replay reads through the same check.
+#[test]
+fn replay_secrets_answer_a_version_that_the_reference_accepts() {
+    for reference in [
+        "env:ANY",
+        "projects/p/secrets/s/versions/latest",
+        "projects/p/secrets/s/versions/7",
+    ] {
+        let value = ReplaySecrets
+            .access(reference, Duration::from_secs(1))
+            .unwrap();
+        crate::secrets::validate_pin(reference, &value.version)
+            .unwrap_or_else(|_| panic!("{reference}: {}", value.version));
+    }
 }

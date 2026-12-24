@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
-    DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
-    RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
+    Access, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets,
+    Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
 };
 use clyote_runtime::object::{
     events_prepare_run, publish_after_run, publish_after_run_with_objects, run_with_ports,
@@ -159,7 +159,7 @@ impl DestinationRuntime for S3Runtime {
         destination: &Value,
         _secrets: SecretSource<'_>,
         timeout: Duration,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Access, &'static str> {
         let config = S3DestinationConfig::parse(destination)
             .map_err(|_| noted_code(COMPONENT, step::CHECK_CONFIG, CONFIG_INVALID))?;
         let client = config
@@ -168,6 +168,7 @@ impl DestinationRuntime for S3Runtime {
         let mut store = ObjectStore::new(config.bucket().to_owned(), client);
         store
             .check_write_access(timeout)
+            .map(|()| Access::Reached)
             .map_err(|_| noted_code(COMPONENT, step::CHECK_WRITE, CHECK_FAILED))
     }
 

@@ -56,7 +56,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote validate pipeline [pipeline]` | One pipeline, with its source, destination and stages; `pipeline.stage` checks one stage. | nothing |
 | `clyote validate manifest [manifest]` | One manifest alone. | nothing |
 | `clyote validate project <file>` | One serve project and every pipeline it lists. | nothing |
-| `clyote check [pipeline] [--only source\|destination] [--notify] [--keyless-models] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. For an `enrich` stage with an [`ollama` or `chat_completions` model](../operations/enrich.md#enrich-with-a-local-model-experimental) it also asks the server whether it has the model, without a generation; `--only` leaves that out, and `--keyless-models` asks only a server that takes no key. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). | nothing |
+| `clyote check [pipeline] [--only source\|destination] [--notify] [--keyless-models] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. For an `enrich` stage with an [`ollama` or `chat_completions` model](../operations/enrich.md#enrich-with-a-local-model-experimental) it also asks the server whether it has the model, without a generation; `--only` leaves that out, and `--keyless-models` asks only a server that takes no key. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). The `local`, `gcs`, `s3`, `azure_blob`, `bigquery` and `databricks` destinations have an access check. For any other type `check` says that the destination was not checked (`destination.status` is `not_checked` with `--json`), succeeds when the rest passed, and the first run proves the access. | nothing |
 | `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. | the destination |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` or `interval_seconds` of each pipeline the file lists and starts the runs itself. `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. | the destination |
@@ -667,13 +667,15 @@ directory for a Pipeline kept there.
 - One `NAME=value` a line. A value may be in `"` or `'`; a line or what follows a space and `#` is a comment.
   Nothing is expanded. A line of another shape is ignored, with a warning that gives its number.
 - Only the names the Pipeline references are taken. Nothing enters the environment, and a variable that is
-  set wins, even when it is empty.
+  set wins, even when it is empty. A value of only spaces or line breaks counts as missing.
 - The file is read while the run's state is on this machine: a `local`, `duckdb` or `devnull` destination,
   none at all, or a `control` block of type `local`. With the state elsewhere, `--dotenv` reads it.
 - `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it, and set to
   `always` does what `--dotenv` does, also for `clyote enrich` and `clyote ops`, which have no such
-  option.
-- A file that other users can read is warned about.
+  option. `0`, `false`, `no` and `never` also mean `off`, in any letter case. Any other word is warned
+  about, and the file is not read.
+- Only a regular file of text, at most 1 MiB, is read; a pipe, a directory or a file the command cannot
+  open is warned about. A file that other users can read is warned about too.
 - A command started by `clyote mcp` takes only the names the server was given with `--secret-env`, from `.env` as from the environment.
 
 When a source answers 401 or 403, the message names the secrets the source used and their references,

@@ -243,7 +243,7 @@ endpoint is set. `clyote.serve.requests` is not counted by the hosted pipelines 
 yet: its routes answer through the same code, but the project's own telemetry is not passed to it.
 
 **Relayed events.** The service forwards these events of a child: `clyote_run_lifecycle`,
-`clyote_run_terminal`, `clyote_serve_backoff_skipped`, `clyote_insecure_transport`, `clyote_notify_not_delivered`,
+`clyote_run_terminal`, `clyote_run_start_failed`, `clyote_serve_backoff_skipped`, `clyote_insecure_transport`, `clyote_notify_not_delivered`,
 `clyote_run_progress`, `clyote_partition_retries`, `clyote_quality_checks`,
 `clyote_schema_validation`, `clyote_schema_undeclared`, `clyote_schema_coerced`,
 `clyote_stream_definition_changed`,
@@ -1556,7 +1556,7 @@ names it in the [diagnostics reference](../reference/diagnostics.md).
 
 `reason` of `clyote_enrich_stopped` is one of: `cancelled`, `deadline_exceeded` (the run's time limit ran out), `calls_exhausted`, `token_limit`,
 `ledger_unreachable`, `circuit_open` (the model failed too many calls in a row), `unreachable` (nothing answers at the
-model's address), `auth_failed`, `model_not_found`, `request_rejected`,
+model's address), `auth_failed`, `key_unreadable` (the secret of the model's key could not be read, so nothing was sent), `model_not_found`, `request_rejected`,
 `cache_failed`, `spend_failed`, `checkpoint_failed`, `worker_panic`, `refused` (a refusal; `code` says which),
 `input_failed` (the input could not be read or estimated), `batch_failed` and `not_started` (a command that could not
 start). `step` is a closed token such as `validate`, `plan`, `estimate`, `backfill`, `output_schema`,

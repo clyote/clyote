@@ -233,6 +233,12 @@ fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
     }
 }
 
+/// Prints a refusal made before anything was sent, as a source that could not be exercised prints
+/// its own.
+pub(super) fn refuse_validation(failure: clyote_core::ValidationFailure, json: bool) -> ExitCode {
+    refuse(ExecutionFailure::Validation(failure), json)
+}
+
 /// Prints why a source could not be exercised.
 fn refuse(failure: ExecutionFailure, json: bool) -> ExitCode {
     match failure {
@@ -272,6 +278,10 @@ fn execute_report(exercise: &Exercise<'_>, show: Show) -> Result<Exercised, Exec
     let args = exercise.args;
     if let Some(dir) = &args.replay {
         return replay_report(exercise, show, dir);
+    }
+    // Every secret with no value is named at once, before the first request.
+    if let Some(failure) = super::needed::to_read(args.pipeline.as_deref()) {
+        return Err(ExecutionFailure::Validation(failure));
     }
     let live = source_client(clyote_core::read_pipeline_transport(
         args.pipeline.as_deref(),

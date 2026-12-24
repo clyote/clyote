@@ -517,3 +517,23 @@ fn a_row_that_does_not_fit_the_table_fails_as_one_that_no_repeat_can_pass() {
     assert!(!clyote_core::execution::is_retryable(class), "{class}");
     assert_eq!(run.calls, 2);
 }
+
+/// A key that cannot be read is not a refusal by the server: nothing is sent.
+#[test]
+fn a_key_that_cannot_be_read_sends_nothing_and_is_not_a_refusal() {
+    let reads: [KeyReader; 3] = [
+        |_, _| None,
+        |_, _| Some("  ".to_owned()),
+        |_, _| Some("chavé".to_owned()),
+    ];
+    for read in reads {
+        let server = FakeVertex::start(Vec::new());
+        let mut model = model(&server.endpoint, Some("env:MADE_UP_MODEL_KEY"));
+        model.keys = read;
+        let error = model.generate(&request()).unwrap_err();
+        assert_eq!(error.kind, ModelErrorKind::KeyUnreadable);
+        let error = model.lists("example-model").unwrap_err();
+        assert_eq!(error.kind, ModelErrorKind::KeyUnreadable);
+        assert!(server.seen().is_empty());
+    }
+}

@@ -1,5 +1,4 @@
 //! `clyote list streams`: emit available streams and resolved manifest schemas.
-use clyote_core::execution::ExecutionError;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
 use clyote_runtime::table;
 use std::{path::PathBuf, process::ExitCode};
@@ -91,6 +90,9 @@ pub(crate) fn discover_catalog(
     args: &DiscoverArgs,
 ) -> Result<serde_json::Value, SourceOperationError> {
     use clyote_core::execution::SystemClock;
+    if let Some(failure) = super::needed::to_discover(args.pipeline.as_deref()) {
+        return Err(SourceOperationError::from(failure));
+    }
     let limits = limits::probe_limits(&clyote_core::read_pipeline_limits(args.pipeline.as_deref()));
     let mut http = super::source_client(clyote_core::read_pipeline_transport(
         args.pipeline.as_deref(),
@@ -116,17 +118,6 @@ pub(crate) fn discover_catalog(
         &mut secrets,
         &mut clock,
     )
-    .map_err(|error| {
-        // A secret read from the environment is refused by its name, not only by its code.
-        if matches!(&error, SourceOperationError::Runtime(runtime)
-            if matches!(runtime.primary_error(), ExecutionError::Secret))
-            && let Some(failure) =
-                super::composition::unset_env_secret(&loaded.plan, "CLY-EXECUTION-SECRET")
-        {
-            return SourceOperationError::Validation(failure);
-        }
-        error
-    })
 }
 
 fn discover_plan(

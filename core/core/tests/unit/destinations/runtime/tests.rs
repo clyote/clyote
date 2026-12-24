@@ -392,7 +392,7 @@ impl DestinationRuntime for Recording {
         _destination: &Value,
         _secrets: SecretSource<'_>,
         _timeout: Duration,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Access, &'static str> {
         Err("check-rejected")
     }
 }
@@ -606,8 +606,9 @@ fn defaults_answer_as_the_port_documents_them() {
     assert_eq!(bare.manifest_uri("bucket", "pipeline", "run"), None);
     assert_eq!(bare.control_database_path(&loaded), None);
     assert_eq!(bare.validate_document(&json!({})), Ok(()));
+    // A type with no access check of its own refuses nothing and says that it asked nothing.
     assert_eq!(
         bare.check(&json!({}), &no_secrets, Duration::from_secs(1)),
-        Err("CLY-DESTINATION-TYPE-UNAVAILABLE")
+        Ok(Access::NotChecked)
     );
 }

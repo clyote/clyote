@@ -65,3 +65,15 @@ fn the_secret_and_its_latest_leave_the_version_out() {
     assert_eq!(syntax.latest(&pinned), "awssm:eu-west-1/prod/key");
     assert_eq!(syntax.latest("not a reference"), "not a reference");
 }
+
+/// A replay reads no secret and still passes the version check of the reference.
+#[test]
+fn the_stand_in_version_passes_the_check_of_its_reference() {
+    for reference in [
+        "awssm:eu-west-1/prod/api",
+        "awssm:eu-west-1/prod/api#0123abcd-0123-0123-0123-0123456789ab",
+    ] {
+        let pin = AWS_SECRETS_SYNTAX.stand_in_pin(reference);
+        assert!(AWS_SECRETS_SYNTAX.check_pin(reference, &pin), "{pin}");
+    }
+}

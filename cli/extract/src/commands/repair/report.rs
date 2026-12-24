@@ -7,7 +7,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use clyote_core::commit::{
     DayAnalysis, DayCount, DayFlag, RepairCounts, RepairEntry, RepairStatus, RunManifest,
 };
-use clyote_core::execution::{RepairSourceDayCount, RepairStop};
+use clyote_core::execution::{
+    ExecutionError, RepairSourceDayCount, RepairStop, SourceHttpDiagnostic, credential_note,
+};
 use clyote_runtime::result;
 use serde_json::{Value, json};
 
@@ -54,6 +56,19 @@ impl Outcome<'_> {
     fn complete(&self) -> bool {
         self.entry()
             .is_some_and(|entry| entry.status == RepairStatus::Complete)
+    }
+
+    /// The answer of the source that ended the last run, when it answered with an error.
+    fn http_error(&self) -> Option<&SourceHttpDiagnostic> {
+        self.run.as_ref()?.manifest?.http_error.as_ref()
+    }
+
+    /// Whether the source refused the credential: a 401 or a 403, which the same command gets
+    /// again until the key or its access is fixed.
+    fn credential_refused(&self) -> bool {
+        self.http_error()
+            .and_then(|diagnostic| diagnostic.status)
+            .is_some_and(|status| matches!(status, 401 | 403))
     }
 
     fn repair_id(&self) -> Option<String> {
@@ -132,7 +147,7 @@ impl Outcome<'_> {
         let (committed_this_run, counts) = self.added();
         let committed_total = entry.map_or(0, |entry| entry.windows_committed);
         let complete = self.complete();
-        json!({
+        let mut value = json!({
             "repair_id": self.repair_id(),
             "repair_status": if complete { "complete" } else { "open" },
             "ran": self.run.is_some(),
@@ -163,7 +178,16 @@ impl Outcome<'_> {
             "publication_warnings": self.record_field("publication_warnings", json!([])),
             "run_arguments": if complete { Value::Null } else { self.arguments.value() },
             "runs": self.runs,
-        })
+        });
+        // What `run --json` says of an answer of the source, under the same names; absent without
+        // one.
+        for name in ["http_error", "credentials", "retryable", "retry_class"] {
+            let field = self.record_field(name, Value::Null);
+            if self.http_error().is_some() && !field.is_null() {
+                value[name] = field;
+            }
+        }
+        value
     }
 
     /// The text of `repair run`.
@@ -198,6 +222,11 @@ impl Outcome<'_> {
         ];
         if let Some(code) = &run.error_code {
             lines.push(format!("Outcome code: {code}"));
+        }
+        // What `run` says of the same answer: the status, and the secrets the source used.
+        if let Some(diagnostic) = self.http_error() {
+            lines.push(ExecutionError::SourceHttp(diagnostic.clone()).to_string());
+            lines.extend(credential_note(Some(diagnostic)));
         }
         let (committed_this_run, counts) = self.added();
         let committed_total = entry.map_or(0, |entry| entry.windows_committed);
@@ -243,7 +272,11 @@ impl Outcome<'_> {
             lines.extend(result::describe_outputs(manifest).lines);
         }
         if !complete {
-            lines.push("Continue with:".to_owned());
+            lines.push(if self.credential_refused() {
+                "The source refused the key, so this command fails again until that is fixed. Fix the key or its access first, then continue with:".to_owned()
+            } else {
+                "Continue with:".to_owned()
+            });
             lines.push(format!(
                 "  {}",
                 self.arguments.command().replace('\n', "\n  ")
