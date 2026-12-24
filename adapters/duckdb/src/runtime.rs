@@ -186,10 +186,12 @@ impl DestinationRuntime for DuckDbRuntime {
             manifest
                 .external_outputs
                 .iter()
+                // `target.dataset` holds the table prefix, which names no schema: every table is
+                // in `main`, so its own name is what a query takes.
                 .map(|output| {
                     format!(
-                        "Committed DuckDB table: {}.{}",
-                        output.target.dataset, output.target.table
+                        "Committed DuckDB table: {}",
+                        query_name(&output.target.table)
                     )
                 })
                 .collect()
@@ -211,6 +213,20 @@ impl DestinationRuntime for DuckDbRuntime {
             lines,
             json: vec![("duckdb_outputs", Value::Array(rows))],
         }
+    }
+}
+
+/// `table` as a person writes it in a query: quoted where DuckDB would not read it bare, such as
+/// a stream name with a hyphen or a prefix that starts with a digit.
+fn query_name(table: &str) -> String {
+    let bare = table.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+        && table
+            .chars()
+            .all(|next| next.is_ascii_alphanumeric() || next == '_');
+    if bare {
+        table.to_owned()
+    } else {
+        crate::quote_identifier(table)
     }
 }
 

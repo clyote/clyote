@@ -256,6 +256,7 @@ fn pipeline_create() -> Value {
             "equivalent_command": {"type": ["string", "null"], "description": "The command line that gives the same result, when values were asked for."},
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
             "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."},
+            "warnings": {"type": "array", "items": {"type": "string"}, "description": "Present when the write mode chosen for the Pipeline adds the rows of some stream again on every run: which streams, and what to change."},
             "references_to_fill": {
                 "type": "array",
                 "items": {"type": "object"},

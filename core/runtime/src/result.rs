@@ -29,7 +29,7 @@ pub struct Process;
 
 impl Console for Process {
     fn out(&mut self, line: &str) {
-        println!("{line}");
+        print_line(line);
     }
 
     fn err(&mut self, line: &str) {
@@ -38,6 +38,36 @@ impl Console for Process {
 
     fn err_raw(&mut self, text: &str) {
         eprint!("{text}");
+    }
+}
+
+/// Writes one line to standard output as `println!` does, except that a reader that closed the pipe
+/// (`| head`) is not a failure: the line is dropped, and the command ends with the exit code of what
+/// it did. Any other failure to write panics, as with `println!`.
+pub fn print_line(line: &str) {
+    if let Err(error) = write_line(&mut std::io::stdout().lock(), line) {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+/// `println!` for what a person reads or pipes: a closed pipe is not a failure ([`print_line`]).
+#[macro_export]
+macro_rules! outln {
+    ($($arg:tt)*) => {
+        $crate::result::print_line(&format!($($arg)*))
+    };
+}
+
+/// Whether `error` says that the reader of standard output closed it: it asked for no more.
+#[must_use]
+pub fn reader_closed(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::BrokenPipe
+}
+
+fn write_line(out: &mut impl std::io::Write, line: &str) -> std::io::Result<()> {
+    match writeln!(out, "{line}") {
+        Err(error) if reader_closed(&error) => Ok(()),
+        written => written,
     }
 }
 
@@ -573,7 +603,8 @@ pub fn run_result_value_with(
 }
 
 /// Prints a run's result to `console`, either as JSON (with `mark_json` applied) or human text
-/// (using `output_lines` for succeeded non-idle runs).
+/// (using `output_lines` for succeeded non-idle runs). `read` is what the run read of each stream,
+/// by stream key, empty when not known (see [`stream_counts`]).
 #[allow(clippy::too_many_arguments)]
 pub fn print_run_result_with(
     console: &mut dyn Console,
@@ -582,6 +613,7 @@ pub fn print_run_result_with(
     reused: bool,
     idempotency_key: Option<&str>,
     insecure: bool,
+    read: &std::collections::BTreeMap<String, u64>,
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
     output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
     mark_json: impl FnOnce(&mut Value),
@@ -594,6 +626,7 @@ pub fn print_run_result_with(
         reused,
         idempotency_key,
         insecure,
+        read,
         manifest_uri_fallback,
         output_lines,
         mark_json,
@@ -613,23 +646,93 @@ fn names_no_file(line: &str) -> bool {
             .is_some_and(|(_, path)| !std::path::Path::new(path).exists())
 }
 
-/// The rows a succeeded run committed for each stream.
-fn records_by_stream(manifest: &RunManifest) -> std::collections::BTreeMap<String, u64> {
-    let objects = manifest
-        .outputs
-        .iter()
-        .map(|output| (&output.stream, output.records));
+/// What the line of one stream of a succeeded run counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StreamCount {
+    /// The rows of the run's outputs.
+    pub records: u64,
+    /// The rows the run read, when known.
+    pub read: Option<u64>,
+    /// Where `records` counts the rows of earlier runs too: what holds them.
+    pub holder: Option<&'static str>,
+}
+
+impl StreamCount {
+    /// The count in words: `3 rows`, or `1 row read, 755 in the table`.
+    #[must_use]
+    pub fn said(&self, noun: &str) -> String {
+        match (self.read, self.holder) {
+            (Some(read), Some(holder)) => format!(
+                "{} read, {} in {holder}",
+                view::counted(read, noun),
+                self.records
+            ),
+            _ => view::counted(self.records, noun),
+        }
+    }
+
+    /// Adds a later run of the same command (`--max-runs`). What holds the rows of earlier runs
+    /// counts them in the later number already.
+    pub fn then(&mut self, later: Self) {
+        let holder = later.holder.or(self.holder);
+        self.records = if holder.is_some() {
+            later.records
+        } else {
+            self.records.saturating_add(later.records)
+        };
+        self.read = self
+            .read
+            .zip(later.read)
+            .map(|(one, other)| one.saturating_add(other));
+        self.holder = holder;
+    }
+}
+
+/// The count of each stream of a succeeded run, from its outputs and from `read`, what it read by
+/// stream key. A table kept by a deduplicating write mode counts all it holds, and files merged
+/// with earlier ones hold their rows: there the outputs count more than the run read.
+#[must_use]
+pub fn stream_counts(
+    manifest: &RunManifest,
+    read: &std::collections::BTreeMap<String, u64>,
+) -> std::collections::BTreeMap<String, StreamCount> {
+    use clyote_core::commit::{WriteMode, stream_label};
+    let mut counts = std::collections::BTreeMap::<String, StreamCount>::new();
+    for output in &manifest.outputs {
+        counts
+            .entry(stream_label(&output.stream))
+            .or_default()
+            .records += output.records;
+    }
+    // A table destination writes no object: its rows are what its tables took.
     let tables = manifest
         .external_outputs
         .iter()
-        .map(|output| (&output.stream, output.records));
-    let mut rows = std::collections::BTreeMap::new();
-    for (stream, records) in objects.chain(tables) {
-        *rows
-            .entry(clyote_core::commit::stream_label(stream))
-            .or_default() += records;
+        .filter(|_| manifest.outputs.is_empty());
+    let mut merged_tables = std::collections::BTreeSet::new();
+    for output in tables {
+        let stream = stream_label(&output.stream);
+        if matches!(
+            output.mode,
+            WriteMode::AppendDeduped | WriteMode::OverwriteDeduped
+        ) {
+            merged_tables.insert(stream.clone());
+        }
+        counts.entry(stream).or_default().records += output.records;
     }
-    rows
+    for (key, rows) in read {
+        let stream = stream_label(key);
+        let holder = if !manifest.outputs.is_empty() {
+            Some("the files written")
+        } else {
+            merged_tables.contains(&stream).then_some("the table")
+        };
+        if let Some(count) = counts.get_mut(&stream) {
+            count.read = Some(*rows);
+            count.holder = holder.filter(|_| count.records > *rows);
+        }
+    }
+    counts
 }
 
 /// [`print_run_result_with`] for the reader named.
@@ -642,6 +745,7 @@ fn print_run_result_to(
     reused: bool,
     idempotency_key: Option<&str>,
     insecure: bool,
+    read: &std::collections::BTreeMap<String, u64>,
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
     output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
     mark_json: impl FnOnce(&mut Value),
@@ -685,11 +789,8 @@ fn print_run_result_to(
         } else if manifest.status == TerminalStatus::Succeeded {
             // A terminal shows these counts in its own summary; a pipe gets them here.
             if !reader.people {
-                for (stream, records) in records_by_stream(manifest) {
-                    console.out(&format!(
-                        "Stream {stream}: {}",
-                        view::counted(records, "record")
-                    ));
+                for (stream, count) in stream_counts(manifest, read) {
+                    console.out(&format!("Stream {stream}: {}", count.said("record")));
                 }
             }
             let mut unnamed = false;

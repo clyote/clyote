@@ -26,8 +26,8 @@ use clyote_runtime::exit::{
 pub(super) use clyote_runtime::invocation::logical_run_id;
 use clyote_runtime::invocation::{chained_run_id, runs_again};
 use clyote_runtime::result::{
-    self, Console, Process, RunLogEvent, RunTerminalEvent, committed_attempt, emit_run_log_events,
-    emit_run_terminal_event, idle_published, run_resources_event,
+    self, Console, Process, RunLogEvent, RunTerminalEvent, StreamCount, committed_attempt,
+    emit_run_log_events, emit_run_terminal_event, idle_published, run_resources_event,
 };
 #[cfg(test)]
 use clyote_runtime::result::{run_error_value, run_lifecycle_event};
@@ -319,7 +319,7 @@ pub(super) struct Tail {
 
 pub(super) struct Summary {
     /// The rows of each stream over the chain of runs.
-    pub(super) rows: BTreeMap<String, u64>,
+    pub(super) rows: BTreeMap<String, StreamCount>,
     pub(super) elapsed: std::time::Duration,
     /// The type and the place of the destination.
     pub(super) destination: (String, String),
@@ -580,6 +580,7 @@ pub(super) fn extract(
         let _ = clyote_core::schema_drift::take_coerced();
         let _ = clyote_core::commit::identity_change::take_changed();
         let _ = clyote_core::run_progress::take();
+        let _ = clyote_core::run_progress::take_read();
         let _ = clyote_core::more_pages::take();
         let _ = clyote_core::sources::warnings::take();
         let _ = clyote_core::cursor_notes::take();
@@ -669,6 +670,7 @@ pub(super) fn extract(
                     if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
             )
         });
+        let read = clyote_core::run_progress::take_read();
         if let Some(progress) = &progress {
             super::telemetry::emit_no_progress(&run_id, &loaded.pipeline_id, progress);
             telemetry.record_no_progress(&run_trace, &loaded.pipeline_id, progress);
@@ -799,20 +801,10 @@ pub(super) fn extract(
         );
         match result {
             Ok((manifest, reused)) => {
-                for output in &manifest.outputs {
-                    *rows
-                        .entry(clyote_core::commit::stream_label(&output.stream))
-                        .or_insert(0) += output.records;
-                }
-                // A table destination writes no object: its rows are what its tables took.
-                for output in manifest
-                    .external_outputs
-                    .iter()
-                    .filter(|_| manifest.outputs.is_empty())
-                {
-                    *rows
-                        .entry(clyote_core::commit::stream_label(&output.stream))
-                        .or_insert(0) += output.records;
+                for (stream, count) in result::stream_counts(&manifest, &read) {
+                    rows.entry(stream)
+                        .and_modify(|held: &mut StreamCount| held.then(count))
+                        .or_insert(count);
                 }
                 if runs_again(&manifest, runs, max_runs, host.cancellation.is_cancelled()) {
                     if !args.json {
@@ -831,6 +823,7 @@ pub(super) fn extract(
                                 schema_undeclared: &undeclared_warnings,
                                 not_modified: &not_modified,
                                 progress: progress.as_ref(),
+                                read: &read,
                                 warnings: &page_warnings,
                             },
                         );
@@ -867,6 +860,7 @@ pub(super) fn extract(
                             schema_undeclared: &undeclared_warnings,
                             not_modified: &not_modified,
                             progress: progress.as_ref(),
+                            read: &read,
                             warnings: &page_warnings,
                         },
                     );
@@ -926,7 +920,7 @@ pub(super) fn extract(
 /// The end of a run as a person reads it: the rows of each stream, the time, the destination and
 /// the next command.
 fn summary_lines(
-    rows: &BTreeMap<String, u64>,
+    rows: &BTreeMap<String, StreamCount>,
     elapsed: std::time::Duration,
     (kind, place): (&str, &str),
     next: Option<String>,
@@ -935,7 +929,7 @@ fn summary_lines(
         .iter()
         .map(|(stream, count)| {
             let stream = clyote_runtime::table::clean(stream);
-            format!("  {stream}: {}", view::counted(*count, "row"))
+            format!("  {stream}: {}", count.said("row"))
         })
         .collect();
     let destination = if place.is_empty() {
@@ -956,12 +950,12 @@ fn summary_lines(
 
 /// [`summary_lines`] as finished steps at a terminal: one line a stream, the time and the
 /// destination, then the command to run next.
-fn summary_steps(rows: &BTreeMap<String, u64>, lines: Vec<String>) -> Vec<String> {
+fn summary_steps(rows: &BTreeMap<String, StreamCount>, lines: Vec<String>) -> Vec<String> {
     let mut steps: Vec<String> = rows
         .iter()
         .map(|(stream, count)| {
             let stream = clyote_runtime::table::clean(stream);
-            view::step_line_out(&stream, &view::counted(*count, "row"), "")
+            view::step_line_out(&stream, &count.said("row"), "")
         })
         .collect();
     for line in lines.into_iter().skip(rows.len()) {
@@ -1047,6 +1041,8 @@ struct ResultNotes<'a> {
     progress: Option<&'a clyote_core::run_progress::RunProgress>,
     /// The streams whose read ended although their response said there is more.
     warnings: &'a [String],
+    /// What the run read of each stream, by stream key.
+    read: &'a BTreeMap<String, u64>,
 }
 
 /// Add the streams of a succeeded run that answered `304 Not Modified` as `not_modified`: the
@@ -1104,6 +1100,7 @@ fn print_run_result(
         not_modified,
         progress,
         warnings,
+        read,
     } = notes;
     result::print_run_result_with(
         console,
@@ -1112,6 +1109,7 @@ fn print_run_result(
         reused,
         idempotency_key,
         insecure,
+        read,
         |_| None,
         |manifest| {
             let mut lines = result::describe_outputs(manifest).lines;

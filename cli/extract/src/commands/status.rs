@@ -1,6 +1,7 @@
 //! `clyote status`: inspect one logical run through its pipeline-scoped
 //! commit pointer, or, with no run id, list the newest runs of the pipeline.
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::outln;
 use clyote_runtime::table;
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
@@ -165,7 +166,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         return one_stage(&args, stage, &value);
     }
     if args.json {
-        println!(
+        outln!(
             "{}",
             serde_json::to_string(&value).expect("status serializes")
         );
@@ -173,11 +174,11 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         print_run(run_id, &value);
     } else if table::at_terminal() {
         for line in person_run_lines(&value) {
-            println!("{line}");
+            outln!("{line}");
         }
     } else {
         for line in run_list_lines(&value) {
-            println!("{line}");
+            outln!("{line}");
         }
     }
     ExitCode::from(EXIT_SUCCESS)
@@ -209,9 +210,9 @@ fn one_stage(args: &StatusArgs, stage: &str, value: &serde_json::Value) -> ExitC
         && !args.json
     {
         if table::at_terminal() {
-            println!("{}", person_stage_line(entry));
+            outln!("{}", person_stage_line(entry));
         } else {
-            println!("{}", stage_line(entry));
+            outln!("{}", stage_line(entry));
         }
     }
     match super::stages::status(&pipeline, stage, args.json) {
@@ -221,7 +222,7 @@ fn one_stage(args: &StatusArgs, stage: &str, value: &serde_json::Value) -> ExitC
                 if let Some(held) = held {
                     entry["held"] = held;
                 }
-                println!("{}", serde_json::json!({"stages": [entry]}));
+                outln!("{}", serde_json::json!({"stages": [entry]}));
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -555,7 +556,7 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
                 "Status unavailable: {}",
                 value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE")
             );
-            println!("{}", clyote_core::diagnostic_registry::with_hint(value));
+            outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
             eprintln!(
                 "Status unavailable: {}",
@@ -572,7 +573,7 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
                 "Status unavailable: {}",
                 value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE")
             );
-            println!("{}", clyote_core::diagnostic_registry::with_hint(value));
+            outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
             eprintln!(
                 "Status unavailable: {} ({})",
@@ -589,7 +590,7 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
                 "Status unavailable: {}",
                 value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE")
             );
-            println!("{}", clyote_core::diagnostic_registry::with_hint(value));
+            outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
             eprintln!(
                 "Status unavailable: CLY-TYPE-NOT-COMPILED\n{}",
@@ -605,7 +606,7 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
                 "Status unavailable: {}",
                 value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE")
             );
-            println!("{}", clyote_core::diagnostic_registry::with_hint(value));
+            outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
             eprintln!(
                 "Status unavailable: {}",
@@ -636,33 +637,33 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
 
 /// The text of one run's status.
 fn print_run(run_id: &str, value: &serde_json::Value) {
-    println!(
+    outln!(
         "Run {}: {}",
         run_id,
         value["state"].as_str().unwrap_or("unknown")
     );
     if let Some(deadline) = value["lease_deadline"].as_str() {
-        println!("Lease deadline: {deadline}");
+        outln!("Lease deadline: {deadline}");
     }
     if let Some(uri) = value["run_record"].as_str() {
-        println!("Run record: {uri}");
+        outln!("Run record: {uri}");
     }
     if let Some(reference) = value["execution_reference"].as_str() {
-        println!("Cloud Run execution: {reference}");
+        outln!("Cloud Run execution: {reference}");
     }
     if let Some(code) = value["error_code"].as_str() {
-        println!("Outcome code: {code}");
+        outln!("Outcome code: {code}");
     }
     for line in super::quality::status_lines(value) {
-        println!("{line}");
+        outln!("{line}");
     }
     for line in super::nulls::status_lines(value) {
-        println!("{line}");
+        outln!("{line}");
     }
     if let Some(diagnostic) = value.get("http_error").and_then(|value| {
         serde_json::from_value::<clyote_core::execution::SourceHttpDiagnostic>(value.clone()).ok()
     }) {
-        println!(
+        outln!(
             "{}",
             clyote_core::execution::ExecutionError::SourceHttp(diagnostic)
         );
@@ -1066,7 +1067,7 @@ fn print_status_error(json: bool, code: &'static str) {
     // The diagnostic and its code are always on stderr; with `--json` stdout also holds the document.
     eprintln!("Status unavailable: {code}");
     if json {
-        println!(
+        outln!(
             "{}",
             clyote_core::diagnostic_registry::with_hint(serde_json::json!({ "code": code }))
         );

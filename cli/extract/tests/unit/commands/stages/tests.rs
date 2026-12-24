@@ -133,7 +133,14 @@ fn ended(transform: &Path, enrich: bool) -> (u8, Vec<String>) {
         value: None,
         tail: Tail {
             summary: Some(Summary {
-                rows: [("items".to_owned(), 2)].into(),
+                rows: [(
+                    "items".to_owned(),
+                    clyote_runtime::result::StreamCount {
+                        records: 2,
+                        ..Default::default()
+                    },
+                )]
+                .into(),
                 elapsed: Duration::from_secs(1),
                 destination: ("local".to_owned(), "/data".to_owned()),
             }),

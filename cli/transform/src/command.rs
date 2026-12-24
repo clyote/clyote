@@ -822,6 +822,7 @@ fn print_transform_result(
         reused,
         idempotency_key,
         false,
+        &Default::default(),
         object_manifest_uri,
         object_output_lines,
         |value| mark_refusal(value, manifest, reused, refusal),

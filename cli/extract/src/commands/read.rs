@@ -104,22 +104,20 @@ fn checked_read(args: ReadArgs) -> Result<(), Exit> {
     super::protected::print_noted(false);
     for (key, record) in result.records {
         let (namespace, name) = decode_stream_key(&key);
-        println!(
-            "{}",
-            serde_json::to_string(&serde_json::json!({
+        clyote_runtime::result::print_line(
+            &serde_json::to_string(&serde_json::json!({
                 "record": {
                     "stream": name,
                     "namespace": namespace,
                     "data": record
                 }
             }))
-            .expect("record serializes")
+            .expect("record serializes"),
         );
     }
-    println!(
-        "{}",
-        serde_json::to_string(&serde_json::json!({"state":{"streams":result.state}}))
-            .expect("state serializes")
+    clyote_runtime::result::print_line(
+        &serde_json::to_string(&serde_json::json!({"state":{"streams":result.state}}))
+            .expect("state serializes"),
     );
     Ok(())
 }

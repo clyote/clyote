@@ -217,14 +217,14 @@ fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
             } else {
                 format_sample_report(&outcome, json, show)
             };
-            println!("{}", with_warnings(report, exercise.args));
+            clyote_runtime::result::print_line(&with_warnings(report, exercise.args));
             super::protected::print_noted(json);
             if let Some(note) = exercise.args.recording_note() {
                 // Beside `--json`, standard output stays one JSON document.
                 if json {
                     eprintln!("{note}");
                 } else {
-                    println!("{note}");
+                    clyote_runtime::result::print_line(&note);
                 }
             }
             ExitCode::from(EXIT_SUCCESS)

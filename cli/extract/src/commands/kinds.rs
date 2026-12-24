@@ -1,6 +1,7 @@
 //! The kinds a person thinks of first: `clyote help pipeline` lists every command that works on
 //! one, as lines ready to copy. A command starts with what to do, so `clyote pipeline run x` is
 //! refused with the command to write.
+use clyote_runtime::outln;
 use std::ffi::OsString;
 use std::process::ExitCode;
 
@@ -153,7 +154,7 @@ pub(crate) fn asked(path: &[String]) -> Option<&'static str> {
 /// `clyote help <kind>`; with `--json`, the command tree with those commands alone.
 pub(crate) fn help(kind: &str, json: bool, surfaces: Vec<(&str, HelpTree)>) -> ExitCode {
     if !json {
-        println!("{}", lines(kind, runs_here).join("\n"));
+        outln!("{}", lines(kind, runs_here).join("\n"));
         return ExitCode::from(EXIT_SUCCESS);
     }
     let mut tree = match build_tree(&crate::Cli::command(), crate::COMMAND_ANNOTATIONS) {
@@ -163,7 +164,7 @@ pub(crate) fn help(kind: &str, json: bool, surfaces: Vec<(&str, HelpTree)>) -> E
     for (word, surface) in surfaces {
         merge_surface(&mut tree, word, surface);
     }
-    println!(
+    outln!(
         "{}",
         serde_json::to_string_pretty(&of_kind(tree, kind)).expect("help tree serializes")
     );

@@ -21,12 +21,11 @@ pub(crate) fn discover(args: DiscoverArgs) -> ExitCode {
         Ok(catalog) => {
             if !args.json && table::at_terminal() {
                 for line in stream_lines(&catalog) {
-                    println!("{line}");
+                    clyote_runtime::result::print_line(&line);
                 }
             } else {
-                println!(
-                    "{}",
-                    serde_json::to_string(&catalog).expect("catalog serializes")
+                clyote_runtime::result::print_line(
+                    &serde_json::to_string(&catalog).expect("catalog serializes"),
                 );
             }
             ExitCode::from(EXIT_SUCCESS)

@@ -1,6 +1,7 @@
 //! The destinations of this build (`list destinations`, `show destination`) and the check of the one
 //! a pipeline names, which `check` runs.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::outln;
 use clyote_runtime::table;
 use std::process::ExitCode;
 
@@ -74,12 +75,11 @@ fn list(json: bool) -> Result<(), String> {
                 item
             })
             .collect();
-        println!(
-            "{}",
-            serde_json::to_string_pretty(
-                &serde_json::json!({"schema_version": 1, "destinations": destinations})
+        clyote_runtime::result::print_line(
+            &serde_json::to_string_pretty(
+                &serde_json::json!({"schema_version": 1, "destinations": destinations}),
             )
-            .expect("a destination list serializes")
+            .expect("a destination list serializes"),
         );
         return Ok(());
     }
@@ -105,7 +105,7 @@ fn list(json: bool) -> Result<(), String> {
         rows,
         table::at_terminal(),
     ) {
-        println!("{line}");
+        clyote_runtime::result::print_line(&line);
     }
     Ok(())
 }
@@ -167,7 +167,7 @@ fn describe(id: &str, json: bool) -> Result<(), String> {
         if let Some(specification) = clyote_core::destinations::specification(&entry.connector) {
             described["specification"] = specification;
         }
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&described).expect("a destination description serializes")
         );
@@ -182,7 +182,7 @@ fn describe(id: &str, json: bool) -> Result<(), String> {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    println!(
+    outln!(
         "destination {} (type {}, {})",
         entry.id,
         entry.connector,
@@ -192,17 +192,18 @@ fn describe(id: &str, json: bool) -> Result<(), String> {
             (false, None) => "not available".to_owned(),
         }
     );
-    println!("\nstability: {}", stability_of(&entry));
-    println!("write modes: {}", words("write_modes"));
-    println!("formats: {}", words("formats"));
-    println!("dual source: {}", flag("dual_source"));
-    println!("cdc supported: {}", flag("cdc_supported"));
-    println!("\nvalues:");
+    outln!("\nstability: {}", stability_of(&entry));
+    outln!("write modes: {}", words("write_modes"));
+    outln!("formats: {}", words("formats"));
+    outln!("dual source: {}", flag("dual_source"));
+    outln!("cdc supported: {}", flag("cdc_supported"));
+    outln!("\nvalues:");
     if values.is_empty() {
-        println!("  none: the manifest asks for no value");
+        outln!("  none: the manifest asks for no value");
     }
     for value in &values {
-        print!("{}", text_of(value));
+        let text = text_of(value);
+        clyote_runtime::result::print_line(text.strip_suffix('\n').unwrap_or(&text));
     }
     Ok(())
 }

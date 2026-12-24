@@ -114,10 +114,9 @@ pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
     let listed: Vec<Listed> = ids.iter().filter_map(|id| read(&args.dir, id)).collect();
     if json {
         let all: Vec<Value> = listed.iter().map(Listed::to_json).collect();
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({"schema_version": 1, "pipelines": all}))
-                .expect("a pipeline list serializes")
+        clyote_runtime::result::print_line(
+            &serde_json::to_string_pretty(&json!({"schema_version": 1, "pipelines": all}))
+                .expect("a pipeline list serializes"),
         );
         return ExitCode::from(EXIT_SUCCESS);
     }
@@ -153,7 +152,7 @@ pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
         rows,
         table::at_terminal(),
     ) {
-        println!("{line}");
+        clyote_runtime::result::print_line(&line);
     }
     ExitCode::from(EXIT_SUCCESS)
 }

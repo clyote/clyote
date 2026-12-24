@@ -1276,6 +1276,7 @@ fn print_result(
         reused,
         idempotency_key,
         false,
+        &Default::default(),
         object_manifest_uri,
         object_output_lines,
         |value| {

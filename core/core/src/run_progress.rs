@@ -27,6 +27,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 /// The diagnostic of a run that succeeded without progress, for a stream that is not caught up.
 pub const CODE: &str = "CLY-RUN-NO-PROGRESS";
@@ -240,6 +241,23 @@ pub fn note(progress: RunProgress) {
 /// it before each run, to drop a stale one, and after it, to report it.
 pub fn take() -> Option<RunProgress> {
     LAST.with(|last| last.borrow_mut().take())
+}
+
+thread_local! {
+    static READ: RefCell<BTreeMap<String, u64>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// Note how many records the run this thread is executing read of each selected stream, by stream
+/// key, for [`take_read`]. What a destination counts may be more: a table kept by merge holds the
+/// rows of earlier runs too. No record stores it.
+pub fn note_read(read: BTreeMap<String, u64>) {
+    READ.with(|last| *last.borrow_mut() = read);
+}
+
+/// The counts of [`note_read`], taken; empty when the run read nothing itself, as a stored
+/// outcome or a resumed publication does. `clyote run` takes them as it takes [`take`].
+pub fn take_read() -> BTreeMap<String, u64> {
+    READ.with(|last| std::mem::take(&mut *last.borrow_mut()))
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 //! `clyote show` of a document: a pipeline, a manifest or a run record.
+use clyote_runtime::outln;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
@@ -34,7 +35,7 @@ pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
         return super::validate::refuse(&failure, json);
     }
     if json {
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string())
         );
@@ -43,12 +44,12 @@ pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
             .get("kind")
             .and_then(|v| v.as_str())
             .unwrap_or("unknown");
-        println!("kind: {kind}");
+        outln!("kind: {kind}");
         if let Some(streams) = value.get("streams").and_then(|v| v.as_array()) {
-            println!("streams: {}", streams.len());
+            outln!("streams: {}", streams.len());
             for s in streams {
                 if let Some(name) = s.get("name").and_then(|v| v.as_str()) {
-                    println!("  - {name}");
+                    outln!("  - {name}");
                 }
             }
         }
@@ -67,12 +68,12 @@ fn print_run_progress(value: &Value) {
     }) else {
         return;
     };
-    println!("progress: {}", progress.progress);
+    outln!("progress: {}", progress.progress);
     for stream in &progress.streams {
-        println!("  - {}: {}", stream.stream, stream.reason.as_str());
+        outln!("  - {}: {}", stream.stream, stream.reason.as_str());
     }
     for stream in &progress.empty {
-        println!("Empty at the source: {stream}");
+        outln!("Empty at the source: {stream}");
     }
 }
 
@@ -92,12 +93,12 @@ fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
             if json {
                 let mut summary = summary(&loaded, &document, &secrets);
                 mark_expiry(&mut summary, &expiring);
-                println!("{summary}");
+                outln!("{summary}");
             } else if table::at_terminal() {
                 match terminal_lines(&document, &loaded, &secrets) {
                     Ok(lines) => {
                         for line in lines.into_iter().chain(expiry_lines(&expiring)) {
-                            println!("{line}");
+                            outln!("{line}");
                         }
                     }
                     Err(message) => {
@@ -107,13 +108,13 @@ fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
                 }
             } else {
                 for line in program_lines(&loaded, &secrets) {
-                    println!("{line}");
+                    outln!("{line}");
                 }
                 for line in expiry_lines(&expiring) {
-                    println!("{line}");
+                    outln!("{line}");
                 }
                 for line in super::notify::lines(&document, Some(&loaded)) {
-                    println!("{line}");
+                    outln!("{line}");
                 }
             }
             ExitCode::from(EXIT_SUCCESS)
