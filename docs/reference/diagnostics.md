@@ -1075,7 +1075,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `ENR-PROMPT-FILE-UNREADABLE` | A prompt file cannot be read, or is not a valid MiniJinja template. | Fix the path or the template syntax. |
-| `ENR-PROMPT-LIMIT` | A prompt or metadata template passes a limit: 256 KiB of template, 10000000 steps or 64 MiB of text in one render. On a row, the operation fails and the row records this code. | Shorten the template, or take out the loop that repeats a text, and run again. |
+| `ENR-PROMPT-LIMIT` | A prompt or metadata template passes a limit of one render: 256 KiB of template, 10000000 steps or 64 MiB of text. | Shorten the template, or take out the loop that repeats a text, and run again. |
 
 ## protect
 

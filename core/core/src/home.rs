@@ -237,7 +237,8 @@ pub(crate) fn say_former_env(folder: &Path) {
         Some(notice) => SAID.call_once(|| eprintln!("{notice}")),
         // The line about the former folder says it.
         None => {
-            config_root();
+            // Read for the line it prints.
+            let _ = config_root();
         }
     }
 }
