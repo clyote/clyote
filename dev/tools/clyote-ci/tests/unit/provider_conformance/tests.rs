@@ -16,7 +16,14 @@ impl Temp {
         ));
         fs::create_dir_all(p.join("cli/example/src")).unwrap();
         fs::write(p.join("cli/example/Cargo.toml"), "[package]").unwrap();
-        for area in ["engine", "core", "sources", "destinations"] {
+        for area in [
+            "engine",
+            "core",
+            "adapters",
+            "providers",
+            "sources",
+            "destinations",
+        ] {
             fs::create_dir_all(p.join(area)).unwrap();
         }
         fs::create_dir_all(p.join("dev/tools/clyote-ci/src")).unwrap();
@@ -1156,6 +1163,26 @@ fn host_runner_requires_actual_single_test_pass() {
         .is_err()
     );
     assert!(!path3.exists());
+}
+#[test]
+fn snapshot_reads_adapters_grouped_providers_and_manifests() {
+    let t = Temp::new();
+    let digest = || snapshot(&t.0).unwrap();
+    for (folder, file) in [
+        ("adapters/example", "src/lib.rs"),
+        ("providers/cloud/example", "src/lib.rs"),
+        ("sources/example", "manifest.yaml"),
+    ] {
+        let path = t.0.join(folder).join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if folder != "sources/example" {
+            fs::write(t.0.join(folder).join("Cargo.toml"), "[package]").unwrap();
+        }
+        fs::write(&path, "first").unwrap();
+        let before = digest();
+        fs::write(&path, "second").unwrap();
+        assert_ne!(digest(), before, "{folder}");
+    }
 }
 #[test]
 fn snapshot_rejects_symlinked_files_directories_and_root_manifests() {

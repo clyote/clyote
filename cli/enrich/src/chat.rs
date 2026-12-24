@@ -106,13 +106,25 @@ impl ChatModel {
     fn client(&mut self) -> Result<&reqwest::blocking::Client, ModelError> {
         let transport = || ModelError::new(ModelErrorKind::Transport);
         if self.client.is_none() {
+            // The addresses the client connects to are the ones judged, so a name cannot change
+            // between the check and the call. Plain HTTP beyond loopback reaches a private
+            // address only. Any other endpoint may be private or public, and is never a cloud
+            // metadata or link-local address; one written in the URL is judged here.
+            let egress = if private_http(&self.config) {
+                EgressPolicy::private_only()
+            } else {
+                EgressPolicy::metadata_refused()
+            };
+            if reqwest::Url::parse(&self.config.endpoint)
+                .is_ok_and(|url| egress.check_url(&url).is_err())
+            {
+                return Err(ModelError::new(ModelErrorKind::Unreachable));
+            }
             self.client = Some(
                 hardened_blocking_client(&HardenedOptions {
                     https_only: self.config.endpoint.starts_with("https://"),
                     never_retry: true,
-                    // Plain HTTP beyond loopback: the addresses the client connects to are the
-                    // ones judged, so a name cannot change between the check and the call.
-                    egress: private_http(&self.config).then(EgressPolicy::private_only),
+                    egress: Some(egress),
                     ..HardenedOptions::https()
                 })
                 .map_err(|_| transport())?,

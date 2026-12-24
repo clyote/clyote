@@ -110,3 +110,69 @@ fn gzip_bodies_are_not_decoded() {
     assert_eq!(&body[..], b"plain");
     server.join().unwrap();
 }
+
+/// Holds the URL the child of [`a_proxy_variable_is_ignored`] asks for.
+const CHILD_URL: &str = "HARDENED_CLIENT_CHILD_URL";
+
+/// Runs itself again with every proxy variable set, because a test may not change the environment
+/// of its own process.
+#[test]
+fn a_proxy_variable_is_ignored() {
+    if let Ok(url) = std::env::var(CHILD_URL) {
+        let client = hardened_blocking_client(&loopback_options()).unwrap();
+        let response = client
+            .get(url)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 204);
+        return;
+    }
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    proxy.set_nonblocking(true).unwrap();
+    let proxy_url = format!("http://127.0.0.1:{}", proxy.local_addr().unwrap().port());
+    let origin = TcpListener::bind("127.0.0.1:0").unwrap();
+    origin.set_nonblocking(true).unwrap();
+    let origin_url = format!("http://127.0.0.1:{}/", origin.local_addr().unwrap().port());
+    // The module path without the crate, which is how the test runner names this test.
+    let module = module_path!().split_once("::").map_or("", |(_, rest)| rest);
+    let this_test = format!("{module}::a_proxy_variable_is_ignored");
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child
+        .args(["--exact", &this_test])
+        .env(CHILD_URL, &origin_url)
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy");
+    for name in [
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
+        child.env(name, &proxy_url);
+    }
+    let mut child = child.stdout(std::process::Stdio::null()).spawn().unwrap();
+    // The request must come to the server it names; a child that ends without it fails here.
+    let mut stream = loop {
+        match origin.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                assert!(
+                    child.try_wait().unwrap().is_none(),
+                    "the request did not come to the server it names"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("accept: {error}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    read_request_head(&mut stream);
+    stream
+        .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    assert_no_connection(&proxy);
+}

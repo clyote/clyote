@@ -810,12 +810,28 @@ fn named_packages(script: &str) -> Vec<String> {
     packages
 }
 
-/// The repository files a script names: words that start with a top-level source directory.
+/// The top-level folders whose files a workflow script may name.
+const NAMED_FILE_FOLDERS: [&str; 10] = [
+    "adapters/",
+    "cli/",
+    "core/",
+    "deploy/",
+    "destinations/",
+    "dev/",
+    "docs/",
+    "engine/",
+    "providers/",
+    "sources/",
+];
+
+/// The repository files a script names: words that start with a top-level source directory, without
+/// the punctuation a comment puts after them.
 fn named_files(script: &str) -> Vec<String> {
     script_words(script)
         .into_iter()
+        .map(|word| word.trim_end_matches([':', ',', '.']).to_owned())
         .filter(|word| {
-            ["dev/", "deploy/", "docs/", "sources/", "destinations/"]
+            NAMED_FILE_FOLDERS
                 .iter()
                 .any(|directory| word.starts_with(directory))
                 && !word.contains(['*', '<', '>', '{', '$'])
@@ -931,6 +947,10 @@ fn the_script_readers_find_packages_and_files_and_skip_shell_variables() {
     assert_eq!(
         named_files(script),
         ["dev/scripts/gate.sh", "deploy/release-binaries.txt"]
+    );
+    assert_eq!(
+        named_files("# the tests of adapters/a/b.rs, providers/c/d/e.rs: run cli/f.rs."),
+        ["adapters/a/b.rs", "providers/c/d/e.rs", "cli/f.rs"]
     );
     assert_eq!(
         package_name("[package]\nname = \"clyote\"\n[[bin]]\nname = \"other\"\n").as_deref(),

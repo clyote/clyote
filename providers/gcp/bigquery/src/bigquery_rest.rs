@@ -6,7 +6,7 @@ use clyote_core::commit::CommitControlPort;
 use clyote_gcp_auth::{
     BigQueryAccessToken, BigQueryAuthError, GoogleAdcTokenProvider, GoogleTokenPort,
 };
-use clyote_http::{HardenedOptions, hardened_blocking_client};
+use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -170,10 +170,19 @@ impl BigQueryHttpPort for ReqwestBigQueryHttp {
                 BigQueryApiError::InvalidRequest
             });
         }
+        // The service name may resolve to a private address, as it does through a private
+        // endpoint; a cloud metadata or link-local address is refused.
+        let egress = EgressPolicy::metadata_refused();
+        if reqwest::Url::parse(url).is_ok_and(|url| egress.check_url(&url).is_err()) {
+            return Err(BigQueryApiError::Transport);
+        }
         if self.client.is_none() {
             self.client = Some(
-                hardened_blocking_client(&HardenedOptions::https())
-                    .map_err(|_| BigQueryApiError::Transport)?,
+                hardened_blocking_client(&HardenedOptions {
+                    egress: Some(egress),
+                    ..HardenedOptions::https()
+                })
+                .map_err(|_| BigQueryApiError::Transport)?,
             );
         }
         let client = self

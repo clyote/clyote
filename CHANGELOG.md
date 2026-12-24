@@ -20,6 +20,8 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - Under `clyote mcp`, an `env:` reference reads only a name listed with `--secret-env`: before, a document could name a `--pass-env` variable or the list of names and have it sent to the address it chose, unmasked. A command that reads no source, such as `status`, `query` or a stage's, no longer gets the secrets of the project's `.env`.
 - Over MCP, a key of the project's `.env` is masked before the first line of the audit log, and the mask also covers the `user:password` of a `Basic` header and a key written percent-encoded or escaped in JSON.
 - The MCP audit log redacts a secret given to any tool: before, one pasted in `source_secret` of `detect_pagination` or `infer_schema`, or in `enrich_api_key_secret` of `create_stage`, stayed in the log. 0.3.1 and earlier have it.
+- The Redshift client followed redirects and read proxy variables with a signed request, and Snowflake could fall back to a client that did: neither does now, so a proxy set in the environment no longer applies to them. Their errors no longer repeat the text of the service.
+- Databricks, Redshift, the Iceberg REST catalog, Pub/Sub and `enrich` (`chat_completions`, Vertex) refuse a host that is, or resolves to, a cloud metadata or link-local address. Private addresses work as before.
 
 ### Added
 

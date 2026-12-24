@@ -537,3 +537,28 @@ fn a_key_that_cannot_be_read_sends_nothing_and_is_not_a_refusal() {
         assert!(server.seen().is_empty());
     }
 }
+
+#[test]
+fn a_key_goes_to_a_private_model_server_and_never_to_a_metadata_address() {
+    // Building the client sends nothing.
+    for endpoint in [
+        "https://10.20.0.4/v1",
+        "https://[fd12::4]:8443/v1",
+        "https://models.example.internal/v1",
+    ] {
+        assert!(
+            model(endpoint, Some("env:EXAMPLE_KEY")).client().is_ok(),
+            "{endpoint}"
+        );
+    }
+    for endpoint in [
+        "https://169.254.169.254/v1",
+        "https://[fd00:ec2::254]/v1",
+        "https://metadata.google.internal/v1",
+    ] {
+        let mut model = model(endpoint, Some("env:EXAMPLE_KEY"));
+        let error = model.generate(&request()).unwrap_err();
+        assert_eq!(error.kind, ModelErrorKind::Unreachable, "{endpoint}");
+        assert!(model.client.is_none(), "{endpoint}");
+    }
+}

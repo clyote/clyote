@@ -332,24 +332,39 @@ fn collect_sources(dir: &Path, paths: &mut BTreeSet<PathBuf>) -> std::io::Result
     }
     Ok(())
 }
+/// The sources of every crate under `dir`, at any depth: `providers/` groups its crates by cloud.
+fn collect_crates(dir: &Path, paths: &mut BTreeSet<PathBuf>) -> std::io::Result<()> {
+    if dir.join("Cargo.toml").is_file() {
+        return collect_sources(dir, paths);
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        if ty.is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "source snapshot refuses symlink: {}",
+                    entry.path().display()
+                ),
+            ));
+        }
+        if ty.is_dir() {
+            collect_crates(&entry.path(), paths)?;
+        }
+    }
+    Ok(())
+}
 fn snapshot(root: &Path) -> Result<Value> {
     let mut paths = BTreeSet::new();
     paths.insert(root.join("Cargo.toml"));
     paths.insert(root.join("Cargo.lock"));
-    for area in ["cli", "engine", "core", "sources", "destinations"] {
-        for entry in fs::read_dir(root.join(area)).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let path = entry.path();
-            if entry.file_type().map_err(|e| e.to_string())?.is_symlink() {
-                return Err(format!(
-                    "source snapshot refuses symlink: {}",
-                    path.display()
-                ));
-            }
-            if path.join("Cargo.toml").is_file() {
-                collect_sources(&path, &mut paths).map_err(|e| e.to_string())?;
-            }
-        }
+    for area in ["cli", "engine", "core", "adapters", "providers"] {
+        collect_crates(&root.join(area), &mut paths).map_err(|e| e.to_string())?;
+    }
+    // The manifests the crates compile in.
+    for area in ["sources", "destinations"] {
+        collect_sources(&root.join(area), &mut paths).map_err(|e| e.to_string())?;
     }
     paths.remove(&root.join("sources/postgres/manifest.yaml"));
     collect_sources(&root.join("dev/tools/clyote-ci"), &mut paths).map_err(|e| e.to_string())?;

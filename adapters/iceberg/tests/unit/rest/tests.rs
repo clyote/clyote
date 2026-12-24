@@ -310,3 +310,26 @@ fn a_signer_header_that_is_not_a_header_is_a_credentials_failure() {
         );
     }
 }
+
+#[test]
+fn a_metadata_address_is_refused_before_a_client_is_built() {
+    for url in [
+        "https://169.254.169.254/v1/config",
+        "https://[fd00:ec2::254]/v1/config",
+        "https://metadata.google.internal/v1/oauth/tokens",
+    ] {
+        let mut http = ReqwestCatalogHttp::default();
+        let failure = http
+            .send(
+                CatalogMethod::Get,
+                url,
+                None,
+                None,
+                "application/json",
+                Duration::from_secs(5),
+            )
+            .unwrap_err();
+        assert_eq!(failure, CatalogError::Transport, "{url}");
+        assert!(http.client.is_none(), "{url}");
+    }
+}

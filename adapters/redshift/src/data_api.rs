@@ -5,15 +5,20 @@
 //! and Redshift Serverless workgroups.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_builder};
 use clyote_s3_client::credentials::{CredentialsProvider, S3Credentials};
 use clyote_s3_client::sigv4::{SigV4Input, sha256_hex, sign_request};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const REDSHIFT_DATA_SERVICE: &str = "redshift-data";
+/// The most response body the client reads, above what one answer of the service holds.
+const MAX_RESPONSE_BYTES: u64 = 128 * 1024 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Target Redshift compute resource: provisioned cluster or Serverless workgroup.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,19 +78,73 @@ pub trait RedshiftHttpPort {
     ) -> Result<DataApiHttpResponse, String>;
 }
 
-/// Production `reqwest::blocking` implementation of [`RedshiftHttpPort`].
+/// Production `reqwest::blocking` implementation of [`RedshiftHttpPort`], built by the shared
+/// hardened builder. No redirect is followed, no proxy is read from the environment, no request is
+/// sent twice by the client and no error text names a URL, a header or a value.
 pub struct ReqwestRedshiftHttp {
     client: reqwest::blocking::Client,
+    egress: EgressPolicy,
+    loopback_only: bool,
 }
 
 impl ReqwestRedshiftHttp {
+    /// The client of a run: HTTPS only. The service name may resolve to a private address, as it
+    /// does through a VPC endpoint; a cloud metadata or link-local address is refused.
     pub fn new(timeout: Duration) -> Result<Self, DataApiError> {
-        let client = reqwest::blocking::Client::builder()
-            .timeout(timeout)
-            .build()
-            .map_err(|e| DataApiError::Transport(e.to_string()))?;
-        Ok(Self { client })
+        Self::build(timeout, false)
     }
+
+    /// A client for a stand-in server on this machine: plain HTTP, and no other host than
+    /// `127.0.0.1`, `localhost` or `[::1]`.
+    pub fn loopback(timeout: Duration) -> Result<Self, DataApiError> {
+        Self::build(timeout, true)
+    }
+
+    fn build(timeout: Duration, loopback_only: bool) -> Result<Self, DataApiError> {
+        let egress = EgressPolicy::metadata_refused();
+        let client = hardened_blocking_builder(&HardenedOptions {
+            https_only: !loopback_only,
+            connect_timeout: Some(CONNECT_TIMEOUT),
+            never_retry: true,
+            egress: Some(egress.clone()),
+            ..HardenedOptions::https()
+        })
+        .timeout(timeout)
+        .build()
+        .map_err(|_| DataApiError::Transport("client unavailable".to_owned()))?;
+        Ok(Self {
+            client,
+            egress,
+            loopback_only,
+        })
+    }
+
+    /// The URL of a request, when this client may reach it. An address written in the URL is
+    /// judged here; the addresses of a name are judged when it resolves.
+    fn destination(&self, url: &str) -> Result<reqwest::Url, String> {
+        let url = reqwest::Url::parse(url).map_err(|_| "invalid endpoint URL".to_owned())?;
+        self.egress
+            .check_url(&url)
+            .map_err(|refused| refused.to_string())?;
+        if self.loopback_only
+            && !matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+        {
+            return Err("egress refused: not a loopback address".to_owned());
+        }
+        Ok(url)
+    }
+}
+
+/// What may be said of a request that got no answer. The text of `reqwest` names the URL.
+fn send_failure(error: &reqwest::Error) -> String {
+    if error.is_timeout() {
+        "the request timed out"
+    } else if error.is_connect() {
+        "the connection failed"
+    } else {
+        "the request failed"
+    }
+    .to_owned()
 }
 
 impl RedshiftHttpPort for ReqwestRedshiftHttp {
@@ -96,14 +155,26 @@ impl RedshiftHttpPort for ReqwestRedshiftHttp {
         headers: &BTreeMap<String, String>,
         body: &str,
     ) -> Result<DataApiHttpResponse, String> {
-        let mut req = self.client.post(url).body(body.to_owned());
+        let mut req = self
+            .client
+            .post(self.destination(url)?)
+            .body(body.to_owned());
         for (k, v) in headers {
             req = req.header(k.as_str(), v.as_str());
         }
-        let resp = req.send().map_err(|e| e.to_string())?;
+        let resp = req.send().map_err(|error| send_failure(&error))?;
         let status = resp.status().as_u16();
-        let text = resp.text().map_err(|e| e.to_string())?;
-        Ok(DataApiHttpResponse { status, body: text })
+        let mut bytes = Vec::new();
+        resp.take(MAX_RESPONSE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "the answer could not be read".to_owned())?;
+        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
+            return Err("the answer is larger than the client reads".to_owned());
+        }
+        Ok(DataApiHttpResponse {
+            status,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        })
     }
 }
 
@@ -133,14 +204,10 @@ impl std::fmt::Display for DataApiError {
         match self {
             Self::Transport(msg) => write!(f, "Redshift Data API transport error: {msg}"),
             Self::Credentials(msg) => write!(f, "AWS credentials error: {msg}"),
-            Self::Rejected { status, message } => {
-                write!(f, "Redshift Data API rejected ({status}): {message}")
-            }
-            Self::ExecutionFailed { status, message } => {
-                write!(
-                    f,
-                    "Redshift Data API execution failed ({status}): {message}"
-                )
+            // The text of the service can hold values of a statement, so it is not printed.
+            Self::Rejected { status, .. } => write!(f, "Redshift Data API rejected ({status})"),
+            Self::ExecutionFailed { status, .. } => {
+                write!(f, "Redshift Data API execution failed ({status})")
             }
             Self::Aborted => write!(f, "Redshift Data API statement was aborted"),
             Self::Timeout => write!(f, "Redshift Data API statement polling timed out"),
@@ -509,3 +576,7 @@ pub fn wait_for_statement(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/data_api/tests.rs"]
+mod tests;
