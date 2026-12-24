@@ -183,18 +183,20 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                         })
                         .collect();
                 }
-                println!(
+                clyote_runtime::outln!(
                     "{}",
                     serde_json::to_string_pretty(&report).expect("a creation result serializes")
                 );
             } else {
                 if let Some(command) = &done.equivalent {
-                    println!("{command}");
+                    clyote_runtime::outln!("{command}");
                 }
                 match &done.planned {
-                    Some(document) => print!("{}", plan_summary(&done, document)),
-                    None if view::steps_on_stdout() => print!("{}", summary_steps(&done)),
-                    None => print!("{}", summary(&done)),
+                    Some(document) => clyote_runtime::out!("{}", plan_summary(&done, document)),
+                    None if view::steps_on_stdout() => {
+                        clyote_runtime::out!("{}", summary_steps(&done))
+                    }
+                    None => clyote_runtime::out!("{}", summary(&done)),
                 }
             }
             ExitCode::from(EXIT_SUCCESS)

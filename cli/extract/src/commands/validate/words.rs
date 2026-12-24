@@ -495,9 +495,12 @@ fn list(
                         String::new()
                     };
                     let line = checked_line(Some(path), &checked.loaded);
-                    println!("{}", super::said("Pipeline", &format!("{line}{notes}")));
+                    clyote_runtime::outln!(
+                        "{}",
+                        super::said("Pipeline", &format!("{line}{notes}"))
+                    );
                 } else {
-                    println!("Pipeline {name} is not valid.");
+                    clyote_runtime::outln!("Pipeline {name} is not valid.");
                 }
                 failed.is_none()
             }
@@ -506,7 +509,7 @@ fn list(
                     report["diagnostics"] =
                         serde_json::to_value(&failure.0).expect("diagnostics serialize");
                 } else {
-                    println!("Pipeline {name} is not valid.");
+                    clyote_runtime::outln!("Pipeline {name} is not valid.");
                 }
                 refuse(&failure, json);
                 false
@@ -527,7 +530,10 @@ fn list(
                 if json {
                     report["report"] = manifest_report(&manifest);
                 } else {
-                    println!("{}", super::said("Manifest", &manifest_line(&manifest)));
+                    clyote_runtime::outln!(
+                        "{}",
+                        super::said("Manifest", &manifest_line(&manifest))
+                    );
                 }
                 true
             }
@@ -536,7 +542,7 @@ fn list(
                     report["diagnostics"] =
                         serde_json::to_value(&failure.0).expect("diagnostics serialize");
                 } else {
-                    println!("Manifest {name} is not valid.");
+                    clyote_runtime::outln!("Manifest {name} is not valid.");
                 }
                 refuse(&failure, json);
                 false
@@ -547,7 +553,7 @@ fn list(
         reports.push(report);
     }
     if json {
-        println!(
+        clyote_runtime::outln!(
             "{}",
             serde_json::to_string_pretty(&reports).expect("reports serialize")
         );
