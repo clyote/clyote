@@ -10,6 +10,9 @@ use std::time::Duration;
 /// Reads the latest version of one object of the configuration bucket, bounded while it streams.
 pub type ConfigReader = Box<dyn FnMut(&str) -> Result<Vec<u8>, &'static str>>;
 
+/// What a [`ConfigReader`] says of an object that is not there.
+pub const CONFIG_NOT_FOUND: &str = "configuration object was not found in bucket";
+
 /// Opens the reader of one bucket for the scheme of its address: `gs`, `s3` or `az`. An object
 /// larger than `max_bytes` is not read, and each read has `timeout`.
 ///
@@ -105,7 +108,7 @@ where
             .read_latest_bounded(&bucket, object, max_bytes, timeout)
             .map_err(|_| "cannot read configuration object from bucket")?
             .map(|object| object.bytes)
-            .ok_or("configuration object was not found in bucket")
+            .ok_or(CONFIG_NOT_FOUND)
     })
 }
 

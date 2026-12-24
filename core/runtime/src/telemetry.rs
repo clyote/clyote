@@ -29,11 +29,13 @@ impl LogExport {
 }
 
 mod command;
+mod settings;
 mod table;
 pub use command::{
     Operation, ProcessTelemetry, command, configure_child, failure_code, observed_command,
     record_start_failure, shutdown,
 };
+pub use settings::{settings_endpoint, take_settings_collector};
 pub use table::{
     CommandTable, CommandTelemetry, invoked_path, observed, operation_name, paths_where,
     telemetry_of, verify_table,

@@ -652,3 +652,82 @@ fn a_postgres_ledger_never_takes_a_password_where_it_would_be_read() {
         assert!(refusal.message.contains(missing), "{}", refusal.message);
     }
 }
+
+#[test]
+fn the_token_limit_of_settings_yaml_stands_where_no_variable_is_set() {
+    let settings = clyote_core::settings::Settings::parse(
+        b"api_version: clyote/v1\nkind: settings\nenrich:\n  token_limit: 100\n  token_limit_period: day\n",
+        std::path::Path::new("/work/settings.yaml"),
+    )
+    .unwrap();
+    let unset = |_: &str| None::<String>;
+    assert_eq!(
+        layered("CLYOTE_TOKEN_LIMIT", unset, Some(&settings)),
+        Some("100".to_owned())
+    );
+    assert_eq!(
+        layered("CLYOTE_TOKEN_LIMIT_PERIOD", unset, Some(&settings)),
+        Some("day".to_owned())
+    );
+    assert_eq!(layered("CLYOTE_TOKEN_LEDGER", unset, Some(&settings)), None);
+    // A variable that is set wins, also one that is not a number: it is refused as before.
+    let set = |_: &str| Some("7".to_owned());
+    assert_eq!(
+        layered("CLYOTE_TOKEN_LIMIT", set, Some(&settings)),
+        Some("7".to_owned())
+    );
+    assert_eq!(layered("CLYOTE_TOKEN_LIMIT", unset, None), None);
+}
+
+/// `enrich.token_ledger` of `settings.yaml` names the same ledgers `CLYOTE_TOKEN_LEDGER` does.
+#[test]
+fn a_ledger_of_settings_yaml_is_read_as_the_variable_is() {
+    let others = [
+        (ENV_USERNAME, "ledger"),
+        (ENV_SECRET, "env:LEDGER_PASSWORD"),
+        ("AZURE_STORAGE_ACCOUNT", "devacct"),
+        ("AZURE_STORAGE_KEY", "a2V5"),
+    ];
+    let outcome = |found: Result<Option<GlobalConfig>, Refusal>| {
+        found
+            .map(|config| config.expect("a limit is set").location.text())
+            .map_err(|refusal| (refusal.code, refusal.message))
+    };
+    for (address, opens_in_every_build) in [
+        ("/var/lib/clyote/tokens", true),
+        ("gs://budgets/team", true),
+        ("s3://budgets/team", false),
+        ("az://budgets/team", false),
+        ("postgres://db.example.test:6432/state", false),
+        (" /var/lib/clyote/tokens ", false),
+        // Refused by the ledger, from the file as from the variable.
+        ("s3://key:s3cr3t@budgets", false),
+        ("postgres://db.example.test/state?password=s3cr3t", false),
+        ("ftp://budgets/team", false),
+    ] {
+        let text = format!(
+            "api_version: clyote/v1\nkind: settings\nenrich:\n  token_limit: 10\n  token_ledger: \"{address}\"\n"
+        );
+        let settings = clyote_core::settings::Settings::parse(
+            text.as_bytes(),
+            std::path::Path::new("/work/settings.yaml"),
+        )
+        .unwrap();
+        let from_file = outcome(GlobalConfig::from_env(|name| {
+            layered(name, env(&others), Some(&settings))
+        }));
+        let mut variables = others.to_vec();
+        variables.extend([(ENV_LIMIT, "10"), (ENV_LEDGER, address)]);
+        assert_eq!(
+            from_file,
+            outcome(GlobalConfig::from_env(env(&variables))),
+            "{address}"
+        );
+        if opens_in_every_build {
+            assert_eq!(from_file.as_deref(), Ok(address), "{address}");
+        }
+        if let Err((_, message)) = &from_file {
+            assert!(!message.contains("s3cr3t"), "{message}");
+        }
+    }
+}

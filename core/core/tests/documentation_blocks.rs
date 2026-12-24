@@ -162,6 +162,11 @@ fn the_view_documents_the_pages_show_are_valid() {
 }
 
 #[test]
+fn the_settings_documents_the_pages_show_are_valid() {
+    assert_valid(&schema("clyote-settings.schema.json"), "settings", 1);
+}
+
+#[test]
 fn no_page_shows_the_retired_source_and_destination_documents() {
     let root = repo_root();
     for page in pages() {

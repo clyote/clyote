@@ -7,6 +7,7 @@ use std::{path::Path, process::ExitCode};
 
 use super::{load_pipeline, load_pipeline_for_source};
 
+mod sources;
 mod words;
 pub(crate) use words::{ValidateArgs, run};
 
@@ -45,6 +46,9 @@ struct ReportWithNotices<'a> {
     /// Present only when the destination keeps no history a `recovery` is read from.
     #[serde(skip_serializing_if = "Option::is_none")]
     notify_notice: Option<String>,
+    /// Present only beside a `settings.yaml`: which file gave each value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings: Option<serde_json::Value>,
 }
 
 /// What the cursor formats of `loaded` already show, in the words of a run's warnings.
@@ -409,6 +413,7 @@ struct Checked {
     kept: Option<String>,
     notify: Option<serde_json::Value>,
     document: serde_json::Value,
+    settings: Option<sources::Sources>,
 }
 
 fn load(
@@ -419,10 +424,16 @@ fn load(
         let held = parallel_notice(pipeline, &mut loaded);
         (loaded, held)
     });
-    let document = super::selected_pipeline(pipeline)
-        .ok()
-        .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok())
+    let path = super::selected_pipeline(pipeline).ok();
+    let document = path
+        .as_deref()
+        .and_then(|path| {
+            clyote_core::read_document_value(path, "pipeline")
+                .ok()
+                .map(|document| clyote_core::settings::written_beside(path, document))
+        })
         .unwrap_or_default();
+    let settings = path.as_deref().and_then(sources::of);
     let kept = kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id));
     let notify = clyote_core::notify::described(&document);
     checked.map(|(loaded, held)| Checked {
@@ -431,6 +442,7 @@ fn load(
         kept,
         notify,
         document,
+        settings,
     })
 }
 
@@ -441,6 +453,7 @@ impl Checked {
         self.held.is_none()
             && self.kept.is_none()
             && self.notify.is_none()
+            && self.settings.is_none()
             && loaded.plan.insecure_http_hosts().is_empty()
             && loaded.plan.interval_shorter_than_deadline().is_none()
             && !is_experimental(&loaded.destination_type)
@@ -473,6 +486,7 @@ impl Checked {
             warnings: cursor_warnings(loaded),
             notify_notice: super::notify::unrecorded(&self.document, loaded),
             notify: self.notify.clone(),
+            settings: self.settings.as_ref().map(sources::Sources::json),
         }
     }
 
@@ -523,6 +537,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             held,
             kept,
             document,
+            settings,
             ..
         }) => {
             let stages = stages();
@@ -539,6 +554,10 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
                 super::protected::lines(&loaded),
                 super::protected::warnings(&loaded),
                 super::notify::lines(&document, Some(&loaded)),
+                settings
+                    .as_ref()
+                    .map(sources::Sources::lines)
+                    .unwrap_or_default(),
             ]
             .concat();
             let warnings = cursor_warnings(&loaded);

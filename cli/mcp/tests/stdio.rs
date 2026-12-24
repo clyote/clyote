@@ -3520,6 +3520,41 @@ fn every_destructive_tool_refuses_without_the_typed_confirmation() {
     session.finish();
 }
 
+/// Starting a whole Pipeline over is another consent than resetting one stream: neither text
+/// stands for the other, and both reach the command only with their own.
+#[test]
+fn reset_state_takes_its_own_confirmation_to_start_over() {
+    let dir = scenario_dir("reset-start-over");
+    write_reset_project(&dir.join("work"));
+    let mut session = Session::start(&dir, &["--allow-effects"], &[]);
+    let base = json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items"});
+    let with = |start_over: bool, confirm: &str| {
+        let mut arguments = base.clone();
+        arguments["start_over"] = json!(start_over);
+        arguments["confirm"] = json!(confirm);
+        arguments
+    };
+    for arguments in [
+        with(true, "orders:state_reset:items"),
+        with(true, "orders:state_reset"),
+        with(false, "orders:start_over"),
+    ] {
+        let refused = session.call("reset_state", arguments.clone());
+        assert_eq!(
+            refusal_codes(&refused),
+            ["CLY-MCP-CONFIRM-REQUIRED"],
+            "{arguments}"
+        );
+        assert_no_child_ran(&refused);
+    }
+    let ran = session.call("reset_state", with(true, "orders:start_over"));
+    assert!(
+        ran["structuredContent"]["exit_code"].is_number(),
+        "the confirmed call reaches clyote: {ran}"
+    );
+    session.finish();
+}
+
 /// `ops_migrate` rewrites committed data, so it takes the typed confirmation of the destructive
 /// class and spends the bound on destructive calls. A plan changes nothing: it needs neither,
 /// and it reaches the command, which stops where it needs a store that holds the Pipeline.

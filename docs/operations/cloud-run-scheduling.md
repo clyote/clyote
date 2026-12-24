@@ -672,6 +672,10 @@ the pipeline documents were baked into it.
 - **Deadline.** The pass used 78 percent of `deadline_seconds: 1700`. A run that outlasts the deadline fails
   with `error.kind: deadline` and commits nothing, so a larger organization needs more than this group's
   one request: split the two per-queue streams, or raise the request budget.
+## Shared settings
+
+Jobs and Services that read their bundle from a bucket can share defaults in [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml): upload it as `_clyote/config/settings.yaml`, beside `_clyote/config/pipelines/`. Grant the runtime identity read access to the object. For a `control` bucket the file names, grant it what the control records need there. `telemetry.headers_secret` and `notify` references are resolved as those of the Pipeline are.
+
 ## Persistent layout: one bucket, no prefix
 
 A persistent deployment, in development as in production, keeps every source in one bucket and sets no

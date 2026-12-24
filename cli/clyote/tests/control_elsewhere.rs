@@ -32,6 +32,13 @@ const BLOCK: &str = "    control:
       type: gcs
       bucket: records-bucket
 ";
+/// The same place as [`BLOCK`], as the default of every Pipeline of the folder.
+const SETTINGS: &str = "api_version: clyote/v1
+kind: settings
+control:
+  type: gcs
+  bucket: records-bucket
+";
 const MANIFEST: &str = include_str!(
     "../../extract/tests/fixtures/audit-battery/native/manifests/fase1-items/manifest.yaml"
 );
@@ -202,7 +209,46 @@ impl Drop for Bundle {
 
 #[test]
 fn every_command_of_a_pipeline_with_its_records_elsewhere_writes_none_beside_the_data() {
-    let bundle = Bundle::new("walk", BLOCK);
+    walk(&Bundle::new("walk", BLOCK));
+}
+
+#[test]
+fn every_command_takes_the_control_of_settings_yaml_as_it_takes_the_pipelines_own() {
+    let bundle = Bundle::new("settings", "");
+    bundle.write("settings.yaml", SETTINGS);
+    walk(&bundle);
+}
+
+#[test]
+fn settings_yaml_never_moves_the_records_of_a_pipeline_that_has_run() {
+    let bundle = Bundle::new("settings-moved", "");
+    let (code, stdout, stderr) = bundle.clyote(&["run", PIPELINE, "--idempotency-key", "first"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    let data = bundle.gcs.objects(DATA);
+    let requests = bundle.source.request_count();
+
+    bundle.write("settings.yaml", SETTINGS);
+    let (code, stdout, stderr) = bundle.clyote(&["run", PIPELINE, "--idempotency-key", "second"]);
+    assert_ne!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(
+        format!("{stdout}{stderr}").contains("CLY-CONTROL-MOVED"),
+        "{stdout}\n{stderr}"
+    );
+    assert_eq!(bundle.source.request_count(), requests, "nothing was read");
+    assert_eq!(bundle.gcs.objects(DATA), data, "nothing changed");
+    assert!(
+        bundle.names(RECORDS).is_empty(),
+        "{:?}",
+        bundle.names(RECORDS)
+    );
+
+    std::fs::remove_file(bundle.dir.join("settings.yaml")).expect("the settings");
+    bundle.source.set_phase(Phase::B);
+    let (code, stdout, stderr) = bundle.clyote(&["run", PIPELINE, "--idempotency-key", "third"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+}
+
+fn walk(bundle: &Bundle) {
     bundle.ok(&["validate", "pipeline", PIPELINE, "--json"]);
     bundle.run("first");
     bundle.source.set_phase(Phase::B);
@@ -389,7 +435,14 @@ fn a_removed_control_block_is_refused_until_the_state_is_reset() {
     assert_eq!(bundle.gcs.objects(DATA), data, "nothing changed");
 
     let stream = format!("{PIPELINE}.items");
-    let reset = ["reset", "state", &stream, "--yes"];
+    // A reset of one stream is not a consent to start the whole Pipeline over.
+    let (code, stdout, stderr) = bundle.clyote(&["reset", "state", &stream, "--yes"]);
+    assert_ne!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(
+        format!("{stdout}{stderr}").contains("CLY-STATE-RESET-START-OVER-REQUIRED"),
+        "{stdout}\n{stderr}"
+    );
+    let reset = ["reset", "state", &stream, "--start-over", "--yes"];
     let (code, stdout, stderr) = bundle.clyote(&reset);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     assert!(stdout.contains(RECORDS), "{stdout}");
@@ -410,7 +463,7 @@ fn going_back_to_a_place_the_pipeline_left_is_refused() {
     let with = std::fs::read_to_string(&path).expect("the pipeline");
     std::fs::write(&path, with.replacen(BLOCK, "", 1)).expect("the pipeline");
     let stream = format!("{PIPELINE}.items");
-    bundle.ok(&["reset", "state", &stream, "--yes"]);
+    bundle.ok(&["reset", "state", &stream, "--start-over", "--yes"]);
     bundle.run("second");
 
     // The block is written again: its pointer of the first run is still there.
@@ -420,6 +473,7 @@ fn going_back_to_a_place_the_pipeline_left_is_refused() {
     for args in [
         &["run", PIPELINE, "--idempotency-key", "third"][..],
         &["reset", "state", &stream, "--yes"][..],
+        &["reset", "state", &stream, "--start-over", "--yes"][..],
         &["ops", "clean", PIPELINE, "--yes"][..],
     ] {
         let (code, stdout, stderr) = bundle.clyote(args);

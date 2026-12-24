@@ -235,6 +235,13 @@ pub fn open_control(
 ) -> Result<Option<ControlHandle>, ControlOpenError> {
     let registration =
         super::registered(&request.loaded.destination_type).ok_or(ControlOpenError::Unsupported)?;
+    // So that a report of this command names no run record beside the data when the records
+    // are elsewhere.
+    super::note_declared_place(
+        &request.loaded.pipeline_id,
+        &request.loaded.destination_type,
+        &request.loaded.destination_bytes,
+    );
     if registration.contract.supports_control_store() {
         // A type whose runs name a control bucket opens the place its `control` block names
         // instead. An object store opens its own, which holds the data, and routes the records.

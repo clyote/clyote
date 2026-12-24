@@ -135,7 +135,10 @@ impl DestinationContract for LocalDestinationContract {
                 "Absolute path of the directory that holds the data and the control state. Created at the first run. A local file system on one machine; not a network mount. A Pipeline that leaves it out writes to ~/{HOME_DIRECTORY}/data/<pipeline id>."
             )
         });
-
+        // A run has a default for it, so a Pipeline need not name one.
+        if let Some(required) = spec["connection_specification"]["required"].as_array_mut() {
+            required.retain(|name| name != PATH_FIELD);
+        }
         Some(spec)
     }
 

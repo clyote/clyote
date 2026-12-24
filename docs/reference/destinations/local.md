@@ -18,7 +18,7 @@ Writes the same objects and commit pointer as `gcs` to a directory on the machin
 | `clyote repair` | Yes, through the commit pointer. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `repair-emulators` job of the Gate, against a directory. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | Yes. Results are stored with the commit. |
 | Operations | `status`: yes. `reset state`: yes. `ops clean`: yes. `repartition` (`clyote ops repartition`): no. |
-| Required settings | `path`, `format`. A Pipeline that leaves `path` out writes to `~/.clyote/data/<pipeline id>` ([Clyote on your machine](../../operations/clyote-config-outside-image.md#clyote-on-your-machine)). |
+| Required settings | `format`. A Pipeline that leaves `path` out writes to `~/.clyote/data/<pipeline id>` ([Clyote on your machine](../../operations/clyote-config-outside-image.md#clyote-on-your-machine)). |
 | Against a live service | Runs on the local file system only. No cloud account is involved. |
 
 ## Size of a deduplicated table

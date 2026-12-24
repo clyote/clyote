@@ -234,10 +234,10 @@ impl<C: StorageClient> ObjectStore<C> {
                 let way_back = if holds {
                     "To come back to it, delete the records of this pipeline there by hand, or \
                      name a place it has not been (another prefix in the control block); then run \
-                     `reset state`."
+                     `reset state` with --start-over."
                 } else {
-                    "It holds no commit pointer: run `reset state` to start from the beginning \
-                     there."
+                    "It holds no commit pointer: run `reset state` with --start-over to start from \
+                     the beginning there."
                 };
                 clyote_core::errln!(
                     "{CONTROL_MOVED}: {address} says `reset state` moved pipeline {pipeline_id} \
@@ -253,9 +253,9 @@ impl<C: StorageClient> ObjectStore<C> {
                 clyote_core::errln!(
                     "{CONTROL_MOVED}: {address} says the control records of pipeline \
                      {pipeline_id} are in {control}, and {looked}. Write that control block again \
-                     (a view takes it in origin.control). To start from the beginning where the \
-                     document points now, run `reset state`; `ops clean` then removes the data \
-                     that only the records left behind name."
+                     (a view takes it in origin.control). To start the whole Pipeline over where \
+                     the document points now, run `reset state` with --start-over; `ops clean` \
+                     then removes the data that only the records left behind name."
                 );
             }
             Refusal::Unreadable => {
