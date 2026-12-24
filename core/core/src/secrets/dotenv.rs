@@ -192,8 +192,14 @@ fn setting_of(value: &str) -> Option<bool> {
     }
 }
 
-/// The value the `.env` of the project holds for `name`, when the file is read at all.
+/// The value the `.env` of the project holds for `name`, when the file is read at all. A server's
+/// child takes no value shorter than [`MIN_LISTED_BYTES`].
 pub(super) fn value(name: &str) -> Option<String> {
+    held(name).filter(|value| listed().is_none() || value.len() >= MIN_LISTED_BYTES)
+}
+
+/// What the file holds for `name`, when it is read at all and the name may be taken.
+fn held(name: &str) -> Option<String> {
     let listed = listed();
     // Before the file is opened, so that nothing tells whether it holds an unlisted name.
     if listed
@@ -212,8 +218,7 @@ pub(super) fn value(name: &str) -> Option<String> {
         let values = load(&folder.join(FILE));
         state.read = Some((folder, values));
     }
-    let value = state.read.as_ref()?.1.get(name)?;
-    (listed.is_none() || value.len() >= MIN_LISTED_BYTES).then(|| value.clone())
+    state.read.as_ref()?.1.get(name).cloned()
 }
 
 /// The names the server that started this process lets it take from the file.
@@ -267,24 +272,30 @@ fn hint_of(name: &str, several: bool) -> String {
     }
     let it = if several { "them" } else { "it" };
     // A variable that is set wins over `.env`, even when it is empty.
-    if std::env::var_os(name).is_some_and(|value| value.is_empty()) {
+    let blank = |value: &str| value.trim().is_empty();
+    if std::env::var_os(name).is_some_and(|value| blank(&value.to_string_lossy())) {
         return format!(
             "{name} is set and empty, and a variable that is set wins over `.env`: give it the value or unset it, then run the command again."
         );
     }
     // Before the lock below: this reads the file.
-    let empty_line = value(name).is_some_and(|value| value.is_empty());
+    let in_file = held(name);
+    let empty_line = in_file.as_deref().is_some_and(blank);
+    let too_short = listed().is_some()
+        && in_file.is_some_and(|value| !blank(&value) && value.len() < MIN_LISTED_BYTES);
+    if too_short {
+        return format!(
+            "`.env` holds {name} with fewer than {MIN_LISTED_BYTES} bytes, which the MCP server does not take, as it could not mask it."
+        );
+    }
     let state = state();
     let (asked, forbidden) = told(&state);
-    let has_file = state
-        .folder
-        .as_ref()
-        .is_some_and(|folder| folder.join(FILE).is_file());
     if forbidden {
         format!("Set {it}, then run the command again.")
-    } else if state.shared && !asked && has_file {
+    } else if state.shared && !asked {
+        // Said with or without a file: one written now would not be read either.
         format!(
-            "Set {it}, then run the command again. `.env` is not read while the run's state is not on this machine: pass `--dotenv`, or set {}={ASKED}, to read it.",
+            "Set {it}, then run the command again. `.env` is not read while the run's state is not on this machine: to write {it} there instead, pass `--dotenv` or set {}={ASKED}.",
             env::DOTENV
         )
     } else if empty_line {

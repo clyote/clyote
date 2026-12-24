@@ -661,7 +661,7 @@ directory for a Pipeline kept there.
 - One `NAME=value` a line. A value may be in `"` or `'`; a line or what follows a space and `#` is a comment.
   Nothing is expanded. A line of another shape is ignored, with a warning that gives its number.
 - Only the names the Pipeline references are taken. Nothing enters the environment, and a variable that is
-  set wins, even when it is empty.
+  set wins, even when it is empty. A value of only spaces or line breaks counts as missing.
 - The file is read while the run's state is on this machine: a `local`, `duckdb` or `devnull` destination,
   none at all, or a `control` block of type `local`. With the state elsewhere, `--dotenv` reads it.
 - `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it, and set to

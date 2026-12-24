@@ -69,7 +69,8 @@ fn execute(args: &ValidateArgs, console: &mut dyn Console) -> u8 {
                         "ENR-MODEL-AUTH-FAILED: the server at {address} refused the key (401 or 403). Check model.api_key_secret."
                     ),
                     ModelErrorKind::KeyUnreadable => format!(
-                        "CLY-SECRET-BACKEND-UNAVAILABLE: model.api_key_secret ({}) could not be read, so nothing was sent to {address}.",
+                        "{}: model.api_key_secret ({}) could not be read, so nothing was sent to {address}.",
+                        "CLY-SECRET-BACKEND-UNAVAILABLE",
                         block.model.api_key_secret.as_deref().unwrap_or_default()
                     ),
                     _ => format!(

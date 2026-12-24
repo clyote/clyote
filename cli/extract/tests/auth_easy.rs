@@ -458,7 +458,7 @@ fn a_secret_that_expires_is_warned_about_from_fourteen_days_before_and_the_comma
         near,
     ));
     assert!(
-        text.contains("Warning: api_token expires in 9 days"),
+        text.contains("Warning: api_token expires in 9 days (pipeline orders)"),
         "{text}"
     );
     // `validate` alone goes through every pipeline of the project.
@@ -655,4 +655,132 @@ fn detect_pagination_takes_an_oauth_grant() {
     assert!(!text.contains("CLY-EXECUTION-CONFIGURATION"), "{text}");
     assert!(api.requests() >= 2, "{text}");
     no_key_in(&text);
+}
+
+/// Replaces the list of streams of the manifest by one stream that a request resolves.
+#[cfg(all(feature = "pubsub", feature = "sheets"))]
+fn resolve_streams_by_request(project: &Project, api: &Api) {
+    let path = project.0.join("manifests/orders-api/manifest.yaml");
+    let mut document: Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    document["streams"] = json!([]);
+    document["dynamic_streams"] = json!([{
+        "name": "resolved",
+        "check": {"stream_count": 1},
+        "instances": {"request": {
+            "url": format!("http://127.0.0.1:{}/v1/catalog", api.port),
+            "records_path": [],
+        }},
+        "template": {
+            "name": "{{ instance.id }}",
+            "path": "orders",
+            "records_path": ["data", "items"],
+            "schema": {"type": "object", "properties": {"order_id": {"type": "integer"}}},
+        },
+    }]);
+    std::fs::write(path, serde_saphyr::to_string(&document).unwrap()).unwrap();
+}
+
+/// A destination that takes records as they come is asked for its secret before the source is
+/// read, and also when a request says which streams there are.
+#[cfg(all(feature = "pubsub", feature = "sheets"))]
+#[test]
+fn a_record_destination_with_no_secret_is_refused_before_the_source_is_read() {
+    for (manifest, mut config) in [
+        ("pubsub", json!({"project": "made-up", "topic": "made-up"})),
+        ("sheets", json!({"spreadsheet_id": "made-up"})),
+    ] {
+        for resolved in [false, true] {
+            let api = Api::start(401);
+            let (project, _) = Project::new(&api, "bearer");
+            if resolved {
+                resolve_streams_by_request(&project, &api);
+            }
+            config["api_root"] = json!(format!("http://127.0.0.1:{}", api.port));
+            edit_pipeline(&project, |document| {
+                document["extract"]["destination"] = json!({
+                    "manifest": manifest,
+                    "config": config,
+                    "secrets": {"access_token_secret": "env:MADE_UP_SINK_TOKEN"},
+                });
+                document["extract"]["output"]["write_mode"] = json!("append");
+            });
+            let text = failed(&project.run(&["run", "orders"], &[(VARIABLE, KEY)]));
+            assert!(
+                text.contains("MADE_UP_SINK_TOKEN"),
+                "{manifest} {resolved}: {text}"
+            );
+            assert_eq!(api.requests(), 0, "{manifest} {resolved}: {text}");
+        }
+    }
+}
+
+/// A `basic` password the manifest declares is not sent empty because nobody registered it.
+#[test]
+fn a_declared_basic_password_with_no_secret_sends_nothing() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    let manifest = project.0.join("manifests/orders-api/manifest.yaml");
+    let mut document: Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    document["auth"] = json!({
+        "type": "basic",
+        "username": "{{ config.username }}",
+        "password": "{{ config.password }}",
+    });
+    document["config_schema"]["properties"]["username"] = json!({"type": "string"});
+    document["config_schema"]["properties"]["password"] = json!({"type": "string", "secret": true});
+    std::fs::write(&manifest, serde_saphyr::to_string(&document).unwrap()).unwrap();
+    edit_pipeline(&project, |document| {
+        document["extract"]["source"]["config"] = json!({"username": "made-up-user"});
+    });
+    let text = failed(&project.run(&["run", "orders"], &[(VARIABLE, KEY)]));
+    assert!(text.contains("CLY-SECRET-REFERENCE-REQUIRED"), "{text}");
+    assert!(text.contains("password: env:NAME"), "{text}");
+    assert_eq!(api.requests(), 0, "{text}");
+}
+
+#[test]
+fn a_value_of_only_spaces_counts_as_missing() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    for blank in ["   ", "\n", " \t "] {
+        let text = failed(&project.run(&["sample", "orders"], &[(VARIABLE, blank)]));
+        assert!(text.contains(VARIABLE), "{blank:?}: {text}");
+        assert_eq!(api.requests(), 0, "{blank:?}: {text}");
+    }
+    project.dot_env(&format!("{VARIABLE}=\"   \"\n"));
+    let text = failed(&project.run(&["sample", "orders"], &[]));
+    assert!(text.contains(VARIABLE), "{text}");
+    assert_eq!(api.requests(), 0, "{text}");
+}
+
+/// A server's child takes no value it could not mask, and says that this is why.
+#[test]
+fn a_value_too_short_for_the_mcp_server_is_said_to_be_so() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    project.dot_env(&format!("{VARIABLE}=abc\n"));
+    let text = failed(&project.run(&["sample", "orders"], &[("CLYOTE_DOTENV_NAMES", VARIABLE)]));
+    assert!(text.contains("fewer than 6 bytes"), "{text}");
+    assert_eq!(api.requests(), 0, "{text}");
+}
+
+/// With the state elsewhere `.env` is read only when asked, and the way to write the key there
+/// says so.
+#[cfg(feature = "gcs")]
+#[test]
+fn a_hint_to_write_in_the_env_file_says_how_it_is_read_when_the_state_is_elsewhere() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    edit_pipeline(&project, |document| {
+        document["extract"]["destination"] = json!({
+            "manifest": "gcs",
+            "config": {"bucket": "made-up-bucket", "format": "jsonl"},
+        });
+    });
+    let text = failed(&project.run(&["run", "orders"], &[]));
+    assert!(text.contains(VARIABLE), "{text}");
+    assert!(text.contains("`--dotenv`"), "{text}");
+    assert_eq!(api.requests(), 0, "{text}");
 }

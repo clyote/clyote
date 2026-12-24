@@ -30,7 +30,7 @@ use crate::execution::{
     SecretValue, SecretWritePort,
 };
 use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -253,6 +253,19 @@ impl<H: HttpPort> Recorder<H> {
         }
         let mut hidden = secrets.to_vec();
         hidden.extend(self.obtained);
+        // A `Basic` header is one token of the user and the password together, which holds the
+        // Base64 of neither: an answer that echoes it is cleaned of it too, padded or not.
+        for captured in &self.captured {
+            for (name, value) in &captured.headers {
+                if name == "authorization"
+                    && let Some(pair) = value.strip_prefix("Basic ")
+                    && pair.len() >= MIN_SECRET_BYTES
+                {
+                    hidden.push(pair.to_owned());
+                    hidden.push(pair.trim_end_matches('=').to_owned());
+                }
+            }
+        }
         let secrets = SecretForms::new(&hidden);
         check_no_echoed_credential(&self.captured, &secrets)?;
 
@@ -377,6 +390,7 @@ impl SecretForms {
         for secret in secrets.iter().filter(|secret| !secret.is_empty()) {
             forms.push(secret.clone());
             forms.push(STANDARD.encode(secret));
+            forms.push(STANDARD_NO_PAD.encode(secret));
         }
         forms.sort();
         forms.dedup();

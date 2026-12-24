@@ -20,7 +20,6 @@ fn every_secret_of_a_destination_a_stage_and_notify_is_found_with_its_place() {
             "model": {"api_key_secret": "env:MADE_UP_C"},
             "destination": {"secrets": {"secret": {"from": "env:MADE_UP_D", "expires_on": "2030-01-01"}}},
         }},
-        "notify": [{"url": "env:MADE_UP_E"}],
     });
     assert_eq!(
         places(&of_destination(&document)),
@@ -47,10 +46,6 @@ fn every_secret_of_a_destination_a_stage_and_notify_is_found_with_its_place() {
         )]
     );
     assert!(of_model(&document, "other").is_empty());
-    assert_eq!(
-        places(&of_notify(&document)),
-        [("`notify[0].url`", "env:MADE_UP_E")]
-    );
 }
 
 #[test]

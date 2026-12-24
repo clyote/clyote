@@ -242,6 +242,40 @@ fn a_token_the_run_obtained_is_removed_in_every_spelling() {
     assert_eq!(login["inner"], r#"{"t":"redacted"}"#);
 }
 
+/// An answer may echo the `Basic` header, whose token holds the Base64 of neither half, or a
+/// Base64 without its padding: each is removed, percent-encoded and JSON-escaped too.
+#[test]
+fn an_echoed_basic_token_and_an_unpadded_secret_are_removed() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+    // Lengths that leave padding on the Base64 of the pair and of the password alone.
+    let password = "made-up/orders+key=5521";
+    let pair = STANDARD.encode(format!("made-up-user1:{password}"));
+    let unpadded = pair.trim_end_matches('=');
+    assert_ne!(pair, unpadded);
+    let bare = STANDARD_NO_PAD.encode(password);
+    let percent = pair.replace('=', "%3D");
+    let escaped = pair.replace('=', "\\u003d");
+    let mut recorder = Recorder::new(Canned {
+        answers: vec![answer(&format!(
+            r#"{{"unpadded":"{unpadded}","percent":"{percent}","escaped":"{escaped}","bare":"{bare}","items":[1]}}"#
+        ))],
+    });
+    send(
+        &mut recorder,
+        &request(
+            "https://api.example/a",
+            None,
+            &[("Authorization", &format!("Basic {pair}"))],
+        ),
+    );
+    let files = files_of(recorder, &[password]).unwrap();
+    let written = text(&files);
+    for part in [unpadded, bare.as_str()] {
+        assert!(!written.contains(part), "{part}: {written}");
+    }
+}
+
 #[test]
 fn a_short_token_is_refused() {
     let mut recorder = Recorder::new(Canned {

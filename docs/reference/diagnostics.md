@@ -1285,7 +1285,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SECRET-BACKEND-UNAVAILABLE` | The secret backend cannot be opened, or an env: reference names a variable with no value. | Set the variable named by each env: reference, or fix CLYOTE_LOCAL_SECRETS_FILE. |
 | `CLY-SECRET-ENV-RESERVED` | A secret given as env: names a variable that holds a serve token (clyote serve), which a document may not read. | Reference another variable or a secret manager entry; see docs/reference/cli.md for the four reserved names. |
 | `CLY-SECRET-REFERENCE-INVALID` | An entry of secrets is not a reference that can be read under that key. | Write each secret as a reference, such as env:NAME, under its config field name. The message says what is wrong with this one. |
-| `CLY-SECRET-REFERENCE-REQUIRED` | API key authentication must take its config field from secrets. | Take the config field of the API key from secrets, not from a plain config value. |
+| `CLY-SECRET-REFERENCE-REQUIRED` | A credential must be a reference under secrets. | Name each credential field under secrets, as a reference such as env:NAME, and not as a plain value. |
 | `CLY-SECRET-WRITER-UNAVAILABLE` | The plan needs coordinated secret rotation, which the local secret backend cannot write. | Use a secret backend that can be written, or rotate the secrets by hand and run again. |
 
 ## serve

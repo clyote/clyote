@@ -5,10 +5,23 @@ use std::path::Path;
 use clyote_core::transform::{Tool, stages};
 use clyote_core::{LoadScope, ValidatedConfiguration, ValidationFailure};
 use clyote_runtime::needed_secrets::{
-    NamedSecret, missing, of_destination, of_model, of_notify, of_records, of_source,
-    of_source_values, of_stage_destination,
+    NamedSecret, missing, of_destination, of_model, of_records, of_source, of_source_values,
+    of_stage_destination,
 };
 use serde_json::Value;
+
+/// The address of each target of `notify`. It stands here and not with the others because the
+/// binaries of the stages link that module and send no notice.
+fn of_notify(document: &Value) -> Vec<NamedSecret> {
+    clyote_core::notify::targets(document)
+        .into_iter()
+        .enumerate()
+        .map(|(index, target)| NamedSecret {
+            place: format!("`notify[{index}].url`"),
+            reference: target.url,
+        })
+        .collect()
+}
 
 /// The code of a command that reads the source and does not run.
 const SOURCE_CODE: &str = "CLY-EXECUTION-SECRET";

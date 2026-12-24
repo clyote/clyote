@@ -27,7 +27,11 @@ fn notices(path: &Path) -> Vec<Value> {
     secrets
         .iter()
         .filter_map(|secret| {
-            let notice = secret.notice(today)?;
+            let mut notice = secret.notice(today)?;
+            // `validate` says this of several Pipelines, so each line names its own.
+            if let Some(id) = document["id"].as_str() {
+                notice = format!("{notice} (pipeline {id})");
+            }
             Some(json!({
                 "severity": "WARNING",
                 "event": SECRET_EXPIRING,

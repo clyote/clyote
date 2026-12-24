@@ -127,15 +127,6 @@ pub fn of_stage_destination(document: &Value, tool: Tool, id: &str) -> Vec<Named
         .collect()
 }
 
-/// The address of each target of `notify`.
-pub fn of_notify(document: &Value) -> Vec<NamedSecret> {
-    clyote_core::notify::targets(document)
-        .into_iter()
-        .enumerate()
-        .map(|(index, target)| named(format!("`notify[{index}].url`"), target.url))
-        .collect()
-}
-
 fn has_no_value(reference: &str) -> bool {
     EnvSecrets::handles(reference) && EnvSecrets.access(reference, LOOK_TIMEOUT).is_err()
 }

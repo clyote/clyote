@@ -169,11 +169,9 @@ pub(crate) fn open_pipeline<'a>(open: &Open<'a>) -> Result<Opened<'a>, OpenFailu
             details: Some(details),
         });
     }
-    // Local secrets and a local control database are checked before the run opens anything. Cloud
-    // secrets keep their lazy access, so their preflight waits for the full load.
-    if (secrets.is_local() || control_database.is_some())
-        && let Err(code) = secrets.preflight(&offline.plan)
-    {
+    // What can be refused without reading a store is refused before the run opens anything.
+    // Cloud secrets keep their lazy access.
+    if let Err(code) = secrets.preflight(&offline.plan) {
         return Err(secret_start(code, &offline.plan));
     }
     let runtime = clyote_core::destinations::runtime(&offline.destination_type);

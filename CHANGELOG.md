@@ -84,6 +84,10 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - `--replay` works for a source that has a secret, and needs no value for it.
 - `detect pagination` works with the OAuth grants and session login.
 - `serve` logs `clyote_run_start_failed` for a run that could not start, such as one with a missing secret. Before, it answered 502 and logged nothing.
+- A `basic` password read from a field that `config_schema` declares needs its secret; before, the request went out with an empty password. A manifest for an API with no password leaves `password` out.
+- `CLY-SECRET-REFERENCE-REQUIRED` names the fields that have no secret and what to write.
+- A variable that holds only spaces or line breaks counts as missing.
+- A recording made with `--record` removes an echoed `Basic` header and an echoed secret in Base64 without padding.
 - `clyote show run` with several pipelines asks for `--pipeline NAME`, and a value that is no run ID is answered with where the IDs are.
 
 ## [0.3.1] - 2026-12-23

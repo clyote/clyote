@@ -652,6 +652,34 @@ fn a_basic_password_read_from_an_undefined_key_needs_no_secret_reference() {
 }
 
 #[test]
+fn a_password_the_manifest_declares_is_refused_without_a_reference_and_named() {
+    let source = json!({
+        "spec": {"connection_specification": {"properties": {
+            "api_key": {"type": "string", "secret": true},
+            "password": {"type": "string", "secret": true},
+        }}},
+        "streams": [{"reader": {"request": {"type":"Request","url_base":"https://api.example.invalid","path":"/x","http_method":"GET",
+            "request_auth":{"type":"BasicAuth","username":"{{ config['api_key'] }}","password":"{{ config['password'] }}"}}}}],
+    });
+    let mut errors = Vec::new();
+    validate_component_semantics(
+        &source,
+        "",
+        &BTreeSet::from(["api_key".to_owned()]),
+        &Map::new(),
+        &mut errors,
+    );
+    let refusal = errors
+        .iter()
+        .find(|error| error.code == "CLY-SECRET-REFERENCE-REQUIRED")
+        .expect("the password has no reference");
+    for part in ["`password`", "`password: env:NAME`", "`secrets`"] {
+        assert!(refusal.message.contains(part), "{}", refusal.message);
+    }
+    assert!(!refusal.message.contains("api_key"), "{}", refusal.message);
+}
+
+#[test]
 fn extension_nodes_pass_inspection_only_when_registered() {
     let extractor = |class_name: &str| {
         json!({"streams":[{"reader":{"record_select":{"extractor":{

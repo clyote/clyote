@@ -74,16 +74,18 @@ impl EnvSecrets {
         reference.starts_with(PREFIX)
     }
 
-    /// Whether the variable `reference` names holds a non-empty value now. The value is not copied,
-    /// kept or returned: this answers readiness, and an unset, empty or malformed reference is
-    /// `false`.
+    /// Whether the variable `reference` names holds a value now. The value is not copied, kept or
+    /// returned: this answers readiness, and an unset, malformed or blank reference is `false`.
     pub fn is_set(reference: &str) -> bool {
-        name_of(reference).is_some_and(|name| value_of(name).is_some_and(|v| !v.is_empty()))
+        name_of(reference).is_some_and(|name| {
+            value_of(name).is_some_and(|value| !value.to_string_lossy().trim().is_empty())
+        })
     }
 
     /// Read the variable named by `reference`, `env:NAME` or the resolved form `env:NAME@1` that a
     /// run records and reads again. A zero `timeout` is a deadline failure. A missing,
-    /// empty, non-Unicode or oversized value is a secret failure.
+    /// empty, non-Unicode or oversized value is a secret failure, and so is one of only spaces
+    /// and line breaks.
     pub fn access(
         &self,
         reference: &str,
@@ -96,7 +98,7 @@ impl EnvSecrets {
         let value = value_of(name)
             .and_then(|value| value.into_string().ok())
             .ok_or(ExecutionError::Secret)?;
-        if value.is_empty() || value.len() > MAX_VALUE_BYTES {
+        if value.trim().is_empty() || value.len() > MAX_VALUE_BYTES {
             return Err(ExecutionError::Secret);
         }
         Ok(SecretValue {

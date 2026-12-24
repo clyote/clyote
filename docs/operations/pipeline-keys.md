@@ -13,6 +13,11 @@ value in one message, and sends nothing:
 | `sample` | The source and the key of `protect`. It writes to no destination and asks for none of its secrets. |
 | `list streams`, `infer schema`, `detect pagination` | The source. |
 
+A variable that holds only spaces or line breaks counts as missing. A Pipeline that leaves a credential of the
+authentication out of `secrets` is refused with the name of the field (`CLY-SECRET-REFERENCE-REQUIRED`), and so is
+a `basic` password that `config_schema` declares: a manifest for an API that takes no password leaves `password`
+out.
+
 A reference of a secret store is read when it is needed; one that cannot be read is named, with the cause. A key
 that holds a character a header cannot carry, such as a line break or an accented letter, is refused before the
 request that would send it, by the name of its secret.
@@ -94,7 +99,7 @@ Or say it when you create the pipeline, with `--source-secret-expires api_token=
 From 14 days before the date, `validate`, `check`, `sample` and `run` warn, once for each such secret:
 
 ```text
-Warning: api_token expires in 9 days
+Warning: api_token expires in 9 days (pipeline orders)
 ```
 
 A log reader gets the event `clyote_secret_expiring` with severity `WARNING`, the secret's name, the date and the
