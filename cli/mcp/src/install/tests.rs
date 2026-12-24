@@ -459,8 +459,16 @@ fn plan_writes_nothing() {
         for project in [false, true] {
             let mut command = add(client, project);
             command.at.plan = true;
-            let outcome = install(&machine.host, &command).unwrap();
-            assert_eq!(outcome.value["changed"], false);
+            // Only Claude Code is on this machine: a plan for another client is refused, as the
+            // command itself would be.
+            if client == Client::Claude {
+                let outcome = install(&machine.host, &command).unwrap();
+                assert_eq!(outcome.value["changed"], false);
+            } else {
+                let failure = install(&machine.host, &command).unwrap_err();
+                assert_eq!(failure.code, CLIENT_NOT_FOUND, "{client:?}");
+                assert!(failure.show.unwrap().contains("clyote"), "{client:?}");
+            }
         }
     }
     assert_eq!(machine.files("home") + machine.files("project"), 0);
@@ -492,6 +500,43 @@ fn a_file_that_cannot_be_read_as_its_format_is_left_alone() {
     let failure = install(&machine.host, &add(Client::Gemini, false)).unwrap_err();
     assert_eq!(failure.code, CONFIG_UNEDITABLE);
     assert_eq!(machine.file(path), "{ not json");
+}
+
+#[test]
+fn a_toml_file_that_is_broken_is_left_alone() {
+    let machine = Machine::new("broken-toml", &["codex"]);
+    let path = "home/.codex/config.toml";
+    for broken in ["[broken\n", "[a] b\n", "model =\n"] {
+        machine.put(path, broken);
+        let failure = install(&machine.host, &add(Client::Codex, false)).unwrap_err();
+        assert_eq!(failure.code, CONFIG_UNEDITABLE, "{broken}");
+        assert_eq!(machine.file(path), broken);
+    }
+}
+
+#[test]
+fn replacing_an_entry_keeps_the_names_it_listed() {
+    let machine = Machine::new("keys", &["cursor"]);
+    let path = "home/.cursor/mcp.json";
+    let mut first = add(Client::Cursor, false);
+    first.server.secret_env = vec!["FIRST_TOKEN".to_owned()];
+    install(&machine.host, &first).unwrap();
+    let mut second = add(Client::Cursor, false);
+    second.server.secret_env = vec!["SECOND_TOKEN".to_owned()];
+    second.at.force = true;
+    let outcome = install(&machine.host, &second).unwrap();
+    let written = machine.file(path);
+    for name in ["FIRST_TOKEN", "SECOND_TOKEN"] {
+        assert!(written.contains(&format!("\"{name}\"")), "{written}");
+    }
+    assert!(
+        outcome
+            .lines
+            .iter()
+            .any(|line| line.contains("`--secret-env FIRST_TOKEN`")),
+        "{:?}",
+        outcome.lines
+    );
 }
 
 #[test]

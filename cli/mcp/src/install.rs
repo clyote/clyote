@@ -687,15 +687,36 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
             "--project configures the current directory, which is your home directory or `/`. Run it in a project directory.",
         ));
     }
-    let entry = entry(host, client, command)?;
+    let mut entry = entry(host, client, command)?;
     let config = config(host, client, scope)?;
+    let kept = if at.force {
+        keep_names(&config, &at.name, &mut entry)
+    } else {
+        Vec::new()
+    };
     let add = client.add_command(scope, &at.name, &entry);
     let agent_files = if scope == Scope::Project {
         client.agent_files()
     } else {
         Vec::new()
     };
+    let absent = || {
+        let mut failure = Failure::new(
+            CLIENT_NOT_FOUND,
+            format!(
+                "{} was not found on this machine. Install it, or add this to {}:",
+                client.title(),
+                config.file.display()
+            ),
+        );
+        failure.show = Some(snippet(client, &config, &at.name, &entry));
+        failure
+    };
     if at.plan {
+        // A plan ends as the command would: a client that is absent is refused by both.
+        if client.find(host).is_none() {
+            return Err(absent());
+        }
         let mut lines = vec![
             format!(
                 "{} would get this in {}:",
@@ -716,6 +737,7 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
                 refusal.message
             ));
         }
+        lines.extend(kept_names(&kept));
         lines.push("Nothing was written.".to_owned());
         let value = json!({
             "status": "ok", "client": client.id(), "scope": scope.name(),
@@ -725,16 +747,7 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
         return Ok(Outcome { lines, value });
     }
     let Some(found) = client.find(host) else {
-        let mut failure = Failure::new(
-            CLIENT_NOT_FOUND,
-            format!(
-                "{} was not found on this machine. Install it, or add this to {}:",
-                client.title(),
-                config.file.display()
-            ),
-        );
-        failure.show = Some(snippet(client, &config, &at.name, &entry));
-        return Err(failure);
+        return Err(absent());
     };
     if scope == Scope::Project {
         for path in std::iter::once(config.file.clone())
@@ -870,7 +883,8 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
             }
         }
     }
-    let notes = notes(client, scope, &entry, &config);
+    let mut notes = notes(client, scope, &entry, &config);
+    notes.extend(kept_names(&kept));
     let changed = !same || !written.is_empty();
     lines.extend(notes.iter().cloned());
     let value = json!({
@@ -879,6 +893,48 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
         "command": ran, "agent_files": written, "notes": notes,
     });
     Ok(Outcome { lines, value })
+}
+
+/// Add to `entry` the `--secret-env` and `--pass-env` names of the entry of this server that
+/// `--force` replaces, so that adding a name drops none. The flags and names added.
+fn keep_names(config: &Config, name: &str, entry: &mut Entry) -> Vec<(String, String)> {
+    let present = files::read(&config.file)
+        .ok()
+        .flatten()
+        .and_then(|text| current(config, Some(&text), name).ok().flatten());
+    let Some((program, args, _)) = present else {
+        return Vec::new();
+    };
+    let mut kept = Vec::new();
+    if !starts_this_server(&program, &args) {
+        return kept;
+    }
+    for pair in args.windows(2) {
+        let (flag, variable) = (&pair[0], &pair[1]);
+        if matches!(flag.as_str(), "--secret-env" | "--pass-env")
+            && is_variable_name(variable)
+            && !entry.env_names.contains(variable)
+        {
+            entry.args.extend([flag.clone(), variable.clone()]);
+            entry.env_names.push(variable.clone());
+            kept.push((flag.clone(), variable.clone()));
+        }
+    }
+    kept
+}
+
+/// The line that says which names [`keep_names`] kept.
+fn kept_names(kept: &[(String, String)]) -> Option<String> {
+    let names: Vec<String> = kept
+        .iter()
+        .map(|(flag, variable)| format!("`{flag} {variable}`"))
+        .collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "Kept from the entry that was there: {}. To drop a name, remove the entry, then install again.",
+            names.join(", ")
+        )
+    })
 }
 
 /// Whether the client reads a file that holds `text`: not every one reads comments.

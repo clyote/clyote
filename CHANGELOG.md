@@ -69,6 +69,8 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - Over MCP, a Pipeline given by name has the same enrich guidance as one given by file.
 - The MCP tool `create_pipeline` needs no `force` for a second Pipeline of a project, nor with `plan`: only replacing a Pipeline or a manifest does.
 - On a server with effects, the MCP annotations of `check` and `ops_clean` no longer say read-only: `check` sends a notice with `notify`, and `ops_clean` deletes with `delete`.
+- `clyote mcp install --force` keeps the `--secret-env` and `--pass-env` names the entry already lists, so adding a second key drops none.
+- `clyote mcp install codex` refuses a broken TOML file in place of saying it added the entry, and `--plan` for a client that is not installed ends like the command, with exit code 2.
 - The `fix` of a refused MCP argument names the argument to correct, in place of pointing at `clyote mcp help install`.
 - After `create_pipeline`, `next` says first which secret must still be set and what `warnings` says. For a database or another source that `sample` does not read, `next` and the agent skill give the person the commands to run, in place of "Call sample".
 - Over MCP a failure has a `cause` where `next` says to fix it: an invalid enrich stage in `validate`, a missing key in `list_streams` and a refused `reset_state` among them. `clyote list streams` names the variable of a missing key.

@@ -1824,6 +1824,14 @@ mod tests {
             "It starts this server, which no tool can start.",
         ),
         (
+            "clyote mcp install",
+            "It writes the configuration of an AI client on the person's machine: the person runs it.",
+        ),
+        (
+            "clyote mcp remove",
+            "It changes the configuration of an AI client on the person's machine: the person runs it.",
+        ),
+        (
             "clyote transform completions",
             "Shell setup is performed outside MCP.",
         ),
@@ -1841,11 +1849,11 @@ mod tests {
         ),
     ];
 
-    /// The leaf commands of `clyote`, `clyote-transform`, `clyote enrich` and `clyote ops` against
-    /// the catalog and the table of `docs/operations/mcp.md`, in both directions.
+    /// The leaf commands of `clyote`, `clyote-transform`, `clyote enrich`, `clyote ops` and
+    /// `clyote mcp` against the catalog and the table of `docs/operations/mcp.md`, in both directions.
     ///
     /// The binaries are crates of their own with no library, so the server cannot call their
-    /// `Cli::command()`. It reads the four `help --json` goldens instead. Each binary's own help
+    /// `Cli::command()`. It reads the five `help --json` goldens instead. Each binary's own help
     /// test compares its real `help --json` (the walk of its clap tree, hidden commands left out)
     /// with its golden, so a command added to a tree changes the golden, and the golden then
     /// reaches this test. The chain is a gap in a build that turns off the golden comparison
@@ -1857,6 +1865,7 @@ mod tests {
             include_str!("../../transform/tests/fixtures/help/transform-help.golden.json"),
             include_str!("../../enrich/tests/fixtures/help/enrich-help.golden.json"),
             include_str!("../../ops/tests/fixtures/help/clyote-ops-help.golden.json"),
+            include_str!("../tests/fixtures/help/clyote-mcp-help.golden.json"),
         ];
         let doc = include_str!("../../../docs/operations/mcp.md");
         let mut rows = std::collections::BTreeMap::new();
@@ -1886,6 +1895,10 @@ mod tests {
                     .iter()
                     .map(|word| word.as_str().unwrap())
                     .collect();
+                // The server itself has its row in the tree of `clyote`.
+                if path.is_empty() {
+                    continue;
+                }
                 let command = format!("{binary} {}", path.join(" "));
                 let row = rows
                     .remove(command.as_str())
@@ -1896,6 +1909,7 @@ mod tests {
                     "clyote transform" => ("transform_", Some(Companion::Transform)),
                     "clyote enrich" => ("enrich_", Some(Companion::Enrich)),
                     "clyote ops" => ("ops_", Some(Companion::Ops)),
+                    "clyote mcp" => ("mcp_", None),
                     _ => panic!("unexpected binary {binary}"),
                 };
                 let expected = format!("{prefix}{verb}");
