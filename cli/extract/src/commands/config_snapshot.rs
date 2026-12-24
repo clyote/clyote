@@ -230,7 +230,8 @@ fn shared_settings(
         // A Pipeline whose records would move without the file is still refused.
         Err(_) if scheme == "s3" => {
             eprintln!(
-                "clyote: s3://{bucket}/{name} could not be read, so it is not applied. A role without s3:ListBucket gets this for a file that is not there."
+                "{}: s3://{bucket}/{name} could not be read, so it is not applied. A role without s3:ListBucket gets this for a file that is not there.",
+                clyote_core::product::command::CLI
             );
             Ok(None)
         }

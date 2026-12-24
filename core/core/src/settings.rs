@@ -86,15 +86,23 @@ pub struct Settings {
     token_ledger: Option<String>,
 }
 
-/// The destination types that write beside their data where their control records are, so that
-/// a change of the place is seen and refused. A type with no such record would start from nothing
-/// in silence when the file changed.
-pub const CONTROL_DEFAULT_TYPES: [&str; 3] = ["gcs", "s3", "azure_blob"];
-
-/// Whether the `control` of `settings.yaml` is the default of a destination of this type.
+/// Whether the `control` of `settings.yaml` is the default of a destination of this type: one
+/// whose manifest takes a `control` block and commits through a pointer beside its data. Such a
+/// type also writes there where its records are, so that a change of the place is seen and
+/// refused; a type with no such record would start from nothing in silence when the file changed.
 #[must_use]
 pub fn control_applies_to(destination_type: &str) -> bool {
-    CONTROL_DEFAULT_TYPES.contains(&destination_type)
+    crate::destinations::catalog_entry(destination_type).is_some_and(|entry| {
+        entry
+            .manifest
+            .pointer("/config_schema/properties/control")
+            .is_some()
+            && entry
+                .manifest
+                .pointer("/repair/commit")
+                .and_then(Value::as_str)
+                == Some("pointer")
+    })
 }
 
 /// Why the `control` of `settings.yaml` is not the default of a destination of this type, and what
@@ -299,14 +307,7 @@ impl Settings {
                 "Document kind is missing, unknown, or not the expected kind.",
             ));
         }
-        if document.get("api_version").and_then(Value::as_str) != Some("clyote/v1") {
-            errors.push(diagnostic(
-                "CLY-DOCUMENT-VERSION-INVALID",
-                DOCUMENT,
-                "/api_version",
-                "Document api_version must be clyote/v1.",
-            ));
-        }
+        crate::documents::check_api_version(&value, DOCUMENT, &mut errors);
         crate::document::reject_unknown_fields(&value, DOCUMENT, "", &TOP_FIELDS, &mut errors);
         let (control, control_secret) = control_of(document, &mut errors);
         let (telemetry_endpoint, telemetry_headers) = telemetry_of(document, &mut errors);
@@ -644,16 +645,17 @@ fn enrich_of(document: &Map<String, Value>, errors: &mut Vec<Diagnostic>) -> Tok
         period.map(str::to_owned)
     });
     let ledger = enrich.get("token_ledger").and_then(|value| {
+        // Which stores hold a ledger is the ledger's own rule, as for the variable.
         let ledger = value.as_str().filter(|text| {
-            text.strip_prefix("gs://").map_or_else(
+            text.split_once("://").map_or_else(
                 || Path::new(text).is_absolute(),
-                |rest| !rest.is_empty() && !rest.starts_with('/'),
+                |(scheme, rest)| !scheme.is_empty() && !rest.is_empty() && !rest.starts_with('/'),
             )
         });
         if ledger.is_none() {
             errors.push(invalid(
                 "/enrich/token_ledger",
-                "token_ledger is an absolute directory or a gs:// location.",
+                "token_ledger is an absolute directory or the address of a bucket.",
             ));
         }
         ledger.map(str::to_owned)

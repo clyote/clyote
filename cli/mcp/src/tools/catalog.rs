@@ -10,8 +10,8 @@ const PIPELINE: &str = "Pipeline name or YAML file in the working directory, as 
 /// What `confirm` is, for every tool that deletes or resets.
 const CONFIRM: &str =
     "Pipeline id, effect and stream joined by `:`, such as `orders:state_reset:items`.";
+const RESET_CONFIRM: &str = "`orders:state_reset:items`, or with `start_over` `orders:start_over`.";
 /// What `confirm` is for a `run` whose enrich stages spend.
-const RESET_CONFIRM: &str = "`<pipeline id>:state_reset:<stream>`, such as `orders:state_reset:items`, to reset one stream; `<pipeline id>:start_over`, such as `orders:start_over`, with `start_over`.";
 const ENRICH_CONFIRM: &str = "`<pipeline id>:enrich`, after the person saw the cost: at most the plan's `ceiling`, or about that where `approximate`. Without it a call that would spend answers with the plan and runs nothing.";
 /// What `confirm` is for a taxonomy proposal, which calls a model.
 const PROPOSE_CONFIRM: &str = "`<pipeline id>:taxonomy_propose`, after the person saw the plan.";
@@ -883,8 +883,8 @@ pub(crate) const TOOLS: &[Tool] = &[
     REPAIR,
     Tool {
         name: "reset_state",
-        title: "Reset the state of one stream, or start a Pipeline over",
-        description: "`clyote reset state`: delete the saved state of one stream (a `gcs`, `local` or `bigquery` store), so its next incremental run reads from the start. With `start_over`, instead start the whole Pipeline over, every stream and stage, after its `control` block changed (`CLY-CONTROL-MOVED`): another consent, and the output says which of the two happened. Needs `confirm`, or `plan`.",
+        title: "Reset the state of one stream",
+        description: "`clyote reset state`: delete one stream's saved state (`gcs`, `local` or `bigquery`), or with `start_over` start over a Pipeline whose `control` moved. Needs `confirm`, or `plan`.",
         class: Class::Deletes {
             effect: "state_reset",
             scope: Some("stream"),
@@ -894,11 +894,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         one_of: &[],
         properties: &[
             required("pipeline", Kind::Pipeline(Use::Destination), PIPELINE),
-            required(
-                "stream",
-                Kind::Text,
-                "The stream to reset: its name, or `namespace/name`.",
-            ),
+            required("stream", Kind::Text, "Stream name, or `namespace/name`."),
             optional(
                 "plan",
                 Kind::Boolean,
@@ -907,7 +903,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "start_over",
                 Kind::Boolean,
-                "Start the whole Pipeline over where its document points now, when its control records are in another place. Refused when they are not.",
+                "Start the whole Pipeline over.",
             ),
             optional("confirm", Kind::Confirm, RESET_CONFIRM),
         ],

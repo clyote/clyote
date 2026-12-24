@@ -252,7 +252,12 @@ fn the_control_settings_are_those_of_the_destination_manifests_and_the_schema() 
     };
     let expected: std::collections::BTreeSet<String> =
         names.iter().map(|name| (*name).to_owned()).collect();
-    for kind in CONTROL_DEFAULT_TYPES {
+    let defaults: Vec<&str> = crate::destinations::catalog_ids()
+        .into_iter()
+        .filter(|id| control_applies_to(id))
+        .collect();
+    assert_eq!(defaults, ["azure_blob", "gcs", "s3"]);
+    for kind in defaults {
         let entry = crate::destinations::catalog_entry(kind).unwrap();
         let properties = entry
             .manifest

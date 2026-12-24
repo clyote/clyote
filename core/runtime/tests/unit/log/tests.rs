@@ -199,15 +199,20 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 41] = [
         "clyote_secret_expiring",
         "describes a secret of a Pipeline near or past its expires_on, said once a command and secret before any run identifier; it names the pipeline id, the secret's name and the date, never a value",
     ),
+    (
+        "clyote_telemetry_settings_secret_unavailable",
+        "describes the headers secret of settings.yaml that could not be read when the process set up its telemetry, before any run exists; it names nothing",
+    ),
 ];
 
 /// Calls of the emitter in non-test CLI and runtime source. A new call site must be reviewed:
 /// its event is run-scoped or listed in `PROCESS_SCOPED_EVENTS`, and this count changes with it.
-/// Five of them name their event with a constant of `product::event`, which the scan of literals
+/// Six of them name their event with a constant of `product::event`, which the scan of literals
 /// below does not see: `MORE_PAGES` and `CURSOR_WARNING` are run-scoped, as
 /// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED`,
-/// `NOTIFY_NOT_DELIVERED` and `SECRET_EXPIRING` are process-scoped.
-const EMIT_SITES: usize = 62;
+/// `NOTIFY_NOT_DELIVERED`, `SECRET_EXPIRING` and `TELEMETRY_SETTINGS_SECRET_UNAVAILABLE` are
+/// process-scoped.
+const EMIT_SITES: usize = 63;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {
@@ -349,6 +354,10 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
             (
                 clyote_core::product::event::SECRET_EXPIRING,
                 "event::SECRET_EXPIRING",
+            ),
+            (
+                clyote_core::product::event::TELEMETRY_SETTINGS_SECRET_UNAVAILABLE,
+                "event::TELEMETRY_SETTINGS_SECRET_UNAVAILABLE",
             ),
         ]
         .iter()

@@ -52,7 +52,7 @@ pub fn take_settings_collector(pipeline: &Path) -> bool {
                 Err(_) => {
                     crate::log::emit(&serde_json::json!({
                         "severity": "WARNING",
-                        "message": "clyote_telemetry_settings_secret_unavailable",
+                        "message": clyote_core::product::event::TELEMETRY_SETTINGS_SECRET_UNAVAILABLE,
                     }));
                     return false;
                 }
