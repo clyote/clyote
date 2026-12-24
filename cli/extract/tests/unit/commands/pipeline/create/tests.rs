@@ -212,7 +212,7 @@ fn a_required_secret_nobody_gave_is_written_as_a_reference_named_after_its_field
             script.asked
         );
         assert!(written(&bundle).contains("api_key: env:TICKETS_API_KEY"));
-        let last = to_fill_lines(&done);
+        let last = fill::to_fill_lines(&done);
         assert!(
             last.contains("  TICKETS_API_KEY  (source api_key)\n"),
             "{last}"

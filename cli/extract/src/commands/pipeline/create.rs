@@ -16,8 +16,6 @@ mod guided;
 mod one_schema;
 mod repeats;
 mod told;
-#[cfg(test)]
-use fill::to_fill_lines;
 use fill::{
     ToFill, ask_value, fallback, fill_secrets, put_answer, read_expiries, suggestion,
     unmatched_expiries, written_secrets,
