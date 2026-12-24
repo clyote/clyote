@@ -8,6 +8,10 @@ use std::time::Duration;
 
 pub use clyote_core::commit::ListingFailure;
 
+/// The store answered that the identity may not read the object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadDenied;
+
 pub trait StorageClient: Send {
     /// The scheme a message prints before the bucket of this client's locations, such as `gs://`.
     fn location_scheme(&self) -> &'static str {
@@ -23,6 +27,20 @@ pub trait StorageClient: Send {
         _timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
         Err(CommitError::StoreFailure)
+    }
+
+    /// [`Self::read_latest_bounded`] that sets apart an answer of "access denied" from every
+    /// other failure, for a reader that may go on without an object it may not read. A client that
+    /// does not tell them apart answers with the failure.
+    fn read_latest_or_denied(
+        &mut self,
+        bucket: &str,
+        object: &str,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Result<Option<VersionedObject>, ReadDenied>, CommitError> {
+        self.read_latest_bounded(bucket, object, max_bytes, timeout)
+            .map(Ok)
     }
 
     /// Confirm that the caller can create output objects in the bucket without

@@ -46,7 +46,7 @@ streams:
 - `origin.prefix` is the origin pipeline's `output.prefix`, when it has one: its commit pointer lies under
   `<prefix>/_clyote/`, not under the bucket's `_clyote/`. Copy the value from the origin Pipeline's `output.prefix`.
   Without it, a prefixed origin has no pointer where the run looks, and the run is idle with no row (it does not
-  fail). It goes with `bucket` only; a local origin's `path` is its whole store. The origin's `layout`,
+  fail). With `origin.control`, a wrong or missing prefix is refused (`CLY-CONTROL-MOVED`). It goes with `bucket` only; a local origin's `path` is its whole store. The origin's `layout`,
   `raw_path` and the streams' `raw_name` do not matter here: the view reads the committed objects the pointer
   names, by the origin's own stream names (the manifest's, not the `raw_name` folders). See
   [pointing an origin at a deployed pipeline](../../operations/transform.md#pointing-a-transform-stage-at-a-deployed-clyote-pipeline).

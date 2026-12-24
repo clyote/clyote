@@ -169,8 +169,16 @@ pub fn of_manifest(manifest: &Path) -> Result<Option<Settings>, ValidationFailur
     }
 }
 
+/// Whether nothing is at `path`, on disk or held in memory. A link that leads nowhere is something:
+/// reading it fails, where a missing file would drop what it says.
+fn is_absent(path: &Path) -> bool {
+    crate::candidate::held(path).is_none()
+        && std::fs::symlink_metadata(path)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 fn read(path: PathBuf) -> Result<Option<Settings>, ValidationFailure> {
-    if crate::candidate::held(&path).is_none() && matches!(path.try_exists(), Ok(false)) {
+    if is_absent(&path) {
         return Ok(None);
     }
     let bytes = crate::document::read_config_file(&path, DOCUMENT)?;
@@ -200,7 +208,7 @@ pub fn control_written_beside(
     let Some(path) = file_of(pipeline_path) else {
         return Ok(pipeline);
     };
-    if crate::candidate::held(&path).is_none() && matches!(path.try_exists(), Ok(false)) {
+    if is_absent(&path) {
         return Ok(pipeline);
     }
     let bytes = crate::document::read_config_file(&path, DOCUMENT)?;

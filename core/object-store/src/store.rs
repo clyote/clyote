@@ -132,9 +132,10 @@ impl<C: StorageClient> ObjectStore<C> {
         self
     }
 
-    /// Refuse, before a run reads anything, a place that `pipeline_id` has left, and a declared
-    /// place that holds no commit pointer of it while this bucket holds one. Without a declared
-    /// place no pointer is read here: only the record beside the data.
+    /// Refuse, before a run reads anything, a place that `pipeline_id` has left, a declared place
+    /// whose commit pointer of it is of other data, and a declared place that holds none while this
+    /// bucket holds one. Without a declared place no pointer is read here: only the record beside
+    /// the data.
     ///
     /// # Errors
     /// [`CommitError::ControlMoved`], or the failure of the read.
@@ -587,7 +588,9 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
             let found = records.read(path, timeout)?;
             if clyote_core::commit::is_pointer_path(path) {
                 self.check_record(path, found.is_some(), false, timeout)?;
-                if found.is_none() && !self.left_the_destination(path, timeout)? {
+                if found.is_some() {
+                    self.refuse_unrecorded(path, timeout)?;
+                } else if !self.left_the_destination(path, timeout)? {
                     self.refuse_left_behind(path, timeout)?;
                 }
             }

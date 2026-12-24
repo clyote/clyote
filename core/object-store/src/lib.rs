@@ -13,7 +13,7 @@ pub mod flat_parts;
 mod store;
 mod unreadable_etag;
 
-pub use client::{ListingFailure, StorageClient};
+pub use client::{ListingFailure, ReadDenied, StorageClient};
 pub use store::{
     ObjectStore, PIPELINE_NOT_FOUND, PipelineLookup, StagingGarbage, StagingGcOptions,
     require_pipeline,

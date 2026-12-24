@@ -1559,6 +1559,17 @@ mod tests {
                 [(clyote_core::product::env::DOTENV, "off"), (names, "")]
             );
         }
+        // Every child gets the folder the server checks paths against.
+        let folder = OsStr::new(clyote_core::product::env::CONFIG_DIR);
+        for environment in [
+            ChildEnvironment::Probe,
+            ChildEnvironment::Clyote,
+            ChildEnvironment::Unkeyed,
+            ChildEnvironment::Status { cloud: false },
+            ChildEnvironment::Companion,
+        ] {
+            assert!(environment.allows(folder));
+        }
         let adc = OsStr::new("GOOGLE_APPLICATION_CREDENTIALS");
         assert!(ChildEnvironment::Companion.allows(adc));
         assert!(ChildEnvironment::Status { cloud: true }.allows(adc));

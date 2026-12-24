@@ -404,6 +404,49 @@ fn a_control_block_added_after_a_run_is_refused_before_the_source_is_read() {
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
 }
 
+/// Two copies of a project with one `control`: the second does not go on from the first one's
+/// cursor. The same holds for a Pipeline whose bucket or prefix changed.
+#[test]
+fn a_pointer_of_other_data_is_refused_before_the_source_is_read() {
+    let bundle = Bundle::new("copies", BLOCK);
+    bundle.run("first");
+    let path = bundle.dir.join(PIPELINE);
+    let first = std::fs::read_to_string(&path).expect("the pipeline");
+    let (data, records) = (bundle.gcs.objects(DATA), bundle.gcs.objects(RECORDS));
+    let requests = bundle.source.request_count();
+    let stream = format!("{PIPELINE}.items");
+    for (from, to) in [
+        ("bucket: data-bucket\n", "bucket: other-bucket\n"),
+        ("prefix: lake\n", "prefix: other\n"),
+    ] {
+        let copy = first.replacen(from, to, 1);
+        assert_ne!(copy, first, "{from}");
+        std::fs::write(&path, copy).expect("the pipeline");
+        for args in [
+            &["run", PIPELINE, "--idempotency-key", "second"][..],
+            &["reset", "state", &stream, "--yes"][..],
+            &["reset", "state", &stream, "--start-over", "--yes"][..],
+            &["ops", "clean", PIPELINE, "--yes"][..],
+        ] {
+            let (code, stdout, stderr) = bundle.clyote(args);
+            assert_ne!(code, Some(0), "{to} {args:?}\n{stdout}\n{stderr}");
+            assert!(
+                format!("{stdout}{stderr}").contains("CLY-CONTROL-MOVED"),
+                "{to} {args:?}\n{stdout}\n{stderr}"
+            );
+        }
+    }
+    assert_eq!(bundle.source.request_count(), requests, "nothing was read");
+    assert_eq!(bundle.gcs.objects(DATA), data, "nothing changed");
+    assert_eq!(bundle.gcs.objects(RECORDS), records, "nothing changed");
+    assert!(bundle.names("other-bucket").is_empty());
+
+    // The first copy goes on.
+    std::fs::write(&path, &first).expect("the pipeline");
+    bundle.source.set_phase(Phase::B);
+    bundle.run("third");
+}
+
 #[test]
 fn a_removed_control_block_is_refused_until_the_state_is_reset() {
     let bundle = Bundle::new("removed", BLOCK);

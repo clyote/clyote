@@ -100,6 +100,8 @@ The run claims the control row (`committed = false`), runs one journaled stateme
 
 The commit pointer, intents and terminal records live in the control bucket. The warehouse holds only the control row and the target tables.
 
+Before a target table is touched, the control row is compared with the control records. A row of a committed run over control records that hold no commit, and control records that have appended to a table with no committed run in the warehouse, are refused with `CLY-CONTROL-MOVED`: the run would append every row again, or two copies of a project use one `control` place. Write the control place the pipeline ran with, or give each copy its own `prefix` or pipeline id. If you dropped the control table and the target tables on purpose, run `clyote reset state` for the stream.
+
 1. **Stage.** Clyote writes the Parquet files to the staging bucket. Files of a run that never commits are removed by the core garbage collection. A crash here leaves no warehouse effect.
 2. **Prepare.** Clyote creates the control row and the target tables, and adds new columns. A failure here ends the run before any row is written. A crash here leaves the run active, and a later run retries it.
 3. **Intent.** Clyote writes the intent (receipt, staged files, expected control row) create-only at `databricks-intents/<pipeline>/<run>/<attempt>.json` in the control bucket. A crash before this point leaves the run active, and a later run retries it.

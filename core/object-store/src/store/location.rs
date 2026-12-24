@@ -13,8 +13,12 @@
 //! maintenance pass or one readiness probe of `serve`. Every command that deletes reads it again
 //! just before it deletes ([`CommitControlPort::confirm_place`]).
 //!
-//! Two refusals, both `CLY-CONTROL-MOVED`:
+//! Three refusals, all `CLY-CONTROL-MOVED`:
 //!
+//! - a commit pointer is found in a declared place and there is no record beside this data. The
+//!   record is written before the first pointer, so the pointer describes other data: another copy
+//!   of the project that has the same pipeline id and `control`, or this pipeline under another
+//!   `bucket` or `prefix`. Going on from it would move a cursor the other data depends on;
 //! - the store looks in a place listed in `left`: the records there, if any, are stale, and a run
 //!   would go on from them and `ops clean` would delete files that only the newer records name;
 //! - the store finds no pointer and the record names another place: the pipeline does not start
@@ -78,6 +82,8 @@ enum Refusal {
     Left(bool),
     /// No pointer here, and the record names another place.
     Elsewhere,
+    /// A pointer in a declared place, and no record beside this data.
+    Unrecorded,
     Unreadable,
 }
 
@@ -315,12 +321,35 @@ impl<C: StorageClient> ObjectStore<C> {
                      left behind name.{block}"
                 );
             }
+            Refusal::Unrecorded => {
+                let here = self
+                    .elsewhere
+                    .as_ref()
+                    .map_or_else(String::new, |elsewhere| elsewhere.declared.location.clone());
+                clyote_core::errln!(
+                    "{CONTROL_MOVED}: {here} holds a commit pointer of pipeline {pipeline_id}, and \
+                     {address}, which every run that writes one puts beside its data first, does \
+                     not exist. So the pointer is of other data, and nothing was done. Likely \
+                     causes: two copies of a project (such as dev and prod) use the same pipeline \
+                     id and `control`; or `bucket` or `prefix` of the Pipeline, or of a view's \
+                     `origin`, is not what the records were written with. To go on: write the \
+                     bucket and prefix they had, or remove the control block if the records of this \
+                     data are beside it. To start from the beginning, give the control block \
+                     another `prefix` or the Pipeline another id. `reset state` is refused too: it \
+                     would take the records from the data they belong to."
+                );
+            }
             Refusal::Unreadable => {
+                // With no control block the records are beside the data: `null`.
+                let written =
+                    String::from_utf8_lossy(&record_bytes(&self.place_here(), &[])).into_owned();
                 clyote_core::errln!(
                     "{CONTROL_MOVED}: {address} cannot be understood by this build. It says where \
                      the control records of pipeline {pipeline_id} are, so nothing was done. If a \
-                     newer version wrote it, use that version; if it is damaged, delete it and \
-                     name in the control block the place that has the newest records."
+                     newer version wrote it, use that version. If it is damaged, put back an \
+                     earlier version of the object; or, when the place this document points at \
+                     has the newest records of this data, replace its content with {written}. Do \
+                     not delete it: records in a control place with no such object are refused."
                 );
             }
         }
@@ -357,6 +386,34 @@ impl<C: StorageClient> ObjectStore<C> {
             return Ok(());
         };
         Err(self.refused(&name, pipeline_id, Some(&record), refusal))
+    }
+
+    /// A commit pointer was found at `path` in a declared place: refuse it when there is no record
+    /// beside this data. The record is written before the first pointer, so the pointer is then of
+    /// other data. A store of records only asks nothing.
+    pub(super) fn refuse_unrecorded(
+        &mut self,
+        path: &str,
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        let (Some(pipeline_id), true) = (pipeline_of(path), self.records_read.is_some()) else {
+            return Ok(());
+        };
+        let name = record_name(&self.control_root, pipeline_id);
+        if !matches!(
+            self.stored_record(&name, pipeline_id, false, timeout)?,
+            Stored::Absent
+        ) {
+            return Ok(());
+        }
+        // What was read may be from before the pointer was written: read again.
+        if !matches!(
+            self.stored_record(&name, pipeline_id, true, timeout)?,
+            Stored::Absent
+        ) {
+            return Ok(());
+        }
+        Err(self.refused(&name, pipeline_id, None, Refusal::Unrecorded))
     }
 
     /// Whether the record of the pipeline whose pointer is at `path` says that `reset state` took

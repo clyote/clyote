@@ -697,3 +697,33 @@ fn cancelling_after_batches_were_staged_publishes_nothing_and_deletes_the_stagin
     assert!(!run.events.contains(&Event::Job));
     assert!(run.events.contains(&Event::DeleteTable(staging_table())));
 }
+
+#[test]
+fn a_run_says_that_a_table_starts_for_a_stream_with_no_commit_in_the_control_store() {
+    use clyote_core::commit::{CommitPointer, StateResetAudit};
+    let targets = [(
+        "items".to_owned(),
+        BigQueryTableRef {
+            project: "demo-project".into(),
+            dataset: "analytics".into(),
+            table: "clyote_items".into(),
+        },
+    )];
+    let mut pointer = CommitPointer::empty();
+    let lines = crate::bigquery_stage::new_tables(&pointer, &targets);
+    assert_eq!(lines.len(), 1);
+    assert!(
+        lines[0].contains("a new table starts") && lines[0].contains("analytics.clyote_items"),
+        "{lines:?}"
+    );
+
+    // A reset released the stream: the person asked for the new start.
+    pointer.state_reset_audits.push(StateResetAudit {
+        schema_version: 1,
+        pipeline_id: "test".into(),
+        stream_key: "items".into(),
+        reset_id: "reset-1".into(),
+        reset_at: chrono::Utc::now(),
+    });
+    assert!(crate::bigquery_stage::new_tables(&pointer, &targets).is_empty());
+}

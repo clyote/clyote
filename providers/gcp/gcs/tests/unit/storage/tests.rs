@@ -637,6 +637,106 @@ fn a_pointer_at_a_place_neither_recorded_nor_left_is_taken() {
 }
 
 #[test]
+fn a_pointer_elsewhere_with_no_record_beside_the_data_is_of_other_data() {
+    use clyote_core::commit::{CommitControlPort, CommitError};
+    let timeout = Duration::from_secs(1);
+    let refused = Err(CommitError::ControlMoved);
+    // Another copy of the project wrote the pointer: this bucket holds nothing.
+    let other_copy = || {
+        data_store(
+            FakeStorage::default(),
+            Some(records_holding_a_pointer("records")),
+        )
+    };
+    assert_eq!(other_copy().read(POINTER, timeout), refused);
+    assert_eq!(
+        other_copy().refuse_moved_control("conn", timeout),
+        Err(CommitError::ControlMoved)
+    );
+    let mut store = other_copy();
+    let location = store.control_location();
+    assert_eq!(
+        crate::require_pipeline(&mut store, &location, "conn", timeout),
+        Err(crate::PipelineLookup::Moved)
+    );
+    assert!(store.client.control.is_empty(), "a refusal writes nothing");
+    // The record is there, beside the data under the prefix it was written with, and not under
+    // another one.
+    let mut prefixed = data_store(
+        recorded_data_bucket(),
+        Some(records_holding_a_pointer("records")),
+    )
+    .in_prefix("other");
+    assert_eq!(prefixed.read(POINTER, timeout), refused);
+    prefixed.set_control_prefix("base");
+    assert!(prefixed.read(POINTER, timeout).unwrap().is_some());
+    // A reset finds nothing to start over, and the read that follows it refuses.
+    let mut store = other_copy();
+    for adopt in [false, true] {
+        assert_eq!(
+            store.recorded_elsewhere("conn", None, adopt, timeout),
+            Ok(None)
+        );
+    }
+    assert_eq!(store.read(POINTER, timeout), refused);
+    assert!(store.client.control.is_empty(), "a refusal writes nothing");
+    // A store of records only, which holds no data, asks nothing.
+    let mut records = other_copy();
+    records.keeps_records_only();
+    assert!(records.read(POINTER, timeout).unwrap().is_some());
+}
+
+#[test]
+fn a_run_stopped_between_the_record_and_the_first_pointer_goes_on() {
+    use clyote_core::commit::{CasResult, CommitControlPort};
+    let timeout = Duration::from_secs(1);
+    // The record is beside the data and the other place holds no pointer yet.
+    let mut again = data_store(recorded_data_bucket(), Some(records_in("records")));
+    assert_eq!(again.refuse_moved_control("conn", timeout), Ok(()));
+    assert_eq!(again.read(POINTER, timeout), Ok(None));
+    assert!(matches!(
+        again.compare_and_swap(POINTER, None, b"{}".to_vec(), timeout),
+        Ok(CasResult::Written { .. })
+    ));
+    assert!(again.read(POINTER, timeout).unwrap().is_some());
+}
+
+#[test]
+fn a_first_run_and_its_stages_read_the_pointers_they_write() {
+    use clyote_core::commit::CommitControlPort;
+    let timeout = Duration::from_secs(1);
+    let mut store = data_store(FakeStorage::default(), Some(records_in("records")));
+    for id in ["conn", "names-stage", "names-stage--item_names"] {
+        let pointer = clyote_core::commit::pointer_path(id);
+        assert_eq!(store.read(&pointer, timeout), Ok(None));
+        store
+            .compare_and_swap(&pointer, None, b"{}".to_vec(), timeout)
+            .unwrap();
+        assert!(store.read(&pointer, timeout).unwrap().is_some(), "{id}");
+        assert_eq!(store.confirm_place(id, timeout), Ok(()));
+    }
+}
+
+#[test]
+fn the_record_is_read_again_before_a_found_pointer_is_refused() {
+    use clyote_core::commit::CommitControlPort;
+    let timeout = Duration::from_secs(1);
+    let mut store = data_store(
+        FakeStorage::default(),
+        Some(records_holding_a_pointer("records")),
+    );
+    // Asked before anything is deleted, with no record and no refusal: a destination that has
+    // only paid results has neither a record nor a pointer.
+    assert_eq!(store.confirm_place("conn", timeout), Ok(()));
+    // Another handle of the same data writes the record after that.
+    store.client.control.insert(
+        RECORD.to_owned(),
+        recorded_data_bucket().control[RECORD].clone(),
+    );
+    assert!(store.read(POINTER, timeout).unwrap().is_some());
+}
+
+#[test]
 fn a_record_that_cannot_be_read_is_never_overwritten() {
     use clyote_core::commit::{CommitControlPort, CommitError};
     let timeout = Duration::from_secs(1);

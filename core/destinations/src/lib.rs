@@ -24,7 +24,8 @@ mod s3;
 #[cfg(feature = "azure")]
 pub use azure::AzureBlobRuntime;
 pub use config_objects::{
-    CONFIG_NOT_FOUND, ConfigReader, bucket_address_document, open_config_bucket,
+    CONFIG_ACCESS_DENIED, CONFIG_NOT_FOUND, ConfigReader, bucket_address_document,
+    open_config_bucket,
 };
 pub use config_store::{install_config_stores, open_config_store};
 #[cfg(feature = "gcs")]

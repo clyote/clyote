@@ -247,7 +247,10 @@ const TOKEN_ENVIRONMENT: [&str; 7] = [
 fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
     let mut variables = Vec::new();
     let mut secrets = Vec::new();
-    for name in BASE_ENVIRONMENT {
+    for name in BASE_ENVIRONMENT
+        .into_iter()
+        .chain([clyote_core::product::env::CONFIG_DIR])
+    {
         if let Some(value) = std::env::var_os(name) {
             variables.push((OsString::from(name), value));
         }

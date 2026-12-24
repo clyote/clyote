@@ -28,6 +28,8 @@ fn the_root_is_the_folder_under_home_and_nothing_is_created() {
         folders(None, Some(&home), None).local_root(&home.join("orders/pipeline.yaml")),
         Some(home.join(".clyote"))
     );
+    assert!(folders(None, Some(&home), None).shares_local_root(&home.join(".clyote")));
+    assert!(!folders(None, Some(&home), None).shares_local_root(&home.join("project")));
 }
 
 #[test]

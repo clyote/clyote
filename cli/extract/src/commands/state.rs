@@ -354,6 +354,16 @@ fn consented_move(
 ) -> Result<Option<Moved>, Cow<'static, str>> {
     // Looked at without a write first: nothing changes before the consent is known to fit.
     let moved = moved_from(args, loaded, control, false)?;
+    if moved.is_none() && args.start_over {
+        // Records where the document points that are of other data are refused here, and that is
+        // what to say: a start over would not be of this Pipeline's records.
+        clyote_core::commit::read_pointer_snapshot(
+            control,
+            &loaded.pipeline_id,
+            Duration::from_secs(10),
+        )
+        .map_err(|error| state_commit_error(&error))?;
+    }
     asked_for(
         moved.as_ref().map(|moved| moved.place.as_str()),
         args.start_over,
