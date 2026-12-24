@@ -95,7 +95,7 @@ pub const TOKEN_LEDGER: &str = "CLYOTE_TOKEN_LEDGER";
 pub const TOKEN_LEDGER_USERNAME: &str = "CLYOTE_TOKEN_LEDGER_USERNAME";
 /// The secret reference to the password of a [`TOKEN_LEDGER`] that is a database.
 pub const TOKEN_LEDGER_SECRET: &str = "CLYOTE_TOKEN_LEDGER_SECRET";
-/// The schema of a [`TOKEN_LEDGER`] that is a database, when it is not `public`.
+/// The schema of a [`TOKEN_LEDGER`] that is a database, when it is not `clyote`.
 pub const TOKEN_LEDGER_SCHEMA: &str = "CLYOTE_TOKEN_LEDGER_SCHEMA";
 /// The TLS mode of a [`TOKEN_LEDGER`] that is a database.
 pub const TOKEN_LEDGER_SSL_MODE: &str = "CLYOTE_TOKEN_LEDGER_SSL_MODE";

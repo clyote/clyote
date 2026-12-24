@@ -40,7 +40,7 @@ data/orders/orders/part-00000000.parquet            the rows, for you and for ot
 data/orders/order_lines/dt=2026-12-23/part-00000000.parquet
 ```
 
-`CLYOTE_CONFIG_DIR`, when set, is used instead of the project. A Pipeline that is in no `pipelines/` folder uses `~/.clyote`. `create pipeline` writes no `path` and adds `/control/` and `/data/` to `.gitignore`.
+When `pipelines/` is a symbolic link, the folders stay in the project that holds the link, beside its `settings.yaml`. `CLYOTE_CONFIG_DIR`, when set, is used instead of the project. A Pipeline that is in no `pipelines/` folder uses `~/.clyote`. `create pipeline` writes no `path` and adds `/control/` and `/data/` to `.gitignore`.
 
 | What you write | Control state | Readable files |
 |---|---|---|

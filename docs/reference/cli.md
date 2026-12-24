@@ -39,7 +39,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote remove pipeline <name>` | Removes the pipeline's file. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. Data and state at the destination stay. | the pipeline |
 | `clyote remove manifest <name>` | Removes a manifest under `manifests/` that no pipeline uses, the same way. | the manifest and its pin in `product.lock` |
 | `clyote remove stage <name> --pipeline P` | Removes one stage from a pipeline without reformatting the rest, the same way. SQL and taxonomy files stay. | the pipeline |
-| `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the project: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
+| `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the project, in folders or written as one file: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
 | `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the project. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. The shipped ones are `github`, `pokeapi` and one manifest for each database, file and spreadsheet source type the binary reads (`bigquery`, `duckdb`, `files`, `mssql`, `mysql`, `postgres`, `sheets`, those of its build). A local manifest under a shipped id with bytes of no published version of it is marked as shadowing the shipped one; under the id of a source type it is yours to edit and shadows only when its `kind` differs. | nothing |
 | `clyote list destinations` | Every destination of the compiled catalog: `id`, `destination_type`, `available`, `stability` (`stable` or `experimental`), and the Cargo feature that provides one this build leaves out. | nothing |
 | `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes: a table at a terminal, and one line of JSON elsewhere or with `--json`. It reads the source. | nothing |
@@ -93,9 +93,14 @@ clyote run -s orders
 ```
 
 A value that is an existing file, has a path separator or ends in `.yaml`, `.yml` or `.json` is a file.
-Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml` at the [config location](#config-location) when one is set,
+Anything else is a name. It is looked up at the [config location](#config-location) when one is set, and there only;
 else in the current directory and then under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `~/.clyote`, in its `config/` folder;
 see [Clyote on your machine](../operations/clyote-config-outside-image.md#clyote-on-your-machine)). A name no pipeline has lists the names that exist and exits 64.
+
+The name is that of `pipelines/<name>/pipeline.yaml`, or of `pipelines/<name>.yaml` (`.yml`, `.json`), a Pipeline written as
+one file. The folder wins over the file of its name. A file there that is not a Pipeline (`kind: pipeline`) has no name;
+under the configuration directory every `.yaml`, `.yml` and `.json` file has one.
+
 With no argument and exactly one pipeline, the command uses it and says which; `query` always takes the name.
 
 ### Parts of a pipeline

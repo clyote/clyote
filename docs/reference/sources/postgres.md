@@ -42,7 +42,7 @@ streams:
           type: number
 ```
 
-A manifest of this type is saved as `manifests/<id>/manifest.yaml` of the bundle, with `api_version: clyote/v1`
+A manifest of this type is saved as `manifests/<id>/manifest.yaml` of the project, with `api_version: clyote/v1`
 above its `kind: postgres`. The `source` block of the Pipeline names it by id and supplies non-secret `config`,
 its secret reference and its host policy, and the `destination` block names where the rows go:
 

@@ -599,6 +599,7 @@ fn a_postgres_ledger_is_opened_like_a_control_block() {
             "database": "state",
             "host": "db.example.test",
             "port": 6432,
+            "schema": "clyote",
         })
     );
     assert_eq!(control.secret_reference(), Some("env:LEDGER_PASSWORD"));
@@ -730,4 +731,25 @@ fn a_ledger_of_settings_yaml_is_read_as_the_variable_is() {
             assert!(!message.contains("s3cr3t"), "{message}");
         }
     }
+}
+
+#[test]
+fn a_release_reads_the_settings_a_run_reads() {
+    let folder = std::env::temp_dir().join(format!("clyote-release-{}", std::process::id()));
+    let project = folder.join("project");
+    let manifests = folder.join("manifests-only");
+    std::fs::create_dir_all(project.join("pipelines")).unwrap();
+    std::fs::create_dir_all(manifests.join("manifests")).unwrap();
+    let home = || PathBuf::from("/home/.clyote");
+    let of = |location: Option<&str>, here: &Path| {
+        settings_folder(location.map(PathBuf::from), here, home)
+    };
+    // The config location, even from inside a project.
+    assert_eq!(of(Some("/published"), &project), Path::new("/published"));
+    // Else the project one is in.
+    assert_eq!(of(None, &project), project);
+    assert_eq!(of(None, &manifests), manifests);
+    // Else `config/` of the configuration folder, where the Pipelines kept there are.
+    assert_eq!(of(None, &folder), Path::new("/home/.clyote/config"));
+    std::fs::remove_dir_all(&folder).unwrap();
 }

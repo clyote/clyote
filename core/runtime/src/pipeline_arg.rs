@@ -3,9 +3,10 @@
 //! 0.2.0 too ([`crate::renamed::HIDDEN_OPTION`]).
 //!
 //! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
-//! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`
-//! under the current directory and then under the configuration directory:
-//! `$CLYOTE_CONFIG_DIR`, else `~/.clyote` (see [`clyote_core::home`]).
+//! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`, or
+//! `pipelines/<name>.yaml` (`.yml`, `.json`), under the current directory and then under the
+//! configuration directory: `$CLYOTE_CONFIG_DIR`, else `~/.clyote` (see [`clyote_core::home`]).
+//! With a config location a name is looked up there only.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -84,8 +85,10 @@ impl PipelineName {
     pub fn select_into(&self, pipeline: &mut Option<PathBuf>, json: bool) -> Result<(), ExitCode> {
         if let Some(given) = pipeline.as_mut() {
             // The former `--pipeline` takes a name as the position does.
-            if let Some(text) = given.to_str().map(str::to_owned) {
-                name_to_file(&Places::of_values(&[text], json)?, given);
+            if let Some(text) = given.to_str().map(str::to_owned)
+                && !take_former(&Places::of_values(&[text], json)?, given, json)
+            {
+                return Err(ExitCode::from(EXIT_USAGE));
             }
             return Ok(());
         }
@@ -118,6 +121,22 @@ pub fn name_to_file(places: &Places, given: &mut PathBuf) {
     {
         *given = path;
     }
+}
+
+/// [`name_to_file`] for the value of the former `--pipeline`. With a config location a name is
+/// looked up there only: one that no Pipeline there has is refused here, because left as written
+/// it would be read as a file of the folder one is in. `false` after that refusal is written.
+#[must_use]
+pub fn take_former(places: &Places, given: &mut PathBuf, json: bool) -> bool {
+    if config_location::is_set()
+        && let Some(text) = given.to_str()
+        && let Selection::Unknown { name, names } = select(places, Some(text))
+    {
+        refuse_unknown(&name, &names, json);
+        return false;
+    }
+    name_to_file(places, given);
+    true
 }
 
 /// Settles the `--pipeline` of a command that names something else, such as a stage or a run: a
@@ -346,38 +365,13 @@ impl Places {
     }
 
     /// The pipelines that have a name, by name. One in the project hides one of the same name in
-    /// the configuration directory.
+    /// the configuration directory, where every `.yaml`, `.yml` and `.json` file is taken for one.
     #[must_use]
     pub fn pipelines(&self) -> BTreeMap<String, PathBuf> {
-        let mut found = BTreeMap::new();
         let bundle = bundle_pipelines(&self.config);
-        for (entry, name) in entries(&bundle) {
-            let path = if entry.is_dir() {
-                Some(entry.join("pipeline.yaml")).filter(|path| path.is_file())
-            } else {
-                entry
-                    .extension()
-                    .is_some_and(|extension| {
-                        ["yaml", "yml", "json"]
-                            .iter()
-                            .any(|known| extension == *known)
-                    })
-                    .then(|| entry.clone())
-            };
-            if let Some(path) = path {
-                let name = match entry.file_stem().and_then(|stem| stem.to_str()) {
-                    Some(stem) if !entry.is_dir() => stem.to_owned(),
-                    _ => name,
-                };
-                found.insert(name, path);
-            }
-        }
-        for (entry, name) in entries(&self.project.join(PIPELINES)) {
-            let path = entry.join("pipeline.yaml");
-            if path.is_file() {
-                found.insert(name, path);
-            }
-        }
+        let mut found = flat_files(&bundle, |path| !path.is_dir());
+        found.extend(folder_pipelines(&bundle));
+        found.extend(pipelines_in(&self.project.join(PIPELINES)));
         found
     }
 
@@ -397,6 +391,73 @@ impl Places {
                 path.is_file().then_some((name, path))
             })
             .collect()
+    }
+}
+
+/// The extensions of a Pipeline written as one file; when two files have one name, the first of
+/// these is taken.
+const FLAT: [&str; 3] = ["yaml", "yml", "json"];
+
+/// The pipelines of the `pipelines/` folder `directory`, by name: `<name>/pipeline.yaml`, and
+/// the files of [`flat_pipelines`]. The folder wins over a file of its name.
+#[must_use]
+pub fn pipelines_in(directory: &Path) -> BTreeMap<String, PathBuf> {
+    let mut found = flat_pipelines(directory);
+    found.extend(folder_pipelines(directory));
+    found
+}
+
+/// The Pipeline documents written as one file in `directory`, `<name>.yaml`, `.yml` or `.json`,
+/// by name. A file there that is no Pipeline is left alone.
+#[must_use]
+pub fn flat_pipelines(directory: &Path) -> BTreeMap<String, PathBuf> {
+    flat_files(directory, |path| {
+        path.is_file() && is_pipeline_document(path)
+    })
+}
+
+/// The `<name>/pipeline.yaml` under `directory`.
+fn folder_pipelines(directory: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    entries(directory).into_iter().filter_map(|(entry, name)| {
+        let path = entry.join("pipeline.yaml");
+        path.is_file().then_some((name, path))
+    })
+}
+
+/// The `.yaml`, `.yml` and `.json` files directly in `directory` that `wanted` takes, by the name
+/// before the extension.
+fn flat_files(directory: &Path, wanted: impl Fn(&Path) -> bool) -> BTreeMap<String, PathBuf> {
+    let mut files: Vec<(usize, String, PathBuf)> = entries(directory)
+        .into_iter()
+        .filter_map(|(entry, _)| {
+            let extension = entry.extension()?;
+            let rank = FLAT.iter().position(|known| extension == *known)?;
+            let name = entry.file_stem()?.to_str()?.to_owned();
+            wanted(&entry).then_some((rank, name, entry))
+        })
+        .collect();
+    // The last one kept of a name is the one that wins.
+    files.sort_by_key(|(rank, ..)| std::cmp::Reverse(*rank));
+    files
+        .into_iter()
+        .map(|(_, name, path)| (name, path))
+        .collect()
+}
+
+/// Whether the file at `path` says `kind: pipeline`. One that does not parse and says it in a
+/// line of its own is a Pipeline too, so that it is reported and not passed over.
+fn is_pipeline_document(path: &Path) -> bool {
+    match clyote_core::documents::read_document_value(path, "pipeline") {
+        Ok(document) => {
+            document.get("kind").and_then(serde_json::Value::as_str) == Some("pipeline")
+        }
+        Err(_) => std::fs::read_to_string(path).is_ok_and(|text| {
+            text.lines().any(|line| {
+                line.split(" #")
+                    .next()
+                    .is_some_and(|code| code.trim_end() == "kind: pipeline")
+            })
+        }),
     }
 }
 

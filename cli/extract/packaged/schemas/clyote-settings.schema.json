@@ -98,7 +98,7 @@
           "minLength": 1
         },
         "target_schema": {
-          "description": "The schema of a postgres control location.",
+          "description": "The schema of a postgres control location; `clyote` when left out.",
           "type": "string",
           "minLength": 1
         },

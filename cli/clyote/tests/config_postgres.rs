@@ -473,6 +473,40 @@ fn a_run_reads_one_version_while_another_is_published() {
     assert_eq!(report["config"]["version"], 1, "{report}");
 }
 
+/// A Pipeline written as one file, `pipelines/orders.yaml`, is validated by a publication and run
+/// by its name from the version.
+#[test]
+#[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
+fn a_pipeline_written_as_one_file_is_published_and_run_by_its_name() {
+    let port = server_port();
+    let source = Source::start();
+    let config = Schema::new("config_flat", port);
+    let data = Schema::new("data_flat", port);
+    let project = Project::new("flat", &source.authority, &data);
+    let location = address(port, "clyote_test", PASSWORD_VARIABLE, &config.name);
+    let elsewhere = super::scratch("config-flat-elsewhere");
+    let file = project.root.join("pipelines/orders.yaml");
+    std::fs::rename(project.pipeline(), &file).expect("move the pipeline");
+    std::fs::remove_dir(project.root.join("pipelines/orders")).expect("remove its folder");
+    let written = std::fs::read_to_string(&file).expect("read the pipeline");
+
+    std::fs::write(&file, format!("{written}unknown_key: 1\n")).expect("write the pipeline");
+    let refused = clyote(&project.root, &publish_args(&location));
+    assert!(!refused.status.success(), "{}", rendered(&refused));
+    assert!(
+        rendered(&refused).contains("nothing was published"),
+        "{}",
+        rendered(&refused)
+    );
+
+    std::fs::write(&file, written).expect("write the pipeline");
+    let published = publish(&project, &location);
+    assert_eq!(published["version"], 1, "{published}");
+    let report = document(&run_from(&elsewhere, &location));
+    assert_eq!(report["status"], "succeeded", "{report}");
+    assert_eq!(report["config"]["version"], 1, "{report}");
+}
+
 /// The publishers that wait for the lock `key`.
 fn waiting(client: &mut postgres::Client, key: &str) -> i64 {
     client

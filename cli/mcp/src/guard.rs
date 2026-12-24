@@ -670,7 +670,18 @@ fn bundle(
             let entry = entry.map_err(|_| unreadable())?;
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            let relative = format!("{folder}/{name}/{leaf}");
+            // `list pipelines` reads a Pipeline written as one file too.
+            let flat = listing_pipelines
+                && !name.starts_with('.')
+                && [".yaml", ".yml", ".json"]
+                    .iter()
+                    .any(|extension| name.ends_with(extension))
+                && !entry.path().is_dir();
+            let relative = if flat {
+                format!("{folder}/{name}")
+            } else {
+                format!("{folder}/{name}/{leaf}")
+            };
             let path = workdir.inside(&dir, &relative, at)?;
             if path.is_file() {
                 not_the_audit_log(server, path.to_str().unwrap_or_default(), at)?;
@@ -1048,7 +1059,7 @@ fn other_pipelines(
         let file = if is_file_spelling(&server.workdir, text) {
             text.to_owned()
         } else if clyote_core::valid_document_id(text) {
-            format!("pipelines/{text}/pipeline.yaml")
+            pipeline_file(server, text, &argument)?
         } else {
             return Err(Refusal::new(
                 ARGUMENT_INVALID,

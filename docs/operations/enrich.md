@@ -827,7 +827,9 @@ tokens it has used; it writes the entry on standard error when it starts, as the
 - **A crash** leaves the reservation of the dead invocation counted at its estimate: the ledger over-counts a crashed
   call and never loses it. `clyote enrich ledger release --entry ID` sets the reserved tokens of that invocation to zero
   in every period; the tokens it used stay counted. It asks first: without a terminal it needs `--yes`, and `--plan`
-  says how many tokens would be released and writes nothing.
+  says how many tokens would be released and writes nothing. Run it where you run the Pipelines, so that it finds the
+  same ledger: it reads the [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml) of the config
+  location, else of the project in the current folder, else `config/settings.yaml` of the configuration folder.
 - **A write whose answer is lost** may have reached the store, so its tokens count as spent: the call is not made, and
   the invocation's next write carries them.
 - **An unreachable ledger** (it cannot be opened, read or written) lets no call through: the run stops with
@@ -857,7 +859,7 @@ with the same TLS rules:
 |---|---|---|
 | `CLYOTE_TOKEN_LEDGER_USERNAME` | Yes | The database user. |
 | `CLYOTE_TOKEN_LEDGER_SECRET` | Yes | A [secret reference](deployment-contract.md#secret-references) to the password, such as `env:LEDGER_PASSWORD`. Never the password itself. |
-| `CLYOTE_TOKEN_LEDGER_SCHEMA` | No | The schema of the table. Default: `public`. |
+| `CLYOTE_TOKEN_LEDGER_SCHEMA` | No | The schema of the table. Default: `clyote`. |
 | `CLYOTE_TOKEN_LEDGER_SSL_MODE` | No | `verify-full` (default), or `disable` for a server on this machine only. |
 
 ```sh
