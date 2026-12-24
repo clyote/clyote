@@ -85,3 +85,21 @@ fn a_pipeline_that_writes_to_this_machine_is_named() {
         notes[0]
     );
 }
+
+#[test]
+fn a_project_of_manifests_with_wrong_settings_is_not_published() {
+    let project = |more: &str| {
+        files(&[
+            ("manifests/orders/manifest.yaml", "kind: manifest\n"),
+            (
+                "settings.yaml",
+                &format!("api_version: clyote/v1\nkind: settings\n{more}"),
+            ),
+        ])
+    };
+    let good = Scratch::with(&project("")).unwrap();
+    assert!(wrong_settings(&good.0).is_none());
+    let wrong = Scratch::with(&project("unknown: 1\n")).unwrap();
+    let failure = wrong_settings(&wrong.0).unwrap();
+    assert_eq!(failure.0[0].path, "/unknown");
+}

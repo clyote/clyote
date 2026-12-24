@@ -4,7 +4,7 @@
 //! Nothing is written when a document is invalid, when the project holds these files already, or
 //! when another publication got in between.
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use clap::Subcommand;
@@ -412,6 +412,12 @@ fn validate(files: &Files, json: bool) -> Result<(), ExitCode> {
     let invalid = |message: &str| Refusal::new(PUBLISH_INVALID, message.to_owned()).exit(json);
     let failed = || invalid("the project could not be validated: nothing was published.");
     let scratch = Scratch::with(files).map_err(|_| failed())?;
+    if let Some(failure) = wrong_settings(&scratch.0) {
+        super::validate::refuse(&failure, json);
+        return Err(invalid(
+            "the settings.yaml of the project is refused: nothing was published.",
+        ));
+    }
     let mut command = Command::new(std::env::current_exe().map_err(|_| failed())?);
     command
         .arg("validate")
@@ -438,6 +444,12 @@ fn validate(files: &Files, json: bool) -> Result<(), ExitCode> {
         "the project does not validate: nothing was published. Run `{} validate` in it.",
         clyote_core::product::command::CLI
     )))
+}
+
+/// Why the `settings.yaml` of the project at `folder` is refused. Asked of every project: `validate`
+/// reads it for what it checks, and publication does not depend on what that is.
+fn wrong_settings(folder: &Path) -> Option<clyote_core::ValidationFailure> {
+    clyote_core::settings::of_folder(folder).err()
 }
 
 /// `clyote list config-versions`.

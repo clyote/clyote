@@ -211,7 +211,7 @@ enrich:
   token_ledger: gs://acme-control/tokens
 ```
 
-A value is taken from the first of these that gives it: a flag, the environment, the Pipeline, `settings.yaml`, the built-in default. The file holds references to secrets, never a value, and a key it does not know is refused. A file that is wrong stops every Pipeline of the folder. `clyote validate pipeline <name>` prints the file and says which file gave each value that is not a default; `--json` has the same under `settings`. The shape is [`clyote-settings.schema.json`](../../schemas/clyote-settings.schema.json).
+A value is taken from the first of these that gives it: a flag, the environment, the Pipeline, `settings.yaml`, the built-in default. The file holds references to secrets, never a value, and a key it does not know is refused. A file that is wrong stops every Pipeline of the folder; `validate` refuses its manifests with it, and `publish config` publishes nothing. `clyote validate pipeline <name>` prints the file and says which file gave each value that is not a default; `--json` has the same under `settings`. The shape is [`clyote-settings.schema.json`](../../schemas/clyote-settings.schema.json).
 
 | Key | What it is the default of |
 | --- | --- |

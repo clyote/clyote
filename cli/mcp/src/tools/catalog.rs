@@ -6,7 +6,7 @@ use std::path::Path;
 use super::*;
 use clyote_core::authoring::{MAX_DOCUMENTATION, MAX_STREAMS};
 
-const PIPELINE: &str = "Pipeline name or YAML file in the working directory, as is what it links.";
+const PIPELINE: &str = "Pipeline name or YAML file.";
 /// What `confirm` is, for every tool that deletes or resets.
 const CONFIRM: &str =
     "Pipeline id, effect and stream joined by `:`, such as `orders:state_reset:items`.";
@@ -490,7 +490,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "list_config_versions",
         title: "",
-        description: "The published versions of the config at the address of the server, and which one runs read.",
+        description: "The published versions of the config, and which one runs read.",
         class: Class::Read,
         network: true,
         companion: None,

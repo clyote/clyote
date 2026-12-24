@@ -18,7 +18,8 @@ use postgres::{Client, GenericClient, IsolationLevel};
 
 const VERSIONS_TABLE: &str = "config_versions";
 const FILES_TABLE: &str = "config_files";
-const TIME: &str = r#"to_char(published_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')"#;
+/// UTC whatever the `TimeZone` of the session: `to_char` of a `timestamptz` alone prints its time.
+const TIME: &str = r#"to_char(published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')"#;
 
 const CONNECT: &str = "cannot connect to the database: check the host, the port, the database, the \
     user, the password and the certificate of the server";
