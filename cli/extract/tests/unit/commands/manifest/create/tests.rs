@@ -967,3 +967,21 @@ fn a_url_without_a_stream_and_without_a_path_is_refused_with_the_flag() {
         );
     }
 }
+
+#[cfg(feature = "http")]
+#[test]
+fn a_secret_with_no_value_is_named_with_its_variable() {
+    use crate::commands::manifest::look;
+    let api = look::Api {
+        source_secret: vec!["api_token=env:CLYOTE_TEST_NO_SUCH_KEY".to_owned()],
+        ..look::Api::default()
+    };
+    let draft = made(&["--auth", "bearer", "--stream", "orders=orders"]).to_string();
+    let target = Path::new("unused.yaml");
+    let looked = look::before_writing(&api, "orders-api", &draft, target, false, true, true)
+        .ok()
+        .flatten()
+        .expect("the API is looked at");
+    let problem = looked.report()[0]["problems"][0].to_string();
+    assert!(problem.contains("env:CLYOTE_TEST_NO_SUCH_KEY"), "{problem}");
+}
