@@ -2,6 +2,26 @@
 
 Clyote stays a single-process CLI (`clyote`, with its transform and enrich stages). An external orchestrator decides when and where to invoke it and reads the exit code and JSON output.
 
+## Publish the project, then run it by name
+
+Publish the project from your machine, and every task reads it from there: no file in the image and no upload by hand. [Published versions](clyote-config-outside-image.md#publish-a-version) are experimental.
+
+```sh
+clyote publish config --to=gs://<config-bucket>
+```
+
+Set `CLYOTE_CONFIG_LOCATION=gs://<config-bucket>` on the worker or the job that the orchestrator starts, and give the name of the Pipeline where this page writes a path:
+
+```sh
+clyote run orders --idempotency-key <key> --json
+```
+
+- **Rights.** A task reads the objects under `_clyote/config/` and needs the rights of the destination, `<prefix>/_clyote/location/<pipeline id>/` among them. Whoever publishes creates and replaces the objects of `_clyote/config/`.
+- **Versions.** Each task reads the version that is current when it starts, so a publication between two tasks of one orchestrator run gives them different versions. The `config` object of `--json` says which one a task read.
+- **Destinations.** A Pipeline with a `local` or `duckdb` destination cannot run from a published version: name a bucket or a database in it first.
+
+The second way is a file in the image or in a mounted volume, or an object you upload yourself ([external configuration](clyote-config-outside-image.md)). The examples below use a file.
+
 ## One task for each step
 
 One `clyote run` does the whole Pipeline. Split it into one task for each step when a step needs its own memory, time limit, service account or retry. A part after the Pipeline says the step: `orders.extract` loads, `orders.transform` runs the `transform` stages, and `orders.enrich --with-enrich` runs the `enrich` stages. [One job or three](transform.md#one-job-or-three) has the rules of the command.

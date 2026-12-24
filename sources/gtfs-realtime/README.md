@@ -19,7 +19,7 @@ Reference: [gtfs-realtime](../../docs/reference/sources/gtfs-realtime.md).
 
 A version is a folder, `<x.y.z>/`, that holds every file the manifest needs; it never changes once
 published. [`clyote create manifest gtfs-realtime --from-registry`](../../docs/reference/cli.md#clyote-create-manifest---from-registry) downloads
-both files of a version into `manifests/gtfs-realtime/` of the bundle, checks each against its own
+both files of a version into `manifests/gtfs-realtime/` of the project, checks each against its own
 SHA-256 in [`index.json`](../index.json) and writes none unless both verify.
 
 ## Files

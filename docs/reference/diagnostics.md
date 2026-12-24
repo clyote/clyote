@@ -251,7 +251,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-CONFIG-FILE-REFUSED` | A file of the project stops the publication: it looks like a key, leaves the project through a link, or is too large. | Move the named file out of manifests/ and pipelines/, or give its value as a secret such as env:VARIABLE, and publish again. |
 | `CLY-CONFIG-LOCAL-DESTINATION` | A pipeline of a published version writes, or keeps its records, on this machine's disk, in a temporary folder. | Run it from the project folder, or use a destination that keeps its records outside this machine. |
-| `CLY-CONFIG-LOCATION-INVALID` | The config location is not a project folder or a gs://, s3://, az:// or postgres:// address, or this command cannot use one. | Give a project folder or an address with no password in it. A command that writes project files takes no location. |
+| `CLY-CONFIG-LOCATION-INVALID` | The config location is not a project folder or a gs://, s3://, az:// or postgres:// address, or this command cannot use one. | Give the form that the message names. |
 | `CLY-CONFIG-NOT-PUBLISHED` | The config location has no published version, or not the one asked for. | Publish with clyote publish config, or take a number from clyote list config-versions. |
 | `CLY-CONFIG-OUTCOME-UNKNOWN` | The store answered neither yes nor no to a publication that was sent, and reading it did not settle it. | Run clyote list config-versions before publishing again; publishing what is already current writes nothing. |
 | `CLY-CONFIG-PUBLISH-INVALID` | The project did not pass validation, so nothing was published. | Run clyote validate in the project, fix what it says, and publish again. |

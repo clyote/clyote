@@ -40,7 +40,7 @@ data/orders/orders/part-00000000.parquet            the rows, for you and for ot
 data/orders/order_lines/dt=2026-12-23/part-00000000.parquet
 ```
 
-When `pipelines/` is a symbolic link, the folders stay in the project that holds the link, beside its `settings.yaml`. `CLYOTE_CONFIG_DIR`, when set, is used instead of the project. A Pipeline that is in no `pipelines/` folder uses `~/.clyote`. `create pipeline` writes no `path` and adds `/control/` and `/data/` to `.gitignore`.
+When `pipelines/` is a symbolic link, the folders stay in the project that holds the link, beside its `settings.yaml`. `CLYOTE_CONFIG_DIR`, when set, is used instead of the project. A Pipeline of your home config folder (`~/.clyote/config/pipelines/`) uses `~/.clyote`. `create pipeline` writes no `path` and adds `/control/` and `/data/` to `.gitignore`.
 
 | What you write | Control state | Readable files |
 |---|---|---|
@@ -49,13 +49,24 @@ When `pipelines/` is a symbolic link, the folders stay in the project that holds
 | `path: data` and `layout: flat_parts` | the directory `path` | `<path>/data/<pipeline id>/<table>/` |
 | `layout: staging`, no `path` | `control/<pipeline id>/` | none |
 
+With a `path`, on a volume for example, and the readable folders:
+
+```yaml
+destination:
+  manifest: local
+  config:
+    format: parquet
+    path: /var/lib/clyote/orders
+    layout: flat_parts
+```
+
 About the readable folders:
 
 - `<table>` is the stream name, or its `raw_name`. `raw_path` of the Pipeline's `output` takes the place of `<pipeline id>`.
 - Files appear after each commit. `append` adds files. `overwrite` writes the new files and then removes the ones they replace, so a reader can see both for a moment. A file is complete once it has its name.
 - The commit pointer is what counts, not the folder. A run that stops after its commit leaves the folder behind, and the next run brings it up to date. A run says what it did: `table <folder>: files added 2, removed 1`.
 - To start a table over, use [`clyote reset state`](../cli.md). If you delete `control/<pipeline id>/` by hand and keep its folder of `data/`, Clyote publishes nothing into a folder that still holds its parts, and replaces no file there: the run says `published_name_taken`; move the folder away and run again, and the whole table is published.
-- Clyote removes only files it wrote there. A file you add stays. A file you delete is not written again until the table changes; [`clyote export`](../cli.md) writes the committed rows anywhere.
+- Clyote removes only files it wrote there. A file you add stays. With `append`, a file you delete does not come back; [`clyote export --out DIR`](../cli.md) writes every row. With `overwrite`, it is written again when the table changes.
 - A name with characters other than letters, digits, `_`, `-`, `.` and `%` is written with `~XX` in their place, so that no name leaves its folder. Two tables whose folders differ only in letter case are refused, because macOS and Windows hold them as one folder.
 - Landed files are under `data/<pipeline id>/_files/<table>/` without `path`, and under `<path>/raw/<pipeline id>/_files/<table>/` with it.
 - In a container the folders are lost when the container ends: write a `path` on a volume, or use a bucket or a database.

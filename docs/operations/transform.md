@@ -27,7 +27,7 @@ cargo build -p clyote --release   # target/release/clyote, the default features,
 
 A transform pipeline with a `files` source reads the Parquet objects under each stream's prefix that it has
 not consumed yet, runs one SQL file per output table over them, and commits each output table. Nothing else has
-to run first. A complete bundle is a manifest for the files source and a Pipeline that holds the destination and one stage under `transform`, side by side:
+to run first. A complete project is a manifest for the files source and a Pipeline that holds the destination and one stage under `transform`, side by side:
 
 ```text
 manifests/raw-orders/manifest.yaml
@@ -259,10 +259,10 @@ transform:
 ```
 
 - **What a stage reads.** `inputs` lists the streams, and is always written: it is never filled from `streams`. Each
-  input is a stream of this Pipeline (`stream: tickets`), or a stream of another Pipeline of the same bundle that
+  input is a stream of this Pipeline (`stream: tickets`), or a stream of another Pipeline of the same project that
   writes to the same destination store and prefix (`pipeline: customers-raw`, `stream: customers` and `as: crm_customers`).
   `stage: tickets-mask` with `table: tickets_masked` reads a table that another stage of the same file wrote. Each input is a relation named by `as`,
-  else by its stream. An input that is not in the bundle, does not select the stream, or is written elsewhere is refused
+  else by its stream. An input that is not in the project, does not select the stream, or is written elsewhere is refused
   with `CLY-STAGE-INPUT-ELSEWHERE`.
 - **Where it reads.** A stage reads the committed view of its Pipeline: the Pipeline's own `id`, its destination's
   store, its `output.prefix` and its format. The Pipeline must have committed first. The destination is `gcs` or
@@ -277,7 +277,7 @@ transform:
   <file>`, given the document that declares the stage, has moved them (see
   [Stages](../reference/output-contract.md#stages)). The run checks every output before it reads or queries anything.
 - **The stage id names the state.** The pointer is `pipelines/<stage id>/commit-pointer.json`, in the control store
-  of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the bundle
+  of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the project
   (`CLY-STAGE-ID-TAKEN`). Editing a stage does not change what identifies the extraction.
 
 `clyote run`, `clyote validate pipeline`, `clyote sample`, `clyote status`, `clyote show pipeline` and `clyote serve --rules` take one
@@ -293,7 +293,7 @@ A Pipeline whose source is a `view` or a `files` source (the sections above) hol
 then reads the source as it is, and its id may be the Pipeline's `id`. Its `inputs` name streams of that source, which
 the Pipeline selects in `streams`, and may not name another Pipeline. The schema of an input stream is optional: a stream
 item of `streams` may carry a `schema`, which `clyote validate` plans the SQL against when it is complete.
-Inside one bundle, a `view` Pipeline with a stage whose origin is another Pipeline of the bundle on the same store is
+Inside one project, a `view` Pipeline with a stage whose origin is another Pipeline of the project on the same store is
 refused with `CLY-STAGE-BELONGS-IN-ORIGIN`: the stage is written in the Pipeline it reads.
 
 ### `clyote run` runs the stages
@@ -430,7 +430,7 @@ clyote run orders-view.orders-view --idempotency-key "orders-view-${RUN_DATE}" -
 ```
 
 `run PIPELINE.STAGE` runs one stage over what is committed, without extracting. It takes the same document as `clyote run`: a Pipeline whose `source` and `destination` blocks name
-their manifests in the bundle. The Pipeline must hold a
+their manifests in the project. The Pipeline must hold a
 `transform` stage. A stage of a Pipeline that extracts writes to a `gcs` or `local` destination; a stage over a `files`
 or `view` source also writes to the other destinations [A transform stage](#a-transform-stage) lists, DuckDB among them.
 

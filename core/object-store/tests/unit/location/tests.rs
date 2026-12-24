@@ -5,6 +5,10 @@ fn a_refusal_prints_the_control_block_of_the_recorded_place() {
     let place = json!({"type": "gcs", "bucket": "records", "prefix": "teams/orders"});
     let (write, block) = write_block(Some(&place));
     assert!(write.contains("origin.control"), "{write}");
+    assert!(
+        write.contains("in the pipeline or in settings.yaml"),
+        "{write}"
+    );
     assert_eq!(
         block,
         "\ncontrol:\n  type: gcs\n  bucket: records\n  prefix: teams/orders"
@@ -27,5 +31,6 @@ fn a_refusal_prints_the_control_block_of_the_recorded_place() {
     // The records are beside the data: there is no block to write.
     let (write, block) = write_block(Some(&Value::Null));
     assert!(write.starts_with("remove the control block"), "{write}");
+    assert!(write.contains("settings.yaml"), "{write}");
     assert!(block.is_empty(), "{block}");
 }

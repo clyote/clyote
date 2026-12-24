@@ -32,7 +32,7 @@ pub(crate) enum ShowCommand {
         /// A manifest id `list manifests` shows, or a file.
         #[arg(id = "name", value_name = "MANIFEST")]
         target: String,
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`. Without it, the
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
         /// config location, else the current folder.
         #[arg(long)]
         dir: Option<PathBuf>,

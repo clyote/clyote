@@ -16,11 +16,11 @@ pub(crate) struct ListArgs {
 
 #[derive(Subcommand)]
 pub(crate) enum ListCommand {
-    /// List the pipeline files of the bundle, without contacting anything.
+    /// List the pipeline files of the project, without contacting anything.
     Pipelines(pipeline::list::ListArgs),
-    /// List the manifests this binary ships and the ones under the bundle's manifests folder.
+    /// List the manifests this binary ships and the ones under the project's manifests folder.
     Manifests {
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`. Without it, the
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
         /// config location, else the current folder.
         #[arg(long)]
         dir: Option<PathBuf>,

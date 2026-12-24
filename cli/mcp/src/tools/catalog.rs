@@ -102,7 +102,7 @@ macro_rules! command_tool {
 const DIR: Property = optional(
     "dir",
     Kind::Bundle,
-    "Bundle directory in the working directory, the default.",
+    "Project folder in the working directory, the default.",
 );
 const DESTINATION_PIPELINE: Property =
     required("pipeline", Kind::Pipeline(Use::Destination), PIPELINE);
@@ -254,7 +254,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle: that writes and uses the network.",
+        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the project: that writes and uses the network.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -330,7 +330,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "force",
                 Kind::Boolean,
-                "Replace the bundle's manifest that exists. Stored cursors are kept.",
+                "Replace the project's manifest that exists. Stored cursors are kept.",
             ),
             optional(
                 WRITE,
@@ -365,7 +365,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "transform_input",
                 Kind::Texts { max: 16 },
-                "What the stage reads: `STREAM`, `STAGE:TABLE` (another stage's table) or `PIPELINE:STREAM` (another Pipeline of the bundle), with `=AS` to name the relation. Default every selected stream.",
+                "What the stage reads: `STREAM`, `STAGE:TABLE` (another stage's table) or `PIPELINE:STREAM` (another Pipeline of the project), with `=AS` to name the relation. Default every selected stream.",
             ),
             optional(
                 "transform_table",
@@ -468,7 +468,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "list_pipelines",
         title: "",
-        description: "`clyote list pipelines`: the pipeline files of a bundle.",
+        description: "`clyote list pipelines`: the pipeline files of a project.",
         class: Class::Read,
         network: false,
         companion: None,
@@ -478,7 +478,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     },
     command_tool!(
         "list_manifests",
-        "`clyote list manifests`: the manifests Clyote ships and those of the bundle.",
+        "`clyote list manifests`: the manifests Clyote ships and those of the project.",
         Class::Read,
         false,
         None,

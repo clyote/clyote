@@ -444,7 +444,7 @@ impl Looked {
         }
         let copy = match bundle {
             Some(_) => String::new(),
-            None => format!("copy it to manifests/{id}/manifest.yaml of a bundle, then run "),
+            None => format!("copy it to manifests/{id}/manifest.yaml of a project, then run "),
         };
         let next = view::next_block(&format!(
             "{copy}{CLI} create pipeline {id} --source {id}{dir}{}",
@@ -486,7 +486,7 @@ impl Looked {
         let copy = if bundle.is_some() {
             String::new()
         } else {
-            format!("copy it to manifests/{id}/manifest.yaml of a bundle, then ")
+            format!("copy it to manifests/{id}/manifest.yaml of a project, then ")
         };
         let mut line = format!(
             "Wrote {shown}. Next: {copy}run `{CLI} create pipeline {id} --source {id}{dir}{}`.",

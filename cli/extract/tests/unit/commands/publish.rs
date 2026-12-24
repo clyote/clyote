@@ -62,12 +62,59 @@ fn a_person_reads_the_files_taken_and_left_out() {
         ]
     );
     assert_eq!(
-        report.outcome(),
-        "Nothing was written to s3://bucket (--plan)."
+        report.ending(),
+        ["Nothing was written to s3://bucket (--plan): nothing is published there yet."]
     );
     let json = report.to_json();
+    assert_eq!(json["compared_with"], Value::Null);
     assert_eq!(json["status"], "planned");
     assert_eq!(json["left_out"][0]["path"], "pipelines/data/");
+}
+
+#[test]
+fn a_plan_says_what_it_compared_with_and_a_publication_what_to_run_next() {
+    let mut report = Report {
+        location: "s3://bucket".to_owned(),
+        status: "planned",
+        compared_with: Some(3),
+        next: next_command("s3://bucket", None),
+        digest: "0123456789abcdef".to_owned(),
+        ..Report::default()
+    };
+    assert_eq!(
+        report.ending(),
+        ["Nothing was written to s3://bucket (--plan), compared with version 3."]
+    );
+    assert_eq!(report.to_json()["compared_with"], 3);
+    report.status = "published";
+    report.version = Some(4);
+    assert_eq!(
+        report.ending(),
+        [
+            "Version 4 (digest 0123456789ab) is now current at s3://bucket.",
+            "Next: clyote run <name> --config-location=s3://bucket",
+        ]
+    );
+    // The variable says it already.
+    assert_eq!(
+        next_command("s3://bucket", Some("s3://bucket")),
+        "clyote run <name>"
+    );
+    assert_eq!(
+        next_command(
+            "postgres://db/warehouse?username=a&password_secret=env:P",
+            None
+        ),
+        "clyote run <name> --config-location='postgres://db/warehouse?username=a&password_secret=env:P'"
+    );
+}
+
+#[test]
+fn a_missing_location_names_only_the_options_of_the_command() {
+    assert_eq!(
+        no_location("--config-location").message,
+        "no config location: give --config-location, or set CLYOTE_CONFIG_LOCATION."
+    );
 }
 
 #[test]

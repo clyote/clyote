@@ -9,7 +9,7 @@ pip install -r ../requirements-dbt.txt
 Then, in this folder:
 
 ```sh
-# 1. Load into a local directory, as Parquet.
+# 1. Load on this machine, as Parquet.
 clyote run pipelines/orders/pipeline.yaml
 
 # 2. Write the committed rows as plain files, one folder for each stream: export/orders/.
@@ -23,11 +23,11 @@ dbt build
 dbt show --select orders_by_day --limit 30
 ```
 
-Never let dbt read the destination's own folder (`pipelines/orders/data/`): it also holds files that are not committed or were replaced.
+Never let dbt read `control/`, Clyote's own store: it also holds objects that are not committed or were replaced. `data/orders/` has the committed rows as files too, but while a run replaces them a reader can see the old and the new ones. The export is one committed state.
 
 | File | What it holds |
 |---|---|
-| `pipelines/orders/pipeline.yaml` | One load, `full_refresh` with `overwrite`, into the `local` destination |
+| `pipelines/orders/pipeline.yaml` | One load, `full_refresh` with `overwrite`, into the `local` destination, without a `path` |
 | `manifests/shop/manifest.yaml` | The manifest of the example shop, with an example address |
 | `models/sources.yml` | The exported files as a source, a `unique` and `not_null` test, and a freshness rule on `_clyote_loaded_at` |
 | `models/stg_orders.sql`, `models/orders_by_day.sql` | The staging model and the summary table |

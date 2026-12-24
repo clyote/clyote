@@ -1,7 +1,7 @@
 //! Runs the commands and checks the documents of `docs/operations/run-locally.md` (the local
 //! directory sections) as they are written, on the default build, offline.
 //!
-//! The guide teaches one bundle, `target/local-guide`, with one Pipeline, `github-issues`, that has
+//! The guide teaches one project, `target/local-guide`, with one Pipeline, `github-issues`, that has
 //! a `local` destination block, and then a `transform` stage added to it. The test runs the `sh` blocks
 //! that need no network in a scratch directory with `sh -e`, and checks that each YAML and SQL block
 //! the guide shows is the file the command wrote. The blocks that send requests (`clyote run`) or
@@ -225,10 +225,7 @@ fn the_destination_block_commands_work_as_written_and_write_the_document_shown()
             .is_file()
     );
     assert!(
-        !scratch
-            .bundle()
-            .join("pipelines/github-issues/data")
-            .exists(),
+        !scratch.bundle().join("control").exists() && !scratch.bundle().join("data").exists(),
         "validate writes nothing"
     );
 }
@@ -248,11 +245,13 @@ fn the_path_codes_of_the_table_are_the_codes_validate_gives() {
     succeed_with_the_first_block(&scratch, section);
     let original = scratch.document(PIPELINE);
     let mut given = BTreeSet::new();
-    for changed in [
-        original.replace("\n      path: data/raw", ""),
-        original.replace("path: data/raw", "path: ../raw"),
-    ] {
-        assert_ne!(changed, original);
+    let relative = original.replace(
+        "      format: parquet\n",
+        "      format: parquet\n      path: ../raw\n",
+    );
+    assert_ne!(relative, original);
+    // The document as written has no `path`; the second one is refused for the `path` it has.
+    for changed in [original, relative] {
         let path = scratch.bundle().join(PIPELINE);
         fs::write(&path, changed).unwrap();
         // A relative `CLYOTE_CONFIG_DIR` names no root to derive a missing `path` from.
@@ -382,10 +381,7 @@ fn the_raw_run_commits_to_the_directory_the_guide_names() {
             .any(|line| line.starts_with("Run ") && line.ends_with(": succeeded")),
         "{stdout}"
     );
-    assert!(
-        scratch
-            .bundle()
-            .join("pipelines/github-issues/data/raw")
-            .is_dir()
-    );
+    for folder in ["control/github-issues", "data/github-issues/issues"] {
+        assert!(scratch.bundle().join(folder).is_dir(), "{folder}");
+    }
 }

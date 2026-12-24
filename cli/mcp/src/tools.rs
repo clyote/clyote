@@ -852,12 +852,9 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
             format!("{name} requires the {feature} feature in the installed executable."),
         ));
     }
-    if let Some(how) = config::not_started_for(&server.policy, tool.name) {
-        return refuse(Refusal::new(
-            guard::NOT_ALLOWED,
-            "",
-            format!("This server was not started for `{name}`. {how}"),
-        ));
+    if let Some((how, fix)) = config::not_started_for(&server.policy, tool.name) {
+        let message = format!("This server was not started for `{name}`. {how}");
+        return refuse(Refusal::new(guard::NOT_ALLOWED, "", message).with_hint(fix));
     }
     let class = tool.class_for(arguments);
     if class.has_effect() && !server.allow_effects {

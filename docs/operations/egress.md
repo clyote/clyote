@@ -62,7 +62,6 @@ extract:
   destination:
     manifest: local
     config:
-      path: data
       format: parquet
   streams:
     - name: orders
@@ -119,7 +118,6 @@ extract:
   destination:
     manifest: local
     config:
-      path: data
       format: parquet
   streams:
     - name: assets
@@ -203,7 +201,6 @@ extract:
   destination:
     manifest: local
     config:
-      path: data
       format: parquet
   streams:
     - name: orders

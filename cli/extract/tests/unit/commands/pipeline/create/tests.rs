@@ -779,3 +779,18 @@ fn a_refusal_of_several_lines_ends_with_its_last_line() {
         "{text}"
     );
 }
+
+#[test]
+fn the_next_commands_name_the_file_where_names_are_looked_up_elsewhere() {
+    let file = "pipelines/orders/pipeline.yaml";
+    let here = std::env::temp_dir();
+    let project = here.display().to_string();
+    for setting in [None, Some(project.as_str())] {
+        let (target, why) = told::called(setting, &here, "orders", file);
+        assert_eq!((target, why), ("orders", None), "{setting:?}");
+    }
+    let (target, why) = told::called(Some("gs://example-bucket/config"), &here, "orders", file);
+    assert_eq!(target, file);
+    let why = why.unwrap();
+    assert!(why.starts_with("CLYOTE_CONFIG_LOCATION"), "{why}");
+}

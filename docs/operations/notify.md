@@ -23,7 +23,6 @@ extract:
     manifest: local
     config:
       format: parquet
-      path: data
   streams:
     - name: orders
       sync_mode: full_refresh

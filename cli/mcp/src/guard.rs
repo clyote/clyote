@@ -651,7 +651,7 @@ fn bundle(
         return Err(Refusal::new(
             ARGUMENT_INVALID,
             at,
-            "The bundle directory must exist.",
+            "The project directory must exist.",
         ));
     }
     let listing_pipelines = tool.name == "list_pipelines";
@@ -667,7 +667,7 @@ fn bundle(
             Refusal::new(
                 ARGUMENT_INVALID,
                 at,
-                "The bundle catalog could not be read.",
+                "The project catalog could not be read.",
             )
         };
         for entry in catalog.read_dir().map_err(|_| unreadable())? {

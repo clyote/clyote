@@ -393,6 +393,7 @@ fn a_run_reads_one_version_while_another_is_published() {
     let first = publish(&project, &location);
     assert_eq!(first["status"], "published", "{first}");
     assert_eq!(first["version"], 1, "{first}");
+    assert_eq!(first["compared_with"], Value::Null, "{first}");
     let again = publish(&project, &location);
     assert_eq!(again["status"], "unchanged", "{again}");
     assert_eq!(again["version"], 1, "{again}");
@@ -410,6 +411,13 @@ fn a_run_reads_one_version_while_another_is_published() {
         panic!("the run did not reach the source: {}", rendered(&output));
     }
     project.edit("second");
+    let planned = document(&clyote(
+        &project.root,
+        &["publish", "config", "--to", &location, "--plan", "--json"],
+    ));
+    assert_eq!(planned["status"], "planned", "{planned}");
+    assert_eq!(planned["version"], Value::Null, "{planned}");
+    assert_eq!(planned["compared_with"], 1, "{planned}");
     let second = publish(&project, &location);
     assert_eq!(second["version"], 2, "{second}");
     release.send(()).expect("the source waits");

@@ -14,6 +14,7 @@ use clyote_runtime::config_location::{
     self, LOCATION_INVALID, Location, Refusal, refusal_of, short,
 };
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::pipeline_arg::shell_word;
 use clyote_runtime::{consent, outln, table};
 use serde_json::{Value, json};
 
@@ -46,7 +47,7 @@ struct ConfigArgs {
     /// the config location.
     #[arg(long, value_name = "LOCATION")]
     to: Option<String>,
-    /// The bundle: the directory that holds `manifests/` and `pipelines/`.
+    /// The project: the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".")]
     dir: PathBuf,
     /// Make an older version the current one again, without reading the project.
@@ -89,6 +90,10 @@ struct Report {
     /// `planned`, `published` or `unchanged`.
     status: &'static str,
     version: Option<u64>,
+    /// The version that was current when the command compared; `None` when nothing was published.
+    compared_with: Option<u64>,
+    /// The command that runs a pipeline of what was published.
+    next: String,
     digest: String,
     files: Vec<String>,
     changes: Changes,
@@ -103,6 +108,7 @@ impl Report {
             "location": self.location,
             "status": self.status,
             "version": self.version,
+            "compared_with": self.compared_with,
             "digest": self.digest,
             "files": self.files,
             "added": self.changes.added,
@@ -176,8 +182,39 @@ impl Report {
                 "Version {number} (digest {digest}) at {location} holds these files already: \
                  nothing was written."
             ),
-            _ => format!("Nothing was written to {location} (--plan)."),
+            _ => match self.compared_with {
+                Some(current) => format!(
+                    "Nothing was written to {location} (--plan), compared with version {current}."
+                ),
+                None => format!(
+                    "Nothing was written to {location} (--plan): nothing is published there yet."
+                ),
+            },
         }
+    }
+
+    /// What a person reads at the end: what was done, then, after a publication, the command
+    /// that reads it.
+    fn ending(&self) -> Vec<String> {
+        let mut lines = vec![self.outcome()];
+        if self.status != "planned" {
+            lines.push(format!("Next: {}", self.next));
+        }
+        lines
+    }
+}
+
+/// The command that runs a pipeline of what was published at `location`, as `location` was
+/// written. `variable` is what the environment says already, which needs no option.
+fn next_command(location: &str, variable: Option<&str>) -> String {
+    let cli = clyote_core::product::command::CLI;
+    if variable == Some(location) {
+        format!("{cli} run <name>")
+    } else {
+        format!(
+            "{cli} run <name> --config-location={}",
+            shell_word(location)
+        )
     }
 }
 
@@ -192,25 +229,43 @@ fn store_refused(error: &StoreError, at: &Location, json: bool) -> ExitCode {
     })
 }
 
-/// The location `text` names, else the config location, and its store.
-fn open(to: Option<&str>) -> Result<(Location, Box<dyn ConfigStore>), Refusal> {
+/// That no location was given, with the `options` the command takes for one.
+fn no_location(options: &str) -> Refusal {
+    Refusal::new(
+        LOCATION_INVALID,
+        format!(
+            "no config location: give {options}, or set {}.",
+            env::CONFIG_LOCATION
+        ),
+    )
+}
+
+/// A location as it was written, and its store.
+struct Opened {
+    text: String,
+    location: Location,
+    store: Box<dyn ConfigStore>,
+}
+
+/// The location `to` names, else the config location. `options` names the options the command
+/// takes for it.
+fn open(to: Option<&str>, options: &str) -> Result<Opened, Refusal> {
     let text = to
         .map(str::to_owned)
         .or_else(config_location::setting)
-        .ok_or_else(|| {
-            Refusal::new(
-                LOCATION_INVALID,
-                format!(
-                    "no config location: give --to or --config-location, or set {}.",
-                    env::CONFIG_LOCATION
-                ),
-            )
-        })?;
+        .ok_or_else(|| no_location(options))?;
     let location =
         Location::parse(&text).map_err(|message| Refusal::new(LOCATION_INVALID, message))?;
     let store = config_location::open_store(&location)?;
-    Ok((location, store))
+    Ok(Opened {
+        text,
+        location,
+        store,
+    })
 }
+
+/// The options of `publish config` for a location.
+const PUBLISH_OPTIONS: &str = "--to or --config-location";
 
 pub(crate) fn run(args: PublishArgs, json: bool) -> ExitCode {
     let PublishCommand::Config(args) = args.command;
@@ -223,7 +278,9 @@ pub(crate) fn run(args: PublishArgs, json: bool) -> ExitCode {
             if json {
                 outln!("{}", report.to_json());
             } else {
-                outln!("{}", report.outcome());
+                for line in report.ending() {
+                    outln!("{line}");
+                }
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -252,7 +309,11 @@ fn agreed(
 }
 
 fn publish(args: &ConfigArgs, json: bool) -> Result<Report, ExitCode> {
-    let (location, mut store) = open(args.to.as_deref()).map_err(|refusal| refusal.exit(json))?;
+    let Opened {
+        text,
+        location,
+        mut store,
+    } = open(args.to.as_deref(), PUBLISH_OPTIONS).map_err(|refusal| refusal.exit(json))?;
     let collected = files::collect(&args.dir)
         .map_err(|message| Refusal::new(FILE_REFUSED, message).exit(json))?;
     validate(&collected.files, json)?;
@@ -266,6 +327,8 @@ fn publish(args: &ConfigArgs, json: bool) -> Result<Report, ExitCode> {
         location: location.to_string(),
         status: "planned",
         version: current.as_ref().map(|current| current.version.number),
+        compared_with: current.as_ref().map(|current| current.version.number),
+        next: next_command(&text, std::env::var(env::CONFIG_LOCATION).ok().as_deref()),
         digest: digest(&collected.files),
         files: collected.files.keys().cloned().collect(),
         changes: changes(
@@ -315,7 +378,11 @@ fn publish(args: &ConfigArgs, json: bool) -> Result<Report, ExitCode> {
 
 /// `--version N`: an older version is made current, with the rule of a publication.
 fn roll_back(args: &ConfigArgs, number: u64, json: bool) -> Result<Report, ExitCode> {
-    let (location, mut store) = open(args.to.as_deref()).map_err(|refusal| refusal.exit(json))?;
+    let Opened {
+        text,
+        location,
+        mut store,
+    } = open(args.to.as_deref(), PUBLISH_OPTIONS).map_err(|refusal| refusal.exit(json))?;
     let refused = |error: StoreError| store_refused(&error, &location, json);
     let versions = store.versions().map_err(refused)?;
     let wanted: &Version = versions
@@ -327,6 +394,8 @@ fn roll_back(args: &ConfigArgs, number: u64, json: bool) -> Result<Report, ExitC
         location: location.to_string(),
         status: "unchanged",
         version: Some(number),
+        compared_with: current.map(|version| version.number),
+        next: next_command(&text, std::env::var(env::CONFIG_LOCATION).ok().as_deref()),
         digest: wanted.digest.clone(),
         ..Report::default()
     };
@@ -454,7 +523,11 @@ fn wrong_settings(folder: &Path) -> Option<clyote_core::ValidationFailure> {
 
 /// `clyote list config-versions`.
 pub(crate) fn list_versions(json: bool) -> ExitCode {
-    let (location, mut store) = match open(None) {
+    let Opened {
+        location,
+        mut store,
+        ..
+    } = match open(None, "--config-location") {
         Ok(opened) => opened,
         Err(refusal) => return refusal.exit(json),
     };
