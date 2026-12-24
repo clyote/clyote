@@ -758,6 +758,24 @@ fn printed_columns(names: &[String], sql: &str, at_terminal: bool) -> Vec<usize>
     }
 }
 
+/// Replaces each record that is stored whole by its own keys, and returns the columns they have;
+/// `columns` when no record is.
+fn unpack(records: &mut [Value], columns: Vec<String>) -> Vec<String> {
+    let mut found = Vec::new();
+    for record in records.iter_mut() {
+        let std::borrow::Cow::Owned(row) = table::unpacked(record) else {
+            continue;
+        };
+        for key in row.as_object().into_iter().flat_map(|row| row.keys()) {
+            if !found.contains(key) {
+                found.push(key.clone());
+            }
+        }
+        *record = row;
+    }
+    if found.is_empty() { columns } else { found }
+}
+
 fn print(args: &QueryArgs, sql: &str, found: Found, console: &mut dyn Console) -> u8 {
     let person = !args.json && table::at_terminal();
     let names: Vec<String> = found
@@ -766,7 +784,7 @@ fn print(args: &QueryArgs, sql: &str, found: Found, console: &mut dyn Console) -
         .flat_map(|schema| schema.fields().iter().map(|field| field.name().clone()))
         .collect();
     let keep = printed_columns(&names, sql, person);
-    let columns: Vec<String> = keep.iter().map(|&index| names[index].clone()).collect();
+    let mut columns: Vec<String> = keep.iter().map(|&index| names[index].clone()).collect();
     let mut seen = BTreeSet::new();
     if let Some(twice) = columns.iter().find(|name| !seen.insert(name.as_str())) {
         return refuse(
@@ -815,6 +833,11 @@ fn print(args: &QueryArgs, sql: &str, found: Found, console: &mut dyn Console) -
             .to_string(),
         );
         return EXIT_SUCCESS;
+    }
+    // A stream with no declared columns: a person who named none of the writer's columns reads
+    // the keys of each row, not the columns it is stored in.
+    if !sql.to_lowercase().contains(CLYOTE_COLUMN_PREFIX) {
+        columns = unpack(&mut records, columns);
     }
     console.out(&if truncated {
         format!("{rows} row(s), the first {}.", records.len())

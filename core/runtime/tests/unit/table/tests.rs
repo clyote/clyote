@@ -126,3 +126,18 @@ fn a_table_schema_is_one_line_for_each_column() {
         ]
     );
 }
+
+#[test]
+fn a_row_stored_whole_shows_the_keys_it_has() {
+    let stored = json!({
+        "_clyote_raw_id": "a",
+        "_clyote_record_json": "{\"id\":1,\"name\":\"ada\"}",
+    });
+    let (columns, rows) = of_records(&[&stored]);
+    assert_eq!(columns, strings(&["id", "name"]));
+    assert_eq!(rows, [strings(&["1", "ada"])]);
+    // A record with a column of its own is as it is, and the writer's columns are left out.
+    let own = json!({"id": 2, "_clyote_record_json": "{\"other\":1}"});
+    let (columns, _) = of_records(&[&own]);
+    assert_eq!(columns, strings(&["id"]));
+}
