@@ -139,3 +139,21 @@ fn a_command_started_with_a_kind_names_the_help_of_the_kind() {
     assert_eq!(said["help"], serde_json::json!(["pipeline"]), "{said}");
     assert_eq!(said["help_command"], "clyote help pipeline", "{said}");
 }
+
+#[test]
+fn zero_pages_and_zero_seconds_are_refused_as_arguments() {
+    let dir = bundle("zero");
+    for (args, option) in [
+        (
+            &["check", "shop", "--timeout-seconds", "0"][..],
+            "--timeout-seconds",
+        ),
+        (&["sample", "shop", "--pages", "0"], "--pages"),
+    ] {
+        let (code, text) = answer(&dir, args);
+        assert_eq!(code, Some(64), "{args:?}: {text}");
+        assert!(text.contains(option), "{args:?}: {text}");
+        // Refused before the source is asked: its host would be named otherwise.
+        assert!(!text.contains("nothing-here"), "{args:?}: {text}");
+    }
+}

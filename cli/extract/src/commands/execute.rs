@@ -54,7 +54,12 @@ pub(crate) struct SampleArgs {
     #[command(flatten)]
     pub(crate) execution: ExecutionArgs,
     /// Pages to read from each stream.
-    #[arg(long, value_name = "N", default_value_t = 1)]
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = 1,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
+    )]
     pages: usize,
     /// Print the first N records read. Records can hold personal data.
     #[arg(long, value_name = "N")]

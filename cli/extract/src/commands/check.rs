@@ -17,7 +17,7 @@ pub(crate) struct CheckArgs {
     #[command(flatten)]
     pub(crate) execution: ExecutionArgs,
     /// Seconds the check of the destination may take.
-    #[arg(long, default_value_t = 30)]
+    #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..))]
     timeout_seconds: u64,
     /// Check one side only.
     #[arg(long, value_enum, value_name = "SIDE")]
