@@ -65,6 +65,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - `clyote help ops clean` and the other commands of `ops`, `enrich` and `mcp` print their help, the same as with `--help`; before, they were refused, and `help ops` showed options that `ops` refuses. `help --json` names those options in `refused_global_arguments`.
 - `clyote reset state --json` answers in JSON, on success, with `--plan` and on a refusal; before, it answered in text.
 - `clyote remove pipeline` answers an unknown name, or a part such as `orders.items`, with exit code 64, and `clyote reset state` with no `--yes` and no terminal exits 64 and names `--yes`; before, both exited 2.
+- The help of `clyote enrich ledger release` names `clyote run --with-enrich`, not `enrich run`, which is gone.
 - The progress line and the events of a run name the stream that was read when a stream before it in the manifest is not selected. Before, they gave its number, or the name of another stream.
 - A run into DuckDB names the committed table as a query takes it, `clyote_orders`; before, it printed `clyote.clyote_orders`, a schema the file does not have.
 - The result of `run` says what was read where the stream holds more: `755 records` after reading one record is now `1 record read, 755 in the table` (or `in the files written`).

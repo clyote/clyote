@@ -152,7 +152,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `clyote enrich run` prints it on standard error when it starts"
+          "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `clyote run --with-enrich` prints it on standard error when it starts"
         },
         {
           "long": "--plan",

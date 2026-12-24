@@ -559,7 +559,7 @@ pub fn ledger(command: &LedgerCommand) -> ExitCode {
 #[derive(clap::Args, Clone)]
 pub struct ReleaseArgs {
     /// The ledger entry whose reservations are taken back: the name of its record, without `.json`,
-    /// as `clyote enrich run` prints it on standard error when it starts.
+    /// as `clyote run --with-enrich` prints it on standard error when it starts.
     #[arg(long, value_name = "ID")]
     pub entry: String,
     /// Say how many tokens would be released, and write nothing.
