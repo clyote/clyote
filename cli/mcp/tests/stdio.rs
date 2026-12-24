@@ -3793,6 +3793,20 @@ fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
             "{allowed}: {reply}"
         );
     }
+    // A Pipeline written as one file is listed by `list_pipelines` when it is on the list, as
+    // itself or through a link to one that is.
+    let reply = session.call("list_pipelines", json!({"dir": "."}));
+    let paths: Vec<&str> = reply["structuredContent"]["output"]["pipelines"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"))
+        .iter()
+        .filter_map(|entry| entry["path"].as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        ["pipelines/alias.yaml", "pipelines/pipeline.yaml"],
+        "{reply}"
+    );
     for refused in ["pipelines/other-pipeline.yaml", "pipelines/sneaky.yaml"] {
         for (tool, arguments) in [
             ("validate", json!({"pipeline": refused})),

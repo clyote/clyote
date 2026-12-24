@@ -44,13 +44,12 @@ impl SubjectArgs {
     /// `--pipeline` as other commands read it: a file, or the name of a pipeline, looked up in
     /// the bundle of `--dir` first.
     pub(crate) fn name_pipeline(&mut self, command: &str, json: bool) -> Result<(), ExitCode> {
-        use clyote_runtime::pipeline_arg::{PIPELINES, resolve_flag};
+        use clyote_runtime::pipeline_arg::{PIPELINES, pipelines_in, resolve_flag};
         // Without the option the manifest is what was named; no pipeline is picked for it.
         let Some(typed) = self.pipeline.as_deref().and_then(Path::to_str) else {
             return Ok(());
         };
-        let in_bundle = self.dir.join(PIPELINES).join(typed).join("pipeline.yaml");
-        if !typed.contains(['/', std::path::MAIN_SEPARATOR]) && in_bundle.is_file() {
+        if let Some(in_bundle) = pipelines_in(&self.dir.join(PIPELINES)).remove(typed) {
             self.pipeline = Some(in_bundle);
             return Ok(());
         }
@@ -109,11 +108,13 @@ fn not_found(message: String) -> String {
 
 /// The Pipelines of the bundle whose source is the manifest `id`, sorted.
 fn readers(dir: &Path, id: &str) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = std::fs::read_dir(dir.join("pipelines"))
+    let folder = dir.join("pipelines");
+    let mut found: Vec<PathBuf> = std::fs::read_dir(&folder)
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| entry.path().join("pipeline.yaml"))
+        .chain(clyote_runtime::pipeline_arg::flat_pipelines(&folder).into_values())
         .filter(|file| {
             read_document_value(file, "pipeline")
                 .is_ok_and(|document| document["source"]["manifest"].as_str() == Some(id))

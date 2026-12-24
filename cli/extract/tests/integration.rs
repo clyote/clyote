@@ -20,6 +20,8 @@ mod auth_easy;
 mod commands_by_noun;
 #[path = "companion_forwarding.rs"]
 mod companion_forwarding;
+#[path = "config_location.rs"]
+mod config_location;
 #[path = "deployment_contract.rs"]
 mod deployment_contract;
 #[path = "destination_refusals.rs"]

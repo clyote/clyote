@@ -674,7 +674,18 @@ fn bundle(
             let entry = entry.map_err(|_| unreadable())?;
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            let relative = format!("{folder}/{name}/{leaf}");
+            // `list pipelines` reads a Pipeline written as one file too.
+            let flat = listing_pipelines
+                && !name.starts_with('.')
+                && [".yaml", ".yml", ".json"]
+                    .iter()
+                    .any(|extension| name.ends_with(extension))
+                && !entry.path().is_dir();
+            let relative = if flat {
+                format!("{folder}/{name}")
+            } else {
+                format!("{folder}/{name}/{leaf}")
+            };
             let path = workdir.inside(&dir, &relative, at)?;
             if path.is_file() {
                 not_the_audit_log(server, path.to_str().unwrap_or_default(), at)?;
@@ -1049,7 +1060,17 @@ fn other_pipelines(
         .enumerate()
     {
         let argument = format!("{}/{index}", pointer(name));
-        let file = pipeline_file(server, text, &argument)?;
+        let file = if is_file_spelling(&server.workdir, text) {
+            text.to_owned()
+        } else if clyote_core::valid_document_id(text) {
+            pipeline_file(server, text, &argument)?
+        } else {
+            return Err(Refusal::new(
+                ARGUMENT_INVALID,
+                &argument,
+                "Give the id of a Pipeline under pipelines/, or its file.",
+            ));
+        };
         not_the_audit_log(server, &file, &argument)?;
         let path = server.workdir.file(&file, &argument)?;
         for usage in uses(tool, arguments, Use::Destination) {
@@ -1576,15 +1597,11 @@ mod tests {
         ] {
             assert_eq!(allows(entry, &named), allowed, "{entry}");
         }
-        // A block that names no schema takes the one the block itself takes.
+        // A block that names no schema takes the one of control records.
         let unnamed = block(None);
         assert!(allows("db/production", &unnamed));
-        let schema = clyote_core::destinations::ControlLocation::parse(&unnamed["config"])
-            .unwrap()
-            .unwrap()
-            .database_schema()
-            .to_owned();
-        assert!(allows(&format!("db/production/{schema}"), &unnamed));
+        assert!(allows("db/production/clyote", &unnamed));
+        assert!(!allows("db/production/public", &unnamed));
     }
 
     #[test]

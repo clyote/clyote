@@ -162,7 +162,7 @@ for test in an_incremental_stream_keeps_its_cursor_in_postgres of_two_competing_
 done
 # cli/clyote/tests/config_postgres.rs: a project published to this server with `publish config` and
 # run from there.
-for test in a_run_reads_one_version_while_another_is_published of_two_publishers_at_once_the_second_is_refused a_connection_lost_in_a_publication_leaves_a_whole_version_or_none a_reader_reads_without_write_access_and_a_publisher_needs_only_the_listed_rights a_certificate_nobody_signed_is_refused a_password_in_the_address_is_refused_before_anything_connects; do
+for test in a_run_reads_one_version_while_another_is_published of_two_publishers_at_once_the_second_is_refused a_connection_lost_in_a_publication_leaves_a_whole_version_or_none a_reader_reads_without_write_access_and_a_publisher_needs_only_the_listed_rights a_certificate_nobody_signed_is_refused a_password_in_the_address_is_refused_before_anything_connects a_pipeline_written_as_one_file_is_published_and_run_by_its_name; do
   check config "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$control_features" --test integration "config_postgres::$test" -- --ignored --exact --nocapture
 done
 # A Clyote Transform stage and a Clyote Enrich stage write a table of their own on PostgreSQL, and the

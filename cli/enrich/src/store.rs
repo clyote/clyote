@@ -4,7 +4,7 @@
 //! objects of each output table, and what `clyote enrich` keeps beside them: the result cache and the taxonomy
 //! locks. `clyote enrich`'s own records lie in the destination's control area,
 //! `[<prefix>/]_clyote/control/enrich/`, as the layout rules name control records, so a reader
-//! pointed at `raw/` never meets them.
+//! pointed at the published data (`data/`, or `raw/`) never meets them.
 //!
 //! - `<hidden>/control/enrich/shared/cache/<operation>/<result_id>.json`: one paid result, written
 //!   create-only. The name is the content (see `clyote_enrich::result_id`), not the pipeline, so a new

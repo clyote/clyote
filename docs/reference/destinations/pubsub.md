@@ -91,7 +91,7 @@ A run that finds a cursor reads the source from it. A run with no new records mo
 
 **Experimental.** It has run against a disposable PostgreSQL server in the tests, with a stand-in for the source and the topic. It has not been run against a managed server.
 
-The `control` block can name a PostgreSQL server. The records are then rows of the table `clyote_control_objects` in the schema you name. The schema and the table are created when they are not there. The build needs the `postgres-destination` feature.
+The `control` block can name a PostgreSQL server. The records are then rows of the table `clyote_control_objects` in the schema `clyote`, or in the one `target_schema` names. The schema and the table are created when they are not there. The build needs the `postgres-destination` feature.
 
 | Setting | Required | Description |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ The `control` block can name a PostgreSQL server. The records are then rows of t
 | `port` | No | Default 5432. |
 | `database` | Yes | The database. |
 | `username` | Yes | The role. |
-| `target_schema` | No | The schema of the control table. Default `public`. |
+| `target_schema` | No | The schema of the control table. Default `clyote`, where [published configuration](../../operations/clyote-config-outside-image.md) goes too. A `postgres` destination has its own default, `public`. |
 | `ssl_mode` | No | `verify-full` (default), or `disable` for a server on this machine only. |
 | `connect_timeout_seconds` | No | 1 to 60. Default 10. |
 | `statement_timeout_seconds` | No | 1 to 3600. Default 30. It also bounds the wait for a lock. |
@@ -141,11 +141,11 @@ extract:
 - The lease and the pointer follow the same rule as in an object store: a write names the generation of the row it read, and only one of two writers changes it. When the answer to a write is lost, the run reads the row back.
 - The connection carries only control records. It is checked before each call and opened again when the server or the network closed it.
 - `status`, `show state`, `show run`, `reset state`, `ops migrate` and `serve` readiness open the same server, so they need the same secret.
-- The role needs to read, insert, update and delete rows of the control table. It also needs the right to create the schema or the table when they do not exist. Once the table is there, these rights are enough:
+- The role needs to read, insert, update and delete rows of the control table. It also needs the right to create the schema or the table when they do not exist. With both there, these grants are enough:
 
 ```sql
-GRANT USAGE ON SCHEMA clyote_control TO clyote;
-GRANT SELECT, INSERT, UPDATE, DELETE ON clyote_control.clyote_control_objects TO clyote;
+GRANT USAGE ON SCHEMA clyote TO clyote_run;
+GRANT SELECT, INSERT, UPDATE, DELETE ON clyote.clyote_control_objects TO clyote_run;
 ```
 
 - Rows are deleted when the run index is collected and when a replacing repair drops its list of replaced files. Without the right to delete, those commands fail.
