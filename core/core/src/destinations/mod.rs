@@ -147,6 +147,12 @@ pub trait DestinationContract: Send + Sync {
         None
     }
 
+    /// The setting that names a database file on this machine, for an adapter that writes one:
+    /// what `create pipeline` tells Git to ignore.
+    fn database_file_setting(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Every field the destination document may contain.
     fn allowed_fields(&self) -> &'static [&'static str];
 

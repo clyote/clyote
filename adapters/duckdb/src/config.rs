@@ -266,6 +266,10 @@ impl DestinationContract for DuckDbDestinationContract {
         )
     }
 
+    fn database_file_setting(&self) -> Option<&'static str> {
+        Some("path")
+    }
+
     fn allowed_fields(&self) -> &'static [&'static str] {
         SUPPORTED_FIELDS
     }

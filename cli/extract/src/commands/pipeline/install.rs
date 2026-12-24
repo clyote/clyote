@@ -1,9 +1,10 @@
 //! Reject collisions, install the complete tree, and roll back a failed installation.
 //! [`Stage`] is the scratch folder a manifest is drafted in.
 use super::Files;
+use serde_json::Value;
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 pub(super) struct Stage(pub(super) PathBuf);
@@ -86,12 +87,71 @@ pub(super) fn with_lines(existing: &[u8], wanted: &[String]) -> Vec<u8> {
     out
 }
 
+/// The `.gitignore` lines for the DuckDB database at `path` of the Pipeline `id` in the project
+/// `root`, with its write-ahead log and spill folder; a relative path is beside the Pipeline. None
+/// where the lines of every project cover it, or the file is outside the project.
+pub(super) fn database_ignores(root: &Path, id: &str, path: &str) -> Vec<String> {
+    let written = Path::new(path);
+    let inside = if written.is_absolute() {
+        std::path::absolute(root)
+            .ok()
+            .and_then(|root| written.strip_prefix(root).ok().map(Path::to_path_buf))
+    } else {
+        (!path.starts_with('~')).then(|| Path::new("pipelines").join(id).join(written))
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for component in inside.iter().flat_map(|inside| inside.components()) {
+        match component {
+            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
+            Component::ParentDir if parts.pop().is_none() => return Vec::new(),
+            _ => {}
+        }
+    }
+    let covered = match parts.as_slice() {
+        [] => true,
+        [first, _, rest @ ..] if first == "pipelines" => match rest {
+            [file] => file.ends_with(".duckdb"),
+            [folder, _, ..] => folder == "data",
+            [] => false,
+        },
+        _ => false,
+    };
+    if covered {
+        return Vec::new();
+    }
+    // A pattern of one part matches in every folder: the slash keeps it to the root.
+    let mut pattern = if parts.len() == 1 { "/" } else { "" }.to_owned();
+    for character in parts.join("/").chars() {
+        if matches!(character, '\\' | '*' | '?' | '[' | ' ') {
+            pattern.push('\\');
+        }
+        pattern.push(character);
+    }
+    ["", ".wal", ".tmp/"]
+        .map(|end| format!("{pattern}{end}"))
+        .to_vec()
+}
+
+/// Whether the `product.lock` `existing` was written by an earlier release for the same documents
+/// as `lock`, the one of this release. Its `schemas/` and its lock are then written again.
+pub(super) fn from_an_earlier_release(existing: &Value, lock: &Value) -> bool {
+    let release = |lock: &Value| -> Option<Vec<u64>> {
+        let version = lock["clyote_version"].as_str()?.split(['-', '+']).next()?;
+        version.split('.').map(|part| part.parse().ok()).collect()
+    };
+    existing["api_version"] == lock["api_version"]
+        && existing["clyote_version"] != lock["clyote_version"]
+        && matches!((release(existing), release(lock)), (Some(old), Some(new)) if old <= new)
+}
+
 /// `ids` are the pipeline folders this run creates (the pipeline and, with `--kind transform`, its `clyote-transform` one).
+/// With `upgraded`, the `schemas/` of an earlier release are replaced.
 pub(super) fn preflight(
     root: &Path,
     files: &Files,
     ids: &[&str],
     force: bool,
+    upgraded: bool,
 ) -> Result<(), String> {
     for id in ids {
         let pipeline = PathBuf::from(format!("pipelines/{id}"));
@@ -112,7 +172,12 @@ pub(super) fn preflight(
             let previous = fs::read(path).map_err(|_| "existing output could not be read")?;
             // `product.lock` and `.gitignore` are completed, never replaced.
             let completed = [Path::new("product.lock"), Path::new(".gitignore")];
-            if previous != *bytes && !completed.contains(&relative.as_path()) && !force {
+            let generated = upgraded && relative.starts_with("schemas");
+            if previous != *bytes
+                && !completed.contains(&relative.as_path())
+                && !generated
+                && !force
+            {
                 return Err(format!(
                     "{} already exists with different content; use --force to replace it",
                     relative.display()
@@ -142,7 +207,8 @@ pub(super) fn publish(root: &Path, files: &Files) -> Result<(), String> {
                 .parent()
                 .unwrap()
                 .ancestors()
-                .take_while(|parent| !parent.exists())
+                // The parent of a relative `NAME` is the empty path: the current directory.
+                .take_while(|parent| !parent.as_os_str().is_empty() && !parent.exists())
                 .map(Path::to_path_buf)
                 .collect();
             missing.reverse();
