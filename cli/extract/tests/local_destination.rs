@@ -215,6 +215,13 @@ fn run_without_path(
     api_port: u16,
     adjust: impl FnOnce(&mut Command),
 ) -> Output {
+    run_documents(&documents_without_path(workspace, api_port), adjust)
+}
+
+/// The arguments of the run of [`run_without_path`], with its documents written in a folder that
+/// no other call writes in.
+#[cfg(unix)]
+fn documents_without_path(workspace: &Workspace, api_port: u16) -> Vec<String> {
     let source = workspace.write("source.yaml", &api_source(api_port));
     let pipeline = workspace.write(
         "pipeline.yaml",
@@ -226,8 +233,7 @@ fn run_without_path(
         "destination.yaml",
         &format!("type: local\nformat: parquet\nwrite_mode: overwrite\nschema: {ITEM_SCHEMA}\n"),
     );
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
-    command.args(document_args::expand(&[
+    document_args::expand(&[
         "run".to_owned(),
         "--json".to_owned(),
         "--source".to_owned(),
@@ -236,7 +242,13 @@ fn run_without_path(
         pipeline.to_string_lossy().into_owned(),
         "--destination".to_owned(),
         destination.to_string_lossy().into_owned(),
-    ]));
+    ])
+}
+
+#[cfg(unix)]
+fn run_documents(args: &[String], adjust: impl FnOnce(&mut Command)) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
+    command.args(args);
     adjust(&mut command);
     command.output().expect("run clyote")
 }
@@ -287,7 +299,8 @@ fn a_table_follows_the_commit_and_the_next_run_repairs_it() {
     let configured = |command: &mut Command| {
         command.env("CLYOTE_CONFIG_DIR", &root);
     };
-    let output = run_without_path(&workspace, api.port, |command| {
+    let documents = documents_without_path(&workspace, api.port);
+    let output = run_documents(&documents, |command| {
         configured(command);
         command.env("CLYOTE_TEST_ABORT_AT", "before_flat_parts");
     });
@@ -295,13 +308,25 @@ fn a_table_follows_the_commit_and_the_next_run_repairs_it() {
     assert!(root.join("control/local-test/objects").is_dir());
     assert!(table_files(&table).is_empty(), "{}", rendered(&output));
 
-    succeeded(&run_without_path(&workspace, api.port, configured));
+    succeeded(&run_documents(&documents, configured));
     assert_eq!(table_files(&table), ["part-00000000.parquet"]);
 
     // A person's file stays through the replacement of the view.
     std::fs::write(table.join("notes.txt"), "mine").unwrap();
     *api.rows.lock().unwrap() = vec![row(2, "b", "2026-01-03T00:00:00Z")];
-    succeeded(&run_without_path(&workspace, api.port, configured));
+    succeeded(&run_documents(&documents, configured));
+    assert_eq!(table_files(&table), ["notes.txt", "part-00000001.parquet"]);
+
+    // The same id in another folder is another Pipeline to a root that any folder shares.
+    let requests = api.request_count();
+    let output = run_without_path(&workspace, api.port, configured);
+    assert_eq!(output.status.code(), Some(2), "{}", rendered(&output));
+    assert!(
+        rendered(&output).contains("CLY-DESTINATION-STORE-SHARED"),
+        "{}",
+        rendered(&output)
+    );
+    assert_eq!(api.request_count(), requests, "nothing was read");
     assert_eq!(table_files(&table), ["notes.txt", "part-00000001.parquet"]);
 }
 
