@@ -15,8 +15,6 @@ use std::sync::Once;
 
 /// The folder of the configuration bundle below a root.
 const CONFIG: &str = "config";
-/// The folder of a project that holds its Pipelines.
-const PIPELINES: &str = "pipelines";
 
 /// What the environment says about where the folders are. A variable that is empty is unset.
 #[derive(Clone, Debug, Default)]

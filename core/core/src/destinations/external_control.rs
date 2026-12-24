@@ -47,7 +47,7 @@ pub const CONTROL_SECRET_FIELD: &str = "control_secret";
 const DATABASE_PORT: u64 = 5432;
 
 /// The schema of a `control` block in a database that names none: the one published
-/// configuration takes too. A `postgres` destination has its own default.
+/// configuration takes too. A database destination has a default of its own.
 pub const CONTROL_DATABASE_SCHEMA: &str = crate::product::NAME;
 
 /// The time one call to the control store may take.
