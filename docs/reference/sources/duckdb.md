@@ -18,6 +18,13 @@ The `duckdb` source type reads tables of a DuckDB database file. DuckDB neither 
 | Required settings | `path`. |
 | Against a real server | Runs against a DuckDB file with the pinned library. No service is involved. |
 
+## The database file
+
+`source.config.path` names the file. A relative path is read from the folder of the Pipeline file, as the
+[destination's](../destinations/duckdb.md#the-database-file) is, so a command reads the same database from whatever
+folder it runs. When no file is at the path beside the Pipeline and one is at the same path of the current folder,
+where releases before 0.3.2 looked, the command stops with `CLY-DUCKDB-PATH-ELSEWHERE` and names both places.
+
 ## Values
 
 A `DECIMAL` is a number with every digit of the column, up to 38.

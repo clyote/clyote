@@ -219,9 +219,9 @@ fn finish(result: Result<Outcome, Failure>, json: bool) -> ExitCode {
     match result {
         Ok(outcome) => {
             if json {
-                println!("{}", outcome.value);
+                clyote_runtime::outln!("{}", outcome.value);
             } else {
-                println!("{}", outcome.lines.join("\n"));
+                clyote_runtime::outln!("{}", outcome.lines.join("\n"));
             }
             ExitCode::from(EXIT_SUCCESS)
         }

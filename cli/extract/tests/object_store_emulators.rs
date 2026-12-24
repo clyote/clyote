@@ -914,7 +914,7 @@ fn run_full_proof<S, F>(
         vec![(1, "r1".into()), (2, "r2".into()), (3, "r3".into())]
     );
 
-    // reset state without --yes, and with no terminal to type the stream back, is refused (exit 2)
+    // reset state without --yes, and with no terminal to type the stream back, is refused (exit 64)
     let (bad_reset, _) = run_sync(
         &workspace,
         &[
@@ -927,7 +927,7 @@ fn run_full_proof<S, F>(
         ],
         envs,
     );
-    assert_eq!(bad_reset.status.code(), Some(2));
+    assert_eq!(bad_reset.status.code(), Some(64));
 
     // reset state with --yes succeeds
     let (good_reset, _) = run_sync(

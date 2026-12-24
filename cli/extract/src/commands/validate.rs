@@ -229,10 +229,10 @@ fn validate_manifest(path: &Path, json: bool) -> u8 {
         }
     };
     if json {
-        println!("{}", manifest_report(&manifest, path));
+        clyote_runtime::outln!("{}", manifest_report(&manifest, path));
     } else {
-        println!("{}", said("Manifest", &manifest_line(&manifest, path)));
-        println!("Not checked: {}.", not_checked(&manifest));
+        clyote_runtime::outln!("{}", said("Manifest", &manifest_line(&manifest, path)));
+        clyote_runtime::outln!("Not checked: {}.", not_checked(&manifest));
     }
     EXIT_SUCCESS
 }
@@ -380,23 +380,23 @@ fn written_id<'a>(
 /// for with `--verbose`.
 fn print_digests(report: &clyote_core::ValidationReport) {
     if let Some(overlay) = &report.applied_overlay {
-        println!("Adaptation SHA-256: {}", overlay.overlay_sha256);
+        clyote_runtime::outln!("Adaptation SHA-256: {}", overlay.overlay_sha256);
     }
-    println!("Source SHA-256: {}", report.source_sha256);
-    println!("Source semantic SHA-256: {}", report.source_semantic_sha256);
-    println!("Pipeline SHA-256: {}", report.pipeline_sha256);
-    println!(
+    clyote_runtime::outln!("Source SHA-256: {}", report.source_sha256);
+    clyote_runtime::outln!("Source semantic SHA-256: {}", report.source_semantic_sha256);
+    clyote_runtime::outln!("Pipeline SHA-256: {}", report.pipeline_sha256);
+    clyote_runtime::outln!(
         "Pipeline semantic SHA-256: {}",
         report.pipeline_semantic_sha256
     );
     if !report.destination_sha256.is_empty() {
-        println!("Destination SHA-256: {}", report.destination_sha256);
-        println!(
+        clyote_runtime::outln!("Destination SHA-256: {}", report.destination_sha256);
+        clyote_runtime::outln!(
             "Destination semantic SHA-256: {}",
             report.destination_semantic_sha256
         );
     }
-    println!(
+    clyote_runtime::outln!(
         "Cursor definition SHA-256: {}",
         report.cursor_definition_sha256
     );
@@ -514,7 +514,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
                 document["failed_stage"] = serde_json::json!(id);
                 report = serde_json::to_string_pretty(&document).expect("report serializes");
             }
-            println!("{report}");
+            clyote_runtime::outln!("{report}");
             // Standard output stays the one JSON document of the report.
             stages.say(resolved.as_deref(), Passed::Stderr)
         }
@@ -528,13 +528,13 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             let stages = stages();
             if stages.refused.is_some() {
                 let written = written_document(pipeline);
-                println!(
+                clyote_runtime::outln!(
                     "Pipeline {} is not valid.",
                     written_id(written.as_ref(), &loaded)
                 );
                 return stages.say(resolved.as_deref(), Passed::Stdout);
             }
-            println!("{}", said("Pipeline", &checked_line(pipeline, &loaded)));
+            clyote_runtime::outln!("{}", said("Pipeline", &checked_line(pipeline, &loaded)));
             let protected = [
                 super::protected::lines(&loaded),
                 super::protected::warnings(&loaded),
@@ -543,17 +543,18 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             .concat();
             let warnings = cursor_warnings(&loaded);
             let report = loaded.report;
-            println!("{} selected.", counted(report.selected_streams, "stream"));
-            println!("Source type: {}", report.source_type);
+            clyote_runtime::outln!("{} selected.", counted(report.selected_streams, "stream"));
+            clyote_runtime::outln!("Source type: {}", report.source_type);
             for line in protected {
-                println!("{line}");
+                clyote_runtime::outln!("{line}");
             }
             if let Some(overlay) = &report.applied_overlay {
-                println!(
+                clyote_runtime::outln!(
                     "Applied adaptation: {} ({})",
-                    overlay.connector, overlay.label
+                    overlay.connector,
+                    overlay.label
                 );
-                println!("Adaptation note: {}", overlay.note);
+                clyote_runtime::outln!("Adaptation note: {}", overlay.note);
             }
             if view::details() {
                 print_digests(&report);
@@ -588,14 +589,14 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
                     .join(", ")
             };
             if report.ignored_streams.count > 0 {
-                println!(
+                clyote_runtime::outln!(
                     "Ignored {} stream(s): {}",
                     report.ignored_streams.count,
                     listed(false)
                 );
             }
             if report.ignored_streams.streams.len() > report.ignored_streams.count {
-                println!(
+                clyote_runtime::outln!(
                     "Ignored config validation(s) with a Custom strategy: {}",
                     listed(true)
                 );
@@ -603,32 +604,32 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             let hosts = loaded.plan.insecure_http_hosts().entries();
             if !hosts.is_empty() {
                 for line in super::insecure_transport::warning_lines(&hosts) {
-                    println!("{line}");
+                    clyote_runtime::outln!("{line}");
                 }
             }
             if let Some((interval, deadline)) = loaded.plan.interval_shorter_than_deadline() {
-                println!(
+                clyote_runtime::outln!(
                     "Warning: interval_seconds ({interval}s) is shorter than the run deadline ({deadline}s); starts while a previous run is still active will be skipped."
                 );
             }
             for warning in warnings {
-                println!("Warning: {warning}");
+                clyote_runtime::outln!("Warning: {warning}");
             }
             if is_experimental(&loaded.destination_type) {
-                println!("Notice: {}", experimental_notice(&loaded.destination_type));
+                clyote_runtime::outln!("Notice: {}", experimental_notice(&loaded.destination_type));
             }
             if let Some(held) = held {
-                println!("Notice: {held}");
+                clyote_runtime::outln!("Notice: {held}");
             }
             if let Some(kept) = kept {
-                println!("Notice: {kept}");
+                clyote_runtime::outln!("Notice: {kept}");
             }
             if pipeline.is_some_and(|path| {
                 clyote_core::documents::writes_extraction_at_top(
                     &super::config_dir::resolve_pipeline(path),
                 )
             }) {
-                println!("Notice: {EXTRACT_NOTICE}");
+                clyote_runtime::outln!("Notice: {EXTRACT_NOTICE}");
             }
             stages.say(resolved.as_deref(), Passed::Stdout)
         }
@@ -675,12 +676,12 @@ impl Stages {
                 eprintln!("{line}");
                 continue;
             }
-            println!("{}", said("Stage", &line));
+            clyote_runtime::outln!("{}", said("Stage", &line));
             for line in path
                 .into_iter()
                 .flat_map(|path| super::stages::label_steps_of(path, id))
             {
-                println!("{line}");
+                clyote_runtime::outln!("{line}");
             }
         }
         self.say_refused();
@@ -818,7 +819,7 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
     if json {
         let mut report = super::serve::project::report(&project);
         report["warnings"] = serde_json::Value::Array(checks.skipped.into_iter().collect());
-        println!(
+        clyote_runtime::outln!(
             "{}",
             serde_json::to_string_pretty(&report).expect("report serializes")
         );
@@ -837,7 +838,7 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
             project.limits.max_concurrent_runs
         )
     };
-    println!("{}", said("Serve project", &line));
+    clyote_runtime::outln!("{}", said("Serve project", &line));
     for entry in &project.entries {
         let group = entry
             .budget_group()
@@ -860,14 +861,14 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
                 format!("after each committed run of {after}")
             }
         };
-        println!(
+        clyote_runtime::outln!(
             "Pipeline {}: {when}, class {}{group}{runner}",
             entry.pipeline_id(),
             entry.class
         );
     }
     if let Some(warning) = &checks.skipped {
-        println!("Warning: {}", tool_diagnostic_line(warning));
+        clyote_runtime::outln!("Warning: {}", tool_diagnostic_line(warning));
     }
     EXIT_SUCCESS
 }

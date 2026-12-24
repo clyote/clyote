@@ -1848,7 +1848,9 @@
           "default": "30",
           "required": false,
           "repeatable": false,
-          "help": "Seconds the check of the destination may take"
+          "help": "Seconds the check of the destination may take",
+          "minimum": 1,
+          "maximum": 9223372036854775807
         },
         {
           "long": "--only",
@@ -1969,7 +1971,9 @@
           "default": "1",
           "required": false,
           "repeatable": false,
-          "help": "Pages to read from each stream"
+          "help": "Pages to read from each stream",
+          "minimum": 1,
+          "maximum": 9223372036854775807
         },
         {
           "long": "--show",
@@ -2581,7 +2585,7 @@
       "path": [
         "query"
       ],
-      "about": "Ask committed tables a question in SQL, writing nothing",
+      "about": "Ask committed tables in SQL, writing nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -2637,7 +2641,8 @@
           "--file",
           "sql"
         ]
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [

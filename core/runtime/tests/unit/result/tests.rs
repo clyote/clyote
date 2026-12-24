@@ -694,3 +694,46 @@ fn a_reader_that_closed_the_pipe_is_not_a_failure() {
     write_line(&mut written, "row").unwrap();
     assert_eq!(written, b"row\n");
 }
+
+/// What a person at a terminal reads of a failed run: the cause, the code of what failed, and the
+/// outcome code as a detail. A test's process is a program's, so the lines come unworded.
+#[test]
+fn a_failed_run_names_its_cause_code_and_outcome() {
+    let mut manifest = terminal_manifest(TerminalStatus::Failed);
+    manifest.safe_error_code = Some("empty_overwrite_rejected".into());
+    note_failed_at(None, Vec::new());
+    let empty = failed_run_text(&manifest);
+    assert!(
+        empty.starts_with(
+            "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED: A selected stream gave no row, so the overwrite was refused and the destination was left as it was.\n"
+        ),
+        "{empty}"
+    );
+    assert!(
+        empty.contains("Outcome code: empty_overwrite_rejected"),
+        "{empty}"
+    );
+    assert!(empty.contains("reject_empty_overwrite: false"), "{empty}");
+
+    manifest.safe_error_code = Some("execution_failed".into());
+    note_failed_at(
+        Some(clyote_core::sources::failure::StepFailure {
+            component: "database",
+            step: "read",
+            code: "CLY-SOURCE-HTTP".into(),
+            reason: None,
+            file_key: None,
+            storage_class: None,
+            worker_errors: 0,
+            record: None,
+        }),
+        vec!["CLY-SOURCE-HTTP: the table orders is missing.".into()],
+    );
+    let said = failed_run_text(&manifest);
+    assert!(
+        said.starts_with("CLY-SOURCE-HTTP: the table orders is missing.\n"),
+        "{said}"
+    );
+    assert!(said.contains("Stopped in: database step=read"), "{said}");
+    assert!(said.contains("Outcome code: execution_failed"), "{said}");
+}

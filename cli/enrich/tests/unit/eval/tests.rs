@@ -122,3 +122,19 @@ fn an_unpriced_model_reports_its_cost_as_unknown_and_never_as_zero() {
     );
     assert_eq!(priced["cost_per_agreed_usd"], 0.5);
 }
+
+#[test]
+fn a_set_is_read_from_the_current_folder_first_and_then_from_the_pipelines() {
+    let base = std::env::temp_dir().join(format!("clyote-eval-set-{}", std::process::id()));
+    std::fs::create_dir_all(&base).unwrap();
+    let line = r#"{"id":"a","input":{"body":"x"},"label":"y"}"#;
+    std::fs::write(base.join("set.jsonl"), line).unwrap();
+    // No file of that name in the current folder: the Pipeline's is read.
+    let read = super::read_set(std::path::Path::new("set.jsonl"), &base).unwrap();
+    assert_eq!(read.len(), 1);
+    // `Cargo.toml` is in the current folder of this test, and is no set; the one beside the
+    // Pipeline is not read in its place.
+    std::fs::write(base.join("Cargo.toml"), line).unwrap();
+    assert!(super::read_set(std::path::Path::new("Cargo.toml"), &base).is_err());
+    std::fs::remove_dir_all(&base).unwrap();
+}

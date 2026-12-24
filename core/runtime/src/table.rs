@@ -1,9 +1,11 @@
 //! Tables a person reads at a terminal. A pipe or a file gets the lines a program read before,
 //! so a command lays its result out only where [`at_terminal`] says so.
 
+use std::borrow::Cow;
 use std::io::IsTerminal;
 
 use clyote_core::mapping::CLYOTE_COLUMN_PREFIX;
+use clyote_core::output_contract::PAYLOAD_COLUMN;
 use serde_json::Value;
 
 /// The width of a table when neither the terminal nor `COLUMNS` says one.
@@ -47,12 +49,38 @@ pub fn leave_out_control_columns(columns: &mut Vec<String>) {
     }
 }
 
+/// The row of a stream with no declared columns, which is stored whole in one column: its own
+/// keys, with the status of an enrich stage. Any other record is as it is.
+#[must_use]
+pub fn unpacked(record: &Value) -> Cow<'_, Value> {
+    let own = record.as_object().filter(|object| {
+        object
+            .keys()
+            .all(|name| name.starts_with(CLYOTE_COLUMN_PREFIX))
+    });
+    let stored = own.and_then(|object| match object.get(PAYLOAD_COLUMN)? {
+        Value::String(text) => serde_json::from_str::<Value>(text).ok(),
+        other => Some(other.clone()),
+    });
+    let (Some(object), Some(Value::Object(mut row))) = (own, stored) else {
+        return Cow::Borrowed(record);
+    };
+    let status = object
+        .iter()
+        .find(|(name, _)| name.strip_prefix(CLYOTE_COLUMN_PREFIX) == Some("enrich_status"));
+    if let Some((name, value)) = status {
+        row.insert(name.clone(), value.clone());
+    }
+    Cow::Owned(Value::Object(row))
+}
+
 /// The columns and cells of JSON records: one column for each key, in the order they are first
 /// seen, those the writer adds left out ([`leave_out_control_columns`]).
 #[must_use]
 pub fn of_records(records: &[&Value]) -> (Vec<String>, Vec<Vec<String>>) {
+    let records: Vec<Cow<'_, Value>> = records.iter().map(|record| unpacked(record)).collect();
     let mut columns: Vec<String> = Vec::new();
-    for record in records {
+    for record in &records {
         for key in record
             .as_object()
             .into_iter()

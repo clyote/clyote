@@ -695,15 +695,23 @@ pub(super) fn extract(
             && !is_reused
             && let Some(failure) = &emitted_step_failure
         {
-            console.err(&failure.to_string());
-            if let Some(line) = refused_host_line(&failure.code, refused_host.as_deref()) {
-                console.err(&line);
-            }
-            if let Some(line) = refused_source
-                .as_deref()
-                .filter(|line| line.starts_with(&failure.code))
-            {
-                console.err(line);
+            let said: Vec<String> = refused_host_line(&failure.code, refused_host.as_deref())
+                .into_iter()
+                .chain(refused_source.filter(|line| line.starts_with(&failure.code)))
+                .collect();
+            let recorded_failure = matches!(
+                &result,
+                Ok((manifest, _))
+                    if manifest.status == clyote_core::commit::TerminalStatus::Failed
+            );
+            // A person at a terminal reads these with the failure, after the run's status.
+            if view::errors_for_people() && recorded_failure {
+                result::note_failed_at(Some(failure.clone()), said);
+            } else {
+                console.err(&failure.to_string());
+                for line in said {
+                    console.err(&line);
+                }
             }
         }
         let committed_attempt_id = committed_attempt(&result);

@@ -46,6 +46,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 
 ### Changed
 
+- A relative DuckDB `path`, of a destination or a source, is read from the folder of the Pipeline file, as a `local` directory is, not from the current folder. When the database is only in the current folder, the command stops with `CLY-DUCKDB-PATH-ELSEWHERE` and names both places: move the file beside the Pipeline, or write its absolute path.
 - A person at a terminal reads finished steps, one a line, from `create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run`, and no JSON events from any command but `serve`. An error starts with `✗ error:`.
 - At a terminal, `--log-level`, `CLYOTE_LOG_LEVEL` or `--log-format human` print log lines, `HH:MM:SS [LEVEL] event   key=value`, not JSON lines. Without a terminal, with `--json` or with `--log-format json`, every byte is as before. See [What a person at a terminal reads](docs/reference/cli.md#what-a-person-at-a-terminal-reads).
 - Colour is violet for a finished step and `[INFO]`, red for an error, dim for details and `[DEBUG]`, and bold for a warning. No green or yellow. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.
@@ -76,11 +77,27 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - A refused `create_stage` or `repair` over MCP names the tool's arguments, such as `enrich_max_tokens`, in place of command-line flags.
 - The `fix` of a refused MCP argument names the argument to correct, in place of pointing at `clyote mcp help install`.
 - After `create_pipeline`, `next` says first which secret must still be set and what `warnings` says. For a database or another source that `sample` does not read, `next` and the agent skill give the person the commands to run, in place of "Call sample".
-- Over MCP a failure has a `cause` where `next` says to fix it: an invalid enrich stage in `validate`, a missing key in `list_streams` and a refused `reset_state` among them. `clyote list streams` names the variable of a missing key.
-- `detect pagination` and `infer schema` name the secret, the variable and, under `clyote mcp`, `--secret-env` when a key is missing, as `sample` and `run` do.
+- Over MCP a failure has a `cause` where `next` says to fix it: an invalid enrich stage in `validate`, a missing key in `list_streams` and a refused `reset_state` among them.
 - A failed `run` over MCP says why: `cause` has a `message`, such as `Source HTTP authentication failed. status=401` with the names of the secrets used, and a `fix`. `explain`, `clyote explain` and the `diagnose_run` prompt answer the outcome codes a run ends with, such as `execution_failed` and `empty_overwrite_rejected`.
 - `clyote mcp --secret-env NAME=value` printed the value when it started. It is refused now, like `--pass-env`, and nothing of the argument is printed. `mcp install` already refused it.
 - Over MCP, a key that is only in the project's `.env` is found with the entry `mcp install` writes for VS Code, Cursor and Gemini CLI: a `--secret-env` name that is empty or still holds `$NAME`, `${NAME}` or `${env:NAME}` counts as not set. `CLY-MCP-SECRET-UNMASKABLE` no longer advises `--pass-env` for a secret.
+- `clyote ops history index --remove` no longer leaves a pipeline that every command refuses with `control_state_invalid`, as 0.3.0 and 0.3.1 did after an ordinary run. A pipeline left that way is read again.
+- A host that does not answer is named, with what happened: `Nothing answers at HOST: the name was not found.` (or the connection was refused, or no answer came in time), and the action is to check the host, not to raise a retry limit. At a terminal, the first retry says `Trying again.`
+- At a terminal every failure has the same shape: `✗ error:` with the cause, what to do (for a 401, 404, 429 or 5xx of a source, by the status) and the code. A failed run no longer prints `Failure:` and `Outcome code:` lines there, and an empty overwrite says that no row came and the destination was left as it was. Pipes, `--json` and `--log-format json` are unchanged.
+- A command piped to a reader that stops early, such as `clyote help --json | head` or `clyote validate | head`, ends as usual instead of panicking with exit code 101.
+- `clyote check` reads a stream the pipeline selects (the manifest's check stream when it is selected, else the first selected) and names it; before, a pipeline of `customers` alone could ask for `/v1/orders`, or fail for a stream it does not read. With `--json` it is in `streams_read`.
+- `clyote repair` and `clyote reset state` with no stream say to write `PIPELINE.STREAM` and list the streams of the pipeline, instead of asking for the retired `--stream`.
+- `clyote help ops clean` and the other commands of `ops`, `enrich` and `mcp` print their help, the same as with `--help`; before, they were refused, and `help ops` showed options that `ops` refuses. `help --json` names those options in `refused_global_arguments`.
+- `clyote reset state --json` answers in JSON, on success, with `--plan` and on a refusal; before, it answered in text.
+- `clyote remove pipeline` answers an unknown name, or a part such as `orders.items`, with exit code 64, and `clyote reset state` with no `--yes` and no terminal exits 64 and names `--yes`; before, both exited 2.
+- The help of `clyote enrich ledger release` names `clyote run --with-enrich`, not `enrich run`, which is gone.
+- `clyote help` marks `query` as experimental. SQL that is not one `SELECT` is refused before anything is read, with exit code 2 instead of 3, and a query typed on the command line no longer answers `In the query file.`
+- `clyote pipeline run … --json` and the like name `clyote help pipeline` in `help` and `help_command`; before, `help` held `help` and `pipeline`.
+- `clyote check --timeout-seconds 0` and `clyote sample --pages 0` are refused as arguments, with exit code 64, before any request; before, `check` asked the source first and `sample` answered `CLY-RUN-BUDGET`.
+- `clyote validate project` and `clyote serve --serve-project` say when the file is not there, or that it is a pipeline or a manifest, instead of describing what a serve project needs.
+- A DuckDB source whose database file or table is not there names it (`CLY-DUCKDB-SOURCE-FILE`, `CLY-DUCKDB-SOURCE-TABLE-MISSING`), instead of asking to check credentials under `CLY-SOURCE-HTTP`.
+- At a terminal, `sample`, `export` and `query` show the columns of each row of a stream with no declared columns, instead of the `_clyote_*` columns it is stored in.
+- `clyote enrich eval` says that `--models` is required (exit 64 without it), and reads a relative `--set` from the current folder first, then from the pipeline's.
 - The progress line and the events of a run name the stream that was read when a stream before it in the manifest is not selected. Before, they gave its number, or the name of another stream.
 - A run into DuckDB names the committed table as a query takes it, `clyote_orders`; before, it printed `clyote.clyote_orders`, a schema the file does not have.
 - The result of `run` says what was read where the stream holds more: `755 records` after reading one record is now `1 record read, 755 in the table` (or `in the files written`).
@@ -100,7 +117,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - `clyote detect pagination --plan` and `clyote infer schema --plan` print no manifest when there is nothing to add to it.
 - The former `--pipeline` option takes a pipeline name, as the position does. Before, `clyote run --pipeline orders` read `orders` as a file.
 - A secret with no value is named before any request is sent, and all of them at once: of the source, the destination, `protect`, the model key of an enrich stage and, with `check --notify`, the address of the notice. Before, `check` and `sample` called the API first, and a run could commit the extraction before it said that the model key was missing.
-- `sample --all`, `list streams`, `infer schema` and `detect pagination` name a missing secret, as `run` does, in place of a bare `CLY-EXECUTION-SECRET`.
+- `sample --all`, `list streams`, `infer schema` and `detect pagination` name a missing secret, as `run` does, in place of a bare `CLY-EXECUTION-SECRET`, and under `clyote mcp` the `--secret-env` that gives it.
 - `run --json` no longer marks a secret with no value as `retryable`.
 - `clyote check` no longer fails a Pipeline whose destination has no access check, such as DuckDB or PostgreSQL, with `CLY-DESTINATION-TYPE-UNAVAILABLE`. It says that the destination was not checked (`destination.status: "not_checked"` in `--json`).
 - `repair` with a key the source refuses names the secret and its reference, as `run` does, and no longer offers the same command as the way on.

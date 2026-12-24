@@ -200,12 +200,14 @@ enum Command {
         #[command(flatten)]
         args: ExportArgs,
     },
-    /// Ask committed tables a question in SQL, writing nothing.
+    /// Ask committed tables in SQL, writing nothing.
     ///
     /// Experimental: one SELECT over the streams of the pipeline and the tables its stages
     /// write. It reads all of each table it names, or refuses.
     Query(QueryArgs),
     /// Extract a past period of a stream again.
+    ///
+    /// It needs the stream, as PIPELINE.STREAM; only `--abandon` takes the pipeline alone.
     Repair(Box<RepairArgs>),
     /// Give up committed state, so that data is read again.
     Reset(ResetArgs),

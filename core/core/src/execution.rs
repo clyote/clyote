@@ -122,6 +122,11 @@ mod secret_class;
 pub use secret_class::{RotationStage, SecretClass};
 pub(crate) mod response_probe;
 mod retry;
+mod unanswered;
+pub use unanswered::{
+    UNANSWERED_ACTION, last_unanswered, note_unanswered, say_unanswered_retries,
+    unanswered_action_in, unanswered_note,
+};
 mod runner;
 mod safe_url;
 mod schema_fixes;

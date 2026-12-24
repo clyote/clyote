@@ -9,6 +9,15 @@ use crate::document::parse_document;
 use serde_json::Value;
 use std::path::Path;
 
+/// Whether the adapter of `destination` wants the loaded bytes to hold the resolved document.
+pub(super) fn keeps_resolved(destination: &Value) -> bool {
+    destination
+        .get("type")
+        .and_then(Value::as_str)
+        .and_then(crate::destinations::registered)
+        .is_some_and(|registered| registered.contract.keeps_resolved_document())
+}
+
 pub(super) fn parse_destination(
     bytes: &[u8],
     document_path: &Path,

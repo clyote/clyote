@@ -100,7 +100,10 @@ fn ask(
     let program = match surface(&step) {
         Ok(program) => program,
         Err((code, message)) => {
-            eprintln!("{code}: {message}");
+            eprintln!(
+                "{}",
+                clyote_runtime::view::failure_lines(code, format!("{code}: {message}"))
+            );
             return EXIT_NOT_STARTED;
         }
     };
@@ -170,7 +173,10 @@ pub(crate) fn status(pipeline: &Path, stage: &str, json: bool) -> Result<Option<
         return Ok(None);
     };
     let program = surface(&step).map_err(|(code, message)| {
-        eprintln!("{code}: {message}");
+        eprintln!(
+            "{}",
+            clyote_runtime::view::failure_lines(code, format!("{code}: {message}"))
+        );
         EXIT_NOT_STARTED
     })?;
     let mut child = child(&step, &program, command, &pipeline);

@@ -204,11 +204,13 @@ fenced writes and renewals expect the generation they last wrote. When a run mov
 pointer during the walk, it reads the pointer again and reads only the segments added
 since (at most 8 rounds, then `commit_failed`). An index that is already current is
 reported as `current` and nothing is written; a pointer without a chain as
-`not_archived`. `--remove` writes the pointer back without `run_index` at version 8, the
-newest version the release before the index reads, as an explicit fenced rollback step
-(`removed`, or `not_indexed` when there was nothing to remove); the index objects stay,
-unreachable, and the writer adds no index to that chain until `history index` runs
-again. `--timeout-seconds` sets one total bound (600 by default, 1 to 86400); each read
+`not_archived`. `--remove` writes the pointer back without `run_index`, as an explicit
+fenced rollback step (`removed`, or `not_indexed` when there was nothing to remove).
+Everything else the pointer holds stays. So does the version each field needs: a pointer
+with `_clyote_loaded_at` stays at 10 and one with repair state at 11, and only a pointer
+whose content needs no more goes back to 8, the newest version the release before the index
+reads. The index objects stay, unreachable, and the writer adds no index to that chain
+until `history index` runs again. `--timeout-seconds` sets one total bound (600 by default, 1 to 86400); each read
 gets at most 10 seconds of it. Exit 0 reports the status, the pointer generation and
 version, the head and covered sequences, the segments read and the elapsed time; exit 1
 means the pointer was absent. The identity needs read and create access under
@@ -332,9 +334,14 @@ like the staging objects they point to.
 A binary built before the run index accepts versions up to 8 and refuses a version 9
 pointer for that pipeline. Before rolling back to it, run
 `clyote ops history index --remove` for each pipeline whose pointer is at 9; the
-pipeline then runs on the older binary, walking its chain. Note that a removal sets
-version 8 even on a pointer whose content would need less, so binaries older than
-maintenance (version 8) still refuse it.
+pipeline then runs on the older binary, walking its chain. A pointer at 10 or 11 holds
+state that binary would drop, so the removal keeps its version and the older binary goes
+on refusing it. Note that a removal sets version 8 even on a pointer whose content would
+need less, so binaries older than maintenance (version 8) still refuse it.
+
+In 0.3.0 and 0.3.1 the removal wrote version 8 whatever the pointer held, and every
+command then refused the pipeline as `control_state_invalid`. Nothing was lost: from 0.3.2
+such a pointer is read at the version its content needs, and the next write stores it.
 
 A binary built before view segments accepts versions 1 and 2 only, so it refuses a
 version 3 pointer for that pipeline (fail closed, no data lost) until a binary

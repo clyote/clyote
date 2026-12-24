@@ -433,6 +433,15 @@ fn repair_state_requires_pointer_version_10() {
 }
 
 #[test]
+fn repair_state_that_the_removal_of_0_3_0_left_at_version_8_is_read_at_version_11() {
+    let mut pointer = pointer_with(repairs(vec![valid_entry()]));
+    pointer.schema_version = crate::commit::POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE;
+    let read = decode(&pointer).unwrap();
+    assert_eq!(read.schema_version, POINTER_SCHEMA_VERSION_REPAIRS);
+    assert_eq!(read.repairs, pointer.repairs);
+}
+
+#[test]
 fn a_version_10_pointer_without_repair_state_is_valid_and_a_version_9_one_without_it_too() {
     let mut pointer = CommitPointer {
         schema_version: POINTER_SCHEMA_VERSION_RUN_INDEX,

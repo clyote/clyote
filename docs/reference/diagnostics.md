@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-990 codes in 116 families.
+993 codes in 116 families.
 
 ## adapter
 
@@ -427,10 +427,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DUCKDB-DESTINATION-INVALID` | The destination block or the schema of a DuckDB destination is invalid. | Fix destination.config or the schema the message names; clyote show destination duckdb lists the values this destination takes. |
 | `CLY-DUCKDB-DESTINATION-MISMATCH` | DuckDB destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 | `CLY-DUCKDB-IDENTIFIER-INVALID` | A DuckDB schema, table, or stream name is not a safe SQL identifier. | Start each name with a letter or underscore and use only letters, digits, and underscores. |
+| `CLY-DUCKDB-PATH-ELSEWHERE` | A relative DuckDB path is read from the Pipeline's folder. No file is there, and one is at that path of the current folder. | Move the database file to the Pipeline's folder, or write its absolute path in the Pipeline. |
 | `CLY-DUCKDB-PRIMARY-KEY-INVALID` | A DuckDB source stream primary_key is not a non-empty list of safe column names. | Set primary_key to a non-empty array of simple column names. |
 | `CLY-DUCKDB-SCHEMA-INVALID` | A DuckDB source stream json_schema is not a JSON Schema object. | Set json_schema to a valid JSON Schema object. |
 | `CLY-DUCKDB-SELECTION-INVALID` | The DuckDB pipeline stream selection is invalid: missing, undeclared, duplicate, or bad sync_mode. | Select each declared stream once with sync_mode full_refresh or incremental. |
+| `CLY-DUCKDB-SOURCE-FILE` | The database file of a DuckDB source is not there, or DuckDB could not open it. | Check source.config.path: the file exists, is a DuckDB database and no other process holds it. |
 | `CLY-DUCKDB-SOURCE-INVALID` | The DuckDB manifest has an unknown top-level field or a kind other than duckdb. | Set kind to duckdb and include streams. |
+| `CLY-DUCKDB-SOURCE-TABLE-MISSING` | A stream of a DuckDB source names a table that the database file does not have. | Correct the table of the stream, or point source.config.path at the database that holds it. |
 | `CLY-DUCKDB-STREAM-DUPLICATE` | Two DuckDB source streams share one name. | Give each source stream a unique name. |
 | `CLY-DUCKDB-STREAM-INVALID` | A DuckDB source stream has a missing, mistyped, or unknown field. | Give each stream a valid name and only allowed fields. |
 | `CLY-DUCKDB-STREAMS-INVALID` | The DuckDB source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the manifest. |

@@ -39,8 +39,20 @@ impl SourceOperationError {
     pub(crate) fn stderr_text(&self) -> String {
         match self {
             Self::Validation(failure) => failure.stderr_text(),
-            _ => clyote_core::diagnostic_stderr_text([(self.code().as_str(), self.to_string())]),
+            _ => {
+                let code = self.code();
+                let text = clyote_core::diagnostic_stderr_text([(code.as_str(), self.to_string())]);
+                match self.unanswered() {
+                    Some(_) => clyote_core::execution::unanswered_action_in(text, &code),
+                    None => text,
+                }
+            }
         }
+    }
+
+    /// The host that gave no answer and why, when that is the failure.
+    fn unanswered(&self) -> Option<String> {
+        clyote_core::execution::unanswered_note(self.http_error())
     }
 
     pub(crate) fn json(&self, message_key: &str) -> serde_json::Value {
@@ -59,7 +71,11 @@ impl SourceOperationError {
         if let Some(diagnostic) = self.http_error() {
             value["http_error"] = serde_json::json!(diagnostic);
         }
-        clyote_core::diagnostic_registry::with_hint(value)
+        let mut value = clyote_core::diagnostic_registry::with_hint(value);
+        if self.unanswered().is_some() {
+            value["hint"] = serde_json::json!(clyote_core::execution::UNANSWERED_ACTION);
+        }
+        value
     }
 }
 
@@ -94,6 +110,9 @@ impl std::fmt::Display for SourceOperationError {
             Self::Runtime(error) => error.fmt(formatter),
             Self::Validation(failure) => failure.fmt(formatter),
         }?;
+        if let Some(note) = self.unanswered() {
+            write!(formatter, "\n{note}")?;
+        }
         // Which secrets a refused request went with.
         match clyote_core::execution::credential_note(self.http_error()) {
             Some(note) => write!(formatter, "\n{note}"),

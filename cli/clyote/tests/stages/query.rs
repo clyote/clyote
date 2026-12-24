@@ -100,7 +100,7 @@ fn a_query_answers_from_every_committed_row_and_writes_nothing() {
     assert!(stderr.contains("CLY-QUERY-TABLE-UNKNOWN"), "{stderr}");
     for not_a_select in ["DELETE FROM items", "SELECT 1; SELECT 2"] {
         let (code, stderr) = refused(&bundle, not_a_select);
-        assert_eq!(code, Some(3), "{not_a_select}: {stderr}");
+        assert_eq!(code, Some(2), "{not_a_select}: {stderr}");
         assert!(stderr.contains("CLY-QUERY-SQL-INVALID"), "{stderr}");
     }
 

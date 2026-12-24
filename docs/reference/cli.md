@@ -56,7 +56,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote validate pipeline [pipeline]` | One pipeline, with its source, destination and stages; `pipeline.stage` checks one stage. | nothing |
 | `clyote validate manifest [manifest]` | One manifest alone. | nothing |
 | `clyote validate project <file>` | One serve project and every pipeline it lists. | nothing |
-| `clyote check [pipeline] [--only source\|destination] [--notify] [--keyless-models] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. For an `enrich` stage with an [`ollama` or `chat_completions` model](../operations/enrich.md#enrich-with-a-local-model-experimental) it also asks the server whether it has the model, without a generation; `--only` leaves that out, and `--keyless-models` asks only a server that takes no key. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). The `local`, `gcs`, `s3`, `azure_blob`, `bigquery` and `databricks` destinations have an access check. For any other type `check` says that the destination was not checked (`destination.status` is `not_checked` with `--json`), succeeds when the rest passed, and the first run proves the access. | nothing |
+| `clyote check [pipeline] [--only source\|destination] [--notify] [--keyless-models] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. The source side reads a stream the pipeline selects, the manifest's check stream when it is selected and the first selected one otherwise, and names it. For an `enrich` stage with an [`ollama` or `chat_completions` model](../operations/enrich.md#enrich-with-a-local-model-experimental) it also asks the server whether it has the model, without a generation; `--only` leaves that out, and `--keyless-models` asks only a server that takes no key. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). The `local`, `gcs`, `s3`, `azure_blob`, `bigquery` and `databricks` destinations have an access check. For any other type `check` says that the destination was not checked (`destination.status` is `not_checked` with `--json`), succeeds when the rest passed, and the first run proves the access. | nothing |
 | `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. | the destination |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` or `interval_seconds` of each pipeline the file lists and starts the runs itself. `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. | the destination |
@@ -200,6 +200,8 @@ An option written before the word (`clyote --json ops ...`) is read by `clyote`,
 `clyote --help` lists the commands under Describe, Check, Run, Data, Tools and Help. `clyote help --json`
 lists every command the executable runs, a surface's commands under its word (`enrich eval`), and marks
 with `experimental` a command that may change or go away. The `enrich` commands are experimental.
+A surface's command names in `refused_global_arguments` the global options of `clyote` that it does not take.
+`clyote help ops clean` prints what `clyote ops clean --help` prints, and so for every command of a surface.
 
 `clyote help pipeline`, `help manifest`, `help stage` and `help destination` list every command that
 works on that kind, one line each, ready to copy. With `--json` they give the command tree with those
@@ -628,7 +630,8 @@ mark, a short label, the value, and details.
 
 `create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run` report steps.
 A run also prints the progress of each stream. A warning is one line. An error starts with
-`✗ error:`, then says the cause with its file and key, what to do, and the code. A stage that calls a
+`✗ error:`, then says the cause with its file and key, what to do, and the code. Every command
+words a failure this way; a failed run adds, dim, the step it stopped in and its outcome code. A stage that calls a
 model says every few seconds how many rows are done and, when `rate.requests_per_minute` or
 `rate.tokens_per_minute` holds it, which.
 
@@ -819,7 +822,9 @@ arguments the parser refuses.
   clears the state of one stream. `<stream>` is the stream's name, or `namespace/name`. A stream that
   the Pipeline does not select and holds no state for is refused
   (`CLY-STATE-RESET-STREAM-UNKNOWN`), and nothing is written. `--plan` reads the state and refuses
-  what the reset would refuse.
+  what the reset would refuse. With `--json` the answer is one object on standard output
+  (`pipeline_id`, `stream`, `reset`, and after a reset `pointer_generation`, `reset_id` and
+  `cleared`), and a refusal is one object on standard error (`code`, `message`).
 
 ## clyote repair
 
@@ -949,8 +954,9 @@ is refused and gives no rows.
 
 Exit code `0` gives the result. `2` is a refusal before any table is read: `CLY-QUERY-TABLE-UNKNOWN`,
 `CLY-QUERY-TABLE-AMBIGUOUS` (two tables share the name), `CLY-QUERY-TABLE-NOT-COMMITTED` (the message names the command
-that commits it), `CLY-STAGE-DESTINATION-UNSUPPORTED`, a destination that needs `clyote ops migrate`, or a `--file`
-that cannot be read. `3` is a refusal of the SQL or of the read:
+that commits it), `CLY-STAGE-DESTINATION-UNSUPPORTED`, a destination that needs `clyote ops migrate`, a `--file`
+that cannot be read, or SQL that is not one `SELECT` (`CLY-QUERY-SQL-INVALID`). `3` is a refusal of the SQL by the
+engine, or of the read:
 `CLY-QUERY-SQL-INVALID`, `CLY-QUERY-LIMIT-EXCEEDED`, `CLY-QUERY-TIMEOUT` or `CLY-QUERY-READ-FAILED`. See the
 [diagnostic codes](diagnostics.md).
 

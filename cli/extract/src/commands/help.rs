@@ -1,4 +1,5 @@
 //! `clyote help`: print command help text or emit the parser-derived command tree as JSON.
+use std::ffi::OsStr;
 use std::process::ExitCode;
 
 use clap::CommandFactory;
@@ -39,6 +40,22 @@ fn held_surfaces() -> Vec<(&'static str, HelpTree)> {
             Some((word, tree))
         })
         .collect()
+}
+
+/// `help ops …`, `help enrich …` and `help mcp …` as text are the help of the surface itself, what
+/// `<the words> --help` prints: it names the surface's commands and only the options it takes.
+/// `None` for any other path, and when no executable has the surface: the help of the forwarding
+/// command is then all there is.
+fn surface_help(path: &[String]) -> Option<ExitCode> {
+    let (word, rest) = path.split_first()?;
+    let tool = forward::tool_for(OsStr::new(word))?;
+    let located = installed(tool).ok()?;
+    if !matches!(located.source, LocationSource::Own(_)) {
+        verify(tool, &located).ok()?;
+    }
+    let mut command = located.command();
+    command.args(rest).arg("--help");
+    Some(forward::become_command(command))
 }
 
 /// The words under `enrich` that no other command of `clyote` does.
@@ -151,6 +168,9 @@ pub(crate) fn run(args: &HelpArgs, json: bool) -> ExitCode {
     if let Some(kind) = super::kinds::asked(&args.path) {
         let surfaces = if json { held_surfaces() } else { Vec::new() };
         return super::kinds::help(kind, json, surfaces);
+    }
+    if !json && let Some(code) = surface_help(&args.path) {
+        return code;
     }
     let (companions, section) = if args.path.is_empty() {
         let (infos, text) = inspect_companions();

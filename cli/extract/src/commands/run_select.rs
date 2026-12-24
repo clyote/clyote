@@ -287,7 +287,7 @@ fn not_run(after: Option<&str>, left: &[Chosen], json: bool) {
     }
     if json {
         for one in left {
-            println!(
+            clyote_runtime::outln!(
                 "{}",
                 serde_json::json!({"pipeline": one.name, "status": "not_run"})
             );

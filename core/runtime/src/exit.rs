@@ -36,7 +36,7 @@ pub fn parse_cli_from_with_help<C: clap::Parser>(args: &[OsString]) -> Result<C,
         if to_stderr {
             eprint!("{text}");
         } else {
-            print!("{text}");
+            crate::out!("{text}");
         }
         ExitCode::from(code)
     })
@@ -342,18 +342,18 @@ pub fn print_shell_completions(bin_name: &str, shell: &str, subcommands: &[&str]
     }
     match shell {
         "bash" => {
-            println!(
+            crate::outln!(
                 "complete -W \"{cmds} --help --version --json --quiet --log-level\" {bin_name}"
             );
             ExitCode::from(EXIT_SUCCESS)
         }
         "zsh" => {
-            println!("#compdef {bin_name}\n_arguments '*:command:({cmds})'");
+            crate::outln!("#compdef {bin_name}\n_arguments '*:command:({cmds})'");
             ExitCode::from(EXIT_SUCCESS)
         }
         "fish" => {
             for cmd in subcommands {
-                println!("complete -c {bin_name} -n '__fish_use_subcommand' -a '{cmd}'");
+                crate::outln!("complete -c {bin_name} -n '__fish_use_subcommand' -a '{cmd}'");
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -374,15 +374,15 @@ fn print_word_completions(
 ) -> ExitCode {
     let all = format!("{cmds} --help --version --json --quiet --log-level");
     match shell {
-        "bash" => println!(
+        "bash" => crate::outln!(
             "_{program}_{word}() {{ if [ \"${{COMP_WORDS[1]}}\" = {word} ]; then COMPREPLY=($(compgen -W \"{all}\" -- \"${{COMP_WORDS[COMP_CWORD]}}\")); fi; }}; complete -F _{program}_{word} {program}"
         ),
-        "zsh" => println!(
+        "zsh" => crate::outln!(
             "#compdef {program}\n[[ $words[2] == {word} ]] && _arguments '*:command:({cmds})'"
         ),
         "fish" => {
             for cmd in subcommands {
-                println!(
+                crate::outln!(
                     "complete -c {program} -n '__fish_seen_subcommand_from {word}' -a '{cmd}'"
                 );
             }

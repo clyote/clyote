@@ -105,7 +105,7 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
                 say(&document);
             } else {
                 for line in &report.lines {
-                    println!("{line}");
+                    clyote_runtime::outln!("{line}");
                 }
             }
             if codes.is_empty() {
@@ -132,7 +132,7 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
 /// The one document of `--json`, on standard output; the text of a failure stays on standard error.
 #[cfg(feature = "iceberg-rest")]
 fn say(document: &serde_json::Value) {
-    println!("{document}");
+    clyote_runtime::outln!("{document}");
 }
 
 #[cfg(feature = "iceberg-rest")]

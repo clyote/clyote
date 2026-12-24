@@ -61,9 +61,9 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
                 if args.json {
                     print_status_error(true, "CLY-STATUS-RUN-ID-INVALID");
                 } else {
-                    eprintln!(
-                        "{}",
-                        not_a_run_id(text, args.pipeline.as_deref().map(shown_path).as_deref())
+                    say_unavailable(
+                        NOT_A_RUN_ID,
+                        not_a_run_id(text, args.pipeline.as_deref().map(shown_path).as_deref()),
                     );
                 }
                 return ExitCode::from(EXIT_NOT_STARTED);
@@ -85,9 +85,12 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
             if run_id.is_some() && !args.json && value["code"] == "CLY-CLI-PIPELINE-REQUIRED" =>
         {
             let places = clyote_runtime::pipeline_arg::Places::of_process();
-            eprintln!(
-                "Status unavailable: {PIPELINE_REQUIRED}: {}",
-                clyote_runtime::pipeline_arg::option_needed(&places, "show run")
+            say_unavailable(
+                PIPELINE_REQUIRED,
+                format!(
+                    "Status unavailable: {PIPELINE_REQUIRED}: {}",
+                    clyote_runtime::pipeline_arg::option_needed(&places, "show run")
+                ),
             );
             return ExitCode::from(code);
         }
@@ -558,11 +561,14 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
             );
             outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
-            eprintln!(
-                "Status unavailable: {}",
-                value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE")
+            let code = value["code"].as_str().unwrap_or("CLY-STATUS-UNAVAILABLE");
+            say_unavailable(
+                code,
+                format!(
+                    "Status unavailable: {code}\nHistory progress: {}",
+                    value["history_error"]
+                ),
             );
-            eprintln!("History progress: {}", value["history_error"]);
         }
         return ExitCode::from(exit_code);
     }
@@ -575,10 +581,13 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
             );
             outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
-            eprintln!(
-                "Status unavailable: {} ({})",
-                clyote_core::destinations::OPERATION_UNSUPPORTED,
-                value["destination_type"].as_str().unwrap_or_default()
+            let code = clyote_core::destinations::OPERATION_UNSUPPORTED;
+            say_unavailable(
+                code,
+                format!(
+                    "Status unavailable: {code} ({})",
+                    value["destination_type"].as_str().unwrap_or_default()
+                ),
             );
         }
         return ExitCode::from(exit_code);
@@ -592,9 +601,12 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
             );
             outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
-            eprintln!(
-                "Status unavailable: CLY-TYPE-NOT-COMPILED\n{}",
-                value["message"].as_str().unwrap_or_default()
+            say_unavailable(
+                "CLY-TYPE-NOT-COMPILED",
+                format!(
+                    "Status unavailable: CLY-TYPE-NOT-COMPILED\n{}",
+                    value["message"].as_str().unwrap_or_default()
+                ),
             );
         }
         return ExitCode::from(exit_code);
@@ -608,9 +620,12 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
             );
             outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
         } else {
-            eprintln!(
-                "Status unavailable: {}",
-                value["message"].as_str().unwrap_or_default()
+            say_unavailable(
+                PIPELINE_NOT_FOUND,
+                format!(
+                    "Status unavailable: {}",
+                    value["message"].as_str().unwrap_or_default()
+                ),
             );
         }
         return ExitCode::from(exit_code);
@@ -1066,9 +1081,14 @@ fn status_value(
     }
 }
 
+/// Why a status cannot be shown, on standard error: `plain` for a program.
+fn say_unavailable(code: &str, plain: String) {
+    eprintln!("{}", clyote_runtime::view::failure_lines(code, plain));
+}
+
 fn print_status_error(json: bool, code: &'static str) {
     // The diagnostic and its code are always on stderr; with `--json` stdout also holds the document.
-    eprintln!("Status unavailable: {code}");
+    say_unavailable(code, format!("Status unavailable: {code}"));
     if json {
         outln!(
             "{}",

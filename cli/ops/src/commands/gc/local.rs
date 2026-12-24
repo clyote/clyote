@@ -210,7 +210,7 @@ fn listed(files: &[LocalFile]) -> Vec<serde_json::Value> {
 fn print_report(json: bool, root: &std::path::Path, report: &Report<'_>) {
     let staging = report.staging;
     if json {
-        println!(
+        clyote_runtime::outln!(
             "{}",
             serde_json::json!({
                 "path": root.display().to_string(),
@@ -244,10 +244,10 @@ fn print_report(json: bool, root: &std::path::Path, report: &Report<'_>) {
         ("staged object not attempted", &staging.not_attempted),
     ] {
         for object in objects {
-            println!("{label} {}", object.path);
+            clyote_runtime::outln!("{label} {}", object.path);
         }
     }
-    println!(
+    clyote_runtime::outln!(
         "{} staged objects listed, {} unreferenced, {} deleted, {} skipped (gone or rewritten), {} failed.",
         staging.listed,
         staging.found.len(),
@@ -256,7 +256,7 @@ fn print_report(json: bool, root: &std::path::Path, report: &Report<'_>) {
         staging.failed.len()
     );
     if let Some(code) = report.staging_stopped {
-        println!(
+        clyote_runtime::outln!(
             "Stopped before deleting {} staged objects: {code}. Run again to continue.",
             staging.not_attempted.len()
         );
@@ -272,10 +272,10 @@ fn print_report(json: bool, root: &std::path::Path, report: &Report<'_>) {
         ("file not attempted", &files.not_attempted),
     ] {
         for file in items {
-            println!("{label} {}", file.path.display());
+            clyote_runtime::outln!("{label} {}", file.path.display());
         }
     }
-    println!(
+    clyote_runtime::outln!(
         "{} files listed, {} unreferenced, {} deleted, {} skipped (gone or changed), {} failed.",
         files.listed,
         files.found.len(),
@@ -284,7 +284,7 @@ fn print_report(json: bool, root: &std::path::Path, report: &Report<'_>) {
         files.failed.len()
     );
     if let Some(code) = report.files_stopped.filter(|_| !files.unmatched) {
-        println!(
+        clyote_runtime::outln!(
             "Stopped before deleting {} files: {code}. Run again to continue.",
             files.not_attempted.len()
         );

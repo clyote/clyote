@@ -151,7 +151,7 @@ pub fn parse_cli<C: Parser>(removed: &[RemovedFlag], args: &[OsString]) -> Resul
         } else if to_stderr {
             eprint!("{text}");
         } else {
-            print!("{text}");
+            crate::out!("{text}");
         }
         ExitCode::from(code)
     })
@@ -161,7 +161,7 @@ pub fn parse_cli<C: Parser>(removed: &[RemovedFlag], args: &[OsString]) -> Resul
 /// verify), when that is exactly what `args` ask; `None` for any other arguments.
 pub fn answer_version_json(binary: &str, version: &str, args: &[OsString]) -> Option<ExitCode> {
     if args.iter().skip(1).eq(["--version", "--json"]) {
-        println!(
+        crate::outln!(
             "{}",
             serde_json::json!({
                 "product": binary,

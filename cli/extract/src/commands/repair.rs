@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use clyote_core::commit::RepairDedup;
 use clyote_runtime::consent;
-use clyote_runtime::pipeline_arg::{PipelineName, Refused, Takes};
+use clyote_runtime::pipeline_arg::{self, PipelineName, Refused, Takes};
 use clyote_runtime::resources::ResourceArgs;
 
 mod abandon;
@@ -27,7 +27,7 @@ pub(crate) struct RepairArgs {
     #[command(flatten)]
     target: PipelineArgs,
     /// The stream: its name, or `namespace/name`.
-    #[arg(long, hide = true, required_unless_present_any = ["abandon", "select", "name"])]
+    #[arg(long, hide = true)]
     stream: Option<String>,
     /// First instant of the range, included [with --plan, default the stream's start date].
     #[arg(long, required_unless_present_any = ["plan", "abandon"])]
@@ -154,8 +154,10 @@ pub(crate) fn repair(args: RepairArgs) -> ExitCode {
         let message = if abandon.is_some() {
             "`--abandon` ends a repair by its ID: name the pipeline alone.".to_owned()
         } else {
-            let cli = clyote_core::product::command::CLI;
-            format!("`{cli} repair` needs a stream: name it as PIPELINE.STREAM.")
+            match pipeline_arg::require(target.pipeline.clone(), "repair") {
+                Ok(path) => super::reset::needs_stream("repair", &name, &path),
+                Err(code) => return code,
+            }
         };
         return Refused::Said(message).print(json);
     }

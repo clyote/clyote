@@ -142,8 +142,13 @@ pub(crate) fn read_page(pipeline: &Path, stream: &str) -> Result<Page, String> {
     // An API that never answered is retried until the two requests of the probe are spent: say
     // why it did not answer, not that they are.
     let (records, more) = read.map_err(|message| {
-        http.unanswered()
-            .map_or(message, |failure| failure.to_string())
+        http.unanswered().map_or(
+            message,
+            |failure| match clyote_core::execution::last_unanswered() {
+                Some(note) => format!("{failure}: {note}"),
+                None => failure.to_string(),
+            },
+        )
     })?;
     Ok(Page {
         records: records.into_iter().map(|(_, record)| record).collect(),

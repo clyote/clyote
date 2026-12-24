@@ -4830,6 +4830,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "execution::secret_class",
     "execution::secret_refs",
     "execution::stream_outputs",
+    "execution::unanswered",
     "expression",
     "file_download",
     "ignored_streams",
@@ -5038,6 +5039,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::telemetry",
     "clyote_core::time",
     "clyote_core::transform",
+    "clyote_core::word_stderr_for_people",
 ];
 
 /// Crates of [`NEUTRAL_CRATES`] that are planned and may have no directory yet: (crate name,
@@ -6672,4 +6674,35 @@ fn the_companion_dependency_rule_bites_on_a_new_adapter_client_and_spares_the_bo
             "clyote-s3-client".to_owned()
         )])
     );
+}
+
+/// A reader that closes the pipe (`| head`) is not a failure, and `println!` panics on it: what a
+/// command writes to standard output goes through `outln!`, `out!` or `print_line` of the runtime.
+#[test]
+fn no_command_writes_to_standard_output_with_println() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    source_files(&root.join("core/runtime/src"), &mut files);
+    for surface in fs::read_dir(root.join("cli")).unwrap() {
+        let sources = surface.unwrap().path().join("src");
+        if sources.is_dir() {
+            source_files(&sources, &mut files);
+        }
+    }
+    assert!(files.len() > 100, "{}", files.len());
+    let mut found = Vec::new();
+    for file in files {
+        let relative = file.strip_prefix(&root).unwrap().display().to_string();
+        let source = fs::read_to_string(&file).unwrap();
+        for line in non_test_source(&source) {
+            let bare = ["println!", "print!"].iter().any(|call| {
+                line.match_indices(call)
+                    .any(|(at, _)| !line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+            });
+            if bare && !line.trim_start().starts_with("//") {
+                found.push(format!("{relative}: {}", line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
 }

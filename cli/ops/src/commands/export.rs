@@ -105,8 +105,11 @@ fn emit_error(
     }
     if json && !args.prints_rows() {
         // The document is the result on stdout; the diagnostic and its code are on stderr.
-        eprintln!("Export failed: {code}");
-        println!("{}", with_hint(payload));
+        eprintln!(
+            "{}",
+            clyote_runtime::view::failure_lines(code, format!("Export failed: {code}"))
+        );
+        clyote_runtime::outln!("{}", with_hint(payload));
     } else if json && args.prints_rows() {
         eprintln!("{}", with_hint(payload));
     } else {
@@ -135,10 +138,16 @@ fn stage_not_run(args: &ExportArgs, json: bool, pipeline: &str, stage: &str) -> 
             eprintln!("{payload}");
         } else {
             eprintln!("Export failed: {PIPELINE_NOT_FOUND}");
-            println!("{payload}");
+            clyote_runtime::outln!("{payload}");
         }
     } else {
-        eprintln!("Export failed: {PIPELINE_NOT_FOUND}\n{message}\nAction: {hint}");
+        eprintln!(
+            "{}",
+            clyote_runtime::view::failure_lines(
+                PIPELINE_NOT_FOUND,
+                format!("Export failed: {PIPELINE_NOT_FOUND}\n{message}\nAction: {hint}"),
+            )
+        );
     }
     Exit::code(EXIT_FAILURE)
 }
@@ -167,7 +176,7 @@ fn fail_with_diagnostics(
             eprintln!("{payload}");
         } else {
             eprintln!("Export failed: {code}");
-            println!("{payload}");
+            clyote_runtime::outln!("{payload}");
         }
     } else {
         super::eprint_failure(format!("Export failed: {code}"), code, diagnostics);

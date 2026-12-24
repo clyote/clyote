@@ -104,7 +104,12 @@ pub struct ArgumentHelp {
 
 /// The commands that are experimental, as the words after `clyote`: the command and every one
 /// under it.
-const EXPERIMENTAL: &[&[&str]] = &[&["enrich"], &["mcp", "install"], &["mcp", "remove"]];
+const EXPERIMENTAL: &[&[&str]] = &[
+    &["enrich"],
+    &["mcp", "install"],
+    &["mcp", "remove"],
+    &["query"],
+];
 
 /// Whether `path`, the words after the program name of `binary` (`clyote` or `clyote <surface>`),
 /// is experimental.
@@ -139,6 +144,10 @@ pub struct CommandHelp {
     /// The command may change or go away in a later release.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub experimental: bool,
+    /// The `global_arguments` of the tree that this command refuses: those the surface that runs
+    /// it does not take.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused_global_arguments: Vec<String>,
 }
 
 /// The complete (or subtree-filtered) help JSON document for a binary.
@@ -435,11 +444,23 @@ pub fn run_help_command(
 
 /// Replaces the leaf that hands the process to the surface `word` with that surface's own
 /// commands, under the word, so that the tree lists every command the executable runs. A global
-/// option of the surface that the tree does not have is listed on each of its commands.
+/// option of the surface that the tree does not have is listed on each of its commands, and each
+/// also names the global options of the tree that the surface does not take.
 pub fn merge_surface(tree: &mut HelpTree, word: &str, surface: HelpTree) {
     let Some(at) = tree.commands.iter().position(|entry| entry.path == [word]) else {
         return;
     };
+    let taken = |long: &String, arguments: &[ArgumentHelp]| {
+        arguments
+            .iter()
+            .any(|argument| argument.long.as_ref() == Some(long))
+    };
+    let refused: Vec<String> = tree
+        .global_arguments
+        .iter()
+        .filter_map(|known| known.long.clone())
+        .filter(|long| !taken(long, &surface.global_arguments))
+        .collect();
     let own: Vec<ArgumentHelp> = surface
         .global_arguments
         .into_iter()
@@ -453,6 +474,11 @@ pub fn merge_surface(tree: &mut HelpTree, word: &str, surface: HelpTree) {
     let commands = surface.commands.into_iter().map(|mut entry| {
         entry.path.insert(0, word.to_owned());
         entry.arguments.extend(own.iter().cloned());
+        entry.refused_global_arguments = refused
+            .iter()
+            .filter(|long| !taken(long, &entry.arguments))
+            .cloned()
+            .collect();
         entry
     });
     tree.commands.splice(at..=at, commands);
@@ -476,7 +502,7 @@ pub fn run_help_command_with_companions(
                 if path.is_empty() {
                     tree.companions = companions;
                 }
-                println!(
+                crate::outln!(
                     "{}",
                     serde_json::to_string_pretty(&tree).expect("help tree serializes")
                 );
@@ -503,11 +529,11 @@ pub fn run_help_command_with_companions(
     } else {
         match render_text_help(cmd, path) {
             Ok(text) => {
-                print!("{text}");
+                crate::out!("{text}");
                 if path.is_empty()
                     && let Some(section) = companions_text
                 {
-                    println!("\n{section}");
+                    crate::outln!("\n{section}");
                 }
                 ExitCode::from(EXIT_SUCCESS)
             }
@@ -708,6 +734,7 @@ fn build_leaf_entry(
         arguments,
         conflicts,
         experimental: false,
+        refused_global_arguments: Vec::new(),
     }
 }
 

@@ -86,9 +86,9 @@ fn rows() -> Vec<Row> {
         },
         Row {
             args: &["reset", "state", "--pipeline", "c.yaml", "--stream", "s"],
-            code: 2,
+            code: 64,
             stdout: "",
-            stderr: "State reset failed: CLY-STATE-RESET-CONFIRMATION-REQUIRED\n",
+            stderr: "error: `clyote reset state` asks first, and there is no terminal to ask at: pass --yes, or --plan to see what it would do. (CLY-STATE-RESET-CONFIRMATION-REQUIRED)\n",
         },
         Row {
             args: &["show", "run", "r", "--pipeline", "c.yaml"],
@@ -195,9 +195,9 @@ fn rows() -> Vec<Row> {
                 "--timeout-seconds",
                 "0",
             ],
-            code: 2,
+            code: 64,
             stdout: "",
-            stderr: "CLY-DESTINATION-CHECK-DEADLINE\n  Action: Pass a --timeout-seconds value above zero.\nRun `clyote explain CLY-DESTINATION-CHECK-DEADLINE` for what this code means.\n",
+            stderr: "error: invalid value '0' for '--timeout-seconds <TIMEOUT_SECONDS>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help check' for its arguments.\n",
         },
         Row {
             args: &[

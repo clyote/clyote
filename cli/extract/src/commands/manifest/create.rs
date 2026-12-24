@@ -185,7 +185,7 @@ pub(crate) fn deliver(
     plan: bool,
 ) -> Result<(), Undelivered> {
     if plan {
-        print!("{yaml}");
+        clyote_runtime::out!("{yaml}");
         return Ok(());
     }
     // The check is early advice; the publication is what decides, atomically.
@@ -348,7 +348,7 @@ pub(super) fn print_document(mut report: Value, yaml: &str, plan: bool) {
     if plan {
         report["plan"] = json!(true);
     }
-    println!(
+    clyote_runtime::outln!(
         "{}",
         serde_json::to_string_pretty(&report).expect("a report serializes")
     );

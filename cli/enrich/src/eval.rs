@@ -77,12 +77,13 @@ pub struct EvalArgs {
     /// The column of the operation compared with the label. Default: the operation's own column.
     #[arg(long, value_name = "COLUMN")]
     pub column: Option<String>,
-    /// The labelled set: a JSON Lines file of `{"id", "input", "label"}` objects.
+    /// The labelled set: a JSON Lines file of `{"id", "input", "label"}` objects. A relative path
+    /// is read from the current folder, and from the Pipeline's when no file is there.
     #[arg(long = "set", value_name = "FILE")]
     pub set: PathBuf,
     /// The models to compare, at least two, separated by commas. Each replaces the model of the
     /// operation and of the operations it reads.
-    #[arg(long, value_delimiter = ',', value_name = "MODEL")]
+    #[arg(long, required = true, value_delimiter = ',', value_name = "MODEL")]
     pub models: Vec<String>,
     /// Print the report as JSON.
     #[arg(long)]
@@ -382,7 +383,9 @@ fn table_of(block: &EnrichBlock, args: &EvalArgs) -> Result<String, Diagnostic> 
 }
 
 fn read_set(path: &Path, base: &Path) -> Result<Vec<Labelled>, Diagnostic> {
-    let path = if path.is_absolute() {
+    // A path typed on the command line is read from the current folder; the Pipeline's folder is
+    // where earlier releases read it, so it is tried next.
+    let path = if path.is_absolute() || path.is_file() {
         path.to_path_buf()
     } else {
         base.join(path)

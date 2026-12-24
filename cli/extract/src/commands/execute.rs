@@ -54,7 +54,12 @@ pub(crate) struct SampleArgs {
     #[command(flatten)]
     pub(crate) execution: ExecutionArgs,
     /// Pages to read from each stream.
-    #[arg(long, value_name = "N", default_value_t = 1)]
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = 1,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
+    )]
     pages: usize,
     /// Print the first N records read. Records can hold personal data.
     #[arg(long, value_name = "N")]
@@ -184,13 +189,44 @@ pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
     match execute_report(&exercise, Show::default()) {
         Ok(outcome) => {
             super::protected::print_noted(args.json);
+            let report =
+                format_check_report(&outcome.report, args.json, view::reader(), outcome.recorded);
             Ok(with_warnings(
-                format_check_report(&outcome.report, args.json, view::reader(), outcome.recorded),
+                naming_checked(report, &outcome, args.json),
                 args,
             ))
         }
         Err(failure) => Err(refuse(failure, args.json)),
     }
+}
+
+/// The report of a check with the streams it read, where the source says which.
+fn naming_checked(report: String, outcome: &Exercised, json: bool) -> String {
+    let names: Vec<String> = streams_read(outcome)
+        .map(|name| table::clean(&stream_label(name)))
+        .collect();
+    if names.is_empty() {
+        return report;
+    }
+    if json {
+        let Ok(Value::Object(mut value)) = serde_json::from_str(&report) else {
+            return report;
+        };
+        let read: Vec<&String> = streams_read(outcome).collect();
+        value.insert("streams_read".to_owned(), json!(read));
+        return Value::Object(value).to_string();
+    }
+    if view::steps_on_stdout() {
+        let line = view::step_line_out("Stream", &names.join(", "), "");
+        return format!("{report}\n{line}");
+    }
+    let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+    let noun = if names.len() == 1 {
+        "Stream"
+    } else {
+        "Streams"
+    };
+    format!("{report}\n{noun} checked: {}.", names.join(", "))
 }
 
 /// How many records a run keeps to be shown.
@@ -363,7 +399,7 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
     let args = exercise.args;
     let limits = limits::probe_limits(&clyote_core::read_pipeline_limits(args.pipeline.as_deref()));
     let mut clock = SystemClock::default();
-    let loaded = super::load_executable_source_pipeline_with_ports(
+    let mut loaded = super::load_executable_source_pipeline_with_ports(
         args.pipeline.as_deref(),
         clyote_core::LoadScope::All,
         http,
@@ -380,6 +416,8 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         }));
     }
     super::insecure_transport::warn_on_stderr(loaded.plan.insecure_http_hosts());
+    // A check reads a stream the Pipeline selects, and says which.
+    let checked = exercise.check.then(|| loaded.plan.check_selected_streams());
     let mut sink = ShowSink {
         limit: show.limit,
         per_stream: show.per_stream,
@@ -407,6 +445,9 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         ExecutionFailure::Runtime(error)
     })?;
     sink.name_streams(&mut report);
+    if let Some(checked) = checked {
+        report.sampled_streams = checked;
+    }
     let streams = loaded
         .plan
         .selected_stream_descriptors()
