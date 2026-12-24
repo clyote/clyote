@@ -372,12 +372,8 @@ fn entry(host: &Host, client: Client, command: &Install) -> Result<Entry, Failur
         ("--pass-env", &options.pass_env),
     ] {
         for name in names {
-            let starts = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
-            if !starts || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                return Err(Failure::new(
-                    ARGUMENT_INVALID,
-                    format!("{flag} takes the name of a variable, never its value."),
-                ));
+            if !is_variable_name(name) {
+                return Err(Failure::new(ARGUMENT_INVALID, not_a_name(flag)));
             }
             args.push(flag.to_owned());
             args.push(name.clone());
@@ -390,6 +386,19 @@ fn entry(host: &Host, client: Client, command: &Install) -> Result<Entry, Failur
         env_names,
         effects: options.allow_effects,
     })
+}
+
+/// Whether `text` is written as the name of a variable. `NAME=value`, a value in the place of a
+/// name, is not.
+pub(crate) fn is_variable_name(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// What `--secret-env` and `--pass-env` say of an argument that is no name. It quotes no byte of
+/// the argument, which can hold the value itself.
+pub(crate) fn not_a_name(flag: &str) -> String {
+    format!("{flag} takes the name of a variable, never its value.")
 }
 
 /// A command line as a person would type it.

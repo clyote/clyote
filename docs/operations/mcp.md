@@ -71,6 +71,7 @@ The client starts the server; a person does not run it by hand. The server reads
 Exit codes are the shared ones of the [CLI reference](../reference/cli.md#exit-codes): `0` when the client closes the input, `2` when start-up is refused, `64` for a command line the parser rejects. Start-up refusals (`cli/mcp/src/lib.rs`) print one diagnostic line on standard error:
 
 - `CLY-MCP-WORKDIR-INVALID`: `--workdir` does not exist or is not a directory; the working directory is the home directory or `/`; or `--allow-effects` was given without `--workdir`.
+- `CLY-MCP-ARGUMENT-INVALID`: a `--secret-env` or `--pass-env` argument that is not the name of a variable, such as `NAME=value`. Nothing of it is printed.
 - `CLY-MCP-SECRET-UNMASKABLE`: a `--secret-env` variable value is shorter than 6 bytes or is not valid UTF-8.
 - `CLY-MCP-CLYOTE-UNAVAILABLE`: no matching-version `clyote` executable was found or it did not start.
 - `CLY-MCP-COMPANION-UNAVAILABLE`: an executable override is not an absolute path to a file, or a companion that was found does not report its product and this version.

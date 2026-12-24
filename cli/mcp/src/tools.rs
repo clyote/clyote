@@ -1632,6 +1632,28 @@ mod tests {
     }
 
     #[test]
+    fn the_report_and_the_manifest_come_from_one_document_of_standard_output() {
+        let warning =
+            r#"{"severity":"WARNING","level":"WARN","message":"clyote_telemetry_exporter_failed"}"#;
+        let document = r#"{"status":"ok","id":"orders-api","streams":2,"auth":"bearer","secrets":["api_token"],"plan":true,"content":"kind: manifest\n"}"#;
+        let reply = manifest_with_report(captured(0, document, warning));
+        assert_eq!(reply.body["manifest"], "kind: manifest\n");
+        assert_eq!(
+            reply.body["report"],
+            json!({"status":"ok","id":"orders-api","streams":2,"auth":"bearer","secrets":["api_token"]})
+        );
+        assert_eq!(reply.body["events"][0]["severity"], "WARNING");
+        // A refusal with its code is a diagnostic and the report.
+        let refusal = r#"{"status":"error","code":"CLY-MANIFEST-NOT-FOUND","message":"m"}"#;
+        let reply = manifest_with_report(captured(2, "", refusal));
+        assert_eq!(reply.body["report"]["status"], "error", "{}", reply.body);
+        assert_eq!(
+            reply.body["diagnostics"][0]["code"],
+            "CLY-MANIFEST-NOT-FOUND"
+        );
+    }
+
+    #[test]
     fn only_the_stream_cut_at_the_cap_loses_its_partial_line() {
         let mut output = captured(0, "partial credential", r#"{"code":"diagnostic"}"#);
         output.stdout_cut = true;

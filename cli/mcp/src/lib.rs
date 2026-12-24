@@ -231,6 +231,18 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
             variables.push((OsString::from(name), value));
         }
     }
+    // Before any name is printed.
+    for (flag, names) in [
+        ("--secret-env", &cli.server.secret_env),
+        ("--pass-env", &cli.server.pass_env),
+    ] {
+        if !names.iter().all(|name| install::is_variable_name(name)) {
+            return Err(refusal(
+                confine::ARGUMENT_INVALID,
+                &install::not_a_name(flag),
+            ));
+        }
+    }
     for name in &cli.server.pass_env {
         match std::env::var_os(name) {
             Some(value) => variables.push((OsString::from(name), value)),
@@ -259,13 +271,7 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
     }
     // A name of a project's `.env` is taken only when it is listed, as a variable is. Last, so
     // that it wins over anything passed on.
-    let listed: Vec<String> = cli
-        .server
-        .secret_env
-        .iter()
-        .filter(|name| !name.contains(','))
-        .cloned()
-        .collect();
+    let listed = cli.server.secret_env.clone();
     variables.push((
         OsString::from(clyote_core::product::env::DOTENV_NAMES),
         OsString::from(listed.join(",")),

@@ -1883,6 +1883,18 @@ fn start_up_refuses_a_missing_directory_a_wrong_clyote_and_a_short_secret() {
     assert!(!stderr.contains("abc"), "{stderr}");
     assert!(!stderr.contains("--pass-env"), "{stderr}");
 
+    // A value in the place of a name is refused, and none of it is printed.
+    for flag in ["--secret-env", "--pass-env"] {
+        let (code, stdout, stderr) = server(
+            &["--workdir", work, flag, "API_TOKEN=madeup-value-91bc"],
+            &[("CLYOTE_BIN", clyote)],
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.starts_with("CLY-MCP-ARGUMENT-INVALID"), "{stderr}");
+        assert!(!stderr.contains("madeup-value-91bc"), "{stderr}");
+        assert!(stdout.is_empty());
+    }
+
     // A tool could read every file of the root of the file system, and one with effects takes the
     // directory it may change by name.
     for arguments in [
