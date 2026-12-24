@@ -8,7 +8,6 @@
 mod attachment_backup;
 mod file_sink;
 pub mod files_gc;
-pub mod flat_parts;
 mod gcs_bucket;
 mod gcs_destination;
 pub mod maintenance;
@@ -21,10 +20,16 @@ pub use attachment_backup::{
     validate_attachment_backup_scope,
 };
 
+/// The publication lives in `clyote-object-store`; its tests run it over the Cloud Storage fake.
+#[cfg(test)]
+#[path = "../tests/unit/flat_parts/tests.rs"]
+pub(crate) mod flat_parts_tests;
 #[cfg(test)]
 #[path = "../tests/unit/tests.rs"]
 mod tests;
 
+/// `layout: flat_parts`, which every object destination publishes the same way.
+pub use clyote_object_store::flat_parts;
 pub use file_sink::{GcsFileSink, GcsFileSinks};
 #[cfg(unix)]
 pub use storage::{

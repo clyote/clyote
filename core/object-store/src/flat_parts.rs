@@ -1,5 +1,5 @@
 //! `layout: flat_parts`: after a commit, the committed objects of each stream are copied inside
-//! the bucket to a flat, stable prefix that a plain external table can read,
+//! their store to a flat, stable prefix that a plain external table can read,
 //!
 //! ```text
 //! [<prefix>/]raw/<raw_path>/<raw_name>/[dt=YYYY-MM-DD/]part-<number>.<avro|parquet|csv|orc|jsonl>
@@ -389,7 +389,8 @@ pub struct FlatPartsState {
 }
 
 impl FlatPartsState {
-    fn empty(pipeline_id: &str, stream: &str) -> Self {
+    /// The record of a stream that has published nothing.
+    pub fn empty(pipeline_id: &str, stream: &str) -> Self {
         Self {
             schema_version: STATE_SCHEMA_VERSION,
             pipeline_id: pipeline_id.to_owned(),
@@ -524,7 +525,7 @@ pub trait PublishedObjectPort {
     }
 }
 
-impl<C: clyote_gcs_client::StorageClient> PublishedObjectPort for crate::GcsObjectStore<C> {
+impl<C: crate::StorageClient> PublishedObjectPort for crate::ObjectStore<C> {
     fn copy_create_only(
         &mut self,
         source: &ObjectRef,
@@ -1042,7 +1043,3 @@ mod sweep;
 use sweep::{merge_ranges, remove_if_superseded, retire_below_first, sweep_at_risk};
 
 pub use prune::{PruneOutcome, prune_flat_parts, prune_flat_parts_counted};
-
-#[cfg(test)]
-#[path = "../tests/unit/flat_parts/tests.rs"]
-pub(crate) mod tests;

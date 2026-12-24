@@ -1,15 +1,18 @@
 //! `layout: flat_parts` over the in-memory Cloud Storage fake: names, idempotence, completion after a
 //! crash, replaced views and the committed-only guarantee.
-use super::*;
 use crate::GcsObjectStore;
+use crate::flat_parts::*;
 use crate::tests::FakeStorage;
 use clyote_core::commit::{
-    CommittedRun, POINTER_SCHEMA_VERSION, SourceSyncMode, VersionedObject, WriteMode,
+    CasResult, CommitControlPort, CommitError, CommitPointer, CommittedRun, ObjectRef,
+    POINTER_SCHEMA_VERSION, SourceSyncMode, StagedListing, StreamView, VersionedObject, WriteMode,
+    parse_pointer_object, pointer_path,
 };
 use clyote_core::execution::ObjectPort;
 use clyote_core::mapping::OutputIdentity;
-use serde_json::json;
+use serde_json::{Value, json};
 use sha2::Digest;
+use std::time::Duration;
 
 pub(crate) const T: Duration = Duration::from_secs(5);
 pub(crate) const BUCKET: &str = "example-bucket";

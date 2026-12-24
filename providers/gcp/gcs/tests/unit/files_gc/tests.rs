@@ -1,7 +1,7 @@
 //! The files collector over the in-memory Cloud Storage fake: what it deletes, and every case in
 //! which it must not.
 use super::*;
-use crate::flat_parts::tests::{BUCKET, CONN, KEY, PREFIX, Store, T, commit};
+use crate::flat_parts_tests::{BUCKET, CONN, KEY, PREFIX, Store, T, commit};
 use chrono::{DateTime, Utc};
 use clyote_core::commit::ObjectRef;
 use clyote_core::execution::ObjectPort;
@@ -9,7 +9,7 @@ use sha2::Digest;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn store() -> Store {
-    crate::flat_parts::tests::store().in_prefix(PREFIX)
+    crate::flat_parts_tests::store().in_prefix(PREFIX)
 }
 
 const DAY: chrono::Duration = chrono::Duration::days(1);

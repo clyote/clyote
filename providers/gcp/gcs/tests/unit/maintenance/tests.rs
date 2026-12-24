@@ -1,7 +1,7 @@
 //! A maintenance pass over the in-memory Cloud Storage fake: what it removes, what it never may,
 //! and how the budget and the cancellation signal end it.
 use super::*;
-use crate::flat_parts::tests::{
+use crate::flat_parts_tests::{
     BUCKET, CONN, KEY, PREFIX, Store, T, commit, names, publish, raw, stage, store, streams, target,
 };
 use clyote_core::commit::{CommitControlPort, pointer_path};
