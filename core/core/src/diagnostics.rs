@@ -163,14 +163,23 @@ impl ValidationFailure {
     /// registry action of each code under its first line, and the line that names `explain` at the
     /// end. The `Display` text itself, which JSON forms and messages also carry, does not change.
     pub fn stderr_text(&self) -> String {
-        stderr_text(self.0.iter().map(|diagnostic| {
+        let mut unanswered = Vec::new();
+        let text = stderr_text(self.0.iter().map(|diagnostic| {
             let mut block = format!("{}\n", diagnostic.line());
             if let Some(http_error) = &diagnostic.http_error {
                 block.push_str(&http_error.to_string());
                 block.push('\n');
+                if let Some(note) = crate::execution::unanswered_note(Some(http_error)) {
+                    block.push_str(&note);
+                    block.push('\n');
+                    unanswered.push(diagnostic.code);
+                }
             }
             (diagnostic.code, block)
-        }))
+        }));
+        unanswered
+            .into_iter()
+            .fold(text, crate::execution::unanswered_action_in)
     }
 }
 

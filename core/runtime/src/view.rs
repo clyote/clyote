@@ -71,6 +71,8 @@ pub fn settle(asked: Asked) {
     let terminal = std::io::stderr().is_terminal();
     VIEW.store(chooses(asked, terminal) as u8, Ordering::Relaxed);
     ATTENDED.store(attended(asked, terminal), Ordering::Relaxed);
+    // A person who waits is told that a request without an answer is tried again.
+    clyote_core::execution::say_unanswered_retries(attended(asked, terminal));
     VERBOSE.store(asked.verbose, Ordering::Relaxed);
 }
 
@@ -621,7 +623,14 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
         if let Some(http_error) = &diagnostic.http_error {
             text.push_str(&format!("  {http_error}\n"));
         }
-        if let Some(action) = diagnostic_registry::hint(diagnostic.code) {
+        let unanswered = clyote_core::execution::unanswered_note(diagnostic.http_error.as_ref());
+        if let Some(note) = &unanswered {
+            text.push_str(&format!("  {note}\n"));
+        }
+        let action = unanswered
+            .map(|_| clyote_core::execution::UNANSWERED_ACTION)
+            .or_else(|| diagnostic_registry::hint(diagnostic.code));
+        if let Some(action) = action {
             text.push_str(&format!("  What to do: {action}\n"));
         }
         text.push_str(&format!("  Code: {}\n", diagnostic.code));

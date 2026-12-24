@@ -14,6 +14,10 @@ mod stages;
 #[path = "history_index_remove.rs"]
 mod history_index_remove;
 
+#[cfg(feature = "localfs")]
+#[path = "unreachable_host.rs"]
+mod unreachable_host;
+
 // The database sources, read through the binary and read back with `export`.
 #[cfg(all(
     feature = "localfs",

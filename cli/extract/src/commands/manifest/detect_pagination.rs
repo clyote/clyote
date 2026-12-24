@@ -211,6 +211,16 @@ fn detect_stream(
         // A stream that declares a pagination asks for a second page, which the one page of the
         // probe refuses. Detection looks at the first response, which was read.
         let code = error.code();
+        // A request with no answer is retried until the probe's requests are spent: say which
+        // host did not answer, not that they are.
+        if let Some(ExecutionError::Http) = http.unanswered()
+            && let Some(note) = clyote_core::execution::last_unanswered()
+        {
+            return Err(format!(
+                "CLY-SOURCE-HTTP: stream '{target}' could not be probed. {note} {}",
+                clyote_core::execution::UNANSWERED_ACTION
+            ));
+        }
         if code != "CLY-RUN-BUDGET" || http.first_exchange.is_none() {
             return Err(probe_failed(target, &code, error.to_string()));
         }

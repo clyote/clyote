@@ -102,6 +102,29 @@ fn h45_a_name_that_does_not_resolve_is_a_transport_failure_not_an_egress_refusal
 }
 
 #[test]
+fn a_name_that_does_not_resolve_is_named_without_the_path_or_the_query() {
+    let mut client = HttpsClient::new().unwrap();
+    assert_eq!(
+        client
+            .send(
+                &get("https://named-nowhere.invalid/private-path?token=canary".into()),
+                64,
+                Duration::from_secs(15)
+            )
+            .err(),
+        Some(ExecutionError::Http)
+    );
+    // The note is the process's, so another test's host may have replaced it: what it never
+    // holds is a path or a query.
+    let note = clyote_core::execution::last_unanswered().expect("a host is named");
+    assert!(note.starts_with("Nothing answers at "), "{note}");
+    assert!(
+        !note.contains("private-path") && !note.contains("canary"),
+        "{note}"
+    );
+}
+
+#[test]
 fn a_name_that_does_not_resolve_leaves_the_closed_cause_dns_beside_the_failure() {
     let mut client = HttpsClient::new().unwrap();
     let _ = clyote_core::execution::take_transport_cause();

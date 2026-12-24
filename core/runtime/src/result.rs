@@ -813,6 +813,13 @@ fn print_run_result_to(
         }
         if let Some(diagnostic) = &manifest.http_error {
             console.err(&ExecutionError::SourceHttp(diagnostic.clone()).to_string());
+            if let Some(note) = clyote_core::execution::unanswered_note(Some(diagnostic)) {
+                console.err(&note);
+                console.err(&format!(
+                    "  Action: {}",
+                    clyote_core::execution::UNANSWERED_ACTION
+                ));
+            }
             if let Some(note) = clyote_core::execution::credential_note(Some(diagnostic)) {
                 console.err(&note);
             }

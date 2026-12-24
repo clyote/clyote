@@ -509,7 +509,9 @@ pub(crate) fn sample_records(
             true
         }
         Err(error) => {
-            let note = clyote_core::execution::credential_note(error.source_http_diagnostic());
+            let diagnostic = error.source_http_diagnostic();
+            let note = clyote_core::execution::unanswered_note(diagnostic)
+                .or_else(|| clyote_core::execution::credential_note(diagnostic));
             return Err(note.map_or_else(|| error.to_string(), |note| format!("{error}\n{note}")));
         }
     };
