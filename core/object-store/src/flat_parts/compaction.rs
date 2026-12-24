@@ -108,6 +108,23 @@ pub fn compacted_name(stream_prefix: &str, day: &str, sha256: &str) -> String {
     )
 }
 
+/// Whether `name` is the compacted file of a day under `stream_prefix`.
+pub(super) fn is_compacted_name(stream_prefix: &str, name: &str) -> bool {
+    name.strip_prefix(stream_prefix)
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(folder, file)| {
+            folder
+                .strip_prefix(DAY_KEY)
+                .and_then(|folder| folder.strip_prefix('='))
+                .is_some_and(valid_day)
+                && !file.contains('/')
+                && file
+                    .strip_prefix(OUTPUT_PREFIX)
+                    .and_then(|rest| rest.strip_suffix(".parquet"))
+                    .is_some()
+        })
+}
+
 /// What one day's compaction did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DayCompaction {

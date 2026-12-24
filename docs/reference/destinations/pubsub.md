@@ -141,7 +141,14 @@ extract:
 - The lease and the pointer follow the same rule as in an object store: a write names the generation of the row it read, and only one of two writers changes it. When the answer to a write is lost, the run reads the row back.
 - The connection carries only control records. It is checked before each call and opened again when the server or the network closed it.
 - `status`, `show state`, `show run`, `reset state`, `ops migrate` and `serve` readiness open the same server, so they need the same secret.
-- The role needs to read, insert, update and delete rows of the control table. It also needs the right to create the schema or the table when they do not exist.
+- The role needs to read, insert, update and delete rows of the control table. It also needs the right to create the schema or the table when they do not exist. Once the table is there, these rights are enough:
+
+```sql
+GRANT USAGE ON SCHEMA clyote_control TO clyote;
+GRANT SELECT, INSERT, UPDATE, DELETE ON clyote_control.clyote_control_objects TO clyote;
+```
+
+- Rows are deleted when the run index is collected and when a replacing repair drops its list of replaced files. Without the right to delete, those commands fail.
 
 `limits.deadline_seconds` must be at least 31 when the Pipeline has a `control` block, of any type. A run keeps 30 seconds of it to write the receipt and move the pointer. `validate` refuses a shorter deadline.
 

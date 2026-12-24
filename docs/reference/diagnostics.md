@@ -660,7 +660,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `output_not_stored` | The merged Parquet output could not be verified in storage. | Check output storage permissions and availability before retrying. |
 | `publication_changed` | The publication changed during compaction. | Retry against the current publication. |
 | `publication_pending` | Flat-parts publication is pending. | Complete publication before retrying compaction. |
-| `published_name_taken` | An existing object occupies the flat-parts publication name. | Inspect the conflicting object before retrying publication. |
+| `published_name_taken` | A flat-parts folder holds a file in the way: a name holds other bytes, or a stream with no publication record finds parts there. | Move the folder of the stream away and run again. Nothing in it is replaced or deleted. |
 | `rows_mismatch` | The merged Parquet output has an unexpected number of rows. | Check the input files and merged output integrity before retrying. |
 | `schema_mismatch` | The Parquet parts have incompatible schemas. | Compact compatible parts after resolving the schema mismatch. |
 | `unreadable_parquet` | A Parquet part could not be read. | Check the input object's integrity and access. |
@@ -1436,10 +1436,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-STATE-IDENTITY-MISMATCH` | A stream's cursor meaning changed. The run went on from the stored value, or started the stream again, and removed nothing. A new source_identity refuses it. | The warning names the change. To cover the gap, run clyote repair --plan or set a lookback. To read it again, run clyote reset state, or restore the setting. |
-| `CLY-STATE-RESET-CONFIRMATION-REQUIRED` | reset state was not confirmed: --yes is missing and no stream name was typed back, so nothing was reset. | Pass --yes, or run it at a terminal and type the stream name. |
+| `CLY-STATE-RESET-CONFIRMATION-REQUIRED` | reset state was not confirmed: --yes is missing and no name was typed back, so nothing was reset. | Pass --yes, or run it at a terminal and type the stream name, or with --start-over the Pipeline name. |
 | `CLY-STATE-RESET-SCOPE-INVALID` | reset state was given an empty pipeline name or --stream, so it has no stream to reset. | Name the Pipeline document and the one stream to reset. |
-| `CLY-STATE-RESET-START-OVER-NOT-NEEDED` | reset state was given --start-over, but the control records of the Pipeline are where its document points, so nothing was reset. | Leave --start-over out to reset the stream. |
-| `CLY-STATE-RESET-START-OVER-REQUIRED` | reset state of one stream was asked of a Pipeline whose control records are in another place than its document names, so nothing was reset. | Write the control block the refusal names again, or start the whole Pipeline over with --start-over. |
+| `CLY-STATE-RESET-START-OVER-NOT-NEEDED` | reset state was given --start-over, but the control records of the Pipeline are where its document points, so nothing was reset. | Leave --start-over out, and name the stream as PIPELINE.STREAM to reset one. |
+| `CLY-STATE-RESET-START-OVER-REQUIRED` | reset state of one stream was asked of a Pipeline whose control records are in another place than its document names, so nothing was reset. | Write the control block the refusal names again, or start the whole Pipeline over with --start-over, naming the Pipeline alone. |
 | `CLY-STATE-RESET-STREAM-UNKNOWN` | reset state was given a stream the pipeline does not select and holds no state for, or a name that streams of several namespaces share, so nothing was reset. | Use one of the streams the message lists. clyote list streams shows the ones the pipeline has. |
 
 ## status

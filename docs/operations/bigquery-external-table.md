@@ -39,6 +39,7 @@ The files under `data/` are the committed view, but the commit pointer, not the 
 
 - A reader that globs `data/` during publication can see a partial copy.
 - During an `overwrite`, Clyote copies the new parts before it removes the superseded ones, so a reader can see both generations until the removal completes. A stopped copy leaves that state until a later successful run publishes the view again.
+- A table whose publication record is gone (after `reset state --start-over`, or records deleted by hand) is not published into a folder that still holds parts: the run reports `published_name_taken` and replaces nothing there. Move the folder away; the next run publishes the whole table.
 - The `data/` prefix trails the pointer. A run that succeeded can have a copy pending: the run logs `clyote_flat_parts_publication_pending` and adds an entry to `publication_warnings` in its result.
 - The control columns `_clyote_extracted_at`, `_clyote_generation_id` and `_clyote_raw_id` are in the files. To read one version of each record, order by the cursor field first, then `_clyote_extracted_at`.
 

@@ -327,6 +327,17 @@ impl Admitted {
     }
 }
 
+/// The file of the working directory that a list names for `path`. A list names files of the
+/// project: in a config location the same file is the same one.
+pub(crate) fn as_listed(server: &Server, path: &Path) -> PathBuf {
+    crate::location::root()
+        .and_then(|copy| path.strip_prefix(copy).ok().map(Path::to_path_buf))
+        .map_or_else(
+            || path.to_path_buf(),
+            |below| server.workdir.root().join(below),
+        )
+}
+
 /// Check the Pipeline of a call against the lists, and what it reads of other Pipelines.
 pub(crate) fn allowed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> {
     listed(server, path, argument)?;
@@ -345,14 +356,7 @@ pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(),
             format!("{what} is not on a list this server was started with."),
         )
     };
-    // A list names files of the project: in a config location the same file is the same one.
-    let named = crate::location::root()
-        .and_then(|copy| path.strip_prefix(copy).ok().map(Path::to_path_buf))
-        .map_or_else(
-            || path.to_path_buf(),
-            |below| server.workdir.root().join(below),
-        );
-    if !policy.pipelines.is_empty() && !policy.pipelines.contains(&named) {
+    if !policy.pipelines.is_empty() && !policy.pipelines.contains(&as_listed(server, path)) {
         return Err(refuse("This Pipeline"));
     }
     if !policy.locations.is_empty() {
@@ -1028,7 +1032,7 @@ fn serve_project(
     Ok(())
 }
 
-/// The Pipelines of the list argument `name`, each its id under `pipelines/` or its file, checked
+/// The Pipelines of the list argument `name`, each its name or its file, checked
 /// like the Pipeline of the call. It comes after that one, which stays the first.
 fn other_pipelines(
     server: &Server,
@@ -1045,17 +1049,7 @@ fn other_pipelines(
         .enumerate()
     {
         let argument = format!("{}/{index}", pointer(name));
-        let file = if is_file_spelling(&server.workdir, text) {
-            text.to_owned()
-        } else if clyote_core::valid_document_id(text) {
-            format!("pipelines/{text}/pipeline.yaml")
-        } else {
-            return Err(Refusal::new(
-                ARGUMENT_INVALID,
-                &argument,
-                "Give the id of a Pipeline under pipelines/, or its file.",
-            ));
-        };
+        let file = pipeline_file(server, text, &argument)?;
         not_the_audit_log(server, &file, &argument)?;
         let path = server.workdir.file(&file, &argument)?;
         for usage in uses(tool, arguments, Use::Destination) {
@@ -1551,6 +1545,46 @@ mod tests {
                 assert_eq!(allow(&[own, place]), Ok(()), "{kind} {control}");
             }
         }
+    }
+
+    #[test]
+    fn a_postgres_control_place_is_a_database_and_its_schema() {
+        let (_, workdir) = sandbox("control-database");
+        let block = |schema: Option<&str>| {
+            let mut control = serde_json::json!({
+                "type": "postgres", "host": "db", "port": 6432, "database": "production",
+            });
+            if let Some(schema) = schema {
+                control["target_schema"] = schema.into();
+            }
+            serde_json::json!({"config": {"bucket": "acme-lake", "control": control}})
+        };
+        let allows = |entry: &str, block: &Value| {
+            let entries = vec!["gs://acme-lake".to_owned(), entry.to_owned()];
+            destination_allowed(&workdir, &entries, workdir.root(), "gcs", block).is_ok()
+        };
+        let named = block(Some("clyote"));
+        for (entry, allowed) in [
+            ("db/production", true),
+            ("db/production/clyote", true),
+            ("db:6432/production", true),
+            // A database of that name is not the schema, and no other database is.
+            ("db/clyote", false),
+            ("db/sandbox", false),
+            ("db/production/other", false),
+            ("db:5433/production", false),
+        ] {
+            assert_eq!(allows(entry, &named), allowed, "{entry}");
+        }
+        // A block that names no schema takes the one the block itself takes.
+        let unnamed = block(None);
+        assert!(allows("db/production", &unnamed));
+        let schema = clyote_core::destinations::ControlLocation::parse(&unnamed["config"])
+            .unwrap()
+            .unwrap()
+            .database_schema()
+            .to_owned();
+        assert!(allows(&format!("db/production/{schema}"), &unnamed));
     }
 
     #[test]

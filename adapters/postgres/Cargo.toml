@@ -35,6 +35,8 @@ jsonschema = { workspace = true, optional = true }
 
 [dev-dependencies]
 clyote-formats = { path = "../../core/formats" }
+# The bucket a `control` block of this server serves, in the proof of what may be cleaned there.
+clyote-object-store = { path = "../../core/object-store" }
 sha2.workspace = true
 hex.workspace = true
 

@@ -301,6 +301,10 @@ fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'sta
     }
 }
 
+/// What to do about [`NAME_TAKEN`], which no later run gets past by itself.
+pub(crate) const IN_THE_WAY: &str =
+    "the folder of the stream holds files that no record covers; move it away and run again";
+
 /// The line a stream's outcome prints for a local destination, naming the folder of its files.
 /// Nothing is said when nothing changed.
 fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> {
@@ -314,7 +318,7 @@ fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> 
         Ok(FlatPartsOutcome::Stale) => Some(format!("table {folder}: a newer publication owns it")),
         // No later run gets past a file that is in the way: say what does.
         Err(reason) if *reason == NAME_TAKEN => Some(format!(
-            "table {folder}: not up to date ({reason}): a file there holds other rows under the next name; move the folder away and run again"
+            "table {folder}: not up to date ({reason}): {IN_THE_WAY}"
         )),
         Err(reason) => Some(format!(
             "table {folder}: not up to date ({reason}); the next run of the pipeline finishes it"
@@ -336,6 +340,9 @@ pub fn outcome_line(publication: &StreamPublication) -> String {
         Ok(FlatPartsOutcome::AlreadyPublished) => format!("flat parts {stream}: already published"),
         Ok(FlatPartsOutcome::Stale) => {
             format!("flat parts {stream}: a newer publication owns the view")
+        }
+        Err(reason) if *reason == NAME_TAKEN => {
+            format!("flat parts {stream}: publication pending ({reason}): {IN_THE_WAY}")
         }
         Err(reason) => format!(
             "flat parts {stream}: publication pending ({reason}); the next run of the pipeline finishes it"

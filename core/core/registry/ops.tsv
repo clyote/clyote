@@ -83,7 +83,7 @@ pipeline_active	pipeline	clyote-ops	The pipeline has an active lease or needs re
 pipeline_not_found	pipeline	clyote-ops	No committed control state was found for the pipeline.	Check the pipeline ID and control location and confirm the pipeline has run.
 publication_changed	flat-parts	clyote-ops	The publication changed during compaction.	Retry against the current publication.
 publication_pending	flat-parts	clyote-ops	Flat-parts publication is pending.	Complete publication before retrying compaction.
-published_name_taken	flat-parts	clyote-ops	An existing object occupies the flat-parts publication name.	Inspect the conflicting object before retrying publication.
+published_name_taken	flat-parts	clyote-ops	A flat-parts folder holds a file in the way: a name holds other bytes, or a stream with no publication record finds parts there.	Move the folder of the stream away and run again. Nothing in it is replaced or deleted.
 repartition_cursor_unsupported	repartition	clyote-ops	The state of the source cannot be preserved by repartition.	Use a pipeline with a supported cursor representation.
 repartition_deadline_exceeded	repartition	clyote-ops	Repartition ran out of time.	Narrow the operation or increase the time limit before retrying.
 repartition_input_unsupported	repartition	clyote-ops	The committed input cannot be safely repartitioned.	Check that the selected stream has a supported committed object view.

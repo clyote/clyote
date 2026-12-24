@@ -511,6 +511,18 @@ impl<'a> Arguments<'a> {
                 }
             }
         }
+        // A start over is of the whole Pipeline, and a reset is of one stream.
+        if tool.name == "reset_state" {
+            let start_over = arguments.get("start_over") == Some(&Value::Bool(true));
+            if start_over == arguments.contains_key("stream") {
+                let message = if start_over {
+                    "Not with `start_over`, which starts the whole Pipeline over."
+                } else {
+                    "Required without `start_over`."
+                };
+                return Err(invalid("stream", message.into()));
+            }
+        }
         if tool.name == "ops_history_index" {
             let enabled = |name| arguments.get(name) == Some(&Value::Bool(true));
             if enabled("remove") && enabled("collect") {
@@ -1488,6 +1500,54 @@ mod tests {
     use super::run::check_enrich_pipeline;
     use super::*;
     use std::ffi::OsStr;
+
+    #[test]
+    fn a_kept_pipeline_is_taken_by_name_from_the_config_location() {
+        let base =
+            std::env::temp_dir().join(format!("clyote-mcp-tools-keep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        // The files are in the location only, and one is not in a folder of its own.
+        let location = base.join("location");
+        std::fs::create_dir_all(location.join("pipelines/orders")).unwrap();
+        std::fs::create_dir_all(base.join("work")).unwrap();
+        let document = |id: &str| {
+            format!(
+                "api_version: clyote/v1\nkind: pipeline\nid: {id}\nstreams:\n  - name: orders\n"
+            )
+        };
+        std::fs::write(
+            location.join("pipelines/orders/pipeline.yaml"),
+            document("orders"),
+        )
+        .unwrap();
+        std::fs::write(location.join("pipelines/other.yaml"), document("other")).unwrap();
+        let text = location.display().to_string();
+        let mut policy = crate::guard::Policy::new(Vec::new(), Vec::new(), 1);
+        policy.location = Some(crate::guard::Address {
+            location: clyote_runtime::config_location::Location::parse(&text).unwrap(),
+            text,
+        });
+        let server = Server {
+            workdir: Workdir::open(&base.join("work")).unwrap(),
+            allow_effects: true,
+            clyote: crate::companion::beside("/nonexistent/clyote"),
+            companions: Default::default(),
+            feature_commands: Default::default(),
+            environment: Vec::new(),
+            mask: crate::redact::Mask::new(&[]),
+            running: Default::default(),
+            policy,
+            audit: None,
+        };
+        let _scope = crate::location::enter(&server.policy, "ops_clean").unwrap();
+        let tool = TOOLS.iter().find(|tool| tool.name == "ops_clean").unwrap();
+        let given = json!({"pipeline": "orders", "cache": true, "keep": ["other"]});
+        let arguments = Arguments::checked(tool, given.as_object().unwrap())
+            .unwrap_or_else(|refusal| panic!("{}", refusal.message));
+        guard::admit(&server, tool, &arguments, tool.class)
+            .unwrap_or_else(|refusal| panic!("{}", refusal.message));
+        let _ = std::fs::remove_dir_all(base);
+    }
 
     #[test]
     fn a_span_names_the_effective_effect_of_a_conditional_tool() {
@@ -2619,6 +2679,12 @@ mod tests {
                 json!({"pipeline": "c", "step": "enrich", "confirm": "c:enrich"}),
                 "max_runs",
             ),
+            ("reset_state", json!({"pipeline": "c"}), "stream"),
+            (
+                "reset_state",
+                json!({"pipeline": "c", "stream": "s", "start_over": true}),
+                "stream",
+            ),
         ] {
             assert_eq!(
                 check(name, alone),
@@ -2655,6 +2721,8 @@ mod tests {
                 "run",
                 json!({"pipeline": "c", "step": "enrich", "max_runs": 1}),
             ),
+            ("reset_state", json!({"pipeline": "c", "stream": "s"})),
+            ("reset_state", json!({"pipeline": "c", "start_over": true})),
         ] {
             assert_eq!(check(name, given), Ok(()), "{name}");
         }
