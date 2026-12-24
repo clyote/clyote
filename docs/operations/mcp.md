@@ -227,7 +227,7 @@ One rule applies to every tool, from the class of its effect. The server checks 
 | Field | Content |
 |---|---|
 | `time` | UTC, to the millisecond. |
-| `tool`, `arguments` | The tool and its arguments. Every `--secret-env` value is masked as in the results, in the whole text, before a string longer than 2048 bytes is cut. Pipeline creation secret fields are redacted. |
+| `tool`, `arguments` | The tool and its arguments. Every `--secret-env` value is masked as in the results, in the whole text, before a string longer than 2048 bytes is cut. Of every tool, an argument named after a secret, such as `source_secret` or `enrich_api_key_secret`, is redacted whole, and so is the value of a `password`, token or key entry of a `source_value` or `destination_value` list. |
 | `intent` | On the line that ends a call with an effect: the id of its intent line. |
 | `effect` | `none`, `writes_destination`, `writes_files`, `changes_state`, `sends_notice`, `spends`, or the effect word of a tool of the delete class (`state_reset`, `gc`, `migrate`, `repair_replace` and the like); `unknown` for a name that is no tool. A call that depends on its arguments is recorded with the effect it had (`ops_migrate` with `plan` is `none`). |
 | `network` | Whether the tool sends requests to the source or to a store. |
