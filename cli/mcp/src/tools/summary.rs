@@ -181,6 +181,11 @@ pub(super) fn summarize(
         &reply.body,
         enrich,
     );
+    // Data that was lost or changed is said first.
+    let next = match lost(name, status, &reply.body) {
+        Some(lost) => Some(next.map_or_else(|| lost.clone(), |next| format!("{lost} {next}"))),
+        None => next,
+    };
     // No cause is pointed at where none was found.
     let next = next.map(|next| {
         if cause.is_none() && next == FIX_THE_CAUSE {
@@ -577,6 +582,39 @@ fn outcome(code: &str, body: &Value) -> Option<(String, String)> {
         None => entry.summary.to_string(),
     };
     Some((message, entry.action.to_string()))
+}
+
+/// What of the data of a call that succeeded is missing or is not as the source sent it, in one
+/// sentence: a `run`, `sample` or `check` says it in `warnings`, `null_values` or the nulled rows of
+/// `schema_validation`.
+fn lost(name: &str, status: &str, body: &Value) -> Option<String> {
+    if status != "ok" || !matches!(name, "run" | "sample" | "check") {
+        return None;
+    }
+    let output = &body["output"];
+    let warnings = output["warnings"].as_array().into_iter().flatten();
+    let warnings: Vec<&str> = warnings.filter_map(Value::as_str).collect();
+    let mut said = Vec::new();
+    if warnings
+        .iter()
+        .any(|warning| warning.contains("more pages"))
+    {
+        said.push("a stream stopped although its source has more pages (`output.warnings`)");
+    } else if !warnings.is_empty() {
+        said.push("the command warns about the data (`output.warnings`)");
+    }
+    let some = |value: &Value| value.as_object().is_some_and(|map| !map.is_empty());
+    let nulled_rows = output["schema_validation"].as_object();
+    if some(&output["null_values"]) {
+        said.push("values became null (`output.null_values`)");
+    } else if nulled_rows.is_some_and(|streams| {
+        streams
+            .values()
+            .any(|stream| stream["rows_with_nulled_values"].as_u64() > Some(0))
+    }) {
+        said.push("values became null (`output.schema_validation`)");
+    }
+    (!said.is_empty()).then(|| format!("Tell the person first: {}.", said.join(", and ")))
 }
 
 /// Whether an export or a query holds fewer rows than there are, or cannot say how many there are.
@@ -1059,6 +1097,34 @@ mod tests {
                 .unwrap()
                 .starts_with("Read `messages`")
         );
+    }
+
+    #[test]
+    fn lost_data_leads_the_next_step() {
+        let body = json!({"exit_code": 0, "output": {
+            "outputs": [],
+            "warnings": ["The response of stream `orders` shows more pages and only one was read."],
+            "schema_validation": {"orders": {"rows_with_nulled_values": 2}},
+        }});
+        let result = summarized("run", json!({}), body, false);
+        let next = result["next"].as_str().unwrap();
+        assert!(next.starts_with("Tell the person first: "), "{next}");
+        assert!(next.contains("more pages (`output.warnings`)"), "{next}");
+        assert!(next.contains("became null"), "{next}");
+        assert!(next.ends_with(RUN_THEN), "{next}");
+
+        let body = json!({"exit_code": 0, "output": {"null_values": {"orders": {"fields": []}}}});
+        let result = summarized("check", json!({}), body, false);
+        assert_eq!(
+            result["next"],
+            "Tell the person first: values became null (`output.null_values`)."
+        );
+
+        let clean = json!({"exit_code": 0, "output": {
+            "schema_validation": {"orders": {"rows_with_nulled_values": 0}},
+        }});
+        let result = summarized("run", json!({}), clean, false);
+        assert_eq!(result["next"], RUN_THEN);
     }
 
     #[test]

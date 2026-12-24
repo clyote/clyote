@@ -63,6 +63,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 
 ### Fixed
 
+- When a `run`, `sample` or `check` over MCP succeeds and data is missing or changed, such as a stream that stopped although the source has more pages or values written as null, `next` says so first.
 - A `run` into DuckDB or another table destination over MCP says the rows its tables took, not `rows: 0`, and `next` no longer suggests `export` where it reads nothing.
 - Over MCP, a Pipeline given by name has the same enrich guidance as one given by file.
 - Over MCP a failure has a `cause` where `next` says to fix it: an invalid enrich stage in `validate`, a missing key in `list_streams` and a refused `reset_state` among them. `clyote list streams` names the variable of a missing key.

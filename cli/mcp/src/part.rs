@@ -65,8 +65,7 @@ pub(crate) fn arguments(
         Part::Tool(of) if run => Some(("step", of.key().to_owned())),
         Part::Tool(of) if stage => Some(("stage", only(of)?)),
         Part::Stage(id) if stage => Some(("stage", id)),
-        Part::Stream(name) if stream => Some(("stream", name)),
-        Part::Word(name) if stream => Some(("stream", name)),
+        Part::Stream(name) | Part::Word(name) if stream => Some(("stream", name)),
         Part::Word(id) if stage && !run => Some(("stage", id)),
         _ if run => {
             return Err(refuse(format!(
