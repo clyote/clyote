@@ -548,7 +548,16 @@ fn going_back_to_a_place_the_pipeline_left_is_refused() {
     std::fs::write(&path, with.replacen(BLOCK, "", 1)).expect("the pipeline");
     let stream = format!("{PIPELINE}.items");
     bundle.ok(&["reset", "state", &stream, "--start-over", "--yes"]);
-    bundle.run("second");
+    // Without the block the records are beside the data, those of the stages too.
+    let (code, stdout, stderr) = bundle.clyote(&["run", PIPELINE, "--idempotency-key", "second"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    for id in ["items", "names-stage", "names-stage--item_names"] {
+        assert!(
+            bundle.has_pointer(DATA, id),
+            "{id}: {:?}",
+            bundle.names(DATA)
+        );
+    }
 
     // The block is written again: its pointer of the first run is still there.
     std::fs::write(&path, &with).expect("the pipeline");
@@ -573,10 +582,11 @@ fn going_back_to_a_place_the_pipeline_left_is_refused() {
 }
 
 /// A `clyote-view` of the origin, which keeps its records elsewhere, with `control` as the
-/// `origin.control` of the view: a Pipeline with one stage that copies the items.
+/// `origin.control` of the view: a Pipeline with one stage that copies the items. It is in a
+/// project of its own, in `consumer/`: beside its origin, the stage would belong in that file.
 fn write_view(bundle: &Bundle, control: &str) {
     bundle.write(
-        "manifests/items-view/manifest.yaml",
+        "consumer/manifests/items-view/manifest.yaml",
         &format!(
             "api_version: clyote/v1
 kind: clyote-view
@@ -591,11 +601,11 @@ origin:
         ),
     );
     bundle.write(
-        "pipelines/item-copy/sql/copy.sql",
+        "consumer/pipelines/item-copy/sql/copy.sql",
         "SELECT id, name FROM items",
     );
     bundle.write(
-        "pipelines/item-copy/pipeline.yaml",
+        "consumer/pipelines/item-copy/pipeline.yaml",
         "api_version: clyote/v1
 kind: pipeline
 id: item-copy
@@ -633,7 +643,7 @@ fn a_view_without_the_control_of_its_origin_is_refused_with_the_block_to_write()
     let bundle = Bundle::new("view", BLOCK);
     bundle.run("first");
     write_view(&bundle, "");
-    let view = "pipelines/item-copy/pipeline.yaml";
+    let view = "consumer/pipelines/item-copy/pipeline.yaml";
     let copies = |bundle: &Bundle| {
         bundle
             .names("copy-bucket")
