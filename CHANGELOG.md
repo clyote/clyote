@@ -25,6 +25,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - `status`, `show state`, `show run`, `list runs`, `reset state` and `serve` open the `control` location of a Pub/Sub, Google Sheets or Kafka pipeline. Before, they answered that the destination keeps no run state.
 - `ops migrate` could write to a `local` control location that it had opened only for reading.
 - `validate` refuses a `limits.deadline_seconds` under 31 on a Pub/Sub, Google Sheets or Kafka Pipeline with a `control` block. Before, the Pipeline was accepted and every run failed.
+- The prompt and `metadata` templates of `enrich` had no processing limit: a loop without end in practice hung the run or took the memory of the machine. Each render now has a limit of 256 KiB of template, 10000000 steps and 64 MiB of text, and a row that passes one fails with `ENR-PROMPT-LIMIT`.
 
 ## [0.3.3] - 2026-12-24
 

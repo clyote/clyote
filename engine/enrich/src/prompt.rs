@@ -11,6 +11,7 @@ use crate::digest::{GENERATION_SEED, canonical_json};
 use crate::model::{ModelPart, ModelRequest};
 use crate::operations::property_type;
 use crate::taxonomy::Label;
+use crate::template::{self, CODE_PROMPT_LIMIT, Failure};
 
 /// The label every classification may answer when no label fits.
 pub const OTHER_LABEL: &str = "other";
@@ -93,13 +94,15 @@ fn template_value(value: &Value) -> minijinja::Value {
     }
 }
 
-/// `template` rendered with `context`, failing on a name the context does not have.
+/// `template` rendered with `context`, failing on a name the context does not have and on a
+/// template that passes a limit.
 pub(crate) fn render(template: &str, context: &Value) -> Result<String, ItemError> {
-    let mut environment = minijinja::Environment::new();
-    environment.set_undefined_behavior(minijinja::UndefinedBehavior::Strict);
-    environment
-        .render_str(template, template_value(context))
-        .map_err(|_| ItemError::permanent(CODE_INVALID_REQUEST))
+    template::render(template, template_value(context)).map_err(|failure| {
+        ItemError::permanent(match failure {
+            Failure::Limit => CODE_PROMPT_LIMIT,
+            Failure::Template(_) => CODE_INVALID_REQUEST,
+        })
+    })
 }
 
 /// The user turn and instruction of one operation, before they are put in a request.

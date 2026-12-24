@@ -519,6 +519,10 @@ with `--json` the list is `sends`. It holds the names of columns, `the audio fil
 `every column` when a prompt template takes the row as a whole (`{{ input }}`, or a loop over it). With `allow_input` it names only
 what that list lets through. Read it before the first run over rows that hold personal data.
 
+A prompt or `metadata` template has limits in each render: 256 KiB of template, 10000000 steps of the engine and
+64 MiB of text. A template that passes one, such as a loop inside a loop with no end in practice, fails that operation
+on that row with `ENR-PROMPT-LIMIT` in `_clyote_enrich_errors_json`.
+
 ## Sending less to the model: `allow_input`
 
 By default an operation sees every column of the input row through its `metadata` template and the instruction.

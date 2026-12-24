@@ -12,11 +12,12 @@
 //! A path reaches objects only: a name that is a key of an array element is not a path. A path that
 //! a row lacks is simply absent from that row's `input`.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
 use crate::block::{Operation, OperationKind, Source};
+use crate::template;
 
 /// The most names one entry may join.
 pub(crate) const MAX_DEPTH: usize = 8;
@@ -102,7 +103,7 @@ pub fn sent_columns<'a>(
             .metadata
             .as_deref()
             .into_iter()
-            .flat_map(variables)
+            .flat_map(template::variables)
         {
             if name == "debug" {
                 whole = true;
@@ -120,7 +121,7 @@ pub fn sent_columns<'a>(
                     | OperationKind::Classification(_)
             )
         });
-        for name in template.into_iter().flat_map(variables) {
+        for name in template.into_iter().flat_map(template::variables) {
             match name.split_once('.') {
                 Some(("input", path)) => {
                     columns.insert(column_of(path).to_owned());
@@ -144,15 +145,6 @@ pub fn sent_columns<'a>(
         sent.insert(0, AUDIO_FILE.to_owned());
     }
     sent
-}
-
-/// The names `template` may look up, each with the attributes written after it. A template that
-/// does not parse renders nothing, so it names nothing.
-fn variables(template: &str) -> HashSet<String> {
-    minijinja::Environment::new()
-        .template_from_str(template)
-        .map(|template| template.undeclared_variables(true))
-        .unwrap_or_default()
 }
 
 /// The column of a name or of an `allow_input` entry: what comes before the first dot.

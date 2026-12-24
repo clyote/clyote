@@ -46,6 +46,7 @@ mod read;
 mod schema;
 pub mod stats;
 mod taxonomy;
+mod template;
 mod yaml;
 
 pub use allow::sent_columns;
@@ -108,11 +109,12 @@ pub use taxonomy::{
 };
 pub use yaml::{Node as YamlNode, string as yaml_string};
 
-/// Checks that `text` is a MiniJinja template that parses, as a `prompt:` file must be. The prompt
-/// is rendered by the library, so a syntax error is a configuration error found offline.
+/// Checks that `text` is a MiniJinja template that parses, as a `prompt:` file must be, and is not
+/// over the source limit. The prompt is rendered by the library, so a syntax error is a
+/// configuration error found offline.
 pub fn check_prompt_template(text: &str) -> Result<(), String> {
-    minijinja::Environment::new()
-        .template_from_str(text)
-        .map(|_| ())
-        .map_err(|error| error.kind().to_string())
+    template::check(text).map_err(|failure| match failure {
+        template::Failure::Limit => "longer than 256 KiB".to_owned(),
+        template::Failure::Template(kind) => kind.to_string(),
+    })
 }

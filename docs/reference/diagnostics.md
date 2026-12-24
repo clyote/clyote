@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1000 codes in 116 families.
+1001 codes in 116 families.
 
 ## adapter
 
@@ -1075,6 +1075,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `ENR-PROMPT-FILE-UNREADABLE` | A prompt file cannot be read, or is not a valid MiniJinja template. | Fix the path or the template syntax. |
+| `ENR-PROMPT-LIMIT` | A prompt or metadata template passes a limit: 256 KiB of template, 10000000 steps or 64 MiB of text in one render. On a row, the operation fails and the row records this code. | Shorten the template, or take out the loop that repeats a text, and run again. |
 
 ## protect
 
