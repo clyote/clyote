@@ -839,6 +839,17 @@ fn rfc3339(value: &serde_json::Value) -> &str {
     value.as_str().unwrap_or("-")
 }
 
+/// What the header of a listing adds when it left runs out, and how to see them.
+fn older_runs(value: &serde_json::Value, shown: usize) -> &'static str {
+    if value["more"] != true {
+        ""
+    } else if shown as u64 >= MAX_LISTED_RUNS {
+        "; older runs exist"
+    } else {
+        "; older runs exist: `list runs --limit N` lists more"
+    }
+}
+
 /// The text of a run listing: one header line, the run that holds the lease, then one line per run.
 fn run_list_lines(value: &serde_json::Value) -> Vec<String> {
     let runs = value["runs"].as_array().map_or(&[][..], Vec::as_slice);
@@ -846,11 +857,7 @@ fn run_list_lines(value: &serde_json::Value) -> Vec<String> {
         "Runs of {}: {} shown{}",
         value["pipeline_id"].as_str().unwrap_or_default(),
         runs.len(),
-        if value["more"] == true {
-            "; older runs exist: see `list runs`"
-        } else {
-            ""
-        }
+        older_runs(value, runs.len())
     )];
     if let Some(active) = value["active_run"].as_object() {
         lines.push(format!(
@@ -907,11 +914,7 @@ fn person_run_lines(value: &serde_json::Value) -> Vec<String> {
         "Runs of {}: {} shown{}",
         value["pipeline_id"].as_str().unwrap_or_default(),
         runs.len(),
-        if value["more"] == true {
-            "; older runs exist: see `list runs`"
-        } else {
-            ""
-        }
+        older_runs(value, runs.len())
     )];
     if let Some(active) = value["active_run"].as_object() {
         lines.push(format!(

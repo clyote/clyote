@@ -236,7 +236,7 @@ CLY-STREAM-DYNAMIC-INSTANCE-MISSING	stream	clyote-core	A selected stream is not 
 CLY-STREAM-LIMIT-EXCEEDED	stream	clyote-core	A pipeline may select at most 256 streams.	Select at most 256 streams, or split the pipeline into several pipelines.
 CLY-STREAM-SELECTION-REQUIRED	stream	clyote-core	Source execution could not resolve any streams to select.	Select at least one stream, and check that the source declares streams the pipeline can resolve.
 CLY-STREAM-UNDECLARED	stream	clyote-core	Selected stream is not declared in the manifest of the source.	Select a stream the manifest declares; clyote show manifest <id> lists them.
-CLY-SYNC-DESTINATION-INCOMPATIBLE	sync	clyote-core	The selected source sync mode is incompatible with this destination operation.	Use a sync mode the destination supports for this operation, or choose another destination; clyote show destination <id> lists the write modes.
+CLY-SYNC-DESTINATION-INCOMPATIBLE	sync	clyote-core	The selected source sync mode is incompatible with this destination operation.	A write mode must fit the sync mode: overwrite needs full_refresh. A files source is always incremental: use append or append_deduped.
 CLY-SYNC-MODE-INCOMPATIBLE	sync	clyote-core	Incremental mode requires a supported cursor in the source stream.	Declare a supported cursor in the source stream, or select full_refresh for it.
 CLY-SYNC-MODE-INVALID	sync	clyote-core	sync_mode must be full_refresh or incremental.	Set sync_mode to full_refresh or incremental.
 CLY-TEMPLATE-UNSUPPORTED	template	clyote-core	A template uses a name, function, filter, test, method or statement outside the engine's supported set, or reads config without naming a key.	Rewrite the template with the forms in docs/compatibility/template-engine-supported-set.md.

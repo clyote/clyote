@@ -286,6 +286,9 @@ clyote create pipeline shop --source mysql \
   --cursor shop.orders=updated_at --write-mode append_deduped --destination local --yes
 ```
 
+`append_deduped` needs the primary key of the table, which is read from the database: the host must
+answer and `SHOP_DB_PASSWORD` be set, or the command exits `2` and writes nothing.
+
 With `replication_method=cdc` the Pipeline is `sync_mode: incremental` and `write_mode: append`, so each
 change is a row:
 
@@ -1023,6 +1026,6 @@ Prints the digest of a serve token for `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and its 
 ## MCP server
 
 `clyote mcp` serves `validate`, `explain`, `list streams`, `sample`, `check`, the
-manifest helpers and the status of runs to an AI agent as Model Context Protocol tools over stdio, and
-`run` and `reset state` only when started with `--allow-effects`. It runs `clyote` for each
-command. See [MCP server](../operations/mcp.md).
+manifest helpers and the status of runs to an AI agent as Model Context Protocol tools over stdio. It
+offers `run`, `reset state` and the other commands that change something only as `plan` unless it is
+started with `--allow-effects`. It runs `clyote` for each command. See [MCP server](../operations/mcp.md).

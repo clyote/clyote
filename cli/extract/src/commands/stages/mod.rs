@@ -731,8 +731,10 @@ fn apply<'a>(
             if answer["outputs_written"] == false {
                 unwritten.insert(&step.id);
             }
-            // The stage's own run commits no row: its tables do, each by a run of its own.
-            if answer["idle"] != true && answer["reused"] != true {
+            // The stage's own run commits no row: its tables do, each by a run of its own. An
+            // `overwrite` stage writes them again on a run that read nothing new.
+            let mut wrote = false;
+            if answer["reused"] != true {
                 let outputs = super::status::stage_outputs(
                     pipeline,
                     step,
@@ -741,6 +743,7 @@ fn apply<'a>(
                     host.cancellation,
                 );
                 if !outputs.is_empty() {
+                    wrote = true;
                     entry.insert("outputs".to_owned(), Value::Array(outputs.clone()));
                     answer["outputs"] = Value::Array(outputs);
                 }
@@ -758,6 +761,7 @@ fn apply<'a>(
                 // A step run alone that read nothing may run before the step it reads.
                 if !args.parts.is_empty()
                     && answer["idle"] == true
+                    && !wrote
                     && answer["reused"] != true
                     && let Some(before) = stages.step_before(step)
                 {
@@ -941,7 +945,7 @@ fn summary(answer: &Value) -> String {
     }
     let mut text = if answer["reused"] == true {
         "already done with this idempotency key.".to_owned()
-    } else if answer["idle"] == true {
+    } else if answer["idle"] == true && answer["outputs"].as_array().is_none_or(Vec::is_empty) {
         "nothing new to read.".to_owned()
     } else {
         let status = answer["status"].as_str().unwrap_or("succeeded");

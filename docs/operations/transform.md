@@ -162,7 +162,8 @@ edit. In one long-lived process, a serve project runs the second right after eac
 
 The two commands share nothing but the GCS buckets. Each takes its own idempotency key, and a retry of either step
 under its key returns that step's stored outcome (`reused`). If step 1 runs again, step 2 reads whatever is new in
-the origin view; with nothing new it commits nothing and the run is `idle`. See
+the origin view; with nothing new it commits nothing and the run is `idle` (a stage with
+`output.write_mode: overwrite` still writes its tables again, from the whole view). See
 [Orchestrators](orchestrators.md#keys-and-retries) for how an orchestrator keys and retries runs, and
 [the clyote-view source](../reference/sources/view.md) for the origin side.
 

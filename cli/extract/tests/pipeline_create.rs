@@ -1111,6 +1111,43 @@ fn a_webhook_source_is_read_incrementally_without_being_told() {
     assert!(written.contains("write_mode: append"), "{written}");
 }
 
+/// `files` is read as incremental and takes no `overwrite`: the action says which modes it takes,
+/// not to change a sync mode that would change nothing.
+#[cfg(feature = "files")]
+#[test]
+fn an_overwrite_of_a_files_source_names_the_write_modes_it_takes() {
+    let workspace = Workspace::new();
+    success(&workspace.create(&[
+        "shop",
+        "--source",
+        "files",
+        "--destination",
+        "local",
+        "--destination-value",
+        "path=data",
+        "--destination-value",
+        "format=parquet",
+        "--yes",
+    ]));
+    let pipeline = workspace.repo().join("pipelines/shop/pipeline.yaml");
+    let written = std::fs::read_to_string(&pipeline).unwrap();
+    assert!(written.contains("write_mode: append"), "{written}");
+    std::fs::write(
+        &pipeline,
+        written.replace("write_mode: append", "write_mode: overwrite"),
+    )
+    .unwrap();
+
+    let output = validate(&pipeline);
+
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("A files source is always incremental: use append or append_deduped."),
+        "{said}"
+    );
+}
+
 /// What a shipped source is created with: the values its manifest requires, a user and a password
 /// where it takes them, and for a source type one table where the manifest declares none.
 fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {

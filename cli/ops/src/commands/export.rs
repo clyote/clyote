@@ -122,10 +122,10 @@ fn emit_error(
 /// The refusal of a stage that has committed nothing. The Pipeline was found, so the registry's
 /// hint about its ID and control location does not apply: the stage has to run.
 #[cfg(any(feature = "local", feature = "gcs"))]
-fn stage_not_run(args: &ExportArgs, json: bool, stage: &str) -> Exit {
+fn stage_not_run(args: &ExportArgs, json: bool, pipeline: &str, stage: &str) -> Exit {
     let message = format!("Stage {stage} has not run: there is nothing to export yet.");
     let hint = format!(
-        "Run `{} run <pipeline>.{stage}` (over MCP, `run` with `stage`); an enrich stage also needs --with-enrich.",
+        "Run `{} run {pipeline}.{stage}` (over MCP, `run` with `stage`); an enrich stage also needs --with-enrich.",
         clyote_core::product::command::CLI
     );
     if json {
@@ -203,6 +203,8 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         fail_with_diagnostics(args, json, code, &failure.0)
     };
     let loaded = super::load_pipeline(Some(&args.pipeline)).map_err(refused)?;
+    // The ID the person named: a stage's own tables are committed under other ones.
+    let pipeline_id = loaded.pipeline_id.clone();
     // The commit pointers to read: the Pipeline's own, or one for each table of a stage.
     let (loaded, pipelines) = match &args.stage {
         None => {
@@ -242,7 +244,7 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         let root = PathBuf::from(&destination.bucket);
         if !root.exists() {
             if let Some(stage) = &args.stage {
-                return Err(stage_not_run(args, json, stage));
+                return Err(stage_not_run(args, json, &pipeline_id, stage));
             }
             let message = clyote_runtime::pipeline_arg::never_ran(
                 &loaded.pipeline_id,
@@ -412,7 +414,7 @@ fn export_from_store<S: CommitControlPort>(
     }
     if committed.is_empty() {
         if let Some(stage) = &args.stage {
-            return Err(stage_not_run(args, json, stage));
+            return Err(stage_not_run(args, json, &pipeline_id, stage));
         }
         let message = clyote_runtime::pipeline_arg::never_ran(
             &loaded.pipeline_id,

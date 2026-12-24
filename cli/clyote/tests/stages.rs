@@ -355,6 +355,21 @@ fn a_stage_that_replaces_its_table_drops_the_row_its_input_lost() {
         "{result}"
     );
     assert_eq!(ids(), json!([{"id": 2}]));
+
+    // With nothing new to read the stage still writes its table again, and says that.
+    let (code, stdout, stderr) = bundle.clyote(&[
+        "run",
+        "--stage",
+        "species-stage",
+        "--idempotency-key",
+        "key-4",
+    ]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(
+        stdout.contains("succeeded, tables written with 1 row(s) in all."),
+        "{stdout} {stderr}"
+    );
+    assert!(!stdout.contains("nothing new to read"), "{stdout}");
 }
 
 #[test]

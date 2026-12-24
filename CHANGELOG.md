@@ -74,6 +74,17 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - `clyote detect pagination --plan` and `clyote infer schema --plan` print no manifest when there is nothing to add to it.
 - The former `--pipeline` option takes a pipeline name, as the position does. Before, `clyote run --pipeline orders` read `orders` as a file.
 - `clyote show run` with several pipelines asks for `--pipeline NAME`, and a value that is no run ID is answered with where the IDs are.
+- `--json` of `detect pagination`, `infer schema` and `ops iceberg` prints one JSON document, also for a refusal. Before, they answered in text.
+- `clyote validate pipeline` no longer says a Pipeline is valid and then refuses one of its stages.
+- A Pipeline over `files` or a `view` with one stage is called by its own name in `validate`; before, by the stage's.
+- A stage with `output.write_mode: overwrite` that read nothing new says the tables it wrote; before, it said `nothing new to read`.
+- `create pipeline` of a webhook source writes `sync_mode: incremental` without being told; before, it was refused without `--mode incremental`.
+- `create pipeline` says that the streams of a manifest are an example only for `files` and `sheets`, not for an API.
+- `catalog.auth.token_uri` of an Iceberg destination takes an address; before, any address was refused with `CLY-INLINE-SECRET`. One with a user, a password or a query is still refused.
+- The action of `CLY-SYNC-DESTINATION-INCOMPATIBLE` says that `overwrite` needs `full_refresh` and that a `files` source takes `append` or `append_deduped`.
+- The refusals of `api_budget` name the fields a manifest has.
+- `show manifest` of a `files` manifest gives both sync modes and says that a schema is declared.
+- `export` of a stage that has not run names the Pipeline in the command to run, and `list runs` that leaves older runs out names `--limit`.
 
 ## [0.3.1] - 2026-12-23
 

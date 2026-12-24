@@ -565,6 +565,30 @@ fn what_create_pipeline_writes_is_valid_alone_and_by_its_manifest() {
     }
 }
 
+/// `show manifest` of a source type's manifest gives the modes the type takes and the schema the
+/// stream declares, which for `files` is `columns`, as `list streams` does.
+#[cfg(feature = "files")]
+#[test]
+fn show_manifest_gives_a_files_stream_its_modes_and_its_schema() {
+    let project = Project::empty();
+    project.write(
+        "manifests/drop/manifest.yaml",
+        "api_version: clyote/v1\nkind: files\nformat: csv\nstreams:\n  - name: orders\n    path: file:///data/orders/\n    columns:\n      - name: order_id\n        type: integer\n",
+    );
+
+    let shown = project.run(&["show", "manifest", "drop", "--json"]);
+
+    assert_eq!(shown.code, Some(0), "{}", shown.all());
+    let stream = &shown.json()["streams"][0];
+    assert_eq!(
+        stream["sync_modes"],
+        serde_json::json!(["full_refresh", "incremental"]),
+        "{}",
+        shown.all()
+    );
+    assert_eq!(stream["schema_declared"], true, "{}", shown.all());
+}
+
 #[test]
 fn a_broken_manifest_of_a_source_type_is_refused_at_its_field() {
     let sources = shipped_sources();
