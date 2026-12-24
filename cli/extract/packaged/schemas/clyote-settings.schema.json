@@ -122,7 +122,7 @@
       }
     },
     "control_secret": {
-      "description": "Secret reference for the control location, when its store needs a credential, such as env:NAME.",
+      "description": "Secret of the control location, when its store needs a credential, such as env:NAME.",
       "type": "string",
       "maxLength": 512
     },
@@ -138,7 +138,7 @@
           "maxLength": 2048
         },
         "headers_secret": {
-          "description": "Secret reference whose value is the headers of the collector, written as OTEL_EXPORTER_OTLP_HEADERS is.",
+          "description": "Secret whose value is the headers of the collector, written as OTEL_EXPORTER_OTLP_HEADERS is.",
           "type": "string",
           "maxLength": 512
         }
@@ -155,7 +155,7 @@
         "additionalProperties": false,
         "properties": {
           "url": {
-            "description": "Secret reference of the address, such as env:NAME, never the address.",
+            "description": "Secret that holds the address, such as env:NAME, never the address.",
             "type": "string"
           },
           "on": {
