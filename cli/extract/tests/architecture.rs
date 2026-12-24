@@ -4830,6 +4830,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "execution::secret_class",
     "execution::secret_refs",
     "execution::stream_outputs",
+    "execution::unanswered",
     "expression",
     "file_download",
     "ignored_streams",
@@ -5038,6 +5039,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::telemetry",
     "clyote_core::time",
     "clyote_core::transform",
+    "clyote_core::word_stderr_for_people",
 ];
 
 /// Crates of [`NEUTRAL_CRATES`] that are planned and may have no directory yet: (crate name,

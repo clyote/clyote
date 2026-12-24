@@ -2585,7 +2585,7 @@
       "path": [
         "query"
       ],
-      "about": "Ask committed tables a question in SQL, writing nothing",
+      "about": "Ask committed tables in SQL, writing nothing",
       "takes_documents": [
         "pipeline:reads"
       ],

@@ -102,7 +102,7 @@ fn ask(
         Err((code, message)) => {
             eprintln!(
                 "{}",
-                clyote_runtime::view::failure_lines(&code, format!("{code}: {message}"))
+                clyote_runtime::view::failure_lines(code, format!("{code}: {message}"))
             );
             return EXIT_NOT_STARTED;
         }
@@ -175,7 +175,7 @@ pub(crate) fn status(pipeline: &Path, stage: &str, json: bool) -> Result<Option<
     let program = surface(&step).map_err(|(code, message)| {
         eprintln!(
             "{}",
-            clyote_runtime::view::failure_lines(&code, format!("{code}: {message}"))
+            clyote_runtime::view::failure_lines(code, format!("{code}: {message}"))
         );
         EXIT_NOT_STARTED
     })?;

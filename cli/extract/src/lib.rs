@@ -200,7 +200,7 @@ enum Command {
         #[command(flatten)]
         args: ExportArgs,
     },
-    /// Ask committed tables a question in SQL, writing nothing.
+    /// Ask committed tables in SQL, writing nothing.
     ///
     /// Experimental: one SELECT over the streams of the pipeline and the tables its stages
     /// write. It reads all of each table it names, or refuses.
