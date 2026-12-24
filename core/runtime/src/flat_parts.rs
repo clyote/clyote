@@ -259,6 +259,17 @@ pub fn data_root(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// Where a person finds the tables of a local destination without a `path`:
+/// `<root>/[<prefix>/]data/<pipeline>`. `None` for any other destination and for
+/// `layout: staging`.
+#[cfg(feature = "localfs")]
+pub fn tables_folder(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
+    let root = data_root(loaded).filter(|_| declares(loaded))?;
+    let prefix = &loaded.plan.destination()?.prefix;
+    let table = published_prefix(prefix, Area::Data, &loaded.raw_path(), "_");
+    root.join(table).parent().map(std::path::Path::to_path_buf)
+}
+
 /// The store the publication copies in: the destination's bucket, or the folders of a local
 /// destination.
 type Data = Box<dyn PublishedObjectPort>;
@@ -297,7 +308,7 @@ fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> 
         Ok(FlatPartsOutcome::Published {
             copied, retired, ..
         }) => Some(format!(
-            "table {folder}: {copied} files added, {retired} removed"
+            "table {folder}: files added {copied}, removed {retired}"
         )),
         Ok(FlatPartsOutcome::AlreadyPublished) => None,
         Ok(FlatPartsOutcome::Stale) => Some(format!("table {folder}: a newer publication owns it")),

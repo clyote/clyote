@@ -75,7 +75,7 @@ mkdir -p target/quickstart && cd target/quickstart
 clyote create pipeline github-issues --source github \
   --source-value owner=rust-lang --source-value 'repositories=["log"]' \
   --stream issues:incremental --write-mode append_deduped \
-  --destination local --destination-value path=data --destination-value format=parquet --yes
+  --destination local --destination-value format=parquet --yes
 
 # 2. Read one page. Nothing is written.
 clyote sample github-issues
@@ -90,7 +90,7 @@ Step 2 shows the first rows and step 3 what it loaded:
   issues: 755 records, 8 pages, 7 s
 Run 5a24622a: succeeded
   ✓ issues       755 rows
-  ✓ Finished     in 7.6 s. Destination: local pipelines/github-issues/data
+  ✓ Finished     in 7.6 s. Destination: local data/github-issues
 
   Next: clyote export github-issues --max-records 10
 ```
@@ -103,7 +103,7 @@ clyote query github-issues "SELECT number, title FROM issues
   ORDER BY comments DESC LIMIT 5"
 ```
 
-Each row also keeps its whole record as JSON. The data, the state and the run history are in `pipelines/github-issues/data`, a [local store](docs/operations/run-locally.md); `clyote export --out DIR` writes plain Parquet files. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
+Each row also keeps its whole record as JSON. The rows are plain Parquet files in `data/github-issues/issues/`, which [any tool reads](docs/reference/destinations/local.md#where-the-files-are); the state and the run history are in `control/github-issues/`, and `clyote export --out DIR` writes the rows anywhere else. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
 
 More APIs are ready to use, among them Stripe, HubSpot and Salesforce, in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
