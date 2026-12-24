@@ -218,6 +218,8 @@ pub(super) fn check_manifest(
 pub(super) fn checked_manifest(
     path: &Path,
 ) -> Result<serde_json::Value, clyote_core::ValidationFailure> {
+    // A wrong `settings.yaml` stops the folder, also one with no Pipeline to say so.
+    clyote_core::settings::of_manifest(path)?;
     let manifest = clyote_core::read_document_value(path, "source")?;
     check_manifest(&manifest)?;
     Ok(manifest)
@@ -790,7 +792,26 @@ fn check_stages(path: &Path, except: &[String], only: Option<&str>) -> Stages {
 /// `clyote validate project`: the serve project and every Pipeline document it lists,
 /// offline, with the resource options at their defaults. An entry with a transform stage is
 /// checked by `clyote-transform validate` as a child, or skipped with a warning when `clyote-transform` is not installed.
+/// The `settings.yaml` of a project with manifests and no Pipeline, beside the serve project file
+/// `file`: no entry loads a Pipeline of that folder, which would check it.
+fn check_settings_beside(file: &Path) -> Result<(), clyote_core::ValidationFailure> {
+    let Some(folder) = std::path::absolute(file)
+        .ok()
+        .and_then(|file| file.parent().map(Path::to_path_buf))
+    else {
+        return Ok(());
+    };
+    if folder.join("manifests").is_dir() && !folder.join("pipelines").is_dir() {
+        clyote_core::settings::of_folder(&folder)?;
+    }
+    Ok(())
+}
+
 fn validate_serve_project(path: &Path, json: bool) -> u8 {
+    if let Err(failure) = check_settings_beside(path) {
+        refuse(&failure, json);
+        return EXIT_NOT_STARTED;
+    }
     let resources = super::resources::ResourceArgs::default();
     let load = |pipeline: &Path| load_pipeline(Some(pipeline));
     let project = match super::serve::project::read(path, &load, &resources) {
