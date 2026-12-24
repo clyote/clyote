@@ -183,6 +183,38 @@ pub(crate) fn active_run_created_at(
         .ok_or(BigQueryApiError::ControlStore)
 }
 
+/// What a run says of each stream that starts a table: the control store holds no commit of it, and
+/// no reset released one. BigQuery keeps no record of where the control records are, and a table's
+/// name follows the control settings, so changed settings start another table and nothing else
+/// says so.
+pub(crate) fn new_tables(
+    pointer: &CommitPointer,
+    targets: &[(String, BigQueryTableRef)],
+) -> Vec<String> {
+    targets
+        .iter()
+        .filter(|(stream, _)| {
+            !pointer.external_streams.contains_key(stream)
+                && !pointer
+                    .state_reset_audits
+                    .iter()
+                    .any(|audit| audit.stream_key == *stream)
+        })
+        .map(|(stream, target)| {
+            format!(
+                "bigquery: a new table starts for stream {}: {}.{}.{}. The control store holds no \
+                 commit of the stream. A table's name follows the control settings, so rows loaded \
+                 under other settings stay in the table they are in. If this table already has rows, \
+                 the records of an earlier run are gone, and they are loaded again.",
+                clyote_core::commit::stream_label(stream),
+                target.project,
+                target.dataset,
+                target.table,
+            )
+        })
+        .collect()
+}
+
 /// Refuse a stream whose committed table differs in any field (project, dataset, or table)
 /// from its derived pipeline-scoped target. Continuing would keep the cursor while silently
 /// switching the stream to a new, empty table. The only adoption step is `state reset`, which
@@ -560,6 +592,9 @@ where
             self.window,
             self.is_cancelled,
         )?;
+        for line in new_tables(&pointer, &self.targets) {
+            clyote_core::errln!("{line}");
+        }
         self.progress.borrow_mut().prechecked = true;
         Ok(())
     }

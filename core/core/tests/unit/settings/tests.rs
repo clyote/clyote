@@ -277,6 +277,14 @@ fn the_file_is_the_one_beside_the_pipelines_folder() {
     assert!(of_pipeline(&pipeline).is_err());
     let document = json!({"destination": {"manifest": "gcs", "config": {}}});
     assert_eq!(written_beside(&pipeline, document.clone()), document);
+    // So is a link that leads nowhere.
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(root.join(FILE)).unwrap();
+        std::os::unix::fs::symlink(root.join("gone.yaml"), root.join(FILE)).unwrap();
+        assert!(of_pipeline(&pipeline).is_err());
+        assert!(control_written_beside(&pipeline, document).is_err());
+    }
     let _ = std::fs::remove_dir_all(root);
 }
 

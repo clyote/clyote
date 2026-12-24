@@ -42,6 +42,8 @@ data/orders/order_lines/dt=2026-12-23/part-00000000.parquet
 
 When `pipelines/` is a symbolic link, the folders stay in the project that holds the link, beside its `settings.yaml`. `CLYOTE_CONFIG_DIR`, when set, is used instead of the project. A Pipeline of your home config folder (`~/.clyote/config/pipelines/`) uses `~/.clyote`. `create pipeline` writes no `path` and adds `/control/` and `/data/` to `.gitignore`.
 
+Outside a project, the Pipeline files of any folder reach the same `control/<pipeline id>/`. The first run keeps the folder of its Pipeline file there, and a Pipeline of the same id in another folder is refused (`CLY-DESTINATION-STORE-SHARED`): write `path` in it, with a directory of its own. A renamed or moved folder gets the same refusal; the message names the file to delete to go on with the same state.
+
 | What you write | Control state | Readable files |
 |---|---|---|
 | No `path` | `control/<pipeline id>/` | `data/<pipeline id>/<table>/` |
@@ -71,6 +73,8 @@ About the readable folders:
 - A name with characters other than letters, digits, `_`, `-`, `.` and `%` is written with `~XX` in their place, so that no name leaves its folder. Two tables whose folders differ only in letter case are refused, because macOS and Windows hold them as one folder.
 - Landed files are under `data/<pipeline id>/_files/<table>/` without `path`, and under `<path>/raw/<pipeline id>/_files/<table>/` with it.
 - In a container the folders are lost when the container ends: write a `path` on a volume, or use a bucket or a database.
+
+**Keep `path` in a Pipeline that has run.** Without it the store is `control/<pipeline id>/`, another directory, and the next run starts from the beginning. A run warns when it does so while `data/` or `data/raw/` beside the Pipeline file still holds its state.
 
 A Pipeline that an earlier release wrote with `path` is unchanged. Adding `layout: flat_parts` to it writes `<path>/data/` from the next run, from the rows already committed; nothing in the store is copied or moved.
 

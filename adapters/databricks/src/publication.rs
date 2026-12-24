@@ -10,7 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clyote_core::commit::{CommitControlPort, ExternalCommittedOutput, ObjectRef, WriteMode};
+use clyote_core::commit::{
+    CONTROL_MOVED, CommitControlPort, CommitPointer, ExternalCommittedOutput, ObjectRef, WriteMode,
+};
 use clyote_core::destinations::signals;
 use clyote_core::execution::CancellationPort;
 use serde::{Deserialize, Serialize};
@@ -107,6 +109,63 @@ fn first(row: &[Option<String>], index: usize) -> Result<&str, SqlError> {
         .ok_or(SqlError::InvalidResponse)
 }
 
+/// The warehouse keeps no record of where the control records are, but its control row knows
+/// whether this pipeline ever committed. Refuse the two cases where the row and the control store
+/// do not tell one history. No publication waits for recovery here: a run finishes one from its
+/// intent before it prepares.
+///
+/// - The row names a committed run and the store holds none: the control records are elsewhere,
+///   and going on would load every row into the same tables again.
+/// - The row names none and the store says rows were appended to one of these very tables:
+///   another copy of the project (another workspace with the same names) uses the store, and going
+///   on from its cursor would leave each copy with part of the rows.
+fn check_control_store(
+    row: &ControlRow,
+    pointer: &CommitPointer,
+    pipeline: &str,
+    outputs: &[ExternalCommittedOutput],
+    control: &str,
+) -> Result<(), SqlError> {
+    if !row.run_key.is_empty() {
+        let committed = !pointer.history.is_empty()
+            || pointer.archive_head.is_some()
+            || !pointer.external_streams.is_empty()
+            || !pointer.streams.is_empty();
+        if committed {
+            return Ok(());
+        }
+        clyote_core::errln!(
+            "{CONTROL_MOVED}: the warehouse's control table {control} names a committed run of \
+             pipeline {pipeline}, and the control store holds none. So the control block, or \
+             CLYOTE_CONTROL_BUCKET, names another place than the one the pipeline ran with, and \
+             going on would load every row into its tables again. Write the place it had. To \
+             start over on purpose, give the Pipeline another id, or drop the control table and \
+             the target tables first."
+        );
+        return Err(SqlError::ControlMoved);
+    }
+    // A full refresh reads everything whatever the store holds, so only an append is at risk.
+    let appended = outputs.iter().find(|output| {
+        matches!(output.mode, WriteMode::Append | WriteMode::AppendDeduped)
+            && pointer
+                .external_streams
+                .get(&output.stream)
+                .is_some_and(|view| view.target == output.target)
+    });
+    let Some(output) = appended else {
+        return Ok(());
+    };
+    clyote_core::errln!(
+        "{CONTROL_MOVED}: the control store says pipeline {pipeline} appended to table {}, and the \
+         warehouse's control table {control} holds no committed run. So the control records are of \
+         another copy of the project (another workspace with the same names), or the control table \
+         was dropped. Give each copy another `prefix` in the control block or another pipeline id. \
+         If you dropped the tables on purpose, run `reset state` for the stream.",
+        output.target.table
+    );
+    Err(SqlError::ControlMoved)
+}
+
 /// The control table name of a pipeline.
 fn control_name(pipeline: &str) -> String {
     format!("_clyote_control_{}", &digest(pipeline)[..32])
@@ -136,11 +195,14 @@ impl Publisher<'_> {
     }
 
     /// Create the control row and every target table, add the record's new columns, and check
-    /// each table. The data is not written here.
+    /// each table. The data is not written here. `pointer` is the commit pointer the control store
+    /// holds: a control row that does not belong with it is refused before a target table is
+    /// touched ([`check_control_store`]).
     pub(crate) fn prepare(
         &mut self,
         pipeline: &str,
         outputs: &[ExternalCommittedOutput],
+        pointer: &CommitPointer,
     ) -> Result<ControlRow, SqlError> {
         let name = control_name(pipeline);
         let control = self
@@ -156,6 +218,7 @@ impl Publisher<'_> {
         if !current.committed {
             return Err(SqlError::ControlConflict);
         }
+        check_control_store(&current, pointer, pipeline, outputs, &control)?;
         for output in outputs {
             let table = self
                 .config

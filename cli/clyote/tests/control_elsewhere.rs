@@ -404,6 +404,90 @@ fn a_control_block_added_after_a_run_is_refused_before_the_source_is_read() {
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
 }
 
+/// Two copies of a project with one `control`: the second does not go on from the first one's
+/// cursor. The same holds for a Pipeline whose bucket or prefix changed.
+#[test]
+fn a_pointer_of_other_data_is_refused_before_the_source_is_read() {
+    let bundle = Bundle::new("copies", BLOCK);
+    bundle.run("first");
+    let path = bundle.dir.join(PIPELINE);
+    let first = std::fs::read_to_string(&path).expect("the pipeline");
+    let (data, records) = (bundle.gcs.objects(DATA), bundle.gcs.objects(RECORDS));
+    let requests = bundle.source.request_count();
+    let stream = format!("{PIPELINE}.items");
+    for (from, to) in [
+        ("bucket: data-bucket\n", "bucket: other-bucket\n"),
+        ("prefix: lake\n", "prefix: other\n"),
+    ] {
+        let copy = first.replacen(from, to, 1);
+        assert_ne!(copy, first, "{from}");
+        std::fs::write(&path, copy).expect("the pipeline");
+        for args in [
+            &["run", PIPELINE, "--idempotency-key", "second"][..],
+            &["reset", "state", &stream, "--yes"][..],
+            &["reset", "state", PIPELINE, "--start-over", "--yes"][..],
+            &["ops", "clean", PIPELINE, "--yes"][..],
+        ] {
+            let (code, stdout, stderr) = bundle.clyote(args);
+            assert_ne!(code, Some(0), "{to} {args:?}\n{stdout}\n{stderr}");
+            assert!(
+                format!("{stdout}{stderr}").contains("CLY-CONTROL-MOVED"),
+                "{to} {args:?}\n{stdout}\n{stderr}"
+            );
+        }
+    }
+    assert_eq!(bundle.source.request_count(), requests, "nothing was read");
+    assert_eq!(bundle.gcs.objects(DATA), data, "nothing changed");
+    assert_eq!(bundle.gcs.objects(RECORDS), records, "nothing changed");
+    assert!(bundle.names("other-bucket").is_empty());
+
+    // The first copy goes on.
+    std::fs::write(&path, &first).expect("the pipeline");
+    bundle.source.set_phase(Phase::B);
+    bundle.run("third");
+}
+
+/// A records store that was emptied, made again or restored without the records: the next run
+/// does not read everything again in silence.
+#[test]
+fn control_records_that_are_gone_are_refused_until_the_pipeline_starts_over() {
+    let bundle = Bundle::new("lost", BLOCK);
+    bundle.run("first");
+    let records = bundle.names(RECORDS);
+    assert!(
+        bundle
+            .gcs
+            .delete_matching(|name| records.iter().any(|record| record == name))
+            > 0
+    );
+    let data = bundle.gcs.objects(DATA);
+    let requests = bundle.source.request_count();
+    let stream = format!("{PIPELINE}.items");
+    for args in [
+        &["run", PIPELINE, "--idempotency-key", "second"][..],
+        &["reset", "state", &stream, "--yes"][..],
+        &["ops", "clean", PIPELINE, "--yes"][..],
+    ] {
+        let (code, stdout, stderr) = bundle.clyote(args);
+        assert_ne!(code, Some(0), "{args:?}\n{stdout}\n{stderr}");
+        assert!(
+            format!("{stdout}{stderr}").contains("CLY-CONTROL-MOVED"),
+            "{args:?}\n{stdout}\n{stderr}"
+        );
+    }
+    assert_eq!(bundle.source.request_count(), requests, "nothing was read");
+    assert_eq!(bundle.gcs.objects(DATA), data, "nothing changed");
+    assert!(bundle.names(RECORDS).is_empty());
+
+    bundle.ok(&["reset", "state", PIPELINE, "--start-over", "--yes"]);
+    bundle.run("third");
+    assert!(
+        bundle.has_pointer(RECORDS, "items"),
+        "{:?}",
+        bundle.names(RECORDS)
+    );
+}
+
 #[test]
 fn a_removed_control_block_is_refused_until_the_state_is_reset() {
     let bundle = Bundle::new("removed", BLOCK);
@@ -468,7 +552,16 @@ fn going_back_to_a_place_the_pipeline_left_is_refused() {
     std::fs::write(&path, with.replacen(BLOCK, "", 1)).expect("the pipeline");
     let stream = format!("{PIPELINE}.items");
     bundle.ok(&["reset", "state", PIPELINE, "--start-over", "--yes"]);
-    bundle.run("second");
+    // Without the block the records are beside the data, those of the stages too.
+    let (code, stdout, stderr) = bundle.clyote(&["run", PIPELINE, "--idempotency-key", "second"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    for id in ["items", "names-stage", "names-stage--item_names"] {
+        assert!(
+            bundle.has_pointer(DATA, id),
+            "{id}: {:?}",
+            bundle.names(DATA)
+        );
+    }
 
     // The block is written again: its pointer of the first run is still there.
     std::fs::write(&path, &with).expect("the pipeline");
@@ -552,10 +645,11 @@ fn a_start_over_reaches_a_stage_whose_destination_is_in_another_bucket() {
 }
 
 /// A `clyote-view` of the origin, which keeps its records elsewhere, with `control` as the
-/// `origin.control` of the view: a Pipeline with one stage that copies the items.
+/// `origin.control` of the view: a Pipeline with one stage that copies the items. It is in a
+/// project of its own, in `consumer/`: beside its origin, the stage would belong in that file.
 fn write_view(bundle: &Bundle, control: &str) {
     bundle.write(
-        "manifests/items-view/manifest.yaml",
+        "consumer/manifests/items-view/manifest.yaml",
         &format!(
             "api_version: clyote/v1
 kind: clyote-view
@@ -570,11 +664,11 @@ origin:
         ),
     );
     bundle.write(
-        "pipelines/item-copy/sql/copy.sql",
+        "consumer/pipelines/item-copy/sql/copy.sql",
         "SELECT id, name FROM items",
     );
     bundle.write(
-        "pipelines/item-copy/pipeline.yaml",
+        "consumer/pipelines/item-copy/pipeline.yaml",
         "api_version: clyote/v1
 kind: pipeline
 id: item-copy
@@ -612,7 +706,7 @@ fn a_view_without_the_control_of_its_origin_is_refused_with_the_block_to_write()
     let bundle = Bundle::new("view", BLOCK);
     bundle.run("first");
     write_view(&bundle, "");
-    let view = "pipelines/item-copy/pipeline.yaml";
+    let view = "consumer/pipelines/item-copy/pipeline.yaml";
     let copies = |bundle: &Bundle| {
         bundle
             .names("copy-bucket")

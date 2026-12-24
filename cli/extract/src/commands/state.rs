@@ -30,7 +30,7 @@ pub(crate) struct ResetStateArgs {
     #[arg(long)]
     yes: bool,
     /// Start the whole Pipeline over where its document points now, when its control records are
-    /// in another place (`CLY-CONTROL-MOVED`). Name the Pipeline alone.
+    /// in another place or are gone (`CLY-CONTROL-MOVED`). Name the Pipeline alone.
     #[arg(long)]
     pub(crate) start_over: bool,
 }
@@ -42,7 +42,7 @@ fn typed_back(name: &str, start_over: bool) -> Option<bool> {
     let question = if start_over {
         format!(
             "This starts the whole Pipeline over: every stream and stage reads from the beginning \
-             where the document now points, and the records in the former place are left behind. \
+             where the document now points, and any records in a former place are left behind. \
              Type the Pipeline name {name} to start over:"
         )
     } else {
@@ -119,7 +119,7 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
             ExitCode::from(EXIT_SUCCESS)
         }
         Ok(Reset::StartedOver { moved, .. }) => {
-            eprintln!("Warning: {}", left_behind_warning(&moved));
+            eprintln!("Warning: {}", start_over_warning(&moved));
             outln!("{}", started_over_line(&moved));
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -192,12 +192,13 @@ fn plan(args: &ResetStateArgs, json: bool) -> ExitCode {
 enum Reset {
     /// The cursor of a stream was released.
     Released(Box<clyote_core::commit::StateResetReceipt>),
-    /// Records are in another place than the document now names. The records beside the data now
-    /// name the place the document does.
+    /// Records are in another place than the document now names, or are not there any more. The
+    /// records beside the data now name the place the document does, and say that nothing was
+    /// committed there.
     StartedOver { pipeline_id: String, moved: Moved },
 }
 
-/// What starts over: the Pipeline, or only the stages whose own destination moved.
+/// What starts over: the Pipeline, or only the stages whose records moved or are gone.
 fn restarted(only_stages: &[String]) -> String {
     if only_stages.is_empty() {
         return "this Pipeline".to_owned();
@@ -218,25 +219,37 @@ fn restarted(only_stages: &[String]) -> String {
 /// What a start over prints once it is done.
 fn started_over_line(moved: &Moved) -> String {
     let next = format!(
-        "The next run of {} starts from the beginning. Its control records were in {}.",
+        "The next run of {} starts from the beginning. Its control records were in {}{}.",
         restarted(&moved.only_stages),
-        moved.place
+        moved.place,
+        if moved.lost { " and are gone" } else { "" }
     );
     if moved.only_stages.is_empty() {
         next
     } else {
-        format!("{next} The Pipeline's own records did not move, so its streams keep their state.")
+        format!(
+            "{next} The Pipeline's own records are as they were, so its streams keep their state."
+        )
     }
 }
 
-/// What a start over says of the records it leaves where they are.
-fn left_behind_warning(moved: &Moved) -> String {
-    let mut said = format!(
-        "`ops clean` removes the data that only the records in {} name, once a run has \
-         committed. They are still there and are stale: a run or `ops clean` pointed back at them \
-         is refused.",
-        moved.place
-    );
+/// What a start over says of the records it leaves where they are, or of those that are gone.
+fn start_over_warning(moved: &Moved) -> String {
+    let mut said = if moved.lost {
+        format!(
+            "`ops clean` removes the data that only the lost records named, once a run has \
+             committed; until then a reader of the files may see rows twice. Do not restore the \
+             former records in {} over the new ones.",
+            moved.place
+        )
+    } else {
+        format!(
+            "`ops clean` removes the data that only the records in {} name, once a run has \
+             committed. They are still there and are stale: a run or `ops clean` pointed back at \
+             them is refused.",
+            moved.place
+        )
+    };
     if moved.flat_parts {
         said.push_str(
             " With `layout: flat_parts`, move the published folder of each stream away before \
@@ -253,7 +266,7 @@ fn started_over_json(pipeline_id: &str, moved: &Moved) -> Value {
         "reset": true,
         "starts_over": true,
         "recorded_place": moved.place,
-        "warning": left_behind_warning(moved),
+        "warning": start_over_warning(moved),
     });
     if !moved.only_stages.is_empty() {
         said["stages"] = serde_json::json!(moved.only_stages);
@@ -419,21 +432,20 @@ fn consented_move(
     control: &mut ControlHandle,
     adopt: bool,
 ) -> Result<Option<Moved>, Cow<'static, str>> {
+    let mut stages = stage_records(args, loaded);
     // The stages with a destination of their own are reached by a start over alone.
-    let mut own = if args.start_over {
-        own_stores(args)?
-    } else {
-        Vec::new()
-    };
+    if args.start_over {
+        stages.append(&mut own_stores(args)?);
+    }
     // Looked at without a write first: nothing changes before the consent is known to fit.
-    let moved = moved_from(args, loaded, control, &mut own, false)?;
+    let moved = moved_from(args, loaded, control, &mut stages, false)?;
     asked_for(
         moved.as_ref().map(|moved| moved.place.as_str()),
         args.start_over,
         &loaded.pipeline_id,
     )?;
     match moved {
-        Some(_) if adopt => moved_from(args, loaded, control, &mut own, true),
+        Some(_) if adopt => moved_from(args, loaded, control, &mut stages, true),
         other => Ok(other),
     }
 }
@@ -458,32 +470,37 @@ fn asked_for(moved_from: Option<&str>, start_over: bool, pipeline_id: &str) -> R
     }
 }
 
-/// Where the records of what has to start over were left.
+/// Where the records of what has to start over were left, or lost from.
 #[derive(Debug, PartialEq)]
 struct Moved {
     place: String,
-    /// The stages with a destination of their own that start over, when the Pipeline's own records
-    /// did not move; empty when the Pipeline starts over.
+    /// The stages that start over, when the Pipeline's own records are as they were; empty when
+    /// the Pipeline starts over.
     only_stages: Vec<String>,
     /// A destination that starts over publishes readable folders.
     flat_parts: bool,
+    /// Nothing was left anywhere: the records are gone from where the document points.
+    lost: bool,
 }
 
-/// The place the control records were made in, when a document now points somewhere with none.
-/// With `adopt` the records beside the data, those of the stages included, then name the place the
-/// document does and list the old one as left, so the next run starts from the beginning there. A
-/// left place that still holds a pointer is refused.
+/// The place the control records were made in, when a document now points somewhere with none; with
+/// `--start-over`, also the place they are gone from. With `adopt` the records beside the data,
+/// those of the stages included, then name the place the document does, list a former one as left
+/// and say that nothing was committed, so the next run starts from the beginning. A left place that
+/// still holds a pointer is refused, and so is a pointer of other data.
 fn moved_from(
     args: &ResetStateArgs,
     loaded: &ValidatedConfiguration,
     control: &mut ControlHandle,
-    own: &mut [OwnStore],
+    stages: &mut [StageRecords],
     adopt: bool,
 ) -> Result<Option<Moved>, Cow<'static, str>> {
-    let timeout = Duration::from_secs(10);
-    let pipeline = control
-        .recorded_elsewhere(&loaded.pipeline_id, None, false, timeout)
-        .map_err(|error| state_commit_error(&error))?;
+    let failed = |error: CommitError| state_commit_error(&error);
+    // The Pipeline's records lie where its store looks: no other prefix.
+    let pipeline_ids = std::slice::from_ref(&loaded.pipeline_id);
+    let own_prefix = [None];
+    let pipeline =
+        restarts(control, pipeline_ids, &own_prefix, args.start_over, false).map_err(failed)?;
     if pipeline.is_some() && !args.start_over {
         // A mistyped stream is said to be one, not offered a start over.
         let known: BTreeSet<String> = selected(loaded).collect();
@@ -498,60 +515,104 @@ fn moved_from(
             .into());
         }
     }
-    // Every stage is asked before anything changes, so that one that is refused leaves the whole
-    // Pipeline where it was. Those that keep their records with the Pipeline's move with it.
-    let shared = match &pipeline {
-        Some(_) => stage_records(args, loaded),
-        None => Vec::new(),
+    // A reset of one stream that did not move asks nothing of the stages.
+    let stages: &mut [StageRecords] = match &pipeline {
+        None if !args.start_over => &mut [],
+        _ => stages,
     };
-    for (id, prefix) in &shared {
-        control
-            .recorded_elsewhere(id, prefix.as_deref(), false, timeout)
-            .map_err(|error| state_commit_error(&error))?;
-    }
-    let mut place = pipeline.clone();
-    let mut moved_stages = Vec::new();
-    let mut flat_parts = pipeline.is_some() && publishes_folders(&loaded.destination_bytes);
-    for stage in own.iter_mut() {
-        if let Some(found) = stage
-            .recorded_elsewhere(false)
-            .map_err(|error| state_commit_error(&error))?
-        {
-            place.get_or_insert(found);
-            moved_stages.push(stage.stage.clone());
-            flat_parts |= stage.flat_parts;
+    // Everything is asked before anything changes, so that what is refused leaves the whole
+    // Pipeline where it was.
+    let mut found = Vec::new();
+    for stage in stages.iter_mut() {
+        let store = asked_of(&mut stage.store, control);
+        if args.start_over {
+            refuse_other_data(store, &stage.ids, &stage.prefixes).map_err(failed)?;
+        }
+        let restart =
+            restarts(store, &stage.ids, &stage.prefixes, args.start_over, false).map_err(failed)?;
+        if let Some((place, lost)) = restart {
+            found.push((stage.stage.clone(), place, lost, stage.flat_parts));
         }
     }
-    let Some(place) = place else {
+    if args.start_over {
+        refuse_other_data(control, pipeline_ids, &own_prefix).map_err(failed)?;
+    }
+    let Some(place) = pipeline
+        .iter()
+        .map(|(place, _)| place)
+        .chain(found.iter().map(|(_, place, ..)| place))
+        .next()
+        .cloned()
+    else {
         return Ok(None);
     };
     if adopt {
         // The stages first: a reset that stops half way finds the Pipeline still to be moved
         // and is run again.
-        for stage in own.iter_mut() {
-            stage
-                .recorded_elsewhere(true)
-                .map_err(|error| state_commit_error(&error))?;
-        }
-        for (id, prefix) in &shared {
-            control
-                .recorded_elsewhere(id, prefix.as_deref(), true, timeout)
-                .map_err(|error| state_commit_error(&error))?;
+        for stage in stages.iter_mut() {
+            let store = asked_of(&mut stage.store, control);
+            restarts(store, &stage.ids, &stage.prefixes, args.start_over, true).map_err(failed)?;
         }
         if pipeline.is_some() {
-            control
-                .recorded_elsewhere(&loaded.pipeline_id, None, true, timeout)
-                .map_err(|error| state_commit_error(&error))?;
+            restarts(control, pipeline_ids, &own_prefix, args.start_over, true).map_err(failed)?;
         }
     }
-    if pipeline.is_some() {
-        moved_stages.clear();
+    let lost = pipeline
+        .iter()
+        .map(|(_, lost)| *lost)
+        .chain(found.iter().map(|(_, _, lost, _)| *lost))
+        .all(|lost| lost);
+    let flat_parts = (pipeline.is_some() && publishes_folders(&loaded.destination_bytes))
+        || found.iter().any(|(.., flat_parts)| *flat_parts);
+    let mut only_stages: Vec<String> = Vec::new();
+    if pipeline.is_none() {
+        only_stages.extend(found.into_iter().map(|(stage, ..)| stage));
     }
     Ok(Some(Moved {
         place,
-        only_stages: moved_stages,
+        only_stages,
         flat_parts,
+        lost,
     }))
+}
+
+/// What has to start over of the records of `ids`, which lie under one of `prefixes` in the store
+/// behind `port`: the place they were made in, and whether they are gone from it rather than left
+/// behind. Gone records are looked for only with `ask_lost`. With `adopt` the records beside the
+/// data then say that the next run starts from the beginning.
+fn restarts(
+    port: &mut dyn CommitControlPort,
+    ids: &[String],
+    prefixes: &[Option<String>],
+    ask_lost: bool,
+    adopt: bool,
+) -> Result<Option<(String, bool)>, CommitError> {
+    let timeout = Duration::from_secs(10);
+    let mut found = None;
+    for id in ids {
+        for prefix in prefixes {
+            let prefix = prefix.as_deref();
+            if let Some(place) = port.recorded_elsewhere(id, prefix, adopt, timeout)? {
+                found.get_or_insert((place, false));
+            } else if ask_lost && let Some(place) = port.records_lost(id, prefix, adopt, timeout)? {
+                found.get_or_insert((place, true));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Refuse a start over where a commit pointer of one of `ids` has no record beside this data: it
+/// is of other data.
+fn refuse_other_data(
+    port: &mut dyn CommitControlPort,
+    ids: &[String],
+    prefixes: &[Option<String>],
+) -> Result<(), CommitError> {
+    for id in ids {
+        port.refuse_other_data(id, prefixes, Duration::from_secs(10))?;
+    }
+    Ok(())
 }
 
 /// Whether a destination document declares `layout: flat_parts`.
@@ -614,68 +675,54 @@ fn pipeline_value(args: &ResetStateArgs) -> Option<(&std::path::Path, Value)> {
     Some((path, document))
 }
 
-/// Every pipeline ID a stage keeps records under in the Pipeline's own store, with each prefix they
-/// may lie under. A stage with a destination of its own is not one of them ([`own_stores`]).
-fn stage_records(
-    args: &ResetStateArgs,
-    loaded: &ValidatedConfiguration,
-) -> Vec<(String, Option<String>)> {
+/// Where the records of one stage may be.
+struct StageRecords {
+    stage: String,
+    /// The store of the stage's own destination; `None` for the Pipeline's.
+    store: Option<DestinationStore>,
+    ids: Vec<String>,
+    prefixes: Vec<Option<String>>,
+    flat_parts: bool,
+}
+
+/// The store the records of a stage are asked of: its own, or `control`, the Pipeline's.
+fn asked_of<'a>(
+    own: &'a mut Option<DestinationStore>,
+    control: &'a mut ControlHandle,
+) -> &'a mut dyn CommitControlPort {
+    match own {
+        Some(own) => own,
+        None => control,
+    }
+}
+
+/// The stages that keep their records in the Pipeline's own store, with every pipeline ID each
+/// keeps them under and each prefix they may lie under. A stage with a destination of its own is
+/// not one of them ([`own_stores`]).
+fn stage_records(args: &ResetStateArgs, loaded: &ValidatedConfiguration) -> Vec<StageRecords> {
     let Some((_, document)) = pipeline_value(args) else {
         return Vec::new();
     };
     let configured = clyote_core::destinations::destination_document(&loaded.destination_bytes)
         .and_then(|destination| destination.get("prefix")?.as_str().map(str::to_owned))
         .unwrap_or_default();
+    let flat_parts = publishes_folders(&loaded.destination_bytes);
     staged(&document)
         .into_iter()
         .filter(|stage| !stage.own_destination)
-        .flat_map(|stage| {
-            let prefixes = record_prefixes(&configured, stage.output_prefix.as_deref());
-            stage.ids.into_iter().flat_map(move |id| {
-                prefixes
-                    .clone()
-                    .into_iter()
-                    .map(move |prefix| (id.clone(), prefix))
-            })
+        .map(|stage| StageRecords {
+            prefixes: record_prefixes(&configured, stage.output_prefix.as_deref()),
+            stage: stage.stage,
+            store: None,
+            ids: stage.ids,
+            flat_parts,
         })
         .collect()
 }
 
-/// A stage whose own destination keeps its records in a bucket: the store of that destination, and
-/// where its records may be.
-struct OwnStore {
-    stage: String,
-    store: DestinationStore,
-    ids: Vec<String>,
-    prefixes: Vec<Option<String>>,
-    flat_parts: bool,
-}
-
-impl OwnStore {
-    /// The place the records of this stage were made in, when its destination now points somewhere
-    /// with none; with `adopt`, its records then name the place it does.
-    fn recorded_elsewhere(&mut self, adopt: bool) -> Result<Option<String>, CommitError> {
-        let mut place = None;
-        for id in &self.ids {
-            for prefix in &self.prefixes {
-                let found = self.store.recorded_elsewhere(
-                    id,
-                    prefix.as_deref(),
-                    adopt,
-                    Duration::from_secs(10),
-                )?;
-                if let Some(found) = found {
-                    place.get_or_insert(found);
-                }
-            }
-        }
-        Ok(place)
-    }
-}
-
 /// The stores of the stages that name a destination of their own, opened as a run opens them, for
 /// the types whose `control` block moves their records: the others keep no record beside the data.
-fn own_stores(args: &ResetStateArgs) -> Result<Vec<OwnStore>, Cow<'static, str>> {
+fn own_stores(args: &ResetStateArgs) -> Result<Vec<StageRecords>, Cow<'static, str>> {
     use clyote_core::destinations::{StoreAccess, StoreRefusal, StoreRequest};
     let Some((path, document)) = pipeline_value(args) else {
         return Ok(Vec::new());
@@ -718,10 +765,10 @@ fn own_stores(args: &ResetStateArgs) -> Result<Vec<OwnStore>, Cow<'static, str>>
                 .into());
             }
         };
-        stores.push(OwnStore {
+        stores.push(StageRecords {
             prefixes: record_prefixes(&destination.prefix, stage.output_prefix.as_deref()),
             stage: stage.stage,
-            store,
+            store: Some(store),
             ids: stage.ids,
             flat_parts: publishes_folders(&loaded.destination_bytes),
         });

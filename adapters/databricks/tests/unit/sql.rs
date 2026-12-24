@@ -158,6 +158,7 @@ fn every_error_has_a_closed_class() {
         SqlError::AppendAmbiguous,
         SqlError::SeparatePending,
         SqlError::ControlConflict,
+        SqlError::ControlMoved,
         SqlError::InvalidPlan,
     ] {
         assert!(is_safe_token(error.reason().as_str()), "{error:?}");

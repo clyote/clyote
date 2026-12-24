@@ -252,6 +252,7 @@ fn a_start_over_says_what_restarts_and_what_to_move() {
         place: "gcs:records/".to_owned(),
         only_stages: Vec::new(),
         flat_parts: false,
+        lost: false,
     };
     assert!(
         started_over_line(&moved).starts_with("The next run of this Pipeline starts from"),
@@ -272,4 +273,13 @@ fn a_start_over_says_what_restarts_and_what_to_move() {
     assert_eq!(said["stages"], serde_json::json!(["totals", "labels"]));
     let warning = said["warning"].as_str().unwrap();
     assert!(warning.contains("move the published folder"), "{warning}");
+
+    // Records that are gone are not said to be still there.
+    moved.lost = true;
+    let warning = start_over_warning(&moved);
+    assert!(warning.contains("the lost records"), "{warning}");
+    assert!(!warning.contains("still there"), "{warning}");
+    assert!(warning.contains("move the published folder"), "{warning}");
+    let line = started_over_line(&moved);
+    assert!(line.contains("were in gcs:records/ and are gone"), "{line}");
 }

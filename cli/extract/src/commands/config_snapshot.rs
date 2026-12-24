@@ -193,7 +193,18 @@ where
         let bytes = fetch(&mut read, &object)?;
         documents.push((object, bytes));
     }
-    documents.extend(shared_settings(scheme, &bucket, &pipeline_path, &mut read)?);
+    // A token limit that only the file may hold, for a Pipeline that calls a model.
+    let needs_limit =
+        !clyote_core::transform::stages(&pipeline, clyote_core::transform::Tool::Enrich).is_empty()
+            && std::env::var_os(clyote_core::product::env::TOKEN_LIMIT)
+                .is_none_or(|limit| limit.is_empty());
+    documents.extend(shared_settings(
+        scheme,
+        &bucket,
+        &pipeline_path,
+        needs_limit,
+        &mut read,
+    )?);
     write_snapshot(documents, pipeline_path).map(Some)
 }
 
@@ -213,11 +224,18 @@ fn bundle_of(pipeline_path: &Path) -> Result<&Path, &'static str> {
         .ok_or("pipeline must be stored in a pipelines folder of its bundle")
 }
 
-/// The `settings.yaml` of the bundle, when it has one.
+/// The refusal of a run that would lose the token limit of a file it may not read.
+const LIMIT_UNREADABLE: &str = "access to the bundle's settings.yaml was denied, and a token \
+    limit of the file would be lost. A role without s3:ListBucket gets this for a file that is not \
+    there: give it s3:ListBucket on the bucket and s3:GetObject on the bundle.";
+
+/// The `settings.yaml` of the bundle, when it has one. With `needs_limit`, the run goes on only
+/// when the file is read or known to be absent.
 fn shared_settings(
     scheme: &str,
     bucket: &str,
     pipeline_path: &Path,
+    needs_limit: bool,
     read: &mut impl FnMut(&str, &str) -> Result<Vec<u8>, &'static str>,
 ) -> Result<Option<(PathBuf, Vec<u8>)>, &'static str> {
     let object = bundle_of(pipeline_path)?.join(clyote_core::settings::FILE);
@@ -228,9 +246,18 @@ fn shared_settings(
         Err(clyote_destinations::CONFIG_NOT_FOUND) => Ok(None),
         // Amazon S3 answers "access denied", not "not found", to a role without s3:ListBucket.
         // A Pipeline whose records would move without the file is still refused.
-        Err(_) if scheme == "s3" => {
+        Err(clyote_destinations::CONFIG_ACCESS_DENIED) if scheme == "s3" => {
+            if needs_limit {
+                eprintln!(
+                    "{}: the Pipeline has an enrich stage and {} is not set. Set it to go on \
+                     without the file.",
+                    clyote_core::product::command::CLI,
+                    clyote_core::product::env::TOKEN_LIMIT
+                );
+                return Err(LIMIT_UNREADABLE);
+            }
             eprintln!(
-                "{}: s3://{bucket}/{name} could not be read, so it is not applied. A role without s3:ListBucket gets this for a file that is not there.",
+                "{}: access to s3://{bucket}/{name} was denied, so it is not applied. A role without s3:ListBucket gets this for a file that is not there.",
                 clyote_core::product::command::CLI
             );
             Ok(None)
@@ -828,12 +855,20 @@ mod tests {
         let file = clyote_core::settings::file_of(&saved.pipeline).unwrap();
         assert_eq!(std::fs::read(file).unwrap(), settings);
         // A bucket that refuses the read is not a bundle without the file, except on Amazon S3,
-        // which answers both alike to a role without s3:ListBucket.
-        for (scheme, expected) in [("gs", false), ("az", false), ("s3", true)] {
+        // which answers both alike to a role without s3:ListBucket. Any other failure, such as a
+        // timeout, stops the run there too.
+        let denied = clyote_destinations::CONFIG_ACCESS_DENIED;
+        let failed = "cannot read configuration object from bucket";
+        for (scheme, answer, expected) in [
+            ("gs", denied, false),
+            ("az", denied, false),
+            ("s3", denied, true),
+            ("s3", failed, false),
+        ] {
             let address = format!("{scheme}://example/{PIPELINE_KEY}");
             let built = build(Path::new(&address), None, None, |_, object| {
                 if object.ends_with("settings.yaml") {
-                    Err("cannot read configuration object from bucket")
+                    Err(answer)
                 } else {
                     objects
                         .get(object)
@@ -841,8 +876,29 @@ mod tests {
                         .ok_or(clyote_destinations::CONFIG_NOT_FOUND)
                 }
             });
-            assert_eq!(built.is_ok(), expected, "{scheme}");
+            assert_eq!(built.is_ok(), expected, "{scheme} {answer}");
         }
+    }
+
+    #[test]
+    fn a_denied_read_stops_a_run_that_would_lose_a_token_limit() {
+        let path = Path::new("_clyote/config/pipelines/pokeapi.yaml");
+        let read = |needs_limit, answer: Result<Vec<u8>, &'static str>| {
+            shared_settings("s3", "example", path, needs_limit, &mut |_, _| {
+                answer.clone()
+            })
+            .map(|file| file.is_some())
+        };
+        let denied = Err(clyote_destinations::CONFIG_ACCESS_DENIED);
+        assert_eq!(read(false, denied.clone()), Ok(false));
+        let refused = read(true, denied).unwrap_err();
+        assert!(refused.contains("s3:ListBucket"), "{refused}");
+        // A file known to be absent holds no limit.
+        assert_eq!(
+            read(true, Err(clyote_destinations::CONFIG_NOT_FOUND)),
+            Ok(false)
+        );
+        assert_eq!(read(true, Ok(Vec::new())), Ok(true));
     }
 
     #[test]

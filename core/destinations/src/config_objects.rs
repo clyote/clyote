@@ -13,6 +13,11 @@ pub type ConfigReader = Box<dyn FnMut(&str) -> Result<Vec<u8>, &'static str>>;
 /// What a [`ConfigReader`] says of an object that is not there.
 pub const CONFIG_NOT_FOUND: &str = "configuration object was not found in bucket";
 
+/// What a [`ConfigReader`] says of an object the store does not let it read. Only Amazon S3 is
+/// told apart, which says so of a missing object too, to a role without `s3:ListBucket`.
+pub const CONFIG_ACCESS_DENIED: &str =
+    "access to the configuration object in the bucket was denied";
+
 /// Opens the reader of one bucket for the scheme of its address: `gs`, `s3` or `az`. An object
 /// larger than `max_bytes` is not read, and each read has `timeout`.
 ///
@@ -105,8 +110,9 @@ where
     let bucket = bucket.to_owned();
     Box::new(move |object| {
         client
-            .read_latest_bounded(&bucket, object, max_bytes, timeout)
+            .read_latest_or_denied(&bucket, object, max_bytes, timeout)
             .map_err(|_| "cannot read configuration object from bucket")?
+            .map_err(|_| CONFIG_ACCESS_DENIED)?
             .map(|object| object.bytes)
             .ok_or(CONFIG_NOT_FOUND)
     })

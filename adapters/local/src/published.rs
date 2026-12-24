@@ -81,7 +81,7 @@ fn failure(_: io::Error) -> CommitError {
 }
 
 /// Create `target` with `bytes`, whole or not at all, never replacing what is there.
-fn write_create_only(target: &Path, bytes: &[u8]) -> Result<bool, CommitError> {
+pub(crate) fn write_create_only(target: &Path, bytes: &[u8]) -> Result<bool, CommitError> {
     let directory = target.parent().ok_or(CommitError::StoreFailure)?;
     require_inside_home(directory).map_err(failure)?;
     create_dir_all_durable(directory).map_err(failure)?;

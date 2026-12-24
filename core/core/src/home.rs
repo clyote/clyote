@@ -217,6 +217,14 @@ impl Folders {
         above.parent().map(crate::candidate::resolved)
     }
 
+    /// Whether `root`, given by [`Self::local_root`], is the folder that documents of any folder
+    /// share (`CLYOTE_CONFIG_DIR` or `~/.clyote`), not the project that holds one document.
+    #[must_use]
+    pub fn shares_local_root(&self, root: &Path) -> bool {
+        self.written_root()
+            .is_some_and(|(shared, _)| shared == root)
+    }
+
     /// For a path inside the folder Clyote writes in, the folder no symbolic link may leave. A
     /// folder created there is for its owner alone.
     #[must_use]

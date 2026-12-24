@@ -174,6 +174,11 @@ fn a_destination_without_a_path_keeps_control_and_data_in_the_project() {
     );
     assert_eq!(destination["data_root"], root.to_str().unwrap());
     assert_eq!(destination["layout"], "flat_parts");
+    // A project has its own stores: no folder is kept in one, unless the variable shares them.
+    assert_eq!(
+        destination.get("shared_root").is_some(),
+        std::env::var_os("CLYOTE_CONFIG_DIR").is_some()
+    );
     assert!(LocalDestinationContract.files_in_data_folders(&destination));
     // With the fields the Pipeline gives, what was derived validates as a written path does.
     destination["write_mode"] = json!("append");
@@ -188,6 +193,82 @@ fn a_destination_without_a_path_keeps_control_and_data_in_the_project() {
     assert_eq!(written, json!({"type": "local", "path": "data"}));
     assert!(!LocalDestinationContract.files_in_data_folders(&written));
     std::fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
+fn a_store_outside_a_project_is_kept_for_the_folder_of_its_first_pipeline() {
+    let base = std::env::temp_dir().join(format!("clyote-shared-store-{}", std::process::id()));
+    let (first, second) = (base.join("a"), base.join("b"));
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+
+    // A document in no `pipelines/` folder shares its root with every other one.
+    let mut outside = json!({"type": "local", "format": "parquet"});
+    LocalDestinationContract.default_settings(
+        "orders",
+        Some(&first.join("orders.yaml")),
+        &mut outside,
+    );
+    assert_eq!(
+        outside["document_folder"],
+        std::fs::canonicalize(&first).unwrap().to_str().unwrap()
+    );
+
+    let store = base.join("control/orders");
+    let written_in = |folder: &Path| {
+        json!({"type": "local", "path": store, "data_root": base, "document_folder": folder,
+            "shared_root": true})
+    };
+    let resolve = |folder: &Path| {
+        LocalDestinationContract
+            .resolve_document(&folder.join("orders.yaml"), &mut written_in(folder))
+            .map_err(|errors| errors[0].code)
+    };
+    // Loading keeps nothing: the first run does.
+    assert_eq!(resolve(&second), Ok(()));
+    assert!(!store.exists());
+    assert_eq!(claim_store(&written_in(&first)), Ok(()));
+    assert_eq!(claim_store(&written_in(&first)), Ok(()));
+    assert_eq!(resolve(&first), Ok(()));
+    assert_eq!(resolve(&second), Err("CLY-DESTINATION-STORE-SHARED"));
+    assert_eq!(
+        claim_store(&written_in(&second)),
+        Err("CLY-DESTINATION-STORE-SHARED")
+    );
+    // A written path has its own store and nothing to keep.
+    assert_eq!(claim_store(&document()), Ok(()));
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn a_run_that_left_the_former_store_behind_says_so() {
+    use clyote_core::commit::CommitControlPort as _;
+    let folder = std::env::temp_dir().join(format!("clyote-former-store-{}", std::process::id()));
+    let store = folder.join("control/orders");
+    let destination =
+        json!({"type": "local", "path": store, "data_root": folder, "document_folder": folder});
+    let holds_state = |directory: &Path| {
+        crate::LocalObjectStore::new(directory.to_path_buf())
+            .unwrap()
+            .compare_and_swap(
+                &clyote_core::commit::pointer_path("orders"),
+                None,
+                b"{}".to_vec(),
+                std::time::Duration::from_secs(5),
+            )
+            .unwrap();
+    };
+    std::fs::create_dir_all(&folder).unwrap();
+    assert_eq!(former_store_warning(&destination, "orders"), None);
+    holds_state(&folder.join("data/raw"));
+    let line = former_store_warning(&destination, "orders").unwrap();
+    assert!(line.contains("`path: data/raw`"), "{line}");
+    assert_eq!(former_store_warning(&destination, "customers"), None);
+    // Once the new store holds the Pipeline, there is nothing to say.
+    holds_state(&store);
+    assert_eq!(former_store_warning(&destination, "orders"), None);
+    assert_eq!(former_store_warning(&document(), "orders"), None);
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
