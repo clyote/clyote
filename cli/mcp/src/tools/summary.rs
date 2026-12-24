@@ -170,6 +170,84 @@ pub(super) fn described(
     if let Some(file) = &pipeline {
         for_the_person(file, arguments, reply);
     }
+    if matches!(tool.name, "create_stage" | "repair") {
+        in_argument_words(tool, arguments, &mut reply.body);
+    }
+}
+
+/// Write what the command of `tool` says about its options with the arguments of the tool, in the
+/// parts of the result that say what failed: the agent gives arguments, not flags.
+fn in_argument_words(tool: &ServerTool, arguments: &Map<String, Value>, body: &mut Value) {
+    let kind = arguments.get("kind").and_then(Value::as_str);
+    let stream = match kind {
+        Some("enrich") => "enrich_stream",
+        Some("transform") => "transform_input",
+        _ => "stream",
+    };
+    let words = |value: &mut Value| rewrite(value, &|text| with_arguments(text, tool, stream));
+    for key in ["cause", "diagnostics", "messages"] {
+        if let Some(value) = body.get_mut(key) {
+            words(value);
+        }
+    }
+    if let Some(output) = body.get_mut("output") {
+        for key in ["message", "diagnostics"] {
+            if let Some(value) = output.get_mut(key) {
+                words(value);
+            }
+        }
+    }
+}
+
+/// Every string under `value`, rewritten.
+fn rewrite(value: &mut Value, words: &dyn Fn(&str) -> String) {
+    match value {
+        Value::String(text) => *text = words(text),
+        Value::Array(items) => items.iter_mut().for_each(|item| rewrite(item, words)),
+        Value::Object(map) => map.values_mut().for_each(|item| rewrite(item, words)),
+        _ => {}
+    }
+}
+
+/// `text` with each option that is an argument of `tool` written as that argument; `--stream` is
+/// the argument `stream`.
+fn with_arguments(text: &str, tool: &ServerTool, stream: &str) -> String {
+    let text = text
+        .replace("create stage --kind enrich also", "An enrich stage also")
+        .replace(
+            "create stage --kind transform also",
+            "A transform stage also",
+        )
+        .replace(
+            "fix the flag, and run the command again",
+            "correct the argument it names, and call create_stage again",
+        );
+    let mut written = String::new();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("--") {
+        written.push_str(&rest[..at]);
+        let from = &rest[at..];
+        let end = from[2..]
+            .find(|c: char| !(c.is_ascii_lowercase() || c == '-'))
+            .map_or(from.len(), |length| length + 2);
+        let (flag, after) = from.split_at(end);
+        let name = match &flag[2..] {
+            "stream" => stream.to_owned(),
+            option => option.replace('-', "_"),
+        };
+        if tool.properties.iter().any(|property| property.name == name) {
+            if written.ends_with('`') {
+                written.push_str(&name);
+            } else {
+                written.push_str(&format!("`{name}`"));
+            }
+        } else {
+            written.push_str(flag);
+        }
+        rest = after;
+    }
+    written.push_str(rest);
+    written
 }
 
 /// Add the leading keys to `reply`, the result of tool `name`, and leave out what only `details`
@@ -1453,6 +1531,36 @@ mod tests {
         let fix = result["cause"]["fix"].as_str().unwrap();
         assert!(fix.starts_with("Correct the argument `manifest`"), "{fix}");
         assert!(!fix.contains("help install"), "{fix}");
+    }
+
+    #[test]
+    fn a_refusal_of_a_command_names_arguments_not_flags() {
+        let tool = |name: &str| {
+            let tools = crate::tools::TOOLS.iter();
+            tools.into_iter().find(|tool| tool.name == name).unwrap()
+        };
+        let mut body = json!({"diagnostics": [{"message": "create stage --kind enrich also needs: --stream NAME; --enrich-max-tokens N."}],
+            "cause": {"fix": "Read the message, fix the flag, and run the command again."}});
+        let arguments = json!({"kind": "enrich"});
+        in_argument_words(
+            tool("create_stage"),
+            arguments.as_object().unwrap(),
+            &mut body,
+        );
+        assert_eq!(
+            body["diagnostics"][0]["message"],
+            "An enrich stage also needs: `enrich_stream` NAME; `enrich_max_tokens` N."
+        );
+        assert_eq!(
+            body["cause"]["fix"],
+            "Read the message, correct the argument it names, and call create_stage again."
+        );
+        let said = with_arguments(
+            "add `--client-side-range`, or see `--help`.",
+            tool("repair"),
+            "stream",
+        );
+        assert_eq!(said, "add `client_side_range`, or see `--help`.");
     }
 
     #[test]
