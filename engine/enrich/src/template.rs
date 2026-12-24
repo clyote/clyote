@@ -1,9 +1,6 @@
-//! The one MiniJinja environment of `clyote enrich`, with limits: a prompt or a `metadata`
-//! template that loops or builds text without end fails, and neither hangs the run nor takes the
-//! memory of the machine. The fuel limits the work, [`bounded`] what is held in memory, and
-//! [`Bounded`] the text written out.
-
-mod bounded;
+//! The one MiniJinja environment of `clyote enrich`, with three limits on a prompt or `metadata`
+//! template: the length of its source, the steps of a render and the text a render writes. A
+//! value built inside a render and not written has no limit of its own.
 
 use std::collections::HashSet;
 use std::io::{self, Write};
@@ -35,80 +32,50 @@ pub(crate) enum Failure {
 impl From<minijinja::Error> for Failure {
     fn from(error: minijinja::Error) -> Self {
         match error.kind() {
-            // [`Bounded`] and the measures of [`bounded`] refuse with `WriteFailure`.
+            // The only writer that refuses is [`Bounded`].
             ErrorKind::OutOfFuel | ErrorKind::WriteFailure => Self::Limit,
-            _ if limit_below(&error) => Self::Limit,
             kind => Self::Template(kind),
         }
     }
 }
 
-/// Whether a limit is what `error` comes from: a filter that applies another may wrap it.
-fn limit_below(error: &minijinja::Error) -> bool {
-    let mut next = std::error::Error::source(error);
-    while let Some(cause) = next {
-        if cause
-            .downcast_ref::<minijinja::Error>()
-            .is_some_and(|e| matches!(e.kind(), ErrorKind::OutOfFuel | ErrorKind::WriteFailure))
-        {
-            return true;
-        }
-        next = cause.source();
-    }
-    false
-}
-
 /// The environment every template of `clyote enrich` is read and rendered in: a name that the
-/// context does not have is an error, a render has a limit of fuel, and what it builds is measured.
+/// context does not have is an error, and a render has a limit of fuel.
 fn environment<'a>() -> Environment<'a> {
     let mut environment = Environment::new();
     environment.set_undefined_behavior(UndefinedBehavior::Strict);
     environment.set_fuel(Some(FUEL));
-    bounded::install(&mut environment);
     environment
 }
 
-/// `source` as it is compiled: see [`bounded::rewrite`].
-fn prepare(source: &str) -> Result<String, Failure> {
+fn parse<'a>(
+    environment: &'a Environment<'a>,
+    source: &'a str,
+) -> Result<Template<'a, 'a>, Failure> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(Failure::Limit);
     }
-    bounded::rewrite(source)
-}
-
-fn compile<'a>(
-    environment: &'a Environment<'a>,
-    prepared: &'a str,
-) -> Result<Template<'a, 'a>, Failure> {
-    Ok(environment.template_from_str(prepared)?)
+    Ok(environment.template_from_str(source)?)
 }
 
 /// Whether `source` is a template that parses.
 pub(crate) fn check(source: &str) -> Result<(), Failure> {
-    let prepared = prepare(source)?;
-    let environment = environment();
-    compile(&environment, &prepared).map(|_| ())
+    parse(&environment(), source).map(|_| ())
 }
 
 /// The names `source` may look up, each with the attributes written after it. A template that does
 /// not parse renders nothing, so it names nothing.
 pub(crate) fn variables(source: &str) -> HashSet<String> {
-    let Ok(prepared) = prepare(source) else {
-        return HashSet::new();
-    };
     let environment = environment();
-    let mut names = compile(&environment, &prepared)
+    parse(&environment, source)
         .map(|template| template.undeclared_variables(true))
-        .unwrap_or_default();
-    names.retain(|name| !bounded::is_internal(name));
-    names
+        .unwrap_or_default()
 }
 
 /// `source` rendered with `context`.
 pub(crate) fn render(source: &str, context: Value) -> Result<String, Failure> {
-    let prepared = prepare(source)?;
     let environment = environment();
-    let template = compile(&environment, &prepared)?;
+    let template = parse(&environment, source)?;
     let mut out = Bounded(Vec::new());
     template.render_captured_to(context, &mut out)?;
     String::from_utf8(out.0).map_err(|_| Failure::Template(ErrorKind::InvalidOperation))

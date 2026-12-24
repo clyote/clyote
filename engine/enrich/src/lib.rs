@@ -114,9 +114,7 @@ pub use yaml::{Node as YamlNode, string as yaml_string};
 /// configuration error found offline.
 pub fn check_prompt_template(text: &str) -> Result<(), String> {
     template::check(text).map_err(|failure| match failure {
-        template::Failure::Limit => {
-            "longer than 256 KiB, or with more than 1000 terms in one expression".to_owned()
-        }
+        template::Failure::Limit => "longer than 256 KiB".to_owned(),
         template::Failure::Template(kind) => kind.to_string(),
     })
 }

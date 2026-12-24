@@ -34,7 +34,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - `status`, `transform` and `enrich` no longer name a run record beside the data for a Pipeline whose records are in a `control` location.
 - `ops migrate` could write to a `local` control location that it had opened only for reading.
 - `validate` refuses a `limits.deadline_seconds` under 31 on a Pub/Sub, Google Sheets or Kafka Pipeline with a `control` block. Before, the Pipeline was accepted and every run failed.
-- The prompt and `metadata` templates of `enrich` had no processing limit: a loop without end in practice hung the run or took the memory of the machine. Each render now has a limit of 256 KiB of template, 10000000 steps and 64 MiB of text, of 128 MiB for one value built on the way (by `~`, `+`, `*`, a filter or a `set` block) and of 2 GiB for all of them, and a row that passes one fails with `ENR-PROMPT-LIMIT`.
+- The prompt and `metadata` templates of `enrich` had no processing limit: a loop without end in practice hung the run. Each render now has a limit of 256 KiB of template, 10000000 steps and 64 MiB of text, and a row that passes one fails with `ENR-PROMPT-LIMIT`.
 
 ## [0.3.3] - 2026-12-24
 

@@ -423,14 +423,10 @@ fn a_prompt_template_replaces_the_built_in_prompt() {
 fn a_classification_template_over_a_limit_is_refused() {
     let block = block();
     let op = operation(&block, "visit_reason");
-    for template in [
-        "{% for a in range(10000) %}{% for b in range(10000) %}x{% endfor %}{% endfor %}",
-        "{% set ns = namespace(s=taxonomy_name) %}\
-         {% for i in range(40) %}{% set ns.s = ns.s ~ ns.s %}{% endfor %}",
-    ] {
-        let found = Classifier::plan(&op, None, Some(template)).expect_err("over a limit");
-        assert_eq!(found[0].code, "ENR-PROMPT-LIMIT", "{template}");
-    }
+    let template =
+        "{% for a in range(10000) %}{% for b in range(10000) %}x{% endfor %}{% endfor %}";
+    let found = Classifier::plan(&op, None, Some(template)).expect_err("over a limit");
+    assert_eq!(found[0].code, "ENR-PROMPT-LIMIT");
 }
 
 #[test]
