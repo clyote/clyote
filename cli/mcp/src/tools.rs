@@ -272,6 +272,12 @@ impl Tool {
         }
     }
 
+    /// Whether a tool that reads has an argument with an effect: `notify` of `check` sends a
+    /// notice, and `delete` of `ops_clean` removes.
+    fn has_effect_argument(&self) -> bool {
+        matches!(self.name, "check" | "ops_clean")
+    }
+
     fn takes_write(&self) -> bool {
         self.properties
             .iter()
@@ -647,9 +653,11 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
         })
         .map(|tool| {
             let mut schema = input_schema(tool, server.allow_effects);
-            // A tool that writes with `write` (`create_manifest` also with `from_registry`).
-            let mut reads =
-                !tool.class.has_effect() && !(server.allow_effects && tool.takes_write());
+            // An annotation holds for the worst the tool can do: a tool that writes with `write`
+            // (`create_manifest` also with `from_registry`), or that has an effect with another
+            // argument, reads only where the server offers no effect.
+            let mut reads = !tool.class.has_effect()
+                && !(server.allow_effects && (tool.takes_write() || tool.has_effect_argument()));
             // A server without effects deletes nothing, whatever a tool can do with them.
             let destructive = server.allow_effects
                 && (tool.class.is_destructive() || tool.accepts_conditional_confirmation());
@@ -3086,5 +3094,26 @@ mod tests {
         assert_eq!(reply.body["diagnostics"][0]["code"], guard::NOT_ALLOWED);
         let (_, other) = refuse(Refusal::new("CLY-MCP-NEW-CODE", "", "x"));
         assert_eq!(other, REFUSED_OTHER);
+    }
+
+    /// A tool that some argument gives an effect is one the listing does not call read-only.
+    #[test]
+    fn a_tool_that_can_have_an_effect_is_not_listed_as_read_only() {
+        for tool in TOOLS {
+            let all: Map<String, Value> = (tool.properties.iter())
+                .filter(|property| {
+                    matches!(property.kind, Kind::Boolean) && property.name != "plan"
+                })
+                .map(|property| (property.name.to_owned(), json!(true)))
+                .collect();
+            assert!(
+                !tool.class_for(&all).has_effect()
+                    || tool.class.has_effect()
+                    || tool.takes_write()
+                    || tool.has_effect_argument(),
+                "{}",
+                tool.name
+            );
+        }
     }
 }

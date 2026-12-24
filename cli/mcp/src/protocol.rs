@@ -515,6 +515,8 @@ mod tests {
             "run",
             "repair",
             "reset_state",
+            "check",
+            "ops_clean",
         ] {
             assert!(writes.contains(&name), "{name}");
         }
