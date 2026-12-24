@@ -281,7 +281,8 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
                 None,
             )
         })?;
-        return export_from_store(&mut store, &loaded, &pipelines, destination, args, json);
+        let ids = (pipeline_id.as_str(), pipelines.as_slice());
+        return export_from_store(&mut store, &loaded, ids, destination, args, json);
     }
 
     #[cfg(feature = "gcs")]
@@ -300,7 +301,8 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
             clyote_gcs_client::GoogleStorageClient::default(),
         )
         .in_prefix(&destination.prefix);
-        return export_from_store(&mut store, &loaded, &pipelines, destination, args, json);
+        let ids = (pipeline_id.as_str(), pipelines.as_slice());
+        return export_from_store(&mut store, &loaded, ids, destination, args, json);
     }
 
     Err(unsupported_destination(
@@ -374,7 +376,7 @@ struct SelectedStream {
 fn export_from_store<S: CommitControlPort>(
     store: &mut S,
     loaded: &clyote_core::ValidatedConfiguration,
-    pipelines: &[String],
+    (pipeline_id, pipelines): (&str, &[String]),
     destination: &DestinationConfig,
     args: &ExportArgs,
     json: bool,
@@ -414,7 +416,7 @@ fn export_from_store<S: CommitControlPort>(
     }
     if committed.is_empty() {
         if let Some(stage) = &args.stage {
-            return Err(stage_not_run(args, json, &pipeline_id, stage));
+            return Err(stage_not_run(args, json, pipeline_id, stage));
         }
         let message = clyote_runtime::pipeline_arg::never_ran(
             &loaded.pipeline_id,

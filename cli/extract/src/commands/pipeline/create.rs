@@ -33,7 +33,6 @@ use crate::commands::{
 use clyote_core::{
     ValueRole,
     digest::{BodyDigest, sha256_hex},
-    product::binary::CLI,
     valid_document_id,
 };
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
