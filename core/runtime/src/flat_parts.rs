@@ -11,9 +11,9 @@ use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{CommitControlPort, RunManifest, TerminalStatus};
 use clyote_core::product::env::crash_point;
 use clyote_object_store::flat_parts::{
-    Area, EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, PublishedObjectPort,
-    StreamPublication, declares_empty_part, declares_flat_parts, flat_parts_pending,
-    publish_flat_parts, published_prefix,
+    Area, EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, NAME_TAKEN,
+    PublishedObjectPort, StreamPublication, declares_empty_part, declares_flat_parts,
+    flat_parts_pending, publish_flat_parts, published_prefix,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -301,6 +301,10 @@ fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> 
         )),
         Ok(FlatPartsOutcome::AlreadyPublished) => None,
         Ok(FlatPartsOutcome::Stale) => Some(format!("table {folder}: a newer publication owns it")),
+        // No later run gets past a file that is in the way: say what does.
+        Err(reason) if *reason == NAME_TAKEN => Some(format!(
+            "table {folder}: not up to date ({reason}): a file there holds other rows under the next name; move the folder away and run again"
+        )),
         Err(reason) => Some(format!(
             "table {folder}: not up to date ({reason}); the next run of the pipeline finishes it"
         )),
