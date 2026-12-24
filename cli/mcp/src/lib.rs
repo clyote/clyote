@@ -238,7 +238,7 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
         }
     }
     for name in &cli.server.secret_env {
-        let Some(value) = std::env::var_os(name) else {
+        let Some(value) = std::env::var_os(name).filter(|value| !unresolved(name, value)) else {
             eprintln!(
                 "clyote mcp: --secret-env {name}: the variable is not set; a line of a project's `.env` can give it"
             );
@@ -250,7 +250,7 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
                 return Err(refusal(
                     SECRET_UNMASKABLE,
                     &format!(
-                        "the value of {name} is shorter than {MIN_SECRET_BYTES} bytes or is not UTF-8, so it cannot be masked. Name it with --pass-env to give it to clyote unmasked."
+                        "the value of {name} is shorter than {MIN_SECRET_BYTES} bytes or is not UTF-8, so it cannot be masked. Give a longer value."
                     ),
                 ));
             }
@@ -271,6 +271,18 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
         OsString::from(listed.join(",")),
     ));
     Ok((variables, Mask::new(&secrets).listing(listed)))
+}
+
+/// Whether `value` gives `name` no value: it is empty, or it is the reference that `mcp install`
+/// writes in a client's entry, which the client passed on without resolving it. The name is then
+/// looked for where an unset one is.
+fn unresolved(name: &str, value: &std::ffi::OsStr) -> bool {
+    value.to_str().is_some_and(|value| {
+        value.is_empty()
+            || value == format!("${name}")
+            || value == format!("${{{name}}}")
+            || value == format!("${{env:{name}}}")
+    })
 }
 
 /// Verify installed executables under a smaller deadline than tool requests.
