@@ -520,8 +520,11 @@ with `--json` the list is `sends`. It holds the names of columns, `the audio fil
 what that list lets through. Read it before the first run over rows that hold personal data.
 
 A prompt or `metadata` template has limits in each render: 256 KiB of template, 10000000 steps of the engine and
-64 MiB of text. A template that passes one, such as a loop inside a loop with no end in practice, fails that operation
-on that row with `ENR-PROMPT-LIMIT` in `_clyote_enrich_errors_json`.
+64 MiB of text. What it builds on the way is limited too: 128 MiB in one value, as `~`, `+`, `*`, a filter or a `set`
+block makes it, and 2 GiB for all the values it builds, the ones it drops included. One expression joins at most 1000
+terms with the same operator. A template that passes a limit, such as a loop inside a loop with no end in practice or a
+text that a loop doubles, fails that operation on that row with `ENR-PROMPT-LIMIT` in `_clyote_enrich_errors_json`.
+Names that begin with `__clyote_` are Clyote's own: a template that has one is refused.
 
 ## Sending less to the model: `allow_input`
 

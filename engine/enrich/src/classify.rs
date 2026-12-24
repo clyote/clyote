@@ -422,7 +422,9 @@ fn render_template(
         Failure::Limit => refusal(
             CODE_PROMPT_LIMIT,
             "A prompt template passes a limit of its size, its work or its text.",
-            "at most 256 KiB of template, 10000000 steps and 64 MiB of text".to_owned(),
+            "at most 256 KiB of template, 10000000 steps, 64 MiB of text, 128 MiB in one value \
+             and 2 GiB of values built"
+                .to_owned(),
         ),
         Failure::Template(kind) => refusal(
             "ENR-PROMPT-FILE-UNREADABLE",
