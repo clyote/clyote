@@ -5,6 +5,8 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::guard::{env_file_refused, names_env_file};
+
 /// A call the server refuses before it runs anything: a registered code, the JSON Pointer of the
 /// argument at fault, a message and, where the code's own action does not fit, what to do.
 #[derive(Debug, PartialEq, Eq)]
@@ -269,11 +271,46 @@ impl Workdir {
             return Err(outside());
         }
         let path = resolved(&base.join(text)).ok_or_else(outside)?;
-        if path.starts_with(&self.root) {
-            Ok(path)
-        } else {
-            Err(outside())
+        if !path.starts_with(&self.root) {
+            return Err(outside());
         }
+        // By the name given and by the file it leads to: a link can have another name.
+        if path != self.root && (names_env_file(Path::new(text)) || names_env_file(&path)) {
+            return Err(env_file_refused(argument));
+        }
+        Ok(path)
+    }
+
+    /// Refuse a manifest whose descriptor file is an env file: `clyote` reads the bytes of that
+    /// file, named beside the manifest in `folder`.
+    pub(crate) fn no_env_descriptor(
+        &self,
+        document: &Value,
+        folder: &Path,
+        argument: &str,
+    ) -> Result<(), Refusal> {
+        match document {
+            Value::Object(map) => {
+                for (key, child) in map {
+                    if ["descriptor", "descriptor_file"].contains(&key.as_str())
+                        && let Some(name) = child.as_str()
+                        && (names_env_file(Path::new(name))
+                            || resolved(&folder.join(name))
+                                .is_some_and(|path| names_env_file(&path)))
+                    {
+                        return Err(env_file_refused(argument));
+                    }
+                    self.no_env_descriptor(child, folder, argument)?;
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    self.no_env_descriptor(item, folder, argument)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     /// A path argument that must name an existing file inside the working directory.
@@ -337,6 +374,8 @@ impl Workdir {
                     }
                     if let Ok(manifest_doc) = clyote_core::read_document_value(&checked, "manifest")
                     {
+                        let folder = checked.parent().unwrap_or(&self.root);
+                        self.no_env_descriptor(&manifest_doc, folder, argument)?;
                         // The manifest's `kind` selects the source type; the `view` type reads
                         // `kind: clyote-view`.
                         let source_type = match manifest_doc.get("kind").and_then(Value::as_str) {

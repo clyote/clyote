@@ -25,6 +25,9 @@ mod pinned_stages;
 // `write` on the manifest tools, up to a run over MCP alone.
 #[path = "manifest_write/mod.rs"]
 mod manifest_write;
+// What no tool prints or takes: a file that holds secrets.
+#[path = "secret_files/mod.rs"]
+mod secret_files;
 
 use serde_json::{Value, json};
 use source::{BEARER_TOKEN, Fault, MockSource, URL_KEY};

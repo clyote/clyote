@@ -120,7 +120,7 @@ pub use strict_json::parse_strict_json;
 pub(crate) use validation::resolve_local_ref;
 #[cfg(test)]
 pub(crate) use validation::validate_configs;
-pub use validation::{StreamDescriptor, stream_descriptor};
+pub use validation::{StreamDescriptor, source_holds_literal_credential, stream_descriptor};
 
 pub use overlay::{
     ManifestAdaptation, ManifestPolicy, OverlayMetadata, apply_manifest_overlay, overlay_metadata,

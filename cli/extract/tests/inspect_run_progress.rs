@@ -12,13 +12,31 @@ fn record_file(name: &str, record: &serde_json::Value) -> PathBuf {
 }
 
 fn run_record(extra: serde_json::Value) -> serde_json::Value {
+    // Every field a record always has: `show` takes a file for a run record only by its whole shape.
     let mut record = serde_json::json!({
         "schema_version": 1,
         "pipeline_id": "orders",
         "run_id": "run-1",
         "attempt_id": "attempt-1",
         "status": "succeeded",
+        "created_at": "2026-12-01T00:00:00Z",
+        "finished_at": "2026-12-01T00:00:01Z",
+        "configuration": {
+            "schema_version": 1,
+            "source_sha256": "",
+            "source_semantic_sha256": "",
+            "pipeline_sha256": "",
+            "pipeline_semantic_sha256": "",
+            "destination_sha256": "",
+            "destination_semantic_sha256": "",
+            "destination_type": "local",
+            "destination_bucket": "",
+            "selected_streams": 1,
+            "selected_stream_names": ["events"]
+        },
         "counts": {"records": 0, "output_objects": 0},
+        "outputs": [],
+        "cursor_boundaries": {},
     });
     for (key, value) in extra.as_object().unwrap() {
         record[key] = value.clone();

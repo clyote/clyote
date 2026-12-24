@@ -235,7 +235,10 @@ when the error holds more than one code). A code that is not registered gets nei
 do not carry these lines: a JSON error keeps its fields, and its `hint` is the same next step.
 
 `clyote show` prints what a file holds, offline: `show manifest <path>` a manifest that `validate`
-accepts, `show pipeline <path>` a Pipeline and `show run <path>` a run record. For a
+accepts, `show pipeline <path>` a Pipeline, `show destination <path>` a destination manifest and
+`show run <path>` a run record. `show manifest` takes the manifest of a source type too. Each document is
+recognised by its whole shape. Any other file, such as `.env` or a key file, is refused with
+`CLY-INSPECT-DOCUMENT-UNKNOWN`, and nothing of it is printed. For a
 Pipeline it prints the number of selected streams, the config as the source manifest's
 `config_normalization` leaves it (the normalized form that the checks and the run read, with every
 value that the manifest's `config_schema` marks secret shown as `[redacted]`) and the names of the

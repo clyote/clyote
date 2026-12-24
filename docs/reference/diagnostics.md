@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-971 codes in 116 families.
+972 codes in 116 families.
 
 ## adapter
 
@@ -706,6 +706,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
+| `CLY-INSPECT-DOCUMENT-UNKNOWN` | show was given a file that is no Pipeline, manifest, destination manifest or run record; nothing of it is printed. | Name one of those files. A file that holds secrets, such as .env or a key file, is never shown. |
 | `CLY-INSPECT-PARSE-FAILED` | The inspect command could not parse the input document. | Correct the YAML or JSON syntax. The message does not quote the document, because it can hold a credential. |
 | `CLY-INSPECT-READ-FAILED` | The inspect command could not read the input file. | Check that the file path exists and that you have permission to read it. |
 

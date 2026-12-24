@@ -63,7 +63,9 @@ fn foreign_kind(_document: &Value) -> String {
 /// type.
 pub(crate) struct SourceTypeEntry {
     /// The type, the `kind` of its manifest and the Cargo feature that compiles it.
-    id: &'static str,
+    pub(crate) id: &'static str,
+    /// The keys a manifest of the type takes beside `api_version`, `kind` and `config_schema`.
+    pub(crate) document_keys: &'static [&'static str],
     built: bool,
     manifest: &'static [u8],
     /// Reads the tables of a database, which a Pipeline names by itself.
@@ -81,6 +83,7 @@ pub(crate) struct SourceTypeEntry {
 const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     SourceTypeEntry {
         id: "bigquery",
+        document_keys: &["streams"],
         built: cfg!(feature = "bigquery"),
         manifest: include_bytes!("../../packaged/sources/bigquery/manifest.yaml"),
         tables: true,
@@ -90,6 +93,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "duckdb",
+        document_keys: &["streams"],
         built: cfg!(feature = "duckdb"),
         manifest: include_bytes!("../../packaged/sources/duckdb/manifest.yaml"),
         tables: true,
@@ -99,6 +103,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "files",
+        document_keys: &["format", "delimiter", "sheet", "streams"],
         built: clyote_destinations::READS_FILES,
         manifest: include_bytes!("../../packaged/sources/files/manifest.yaml"),
         tables: false,
@@ -108,6 +113,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "mssql",
+        document_keys: &["streams"],
         built: cfg!(feature = "mssql"),
         manifest: include_bytes!("../../packaged/sources/mssql/manifest.yaml"),
         tables: true,
@@ -117,6 +123,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "mysql",
+        document_keys: &["streams"],
         built: cfg!(feature = "mysql"),
         manifest: include_bytes!("../../packaged/sources/mysql/manifest.yaml"),
         tables: true,
@@ -126,6 +133,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "postgres",
+        document_keys: &["streams"],
         built: cfg!(feature = "postgres"),
         manifest: include_bytes!("../../packaged/sources/postgres/manifest.yaml"),
         tables: true,
@@ -135,6 +143,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "sheets",
+        document_keys: &["sheets"],
         built: cfg!(feature = "sheets"),
         manifest: include_bytes!("../../packaged/sources/sheets/manifest.yaml"),
         tables: false,

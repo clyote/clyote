@@ -139,10 +139,16 @@ pub(crate) fn bootstrap_manifest(
         .and_then(Value::as_str)
         .ok_or("openapi document must declare an `openapi: \"3.x\"` version")?;
     if !version.starts_with("3.") {
-        return Err(format!(
-            "unsupported OpenAPI version `{version}`; only OpenAPI 3.x is supported"
-        )
-        .into());
+        // Only a text shaped like a version is repeated: the file may not be what it was given as.
+        let shown = (version.len() <= 16
+            && version
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte == b'.'))
+        .then(|| format!(" `{version}`"))
+        .unwrap_or_default();
+        return Err(
+            format!("unsupported OpenAPI version{shown}; only OpenAPI 3.x is supported").into(),
+        );
     }
     let paths = doc
         .get("paths")

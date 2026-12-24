@@ -11,6 +11,13 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 Every connector in the release, keys from `.env`, a local model for `enrich`, and one way to name a pipeline and its parts.
 
+### Security
+
+- **0.3.1 and earlier print files that hold secrets.** Over MCP, `show_manifest`, `show_destination`, `show_pipeline` and `show_run` print any YAML or JSON file under the working directory, such as `.env` or a service account key, and `clyote show` does the same for a person. Upgrade, and replace a key an agent may have read.
+- `clyote show` prints only a Pipeline, a manifest, a destination manifest and a run record, each recognised by its whole shape. Any other file is refused with `CLY-INSPECT-DOCUMENT-UNKNOWN` and nothing of it is printed. The text of a run record now says `kind: run record`, not `kind: unknown`.
+- No MCP tool takes a `.env` or `.env.*` file, by an argument, a link or a document that names it.
+- `create manifest --from-openapi` no longer repeats the `openapi` value of a file that is not an OpenAPI version.
+
 ### Added
 
 - A command on your machine reads an `env:NAME` secret from the `.env` of the project when the variable is not set. Only the names the Pipeline references are taken, a set variable wins, `serve` never reads the file, and with the run's state elsewhere it takes `--dotenv`. Under `clyote mcp`, only the names listed with `--secret-env` are taken. See [Secrets from `.env`](docs/reference/cli.md#secrets-from-env).
