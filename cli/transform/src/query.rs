@@ -242,8 +242,8 @@ pub fn query(args: &QueryArgs) -> ExitCode {
 }
 
 /// Runs the query on `console` and returns its exit code: `0` with the result, `2` when the
-/// Pipeline or a table could not be used, `3` when the SQL was refused, a limit was passed or a
-/// read failed.
+/// Pipeline or a table could not be used or the SQL is not one `SELECT`, `3` when the engine
+/// refused the SQL, a limit was passed or a read failed.
 pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
     let Some(path) = args.pipeline.as_deref() else {
         return start_failed(
@@ -255,6 +255,10 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
             None,
         );
     };
+    // A person is told "in the query file" only when the query is one.
+    if args.file.is_none() {
+        clyote_runtime::view::query_is_inline();
+    }
     let sql = match sql_of(args) {
         Ok(sql) => sql,
         Err(refusal) => return refuse(console, args.json, refusal),
@@ -598,7 +602,8 @@ fn found(
             | PlanError::Engine { message, .. } => message,
             PlanError::MissingRelation { relation, .. } => format!("No table is named {relation}."),
         };
-        Refusal::during("CLY-QUERY-SQL-INVALID", message)
+        // Refused before anything is read: it is not one `SELECT`, or does not parse.
+        Refusal::before("CLY-QUERY-SQL-INVALID", message)
     })?;
     let tables = tables_of(loaded, document);
     let shown_name = pipeline_arg::shown(path);

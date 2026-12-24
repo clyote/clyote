@@ -2637,7 +2637,8 @@
           "--file",
           "sql"
         ]
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [

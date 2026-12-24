@@ -51,6 +51,16 @@ enum View {
 
 static VIEW: AtomicU8 = AtomicU8::new(View::Program as u8);
 static VERBOSE: AtomicBool = AtomicBool::new(false);
+std::thread_local! {
+    /// Whether the query of this thread came on the command line, so that there is no query file.
+    static INLINE_QUERY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The SQL of `query` was typed on the command line: its refusals name no file.
+pub fn query_is_inline() {
+    INLINE_QUERY.set(true);
+}
+
 static ATTENDED: AtomicBool = AtomicBool::new(false);
 
 /// What a command was asked, as far as its view goes.
@@ -789,7 +799,9 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
     for diagnostic in diagnostics {
         text.push_str(&format!("{label} {}\n", diagnostic.message));
         if diagnostic.path.is_empty() {
-            text.push_str(&format!("  In the {} file.\n", diagnostic.document));
+            if diagnostic.document != "query" || !INLINE_QUERY.get() {
+                text.push_str(&format!("  In the {} file.\n", diagnostic.document));
+            }
         } else {
             text.push_str(&format!(
                 "  In the {} file, at {}.\n",

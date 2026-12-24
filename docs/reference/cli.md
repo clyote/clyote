@@ -946,8 +946,9 @@ is refused and gives no rows.
 
 Exit code `0` gives the result. `2` is a refusal before any table is read: `CLY-QUERY-TABLE-UNKNOWN`,
 `CLY-QUERY-TABLE-AMBIGUOUS` (two tables share the name), `CLY-QUERY-TABLE-NOT-COMMITTED` (the message names the command
-that commits it), `CLY-STAGE-DESTINATION-UNSUPPORTED`, a destination that needs `clyote ops migrate`, or a `--file`
-that cannot be read. `3` is a refusal of the SQL or of the read:
+that commits it), `CLY-STAGE-DESTINATION-UNSUPPORTED`, a destination that needs `clyote ops migrate`, a `--file`
+that cannot be read, or SQL that is not one `SELECT` (`CLY-QUERY-SQL-INVALID`). `3` is a refusal of the SQL by the
+engine, or of the read:
 `CLY-QUERY-SQL-INVALID`, `CLY-QUERY-LIMIT-EXCEEDED`, `CLY-QUERY-TIMEOUT` or `CLY-QUERY-READ-FAILED`. See the
 [diagnostic codes](diagnostics.md).
 

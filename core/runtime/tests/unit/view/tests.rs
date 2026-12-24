@@ -355,3 +355,19 @@ fn a_host_that_did_not_answer_is_the_cause_whatever_limit_stopped_the_run() {
         "{text}"
     );
 }
+
+#[test]
+fn a_query_typed_on_the_command_line_names_no_query_file() {
+    let diagnostic = clyote_core::Diagnostic {
+        code: "CLY-QUERY-TABLE-UNKNOWN",
+        document: "query",
+        path: String::new(),
+        message: "No table is named `x`.",
+        http_error: None,
+    };
+    let said = super::diagnostics_text(std::slice::from_ref(&diagnostic));
+    assert!(said.contains("In the query file."), "{said}");
+    super::query_is_inline();
+    let said = super::diagnostics_text(std::slice::from_ref(&diagnostic));
+    assert!(!said.contains("query file"), "{said}");
+}

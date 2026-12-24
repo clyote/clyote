@@ -104,7 +104,12 @@ pub struct ArgumentHelp {
 
 /// The commands that are experimental, as the words after `clyote`: the command and every one
 /// under it.
-const EXPERIMENTAL: &[&[&str]] = &[&["enrich"], &["mcp", "install"], &["mcp", "remove"]];
+const EXPERIMENTAL: &[&[&str]] = &[
+    &["enrich"],
+    &["mcp", "install"],
+    &["mcp", "remove"],
+    &["query"],
+];
 
 /// Whether `path`, the words after the program name of `binary` (`clyote` or `clyote <surface>`),
 /// is experimental.
