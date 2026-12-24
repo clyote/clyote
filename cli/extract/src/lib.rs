@@ -918,7 +918,7 @@ fn dispatch(cli: Cli) -> ExitCode {
         return commands::companion::options_before(word, cli.json);
     }
     if let Command::Explain { code } = &cli.command {
-        return commands::explain::run(code);
+        return commands::explain::run(code, cli.json);
     }
     if let Command::Help(args) = &cli.command {
         return commands::help::run(args, cli.json);

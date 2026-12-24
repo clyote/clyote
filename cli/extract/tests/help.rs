@@ -105,6 +105,12 @@ fn u12_t19_help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
             "bash completions missing `{top}`: {bash_out}"
         );
     }
+    for global in ["--log-level", "--log-format", "--verbose", "--dotenv"] {
+        assert!(
+            bash_out.contains(global),
+            "bash completions missing `{global}`: {bash_out}"
+        );
+    }
     for hidden in ["history", "gc", "repartition", "attachments"] {
         assert!(
             !bash_out.contains(hidden),

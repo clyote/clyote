@@ -342,8 +342,9 @@ pub fn print_shell_completions(bin_name: &str, shell: &str, subcommands: &[&str]
     }
     match shell {
         "bash" => {
+            // The global options of `clyote`; the other surfaces take only the first five.
             crate::outln!(
-                "complete -W \"{cmds} --help --version --json --quiet --log-level\" {bin_name}"
+                "complete -W \"{cmds} --help --version --json --quiet --log-level --log-format --verbose --dotenv\" {bin_name}"
             );
             ExitCode::from(EXIT_SUCCESS)
         }

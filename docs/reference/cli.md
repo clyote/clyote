@@ -28,7 +28,7 @@ with the exit code of what they did. What a run commits does not depend on who r
 A command is `clyote <verb> [kind] [name] [options]`: one verb for each action. The kind is a word after
 the verb (`create`, `show`, `list`, `remove`, `validate`); a command that works on pipelines only takes
 the pipeline's name at once (`run`, `sample`, `check`, `repair`, `status`, `export`, `query`). An option
-says how, never what. Every command takes the global `--json`; `explain` prints text with it too.
+says how, never what. Every command takes the global `--json`.
 
 | Command | What it does | Writes |
 |---|---|---|
@@ -228,8 +228,8 @@ and every tool of the MCP server) resolve it in the same order, so in the defaul
 
 `clyote explain <code>` prints what a diagnostic code means and what to do about it: the code, its
 meaning, and `Action:` with the next step. It works offline and takes every code that
-[diagnostics](diagnostics.md) lists, whichever command printed it. It has no `--json`. A code that is
-not registered exits 2 with `Unknown diagnostic code`.
+[diagnostics](diagnostics.md) lists, whichever command printed it. With `--json` it prints one object
+with `code`, `meaning` and `action`. A code that is not registered exits 2 with `Unknown diagnostic code`.
 
 A text error on standard error names the command. Under each code it shows `Action:` with the same next
 step, and its last line is ``Run `clyote explain <code>` for what this code means.`` (with a placeholder
