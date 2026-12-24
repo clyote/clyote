@@ -229,7 +229,7 @@ fn shared_settings(
         // Amazon S3 answers "access denied", not "not found", to a role without s3:ListBucket.
         // A Pipeline whose records would move without the file is still refused.
         Err(_) if scheme == "s3" => {
-            errln!(
+            eprintln!(
                 "clyote: s3://{bucket}/{name} could not be read, so it is not applied. A role without s3:ListBucket gets this for a file that is not there."
             );
             Ok(None)
