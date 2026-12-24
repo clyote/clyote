@@ -29,6 +29,9 @@ pub(crate) struct CheckArgs {
     /// Ask only a model server that takes no key, so that no model key is sent.
     #[arg(long)]
     keyless_models: bool,
+    /// Ask no model server: what the MCP server gives for a Pipeline its operator did not approve.
+    #[arg(long, hide = true)]
+    no_models: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -139,7 +142,7 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
         .collect();
     // A replay reaches nothing, and `--only` names a side that is not the model.
     let models = match execution.pipeline.as_deref() {
-        Some(path) if args.only.is_none() && execution.replay.is_none() => {
+        Some(path) if args.only.is_none() && !args.no_models && execution.replay.is_none() => {
             check_models(path, args.keyless_models)
         }
         _ => Models::default(),

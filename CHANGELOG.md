@@ -20,6 +20,11 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - Under `clyote mcp`, an `env:` reference reads only a name listed with `--secret-env`: before, a document could name a `--pass-env` variable or the list of names and have it sent to the address it chose, unmasked. A command that reads no source, such as `status`, `query` or a stage's, no longer gets the secrets of the project's `.env`.
 - Over MCP, a key of the project's `.env` is masked before the first line of the audit log, and the mask also covers the `user:password` of a `Basic` header and a key written percent-encoded or escaped in JSON.
 - The MCP audit log redacts a secret given to any tool: before, one pasted in `source_secret` of `detect_pagination` or `infer_schema`, or in `enrich_api_key_secret` of `create_stage`, stayed in the log. 0.3.1 and earlier have it.
+- `clyote mcp --allow-pipeline` could be passed through another Pipeline: a listed one that read it in a stage input, `transform_input` or a `view` origin. Every Pipeline a call reads must be on the list now, and a Pipeline file beside it that links out of the working directory is refused. 0.3.1 and earlier have it.
+- `--allow-destination-location` took the `path` prefix of an `azure_blob` destination for a directory of the machine, so an entry that named that directory allowed any account. 0.3.1 and earlier have it.
+- The `explore_data` prompt no longer reads a Pipeline that the lists of the server refuse to a tool.
+- With `CLYOTE_ENRICH_MCP_PIPELINE_SHA256` set, the MCP tool `check` no longer asks the model server of a Pipeline that was not approved; `output.models` says so.
+- The MCP tools `help`, `show_manifest`, `create_manifest` and `create_stage` no longer give the command they run the secrets of the server.
 - The Redshift client followed redirects and read proxy variables with a signed request, and Snowflake could fall back to a client that did: neither does now, so a proxy set in the environment no longer applies to them. Their errors no longer repeat the text of the service.
 - Databricks, Redshift, the Iceberg REST catalog, Pub/Sub and `enrich` (`chat_completions`, Vertex) refuse a host that is, or resolves to, a cloud metadata or link-local address. Private addresses work as before.
 
@@ -73,6 +78,9 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - A `run` into DuckDB or another table destination over MCP says the rows its tables took, not `rows: 0`, and `next` no longer suggests `export` where it reads nothing.
 - Over MCP, a Pipeline given by name has the same enrich guidance as one given by file.
 - The MCP tool `create_pipeline` needs no `force` for a second Pipeline of a project, nor with `plan`: only replacing a Pipeline or a manifest does.
+- Over MCP, a `run` or `repair` whose commit outcome is unknown is never told to run again: `next` says to have the destination reconciled first. A stopped `ops_` tool that writes has a `next` too.
+- `--allow-destination-location` can name a BigQuery dataset, `bigquery://project/dataset`, and an Azure container, `azure://account/container`. Before, no entry matched them.
+- With `--allow-pipeline` or `--allow-destination-location`, the MCP tool `list_pipelines` gives the Pipelines that are allowed, in place of failing at the first that is not.
 - On a server with effects, the MCP annotations of `check` and `ops_clean` no longer say read-only: `check` sends a notice with `notify`, and `ops_clean` deletes with `delete`.
 - `clyote mcp install --force` keeps the `--secret-env` and `--pass-env` names the entry already lists, so adding a second key drops none.
 - `clyote mcp install codex` refuses a broken TOML file in place of saying it added the entry, and `--plan` for a client that is not installed ends like the command, with exit code 2.

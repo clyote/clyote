@@ -3,7 +3,8 @@
 //! `draft_transform`, how to draft a `transform` stage for a declared schema; and `explore_data`,
 //! how to explore what a Pipeline committed.
 //!
-//! A prompt reads and runs nothing: it is text for the agent. The server reads no documentation and
+//! A prompt runs nothing: it is text for the agent. Only `explore_data` reads files, its Pipeline and
+//! the manifest of its source, held to what a tool is held to. The server reads no documentation and
 //! fetches no URL. A prompt argument is untrusted text: a
 //! documentation path must stay inside the working directory (the same confinement every tool
 //! path meets), and a documentation entry meets the rules `create_manifest` applies to the same
@@ -167,7 +168,7 @@ impl Refused {
         }
     }
 
-    fn argument(refusal: Refusal) -> Self {
+    pub(crate) fn argument(refusal: Refusal) -> Self {
         Self {
             code: INVALID_PARAMS,
             message: format!("{}: {}", refusal.code, refusal.message),

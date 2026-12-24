@@ -37,6 +37,9 @@ const RUN_THEN: &str = "Call status to see what is committed, or export to read 
 const RUN_THEN_IN_PLACE: &str = "Call status to see what is committed. `export` and `query` read only a `local` or `gcs` destination: the person reads the rows in the destination itself, such as the tables of the DuckDB file or database it names.";
 /// The next step after a failure that has a cause.
 const FIX_THE_CAUSE: &str = "Fix the cause, then call this tool again.";
+/// What is said of a run or a repair that may or may not have written, as the skill and the
+/// `diagnose_run` prompt say it.
+const RECONCILE_FIRST: &str = "The commit outcome is unknown: the run may or may not have written. Do not call `run` or `repair` to write. Ask the person to reconcile the destination first; `repair` with `plan` writes nothing and shows what a repair would do.";
 /// The code of a request to the source that failed.
 const SOURCE_HTTP: &str = "CLY-SOURCE-HTTP";
 /// The code a failed `sample` of a stage gets when its command names none.
@@ -328,6 +331,17 @@ fn summarize(
         return;
     };
     body.insert("status".to_owned(), Value::from(status));
+    // The command's hint says to run again, which an agent does not do on its own.
+    if status == "failed"
+        && next
+            .as_deref()
+            .is_some_and(|next| next.contains(RECONCILE_FIRST))
+        && let Some(hint) = body
+            .get_mut("output")
+            .and_then(|output| output.get_mut("hint"))
+    {
+        *hint = Value::from(RECONCILE_FIRST);
+    }
     if let Some(rows) = rows {
         body.insert("rows".to_owned(), Value::from(rows));
     }
@@ -488,6 +502,27 @@ fn stages(body: &Value) -> Option<Value> {
         })
         .collect();
     (!listed.is_empty()).then(|| Value::from(listed))
+}
+
+/// The codes of a failure after which a commit may or may not have landed.
+const UNKNOWN_OUTCOMES: [&str; 2] = ["commit_outcome_unknown", "CLY-COMMIT-OUTCOME-UNKNOWN"];
+
+/// Whether what a `run` or a `repair` answered says that its commit may or may not have landed:
+/// by the outcome, by a code of the command, or by one of a stage or a diagnostic.
+fn outcome_unknown(body: &Value) -> bool {
+    let output = &body["output"];
+    if output["commit_outcome"] == "unknown" || output["run_state"] == "unknown" {
+        return true;
+    }
+    let listed = |list: &Value| list.as_array().cloned().unwrap_or_default();
+    let stages = listed(&output["stages"]);
+    let diagnostics = [listed(&output["diagnostics"]), listed(&body["diagnostics"])];
+    std::iter::once(output)
+        .chain(&stages)
+        .chain(diagnostics.iter().flatten())
+        .flat_map(|holder| [&holder["code"], &holder["error_code"]])
+        .filter_map(Value::as_str)
+        .any(|code| UNKNOWN_OUTCOMES.contains(&code))
 }
 
 /// Whether a stage of the run in `body` has the status `status`.
@@ -653,6 +688,9 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
             )
         });
     let fix = match code {
+        _ if matches!(name, "run" | "repair") && UNKNOWN_OUTCOMES.contains(&code) => {
+            Some(RECONCILE_FIRST)
+        }
         ENRICH_NOT_ALLOWED => Some(
             "Call run again with `with_enrich` and no `confirm`: it answers with what the stage would call and cost.",
         ),
@@ -918,6 +956,10 @@ fn usual_next(
     let asked = |argument| arguments.get(argument) == Some(&Value::Bool(true));
     let planned = asked("plan") || status == "confirm_required";
     let writes = matches!(name, "run" | "repair" | "reset_state") && !planned;
+    let ops_writes = name.starts_with("ops_")
+        && super::TOOLS
+            .iter()
+            .any(|tool| tool.name == name && tool.class_for(arguments).has_effect());
     if status == "ok"
         && asked(WRITE)
         && let Some(next) = written_next(name, effects_allowed, arguments, body)
@@ -926,6 +968,13 @@ fn usual_next(
     }
     Some(match (status, name) {
         ("timed_out", _) if writes => "Call status before running again: the run may have written.",
+        ("timed_out", "ops_attachments_sync") if ops_writes => {
+            "The call may have written before it was stopped: look at the target before calling this again."
+        }
+        ("timed_out", _) if ops_writes => {
+            "Call status before calling this again: the call may have written."
+        }
+        ("failed", "run" | "repair") if outcome_unknown(body) => RECONCILE_FIRST,
         ("confirm_required", "enrich_taxonomy_propose") => {
             "No model was called. Tell the person the `host`, `model`, about how many `calls` and about what `estimated_usd` in `output` (unknown with `cost_unknown`), and the `ceiling` of the stage there; with their yes, call again with `confirm` set to `confirm_required`."
         }
@@ -1757,6 +1806,63 @@ mod tests {
         let body = json!({"exit_code": 2, "diagnostics": [{"code": "CLY-X", "hint": "Set it."}]});
         let result = summarized("run", json!({}), body, true);
         assert_eq!(result["cause"]["fix"], "Set it.");
+    }
+
+    #[test]
+    fn a_run_whose_commit_is_unknown_is_never_told_to_run_again() {
+        for output in [
+            json!({"code": "commit_outcome_unknown", "commit_outcome": "unknown",
+                   "hint": "Run again with the same idempotency key."}),
+            json!({"error_code": "CLY-COMMIT-OUTCOME-UNKNOWN"}),
+            json!({"run_state": "unknown"}),
+            json!({"stages": [{"stage": "clean", "status": "failed",
+                               "code": "commit_outcome_unknown"}]}),
+        ] {
+            for name in ["run", "repair"] {
+                let body = json!({"exit_code": 3, "output": output.clone()});
+                let result = summarized(name, json!({"pipeline": "p.yaml"}), body, true);
+                let next = result["next"].as_str().unwrap();
+                assert!(next.contains("Do not call `run` or `repair`"), "{result}");
+                assert!(!next.contains("call this tool again"), "{result}");
+                assert!(!next.contains("call run with `stage`"), "{result}");
+                assert!(!result.to_string().contains("Run again"), "{result}");
+            }
+        }
+        let body = json!({"exit_code": 3, "output": {"code": "execution_failed"}});
+        let result = summarized("run", json!({"pipeline": "p.yaml"}), body, true);
+        assert!(
+            !result["next"].as_str().unwrap().contains("unknown"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn a_stopped_ops_call_that_writes_says_what_to_look_at() {
+        let stopped = |name: &str, arguments: Value| {
+            let body = json!({"timed_out": true});
+            summarized(name, arguments, body, true)["next"]
+                .as_str()
+                .map(str::to_owned)
+        };
+        for (name, arguments) in [
+            ("ops_migrate", json!({"pipeline": "p.yaml"})),
+            ("ops_repartition", json!({"pipeline": "p.yaml"})),
+            ("ops_iceberg", json!({"pipeline": "p.yaml"})),
+            ("ops_flat_parts", json!({"pipeline": "p.yaml"})),
+            ("ops_clean", json!({"pipeline": "p.yaml", "delete": true})),
+            ("ops_history_index", json!({"pipeline": "p.yaml"})),
+            ("ops_attachments_sync", json!({})),
+        ] {
+            let next = stopped(name, arguments).unwrap_or_default();
+            assert!(next.contains("may have written"), "{name}: {next}");
+        }
+        for (name, arguments) in [
+            ("ops_migrate", json!({"pipeline": "p.yaml", "plan": true})),
+            ("ops_clean", json!({"pipeline": "p.yaml"})),
+            ("ops_history_audit", json!({"pipeline": "p.yaml"})),
+        ] {
+            assert_eq!(stopped(name, arguments), None, "{name}");
+        }
     }
 
     #[test]
