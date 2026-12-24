@@ -2,7 +2,7 @@
 //! one tool: `run`, `validate`, `sample` and `status` cover the stages of a Pipeline too. A tool
 //! checks its arguments, keeps every path inside the working directory, runs the command with its
 //! own flags and hands back what it printed. No tool extracts, validates or writes by itself.
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -20,6 +20,7 @@ use crate::redact::Mask;
 use crate::report::{Shape, output_codes, report};
 
 mod catalog;
+mod environment;
 mod export;
 mod help;
 mod maintenance;
@@ -31,6 +32,7 @@ mod run;
 mod summary;
 pub(crate) use catalog::TOOLS;
 use catalog::path_flag;
+pub(crate) use environment::{ChildEnvironment, command_for};
 use maintenance::{
     command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_migrate,
     ops_repartition, repair,
@@ -739,7 +741,11 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         "clyote-mcp.tool.call",
         &[("tool.effect", span_effect(tool, arguments))],
     );
-    // A call with an effect is recorded before it runs, and does not run when that fails.
+    // A call with an effect is recorded before it runs, and does not run when that fails. The
+    // values of `.env` are masked before any line is written.
+    server
+        .mask
+        .add_dotenv_named(server.workdir.root(), arguments);
     let Ok(intent) = audit::begin(server, &call) else {
         let (mut called, label) = refuse(audit::failure());
         described(server, tool, arguments, &mut called);
@@ -851,70 +857,6 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
         Err(Stop::Refused(refusal)) => refuse(refusal),
         Err(Stop::Cancelled) => (Called::Cancelled, NOT_REFUSED),
     }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum ChildEnvironment {
-    Probe,
-    Clyote,
-    Status { cloud: bool },
-    Companion,
-}
-
-impl ChildEnvironment {
-    fn allows(self, name: &OsStr) -> bool {
-        if crate::BASE_ENVIRONMENT.iter().any(|base| name == *base)
-            || name == clyote_core::product::env::DOTENV_NAMES
-        {
-            return true;
-        }
-        let name = name.to_str();
-        let cloud = matches!(
-            name,
-            Some("GOOGLE_APPLICATION_CREDENTIALS" | "GOOGLE_CLOUD_QUOTA_PROJECT" | "HOME")
-        );
-        match self {
-            Self::Probe => false,
-            Self::Clyote => true,
-            Self::Status { cloud: enabled } => {
-                enabled && (cloud || name == Some(clyote_core::product::env::CONTROL_BUCKET))
-            }
-            Self::Companion => {
-                cloud
-                    || name.is_some_and(|name| name.starts_with("OTEL_EXPORTER_OTLP_"))
-                    || matches!(
-                        name,
-                        Some(
-                            clyote_core::product::env::PIPELINE_CONFIG_SHA256
-                                | clyote_core::product::env::TOKEN_LIMIT
-                                | clyote_core::product::env::TOKEN_LIMIT_PERIOD
-                                | clyote_core::product::env::TOKEN_LEDGER
-                                | clyote_core::product::env::INSTANCE_MEMORY_BYTES
-                                | clyote_core::product::env::DEDUP_SPILL_DIR
-                                | clyote_core::product::env::DEDUP_SPILL_MAX_BYTES
-                                | "OTEL_SDK_DISABLED"
-                        )
-                    )
-            }
-        }
-    }
-}
-
-/// Run an installed binary in the working directory with only the environment for its command.
-pub(crate) fn command_for(
-    server: &Server,
-    program: &Located,
-    environment: ChildEnvironment,
-) -> Command {
-    let mut command = program.command();
-    command.current_dir(server.workdir.root()).env_clear().envs(
-        server
-            .environment
-            .iter()
-            .filter(|(name, _)| environment.allows(name))
-            .map(|(name, value)| (name, value)),
-    );
-    command
 }
 
 /// Runs `program` with `argv` for request `id` and waits for it. A program that does not start is
@@ -1493,6 +1435,7 @@ mod tests {
     use super::refusal::{REFUSAL_CODES, REFUSED_OTHER, refusal_label};
     use super::run::check_enrich_pipeline;
     use super::*;
+    use std::ffi::OsStr;
 
     #[test]
     fn a_span_names_the_effective_effect_of_a_conditional_tool() {
@@ -1548,6 +1491,22 @@ mod tests {
         assert!(!ChildEnvironment::Companion.allows(credential));
         assert!(!ChildEnvironment::Status { cloud: true }.allows(credential));
         assert!(!ChildEnvironment::Probe.allows(credential));
+        // Only the command that reads a source reads `.env` and `env:` variables. The list of
+        // names it is given is one of the variables of the server.
+        let names = clyote_core::product::env::DOTENV_NAMES;
+        assert!(ChildEnvironment::Clyote.allows(OsStr::new(names)));
+        assert!(ChildEnvironment::Clyote.overrides().is_empty());
+        for other in [
+            ChildEnvironment::Probe,
+            ChildEnvironment::Status { cloud: true },
+            ChildEnvironment::Companion,
+        ] {
+            assert!(!other.allows(OsStr::new(names)));
+            assert_eq!(
+                other.overrides(),
+                [(clyote_core::product::env::DOTENV, "off"), (names, "")]
+            );
+        }
         let adc = OsStr::new("GOOGLE_APPLICATION_CREDENTIALS");
         assert!(ChildEnvironment::Companion.allows(adc));
         assert!(ChildEnvironment::Status { cloud: true }.allows(adc));

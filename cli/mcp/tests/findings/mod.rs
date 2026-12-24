@@ -60,6 +60,52 @@ fn a_missing_key_is_named_by_list_streams() {
     assert_eq!(source.request_count(), 0);
 }
 
+/// A variable the server only passes on is no secret a document may read: it would go unmasked to
+/// the address the document names.
+#[test]
+fn an_env_reference_reads_only_a_listed_name() {
+    let dir = scenario_dir("unlisted-name");
+    let source = MockSource::start();
+    install(&dir.join("work"), "bearer", &source);
+    let mut session = Session::start(
+        &dir,
+        &["--pass-env", "FASE1_SECRET"],
+        &[("FASE1_SECRET", BEARER_TOKEN)],
+    );
+    let sampled = session.call("sample", json!({"pipeline": "pipelines/pipeline.yaml"}));
+    assert_eq!(codes(&sampled), ["CLY-EXECUTION-SECRET"], "{sampled}");
+    let said = sampled.to_string();
+    assert!(said.contains("--secret-env FASE1_SECRET"), "{sampled}");
+    assert!(!said.contains(BEARER_TOKEN), "{sampled}");
+    assert_eq!(source.request_count(), 0);
+}
+
+/// The first line of the audit log about a value of `.env` is masked, a refused call's too.
+#[test]
+fn a_value_of_the_env_file_is_masked_in_the_audit_log_from_the_first_call() {
+    let dir = scenario_dir("audit-dotenv");
+    let value = "madeup-env-value-91ac";
+    std::fs::write(dir.join("work/.env"), format!("ORDERS_TOKEN={value}\n")).unwrap();
+    let log = dir.join("audit.jsonl");
+    let mut session = Session::start(
+        &dir,
+        &[
+            "--allow-effects",
+            "--audit-log",
+            log.to_str().unwrap(),
+            "--secret-env",
+            "ORDERS_TOKEN",
+        ],
+        &[],
+    );
+    let refused = session.call("run", json!({"pipeline": value}));
+    assert_eq!(refused["isError"], true, "{refused}");
+    session.finish();
+    let written = std::fs::read_to_string(&log).unwrap();
+    assert!(!written.contains(value), "{written}");
+    assert!(written.contains("[REDACTED]"), "{written}");
+}
+
 #[test]
 fn a_missing_key_is_named_by_detect_pagination_and_infer_schema() {
     let dir = scenario_dir("probe-secret");

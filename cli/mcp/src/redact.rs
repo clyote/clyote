@@ -2,12 +2,16 @@
 //! replaced before a result, an error or a log line leaves the process. `clyote` already prints no
 //! credential; this is a second line that does not depend on it.
 //!
-//! A value is searched as text, as base64 and as the base64 of `Bearer <value>`: the forms the
-//! `secrets` battery of the audit regression tests searches for.
+//! A value is searched as text, as base64, as the base64 of `Bearer <value>`, as percent-encoded
+//! and as escaped in JSON. A word that only holds it when decoded is masked whole: a base64 of
+//! more than the value, such as the `user:password` of a `Basic` header, and a percent-encoding
+//! of some of its characters.
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 use clyote_core::secrets::dotenv;
-use std::path::{Path, PathBuf};
+use serde_json::Map;
+use std::fmt::Write as _;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 
 /// What a masked value is replaced by.
@@ -42,6 +46,7 @@ impl Mask {
             needles.push(value.clone());
             needles.push(STANDARD_NO_PAD.encode(value));
             needles.push(STANDARD_NO_PAD.encode(format!("Bearer {value}")));
+            needles.extend(escaped_forms(value));
         }
         needles.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         needles.dedup();
@@ -77,14 +82,41 @@ impl Mask {
         }
     }
 
+    /// [`Self::add_dotenv`] for a call the guard has not admitted: the projects are those of
+    /// whatever its arguments could name, so that no line of the audit log is written before the
+    /// values are masked.
+    pub(crate) fn add_dotenv_named(&self, root: &Path, arguments: &Map<String, serde_json::Value>) {
+        let named: Vec<PathBuf> = arguments
+            .values()
+            .flat_map(|value| match value.as_array() {
+                Some(items) => items.iter().collect(),
+                None => vec![value],
+            })
+            .filter_map(serde_json::Value::as_str)
+            .filter(|text| text.len() <= 4096)
+            .map(|text| root.join(text))
+            .filter(|path| !path.components().any(|part| part == Component::ParentDir))
+            .collect();
+        self.add_dotenv(root, named.iter().map(PathBuf::as_path));
+    }
+
     pub(crate) fn text(&self, text: &str) -> String {
-        let mut out = text.to_owned();
-        for needle in self
-            .needles
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-        {
+        let needles = self.needles.read().unwrap_or_else(PoisonError::into_inner);
+        if needles.is_empty() {
+            return text.to_owned();
+        }
+        // Whole words first: replacing a part of one would leave the rest of it unreadable here.
+        let mut out = mask_words(
+            text,
+            |c| !(c.is_ascii_alphanumeric() || c == '+' || c == '/'),
+            |word| word.len() >= 8 && base64_holds(word, &needles),
+        );
+        out = mask_words(
+            &out,
+            |c| c.is_whitespace() || matches!(c, '"' | '\'' | '&' | '?' | '#'),
+            |word| word.contains('%') && percent_holds(word, &needles),
+        );
+        for needle in needles.iter() {
             if out.contains(needle.as_str()) {
                 out = out.replace(needle.as_str(), MASK);
             }
@@ -114,6 +146,83 @@ impl Mask {
             other => other,
         }
     }
+}
+
+/// The forms of `value` that a URL or a JSON text writes it in, where they differ from it.
+fn escaped_forms(value: &str) -> Vec<String> {
+    let mut upper = String::new();
+    let mut lower = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            upper.push(char::from(byte));
+            lower.push(char::from(byte));
+        } else {
+            // Writing to a string does not fail.
+            let _ = write!(upper, "%{byte:02X}");
+            let _ = write!(lower, "%{byte:02x}");
+        }
+    }
+    let quoted = serde_json::Value::from(value).to_string();
+    let json = quoted[1..quoted.len() - 1].to_owned();
+    let solidus = json.replace('/', "\\/");
+    let html = json
+        .replace('&', "\\u0026")
+        .replace('<', "\\u003c")
+        .replace('=', "\\u003d")
+        .replace('>', "\\u003e");
+    let mut forms = vec![upper, lower, json, solidus, html];
+    forms.retain(|form| form != value);
+    forms
+}
+
+/// `text` with every word that `holds` a value masked whole. `ends` says which characters are
+/// between words.
+fn mask_words(text: &str, ends: impl Fn(char) -> bool, holds: impl Fn(&str) -> bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    loop {
+        let at = rest.find(&ends).unwrap_or(rest.len());
+        let (word, after) = rest.split_at(at);
+        out.push_str(if holds(word) { MASK } else { word });
+        let Some(end) = after.chars().next() else {
+            return out;
+        };
+        out.push(end);
+        rest = &after[end.len_utf8()..];
+    }
+}
+
+fn holds_any(bytes: &[u8], needles: &[String]) -> bool {
+    needles.iter().any(|needle| {
+        bytes
+            .windows(needle.len())
+            .any(|part| part == needle.as_bytes())
+    })
+}
+
+fn base64_holds(word: &str, needles: &[String]) -> bool {
+    STANDARD_NO_PAD
+        .decode(word)
+        .is_ok_and(|bytes| holds_any(&bytes, needles))
+}
+
+/// Whether `word`, percent-decoded, holds a value; `+` is read both as itself and as a space.
+fn percent_holds(word: &str, needles: &[String]) -> bool {
+    let decoded = |text: &str| {
+        let bytes = text.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut at = 0;
+        while at < bytes.len() {
+            let escaped = (bytes[at] == b'%')
+                .then(|| text.get(at + 1..at + 3))
+                .flatten()
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            out.push(escaped.unwrap_or(bytes[at]));
+            at += if escaped.is_some() { 3 } else { 1 };
+        }
+        out
+    };
+    holds_any(&decoded(word), needles) || holds_any(&decoded(&word.replace('+', " ")), needles)
 }
 
 #[cfg(test)]
@@ -164,6 +273,41 @@ mod tests {
         let text = mask.text("made-up-shop-value made-up-other");
         assert_eq!(text, "[REDACTED] made-up-other");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn masks_a_basic_header_and_the_percent_and_json_forms() {
+        let secret = "p@ss/w+rd= made\"up";
+        let mask = Mask::new(&[secret.to_owned()]);
+        // Whatever the user's name, so whatever the alignment of the password in the base64.
+        for user in ["a", "ab", "abc", "orders-reader"] {
+            let pair = format!("{user}:{secret}");
+            for encoded in [
+                base64::engine::general_purpose::STANDARD.encode(&pair),
+                STANDARD_NO_PAD.encode(&pair),
+            ] {
+                let masked = mask.text(&format!("Authorization: Basic {encoded}"));
+                assert!(
+                    masked.starts_with(&format!("Authorization: Basic {MASK}")),
+                    "{masked}"
+                );
+                assert!(masked.len() <= "Authorization: Basic ".len() + MASK.len() + 2);
+            }
+        }
+        for form in [
+            "p%40ss%2Fw%2Brd%3D%20made%22up",
+            "p%40ss%2fw%2brd%3d%20made%22up",
+            "p@ss%2Fw%2Brd%3D+made%22up",
+            "p@ss/w+rd= made\\\"up",
+            "p@ss\\/w+rd= made\\\"up",
+            "p@ss/w+rd\\u003d made\\\"up",
+        ] {
+            let masked = mask.text(&format!("https://h.test/x?key={form}&page=2"));
+            assert!(masked.contains(MASK), "{form}: {masked}");
+            assert!(!masked.contains("made"), "{form}: {masked}");
+        }
+        let plain = "GET https://h.test/orders?page=2 returned 100% of 12345678 rows";
+        assert_eq!(mask.text(plain), plain);
     }
 
     #[test]

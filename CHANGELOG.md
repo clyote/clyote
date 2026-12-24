@@ -17,6 +17,8 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - `clyote show` prints only a Pipeline, a manifest, a destination manifest and a run record, each recognised by its whole shape. Any other file is refused with `CLY-INSPECT-DOCUMENT-UNKNOWN` and nothing of it is printed. The text of a run record now says `kind: run record`, not `kind: unknown`.
 - No MCP tool takes a `.env` or `.env.*` file, by an argument, a link or a document that names it.
 - `create manifest --from-openapi` no longer repeats the `openapi` value of a file that is not an OpenAPI version.
+- Under `clyote mcp`, an `env:` reference reads only a name listed with `--secret-env`: before, a document could name a `--pass-env` variable or the list of names and have it sent to the address it chose, unmasked. A command that reads no source, such as `status`, `query` or a stage's, no longer gets the secrets of the project's `.env`.
+- Over MCP, a key of the project's `.env` is masked before the first line of the audit log, and the mask also covers the `user:password` of a `Basic` header and a key written percent-encoded or escaped in JSON.
 - The MCP audit log redacts a secret given to any tool: before, one pasted in `source_secret` of `detect_pagination` or `infer_schema`, or in `enrich_api_key_secret` of `create_stage`, stayed in the log. 0.3.1 and earlier have it.
 
 ### Added
