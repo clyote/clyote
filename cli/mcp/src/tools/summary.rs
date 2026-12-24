@@ -643,9 +643,10 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         );
     }
     // A refused argument is named, not left to the schema.
-    let named = (code == ARGUMENT_INVALID)
-        .then(|| path?.strip_prefix("/arguments/")?.split('/').next())
-        .flatten()
+    let named = path
+        .filter(|_| code == ARGUMENT_INVALID)
+        .and_then(|path| path.strip_prefix("/arguments/"))
+        .and_then(|argument| argument.split('/').next())
         .map(|argument| {
             format!(
                 "Correct the argument `{argument}`: the message says why, and the tool's input schema declares what it takes."
