@@ -151,6 +151,62 @@ fn describe(place: &Value) -> String {
     text
 }
 
+/// The `control` block of a recorded place, as YAML, with what the record keeps of it: no user
+/// name, region, address of an object store or secret.
+fn control_block(place: &Value) -> String {
+    let mut block = "control:".to_owned();
+    for (kept, field) in [
+        ("type", "type"),
+        ("bucket", "bucket"),
+        ("container", "container"),
+        ("account", "account"),
+        ("host", "host"),
+        ("port", "port"),
+        ("database", "database"),
+        ("schema", "target_schema"),
+        ("prefix", "prefix"),
+    ] {
+        let value = match place.get(kept) {
+            Some(Value::String(text)) => yaml_text(text),
+            Some(Value::Number(number)) => number.to_string(),
+            _ => continue,
+        };
+        block.push_str(&format!("\n  {field}: {value}"));
+    }
+    block
+}
+
+/// `text` as a YAML value: as it is when YAML reads it as that text, else quoted.
+fn yaml_text(text: &str) -> String {
+    let word = text.to_ascii_lowercase();
+    let plain = text.starts_with(|first: char| first.is_ascii_alphabetic())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))
+        && !["true", "false", "null", "yes", "no", "on", "off"].contains(&word.as_str());
+    if plain {
+        text.to_owned()
+    } else {
+        Value::from(text).to_string()
+    }
+}
+
+/// What to do with the `control` block of a document to look where `recorded` says, and the block
+/// to print after the message.
+fn write_block(recorded: Option<&Value>) -> (&'static str, String) {
+    match recorded {
+        Some(Value::Null) | None => (
+            "remove the control block (origin.control in a view)",
+            String::new(),
+        ),
+        Some(place) => (
+            "write the control block below, with the settings and the `control_secret` it also \
+             had (a view takes it in origin.control)",
+            format!("\n{}", control_block(place)),
+        ),
+    }
+}
+
 impl<C: StorageClient> ObjectStore<C> {
     /// The place this store looks in, as a record keeps it.
     fn place_here(&self) -> Value {
@@ -228,6 +284,7 @@ impl<C: StorageClient> ObjectStore<C> {
         let control = record
             .map(|record| describe(&record.control))
             .unwrap_or_default();
+        let (write, block) = write_block(record.map(|record| &record.control));
         match refusal {
             Refusal::Left(holds) => {
                 let here = describe(&self.place_here());
@@ -242,7 +299,7 @@ impl<C: StorageClient> ObjectStore<C> {
                 clyote_core::errln!(
                     "{CONTROL_MOVED}: {address} says `reset state` moved pipeline {pipeline_id} \
                      from {here} to {control}, so any control records still in the old place are \
-                     stale. To go on, write the control block of {control}. {way_back}"
+                     stale. To go on, {write}. {way_back}{block}"
                 );
             }
             Refusal::Elsewhere => {
@@ -252,10 +309,10 @@ impl<C: StorageClient> ObjectStore<C> {
                 );
                 clyote_core::errln!(
                     "{CONTROL_MOVED}: {address} says the control records of pipeline \
-                     {pipeline_id} are in {control}, and {looked}. Write that control block again \
-                     (a view takes it in origin.control). To start the whole Pipeline over where \
-                     the document points now, run `reset state` with --start-over; `ops clean` \
-                     then removes the data that only the records left behind name."
+                     {pipeline_id} are in {control}, and {looked}. To go on, {write}. To start \
+                     the whole Pipeline over where the document points now, run `reset state` \
+                     with --start-over; `ops clean` then removes the data that only the records \
+                     left behind name.{block}"
                 );
             }
             Refusal::Unreadable => {
@@ -460,3 +517,7 @@ impl<C: StorageClient> ObjectStore<C> {
         Ok(Some(describe(&record.control)))
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/location/tests.rs"]
+mod tests;

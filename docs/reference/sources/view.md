@@ -34,9 +34,11 @@ streams:
 ```
 
 - `origin.control`, with `origin.control_secret` when its store needs one, is the [`control` block](../destinations/README.md#control-records-in-another-place)
-  of the origin Pipeline's destination. Copy it when the origin has one: without it the commit pointer is looked for in
-  the origin bucket, and the run is refused (`CLY-CONTROL-MOVED`). It goes with `bucket` only. A stage of a Pipeline file takes it by
-  itself.
+  of the origin Pipeline's destination. Copy it when the origin has one, in its Pipeline file or from its
+  `settings.yaml`. Without it the run is refused (`CLY-CONTROL-MOVED`), so an origin whose records are elsewhere is never
+  taken for one that committed nothing. The message prints the block, read from the record the origin keeps beside its
+  data; add the settings and the `control_secret` that the record does not keep. It goes with `bucket` only, and the
+  record is found under `origin.prefix`, so that must be right too. A stage of a Pipeline file takes the block by itself.
 - `origin.pipeline_id` names the origin pipeline whose pointer is read. It must be a valid
   pipeline identifier.
 - `origin.bucket` is the bucket of the origin's control store. The composition root opens the
