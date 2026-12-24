@@ -428,7 +428,7 @@
             }
           },
           "raw_name": {
-            "description": "Optional. The stream's folder below raw/<raw_path>/ (its data with layout: flat_parts, and its landed files below raw/<raw_path>/_files/). Default: the stream's name. The manifest's stream name does not change.",
+            "description": "Optional. The stream's folder below data/<raw_path>/ (its data with layout: flat_parts; below raw/ for what an earlier release published there), and of its landed files below raw/<raw_path>/_files/ (data/<raw_path>/_files/ in a local destination without path). Default: the stream's name. The manifest's stream name does not change.",
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
@@ -816,7 +816,7 @@
           "type": "string"
         },
         "raw_path": {
-          "description": "Optional, gcs and local. The folder below raw/ this pipeline publishes under (layout: flat_parts) and lands raw files under (raw/<raw_path>/_files/). Default: the pipeline id.",
+          "description": "Optional, gcs and local. The folder below data/ this pipeline publishes under (layout: flat_parts; below raw/ for what an earlier release published there) and lands files under (raw/<raw_path>/_files/, or data/<raw_path>/_files/ in a local destination without path). Default: the pipeline id.",
           "type": "string",
           "minLength": 1,
           "maxLength": 128,

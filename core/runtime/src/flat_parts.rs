@@ -1,5 +1,5 @@
 //! Publication following a checkpoint or final commit of a GCS destination with `layout: flat_parts`: the committed objects
-//! of each selected stream are copied inside the bucket to `<prefix>/raw/<pipeline>/<stream>/`,
+//! of each selected stream are copied inside the bucket to `<prefix>/data/<pipeline>/<stream>/`,
 //! where a plain external table reads them (see `clyote_gcs::flat_parts`).
 //!
 //! The publication follows the commit and never changes the run's outcome. A publication that

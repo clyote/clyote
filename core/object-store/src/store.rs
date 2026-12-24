@@ -69,8 +69,9 @@ pub struct ObjectStore<C> {
 /// path of the commit protocol goes there. Data objects stay in this bucket.
 struct Elsewhere {
     declared: DeclaredControl,
-    /// `[<prefix>/]raw/` and `[<prefix>/]_clyote/staging/`, under which the data objects lie.
-    data: [String; 2],
+    /// `[<prefix>/]data/`, `[<prefix>/]raw/` and `[<prefix>/]_clyote/staging/`, under which the
+    /// data objects lie.
+    data: [String; 3],
     /// The refusal of a moved location was printed.
     reported: bool,
 }
@@ -109,14 +110,20 @@ impl<C: StorageClient> ObjectStore<C> {
     pub fn with_declared_control(mut self, declared: Option<DeclaredControl>) -> Self {
         self.elsewhere = declared.map(|declared| {
             let prefix = declared.data_prefix.trim_matches('/');
-            let raw = if prefix.is_empty() {
-                "raw/".to_owned()
-            } else {
-                format!("{prefix}/raw/")
+            let published = |area: &str| {
+                if prefix.is_empty() {
+                    format!("{area}/")
+                } else {
+                    format!("{prefix}/{area}/")
+                }
             };
             let staging = format!("{}/", staging_root(prefix));
             Elsewhere {
-                data: [raw, staging],
+                data: [
+                    published(crate::flat_parts::DATA_AREA),
+                    published(crate::flat_parts::RAW_AREA),
+                    staging,
+                ],
                 declared,
                 reported: false,
             }

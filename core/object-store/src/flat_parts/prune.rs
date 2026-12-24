@@ -2,7 +2,7 @@
 //! publisher left.
 use super::{
     FlatPartsTarget, FlatStream, MAX_LISTED_OBJECTS, PublishedObjectPort, published_name,
-    raw_stream_prefix, read_state,
+    published_prefix, read_state,
 };
 use clyote_core::commit::{CommitControlPort, CommitError, ListingFailure};
 use std::time::Duration;
@@ -54,7 +54,12 @@ where
     C: CommitControlPort + ?Sized,
     D: PublishedObjectPort + ?Sized,
 {
-    let stream_prefix = raw_stream_prefix(target.prefix, target.raw_path, &stream.dir);
+    // Where the stream is published never changes, so it is read before the listing. A record that
+    // cannot be read is reported by the read after it.
+    let area = read_state(control, target.pipeline_id, stream, timeout)
+        .map(|(state, _)| state.area)
+        .unwrap_or_default();
+    let stream_prefix = published_prefix(target.prefix, area, target.raw_path, &stream.dir);
     let listed = data.list_published(&stream_prefix, MAX_LISTED_OBJECTS, timeout)?;
     // The record is read after the listing. A publisher records the numbers of its parts before it
     // copies them, so every name in the listing that a publisher running beside this prune created
@@ -76,8 +81,10 @@ where
         return Ok(pruned);
     }
     for object in listed {
+        // In the readable folders only a number the record handed out is Clyote's to delete: a
+        // file someone else put there stays.
         if published_name(&stream_prefix, &object.path)
-            .is_some_and(|name| !state.holds_current(&name))
+            .is_some_and(|name| !state.holds_current(&name) && state.may_delete(&name))
             && data
                 .delete_published(&object.path, object.generation, timeout)
                 .map_err(after_listing)?

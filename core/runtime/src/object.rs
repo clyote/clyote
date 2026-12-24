@@ -335,8 +335,8 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
     )
 }
 
-/// Claim the raw folders the run publishes to (`raw/<raw_path>/<raw_name>/`, with its files under
-/// `raw/<raw_path>/_files/<raw_name>/`) before any effect, when it publishes there: a destination
+/// Claim the folders the run publishes to (`<raw_path>/<raw_name>/` under `data/` or `raw/`, with
+/// its files under `_files/<raw_name>/` beside them) before any effect, when it publishes there: a destination
 /// with `layout: flat_parts`, or a pipeline that lands files. A folder another pipeline or
 /// stream owns refuses the run.
 fn claim_raw_folders(

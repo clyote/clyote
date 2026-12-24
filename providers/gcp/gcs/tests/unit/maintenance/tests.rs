@@ -2,7 +2,8 @@
 //! and how the budget and the cancellation signal end it.
 use super::*;
 use crate::flat_parts_tests::{
-    BUCKET, CONN, KEY, PREFIX, Store, T, commit, names, publish, raw, stage, store, streams, target,
+    BUCKET, CONN, KEY, PREFIX, Store, T, commit, names, publish, published_under_raw, raw, stage,
+    store, streams, target,
 };
 use clyote_core::commit::{CommitControlPort, pointer_path};
 use clyote_core::execution::ObjectPort;
@@ -157,6 +158,7 @@ fn an_abandoned_runs_files_go_after_min_age_and_younger_ones_stay() {
 #[test]
 fn raw_files_a_committed_view_references_are_never_removed() {
     let (mut control, committed) = committed_store(0);
+    published_under_raw(&mut control);
     publish(&mut control).unwrap();
     for name in ["part-00000007.parquet", "notes.txt"] {
         ObjectPort::put(

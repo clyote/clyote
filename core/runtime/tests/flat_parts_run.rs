@@ -1,6 +1,6 @@
 //! `layout: flat_parts` through the real object run path: runs commit through the core's protocol
 //! into an in-memory bucket, and checkpoint and final publication copy only committed objects to
-//! `<prefix>/raw/<pipeline>/<stream>/`. A process that dies between a commit and its
+//! `<prefix>/data/<pipeline>/<stream>/`. A process that dies between a commit and its
 //! publication leaves the run's objects unpublished; the next run publishes them under the names
 //! they would have had.
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
@@ -25,7 +25,7 @@ use std::sync::{
 use std::time::Duration;
 
 const PIPELINE: &str = "flat-parts-run";
-const RAW: &str = "base/raw/flat-parts-run/items/";
+const PUBLISHED: &str = "base/data/flat-parts-run/items/";
 
 /// One in-memory bucket: the control store and the data store are two handles on it.
 #[derive(Clone, Default)]
@@ -195,7 +195,7 @@ impl PublishedObjectPort for Bucket {
             return Ok(None);
         }
         let generation = self.insert(name, stored.bytes);
-        let count = self.under("base/raw/").len();
+        let count = self.under("base/data/").len();
         self.raw_counts_after_copy.lock().unwrap().push(count);
         Ok(Some(generation))
     }
@@ -441,7 +441,7 @@ fn only_committed_runs_reach_the_raw_prefix_and_a_missed_publication_is_finished
     )
     .unwrap();
     assert_eq!(first.status, TerminalStatus::Succeeded);
-    assert!(bucket.under("base/raw/").is_empty());
+    assert!(bucket.under("base/data/").is_empty());
     assert!(
         bucket
             .under("base/_clyote/staging/flat-parts-run/run-1/")
@@ -460,7 +460,7 @@ fn only_committed_runs_reach_the_raw_prefix_and_a_missed_publication_is_finished
     );
     if let Ok(failed) = &second {
         assert_eq!(publish(&bucket, &loaded, failed).published, 0);
-        assert!(bucket.under("base/raw/").is_empty());
+        assert!(bucket.under("base/data/").is_empty());
     }
 
     // Run 3 commits and publishes: run 1's part first, under the name it always had, then its own.
@@ -475,15 +475,15 @@ fn only_committed_runs_reach_the_raw_prefix_and_a_missed_publication_is_finished
     let after = publish(&bucket, &loaded, &third);
     assert_eq!(after.published, 1);
     assert!(after.pending_events.is_empty());
-    let published = bucket.under(RAW);
+    let published = bucket.under(PUBLISHED);
     assert_eq!(
         published
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>(),
         [
-            "base/raw/flat-parts-run/items/part-00000000.parquet",
-            "base/raw/flat-parts-run/items/part-00000001.parquet"
+            "base/data/flat-parts-run/items/part-00000000.parquet",
+            "base/data/flat-parts-run/items/part-00000001.parquet"
         ]
     );
     // Each published object is byte for byte the committed object of its run.
@@ -504,7 +504,7 @@ fn only_committed_runs_reach_the_raw_prefix_and_a_missed_publication_is_finished
     // Publishing again changes nothing.
     let again = publish(&bucket, &loaded, &third);
     assert_eq!(again.published, 0);
-    assert_eq!(bucket.under(RAW), published);
+    assert_eq!(bucket.under(PUBLISHED), published);
 }
 
 fn loaded_with(
@@ -584,7 +584,7 @@ fn pointer_of(bucket: &Bucket, pipeline_id: &str) -> clyote_core::commit::Commit
 fn empty_overwrite_publishes_zero_row_parquet_with_schema_and_replaces_when_rows_arrive() {
     let loaded = loaded_with("empty-overwrite", "overwrite", false, true, false);
     let bucket = Bucket::default();
-    let raw_prefix = "base/raw/empty-overwrite/items/";
+    let folder = "base/data/empty-overwrite/items/";
 
     // Run 1: 200 with zero rows commits an empty view and publishes one zero-row Parquet part.
     let first = run(
@@ -602,13 +602,13 @@ fn empty_overwrite_publishes_zero_row_parquet_with_schema_and_replaces_when_rows
     );
     let after = publish(&bucket, &loaded, &first);
     assert_eq!(after.published, 1);
-    let published = bucket.under(raw_prefix);
+    let published = bucket.under(folder);
     assert_eq!(
         published
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>(),
-        ["base/raw/empty-overwrite/items/part-00000000.parquet"]
+        ["base/data/empty-overwrite/items/part-00000000.parquet"]
     );
     // The commit pointer view remains empty (zero objects).
     let pointer = pointer_of(&bucket, "empty-overwrite");
@@ -631,7 +631,7 @@ fn empty_overwrite_publishes_zero_row_parquet_with_schema_and_replaces_when_rows
         .is_empty()
     );
 
-    // Idempotent re-run: running again with 0 rows leaves the exact same zero-row part in raw/,
+    // Idempotent re-run: running again with 0 rows leaves the exact same zero-row part in data/,
     // and calling publish again writes nothing.
     let second = run(
         &bucket,
@@ -643,7 +643,7 @@ fn empty_overwrite_publishes_zero_row_parquet_with_schema_and_replaces_when_rows
     .unwrap();
     assert_eq!(second.status, TerminalStatus::Succeeded);
     let _ = publish(&bucket, &loaded, &second);
-    assert_eq!(bucket.under(raw_prefix), published);
+    assert_eq!(bucket.under(folder), published);
     assert_eq!(publish(&bucket, &loaded, &second).published, 0);
 
     // Run 3: rows arrive; overwrite replaces the empty part under a new sequence.
@@ -659,13 +659,13 @@ fn empty_overwrite_publishes_zero_row_parquet_with_schema_and_replaces_when_rows
     )
     .unwrap();
     assert_eq!(publish(&bucket, &loaded, &third).published, 1);
-    let after_rows = bucket.under(raw_prefix);
+    let after_rows = bucket.under(folder);
     assert_eq!(
         after_rows
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>(),
-        ["base/raw/empty-overwrite/items/part-00000001.parquet"]
+        ["base/data/empty-overwrite/items/part-00000001.parquet"]
     );
     assert_eq!(clyote_formats::parquet_rows(&after_rows[0].1).unwrap(), 1);
 }
@@ -674,7 +674,7 @@ fn empty_overwrite_publishes_zero_row_parquet_with_schema_and_replaces_when_rows
 fn partitioned_empty_overwrite_publishes_under_epoch_hive_day_and_crash_is_caught_up() {
     let loaded = loaded_with("empty-part-hive", "overwrite", true, true, false);
     let bucket = Bucket::default();
-    let raw_prefix = "base/raw/empty-part-hive/items/";
+    let folder = "base/data/empty-part-hive/items/";
 
     // Run 1 commits empty, then crashes before flat_parts publication.
     let _first = run(
@@ -685,7 +685,7 @@ fn partitioned_empty_overwrite_publishes_under_epoch_hive_day_and_crash_is_caugh
         vec![(200, json!({"items": []}))],
     )
     .unwrap();
-    assert!(bucket.under(raw_prefix).is_empty());
+    assert!(bucket.under(folder).is_empty());
 
     // Run 2 runs with 0 rows and catches up the missed empty-part publication.
     let second = run(
@@ -699,13 +699,13 @@ fn partitioned_empty_overwrite_publishes_under_epoch_hive_day_and_crash_is_caugh
     assert_eq!(second.status, TerminalStatus::Succeeded);
     let after = publish(&bucket, &loaded, &second);
     assert_eq!(after.published, 1);
-    let published = bucket.under(raw_prefix);
+    let published = bucket.under(folder);
     assert_eq!(
         published
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>(),
-        ["base/raw/empty-part-hive/items/dt=1970-01-01/part-00000000.parquet"]
+        ["base/data/empty-part-hive/items/dt=1970-01-01/part-00000000.parquet"]
     );
     let mapper = loaded.plan.mapper_of(0).unwrap();
     assert!(
@@ -737,11 +737,11 @@ fn partitioned_empty_overwrite_publishes_under_epoch_hive_day_and_crash_is_caugh
     assert_eq!(publish(&bucket, &loaded, &third).published, 1);
     assert_eq!(
         bucket
-            .under(raw_prefix)
+            .under(folder)
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>(),
-        ["base/raw/empty-part-hive/items/dt=2026-11-20/part-00000000.parquet"]
+        ["base/data/empty-part-hive/items/dt=2026-11-20/part-00000000.parquet"]
     );
 }
 
@@ -749,7 +749,7 @@ fn partitioned_empty_overwrite_publishes_under_epoch_hive_day_and_crash_is_caugh
 fn append_mode_is_unaffected_after_rows_and_retires_initial_empty_part() {
     let loaded = loaded_with("empty-append", "append", false, true, false);
     let bucket = Bucket::default();
-    let raw_prefix = "base/raw/empty-append/items/";
+    let folder = "base/data/empty-append/items/";
 
     // Initial empty append commits empty view -> publishes zero-row part.
     let first = run(
@@ -763,11 +763,11 @@ fn append_mode_is_unaffected_after_rows_and_retires_initial_empty_part() {
     assert_eq!(publish(&bucket, &loaded, &first).published, 1);
     assert_eq!(
         bucket
-            .under(raw_prefix)
+            .under(folder)
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>(),
-        ["base/raw/empty-append/items/part-00000000.parquet"]
+        ["base/data/empty-append/items/part-00000000.parquet"]
     );
 
     // Rows arrive in append mode -> retires the zero-row part and publishes the real part.
@@ -783,13 +783,13 @@ fn append_mode_is_unaffected_after_rows_and_retires_initial_empty_part() {
     )
     .unwrap();
     assert_eq!(publish(&bucket, &loaded, &second).published, 1);
-    let after_rows = bucket.under(raw_prefix);
+    let after_rows = bucket.under(folder);
     assert_eq!(
         after_rows
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>(),
-        ["base/raw/empty-append/items/part-00000001.parquet"]
+        ["base/data/empty-append/items/part-00000001.parquet"]
     );
 
     // Subsequent empty run in append mode leaves the existing part untouched.
@@ -803,7 +803,7 @@ fn append_mode_is_unaffected_after_rows_and_retires_initial_empty_part() {
     .unwrap();
     assert_eq!(third.status, TerminalStatus::Succeeded);
     let _ = publish(&bucket, &loaded, &third);
-    assert_eq!(bucket.under(raw_prefix), after_rows);
+    assert_eq!(bucket.under(folder), after_rows);
     assert_eq!(publish(&bucket, &loaded, &third).published, 0);
 }
 
@@ -825,7 +825,7 @@ fn reject_empty_overwrite_still_refuses_before_commit_when_empty_part_is_enabled
         Some("empty_overwrite_rejected")
     );
     assert_eq!(publish(&bucket, &loaded, &rejected).published, 0);
-    assert!(bucket.under("base/raw/").is_empty());
+    assert!(bucket.under("base/data/").is_empty());
 }
 
 fn run_checkpointed(
@@ -860,7 +860,7 @@ fn run_checkpointed(
 
 #[test]
 fn checkpoint_parquet_parts_are_visible_before_the_next_window_and_survive_failure() {
-    const RAW_DAY: &str = "base/raw/flat-parts-run/published-items/dt=2026-11-20/";
+    const PUBLISHED_DAY: &str = "base/data/flat-parts-run/published-items/dt=2026-11-20/";
 
     struct Windows {
         bucket: Bucket,
@@ -875,11 +875,11 @@ fn checkpoint_parquet_parts_are_visible_before_the_next_window_and_survive_failu
             _: Duration,
         ) -> Result<HttpResponse, ExecutionError> {
             // Observe the bucket on entry to each new window, while the run is still active.
-            let published = self.bucket.under(RAW_DAY);
+            let published = self.bucket.under(PUBLISHED_DAY);
             assert_eq!(published.len(), self.read);
-            assert_eq!(self.bucket.under("base/raw/").len(), self.read);
+            assert_eq!(self.bucket.under("base/data/").len(), self.read);
             for (number, (name, bytes)) in published.iter().enumerate() {
-                assert_eq!(*name, format!("{RAW_DAY}part-{number:08}.parquet"));
+                assert_eq!(*name, format!("{PUBLISHED_DAY}part-{number:08}.parquet"));
                 let rows = clyote_formats::decode_parquet_records(bytes, 1 << 20, 10).unwrap();
                 assert_eq!(rows.len(), 1);
                 assert_eq!(rows[0]["id"], number + 1);
@@ -920,7 +920,7 @@ fn checkpoint_parquet_parts_are_visible_before_the_next_window_and_survive_failu
     assert_eq!(windows.read, 3);
     assert_eq!(manifest.status, TerminalStatus::Failed);
     assert_eq!(manifest.checkpoint_outputs.len(), 2);
-    assert_eq!(bucket.under(RAW_DAY).len(), 2);
+    assert_eq!(bucket.under(PUBLISHED_DAY).len(), 2);
     assert_eq!(publish(&bucket, &loaded, &manifest).published, 0);
 
     // Final publication of a later successful run recognizes both checkpoint parts and keeps
@@ -928,7 +928,7 @@ fn checkpoint_parquet_parts_are_visible_before_the_next_window_and_survive_failu
     let first_two = (0..2)
         .map(|number| {
             bucket
-                .get(&format!("{RAW_DAY}part-{number:08}.parquet"))
+                .get(&format!("{PUBLISHED_DAY}part-{number:08}.parquet"))
                 .unwrap()
         })
         .collect::<Vec<_>>();
@@ -954,7 +954,7 @@ fn checkpoint_parquet_parts_are_visible_before_the_next_window_and_survive_failu
         unavailable,
     );
     assert_eq!(
-        bucket.under(RAW_DAY).len(),
+        bucket.under(PUBLISHED_DAY).len(),
         2,
         "the failed copy was deferred"
     );
@@ -965,10 +965,10 @@ fn checkpoint_parquet_parts_are_visible_before_the_next_window_and_survive_failu
             .pending_events
             .is_empty()
     );
-    assert_eq!(bucket.under(RAW_DAY).len(), 3);
+    assert_eq!(bucket.under(PUBLISHED_DAY).len(), 3);
     for (number, expected) in first_two.into_iter().enumerate() {
         let current = bucket
-            .get(&format!("{RAW_DAY}part-{number:08}.parquet"))
+            .get(&format!("{PUBLISHED_DAY}part-{number:08}.parquet"))
             .unwrap();
         assert_eq!(current.generation, expected.generation);
         assert_eq!(current.bytes, expected.bytes);
@@ -993,7 +993,7 @@ fn data_integrity_raw_globs_can_see_both_overwrites_before_retirement() {
                 .pending_events
                 .is_empty()
         );
-        assert_eq!(bucket.under(RAW).len(), 1);
+        assert_eq!(bucket.under(PUBLISHED).len(), 1);
     }
     assert_eq!(*bucket.raw_counts_after_copy.lock().unwrap(), [1, 2]);
 }
@@ -1003,7 +1003,7 @@ fn data_integrity_raw_globs_can_see_both_overwrites_before_retirement() {
 /// The ids the parquet files under the raw prefix hold, in name order.
 fn raw_ids(bucket: &Bucket) -> Vec<i64> {
     bucket
-        .under(RAW)
+        .under(PUBLISHED)
         .into_iter()
         .flat_map(|(_, bytes)| {
             clyote_formats::decode_parquet_records(&bytes, 1 << 26, 100_000).unwrap()
@@ -1034,7 +1034,7 @@ fn a_copy_the_client_cut_and_the_store_carried_out_is_reused_by_the_retry() {
     bucket.cut_copies.store(false, Ordering::Relaxed);
     assert_eq!(bucket.land_in_flight(), 1, "the store carried it out");
     assert_eq!(raw_ids(&bucket), [1, 2]);
-    let landed = bucket.under(RAW);
+    let landed = bucket.under(PUBLISHED);
 
     let retried = publish(&bucket, &loaded, &first);
     assert!(
@@ -1043,7 +1043,7 @@ fn a_copy_the_client_cut_and_the_store_carried_out_is_reused_by_the_retry() {
         retried.pending_events
     );
     assert_eq!(
-        bucket.under(RAW),
+        bucket.under(PUBLISHED),
         landed,
         "the same object stays, nothing is copied twice"
     );
@@ -1290,7 +1290,7 @@ fn committed_unpublished(
     )
     .unwrap();
     assert_eq!(manifest.status, TerminalStatus::Succeeded);
-    assert!(bucket.under("base/raw/").is_empty());
+    assert!(bucket.under("base/data/").is_empty());
     (bucket, loaded, manifest)
 }
 
@@ -1318,13 +1318,13 @@ fn a_publication_with_no_budget_calls_no_store_and_the_next_run_finishes_it() {
         (0, 0),
         "an output with no budget reaches no store"
     );
-    assert!(bucket.under("base/raw/").is_empty());
+    assert!(bucket.under("base/data/").is_empty());
 
     // The next run, with time, publishes the same view under the same names.
     let next = publish(&bucket, &loaded, &manifest);
     assert_eq!(next.published, 1);
     assert!(next.pending_events.is_empty());
-    assert_eq!(bucket.under(RAW).len(), 1);
+    assert_eq!(bucket.under(PUBLISHED).len(), 1);
 }
 
 #[test]
@@ -1353,11 +1353,11 @@ fn an_unreachable_store_ends_the_publication_at_its_budget_as_pending() {
     assert_eq!(after.published, 0);
     assert_eq!(after.pending_events.len(), 1, "{:?}", after.pending_events);
     assert_eq!(after.pending_events[0]["reason"], "storage_failed");
-    assert!(bucket.under("base/raw/").is_empty());
+    assert!(bucket.under("base/data/").is_empty());
 
     // The store comes back: the next run finishes the publication.
     assert_eq!(publish(&bucket, &loaded, &manifest).published, 1);
-    assert_eq!(bucket.under(RAW).len(), 1);
+    assert_eq!(bucket.under(PUBLISHED).len(), 1);
 }
 
 #[test]
@@ -1390,7 +1390,7 @@ fn a_slow_store_that_answers_still_ends_the_publication_at_its_budget_as_pending
     // The next run, with time, completes the view.
     let next = publish(&bucket, &loaded, &manifest);
     assert!(next.pending_events.is_empty(), "{:?}", next.pending_events);
-    assert_eq!(bucket.under(RAW).len(), 1);
+    assert_eq!(bucket.under(PUBLISHED).len(), 1);
 }
 
 /// The same publication through the real client of a port nobody listens on, which retries a
@@ -1425,7 +1425,7 @@ fn the_real_client_on_a_closed_port_ends_the_publication_at_its_budget_as_pendin
     );
     assert_eq!(after.published, 0);
     assert_eq!(after.pending_events.len(), 1, "{:?}", after.pending_events);
-    assert!(bucket.under("base/raw/").is_empty());
+    assert!(bucket.under("base/data/").is_empty());
 }
 
 /// The upload of a small object through the real client of a port nobody listens on. The upload and
@@ -1445,7 +1445,7 @@ fn the_real_client_on_a_closed_port_ends_an_upload_and_its_check_by_the_one_time
     let timeout = Duration::from_secs(2);
 
     let started = Instant::now();
-    let result = store.put("base/raw/part-00000000.parquet", vec![1, 2, 3], timeout);
+    let result = store.put("base/data/part-00000000.parquet", vec![1, 2, 3], timeout);
     let took = started.elapsed();
 
     assert!(result.is_err(), "nothing listens, so nothing was created");
@@ -1608,7 +1608,7 @@ mod events {
             !first.publication_warnings.is_empty(),
             "the run reports its raw publication as pending"
         );
-        assert!(bucket.under(RAW).is_empty());
+        assert!(bucket.under(PUBLISHED).is_empty());
         assert!(
             published.keys.is_empty(),
             "no event before the rows are raw"
@@ -1627,14 +1627,14 @@ mod events {
 
         let newest = |bucket: &Bucket| -> Vec<String> {
             bucket
-                .under(RAW)
+                .under(PUBLISHED)
                 .into_iter()
                 .map(|(name, _)| name)
                 .collect()
         };
         assert_eq!(
             newest(&bucket),
-            ["base/raw/flat-parts-run/items/part-00000001.parquet"],
+            ["base/data/flat-parts-run/items/part-00000001.parquet"],
             "raw holds run 2's view only, under the number above the one run 1 recorded"
         );
         let mut keys = published.keys.clone();
@@ -1661,7 +1661,11 @@ mod events {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), published.ids.len(), "no event id repeats");
-        assert_eq!(bucket.under(RAW).len(), 1, "raw holds the newest view only");
+        assert_eq!(
+            bucket.under(PUBLISHED).len(),
+            1,
+            "raw holds the newest view only"
+        );
     }
 }
 
