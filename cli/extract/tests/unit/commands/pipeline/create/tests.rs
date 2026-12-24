@@ -375,12 +375,10 @@ fn a_manifest_of_that_name_is_not_written_over() {
 #[test]
 fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
     let bundle = Bundle::new();
-    let path: &'static str = bundle.0.join("data").display().to_string().leak();
     let mut script = Script::new(&[
         ("Name of the pipeline", &["support"]),
         ("Source:", &["tickets"]),
         ("Destination, or none", &[""]),
-        ("destination path", &[path]),
         ("destination format", &["parquet"]),
         ("api_key", &["env:TICKETS_API_KEY"]),
         ("start_date", &["2026-01-01"]),
@@ -693,15 +691,18 @@ fn without_a_terminal_the_values_the_destination_suggests_are_taken_and_written(
         .unwrap();
     let pipeline = written(&bundle);
     assert!(pipeline.contains("    format: parquet\n"), "{pipeline}");
-    assert!(pipeline.contains("    path: data\n"), "{pipeline}");
+    // A local destination needs no path: it keeps its folders in the project.
+    assert!(!pipeline.contains("path:"), "{pipeline}");
+    let ignored = std::fs::read_to_string(bundle.0.join(".gitignore")).unwrap();
+    for line in ["/control/", "/data/"] {
+        assert!(ignored.lines().any(|held| held == line), "{ignored}");
+    }
     // A full refresh replaces the rows: appending it would add them all again each run.
     assert!(pipeline.contains("  write_mode: overwrite\n"), "{pipeline}");
     let text = summary(&done);
     assert!(text.contains("Write mode overwrite"), "{text}");
-    assert!(
-        text.contains("destination format = parquet, destination path = data"),
-        "{text}"
-    );
+    assert!(text.contains("destination format = parquet"), "{text}");
+    assert!(!text.contains("destination path"), "{text}");
 }
 
 #[cfg(feature = "localfs")]
@@ -718,11 +719,8 @@ fn a_question_shows_the_choices_and_the_suggestion_that_enter_takes() {
         asked.contains("(avro, parquet, csv, orc or jsonl; required) [parquet]:"),
         "{asked}"
     );
-    assert!(
-        asked.contains("inside the Pipeline's folder") && asked.contains("[data]:"),
-        "{asked}"
-    );
-    assert!(written(&bundle).contains("    path: data\n"));
+    assert!(!asked.contains("destination path"), "{asked}");
+    assert!(!written(&bundle).contains("path:"));
     assert!(done.suggested.is_empty());
 }
 
