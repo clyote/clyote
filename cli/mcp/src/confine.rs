@@ -44,6 +44,8 @@ const COMPANION_SOURCES: [&str; 3] = ["view", "files", "derived"];
 /// The destination types `clyote-transform` and `clyote enrich` write in this build. Iceberg is left out: its catalog is
 /// a host the document names, and no tool here reaches one.
 const COMPANION_DESTINATIONS: [&str; 2] = ["gcs", "local"];
+/// The destination types `export` and `query` read.
+const EXPORT_DESTINATIONS: [&str; 2] = ["gcs", "local"];
 /// The destination types `status`, `list_runs`, `show_state` and `show_run` read. Their command
 /// gets no secret value and only the Google Cloud credential settings, so a store that needs more
 /// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself. A `kafka`,
@@ -86,9 +88,20 @@ fn holds_stages(document: &Value) -> bool {
         .any(|tool| !stages(document, tool).is_empty())
 }
 
+/// Whether `export` reads every destination of the Pipeline at `path`. `true` for a file that
+/// cannot be read.
+pub(crate) fn export_reads(path: &Path) -> bool {
+    !names_a_destination_outside(path, &EXPORT_DESTINATIONS)
+}
+
 /// Whether `status` refuses a destination of the Pipeline at `path`: one of a type that is not in
 /// [`STATUS_DESTINATIONS`]. `false` for a file that cannot be read.
 pub(crate) fn status_refuses(path: &Path) -> bool {
+    names_a_destination_outside(path, &STATUS_DESTINATIONS)
+}
+
+/// Whether a destination of the Pipeline at `path` is of a type that is not in `types`.
+fn names_a_destination_outside(path: &Path, types: &[&str]) -> bool {
     let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
         return false;
     };
@@ -100,7 +113,7 @@ pub(crate) fn status_refuses(path: &Path) -> bool {
             let holder = serde_json::json!({ "destination": block });
             clyote_core::resolve_pipeline_blocks(path, &holder)
                 .and_then(|blocks| blocks.destination_type)
-                .is_some_and(|kind| !STATUS_DESTINATIONS.contains(&kind.as_str()))
+                .is_some_and(|kind| !types.contains(&kind.as_str()))
         })
 }
 

@@ -25,6 +25,10 @@ const NOTHING_COMMITTED: &str = "pipeline_not_found";
 const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
 /// The codes of a secret that the command could not read.
 const SECRET_UNREAD: [&str; 2] = ["CLY-SECRET-BACKEND-UNAVAILABLE", "CLY-EXECUTION-SECRET"];
+/// The next step after a run.
+const RUN_THEN: &str = "Call status to see what is committed, or export to read the rows.";
+/// The same where `export` and `query` do not read the destination.
+const RUN_THEN_IN_PLACE: &str = "Call status to see what is committed. `export` and `query` read only a `local` or `gcs` destination: the person reads the rows in the destination itself, such as the tables of the DuckDB file or database it names.";
 /// The next step after a failure that has a cause.
 const FIX_THE_CAUSE: &str = "Fix the cause, then call this tool again.";
 /// The code of a request to the source that failed.
@@ -45,12 +49,12 @@ pub(super) struct EnrichStages {
 }
 
 impl EnrichStages {
-    /// Read them from the Pipeline of a call of tool `name`, a file below `root`; `pin` is the
+    /// Read them from the Pipeline file `path` of a call of tool `name`; `pin` is the
     /// digest the server has as the operator's approval. None for a tool whose `next` does not
     /// depend on them, or a Pipeline that cannot be read.
     pub(super) fn of(
         name: &str,
-        root: &Path,
+        path: &Path,
         arguments: &Map<String, Value>,
         pin: Option<&str>,
     ) -> Self {
@@ -60,18 +64,13 @@ impl EnrichStages {
                 arguments.get("step").and_then(Value::as_str),
                 Some("extract" | "transform")
             );
-        let path = arguments
-            .get("pipeline")
-            .and_then(Value::as_str)
-            .filter(|_| wanted)
-            .map(|path| root.join(path));
-        let Some((path, document)) = path.and_then(|path| {
-            let document = clyote_core::read_document_value(&path, "pipeline").ok()?;
-            Some((path, document))
-        }) else {
+        let Some(document) = wanted
+            .then(|| clyote_core::read_document_value(path, "pipeline").ok())
+            .flatten()
+        else {
             return Self::default();
         };
-        let directory = path.parent().unwrap_or(root);
+        let directory = path.parent().unwrap_or(Path::new("."));
         // `stage` of the other tools is the one stage they are about.
         let named = (name != "create_stage")
             .then(|| arguments.get("stage")?.as_str())
@@ -90,7 +89,7 @@ impl EnrichStages {
         }
         found.unapproved = pays
             && !found.ids.is_empty()
-            && !std::fs::read(&path).is_ok_and(|bytes| {
+            && !std::fs::read(path).is_ok_and(|bytes| {
                 let digest = clyote_core::digest::sha256_hex(&bytes);
                 pin.is_some_and(|pin| pin.eq_ignore_ascii_case(&digest))
             });
@@ -212,38 +211,47 @@ pub(super) fn summarize(
     }
 }
 
-/// Where `next` sends the agent to `status` and that tool does not read the destination, name the
-/// command the person runs instead.
-pub(super) fn status_for_the_person(
-    root: &Path,
-    arguments: &Map<String, Value>,
-    reply: &mut Reply,
-) {
+/// Where `next` sends the agent to a tool that does not read the destination of the Pipeline in
+/// `file`, say what the person does instead: `export` reads a `local` or `gcs` destination, and
+/// `status` a few more.
+pub(super) fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply) {
     let Some(pipeline) = arguments.get("pipeline").and_then(Value::as_str) else {
         return;
     };
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
-    let asks_status = body
-        .get("next")
-        .and_then(Value::as_str)
-        .is_some_and(|next| next.contains("Call status"));
-    if !asks_status || !crate::confine::status_refuses(&root.join(pipeline)) {
+    let Some(mut next) = body.get("next").and_then(Value::as_str).map(str::to_owned) else {
         return;
-    }
-    let first = if body.get("status") == Some(&Value::from("timed_out")) {
-        "Do not run again yet, as the run may have written. The person checks it"
-    } else {
-        "The person sees what is committed"
     };
-    let cli = clyote_core::product::binary::CLI;
-    body.insert(
-        "next".to_owned(),
-        Value::from(format!(
+    if next.contains(RUN_THEN) && !crate::confine::export_reads(file) {
+        next = next.replace(RUN_THEN, RUN_THEN_IN_PLACE);
+    }
+    if next.contains("Call status") && crate::confine::status_refuses(file) {
+        let first = if body.get("status") == Some(&Value::from("timed_out")) {
+            "Do not run again yet, as the run may have written. The person checks it"
+        } else {
+            "The person sees what is committed"
+        };
+        let cli = clyote_core::product::binary::CLI;
+        let person = format!(
             "{first} with `{cli} status {pipeline}`: the `status` tool does not read this destination."
-        )),
-    );
+        );
+        // Only the sentence that names the tool: what else `next` says stays.
+        next = next
+            .split_inclusive(". ")
+            .map(|sentence| {
+                if !sentence.contains("Call status") {
+                    sentence.to_owned()
+                } else if sentence.ends_with(' ') {
+                    format!("{person} ")
+                } else {
+                    person.clone()
+                }
+            })
+            .collect();
+    }
+    body.insert("next".to_owned(), Value::from(next));
 }
 
 /// Name each stream of a run or a sample as `stream` arguments take it, in place of the key its
@@ -361,14 +369,26 @@ fn rows(name: &str, body: &Map<String, Value>) -> Option<u64> {
             .get("records_read")
             .or_else(|| output?.get("records"))?
             .as_u64(),
-        "run" => Some(
-            output?
-                .get("outputs")?
-                .as_array()?
-                .iter()
-                .filter_map(|item| item.get("records")?.as_u64())
-                .sum(),
-        ),
+        "run" => {
+            let output = output?.as_object()?;
+            let records = |list: &Value| -> u64 {
+                let items = list.as_array().into_iter().flatten();
+                items.filter_map(|item| item["records"].as_u64()).sum()
+            };
+            let files = output.get("outputs")?;
+            if files.as_array().is_some_and(|files| !files.is_empty()) {
+                return Some(records(files));
+            }
+            // A table destination writes no object: its rows are what its tables took, listed
+            // under the key of its type, as `clyote run` counts them.
+            Some(
+                output
+                    .iter()
+                    .filter(|(key, _)| key.ends_with("_outputs") && *key != "checkpoint_outputs")
+                    .map(|(_, tables)| records(tables))
+                    .sum(),
+            )
+        }
         "export" | "query" => Some(body.get("records")?.as_array()?.len() as u64),
         "list_runs" | "show_run" | "status" => {
             let output = output?;
@@ -774,7 +794,7 @@ fn usual_next(
         ("ok", "run") if any_stage(body, "pending") => {
             "The enrich stages did not run: they cost money. Call run with `with_enrich` and no `confirm` to see what they may cost."
         }
-        ("ok", "run") => "Call status to see what is committed, or export to read the rows.",
+        ("ok", "run") => RUN_THEN,
         _ => return None,
     })
 }
@@ -887,6 +907,17 @@ mod tests {
         assert!(short["output"]["outputs"][0].get("sha256").is_none());
         let long = summarized("run", json!({"details": true}), body.clone(), false);
         assert_eq!(long["output"], body["output"]);
+    }
+
+    #[test]
+    fn a_run_into_tables_counts_the_rows_they_took() {
+        let body = json!({"exit_code": 0, "output": {
+            "outputs": [],
+            "bigquery_outputs": [],
+            "duckdb_outputs": [{"records": 50, "table": "a"}, {"records": 40, "table": "b"}],
+        }});
+        let result = summarized("run", json!({}), body, false);
+        assert_eq!(result["rows"], 90, "{result}");
     }
 
     #[test]
@@ -1073,7 +1104,7 @@ mod tests {
                 is_error: false,
             };
             let arguments = json!({ "pipeline": file });
-            status_for_the_person(&dir, arguments.as_object().unwrap(), &mut reply);
+            for_the_person(&dir.join(file), arguments.as_object().unwrap(), &mut reply);
             reply.body["next"].as_str().unwrap().to_owned()
         };
         let refused = after("remote.yaml", "timed_out");
@@ -1082,6 +1113,30 @@ mod tests {
         assert_eq!(
             after("local.yaml", "ok"),
             "Call status before running again."
+        );
+        // After a run, `export` is not offered where it reads nothing.
+        let ran = |file: &str| {
+            let mut reply = Reply {
+                body: json!({"status": "ok", "next": format!("{RUN_THEN} Labels wait.")}),
+                is_error: false,
+            };
+            let arguments = json!({ "pipeline": "orders" });
+            for_the_person(&dir.join(file), arguments.as_object().unwrap(), &mut reply);
+            reply.body["next"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(ran("local.yaml"), format!("{RUN_THEN} Labels wait."));
+        let refused_by_both = ran("remote.yaml");
+        assert!(
+            refused_by_both.contains("`clyote status orders`"),
+            "{refused_by_both}"
+        );
+        assert!(
+            refused_by_both.contains("read only a `local`"),
+            "{refused_by_both}"
+        );
+        assert!(
+            refused_by_both.ends_with("Labels wait."),
+            "{refused_by_both}"
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1286,7 +1341,8 @@ mod tests {
                 body,
                 is_error: false,
             };
-            let enrich = EnrichStages::of(name, &dir, &arguments, pin);
+            let file = dir.join(arguments["pipeline"].as_str().unwrap_or_default());
+            let enrich = EnrichStages::of(name, &file, &arguments, pin);
             summarize(name, true, true, &arguments, &enrich, &mut reply);
             reply.body["next"].as_str().unwrap_or_default().to_owned()
         };

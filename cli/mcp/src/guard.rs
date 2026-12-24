@@ -1222,6 +1222,13 @@ fn pipeline_file(server: &Server, text: &str, argument: &str) -> Result<String, 
         })
 }
 
+/// The file of the `pipeline` argument `text` of a call, a name or a file, for what reads the
+/// Pipeline once the call is admitted.
+pub(crate) fn pipeline_path(server: &Server, text: &str) -> PathBuf {
+    let root = server.workdir.root();
+    pipeline_file(server, text, "").map_or_else(|_| root.join(text), |file| root.join(file))
+}
+
 /// The ways a call uses its Pipeline. A call about one stage reads and writes as its stage tool
 /// does; a run that may spend is judged as both.
 fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {

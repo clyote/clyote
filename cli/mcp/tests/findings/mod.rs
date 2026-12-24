@@ -4,8 +4,9 @@
 
 use serde_json::json;
 
+use super::result_shapes::enrich::example_in;
 use super::source::{BEARER_TOKEN, MockSource};
-use super::{Session, install, scenario_dir};
+use super::{Session, companion_binary, install, scenario_dir};
 
 #[test]
 fn a_failed_run_says_why_and_explain_answers_its_code() {
@@ -57,4 +58,29 @@ fn a_missing_key_is_named_by_list_streams() {
     assert!(message.contains("env:FASE1_SECRET"), "{listed}");
     assert!(message.contains("--secret-env FASE1_SECRET"), "{listed}");
     assert_eq!(source.request_count(), 0);
+}
+
+/// A Pipeline given by its name keeps the guidance of its enrich stage, and `validate` of that
+/// stage does not send the agent to `sample`, which refuses it.
+#[test]
+fn a_pipeline_given_by_name_keeps_the_enrich_guidance() {
+    let dir = scenario_dir("enrich-name");
+    example_in(&dir.join("work"));
+    let enrich = companion_binary("clyote-enrich");
+    let mut session = Session::start(
+        &dir,
+        &[],
+        &[("CLYOTE_ENRICH_BIN", enrich.to_str().unwrap())],
+    );
+    let named = "herbarium-memos-enriched";
+    let by_file = session.call(
+        "validate",
+        json!({"pipeline": format!("pipelines/{named}.yaml"), "stage": named}),
+    );
+    let by_name = session.call("validate", json!({"pipeline": named, "stage": named}));
+    assert_eq!(by_name["isError"], false, "{by_name}");
+    let next = &by_name["structuredContent"]["next"];
+    assert_eq!(next, &by_file["structuredContent"]["next"], "{by_name}");
+    let next = next.as_str().unwrap_or_default();
+    assert!(!next.contains("Call sample"), "{by_name}");
 }

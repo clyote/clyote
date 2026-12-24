@@ -777,11 +777,16 @@ fn described(
             .properties
             .iter()
             .any(|property| property.name == DETAILS);
-        let enrich = if reply.is_error {
-            EnrichStages::default()
-        } else {
-            let root = server.workdir.root();
-            EnrichStages::of(tool.name, root, arguments, run::approved_pin(server))
+        // The Pipeline by its file, also where the call names it.
+        let pipeline = arguments
+            .get("pipeline")
+            .and_then(Value::as_str)
+            .map(|text| guard::pipeline_path(server, text));
+        let enrich = match &pipeline {
+            Some(file) if !reply.is_error => {
+                EnrichStages::of(tool.name, file, arguments, run::approved_pin(server))
+            }
+            _ => EnrichStages::default(),
         };
         summarize(
             tool.name,
@@ -791,7 +796,9 @@ fn described(
             &enrich,
             reply,
         );
-        summary::status_for_the_person(server.workdir.root(), arguments, reply);
+        if let Some(file) = &pipeline {
+            summary::for_the_person(file, arguments, reply);
+        }
     }
 }
 
