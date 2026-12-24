@@ -164,7 +164,7 @@ fn a_class_above_the_process_cap_or_an_unknown_class_is_refused() {
 }
 
 #[test]
-fn a_missing_or_unreadable_file_is_refused_as_a_shape_error() {
+fn a_missing_or_unreadable_file_is_refused_as_a_file_that_cannot_be_read() {
     let load: &Loader = &|_| unreachable!("nothing is listed");
     let failure = read(
         Path::new("/nonexistent/serve.yaml"),
@@ -173,7 +173,11 @@ fn a_missing_or_unreadable_file_is_refused_as_a_shape_error() {
     )
     .err()
     .unwrap();
-    assert_eq!(failure.0[0].code, SHAPE);
+    assert_eq!(failure.0[0].code, "CLY-FILE-READ");
+    assert_eq!(
+        failure.0[0].message,
+        "There is no file at `/nonexistent/serve.yaml`."
+    );
 }
 
 #[test]

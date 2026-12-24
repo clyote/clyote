@@ -157,3 +157,23 @@ fn zero_pages_and_zero_seconds_are_refused_as_arguments() {
         assert!(!text.contains("nothing-here"), "{args:?}: {text}");
     }
 }
+
+#[test]
+fn a_serve_project_that_is_no_serve_project_says_why() {
+    let dir = bundle("project");
+    let (code, text) = answer(&dir, &["validate", "project", "nofile.yaml"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("There is no file at `nofile.yaml`."),
+        "{text}"
+    );
+    let (code, text) = answer(
+        &dir,
+        &["validate", "project", "pipelines/shop/pipeline.yaml"],
+    );
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("This file is a pipeline (kind: pipeline)"),
+        "{text}"
+    );
+}

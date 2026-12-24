@@ -69,6 +69,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - `clyote help` marks `query` as experimental. SQL that is not one `SELECT` is refused before anything is read, with exit code 2 instead of 3, and a query typed on the command line no longer answers `In the query file.`
 - `clyote pipeline run … --json` and the like name `clyote help pipeline` in `help` and `help_command`; before, `help` held `help` and `pipeline`.
 - `clyote check --timeout-seconds 0` and `clyote sample --pages 0` are refused as arguments, with exit code 64, before any request; before, `check` asked the source first and `sample` answered `CLY-RUN-BUDGET`.
+- `clyote validate project` and `clyote serve --serve-project` say when the file is not there, or that it is a pipeline or a manifest, instead of describing what a serve project needs.
 - The progress line and the events of a run name the stream that was read when a stream before it in the manifest is not selected. Before, they gave its number, or the name of another stream.
 - A run into DuckDB names the committed table as a query takes it, `clyote_orders`; before, it printed `clyote.clyote_orders`, a schema the file does not have.
 - The result of `run` says what was read where the stream holds more: `755 records` after reading one record is now `1 record read, 755 in the table` (or `in the files written`).
