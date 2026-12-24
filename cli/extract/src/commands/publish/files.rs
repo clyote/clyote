@@ -177,8 +177,8 @@ impl Collected {
         let bytes = read_at_most(path, MAX_FILE_BYTES + 1).map_err(|_| unreadable())?;
         if looks_like_a_key(relative, &bytes) {
             return Err(format!(
-                "{relative} looks like a key: move it out of the project, and name it with a \
-                 secret reference."
+                "{relative} looks like a key: move it out of the project, and give it as a \
+                 secret, such as env:VARIABLE."
             ));
         }
         if !taken {

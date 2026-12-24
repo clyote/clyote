@@ -118,7 +118,7 @@ fn open_postgres(
                 "/database" => "the database of the postgres:// location is not usable",
                 "/username" => "the username of the postgres:// location is not usable",
                 "/password_secret" => {
-                    "password_secret takes a secret reference such as env:VARIABLE, never the \
+                    "password_secret takes a secret such as env:VARIABLE, never the \
                      password itself"
                 }
                 "/target_schema" => "target_schema is letters, digits and `_`",
