@@ -10,8 +10,12 @@ struct Bundle(PathBuf);
 
 impl Bundle {
     fn new() -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("clyote-duckdb-relative-{}", std::process::id()));
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "clyote-duckdb-relative-{}-{made}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
         let bundle = Self(dir.canonicalize().unwrap());
@@ -142,4 +146,29 @@ fn a_relative_database_follows_the_pipelines_folder() {
     // Moved, it goes on where it was.
     std::fs::rename(&left, &own).unwrap();
     exits(&bundle.run(&root, "pipelines/users/pipeline.yaml"), 0);
+}
+
+#[test]
+fn a_source_names_the_database_file_or_the_table_that_is_not_there() {
+    let bundle = Bundle::new();
+    let root = bundle.0.clone();
+    let back = std::fs::read_to_string(root.join("pipelines/back/pipeline.yaml")).unwrap();
+    // Before any run of `users` there is no database file at all.
+    let stderr = exits(&bundle.run(&root, "pipelines/back/pipeline.yaml"), 2);
+    assert!(stderr.contains("CLY-DUCKDB-SOURCE-FILE"), "{stderr}");
+    assert!(stderr.contains("users.duckdb is not there"), "{stderr}");
+    exits(&bundle.run(&root, "pipelines/users/pipeline.yaml"), 0);
+    bundle.write(
+        "pipelines/back/pipeline.yaml",
+        &back.replace("name: clyote_users", "name: clyote_nothing"),
+    );
+    let output = bundle.run(&root, "pipelines/back/pipeline.yaml");
+    assert!(!output.status.success());
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(said.contains("CLY-DUCKDB-SOURCE-TABLE-MISSING"), "{said}");
+    assert!(!said.contains("CLY-SOURCE-HTTP"), "{said}");
 }

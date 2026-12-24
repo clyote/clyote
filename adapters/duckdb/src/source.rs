@@ -11,7 +11,7 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
     DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, NullReason, Replaced, RowNulls,
-    SyncMode,
+    SourceRefusal, SyncMode,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::row_filter;
@@ -582,7 +582,43 @@ pub(crate) fn open_source_connection(
             .access_mode(AccessMode::ReadOnly)
             .map_err(|_| ExecutionError::Configuration)?;
     }
-    Connection::open_with_flags(path, cfg).map_err(|_| ExecutionError::Http)
+    Connection::open_with_flags(path, cfg).map_err(|_| {
+        let what = if std::path::Path::new(path).exists() {
+            "could not be opened"
+        } else {
+            "is not there"
+        };
+        refused_source("CLY-DUCKDB-SOURCE-FILE", format!("File {path} {what}."))
+    })
+}
+
+fn refused_source(code: &'static str, detail: String) -> ExecutionError {
+    ExecutionError::SourceRefused(SourceRefusal { code, detail })
+}
+
+/// The refusal that names `schema.table` when the database has no such table or view; `None` when
+/// it has one, or when that cannot be asked. Names compare as DuckDB resolves them, without case.
+fn absent(
+    conn: &Connection,
+    config: &Map<String, Value>,
+    schema: &str,
+    table: &str,
+) -> Option<ExecutionError> {
+    let found: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM information_schema.tables \
+             WHERE lower(table_schema) = lower(?) AND lower(table_name) = lower(?)",
+            duckdb::params![schema, table],
+            |row| row.get(0),
+        )
+        .ok()?;
+    let path = config.get("path").and_then(Value::as_str).unwrap_or("");
+    (found == 0).then(|| {
+        refused_source(
+            "CLY-DUCKDB-SOURCE-TABLE-MISSING",
+            format!("Table {schema}.{table} is not in {path}."),
+        )
+    })
 }
 
 /// Try the stream's `where` on no row, so a column or a value the engine refuses stops here.
@@ -665,15 +701,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             let table = query["table"]
                 .as_str()
                 .ok_or(ExecutionError::Configuration)?;
-            let exists: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = ?",
-                    duckdb::params![schema, table],
-                    |row| row.get(0),
-                )
-                .map_err(|_| ExecutionError::Http)?;
-            if exists == 0 {
-                return Err(ExecutionError::Response);
+            if let Some(missing) = absent(&conn, context.config, schema, table) {
+                return Err(missing);
             }
             try_where(&conn, schema, table, query)?;
         }
@@ -753,7 +782,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         };
 
         let table_sql = format!("{}.{}", quote_identifier(schema), quote_identifier(table));
-        try_where(&conn, schema, table, query)?;
+        try_where(&conn, schema, table, query)
+            .map_err(|error| absent(&conn, context.config, schema, table).unwrap_or(error))?;
         let condition = row_filter::condition(query);
         if condition.is_some() && committed_cursor.is_some() {
             row_filter::note_resumed(&format!("{schema}.{table}"));
@@ -811,7 +841,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             None => sql,
         };
 
-        let mut stmt = conn.prepare(&sql).map_err(|_| ExecutionError::Http)?;
+        let mut stmt = conn.prepare(&sql).map_err(|_| {
+            absent(&conn, context.config, schema, table).unwrap_or(ExecutionError::Http)
+        })?;
         let mut rows = match &bound_param {
             Some(param) => stmt
                 .query(duckdb::params![param.as_str()])
