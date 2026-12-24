@@ -1279,7 +1279,6 @@ fn run_full_proof<S, F>(
     );
 }
 
-#[cfg(any(feature = "s3", feature = "azure"))]
 #[path = "object_store_emulators/bucket_config.rs"]
 mod bucket_config;
 

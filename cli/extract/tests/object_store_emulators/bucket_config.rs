@@ -6,12 +6,15 @@
 //! And a project published to a bucket with `publish config`, then run from a folder that holds
 //! nothing, on `gs://`, `s3://` and `az://`.
 use super::*;
+#[cfg(any(feature = "s3", feature = "azure"))]
 use clyote_gcs_client::StorageClient;
 
+#[cfg(any(feature = "s3", feature = "azure"))]
 #[allow(dead_code)]
 #[path = "../support/serve_port.rs"]
 mod serve_port;
 
+#[cfg(any(feature = "s3", feature = "azure"))]
 /// `GET path` on the service, as (status, body).
 fn get(port: u16, path: &str) -> (u16, String) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to clyote serve");
@@ -31,6 +34,7 @@ fn get(port: u16, path: &str) -> (u16, String) {
     (status, answer)
 }
 
+#[cfg(any(feature = "s3", feature = "azure"))]
 /// `clyote run --pipeline <address>`, returning the exit code, the JSON result and stderr.
 fn run_address(
     workspace: &Workspace,
@@ -54,6 +58,7 @@ fn run_address(
     (output.status.code(), result, stderr)
 }
 
+#[cfg(any(feature = "s3", feature = "azure"))]
 /// The battery of one scheme. `upload` writes one object of the configuration bucket named in
 /// `bucket_address`, and `make_store` reads the destination.
 fn configuration_battery<S, F>(
@@ -149,6 +154,7 @@ fn configuration_battery<S, F>(
     assert!(body.contains("\"ready\":true"), "{body}");
 }
 
+#[cfg(any(feature = "s3", feature = "azure"))]
 /// A destination whose `control` block names a second bucket: the records go there, none is
 /// written beside the data, the next run goes on from the cursor kept there, and a place that
 /// holds nothing is refused while the data bucket holds the records.
