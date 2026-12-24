@@ -66,9 +66,8 @@ enrich commands.
 
 ## Inspect runs and preview cleanup
 
-For a GCS pipeline, set the bucket and pipeline ID from the configuration
-and copy the run ID from the JSON run result. Include `--prefix` on both
-inspection commands if the destination sets a prefix.
+Copy the run ID from the JSON run result. Both inspection commands read the
+bucket and the prefix of the destination from the Pipeline.
 
 ```powershell
 $pipeline = 'PIPELINE_FILE'

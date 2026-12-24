@@ -158,8 +158,8 @@ Reading the cells:
   ([W1](#divergences-from-the-single-contract)); `devnull` answers with the pair code, once for each selected stream.
   A test pins today's code of each cell, so a change is visible.
 - The matrix does not depend on the output format. An object destination (`local`, `gcs`, `s3`, `azure_blob`) takes the
-  same four modes, the same pairs of sync mode and write mode and the same refusals for `avro`, `parquet`, `csv`, `orc`
-  and `jsonl` (JSON Lines), and an absent or unknown mode is refused alike. A test checks every format of `gcs` against
+  same four modes, the same pairs of sync mode and write mode and the same refusals for every format it writes:
+  `avro`, `parquet` and `jsonl` (JSON Lines) on all four, `csv` and `orc` on `local` and `gcs` only. An absent or unknown mode is refused alike. A test checks every format of `gcs` against
   the same eight pairs (`every_output_format_of_an_object_destination_has_the_same_write_mode_contract`).
 
 ### Commit class and defaults

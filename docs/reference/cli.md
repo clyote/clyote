@@ -28,7 +28,7 @@ with the exit code of what they did. What a run commits does not depend on who r
 A command is `clyote <verb> [kind] [name] [options]`: one verb for each action. The kind is a word after
 the verb (`create`, `show`, `list`, `remove`, `validate`); a command that works on pipelines only takes
 the pipeline's name at once (`run`, `sample`, `check`, `repair`, `status`, `export`, `query`). An option
-says how, never what. Every command takes the global `--json`.
+says how, never what. Every command takes the global `--json`; `explain` prints text with it too.
 
 | Command | What it does | Writes |
 |---|---|---|
@@ -505,9 +505,9 @@ clyote create manifest github --from-registry --force        # replace the manif
   existing file is replaced only with `--force` (otherwise `CLY-MANIFEST-CREATE-FILE-EXISTS`, also when
   another process creates the file while the manifest is being written: the file appears complete or not
   at all). The name of a manifest this binary ships is refused with `CLY-MANIFEST-ID-AMBIGUOUS`, also
-  with `--force`. `--json` prints a JSON report on stderr; a refusal is a JSON array of diagnostics
-  there, each with `code`, `document`, `path` (a JSON Pointer into the manifest) and `message`, and
-  `hint` when the registry has an action for the code, and the command exits 2 without writing. The codes
+  with `--force`. `--json` prints a JSON report on standard output; a refusal is a JSON array of
+  diagnostics on standard error, each with `code`, `document`, `path` (a JSON Pointer into the manifest)
+  and `message`, and the command exits 2 without writing. The codes
   are `CLY-MANIFEST-CREATE-ID-INVALID`, `-BASE-URL-INVALID`, `-STREAM-INVALID`, `-REQUEST-INVALID`,
   `-AUTH-INVALID` and `-DOCUMENTATION-INVALID`. To start a connector from documentation, see
   [Create a manifest from documentation](../operations/create-a-manifest.md).
@@ -786,8 +786,9 @@ The number of model calls that an enrich stage makes at once is its own `rate.ma
 
 ## Status and state, read-only
 
-These commands read what a pipeline has committed, for every control store `clyote status` supports
-(`local`, `gcs`, `bigquery`, `duckdb`). None of them takes the pipeline's lease, writes, or reads
+These commands read what a pipeline has committed, for every control store `clyote status` supports:
+`local`, `gcs`, `s3`, `azure_blob`, `bigquery`, `duckdb`, `postgres`, `mysql`, `mssql`, `databricks`,
+`snowflake` and `redshift`, and the `control` location of a `sheets`, `pubsub` or `kafka` destination. None of them takes the pipeline's lease, writes, or reads
 the pipeline's data.
 
 - `clyote list runs <file> [--limit <n>] [--json]` lists the newest runs of the
@@ -830,7 +831,7 @@ arguments the parser refuses.
 
 `clyote repair` extracts a missing period of one stream again and adds it to the place the stream already writes
 to. The [repair reference](repair.md) describes the model, the arguments and the output. Each operation has one
-command, and a missing subcommand is an error (exit 64):
+form:
 
 | Command | What it does |
 | --- | --- |
@@ -839,8 +840,9 @@ command, and a missing subcommand is an error (exit 64):
 | `clyote list repairs <file> [--json]` | Lists the repairs of the pipeline with their progress. |
 | `clyote repair <file> --abandon <id> [--plan] [--yes] [--json]` | Ends a repair and keeps the windows it committed. |
 
-`plan` and `run` take the limit and resource flags of `clyote run`. A refusal exits 2 and names a
-`CLY-REPAIR-*` code; `run` exits 3 when its run failed and 4 when it was cancelled.
+The limits of a repair are the ones of the Pipeline's `limits` block; `--memory-limit-bytes` is the only one with
+an option. A refusal exits 2 and names a `CLY-REPAIR-*` code. A repair exits 3 when its run failed, 4 when it was
+cancelled and 75 when another run of the pipeline is active.
 
 A repair and `--abandon` ask before they write. Without a terminal they need `--yes`, and `--plan` says what
 would happen and writes nothing.

@@ -47,7 +47,7 @@ Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enric
 | ---------- | ----------------------------------------------------------------------- | ------------------------------------------------------ |
 | `gcp` | `secrets` and `cloud-control`: Secret Manager and the GCS control store | Bucket-based cloud inspection/mutation |
 | `secrets` | `clyote-secret-manager`: Secret Manager resolution and the cloud secret backend | `sm:` references fail at validation; only `env:` and local-file references resolve |
-| `aws-secrets` | `clyote-aws-secrets`: AWS Secrets Manager references (`awssm:`), read with one signed `GetSecretValue` call and the standard AWS credential chain, through `clyote-http` and the S3 client's signer (no AWS SDK); opt-in, read-only: rotation of a refresh token still needs `secrets`; see [AWS Secrets Manager references](deployment-contract.md#aws-secrets-manager-references) | `awssm:` references fail at validation |
+| `aws-secrets` | `clyote-aws-secrets`: AWS Secrets Manager references (`awssm:`), read with one signed `GetSecretValue` call and the standard AWS credential chain, through `clyote-http` and the S3 client's signer (no AWS SDK); read-only: rotation of a refresh token still needs `secrets`; see [AWS Secrets Manager references](deployment-contract.md#aws-secrets-manager-references) | `awssm:` references fail at validation |
 | `cloud-control` | `clyote-gcs` with `clyote-gcs-client`: the GCS control store that `status`, `state` and `serve` read | Bucket-based inspection and mutation fail closed |
 | `local` | HTTP, DuckDB and the local directory destination, without GCP when defaults are disabled | Cloud destinations/control and managed secret rotation |
 | `http`     | `clyote-http`, the HTTPS client for declarative API sources              | Declarative API sources fail validation |
@@ -101,7 +101,7 @@ Four features are not in it. `duckdb`, and `local`, which holds it, need a DuckD
 `crash-points` is for tests and must never ship. `cloud-control` and `gcp` come with other features. An
 experimental source or destination stays marked `experimental` in the builds that hold it.
 
-The `clyote-extract` library keeps the smaller default of `http`, `gcs` and `secrets`. For a build without
+The `clyote-extract` library keeps the smaller default of `http`, `gcs`, `localfs`, `secrets` and `otel-otlp`. For a build without
 Secret Manager, use `--no-default-features` and omit `secrets` and the features that enable it, among them
 `gcp`, `bigquery`, `pubsub`, `sheets`, `databricks` and `snowflake`. Clyote ships no manifest overlays, and
 neither `clyote` nor `clyote ops` registers any.

@@ -173,7 +173,7 @@ clyote repair <file>.<name> --plan
     [--from <instant>] [--to <instant>] [--dedup replace|skip_existing|when_changed]
     [--step <duration>] [--allow-before-start-date] [--client-side-range]
     [--count metadata|data|source] [--low-ratio <number>] [--json]
-    [limit flags] [resource flags]
+    [--memory-limit-bytes <n>]
 ```
 
 Plan reads and prints. It never writes, and it never claims the lease. It is the only command that resolves
@@ -200,7 +200,7 @@ defaults:
     rows per UTC day of the cursor. It costs storage reads, not API requests.
   - `source` also reads the range from the source, with the same requests a run makes, counts the rows per day
     and, with `skip_existing` or `when_changed`, how many would be written and skipped. It writes nothing. It
-    is the only plan that spends the API's quota, and the limit flags bound it.
+    is the only plan that spends the API's quota, and the Pipeline's `limits` bound it.
 - A day is flagged `empty` when it has no rows, and `low` when it has fewer rows than `--low-ratio` times the
   median of the days in the range that have rows.
 - A gap is a run of consecutive `empty` or `low` days. The plan lists each gap as a range, ready to plan on its
@@ -233,7 +233,7 @@ How `--count metadata` reads the view:
 clyote repair <file>.<name>
     --from <instant> --to <instant> [--dedup replace|skip_existing|when_changed] --step <duration>
     [--allow-before-start-date] [--client-side-range] [--max-runs <n>] [--yes] [--json]
-    [limit flags] [resource flags]
+    [--memory-limit-bytes <n>]
 ```
 
 At a terminal the command asks before it writes. Anywhere else, such as a scheduler, it needs `--yes`; without it
@@ -293,7 +293,7 @@ the commit pointer. It starts no run and writes no run record, and it needs an i
 Exit 0 when abandoned; 1 when no repair has that ID (`CLY-REPAIR-NOT-FOUND`); 3 when the pipeline was active.
 
 After a killed repair (a `SIGKILL`, a lost machine), the dead run still holds the pipeline's lease. A new repair
-(`run`) and `abandon` are refused with `pipeline_active` (exit 3) until that lease expires. On a table
+(exit 75) and `--abandon` (exit 3) are refused with `pipeline_active` until that lease expires. On a table
 destination the lease is the run's deadline (`limits.deadline_seconds`) plus 60 seconds, so with the default limits
 the wait is long. The windows that committed stay committed, and a window that did not commit left the table as it
 was. Run the command again after the lease has expired; `abandon` is for dropping the repair's range, not for
@@ -494,7 +494,7 @@ An API that takes no start, no end or neither cannot be asked for a window. With
   cursor lies in `[--from, --to)` are kept; the rest are counted as `rows_outside_range` and dropped;
 - `--step` has no effect, and the plan reports one window for each partition;
 - the number of requests of a read to the present cannot be bounded before it, so the plan says so
-  (`whole_range: true`), and the limit flags bound the run;
+  (`whole_range: true`), and the Pipeline's `limits` bound the run;
 - a window of this kind is as resumable as any other: it is committed whole or not at all.
 
 The plan prints `--client-side-range` in the `run` arguments it gives, so the same command continues the repair.

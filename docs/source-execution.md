@@ -36,11 +36,11 @@ and a 64 MiB serialized-record-output ceiling before retaining each page. A
 page that would exceed either bound is rejected atomically, even if a
 registered source adapter ignores its supplied limits.
 
-Every source operation automatically loads and validates its Pipeline document (with the source manifest it names) offline before any network effect. `check`, `sample`, `discover`, and `read` do not write to a destination or commit state; `run` also validates destination credentials and control state before source or publication effects. A failure stops the operation before the source is contacted. `show manifest` reads only the manifest. This preflight is an internal gate, not an operation of its own. `clyote validate` runs the same gate as an optional standalone diagnostic command, without contacting the source or cloud. `check` is a separate network operation that exercises the manifest's configured check stream. It does not run implicitly before other operations. Each operation passes offline preflight first, then makes only the network requests its own behavior requires, and stops on its own errors. `clyote sample` performs a bounded sample extraction and discards records; `clyote check` checks the first response of each configured check stream and discards records; both take the pipeline, as in `clyote sample pipeline.yaml`. `clyote run pipeline.yaml` extracts and publishes through the selected destination adapter. `serve` exposes the configured execution service. See the [README](../README.md) for the document format and [operations guides](operations) for deployment and run controls.
+Every source operation automatically loads and validates its Pipeline document (with the source manifest it names) offline before any network effect. `check`, `sample` and `list streams` do not write to a destination or commit state; `run` also validates destination credentials and control state before source or publication effects. A failure stops the operation before the source is contacted. `show manifest` reads only the manifest. This preflight is an internal gate, not an operation of its own. `clyote validate` runs the same gate as an optional standalone diagnostic command, without contacting the source or cloud. `check` is a separate network operation that exercises the manifest's configured check stream. It does not run implicitly before other operations. Each operation passes offline preflight first, then makes only the network requests its own behavior requires, and stops on its own errors. `clyote sample` performs a bounded sample extraction and discards records; `clyote check` checks the first response of each configured check stream and discards records; both take the pipeline, as in `clyote sample pipeline.yaml`. `clyote run pipeline.yaml` extracts and publishes through the selected destination adapter. `serve` exposes the configured execution service. See the [README](../README.md) for the document format and [operations guides](operations) for deployment and run controls.
 
-Validation is offline. Dry-run, check, and run can call the configured source
-and access referenced secrets. Check and dry-run do not verify destination
-cloud permissions or persist output. A successful validation does not prove
+Validation is offline. `sample`, `check` and `run` can call the configured source
+and access referenced secrets. `check` also reaches the destination, `sample` does not, and
+neither persists output. A successful validation does not prove
 that an API is reachable; `check` exercises the configured check stream
 over the network. `sample` and `run` discover reachability while executing
 their own bounded extraction. Only `run` publishes destination output
@@ -193,7 +193,7 @@ gaps.
 
 The runtime supports an explicit subset of manifest components, and it runs Clyote manifests only.
 It runs no connector code of any language. Local tests cover BigQuery publication through injected
-clients; successful live provider access has not been verified.
+clients; the live proof is a smoke script that an operator runs.
 
 Offline fixtures and compile-checked conformance cases are not proof of live
 provider behavior. GCS exact-generation reads and old-or-new publication, live

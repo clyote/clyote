@@ -16,7 +16,7 @@ Source adapters exist today for declarative HTTP API manifests, PostgreSQL, MySQ
 | Vector stores | pgvector, Pinecone, Qdrant, Milvus, Weaviate, Chroma, Vectara |
 | Object storage and files | S3 Data Lake, AWS Data Lake, GCS Data Lake, SFTP JSON. Built, not listed here: the `files` source reads Parquet, CSV, JSON, JSONL, Avro, ORC and Excel under local, Google Cloud Storage, Amazon S3 (and S3-compatible services such as Cloudflare R2) and Azure Blob Storage prefixes ([files source](reference/sources/files.md#object-stores)) |
 | Streams and queues | Kafka, Redpanda, Pulsar, Kinesis, Pub/Sub, Amazon SQS, RabbitMQ, MQTT |
-| Applications | HubSpot, Customer.io, Keen |
+| Applications | Customer.io, Keen |
 
 Change data capture (reading a database's log or change history instead of querying it) is built for PostgreSQL (logical replication), MySQL (binlog), SQL Server (Change Tracking) and BigQuery (`CHANGES()`), selected by `replication_method: cdc`. The other relational sources have none. A `kind: cdc_manifest` document that was sketched earlier was removed; the change fields are the `_clyote_cdc_*` fields of the [output contract](reference/output-contract.md#change-capture-fields).
 
@@ -60,7 +60,7 @@ Wave 2 is also what brings AWS support to Clyote as a whole (object storage, con
 
 Google Cloud, Azure Blob Storage and Amazon S3 have clients in the workspace. The bullets name what is built and what is still planned:
 
-- **AWS**: the S3 object store is built as `s3`, and Amazon Redshift as the `redshift` destination. Secrets Manager references are built as the opt-in `aws-secrets` feature (read-only, never run against the live service). Still planned: rotation of a refresh token on AWS, IAM database authentication, and deployment templates for ECS Fargate and Lambda.
+- **AWS**: the S3 object store is built as `s3`, and Amazon Redshift as the `redshift` destination. Secrets Manager references are built as the `aws-secrets` feature, which the `clyote` executable has (read-only, never run against the live service). Still planned: rotation of a refresh token on AWS, IAM database authentication, and deployment templates for ECS Fargate and Lambda.
 - **Azure**: the Blob object store and its control records are built as `azure_blob`. Still planned: ADLS Gen2, Key Vault references, and a deployment template for Container Apps Jobs.
 
 The Azure Blob and S3 destinations are written against the object-store port in `clyote-object-store`, which the Cloud Storage destination shares. Neither has its own store code. [ADR 50-3](decisions/ADR-50-3-aws-azure-serverless-contracts.md) keeps the execution contract a serverless container target has to meet.
@@ -74,16 +74,17 @@ The Azure Blob and S3 destinations are written against the object-store port in 
 
 ### Destination support status
 
-The three levels are the ones of the [README legend](../README.md#what-is-supported): Tested, Emulator-tested and Experimental.
+Each line says what the tests ran against (Tested, Emulator-tested or stand-ins only) and marks a destination that may still change as Experimental, as the [README](../README.md#what-is-supported) does.
 
 - `azure_blob` (feature `azure`): Emulator-tested (floci-az 0.18.0); never run against Microsoft's service
 - `bigquery` (feature `bigquery`): Tested; the live proof is an operator-run smoke script, not part of the default test run
 - `clickhouse` (feature `clickhouse`): Experimental; full refresh, and incremental `append` with the cursor in the publication markers; the write modes ran against a ClickHouse 25.8 server
-- `databricks` (feature `databricks`): Experimental; never run against a workspace, written against the published API description, opt-in
+- `databricks` (feature `databricks`): Experimental; never run against a workspace, written against the published API description
 - `devnull` (always compiled): Tested; discards every record, full refresh only
 - `duckdb` (feature `duckdb`): Tested
 - `gcs` (feature `gcs`): Tested; the live proof is an operator-run smoke script, and the emulator proof covers the object-store scenarios
-- `iceberg` (feature `iceberg`): Tested
+- `iceberg` (feature `iceberg`): Experimental; live runs recorded
+- `kafka` (feature `kafka`): Experimental; full refresh ran against a Redpanda broker, the rest against stand-ins
 - `local` (feature `localfs`): Tested
 - `mssql` (feature `mssql`): Tested against a real SQL Server 2022 server; Azure SQL Database not run
 - `mysql` (feature `mysql`): Tested against a real MySQL 8.4 server
