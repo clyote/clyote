@@ -788,7 +788,7 @@ fn failed_run_text(manifest: &RunManifest) -> String {
         .step
         .as_ref()
         .map(|step| step.code.as_str())
-        .filter(|code| code.starts_with("CLY-"))
+        .filter(|code| clyote_core::product::diagnostic::has_prefix(code))
         .unwrap_or(match (outcome, http) {
             ("empty_overwrite_rejected", _) => "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED",
             (_, Some(_)) => "CLY-SOURCE-HTTP",

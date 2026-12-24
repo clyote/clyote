@@ -217,7 +217,8 @@ fn detect_stream(
             && let Some(note) = clyote_core::execution::last_unanswered()
         {
             return Err(format!(
-                "CLY-SOURCE-HTTP: stream '{target}' could not be probed. {note} {}",
+                "{}: stream '{target}' could not be probed. {note} {}",
+                "CLY-SOURCE-HTTP",
                 clyote_core::execution::UNANSWERED_ACTION
             ));
         }

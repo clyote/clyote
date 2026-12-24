@@ -548,8 +548,10 @@ fn failure_text(items: &[(&str, String)], label: &str, look: Look) -> String {
     // A line that names no code of its own belongs to the failure above it.
     let mut failures: Vec<(&str, String)> = Vec::new();
     for (word, block) in items {
-        let code = Some(*word)
-            .filter(|word| word.starts_with("CLY-") || diagnostic_registry::lookup(word).is_some());
+        let code = Some(*word).filter(|word| {
+            clyote_core::product::diagnostic::has_prefix(word)
+                || diagnostic_registry::lookup(word).is_some()
+        });
         if code.is_none()
             && let Some((_, above)) = failures.last_mut()
         {

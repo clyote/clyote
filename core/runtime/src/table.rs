@@ -53,7 +53,6 @@ pub fn leave_out_control_columns(columns: &mut Vec<String>) {
 /// keys, with the status of an enrich stage. Any other record is as it is.
 #[must_use]
 pub fn unpacked(record: &Value) -> Cow<'_, Value> {
-    const STATUS: &str = "_clyote_enrich_status";
     let own = record.as_object().filter(|object| {
         object
             .keys()
@@ -66,8 +65,11 @@ pub fn unpacked(record: &Value) -> Cow<'_, Value> {
     let (Some(object), Some(Value::Object(mut row))) = (own, stored) else {
         return Cow::Borrowed(record);
     };
-    if let Some(status) = object.get(STATUS) {
-        row.insert(STATUS.to_owned(), status.clone());
+    let status = object
+        .iter()
+        .find(|(name, _)| name.strip_prefix(CLYOTE_COLUMN_PREFIX) == Some("enrich_status"));
+    if let Some((name, value)) = status {
+        row.insert(name.clone(), value.clone());
     }
     Cow::Owned(Value::Object(row))
 }
