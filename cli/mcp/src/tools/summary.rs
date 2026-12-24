@@ -9,6 +9,7 @@ use clyote_runtime::exit::EXIT_RETRY_LATER;
 use serde_json::{Map, Value, json};
 
 use super::{Called, Reply, Server, Tool as ServerTool, WRITE, run};
+use crate::confine::ARGUMENT_INVALID;
 use crate::guard;
 use crate::report::output_codes;
 
@@ -563,6 +564,15 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
             "The stage calls a model, which costs money, and this call did not allow it.",
         );
     }
+    // A refused argument is named, not left to the schema.
+    let named = (code == ARGUMENT_INVALID)
+        .then(|| path?.strip_prefix("/arguments/")?.split('/').next())
+        .flatten()
+        .map(|argument| {
+            format!(
+                "Correct the argument `{argument}`: the message says why, and the tool's input schema declares what it takes."
+            )
+        });
     let fix = match code {
         ENRICH_NOT_ALLOWED => Some(
             "Call run again with `with_enrich` and no `confirm`: it answers with what the stage would call and cost.",
@@ -572,9 +582,13 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
             "`messages` names the stage and says why: fix it, then call run with `stage` naming it.",
         ),
         _ => told.as_deref().or_else(|| {
-            diagnostic["hint"].as_str().or_else(|| {
-                clyote_core::diagnostic_registry::lookup(code).map(|entry| entry.action.as_ref())
-            })
+            diagnostic["hint"]
+                .as_str()
+                .or(named.as_deref())
+                .or_else(|| {
+                    clyote_core::diagnostic_registry::lookup(code)
+                        .map(|entry| entry.action.as_ref())
+                })
         }),
     };
     if let Some(fix) = fix {
@@ -1429,6 +1443,16 @@ mod tests {
             assert_eq!(after(name, arguments, SAMPLE_NEXT), SAMPLE_NEXT);
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_refused_argument_is_named_by_the_fix() {
+        let body = json!({"diagnostics": [{"code": ARGUMENT_INVALID, "path": "/arguments/manifest",
+            "message": "No file with this name is in the working directory."}]});
+        let result = summarized("detect_pagination", json!({"manifest": "shop"}), body, true);
+        let fix = result["cause"]["fix"].as_str().unwrap();
+        assert!(fix.starts_with("Correct the argument `manifest`"), "{fix}");
+        assert!(!fix.contains("help install"), "{fix}");
     }
 
     #[test]
