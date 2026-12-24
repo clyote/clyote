@@ -1571,3 +1571,26 @@ fn a_destination_with_its_own_marker_is_not_refused_for_a_former_pointer_beside_
         ))
     );
 }
+
+#[test]
+fn a_record_that_a_tool_names_in_full_stays_beside_the_data() {
+    use clyote_core::commit::CommitControlPort;
+    use clyote_core::commit::hidden_area::{control_object_name, hidden_root};
+
+    let second = Duration::from_secs(1);
+    // The name `clyote enrich` gives an entry of its cache, as in 0.3.3.
+    let name = control_object_name(&hidden_root("base"), "enrich/shared/cache/summary/a.json")
+        .into_owned();
+    assert_eq!(
+        name,
+        "base/_clyote/control/enrich/shared/cache/summary/a.json"
+    );
+
+    let mut store = data_store(FakeStorage::default(), Some(records_in("records")));
+    store
+        .create_immutable(&name, b"{}".to_vec(), second)
+        .unwrap();
+    // A store with no `control` block, over the same bucket, finds it.
+    let mut plain = data_store(std::mem::take(&mut store.client), None);
+    assert!(plain.read(&name, second).unwrap().is_some());
+}

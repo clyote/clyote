@@ -1,7 +1,9 @@
-//! `clyote reset state`: release the committed state of one stream.
+//! `clyote reset state`: release the committed state of one stream, or with `--start-over` start a
+//! Pipeline over after its control records moved.
 use clyote_core::ValidatedConfiguration;
-use clyote_core::commit::{CommitControlPort, CommitPointer};
-use clyote_core::destinations::{ControlAccess, ControlHandle};
+use clyote_core::commit::{CommitControlPort, CommitError, CommitPointer};
+use clyote_core::destinations::{ControlAccess, ControlHandle, DestinationStore};
+use clyote_core::transform::{Tool, stages};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::outln;
 use serde_json::Value;
@@ -28,27 +30,28 @@ pub(crate) struct ResetStateArgs {
     #[arg(long)]
     yes: bool,
     /// Start the whole Pipeline over where its document points now, when its control records are
-    /// in another place (`CLY-CONTROL-MOVED`).
+    /// in another place (`CLY-CONTROL-MOVED`). Name the Pipeline alone.
     #[arg(long)]
-    start_over: bool,
+    pub(crate) start_over: bool,
 }
 
-/// Whether the person at the terminal typed the name of the stream back; `None` without a terminal.
-fn typed_back(stream: &str, start_over: bool) -> Option<bool> {
+/// Whether the person at the terminal typed `name` back, the stream of a reset or the Pipeline of
+/// a start over; `None` without a terminal.
+fn typed_back(name: &str, start_over: bool) -> Option<bool> {
     use clyote_runtime::consent::{Answer, Expect, answer};
     let question = if start_over {
         format!(
-            "This starts the whole Pipeline over, not one stream: every stream and stage reads \
-             from the beginning where the document now points, and the records in the former \
-             place are left behind. Type the stream name {stream} to start over:"
+            "This starts the whole Pipeline over: every stream and stage reads from the beginning \
+             where the document now points, and the records in the former place are left behind. \
+             Type the Pipeline name {name} to start over:"
         )
     } else {
         format!(
-            "This releases the committed state of stream {stream}; its source data may be read \
+            "This releases the committed state of stream {name}; its source data may be read \
              and written again. Type the stream name to reset it:"
         )
     };
-    match answer(&question, Expect::Word(stream)) {
+    match answer(&question, Expect::Word(name)) {
         Answer::Agreed => Some(true),
         Answer::Declined => Some(false),
         Answer::NoTerminal => None,
@@ -63,53 +66,17 @@ const REPLAY_WARNING: &str =
 /// is one object on stderr.
 pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
     if args.plan {
-        // The plan is refused where the reset would be: it reads the pointer and writes nothing.
-        let planned = scope(&args).and_then(|()| {
-            let (loaded, mut control) = open_state(&args, ControlAccess::ReadOnly)?;
-            if let Some(moved) = consented_move(&args, &loaded, &mut control, false)? {
-                return Ok((loaded.pipeline_id, moved.stream, Some(moved.place)));
-            }
-            let stream = stream_state(&args, &loaded, &mut control)?;
-            Ok((loaded.pipeline_id, stream, None))
-        });
-        return match planned {
-            Ok((pipeline_id, stream, place)) if json => {
-                let mut said = serde_json::json!({
-                    "pipeline_id": pipeline_id,
-                    "stream": clyote_core::commit::stream_label(&stream),
-                    "plan": true,
-                    "reset": false,
-                    "starts_over": place.is_some(),
-                });
-                if let Some(place) = place {
-                    said["recorded_place"] = Value::String(place);
-                }
-                outln!("{said}");
-                ExitCode::from(EXIT_SUCCESS)
-            }
-            Ok((_, _, Some(place))) => {
-                outln!(
-                    "Would start this Pipeline over: its control records are recorded in {place}. \
-                     Nothing was written."
-                );
-                ExitCode::from(EXIT_SUCCESS)
-            }
-            Ok((_, stream, None)) => {
-                outln!(
-                    "Would reset the state of stream {}: its cursor and committed identity are \
-                     released, and its source data may be read and written again. Nothing was \
-                     written.",
-                    clyote_core::commit::stream_label(&stream)
-                );
-                ExitCode::from(EXIT_SUCCESS)
-            }
-            Err(error) => failed(&error, json),
-        };
+        return plan(&args, json);
     }
     let answer = if args.yes {
         Some(true)
+    } else if args.start_over {
+        match load(&args) {
+            Ok(loaded) => typed_back(&loaded.pipeline_id, true),
+            Err(error) => return failed(&error, json),
+        }
     } else {
-        typed_back(&args.stream, args.start_over)
+        typed_back(&args.stream, false)
     };
     let Some(confirmed) = answer else {
         return unasked(json);
@@ -119,8 +86,7 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
         if let Some(moved) = consented_move(&args, &loaded, &mut control, true)? {
             return Ok(Reset::StartedOver {
                 pipeline_id: loaded.pipeline_id,
-                stream: moved.stream,
-                place: moved.place,
+                moved,
             });
         }
         let stream = stream_state(&args, &loaded, &mut control)?;
@@ -148,19 +114,72 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
             }
             ExitCode::from(EXIT_SUCCESS)
         }
-        Ok(Reset::StartedOver {
-            pipeline_id,
-            stream,
-            place,
-        }) if json => {
-            outln!("{}", started_over_json(&pipeline_id, &stream, &place));
+        Ok(Reset::StartedOver { pipeline_id, moved }) if json => {
+            outln!("{}", started_over_json(&pipeline_id, &moved));
             ExitCode::from(EXIT_SUCCESS)
         }
-        Ok(Reset::StartedOver { place, .. }) => {
-            eprintln!("Warning: {}", left_behind_warning(&place));
+        Ok(Reset::StartedOver { moved, .. }) => {
+            eprintln!("Warning: {}", left_behind_warning(&moved));
+            outln!("{}", started_over_line(&moved));
+            ExitCode::from(EXIT_SUCCESS)
+        }
+        Err(error) => failed(&error, json),
+    }
+}
+
+/// What `--plan` says. The plan is refused where the reset would be: it reads the records and
+/// writes nothing.
+fn plan(args: &ResetStateArgs, json: bool) -> ExitCode {
+    let planned = scope(args).and_then(|()| {
+        let (loaded, mut control) = open_state(args, ControlAccess::ReadOnly)?;
+        if let Some(moved) = consented_move(args, &loaded, &mut control, false)? {
+            return Ok((loaded.pipeline_id, String::new(), Some(moved)));
+        }
+        let stream = stream_state(args, &loaded, &mut control)?;
+        Ok((loaded.pipeline_id, stream, None))
+    });
+    match planned {
+        Ok((pipeline_id, _, Some(moved))) if json => {
+            let mut said = serde_json::json!({
+                "pipeline_id": pipeline_id,
+                "plan": true,
+                "reset": false,
+                "starts_over": true,
+                "recorded_place": moved.place,
+            });
+            if !moved.only_stages.is_empty() {
+                said["stages"] = serde_json::json!(moved.only_stages);
+            }
+            outln!("{said}");
+            ExitCode::from(EXIT_SUCCESS)
+        }
+        Ok((pipeline_id, stream, None)) if json => {
             outln!(
-                "The next run of this Pipeline starts from the beginning. Its control records \
-                 were in {place}."
+                "{}",
+                serde_json::json!({
+                    "pipeline_id": pipeline_id,
+                    "stream": clyote_core::commit::stream_label(&stream),
+                    "plan": true,
+                    "reset": false,
+                    "starts_over": false,
+                })
+            );
+            ExitCode::from(EXIT_SUCCESS)
+        }
+        Ok((_, _, Some(moved))) => {
+            outln!(
+                "Would start {} over: its control records are recorded in {}. Nothing was written.",
+                restarted(&moved.only_stages),
+                moved.place
+            );
+            ExitCode::from(EXIT_SUCCESS)
+        }
+        Ok((_, stream, None)) => {
+            outln!(
+                "Would reset the state of stream {}: its cursor and committed identity are \
+                 released, and its source data may be read and written again. Nothing was \
+                 written.",
+                clyote_core::commit::stream_label(&stream)
             );
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -173,36 +192,73 @@ pub(crate) fn reset_state(args: ResetStateArgs, json: bool) -> ExitCode {
 enum Reset {
     /// The cursor of a stream was released.
     Released(Box<clyote_core::commit::StateResetReceipt>),
-    /// The records of the Pipeline are in another place than its document now names. The record
-    /// beside the data now names the place the document does.
-    StartedOver {
-        pipeline_id: String,
-        /// The key of the stream that was named.
-        stream: String,
-        /// The place the records were left in.
-        place: String,
-    },
+    /// Records are in another place than the document now names. The records beside the data now
+    /// name the place the document does.
+    StartedOver { pipeline_id: String, moved: Moved },
+}
+
+/// What starts over: the Pipeline, or only the stages whose own destination moved.
+fn restarted(only_stages: &[String]) -> String {
+    if only_stages.is_empty() {
+        return "this Pipeline".to_owned();
+    }
+    let named = only_stages
+        .iter()
+        .map(|stage| format!("`{stage}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let noun = if only_stages.len() == 1 {
+        "stage"
+    } else {
+        "stages"
+    };
+    format!("{noun} {named}")
+}
+
+/// What a start over prints once it is done.
+fn started_over_line(moved: &Moved) -> String {
+    let next = format!(
+        "The next run of {} starts from the beginning. Its control records were in {}.",
+        restarted(&moved.only_stages),
+        moved.place
+    );
+    if moved.only_stages.is_empty() {
+        next
+    } else {
+        format!("{next} The Pipeline's own records did not move, so its streams keep their state.")
+    }
 }
 
 /// What a start over says of the records it leaves where they are.
-fn left_behind_warning(place: &str) -> String {
-    format!(
-        "`ops clean` removes the data that only the records in {place} name, once a run has \
+fn left_behind_warning(moved: &Moved) -> String {
+    let mut said = format!(
+        "`ops clean` removes the data that only the records in {} name, once a run has \
          committed. They are still there and are stale: a run or `ops clean` pointed back at them \
-         is refused."
-    )
+         is refused.",
+        moved.place
+    );
+    if moved.flat_parts {
+        said.push_str(
+            " With `layout: flat_parts`, move the published folder of each stream away before \
+             that run: a folder that still holds parts is not published into.",
+        );
+    }
+    said
 }
 
 /// The receipt of a start over as `--json` says it.
-fn started_over_json(pipeline_id: &str, stream: &str, place: &str) -> Value {
-    serde_json::json!({
+fn started_over_json(pipeline_id: &str, moved: &Moved) -> Value {
+    let mut said = serde_json::json!({
         "pipeline_id": pipeline_id,
-        "stream": clyote_core::commit::stream_label(stream),
         "reset": true,
         "starts_over": true,
-        "recorded_place": place,
-        "warning": left_behind_warning(place),
-    })
+        "recorded_place": moved.place,
+        "warning": left_behind_warning(moved),
+    });
+    if !moved.only_stages.is_empty() {
+        said["stages"] = serde_json::json!(moved.only_stages);
+    }
+    said
 }
 
 /// A reset with no `--yes` and no terminal to ask at: a usage error that names the option, as for
@@ -277,19 +333,27 @@ fn failed(error: &str, json: bool) -> ExitCode {
     ExitCode::from(EXIT_NOT_STARTED)
 }
 
+/// The refusal of a Pipeline or a stage that did not load.
+fn not_loaded(failure: &clyote_core::ValidationFailure) -> Cow<'static, str> {
+    let code = clyote_runtime::load::operator_configuration_code(failure);
+    if let Some(diagnostic) = failure.0.iter().find(|diagnostic| diagnostic.code == code) {
+        return Cow::Owned(format!("{code}: {}", diagnostic.message));
+    }
+    Cow::Borrowed(code)
+}
+
+/// The Pipeline of the reset.
+fn load(args: &ResetStateArgs) -> Result<ValidatedConfiguration, Cow<'static, str>> {
+    super::load_pipeline(args.pipeline.as_deref()).map_err(|failure| not_loaded(&failure))
+}
+
 /// The Pipeline of the reset and its control store.
 fn open_state(
     args: &ResetStateArgs,
     access: ControlAccess,
 ) -> Result<(ValidatedConfiguration, ControlHandle), Cow<'static, str>> {
     use clyote_core::destinations::{ControlOpenError, ControlRequest};
-    let loaded = super::load_pipeline(args.pipeline.as_deref()).map_err(|failure| {
-        let code = clyote_runtime::load::operator_configuration_code(&failure);
-        if let Some(diagnostic) = failure.0.iter().find(|diagnostic| diagnostic.code == code) {
-            return Cow::Owned(format!("{code}: {}", diagnostic.message));
-        }
-        Cow::Borrowed(code)
-    })?;
+    let loaded = load(args)?;
     let mut secrets = clyote_runtime::composition::LazySecrets::default();
     let request = ControlRequest {
         loaded: &loaded,
@@ -352,134 +416,314 @@ fn consented_move(
     control: &mut ControlHandle,
     adopt: bool,
 ) -> Result<Option<Moved>, Cow<'static, str>> {
+    // The stages with a destination of their own are reached by a start over alone.
+    let mut own = if args.start_over {
+        own_stores(args)?
+    } else {
+        Vec::new()
+    };
     // Looked at without a write first: nothing changes before the consent is known to fit.
-    let moved = moved_from(args, loaded, control, false)?;
+    let moved = moved_from(args, loaded, control, &mut own, false)?;
     asked_for(
         moved.as_ref().map(|moved| moved.place.as_str()),
         args.start_over,
+        &loaded.pipeline_id,
     )?;
     match moved {
-        Some(_) if adopt => moved_from(args, loaded, control, true),
+        Some(_) if adopt => moved_from(args, loaded, control, &mut own, true),
         other => Ok(other),
     }
 }
 
 /// Refuse a `--start-over` that does not fit: `moved_from` is the place the records were left in,
 /// when they are not where the document points.
-fn asked_for(moved_from: Option<&str>, start_over: bool) -> Result<(), String> {
+fn asked_for(moved_from: Option<&str>, start_over: bool, pipeline_id: &str) -> Result<(), String> {
     match (moved_from, start_over) {
         (Some(place), false) => Err(format!(
             "{START_OVER_REQUIRED}: the control records of this Pipeline are recorded in {place}, \
              not where its document points now, so one stream cannot be reset. Write that control \
-             block again, or start the whole Pipeline over with --start-over. Nothing was reset."
+             block again, or start the whole Pipeline over with `{} reset state {pipeline_id} \
+             --start-over`. Nothing was reset.",
+            clyote_core::product::command::CLI
         )),
         (None, true) => Err(format!(
             "{START_OVER_NOT_NEEDED}: the control records of this Pipeline are where its document \
-             points, so there is nothing to start over: leave --start-over out to reset the stream. \
-             Nothing was reset."
+             points, so there is nothing to start over. To reset one stream, name it as \
+             PIPELINE.STREAM without --start-over. Nothing was reset."
         )),
         _ => Ok(()),
     }
 }
 
-/// Where the records of a Pipeline that has to start over were left.
+/// Where the records of what has to start over were left.
+#[derive(Debug, PartialEq)]
 struct Moved {
     place: String,
-    /// The key of the stream that was named.
-    stream: String,
+    /// The stages with a destination of their own that start over, when the Pipeline's own records
+    /// did not move; empty when the Pipeline starts over.
+    only_stages: Vec<String>,
+    /// A destination that starts over publishes readable folders.
+    flat_parts: bool,
 }
 
-/// The place the control records of the Pipeline were made in, when its document now points
-/// somewhere with none. With `adopt` the records beside the data, those of its stages included,
-/// then name the place the document does and list the old one as left, so the next run starts
-/// from the beginning there. A left place that still holds a pointer is refused.
+/// The place the control records were made in, when a document now points somewhere with none.
+/// With `adopt` the records beside the data, those of the stages included, then name the place the
+/// document does and list the old one as left, so the next run starts from the beginning there. A
+/// left place that still holds a pointer is refused.
 fn moved_from(
     args: &ResetStateArgs,
     loaded: &ValidatedConfiguration,
     control: &mut ControlHandle,
+    own: &mut [OwnStore],
     adopt: bool,
 ) -> Result<Option<Moved>, Cow<'static, str>> {
     let timeout = Duration::from_secs(10);
-    let Some(place) = control
+    let pipeline = control
         .recorded_elsewhere(&loaded.pipeline_id, None, false, timeout)
-        .map_err(|error| state_commit_error(&error))?
-    else {
-        return Ok(None);
+        .map_err(|error| state_commit_error(&error))?;
+    if pipeline.is_some() && !args.start_over {
+        // A mistyped stream is said to be one, not offered a start over.
+        let known: BTreeSet<String> = selected(loaded).collect();
+        if !matches!(
+            clyote_core::commit::find_stream_key(&args.stream, known.iter().map(String::as_str)),
+            Ok(Some(_))
+        ) {
+            return Err(format!(
+                "{STREAM_UNKNOWN}: the pipeline does not select stream `{}`, so nothing was reset.",
+                args.stream
+            )
+            .into());
+        }
+    }
+    // Every stage is asked before anything changes, so that one that is refused leaves the whole
+    // Pipeline where it was. Those that keep their records with the Pipeline's move with it.
+    let shared = match &pipeline {
+        Some(_) => stage_records(args, loaded),
+        None => Vec::new(),
     };
-    // A mistyped stream drops nothing.
-    let known: BTreeSet<String> = selected(loaded).collect();
-    let Ok(Some(stream)) =
-        clyote_core::commit::find_stream_key(&args.stream, known.iter().map(String::as_str))
-    else {
-        return Err(format!(
-            "{STREAM_UNKNOWN}: the pipeline does not select stream `{}`, so nothing was reset.",
-            args.stream
-        )
-        .into());
-    };
-    // Every stage is asked before anything changes, so that one that is refused leaves the
-    // whole Pipeline where it was.
-    let stages = stage_records(args, loaded);
-    for (id, prefix) in &stages {
+    for (id, prefix) in &shared {
         control
             .recorded_elsewhere(id, prefix.as_deref(), false, timeout)
             .map_err(|error| state_commit_error(&error))?;
     }
+    let mut place = pipeline.clone();
+    let mut moved_stages = Vec::new();
+    let mut flat_parts = pipeline.is_some() && publishes_folders(&loaded.destination_bytes);
+    for stage in own.iter_mut() {
+        if let Some(found) = stage
+            .recorded_elsewhere(false)
+            .map_err(|error| state_commit_error(&error))?
+        {
+            place.get_or_insert(found);
+            moved_stages.push(stage.stage.clone());
+            flat_parts |= stage.flat_parts;
+        }
+    }
+    let Some(place) = place else {
+        return Ok(None);
+    };
     if adopt {
         // The stages first: a reset that stops half way finds the Pipeline still to be moved
         // and is run again.
-        for (id, prefix) in &stages {
+        for stage in own.iter_mut() {
+            stage
+                .recorded_elsewhere(true)
+                .map_err(|error| state_commit_error(&error))?;
+        }
+        for (id, prefix) in &shared {
             control
                 .recorded_elsewhere(id, prefix.as_deref(), true, timeout)
                 .map_err(|error| state_commit_error(&error))?;
         }
-        control
-            .recorded_elsewhere(&loaded.pipeline_id, None, true, timeout)
-            .map_err(|error| state_commit_error(&error))?;
+        if pipeline.is_some() {
+            control
+                .recorded_elsewhere(&loaded.pipeline_id, None, true, timeout)
+                .map_err(|error| state_commit_error(&error))?;
+        }
     }
-    Ok(Some(Moved { place, stream }))
+    if pipeline.is_some() {
+        moved_stages.clear();
+    }
+    Ok(Some(Moved {
+        place,
+        only_stages: moved_stages,
+        flat_parts,
+    }))
 }
 
-/// Every pipeline ID a stage of the Pipeline keeps records under, with each destination prefix
-/// its records may lie under: that of the Pipeline's own store (`None`), the destination's, the
-/// bucket root and the one the stage writes under. A stage with a destination of its own in
-/// another bucket is not reached.
+/// Whether a destination document declares `layout: flat_parts`.
+fn publishes_folders(destination: &[u8]) -> bool {
+    clyote_core::destinations::destination_document(destination)
+        .is_some_and(|document| document["layout"] == "flat_parts")
+}
+
+/// One stage of the Pipeline document, as a start over looks for its records.
+#[derive(Debug, PartialEq)]
+struct Staged {
+    tool: Tool,
+    stage: String,
+    /// It names a destination of its own, so its records are with that one.
+    own_destination: bool,
+    /// The pipeline IDs it keeps records under: its own and one for each output table.
+    ids: Vec<String>,
+    /// `/output/prefix`, when it writes under one.
+    output_prefix: Option<String>,
+}
+
+fn staged(document: &Value) -> Vec<Staged> {
+    Tool::ALL
+        .into_iter()
+        .flat_map(|tool| {
+            stages(document, tool).into_iter().map(move |stage| {
+                let outputs = stage.value["outputs"].as_object().into_iter().flatten();
+                Staged {
+                    tool,
+                    stage: stage.id.to_owned(),
+                    own_destination: stage.value.get("destination").is_some(),
+                    ids: std::iter::once(stage.id.to_owned())
+                        .chain(outputs.map(|(table, _)| format!("{}--{table}", stage.id)))
+                        .collect(),
+                    output_prefix: stage
+                        .value
+                        .pointer("/output/prefix")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                }
+            })
+        })
+        .collect()
+}
+
+/// The destination prefixes records may lie under: that of the store asked (`None`), the
+/// destination's, the bucket root and the one the stage writes under.
+fn record_prefixes(destination: &str, output: Option<&str>) -> Vec<Option<String>> {
+    let mut prefixes = vec![None, Some(destination.to_owned()), Some(String::new())];
+    if let Some(prefix) = output {
+        prefixes.push(Some(prefix.to_owned()));
+    }
+    prefixes
+}
+
+/// The Pipeline document of the reset, with its path; a file that cannot be read has no stages.
+fn pipeline_value(args: &ResetStateArgs) -> Option<(&std::path::Path, Value)> {
+    let path = args.pipeline.as_deref()?;
+    let document = clyote_core::read_document_value(path, "pipeline").ok()?;
+    Some((path, document))
+}
+
+/// Every pipeline ID a stage keeps records under in the Pipeline's own store, with each prefix they
+/// may lie under. A stage with a destination of its own is not one of them ([`own_stores`]).
 fn stage_records(
     args: &ResetStateArgs,
     loaded: &ValidatedConfiguration,
 ) -> Vec<(String, Option<String>)> {
-    use clyote_core::transform::{Tool, stages};
-    let Some(document) = args
-        .pipeline
-        .as_deref()
-        .and_then(|path| clyote_core::read_document_value(path, "pipeline").ok())
-    else {
+    let Some((_, document)) = pipeline_value(args) else {
         return Vec::new();
     };
     let configured = clyote_core::destinations::destination_document(&loaded.destination_bytes)
         .and_then(|destination| destination.get("prefix")?.as_str().map(str::to_owned))
         .unwrap_or_default();
-    let mut records = Vec::new();
-    for stage in Tool::ALL
+    staged(&document)
         .into_iter()
-        .flat_map(|tool| stages(&document, tool))
-    {
-        let mut prefixes = vec![None, Some(configured.clone()), Some(String::new())];
-        if let Some(prefix) = stage
-            .value
-            .pointer("/output/prefix")
-            .and_then(Value::as_str)
-        {
-            prefixes.push(Some(prefix.to_owned()));
+        .filter(|stage| !stage.own_destination)
+        .flat_map(|stage| {
+            let prefixes = record_prefixes(&configured, stage.output_prefix.as_deref());
+            stage.ids.into_iter().flat_map(move |id| {
+                prefixes
+                    .clone()
+                    .into_iter()
+                    .map(move |prefix| (id.clone(), prefix))
+            })
+        })
+        .collect()
+}
+
+/// A stage whose own destination keeps its records in a bucket: the store of that destination, and
+/// where its records may be.
+struct OwnStore {
+    stage: String,
+    store: DestinationStore,
+    ids: Vec<String>,
+    prefixes: Vec<Option<String>>,
+    flat_parts: bool,
+}
+
+impl OwnStore {
+    /// The place the records of this stage were made in, when its destination now points somewhere
+    /// with none; with `adopt`, its records then name the place it does.
+    fn recorded_elsewhere(&mut self, adopt: bool) -> Result<Option<String>, CommitError> {
+        let mut place = None;
+        for id in &self.ids {
+            for prefix in &self.prefixes {
+                let found = self.store.recorded_elsewhere(
+                    id,
+                    prefix.as_deref(),
+                    adopt,
+                    Duration::from_secs(10),
+                )?;
+                if let Some(found) = found {
+                    place.get_or_insert(found);
+                }
+            }
         }
-        let outputs = stage.value["outputs"].as_object().into_iter().flatten();
-        let ids = std::iter::once(stage.id.to_owned())
-            .chain(outputs.map(|(table, _)| format!("{}--{table}", stage.id)));
-        for id in ids {
-            records.extend(prefixes.iter().map(|prefix| (id.clone(), prefix.clone())));
-        }
+        Ok(place)
     }
-    records
+}
+
+/// The stores of the stages that name a destination of their own, opened as a run opens them, for
+/// the types whose `control` block moves their records: the others keep no record beside the data.
+fn own_stores(args: &ResetStateArgs) -> Result<Vec<OwnStore>, Cow<'static, str>> {
+    use clyote_core::destinations::{StoreAccess, StoreRefusal, StoreRequest};
+    let Some((path, document)) = pipeline_value(args) else {
+        return Ok(Vec::new());
+    };
+    let secrets = || -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str> {
+        super::composition::secrets()
+            .map(|secrets| Box::new(secrets) as _)
+            .map_err(|_| "CLY-SECRET-BACKEND-UNAVAILABLE")
+    };
+    let mut stores = Vec::new();
+    for stage in staged(&document) {
+        if !stage.own_destination {
+            continue;
+        }
+        let loaded = clyote_core::load_stage(path, stage.tool, Some(&stage.stage))
+            .map_err(|failure| not_loaded(&failure))?;
+        let moves = clyote_core::destinations::registered(&loaded.destination_type)
+            .is_some_and(|registered| registered.contract.takes_control_block());
+        let runtime = clyote_core::destinations::runtime(&loaded.destination_type)
+            .filter(|runtime| moves && runtime.opens_store());
+        let (Some(runtime), Some(destination)) = (runtime, loaded.plan.destination()) else {
+            continue;
+        };
+        let request = StoreRequest {
+            destination_bytes: &loaded.destination_bytes,
+            bucket: &destination.bucket,
+            prefix: &destination.prefix,
+            access: StoreAccess::ExistingOnly,
+            secrets: &secrets,
+        };
+        let store = match runtime.open_store(request) {
+            Ok(Some(store)) => store,
+            Ok(None) | Err(StoreRefusal::Unsupported) => continue,
+            Err(StoreRefusal::Failed(code)) => {
+                return Err(format!(
+                    "{code}: the destination of stage `{}` could not be opened, so nothing was \
+                     reset.",
+                    stage.stage
+                )
+                .into());
+            }
+        };
+        stores.push(OwnStore {
+            prefixes: record_prefixes(&destination.prefix, stage.output_prefix.as_deref()),
+            stage: stage.stage,
+            store,
+            ids: stage.ids,
+            flat_parts: publishes_folders(&loaded.destination_bytes),
+        });
+    }
+    Ok(stores)
 }
 
 /// The refusal of a Pipeline with nothing committed: the code, then the sentence every command
@@ -570,13 +814,13 @@ fn state_commit_error(error: &clyote_core::commit::CommitError) -> Cow<'static, 
     }
 }
 
-/// A reset names one Pipeline document and one stream.
+/// A reset names one Pipeline document, and one stream or, with `--start-over`, none.
 fn scope(args: &ResetStateArgs) -> Result<(), Cow<'static, str>> {
     let named = args
         .pipeline
         .as_ref()
         .is_some_and(|path| !path.as_os_str().is_empty());
-    if !named || args.stream.is_empty() {
+    if !named || args.stream.is_empty() != args.start_over {
         return Err("CLY-STATE-RESET-SCOPE-INVALID".into());
     }
     Ok(())

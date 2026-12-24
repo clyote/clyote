@@ -310,6 +310,89 @@ fn a_file_someone_else_put_there_stays_and_one_in_the_way_is_never_replaced() {
 }
 
 #[test]
+fn a_folder_with_parts_and_no_record_is_not_published_into() {
+    for left in [
+        "part-00000000.csv",
+        "dt=2026-01-01/part-00000000.csv",
+        "dt=2026-01-01/compacted-0123456789abcdef0123456789abcdef.parquet",
+    ] {
+        let folder = Folder::new("unrecorded");
+        let file = folder.0.join("data/shop/orders").join(left);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "old").unwrap();
+        let mut store = folder.store();
+        let first = vec![stage_part(&mut store, "r1", 0, Some("2026-12-23"))];
+        commit(&mut store, "r1", first, false);
+        assert_eq!(
+            publish(&folder),
+            Err(clyote_object_store::flat_parts::NAME_TAKEN),
+            "{left}"
+        );
+        assert_eq!(folder.names(), [format!("shop/orders/{left}")]);
+        let record = clyote_object_store::flat_parts::state_path(PIPELINE, "orders");
+        assert!(
+            CommitControlPort::read(&mut store, &record, T)
+                .unwrap()
+                .is_none()
+        );
+        fs::remove_dir_all(folder.0.join("data/shop/orders")).unwrap();
+        assert!(matches!(
+            publish(&folder),
+            Ok(FlatPartsOutcome::Published { copied: 1, .. })
+        ));
+    }
+}
+
+#[test]
+fn a_first_publication_beside_a_persons_files_goes_through() {
+    let folder = Folder::new("person");
+    let day = folder.0.join("data/shop/orders/dt=2026-12-23");
+    fs::create_dir_all(&day).unwrap();
+    fs::write(folder.0.join("data/shop/orders/notes.csv"), "mine").unwrap();
+    fs::write(day.join("report.parquet"), "mine").unwrap();
+    let mut store = folder.store();
+    let first = vec![stage_part(&mut store, "r1", 0, Some("2026-12-23"))];
+    commit(&mut store, "r1", first, false);
+    assert!(matches!(
+        publish(&folder),
+        Ok(FlatPartsOutcome::Published { copied: 1, .. })
+    ));
+    assert_eq!(
+        folder.names(),
+        [
+            "shop/orders/dt=2026-12-23/part-00000000.csv",
+            "shop/orders/dt=2026-12-23/report.parquet",
+            "shop/orders/notes.csv"
+        ]
+    );
+}
+
+#[test]
+fn a_first_publication_that_was_cut_is_finished_not_refused() {
+    for (copies, label) in [(0, "first-cut-0"), (1, "first-cut-1")] {
+        let folder = Folder::new(label);
+        let mut store = folder.store();
+        let first = vec![
+            stage_part(&mut store, "r1", 0, None),
+            stage_part(&mut store, "r1", 1, None),
+        ];
+        commit(&mut store, "r1", first, false);
+        let mut cut = Cut {
+            inner: folder.published(),
+            copies,
+        };
+        assert!(publish_with(&mut store, &mut cut).is_err());
+        assert_eq!(folder.names().len(), copies);
+        // The record was written before the first copy, so the folder is not looked at again.
+        assert!(matches!(
+            publish(&folder),
+            Ok(FlatPartsOutcome::Published { .. })
+        ));
+        assert_eq!(folder.names().len(), 2);
+    }
+}
+
+#[test]
 fn a_listing_skips_temporary_files_and_removes_old_leftovers() {
     let folder = Folder::new("leftovers");
     let directory = folder.0.join("data/shop/orders");

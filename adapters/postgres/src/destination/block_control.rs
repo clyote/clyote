@@ -182,8 +182,11 @@ impl CommitControlPort for BlockControlStore {
         self.inner.output_verification_batch_size()
     }
 
+    /// A location named by `control` holds records only, so the commands that clean may delete
+    /// here: the replaced files in the bucket, and their entries and old run index rows in this
+    /// table. A `postgres` destination keeps its answer, `false`: its table holds its state.
     fn collects_objects(&self) -> bool {
-        self.inner.collects_objects()
+        true
     }
 
     fn read(

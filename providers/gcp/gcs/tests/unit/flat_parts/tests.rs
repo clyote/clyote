@@ -488,6 +488,78 @@ fn a_name_held_by_other_bytes_is_never_overwritten() {
 }
 
 #[test]
+fn a_stream_with_no_record_is_not_published_into_a_folder_that_holds_parts() {
+    // A part, and the compacted file of a day, of a day the committed view does not reach: no
+    // name of the view collides with them.
+    for left in [
+        "dt=2026-01-01/part-00000000.parquet",
+        "dt=2026-01-01/compacted-0123456789abcdef0123456789abcdef.parquet",
+    ] {
+        let mut store = store();
+        let name = format!("{PREFIX}/data/{CONN}/items/{left}");
+        ObjectPort::put(&mut store, &name, b"old".to_vec(), T).unwrap();
+        let objects = vec![stage(&mut store, "r1", 0, Some("2026-12-23"))];
+        commit(&mut store, "r1", objects, false);
+        assert_eq!(publish(&mut store), Err(NAME_TAKEN), "{left}");
+        // Nothing is copied, nothing is deleted and no record is written.
+        assert_eq!(names(&store), [format!("{CONN}/items/{left}")]);
+        let record = CommitControlPort::read(&mut store, &state_path(CONN, "items"), T).unwrap();
+        assert!(record.is_none(), "{left}");
+        // Once a person moves the file away, the whole view is published.
+        let moved = store
+            .client()
+            .fake()
+            .output
+            .remove(&format!("{BUCKET}/{name}"));
+        assert!(moved.is_some());
+        assert!(matches!(
+            publish(&mut store),
+            Ok(FlatPartsOutcome::Published { copied: 1, .. })
+        ));
+    }
+}
+
+#[test]
+fn an_empty_part_left_behind_keeps_a_stream_with_no_record_out() {
+    let empty_bytes = b"PAR1empty".to_vec();
+    let streams = empty_streams(false, &empty_bytes);
+    let mut store = store();
+    commit(&mut store, "r1", Vec::new(), true);
+    ObjectPort::put(
+        &mut store,
+        &format!("{PREFIX}/data/{CONN}/items/part-00000000.parquet"),
+        empty_bytes.clone(),
+        T,
+    )
+    .unwrap();
+    assert_eq!(publish_with(&mut store, &streams), Err(NAME_TAKEN));
+    let record = CommitControlPort::read(&mut store, &state_path(CONN, "items"), T).unwrap();
+    assert!(record.is_none());
+}
+
+#[test]
+fn a_first_publication_beside_a_persons_files_goes_through() {
+    let mut store = store();
+    let theirs = [
+        ".owner.json",
+        "notes.csv",
+        "dt=2026-12-23/report.parquet",
+        "archive/part-00000000.parquet",
+    ];
+    for name in theirs {
+        let name = format!("{PREFIX}/data/{CONN}/items/{name}");
+        ObjectPort::put(&mut store, &name, b"mine".to_vec(), T).unwrap();
+    }
+    let objects = vec![stage(&mut store, "r1", 0, None)];
+    commit(&mut store, "r1", objects, false);
+    assert!(matches!(
+        publish(&mut store),
+        Ok(FlatPartsOutcome::Published { copied: 1, .. })
+    ));
+    assert_eq!(names(&store).len(), theirs.len() + 1);
+}
+
+#[test]
 fn a_publisher_behind_a_newer_record_writes_nothing() {
     let mut store = store();
     let objects = vec![stage(&mut store, "r1", 0, None)];

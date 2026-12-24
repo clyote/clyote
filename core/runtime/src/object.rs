@@ -983,9 +983,18 @@ fn publish_after_run_inner<C: CommitControlPort>(
         let reasons = pending_reasons(&raw.pending_events);
         raw.emit_pending_events();
         if pending {
-            manifest.publication_warnings.push(format!(
-                "Flat parts publication pending{reasons}. A later successful run can finish publishing the current view."
-            ));
+            let next = if reasons.contains(clyote_object_store::flat_parts::NAME_TAKEN) {
+                format!(
+                    "For {}: {}.",
+                    clyote_object_store::flat_parts::NAME_TAKEN,
+                    crate::flat_parts::IN_THE_WAY
+                )
+            } else {
+                "A later successful run can finish publishing the current view.".to_owned()
+            };
+            manifest
+                .publication_warnings
+                .push(format!("Flat parts publication pending{reasons}. {next}"));
         }
         pending
     };

@@ -931,7 +931,11 @@ pub(crate) const TOOLS: &[Tool] = &[
         one_of: &[],
         properties: &[
             required("pipeline", Kind::Pipeline(Use::Destination), PIPELINE),
-            required("stream", Kind::Text, "Stream name, or `namespace/name`."),
+            optional(
+                "stream",
+                Kind::Text,
+                "Stream name, or `namespace/name`. Required without `start_over`, not taken with it.",
+            ),
             optional(
                 "plan",
                 Kind::Boolean,
@@ -940,7 +944,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "start_over",
                 Kind::Boolean,
-                "Start the whole Pipeline over.",
+                "Start the whole Pipeline over, with no `stream`.",
             ),
             optional("confirm", Kind::Confirm, RESET_CONFIRM),
         ],

@@ -702,8 +702,6 @@ fn a_ledger_of_settings_yaml_is_read_as_the_variable_is() {
         ("postgres://db.example.test:6432/state", false),
         (" /var/lib/clyote/tokens ", false),
         // Refused by the ledger, from the file as from the variable.
-        ("s3://key:s3cr3t@budgets", false),
-        ("postgres://db.example.test/state?password=s3cr3t", false),
         ("ftp://budgets/team", false),
     ] {
         let text = format!(
@@ -730,6 +728,26 @@ fn a_ledger_of_settings_yaml_is_read_as_the_variable_is() {
         if let Err((_, message)) = &from_file {
             assert!(!message.contains("s3cr3t"), "{message}");
         }
+    }
+    // A credential in the address: the ledger refuses the variable, and `settings.yaml` is
+    // refused already when it is read, so that no version of it is published with one.
+    for address in [
+        "s3://key:s3cr3t@budgets",
+        "postgres://db.example.test/state?password=s3cr3t",
+    ] {
+        let text = format!(
+            "api_version: clyote/v1\nkind: settings\nenrich:\n  token_limit: 10\n  token_ledger: \"{address}\"\n"
+        );
+        let refusal = clyote_core::settings::Settings::parse(
+            text.as_bytes(),
+            std::path::Path::new("/work/settings.yaml"),
+        )
+        .unwrap_err();
+        assert!(!format!("{refusal:?}").contains("s3cr3t"), "{refusal:?}");
+        let mut variables = others.to_vec();
+        variables.extend([(ENV_LIMIT, "10"), (ENV_LEDGER, address)]);
+        let (_, message) = outcome(GlobalConfig::from_env(env(&variables))).unwrap_err();
+        assert!(!message.contains("s3cr3t"), "{message}");
     }
 }
 

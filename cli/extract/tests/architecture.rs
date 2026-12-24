@@ -521,6 +521,11 @@ const ALLOWED_EDGES: &[(&str, &str, &str)] = &[
 /// adapter's parts or fixtures, which the product does not link.
 const ALLOWED_DEV_EDGES: &[(&str, &str, &str)] = &[
     (
+        "clyote-postgres",
+        "clyote-object-store",
+        "permanent: the server test of a control location in PostgreSQL opens the object store of a bucket with that store declared for its records, to prove what is deleted in both",
+    ),
+    (
         "clyote-sheets",
         "clyote-local",
         "permanent: the incremental run tests of the Sheets destination keep the cursor in a local directory, the control location its document declares, and open it through the shared local object store",
