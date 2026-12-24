@@ -43,9 +43,12 @@ pub const CONTROL_FIELD: &str = "control";
 /// The destination document field that holds the secret reference the control location needs.
 pub const CONTROL_SECRET_FIELD: &str = "control_secret";
 
-/// The port and schema of a `control` block in a database that names neither.
+/// The port of a `control` block in a database that names none.
 const DATABASE_PORT: u64 = 5432;
-const DATABASE_SCHEMA: &str = "public";
+
+/// The schema of a `control` block in a database that names none: the one published
+/// configuration takes too. A database destination has a default of its own.
+pub const CONTROL_DATABASE_SCHEMA: &str = crate::product::NAME;
 
 /// The time one call to the control store may take.
 const IO: Duration = Duration::from_secs(30);
@@ -166,11 +169,15 @@ impl ControlLocation {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
         };
+        let schema = match setting("target_schema") {
+            "" if self.document.get("database").is_some() => CONTROL_DATABASE_SCHEMA,
+            schema => schema,
+        };
         let place = [
             self.destination_type.as_str(),
             &self.namespace,
             self.prefix.trim_matches('/'),
-            setting("target_schema"),
+            schema,
             setting("account"),
         ]
         .join("\n");
@@ -222,7 +229,7 @@ impl ControlLocation {
     /// bucket, container or database with its server and schema, the storage account and the
     /// prefix. No credential, no user name and no address of an object store. A value written
     /// out and the same value left to its default name one place, and so do two spellings of a
-    /// server name in upper and lower case.
+    /// server name in upper and lower case. A database always says its schema.
     #[must_use]
     pub fn place(&self) -> Value {
         let mut place = Map::new();
@@ -254,7 +261,9 @@ impl ControlLocation {
         {
             place.insert("port".to_owned(), port.into());
         }
-        if let Some(schema) = setting("target_schema").filter(|schema| *schema != DATABASE_SCHEMA) {
+        if let Some(schema) = setting("target_schema")
+            .or_else(|| setting("database").map(|_| CONTROL_DATABASE_SCHEMA))
+        {
             place.insert("schema".to_owned(), schema.into());
         }
         let prefix = self.prefix.trim_matches('/');
@@ -1142,8 +1151,16 @@ mod tests {
             place(serde_json::json!({"host": "db.example.com", "database": "state"})),
             place(serde_json::json!({
                 "host": "DB.Example.com", "database": "state", "port": 5432,
-                "target_schema": "public"
+                "target_schema": "clyote"
             })),
+        );
+        // The record says the schema, so that nobody has to know the default to find it.
+        assert_eq!(
+            place(serde_json::json!({"host": "db.example.com", "database": "state"})),
+            serde_json::json!({
+                "type": "postgres", "host": "db.example.com", "database": "state",
+                "schema": "clyote"
+            })
         );
         // Another server on the same host is another place.
         assert_ne!(
@@ -1151,6 +1168,30 @@ mod tests {
             place(serde_json::json!({
                 "host": "db.example.com", "database": "state", "port": 5433
             })),
+        );
+    }
+
+    /// Tables named after the deployment keep their names when the default schema is written out.
+    #[test]
+    fn a_default_written_out_keeps_the_name_of_the_deployment() {
+        let scope = |document: Value| {
+            ControlLocation {
+                destination_type: "postgres".to_owned(),
+                namespace: "state".to_owned(),
+                prefix: String::new(),
+                document,
+                secret: None,
+            }
+            .deployment_scope("gcs")
+        };
+        let named = scope(serde_json::json!({"database": "state"}));
+        assert_eq!(
+            named,
+            scope(serde_json::json!({"database": "state", "target_schema": "clyote"}))
+        );
+        assert_ne!(
+            named,
+            scope(serde_json::json!({"database": "state", "target_schema": "public"}))
         );
     }
 

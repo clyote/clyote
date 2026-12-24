@@ -15,8 +15,6 @@ use std::sync::Once;
 
 /// The folder of the configuration bundle below a root.
 const CONFIG: &str = "config";
-/// The folder of a project that holds its Pipelines.
-const PIPELINES: &str = "pipelines";
 
 /// What the environment says about where the folders are. A variable that is empty is unset.
 #[derive(Clone, Debug, Default)]
@@ -192,32 +190,31 @@ impl Folders {
     }
 
     /// The folder a `local` destination without a `path` writes `control/` and `data/` in, for
-    /// the Pipeline in `document`: `CLYOTE_CONFIG_DIR` when it is set; else the folder above the
-    /// `pipelines/` folder that holds the document (above `config/` when that holds `pipelines/`);
-    /// else `~/.clyote`. `None` when there is no such folder.
+    /// the Pipeline in `document`: `CLYOTE_CONFIG_DIR` when it is set; else the folder that holds
+    /// the `pipelines/` folder the document is in (above `config/` when that holds it); else
+    /// `~/.clyote`. `None` when there is no such folder.
     #[must_use]
     pub fn local_root(&self, document: &Path) -> Option<PathBuf> {
         if let Some(named) = &self.config_dir {
             let named = PathBuf::from(named);
             return named.is_absolute().then_some(named);
         }
-        let document = std::path::absolute(document).ok()?;
-        // The folder of the document as the file system spells it, so that one project is one
-        // folder however it was named. A Pipeline checked before it is written has none yet.
-        let folder = document.parent()?;
-        let folder =
-            std::fs::canonicalize(folder).unwrap_or_else(|_| crate::candidate::resolved(folder));
-        let project = folder
-            .ancestors()
-            .find(|ancestor| ancestor.file_name().is_some_and(|name| name == PIPELINES))
-            .and_then(Path::parent);
-        match project {
-            Some(above) if above.file_name().is_some_and(|name| name == CONFIG) => {
-                above.parent().map(Path::to_path_buf)
+        // The folder that holds `pipelines/` is found by the path as written, as that of
+        // `settings.yaml` is: a linked `pipelines/` keeps its records in the project that holds
+        // the link. That folder is then taken as the file system spells it, so that one project
+        // is one folder however it was named. A Pipeline checked before it is written has none.
+        let Some(above) = crate::load::pipeline_document::bundle_root(document) else {
+            return self.written_root().map(|(root, _)| root);
+        };
+        let is_config = |folder: &Path| folder.file_name().is_some_and(|name| name == CONFIG);
+        if !is_config(&above) {
+            let spelled = crate::candidate::resolved(&above);
+            if !is_config(&spelled) {
+                return Some(spelled);
             }
-            Some(above) => Some(above.to_path_buf()),
-            None => self.written_root().map(|(root, _)| root),
+            return spelled.parent().map(Path::to_path_buf);
         }
+        above.parent().map(crate::candidate::resolved)
     }
 
     /// For a path inside the folder Clyote writes in, the folder no symbolic link may leave. A

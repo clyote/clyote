@@ -542,10 +542,17 @@ impl<C: clyote_object_store::StorageClient> ConfigStore for BucketStore<C> {
         if !self.at_root {
             return Vec::new();
         }
+        // The name of `pipelines/<name>/...`, or of a file directly under `pipelines/`.
         let names: std::collections::BTreeSet<&str> = files
             .keys()
-            .filter_map(|path| path.strip_prefix("pipelines/")?.split_once('/'))
-            .map(|(name, _)| name)
+            .filter_map(|path| {
+                let below = path.strip_prefix("pipelines/")?;
+                below.split_once('/').map(|(name, _)| name).or_else(|| {
+                    [".yaml", ".yml", ".json"]
+                        .iter()
+                        .find_map(|extension| below.strip_suffix(*extension))
+                })
+            })
             .collect();
         let mut found = Vec::new();
         for name in names {
