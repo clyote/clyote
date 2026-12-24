@@ -1,4 +1,5 @@
 //! `clyote reset`: give up what was committed, so that it can be read again.
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Subcommand;
@@ -16,6 +17,8 @@ pub(crate) struct ResetArgs {
 #[derive(Subcommand)]
 enum ResetCommand {
     /// Clear the state of exactly one stream and release its committed identity.
+    ///
+    /// It always needs the stream: name it as PIPELINE.STREAM.
     State {
         #[command(flatten)]
         name: PipelineName,
@@ -32,18 +35,48 @@ pub(crate) fn run(args: ResetArgs, json: bool) -> ExitCode {
         .apply_to(&mut args.pipeline, taken, COMMAND, json)
         .and_then(|()| pipeline_arg::require(args.pipeline.clone(), COMMAND))
     {
-        Ok(_) => match args.given.take() {
+        Ok(pipeline) => match args.given.take() {
             Some(stream) => {
                 args.stream = stream;
                 state::reset_state(args)
             }
-            None => {
-                let cli = clyote_core::product::command::CLI;
-                let message =
-                    format!("`{cli} reset state` needs a stream: name it as PIPELINE.STREAM.");
-                Refused::Said(message).print(json)
-            }
+            None => Refused::Said(needs_stream(COMMAND, &name, &pipeline)).print(json),
         },
         Err(code) => code,
+    }
+}
+
+/// What `repair` and `reset state` answer when no stream is named: the form to write, with the
+/// streams of the Pipeline.
+pub(super) fn needs_stream(command: &str, name: &PipelineName, path: &Path) -> String {
+    let document = clyote_core::read_document_value(path, "pipeline").unwrap_or_default();
+    let pipeline = name
+        .values()
+        .into_iter()
+        .next()
+        .filter(|word| !word.contains(['/', '.']))
+        .or_else(|| document["id"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| "PIPELINE".to_owned());
+    let streams: Vec<String> = document["streams"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|stream| {
+            let name = stream["name"].as_str()?;
+            Some(
+                stream["namespace"]
+                    .as_str()
+                    .map_or_else(|| name.to_owned(), |space| format!("{space}/{name}")),
+            )
+        })
+        .collect();
+    let cli = clyote_core::product::command::CLI;
+    let form = format!("`{cli} {command}` needs a stream: name it as PIPELINE.STREAM");
+    match streams.first() {
+        Some(first) => format!(
+            "{form}, such as `{pipeline}.{first}`. The streams of `{pipeline}`: {}.",
+            streams.join(", ")
+        ),
+        None => format!("{form}."),
     }
 }

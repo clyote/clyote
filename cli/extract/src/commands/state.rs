@@ -14,13 +14,7 @@ pub(crate) struct ResetStateArgs {
     #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     /// The stream to reset: its name, or `namespace/name` for a stream with a namespace.
-    #[arg(
-        long = "stream",
-        id = "stream",
-        value_name = "STREAM",
-        required_unless_present_any = ["select", "name"],
-        hide = true
-    )]
+    #[arg(long = "stream", id = "stream", value_name = "STREAM", hide = true)]
     pub(crate) given: Option<String>,
     /// The stream named, by `--stream` or as PIPELINE.STREAM.
     #[arg(skip)]

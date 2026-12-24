@@ -206,6 +206,8 @@ enum Command {
     /// write. It reads all of each table it names, or refuses.
     Query(QueryArgs),
     /// Extract a past period of a stream again.
+    ///
+    /// It needs the stream, as PIPELINE.STREAM; only `--abandon` takes the pipeline alone.
     Repair(Box<RepairArgs>),
     /// Give up committed state, so that data is read again.
     Reset(ResetArgs),

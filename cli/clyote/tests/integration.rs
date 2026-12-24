@@ -14,6 +14,10 @@ mod stages;
 #[path = "history_index_remove.rs"]
 mod history_index_remove;
 
+#[cfg(all(feature = "ops", feature = "localfs"))]
+#[path = "argument_refusals.rs"]
+mod argument_refusals;
+
 #[cfg(feature = "localfs")]
 #[path = "unreachable_host.rs"]
 mod unreachable_host;

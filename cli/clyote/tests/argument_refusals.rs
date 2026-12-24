@@ -1,0 +1,97 @@
+//! What a command line that cannot run is answered: the exit code and the words, before any
+//! request.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
+
+/// A bundle with one pipeline of two streams whose host is never reached.
+fn bundle(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("argument-refusals-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (relative, text) in [
+        (
+            "manifests/shop/manifest.yaml",
+            "api_version: clyote/v1
+kind: manifest
+id: shop
+version: 0.1.0
+base_url: https://nothing-here.invalid/
+check: {stream_names: [orders]}
+streams:
+  - name: orders
+    path: orders
+    records_path: []
+    schema: {type: object, properties: {id: {type: integer}}}
+  - name: customers
+    path: customers
+    records_path: []
+    schema: {type: object, properties: {id: {type: integer}}}
+",
+        ),
+        (
+            "pipelines/shop/pipeline.yaml",
+            "api_version: clyote/v1
+kind: pipeline
+id: shop
+source:
+  manifest: shop
+destination:
+  manifest: local
+  config:
+    path: data
+    format: jsonl
+output:
+  write_mode: append
+streams:
+  - name: orders
+    sync_mode: full_refresh
+  - name: customers
+    sync_mode: full_refresh
+",
+        ),
+    ] {
+        let path = dir.join(relative);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("directory");
+        std::fs::write(path, text).expect("write");
+    }
+    dir
+}
+
+/// The exit code and everything the command printed.
+fn answer(dir: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let output = Command::new(BINARY)
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the command runs");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.code(), text)
+}
+
+#[test]
+fn repair_and_reset_without_a_stream_say_the_form_and_the_streams() {
+    let dir = bundle("stream");
+    for args in [
+        &["reset", "state", "--yes"][..],
+        &["reset", "state", "shop", "--yes"],
+        &["repair", "--plan"],
+        &["repair", "shop", "--plan"],
+    ] {
+        let (code, text) = answer(&dir, args);
+        assert_eq!(code, Some(64), "{args:?}: {text}");
+        assert!(
+            text.contains("needs a stream: name it as PIPELINE.STREAM, such as `shop.orders`."),
+            "{args:?}: {text}"
+        );
+        assert!(text.contains("orders, customers"), "{args:?}: {text}");
+        assert!(!text.contains("--stream"), "{args:?}: {text}");
+    }
+}
