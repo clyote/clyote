@@ -22,8 +22,8 @@ otel = ["clyote-runtime/otel"]
 otel-otlp = ["otel", "clyote-runtime/otel-otlp"]
 
 [dependencies]
-clyote-core = { path = "../../core/core", version = "=0.3.2" }
-clyote-runtime = { path = "../../core/runtime", version = "=0.3.2", default-features = false }
+clyote-core = { path = "../../core/core", version = "=0.3.3" }
+clyote-runtime = { path = "../../core/runtime", version = "=0.3.3", default-features = false }
 clap.workspace = true
 serde_json.workspace = true
 # The origin of an address a destination sets, as the client that sends to it reads it.
