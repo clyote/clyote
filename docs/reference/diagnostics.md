@@ -31,11 +31,11 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-API-BUDGET-MATCHER-UNSUPPORTED` | An API budget request matcher declares a field or value outside its supported subset. | Declare only a method token, an https url_base origin, a url_path_pattern, literal params and headers, and a weight from 1 to 1000000000. |
+| `CLY-API-BUDGET-MATCHER-UNSUPPORTED` | An API budget request matcher declares a field or value outside its supported subset. | Declare only a method token, an https url_base origin, a path_pattern, literal params and headers, and a weight from 1 to 1000000000. |
 | `CLY-API-BUDGET-POLICY-INVALID` | An API budget policy has an unsupported type, or an invalid period, call limit, rate, or matcher weight. | Use a supported policy type with a valid period and call limit, and keep every matcher weight at or below its limit. |
-| `CLY-API-BUDGET-REGEX-INVALID` | An API budget url_path_pattern does not compile within Clyote's limits, or uses look-around or backreferences. | Use a url_path_pattern of at most 512 bytes that the Rust regex engine compiles, without look-around or backreferences. |
+| `CLY-API-BUDGET-REGEX-INVALID` | An API budget path_pattern does not compile within Clyote's limits, or uses look-around or backreferences. | Use a path_pattern of at most 512 bytes that the Rust regex engine compiles, without look-around or backreferences. |
 | `CLY-API-BUDGET-TEMPLATE-UNSUPPORTED` | An API budget rate limit or matcher weight template reads a clock, stream, or secret value, or does not render to a positive integer. | Build the template from non-secret pipeline config only, so that it renders to a positive integer. |
-| `CLY-API-BUDGET-UNSUPPORTED` | The api_budget block is not an RequestBudget within its policy, header name, and status code limits. | Set api_budget to an RequestBudget with at most 64 policies, and no field other than the supported ones. |
+| `CLY-API-BUDGET-UNSUPPORTED` | The api_budget block is outside its limits for policies, header names or status codes, or has a field it does not take. | Give at most 64 policies and 64 rate_limit_statuses, header names that are tokens, and no other field. |
 
 ## append
 

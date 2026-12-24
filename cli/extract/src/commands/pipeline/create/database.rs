@@ -67,6 +67,32 @@ pub(super) fn example_note(kind: &str, document: &Value, manifest: &Path) -> Opt
 }
 
 /// Whether the values of the type choose between whole tables and only changes.
+/// A streaming stream, such as a webhook, is read incrementally and no other way: that is its mode
+/// when neither `--mode` nor a `NAME:MODE` chose one.
+pub(super) fn read_streaming_incrementally(
+    document: &Value,
+    requests: &[String],
+    mode: Option<&str>,
+    chosen: &mut [Chosen],
+) {
+    if mode.is_some() || requests.iter().any(|request| request.contains(':')) {
+        return;
+    }
+    let streaming = |name: &str| {
+        document["streams"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|stream| stream["name"] == name && stream.get("streaming").is_some())
+    };
+    for item in chosen
+        .iter_mut()
+        .filter(|item| streaming(&item.stream.name))
+    {
+        item.mode = "incremental".to_owned();
+    }
+}
+
 pub(super) fn offers_changes(schema: &Value) -> bool {
     schema["properties"]["replication_method"]["enum"]
         .as_array()

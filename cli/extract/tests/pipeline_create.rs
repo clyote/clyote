@@ -1084,6 +1084,33 @@ fn a_database_password_nobody_gave_is_written_as_a_reference_to_fill() {
     }
 }
 
+/// A webhook stream is read incrementally and no other way, so `create pipeline` writes that mode
+/// without being told.
+#[test]
+fn a_webhook_source_is_read_incrementally_without_being_told() {
+    let workspace = Workspace::new();
+    workspace.manifest(
+        "hooks",
+        "api_version: clyote/v1\nkind: manifest\nid: hooks\nversion: 0.1.0\nbase_url: https://api.example.test/\nauth: {type: none}\nconfig_schema:\n  type: object\n  additionalProperties: false\n  required: [signing_secret]\n  properties:\n    signing_secret: {type: string, secret: true}\nstreams:\n  - name: readings\n    schema: {type: object, properties: {sequence: {type: integer}}}\n    streaming:\n      form: webhook\n      records_path: [readings]\n      batch: {max_records: 500, window_seconds: 5}\n      max_event_bytes: 262144\n      max_duration_seconds: 3600\n      webhook:\n        path: /hooks/readings\n        position_field: [sequence]\n        auth: {scheme: hmac, secret: \"{{ config.signing_secret }}\", header: X-Example-Signature, algorithm: sha256, encoding: hex}\n",
+    );
+    success(&workspace.create(&[
+        "readings",
+        "--source",
+        "hooks",
+        "--destination",
+        "local",
+        "--destination-value",
+        "path=data",
+        "--destination-value",
+        "format=parquet",
+        "--yes",
+    ]));
+    let pipeline = workspace.repo().join("pipelines/readings/pipeline.yaml");
+    let written = std::fs::read_to_string(&pipeline).unwrap();
+    assert!(written.contains("sync_mode: incremental"), "{written}");
+    assert!(written.contains("write_mode: append"), "{written}");
+}
+
 /// What a shipped source is created with: the values its manifest requires, a user and a password
 /// where it takes them, and for a source type one table where the manifest declares none.
 fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {

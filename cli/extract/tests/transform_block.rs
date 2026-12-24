@@ -347,3 +347,44 @@ fn a_pipeline_with_a_refused_stage_does_not_read_as_valid() {
         }
     }
 }
+
+/// A stage over a `files` source is loaded under the stage's id: the line of a valid Pipeline
+/// still calls it by its own.
+#[cfg(all(unix, feature = "files"))]
+#[test]
+fn a_pipeline_over_files_with_a_stage_keeps_its_own_name() {
+    let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("transform-in-place-name");
+    let dir = bundle.join("pipelines/surveys");
+    std::fs::create_dir_all(dir.join("sql")).expect("create the test directory");
+    std::fs::create_dir_all(bundle.join("manifests/origin")).expect("create the manifest folder");
+    std::fs::write(
+        bundle.join("manifests/origin/manifest.yaml"),
+        "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: surveys\n    path: gs://raw-bucket/surveys/\n    primary_key: [leg_id]\n    columns:\n      - {name: leg_id, type: string, nullable: false}\n",
+    )
+    .expect("write the manifest");
+    std::fs::write(dir.join("sql/readings.sql"), "SELECT leg_id FROM surveys\n")
+        .expect("write the SQL");
+    let pipeline = dir.join("pipeline.yaml");
+    std::fs::write(
+        &pipeline,
+        "api_version: clyote/v1\nkind: pipeline\nid: surveys\nsource:\n  manifest: origin\ndestination:\n  manifest: gcs\n  config:\n    bucket: derived-bucket\n    format: parquet\nstreams:\n  - name: surveys\n    sync_mode: incremental\ntransform:\n  c:\n    inputs:\n      - stream: surveys\n    outputs:\n      readings:\n        sql: sql/readings.sql\n        primary_key: [leg_id]\n        schema:\n          type: object\n          properties:\n            leg_id: {type: string}\n          required: [leg_id]\n",
+    )
+    .expect("write the pipeline document");
+    let output: Output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["validate", "pipeline"])
+        .arg(&pipeline)
+        .env(
+            clyote_core::product::env::TRANSFORM_BIN,
+            accepting(&pipeline, clyote_core::product::command::TRANSFORM),
+        )
+        .output()
+        .expect("run the Clyote CLI");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(stdout.starts_with("Pipeline surveys is valid."), "{stdout}");
+}

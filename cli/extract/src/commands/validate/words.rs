@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::pipeline_arg::{
     PipelineName, Places, Selection, Selector, Takes, declared_kind, is_file_spelling,
-    name_to_file, say_old, select, shell_word, split,
+    name_to_file, required_message, say_old, select, shell_word, split,
 };
 
 use super::{
@@ -185,6 +185,10 @@ fn pipeline_word(name: PipelineName, json: bool, mut stage: Option<String>) -> R
             return Err(no_pipeline(&places, &name, &names, json));
         }
     }
+    // With several and none named, the answer is the one of `validate manifest`: a usage error.
+    if name.values().is_empty() && matches!(select(&places, None), Selection::Several(_)) {
+        return Err(usage(required_message(&places), json));
+    }
     let mut pipeline = None;
     let taken = Takes::Stage(&mut stage);
     name.choose_into(&mut pipeline, taken, "validate pipeline", json)
@@ -319,8 +323,11 @@ fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
             format!("no manifest named `{id}`.{}", found("Manifests", &listed))
         }
     };
-    let listed: Vec<&str> = pipelines.keys().map(String::as_str).collect();
-    message.push_str(&found("Pipelines", &listed));
+    // A shipped manifest is described by `show`: the pipelines here say nothing of it.
+    if crate::commands::source::shipped(id).is_none() {
+        let listed: Vec<&str> = pipelines.keys().map(String::as_str).collect();
+        message.push_str(&found("Pipelines", &listed));
+    }
     if pipelines.contains_key(id) {
         message.push_str(&format!(
             " There is a pipeline of that name: `{CLI} validate pipeline {id}`."

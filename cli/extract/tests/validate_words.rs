@@ -242,7 +242,7 @@ fn a_stage_is_of_one_pipeline() {
     project.pipeline("users");
 
     let several = project.run(&["validate", "--stage", "clean"]);
-    assert_eq!(several.code, Some(2), "{}", several.all());
+    assert_eq!(several.code, Some(64), "{}", several.all());
     assert!(
         several
             .stderr
@@ -280,6 +280,38 @@ fn the_former_pipeline_option_beside_a_selection_is_refused() {
             refused.all()
         );
     }
+}
+
+/// With several and none named, `validate pipeline` and `validate manifest` answer alike, and a
+/// shipped manifest is not answered with the pipelines of the bundle.
+#[test]
+fn several_and_none_named_is_a_usage_error_for_both_words() {
+    let project = Project::empty();
+    project.pipeline("orders");
+    project.pipeline("users");
+    project.manifest("catalog");
+    for arguments in [
+        &["validate", "pipeline"][..],
+        &["validate", "pipeline", "--json"],
+        &["validate", "manifest"],
+    ] {
+        let refused = project.run(arguments);
+        assert_eq!(refused.code, Some(64), "{arguments:?}: {}", refused.all());
+        assert!(refused.stdout.is_empty(), "{}", refused.all());
+        assert!(refused.stderr.contains("orders") || arguments[1] == "manifest");
+        assert!(
+            !refused.stderr.contains("In the pipeline file"),
+            "{}",
+            refused.all()
+        );
+    }
+    let shipped = project.run(&["validate", "manifest", "github"]);
+    assert_eq!(shipped.code, Some(64), "{}", shipped.all());
+    assert!(
+        !shipped.stderr.contains("Pipelines found"),
+        "{}",
+        shipped.all()
+    );
 }
 
 #[test]

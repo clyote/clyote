@@ -92,7 +92,7 @@ The database runs the condition, in every read of the stream, so the other rows 
 
 **What you can write.** One condition in the SQL of the source: column names, values, comparisons, `AND`, `OR`, `NOT`, `IN`, `BETWEEN`, `LIKE`, `IS NULL`, `CASE`, `CAST` and a short list of plain functions, such as `lower`, `coalesce` and `now`. Text goes in single quotes. A subquery, a second statement, a comment, a placeholder, a backslash and a `table.column` name are refused with `CLY-WHERE-INVALID`, and the message names the rule. For more than that, read from a view.
 
-**With a cursor.** An incremental stream does not go back. A row that starts to match after the cursor passed it is not read, so if the condition is on a column that changes, use a cursor that moves with it, such as `updated_at`. After you change `where`, reset the state of the stream to read the older rows: `clyote reset state orders --stream orders`. A run that resumes a cursor under a `where` prints this as a warning.
+**With a cursor.** An incremental stream does not go back. A row that starts to match after the cursor passed it is not read, so if the condition is on a column that changes, use a cursor that moves with it, such as `updated_at`. After you change `where`, reset the state of the stream to read the older rows: `clyote reset state orders.orders`. A run that resumes a cursor under a `where` prints this as a warning.
 
 **Rows already written.** A row that stops matching is not read again, and is not removed from the destination: only a write that replaces the table (`write_mode: overwrite`) leaves it out.
 

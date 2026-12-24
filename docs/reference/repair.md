@@ -241,7 +241,7 @@ the command is refused with exit 64 and nothing is read or written.
 
 Run extracts and commits. `--from`, `--to` and `--step` are required, and so is `--dedup` for an `append` stream whose
 default you do not want: copy the arguments from the plan's `run_arguments`, which lists `--dedup` for an `append`
-stream and leaves it out for an `append_deduped` one. The same pipeline, `--stream`, `--from`, `--to` and
+stream and leaves it out for an `append_deduped` one. The same pipeline, stream, `--from`, `--to` and
 `--dedup` name the same repair, so the same command continues it. A different range or deduplication is a different
 repair. `--step` may change
 between runs of one repair; the next window starts at the last committed boundary.

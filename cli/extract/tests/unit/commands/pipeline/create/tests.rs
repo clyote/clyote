@@ -394,6 +394,16 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
         text.contains("manifests/tickets/manifest.yaml  the source"),
         "{text}"
     );
+    // The project had the manifest: it is used, and only the Pipeline is said to be written.
+    let steps = summary_steps(&done);
+    let line_of = |path: &str| steps.lines().find(|line| line.contains(path)).unwrap();
+    let manifest = line_of("manifests/tickets/manifest.yaml");
+    assert!(manifest.contains("Uses"), "{steps}");
+    assert!(!manifest.contains("Wrote"), "{steps}");
+    assert!(
+        line_of("pipelines/support/pipeline.yaml").contains("Wrote"),
+        "{steps}"
+    );
     assert!(
         text.contains("pipelines/support/pipeline.yaml  connects tickets to local"),
         "{text}"

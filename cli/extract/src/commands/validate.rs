@@ -341,11 +341,9 @@ fn refusal_text(failure: &clyote_core::ValidationFailure) -> String {
 /// `destination` blocks away, so the names they give are read from the document as written. A
 /// destination is named only when the load checked one.
 fn checked_line(pipeline: Option<&Path>, loaded: &clyote_core::ValidatedConfiguration) -> String {
-    let written = super::selected_pipeline(pipeline)
-        .ok()
-        .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok());
+    let written = written_document(pipeline);
     let manifest_of = |block: &str| written.as_ref()?.get(block)?.get("manifest")?.as_str();
-    let id = &loaded.pipeline_id;
+    let id = written_id(written.as_ref(), loaded);
     let Some(source) = manifest_of("source") else {
         return format!("Pipeline {id} is valid.");
     };
@@ -358,6 +356,24 @@ fn checked_line(pipeline: Option<&Path>, loaded: &clyote_core::ValidatedConfigur
     }
     let destination = manifest_of("destination").unwrap_or(&loaded.destination_type);
     format!("Pipeline {id} is valid. Source {source} and destination {destination} are valid too.")
+}
+
+/// The Pipeline document as written.
+fn written_document(pipeline: Option<&Path>) -> Option<serde_json::Value> {
+    super::selected_pipeline(pipeline)
+        .ok()
+        .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok())
+}
+
+/// The id of the Pipeline as its file writes it. The load of a stage over a `files` or `view`
+/// source gives the Pipeline the stage's id, which no person calls it by.
+fn written_id<'a>(
+    written: Option<&'a serde_json::Value>,
+    loaded: &'a clyote_core::ValidatedConfiguration,
+) -> &'a str {
+    written
+        .and_then(|document| document["id"].as_str())
+        .unwrap_or(&loaded.pipeline_id)
 }
 
 /// The digests of what was checked: what a deployment pins, and what a person at a terminal asks
@@ -511,7 +527,11 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
         }) => {
             let stages = stages();
             if stages.refused.is_some() {
-                println!("Pipeline {} is not valid.", loaded.pipeline_id);
+                let written = written_document(pipeline);
+                println!(
+                    "Pipeline {} is not valid.",
+                    written_id(written.as_ref(), &loaded)
+                );
                 return stages.say(resolved.as_deref(), Passed::Stdout);
             }
             println!("{}", said("Pipeline", &checked_line(pipeline, &loaded)));
