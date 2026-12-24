@@ -37,7 +37,8 @@ struct ReportWithNotices<'a> {
     /// Present only when the destination keeps no record a changed `protect` is compared with.
     #[serde(skip_serializing_if = "Option::is_none")]
     protect_notice: Option<String>,
-    /// Present only when the declared formats of a cursor show records lost or written again.
+    /// Present only when the declared formats of a cursor show records lost or written again, or
+    /// when no place for the control records is given.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<String>,
     /// The targets of `notify`: the secret reference and the events of each.
@@ -120,6 +121,25 @@ fn experimental_report(destination_type: &str) -> Option<serde_json::Value> {
 fn insecure_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde_json::Value> {
     let hosts = loaded.plan.insecure_http_hosts().entries();
     (!hosts.is_empty()).then(|| super::insecure_transport::report(&hosts))
+}
+
+/// The warnings of `loaded`: those of its cursor formats, then the missing place of its control
+/// records. `CLYOTE_CONTROL_BUCKET` may be set only where the run happens, so this is no refusal.
+fn load_warnings(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> {
+    let mut warnings = cursor_warnings(loaded);
+    if clyote_core::destinations::control_place_missing(
+        &loaded.destination_type,
+        &loaded.destination_bytes,
+        std::env::var(clyote_core::product::env::CONTROL_BUCKET)
+            .ok()
+            .as_deref(),
+    ) {
+        warnings.push(
+            "No place for the control records is given: write a `control` block, or set CLYOTE_CONTROL_BUCKET where it runs (CLY-CONTROL-PLACE-REQUIRED)."
+                .to_owned(),
+        );
+    }
+    warnings
 }
 
 /// The `interval_warning` block of the JSON report, when `interval_seconds < deadline_seconds`.
@@ -460,7 +480,7 @@ impl Checked {
             && loaded.plan.interval_shorter_than_deadline().is_none()
             && !is_experimental(&loaded.destination_type)
             && loaded.plan.protection().is_empty()
-            && cursor_warnings(loaded).is_empty()
+            && load_warnings(loaded).is_empty()
     }
 
     /// Whether `validate pipeline` says more of it than that it is valid.
@@ -485,7 +505,7 @@ impl Checked {
             kept_rows_notice: self.kept.clone(),
             protected: super::protected::streams(loaded),
             protect_notice: super::protected::unrecorded(loaded),
-            warnings: cursor_warnings(loaded),
+            warnings: load_warnings(loaded),
             notify_notice: super::notify::unrecorded(&self.document, loaded),
             notify: self.notify.clone(),
             settings: self.settings.as_ref().map(sources::Sources::json),
@@ -562,7 +582,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
                     .unwrap_or_default(),
             ]
             .concat();
-            let warnings = cursor_warnings(&loaded);
+            let warnings = load_warnings(&loaded);
             let report = loaded.report;
             clyote_runtime::outln!("{} selected.", counted(report.selected_streams, "stream"));
             clyote_runtime::outln!("Source type: {}", report.source_type);

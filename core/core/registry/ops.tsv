@@ -35,6 +35,7 @@ commit_outcome_unknown	commit	clyote-ops	The commit may have landed, but its res
 commit_pointer_too_large	commit	clyote-ops	The control pointer would exceed its size limit.	Reduce the streams or retained history of the pipeline; see the commit pointer archive guide.
 compaction_busy	flat-parts	clyote-ops	Another operation holds the compaction lease.	Wait for the active compaction to finish before retrying.
 configuration_invalid	configuration	clyote-ops	The selected configuration failed validation.	Run clyote validate against the same pipeline and fix the diagnostics.
+control_bucket_invalid	control	clyote-ops	The value of CLYOTE_CONTROL_BUCKET is not a valid Cloud Storage bucket name.	Set CLYOTE_CONTROL_BUCKET to the name of the bucket alone, with no gs:// and no path.
 control_state_invalid	control	clyote-ops	The control state could not be validated.	Check the selected control location and investigate pointer or manifest integrity.
 databricks_column_mapping_required	migrate	clyote-ops	A Databricks table has no column mapping, so Delta cannot rename its column and the migration stops before it changes any table.	Enable column mapping on each table as the output says, after checking its readers, then run clyote ops migrate again.
 day_too_large	flat-parts	clyote-ops	A day exceeded the compaction byte limit.	Review the day's size and increase the compaction byte limit if appropriate.

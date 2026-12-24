@@ -261,6 +261,13 @@ pub fn open_control(
         &request.loaded.destination_type,
         &request.loaded.destination_bytes,
     );
+    if super::control_place_missing(
+        &request.loaded.destination_type,
+        &request.loaded.destination_bytes,
+        request.configured_bucket.as_deref(),
+    ) {
+        return Err(ControlOpenError::Invalid(super::CONTROL_PLACE_REQUIRED));
+    }
     if registration.contract.supports_control_store() {
         // A type whose runs name a control bucket opens the place its `control` block names
         // instead. An object store opens its own, which holds the data, and routes the records.

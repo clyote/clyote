@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1014 codes in 118 families.
+1016 codes in 118 families.
 
 ## adapter
 
@@ -284,6 +284,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-CONTROL-DESTINATION-UNSUPPORTED` | This destination commits its rows and the commit pointer in one transaction, so it takes no control block. | Remove the control block and control_secret. |
 | `CLY-CONTROL-LOCATION-INVALID` | The control block of a destination cannot be used as written. | Name a gcs, s3 or azure_blob bucket, or postgres, with the settings that store needs. |
 | `CLY-CONTROL-MOVED` | The control records are not where the document points or not there any more, or those found are not of the data beside it. | Do what the line above says: it names the settings to write, or how to start from the beginning. No command moves records. |
+| `CLY-CONTROL-PLACE-REQUIRED` | This destination holds rows only and no place for the control records is given. | Write a `control` block with a gcs, s3 or azure_blob bucket, or postgres, in the destination, or set CLYOTE_CONTROL_BUCKET. |
+| `control_bucket_invalid` | The value of CLYOTE_CONTROL_BUCKET is not a valid Cloud Storage bucket name. | Set CLYOTE_CONTROL_BUCKET to the name of the bucket alone, with no gs:// and no path. |
 | `control_state_invalid` | The control state could not be validated. | Check the selected control location and investigate pointer or manifest integrity. |
 | `lease_lost` | The operation lost its control-store lease. | Check for a concurrent operation and retry once the pipeline is idle. |
 | `lease_policy_invalid` | The configured lease policy is invalid. | Check the lease duration and renewal settings. |

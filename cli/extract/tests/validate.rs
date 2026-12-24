@@ -270,13 +270,41 @@ fn bigquery_project_validates_and_run_serve_require_control_bucket_before_cloud_
         b"api_version: clyote/v1\nsource: {id: test, manifest: source.yaml}\npipeline: pipeline.yaml\ndestination: {type: bigquery, config: bigquery.yaml}\n",
     );
 
-    let validate =
-        project_args::command(&["validate", "--project", project.to_str().unwrap(), "--json"])
+    // Offline, the variable may be set only where the run happens: a warning, not a refusal.
+    for (configured, warned) in [(None, true), (Some("control-bucket"), false)] {
+        let mut command =
+            project_args::command(&["validate", "--project", project.to_str().unwrap(), "--json"]);
+        command.env_remove("CLYOTE_CONTROL_BUCKET");
+        if let Some(bucket) = configured {
+            command.env("CLYOTE_CONTROL_BUCKET", bucket);
+        }
+        let validate = command
             .output()
             .expect("validate the BigQuery project offline");
-    assert_eq!(validate.status.code(), Some(0));
-    let report: Value = serde_json::from_slice(&validate.stdout).unwrap();
-    assert_eq!(report["selected_streams"], 1);
+        assert_eq!(validate.status.code(), Some(0));
+        let report: Value = serde_json::from_slice(&validate.stdout).unwrap();
+        assert_eq!(report["selected_streams"], 1);
+        assert_eq!(
+            report["warnings"]
+                .to_string()
+                .contains("CLY-CONTROL-PLACE-REQUIRED"),
+            warned,
+            "{report}"
+        );
+    }
+
+    let missing = project_args::command(&["run", "--project", project.to_str().unwrap(), "--json"])
+        .env_remove("CLYOTE_CONTROL_BUCKET")
+        .output()
+        .expect("reject BigQuery execution with no place for its control records");
+    assert_eq!(missing.status.code(), Some(2));
+    let diagnostic: Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(diagnostic["code"], "CLY-CONTROL-PLACE-REQUIRED");
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("Action: Write a `control` block"),
+        "{}",
+        String::from_utf8_lossy(&missing.stderr)
+    );
 
     let run = project_args::command(&["run", "--project", project.to_str().unwrap(), "--json"])
         .env("CLYOTE_CONTROL_BUCKET", "bad bucket")

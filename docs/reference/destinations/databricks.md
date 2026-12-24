@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control store. `ops clean`: no. `repartition`: no. |
 | Required settings | `host`, `warehouse_id`, `catalog`, `target_schema`, `staging_bucket`, `staging_prefix` |
 | Against a live service | Tested against recorded statements only. Never run against a Databricks workspace. |
 
@@ -43,11 +43,23 @@ The `destination` block of the Pipeline (`manifest: databricks`) holds the pipel
 | `nested_type` | no | `string` (default): objects and arrays are JSON text. `variant`: they are `VARIANT`. |
 | `reject_empty_overwrite` | no | `true` makes a run that produced no records fail, so an overwrite never empties a table. Default `true`. Set `false` to allow an empty replacement. |
 
-The runtime also needs the pipeline's control bucket (`control_bucket`). A run without it is refused with `control_bucket_required`.
 
 Secrets are read through the secret port. Clyote never writes their values into a document, a log or a run record. A run records the version of each secret it used, so a recovery reads the same version.
 
-A `control` block can keep the control records in another place: see [Control records in another place](README.md#control-records-in-another-place).
+### Where the control records are
+
+Rows go to Databricks. The control records (cursors, commit pointer, run records) do not: they are kept in a bucket (`gcs`, `s3` or `azure_blob`) or in PostgreSQL. The one thing of Clyote beside the target tables is the [control row](#run-order-and-crash-points) that guards a publication. Name the place in a `control` block of the destination, or name a Cloud Storage bucket in `CLYOTE_CONTROL_BUCKET`. Without either, a run is refused with `CLY-CONTROL-PLACE-REQUIRED`.
+
+```yaml
+destination:
+  manifest: databricks
+  config:
+    control:
+      type: gcs
+      bucket: acme-control
+```
+
+The fragment shows the `control` block only; the settings above are still required. For `postgres`, write `type: postgres` with the settings of a [control location in PostgreSQL](pubsub.md#a-control-location-in-postgresql). See [Control records in another place](README.md#control-records-in-another-place).
 
 ### Authentication
 
@@ -98,7 +110,7 @@ The run claims the control row (`committed = false`), runs one journaled stateme
 
 ## Run order and crash points
 
-The commit pointer, intents and terminal records live in the control bucket. The warehouse holds only the control row and the target tables.
+The commit pointer, intents and terminal records live in the control store, called the control bucket below. The warehouse holds only the control row and the target tables.
 
 Before a target table is touched, the control row is compared with the control records. A row of a committed run over control records that hold no commit, and control records that have appended to a table with no committed run in the warehouse, are refused with `CLY-CONTROL-MOVED`: the run would append every row again, or two copies of a project use one `control` place. Write the control place the pipeline ran with, or give each copy its own `prefix` or pipeline id. If you dropped the control table and the target tables on purpose, run `clyote reset state` for the stream.
 
@@ -117,7 +129,7 @@ Before a target table is touched, the control row is compared with the control r
 
 ## Limits
 
-- **Staging and control need buckets.** A run needs the staging bucket and the control bucket. The control bucket must be a valid Cloud Storage bucket name.
+- **Staging needs a bucket, and control a place.** A run needs the staging bucket and a [place for the control records](#where-the-control-records-are). A `CLYOTE_CONTROL_BUCKET` that is not a valid Cloud Storage bucket name is refused with `control_bucket_invalid`.
 - **Result size.** Every statement returns inline JSON, with no chunked results. A response over 8 MiB is refused. A result that the service splits into chunks is refused with `CLY-DATABRICKS-RESPONSE`.
 - **Statement size.** A statement text over 900,000 bytes is refused before submission. A `COPY INTO` names at most 1,000 files. Stage files are loaded in groups of that size.
 - **Polling.** A statement is polled every 250 ms with `wait_timeout` set to zero. At the run's deadline or on cancellation, Clyote cancels the statement and reports the outcome as unknown.

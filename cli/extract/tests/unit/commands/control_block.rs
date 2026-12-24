@@ -202,3 +202,33 @@ fn the_control_of_settings_yaml_reaches_a_loaded_pipeline_that_names_none() {
     let refused = codes(load_pipeline(Some(&pipeline)));
     assert_eq!(refused, ["CLY-CONTROL-LOCATION-INVALID"]);
 }
+
+#[cfg(all(feature = "http", feature = "gcs", feature = "bigquery"))]
+#[test]
+fn a_warehouse_with_no_place_for_its_control_records_says_so() {
+    use clyote_core::destinations::{CONTROL_PLACE_REQUIRED, ControlOpenError, ControlRequest};
+    let loaded = bigquery("").expect("a control block is not required to load");
+    for configured in [None, Some(String::new())] {
+        assert_eq!(
+            pipeline_control_bucket(&loaded, configured.clone()),
+            Err(CONTROL_PLACE_REQUIRED)
+        );
+        // What `status`, `reset state`, `ops history` and `repair` open the records through.
+        let mut secrets = clyote_runtime::composition::LazySecrets::default();
+        let opened = clyote_core::destinations::open_control(ControlRequest {
+            loaded: &loaded,
+            secrets: &mut secrets,
+            configured_bucket: configured,
+            access: clyote_core::destinations::ControlAccess::ReadOnly,
+        });
+        assert!(matches!(
+            opened,
+            Err(ControlOpenError::Invalid(CONTROL_PLACE_REQUIRED))
+        ));
+    }
+    // A value that is there and is no bucket name is invalid, not missing.
+    assert_eq!(
+        pipeline_control_bucket(&loaded, Some("bad bucket".to_owned())),
+        Err("control_bucket_invalid")
+    );
+}

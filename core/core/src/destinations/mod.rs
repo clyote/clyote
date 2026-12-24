@@ -12,10 +12,10 @@ pub use catalog::{
     CatalogEntry, catalog_entry, catalog_ids, repair_dedup_declared, stability_declared,
 };
 pub use control_place::{
-    CONTROL_CONFLICT, CONTROL_LOCATION_INVALID, CONTROL_NOT_TAKEN, DeclaredControl,
-    ROWS_AND_POINTER_TOGETHER, control_block_problem, control_block_refusal, control_bucket_for,
-    declared_control, declared_control_for_store, declared_place, declared_record_location,
-    note_declared_place, specify_control,
+    CONTROL_CONFLICT, CONTROL_LOCATION_INVALID, CONTROL_NOT_TAKEN, CONTROL_PLACE_REQUIRED,
+    DeclaredControl, ROWS_AND_POINTER_TOGETHER, control_block_problem, control_block_refusal,
+    control_bucket_for, control_place_missing, declared_control, declared_control_for_store,
+    declared_place, declared_record_location, note_declared_place, specify_control,
 };
 pub use external_control::{
     CONTROL_DATABASE_SCHEMA, CONTROL_FIELD, CONTROL_SECRET_FIELD, ControlLocation, ControlReceipt,

@@ -30,6 +30,9 @@ pub const CONTROL_CONFLICT: &str = "CLY-CONTROL-CONFLICT";
 /// The code of a `control` block on a destination that commits its rows and its pointer together.
 pub const CONTROL_NOT_TAKEN: &str = "CLY-CONTROL-DESTINATION-UNSUPPORTED";
 
+/// The code of a destination that needs a place for its control records and is given none.
+pub const CONTROL_PLACE_REQUIRED: &str = "CLY-CONTROL-PLACE-REQUIRED";
+
 /// Why a destination that commits its rows and its pointer in one transaction takes no `control`
 /// block.
 pub const ROWS_AND_POINTER_TOGETHER: &str = "This destination commits its rows and the commit pointer in one transaction, so the pointer cannot be kept elsewhere: remove the control block.";
@@ -55,6 +58,24 @@ pub fn declared_place(destination_type: &str, destination: &[u8]) -> Option<Cont
         .filter(|registration| registration.contract.takes_control_block())?;
     let document = super::destination_document(destination)?;
     ControlLocation::parse(&document).ok().flatten()
+}
+
+/// Whether a destination of `destination_type` keeps its control records in a place of its own and
+/// is given none: no `control` block, and no value of `CLYOTE_CONTROL_BUCKET` (`configured`). A
+/// value that is there but wrong is not a missing one.
+#[must_use]
+pub fn control_place_missing(
+    destination_type: &str,
+    destination: &[u8],
+    configured: Option<&str>,
+) -> bool {
+    super::registered(destination_type).is_some_and(|registration| {
+        registration
+            .contract
+            .configured_control_bucket_type()
+            .is_some()
+    }) && declared_place(destination_type, destination).is_none()
+        && configured.is_none_or(str::is_empty)
 }
 
 /// What is wrong with the `control` block of a destination whose type takes one: the code, the
