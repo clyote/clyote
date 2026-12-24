@@ -8,7 +8,7 @@ use std::{
 
 use clyote_core::destinations::signals;
 use clyote_core::execution::CancellationPort;
-use clyote_http::{HardenedOptions, hardened_blocking_client};
+use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
 use reqwest::blocking::{Client, Response};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -206,7 +206,8 @@ pub struct SqlApi {
 
 impl SqlApi {
     /// Build a client. Plain HTTP is allowed only with `https_only` off and a loopback host, which
-    /// is what the offline tests use.
+    /// is what the offline tests use. A workspace at a private address is reached, as through a
+    /// private link; a cloud metadata or link-local address is refused.
     pub(crate) fn new(
         host: url::Url,
         warehouse: String,
@@ -219,10 +220,15 @@ impl SqlApi {
         if !https_only && !loopback {
             return Err(SqlError::InvalidPlan);
         }
+        // Every request goes to this host. An address written there is judged here; the addresses
+        // of a name are judged when it resolves.
+        let egress = EgressPolicy::metadata_refused();
+        egress.check_url(&host).map_err(|_| SqlError::InvalidPlan)?;
         let mut options = HardenedOptions::https();
         options.https_only = https_only;
         options.never_retry = true;
         options.connect_timeout = Some(CONNECT_TIMEOUT);
+        options.egress = Some(egress);
         let client = hardened_blocking_client(&options).map_err(|_| SqlError::InvalidPlan)?;
         Ok(Self {
             client,

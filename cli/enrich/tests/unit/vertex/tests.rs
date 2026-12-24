@@ -435,3 +435,21 @@ fn the_host_named_is_the_host_the_requests_go_to() {
         "models.example"
     );
 }
+
+#[test]
+fn a_metadata_address_is_refused_before_a_client_is_built() {
+    struct Auth;
+    impl GoogleTokenPort for Auth {
+        fn access_token(
+            &mut self,
+            _: Duration,
+        ) -> Result<clyote_gcp_auth::BigQueryAccessToken, GoogleAuthError> {
+            clyote_gcp_auth::BigQueryAccessToken::from_value("example-private-token")
+        }
+    }
+    let mut model = VertexModel::loopback("http://127.0.0.1:8080", config(), Auth).unwrap();
+    model.root = "https://169.254.169.254/v1".into();
+    let error = model.generate(&request()).unwrap_err();
+    assert_eq!(error.kind, ModelErrorKind::Transport);
+    assert!(model.client.is_none());
+}

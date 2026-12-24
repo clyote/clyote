@@ -9,7 +9,7 @@
 use crate::catalog::{CatalogError, ClientAuth, CommitOutcome, IcebergCatalog, LoadedTable};
 use clyote_core::file_download::StorageClass;
 use clyote_core::object_failure;
-use clyote_http::{HardenedOptions, hardened_blocking_client};
+use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
 use reqwest::header::{CONTENT_TYPE, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 use std::fmt;
@@ -422,7 +422,8 @@ pub trait RequestSigner: Send + fmt::Debug {
 }
 
 /// The blocking reqwest port. Every request goes through the hardened builder in `clyote-http`:
-/// HTTPS only, no redirects, no proxy, no implicit decoding.
+/// HTTPS only, no redirects, no proxy, no implicit decoding. A catalog or a token endpoint at a
+/// private address is reached; a cloud metadata or link-local address is refused.
 #[derive(Default)]
 pub struct ReqwestCatalogHttp {
     client: Option<reqwest::blocking::Client>,
@@ -606,9 +607,16 @@ impl ReqwestCatalogHttp {
         if self.allow_loopback && !scheme_allowed(url) {
             return Err(CatalogError::Transport);
         }
+        // An address written in the URL is judged here; the addresses of a name are judged when
+        // it resolves.
+        let egress = EgressPolicy::metadata_refused();
+        if reqwest::Url::parse(url).is_ok_and(|url| egress.check_url(&url).is_err()) {
+            return Err(CatalogError::Transport);
+        }
         if self.client.is_none() {
             let options = HardenedOptions {
                 https_only: !self.allow_loopback,
+                egress: Some(egress),
                 ..HardenedOptions::https()
             };
             self.client =

@@ -1,6 +1,7 @@
 //! The egress policy: which destinations a client may reach. A private, link-local, metadata,
 //! loopback or local-name destination is refused unless the operator names its host. A metadata
-//! destination is refused even then.
+//! destination is refused even then. A client whose service may itself be on a private network
+//! takes [`EgressPolicy::metadata_refused`] instead.
 use std::{
     collections::BTreeSet,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -152,7 +153,8 @@ fn classify_v6(ip: Ipv6Addr) -> Option<RefusalReason> {
 }
 
 /// Which destinations a client may reach. `strict` refuses every non-public destination except
-/// the allowed hosts; `permissive` checks nothing and is for fixtures and debug builds.
+/// the allowed hosts; `metadata_refused` refuses the addresses no service is reached at;
+/// `permissive` checks nothing and is for fixtures and debug builds.
 #[derive(Clone, Debug)]
 pub struct EgressPolicy {
     mode: Mode,
@@ -162,6 +164,7 @@ pub struct EgressPolicy {
 enum Mode {
     Strict { allow: Arc<BTreeSet<String>> },
     PrivateOnly,
+    MetadataRefused,
     Permissive,
 }
 
@@ -188,6 +191,16 @@ impl EgressPolicy {
     pub fn private_only() -> Self {
         Self {
             mode: Mode::PrivateOnly,
+        }
+    }
+
+    /// Refuses a cloud metadata name or address and a link-local address, and nothing else: for
+    /// a client that sends a credential to a service whose address a person writes, which may be
+    /// a private endpoint, a host reached over a VPN or a server on the same machine. A private,
+    /// shared-space or loopback address and a local name pass.
+    pub fn metadata_refused() -> Self {
+        Self {
+            mode: Mode::MetadataRefused,
         }
     }
 
@@ -218,14 +231,20 @@ impl EgressPolicy {
         if clyote_core::is_metadata_host(&key) {
             return Err(EgressRefused(RefusalReason::Metadata));
         }
-        let Mode::Strict { allow } = &self.mode else {
+        let allow = match &self.mode {
+            Mode::Strict { allow } => allow,
             // A name is judged by the addresses it resolves to.
-            return match key.parse::<IpAddr>() {
-                Ok(ip) if !is_private_destination(ip) => {
-                    Err(EgressRefused(RefusalReason::NotPrivate))
-                }
-                _ => Ok(()),
-            };
+            Mode::MetadataRefused => {
+                return key.parse::<IpAddr>().map_or(Ok(()), refuse_link_local);
+            }
+            _ => {
+                return match key.parse::<IpAddr>() {
+                    Ok(ip) if !is_private_destination(ip) => {
+                        Err(EgressRefused(RefusalReason::NotPrivate))
+                    }
+                    _ => Ok(()),
+                };
+            }
         };
         if allow.contains(&key) {
             return Ok(());
@@ -254,11 +273,20 @@ impl EgressPolicy {
         {
             return Err(EgressRefused(RefusalReason::Metadata));
         }
-        let Mode::Strict { allow } = &self.mode else {
-            if addrs.iter().any(|addr| !is_private_destination(addr.ip())) {
-                return Err(EgressRefused(RefusalReason::NotPrivate));
+        let allow = match &self.mode {
+            Mode::Strict { allow } => allow,
+            Mode::MetadataRefused => {
+                for addr in &addrs {
+                    refuse_link_local(addr.ip())?;
+                }
+                return Ok(addrs);
             }
-            return Ok(addrs);
+            _ => {
+                if addrs.iter().any(|addr| !is_private_destination(addr.ip())) {
+                    return Err(EgressRefused(RefusalReason::NotPrivate));
+                }
+                return Ok(addrs);
+            }
         };
         if allow.contains(&normalize_host(host)) {
             return Ok(addrs);
@@ -281,6 +309,16 @@ impl EgressPolicy {
         Arc::new(EgressResolver {
             policy: self.clone(),
         })
+    }
+}
+
+/// The refusal of a link-local or metadata address, also one that another form embeds.
+fn refuse_link_local(addr: IpAddr) -> Result<(), EgressRefused> {
+    match classify_address(addr) {
+        Some(reason @ (RefusalReason::LinkLocal | RefusalReason::Metadata)) => {
+            Err(EgressRefused(reason))
+        }
+        _ => Ok(()),
     }
 }
 

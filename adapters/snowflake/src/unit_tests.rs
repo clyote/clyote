@@ -10,7 +10,8 @@ use crate::planner::{
 };
 use crate::run::{CommitOutcome, commit_staged_run};
 use crate::sql_api::{
-    PollState, ReqwestSnowflakeHttp, SqlApiConfig, SqlApiHttpResponse, classify_response,
+    PollState, ReqwestSnowflakeHttp, SnowflakeHttpPort, SqlApiConfig, SqlApiError,
+    SqlApiHttpResponse, SqlApiMethod, classify_response,
 };
 
 #[test]
@@ -238,7 +239,7 @@ fn loopback_sql_api_async_poll_and_commit() {
         poll_interval: Duration::from_millis(1),
         max_polls: 5,
     };
-    let mut http = ReqwestSnowflakeHttp::default();
+    let mut http = ReqwestSnowflakeHttp::loopback().unwrap();
     let outcome = commit_staged_run(
         &mut http,
         &cfg,
@@ -274,6 +275,74 @@ fn loopback_sql_api_async_poll_and_commit() {
         }
     );
     handle.join().unwrap();
+}
+
+// ---- the transport ---------------------------------------------------------------------------
+
+const SECRET: &str = "secret-oauth-token";
+
+fn send(url: &str) -> Result<SqlApiHttpResponse, SqlApiError> {
+    ReqwestSnowflakeHttp::loopback().unwrap().send(
+        SqlApiMethod::Post,
+        url,
+        &[("Authorization".to_owned(), format!("Bearer {SECRET}"))],
+        Some("{}"),
+    )
+}
+
+#[test]
+fn a_redirect_is_answered_as_it_came_and_not_followed() {
+    use std::io::{ErrorKind, Read, Write};
+    use std::net::TcpListener;
+
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    target.set_nonblocking(true).unwrap();
+    let location = format!("http://{}/second", target.local_addr().unwrap());
+    let origin = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", origin.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = origin.accept().unwrap();
+        let mut head = [0; 4096];
+        let _ = stream.read(&mut head).unwrap();
+        let response = format!(
+            "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(response.as_bytes()).unwrap();
+    });
+    assert_eq!(send(&url).unwrap().status, 302);
+    server.join().unwrap();
+    assert_eq!(
+        target.accept().unwrap_err().kind(),
+        ErrorKind::WouldBlock,
+        "the redirect was followed"
+    );
+}
+
+#[test]
+fn the_stand_in_client_reaches_no_other_host_and_no_metadata_address() {
+    for url in ["http://10.0.12.7/", "http://169.254.169.254/"] {
+        assert_eq!(
+            send(url).unwrap_err(),
+            SqlApiError::Transport("egress refused: not a loopback address".to_owned()),
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn a_failed_request_says_no_url_header_or_value() {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = free.local_addr().unwrap();
+    drop(free);
+    assert_eq!(
+        send(&format!("http://{address}/?requestId={SECRET}")).unwrap_err(),
+        SqlApiError::Transport("the connection failed".to_owned())
+    );
+    let refused = SqlApiError::ExecutionFailed {
+        status: 422,
+        message: SECRET.to_owned(),
+    };
+    assert_eq!(refused.to_string(), "Snowflake SQL API error (422)");
 }
 
 // ---- the run path ----------------------------------------------------------------------------

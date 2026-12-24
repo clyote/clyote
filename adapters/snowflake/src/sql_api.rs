@@ -4,12 +4,16 @@
 //! - Pure-Rust HTTPS through the shared hardened client (no Snowflake driver, no C library).
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{AuthError, SnowflakeAuth, auth_headers};
 use crate::planner::BindParam;
+
+/// The most response body the client reads, above what one answer of the service holds.
+const MAX_RESPONSE_BYTES: u64 = 128 * 1024 * 1024;
 
 /// HTTP method for the Snowflake SQL API port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,38 +40,61 @@ pub trait SnowflakeHttpPort {
     ) -> Result<SqlApiHttpResponse, SqlApiError>;
 }
 
-/// HTTP client backed by `reqwest` with `rustls`. [`ReqwestSnowflakeHttp::hardened`] is the one a
-/// run uses; the `Default` client accepts plain HTTP and exists for loopback test servers.
+/// HTTP client backed by `reqwest` with `rustls`, built by the shared hardened builder. A run uses
+/// [`ReqwestSnowflakeHttp::hardened`]; [`ReqwestSnowflakeHttp::loopback`] is for a stand-in server
+/// on this machine. No redirect is followed, no proxy is read from the environment, no request is
+/// sent twice by the client and no error text names a URL, a header or a value.
 pub struct ReqwestSnowflakeHttp {
     client: reqwest::blocking::Client,
+    loopback_only: bool,
 }
 
 impl ReqwestSnowflakeHttp {
-    /// The client of a run: HTTPS only, no redirect followed, no proxy read from the environment,
-    /// no automatic resend, and the process egress policy applied to the resolved address.
+    /// The client of a run: HTTPS only, and the process egress policy applied to the resolved
+    /// address.
     pub fn hardened() -> Result<Self, SqlApiError> {
+        Self::build(true, clyote_http::current_egress_policy(Vec::new()), false)
+    }
+
+    /// A client for a stand-in server on this machine: plain HTTP, and no other host than
+    /// `127.0.0.1`, `localhost` or `[::1]`.
+    pub fn loopback() -> Result<Self, SqlApiError> {
+        Self::build(false, clyote_http::EgressPolicy::metadata_refused(), true)
+    }
+
+    fn build(
+        https_only: bool,
+        egress: clyote_http::EgressPolicy,
+        loopback_only: bool,
+    ) -> Result<Self, SqlApiError> {
         let options = clyote_http::HardenedOptions {
+            https_only,
             connect_timeout: Some(Duration::from_secs(10)),
             never_retry: true,
-            egress: Some(clyote_http::current_egress_policy(Vec::new())),
+            egress: Some(egress),
             ..clyote_http::HardenedOptions::https()
         };
         let client = clyote_http::hardened_blocking_builder(&options)
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|_| SqlApiError::Transport("client unavailable".to_owned()))?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            loopback_only,
+        })
     }
 }
 
-impl Default for ReqwestSnowflakeHttp {
-    fn default() -> Self {
-        let client = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(60))
-            .build()
-            .unwrap_or_else(|_| reqwest::blocking::Client::new());
-        Self { client }
-    }
+/// What may be said of a request that got no answer. The text of `reqwest` names the URL.
+fn send_failure(error: &reqwest::Error) -> SqlApiError {
+    let said = if error.is_timeout() {
+        "the request timed out"
+    } else if error.is_connect() {
+        "the connection failed"
+    } else {
+        "the request failed"
+    };
+    SqlApiError::Transport(said.to_owned())
 }
 
 impl SnowflakeHttpPort for ReqwestSnowflakeHttp {
@@ -78,6 +105,15 @@ impl SnowflakeHttpPort for ReqwestSnowflakeHttp {
         headers: &[(String, String)],
         body: Option<&str>,
     ) -> Result<SqlApiHttpResponse, SqlApiError> {
+        let url = reqwest::Url::parse(url)
+            .map_err(|_| SqlApiError::Transport("invalid URL".to_owned()))?;
+        if self.loopback_only
+            && !matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+        {
+            return Err(SqlApiError::Transport(
+                "egress refused: not a loopback address".to_owned(),
+            ));
+        }
         let mut req = match method {
             SqlApiMethod::Get => self.client.get(url),
             SqlApiMethod::Post => self.client.post(url),
@@ -88,14 +124,21 @@ impl SnowflakeHttpPort for ReqwestSnowflakeHttp {
         if let Some(b) = body {
             req = req.body(b.to_owned());
         }
-        let resp = req
-            .send()
-            .map_err(|e| SqlApiError::Transport(e.to_string()))?;
+        let resp = req.send().map_err(|error| send_failure(&error))?;
         let status = resp.status().as_u16();
-        let text = resp
-            .text()
-            .map_err(|e| SqlApiError::Transport(e.to_string()))?;
-        Ok(SqlApiHttpResponse { status, body: text })
+        let mut bytes = Vec::new();
+        resp.take(MAX_RESPONSE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| SqlApiError::Transport("the answer could not be read".to_owned()))?;
+        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
+            return Err(SqlApiError::Transport(
+                "the answer is larger than the client reads".to_owned(),
+            ));
+        }
+        Ok(SqlApiHttpResponse {
+            status,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        })
     }
 }
 
@@ -179,8 +222,9 @@ impl std::fmt::Display for SqlApiError {
             Self::Auth(e) => write!(f, "Snowflake auth error: {e}"),
             Self::Transport(msg) => write!(f, "Snowflake HTTP transport error: {msg}"),
             Self::InvalidResponse(msg) => write!(f, "invalid Snowflake SQL API response: {msg}"),
-            Self::ExecutionFailed { status, message } => {
-                write!(f, "Snowflake SQL API error ({status}): {message}")
+            // The text of the service can hold values of a statement, so it is not printed.
+            Self::ExecutionFailed { status, .. } => {
+                write!(f, "Snowflake SQL API error ({status})")
             }
             Self::PollTimeout { handle } => {
                 write!(f, "Snowflake statement {handle} timed out while polling")

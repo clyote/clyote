@@ -619,3 +619,18 @@ fn a_retry_wait_does_not_run_past_the_deadline() {
     // The wait was cut to the deadline, so the second attempt has no time: the call fails.
     assert_eq!(outcome, Err(PublishFailure::Transport));
 }
+
+#[test]
+fn a_metadata_address_is_refused_before_a_client_is_built() {
+    let token = GoogleAccessToken::from_value("test-token").unwrap();
+    for url in [
+        "https://169.254.169.254/v1/topics",
+        "https://[fd00:ec2::254]/v1/topics",
+        "https://metadata.google.internal/v1/topics",
+    ] {
+        let mut http = ReqwestPubSubHttp::production();
+        let failure = http.post(url, &token, b"{}", Duration::from_secs(5));
+        assert_eq!(failure, Err(PublishFailure::Transport), "{url}");
+        assert!(http.client.is_none(), "{url}");
+    }
+}

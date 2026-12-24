@@ -7,7 +7,7 @@ use clyote_enrich::{
     TokenCount, Usage,
 };
 use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
-use clyote_http::{HardenedOptions, hardened_blocking_client};
+use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
 use serde_json::{Value, json};
 use std::io::Read;
 use std::time::{Duration, Instant, SystemTime};
@@ -215,11 +215,18 @@ impl<A: GoogleTokenPort> VertexModel<A> {
                 })
             })?;
         let transport = || ModelError::new(ModelErrorKind::Transport);
+        // `model.endpoint` may name a proxy on a private network; a cloud metadata or link-local
+        // address is refused, written in the URL or resolved from its name.
+        let egress = EgressPolicy::metadata_refused();
+        if reqwest::Url::parse(&url).is_ok_and(|url| egress.check_url(&url).is_err()) {
+            return Err(transport());
+        }
         if self.client.is_none() {
             self.client = Some(
                 hardened_blocking_client(&HardenedOptions {
                     https_only: !self.loopback,
                     never_retry: true,
+                    egress: Some(egress),
                     ..HardenedOptions::https()
                 })
                 .map_err(|_| transport())?,

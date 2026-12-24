@@ -362,6 +362,18 @@ pub fn check_destination_document(destination: &Value) -> Result<(), String> {
             return Err(format!("/{required}"));
         }
     }
+    // The region is part of the host the signed requests go to, so it holds no other character.
+    let region = obj
+        .get("region")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if !region
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err("/region".to_owned());
+    }
     if obj.contains_key("write_mode") && write_mode_of(destination).is_none() {
         return Err("/write_mode".to_owned());
     }

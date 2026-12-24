@@ -11,6 +11,11 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 Every connector in the release, keys from `.env`, a local model for `enrich`, and one way to name a pipeline and its parts.
 
+### Security
+
+- The Redshift client followed redirects and read proxy variables with a signed request, and Snowflake could fall back to a client that did: neither does now, so a proxy set in the environment no longer applies to them. Their errors no longer repeat the text of the service.
+- Databricks, Redshift, the Iceberg REST catalog, Pub/Sub and `enrich` (`chat_completions`, Vertex) refuse a host that is, or resolves to, a cloud metadata or link-local address. Private addresses work as before.
+
 ### Added
 
 - A command on your machine reads an `env:NAME` secret from the `.env` of the project when the variable is not set. Only the names the Pipeline references are taken, a set variable wins, `serve` never reads the file, and with the run's state elsewhere it takes `--dotenv`. Under `clyote mcp`, only the names listed with `--secret-env` are taken. See [Secrets from `.env`](docs/reference/cli.md#secrets-from-env).

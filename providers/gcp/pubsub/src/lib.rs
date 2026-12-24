@@ -9,7 +9,7 @@ use base64::Engine as _;
 use clyote_core::Diagnostic;
 use clyote_core::events::{EventMessage, EventPublisher, EventSpec, PublishFailure, PublishLimits};
 use clyote_gcp_auth::{GoogleAccessToken, GoogleAdcTokenProvider, GoogleTokenPort};
-use clyote_http::{HardenedOptions, hardened_blocking_client};
+use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -61,7 +61,8 @@ pub trait PubSubHttpPort {
     ) -> Result<PubSubHttpResponse, PublishFailure>;
 }
 
-/// The production HTTP port: the hardened blocking client, HTTPS only. Built with
+/// The production HTTP port: the hardened blocking client, HTTPS only. A service root at a private
+/// address is reached; a cloud metadata or link-local address is refused. Built with
 /// [`ReqwestPubSubHttp::production`], or for a loopback test fixture by [`PubSubPublisher::loopback`].
 pub struct ReqwestPubSubHttp {
     client: Option<reqwest::blocking::Client>,
@@ -90,9 +91,16 @@ impl PubSubHttpPort for ReqwestPubSubHttp {
         if timeout.is_zero() {
             return Err(PublishFailure::Transport);
         }
+        // An address written in the URL is judged here; the addresses of a name are judged when
+        // it resolves.
+        let egress = EgressPolicy::metadata_refused();
+        if reqwest::Url::parse(url).is_ok_and(|url| egress.check_url(&url).is_err()) {
+            return Err(PublishFailure::Transport);
+        }
         if self.client.is_none() {
             let options = HardenedOptions {
                 https_only: self.https_only,
+                egress: Some(egress),
                 ..HardenedOptions::https()
             };
             self.client =

@@ -43,7 +43,8 @@ dev/scripts/clyote-ci.sh provider-conformance host --scenario object-cas --evide
 ```
 
 The snapshot covers root Cargo files and eligible source/config files under
-the product, common, source and destination directories and `dev/tools/clyote-ci/`; a changed or unreadable input refuses a pass.
+the `cli`, `engine`, `core`, `adapters`, `providers`, `sources`, `destinations` and
+`dev/tools/clyote-ci` directories; a changed or unreadable input refuses a pass.
 A host fixture is not provider certification. Native plans require explicit
 scope, identity and bounds and only report unrun scenarios. Native execution is
 hard-disabled, and no command here discovers credentials or contacts AWS, GCS or
