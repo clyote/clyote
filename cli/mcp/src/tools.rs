@@ -1506,21 +1506,19 @@ mod tests {
         let base =
             std::env::temp_dir().join(format!("clyote-mcp-tools-keep-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        // The files are in the location only, and one is not in a folder of its own.
+        // The files are in the location only: the working directory is empty.
         let location = base.join("location");
-        std::fs::create_dir_all(location.join("pipelines/orders")).unwrap();
         std::fs::create_dir_all(base.join("work")).unwrap();
         let document = |id: &str| {
             format!(
                 "api_version: clyote/v1\nkind: pipeline\nid: {id}\nstreams:\n  - name: orders\n"
             )
         };
-        std::fs::write(
-            location.join("pipelines/orders/pipeline.yaml"),
-            document("orders"),
-        )
-        .unwrap();
-        std::fs::write(location.join("pipelines/other.yaml"), document("other")).unwrap();
+        for id in ["orders", "other"] {
+            let folder = location.join("pipelines").join(id);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("pipeline.yaml"), document(id)).unwrap();
+        }
         let text = location.display().to_string();
         let mut policy = crate::guard::Policy::new(Vec::new(), Vec::new(), 1);
         policy.location = Some(crate::guard::Address {

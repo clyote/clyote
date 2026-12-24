@@ -2607,7 +2607,10 @@ fn a_table_with_both_column_names_is_refused_and_no_table_changes() {
 /// The objects of a bucket, by name, with their generations: what the commit protocol and the
 /// cleaning of a bucket ask of its client.
 #[derive(Clone, Default)]
-struct Bucket(Arc<Mutex<BTreeMap<String, (u64, Vec<u8>)>>>);
+struct Bucket(Arc<Mutex<Objects>>);
+
+/// The generation and the bytes of each object, by name.
+type Objects = BTreeMap<String, (u64, Vec<u8>)>;
 
 impl StorageClient for Bucket {
     fn check_write_access(&mut self, _: &str, _: Duration) -> Result<(), ExecutionError> {
