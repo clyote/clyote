@@ -62,6 +62,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 
 ### Fixed
 
+- Over MCP a failure has a `cause` where `next` says to fix it: an invalid enrich stage in `validate`, a missing key in `list_streams` and a refused `reset_state` among them. `clyote list streams` names the variable of a missing key.
 - A failed `run` over MCP says why: `cause` has a `message`, such as `Source HTTP authentication failed. status=401` with the names of the secrets used, and a `fix`. `explain`, `clyote explain` and the `diagnose_run` prompt answer the outcome codes a run ends with, such as `execution_failed` and `empty_overwrite_rejected`.
 - `clyote mcp --secret-env NAME=value` printed the value when it started. It is refused now, like `--pass-env`, and nothing of the argument is printed. `mcp install` already refused it.
 - Over MCP, a key that is only in the project's `.env` is found with the entry `mcp install` writes for VS Code, Cursor and Gemini CLI: a `--secret-env` name that is empty or still holds `$NAME`, `${NAME}` or `${env:NAME}` counts as not set. `CLY-MCP-SECRET-UNMASKABLE` no longer advises `--pass-env` for a secret.

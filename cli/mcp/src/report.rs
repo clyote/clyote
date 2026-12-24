@@ -58,6 +58,21 @@ fn code_shaped(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
+/// The diagnostic of `{"error": "CODE ...", "http_error": ...}`, the refusal some commands print
+/// with `--json`. A log event has a `severity` or a `level`, and is none.
+fn error_diagnostic(value: &Value) -> Option<Value> {
+    if value.get("severity").is_some() || value.get("level").is_some() {
+        return None;
+    }
+    let message = value.get("error")?.as_str()?;
+    let code = leading_code(message)?;
+    let mut diagnostic = json!({"code": code, "message": message.trim_end()});
+    if let Some(http_error) = value.get("http_error") {
+        diagnostic["http_error"] = http_error.clone();
+    }
+    Some(diagnostic)
+}
+
 /// What a command printed, as the structured content of the tool.
 ///
 /// Standard error holds the diagnostics. A JSON line there is a diagnostic or a list of them, or,
@@ -124,7 +139,11 @@ pub(crate) fn report(captured: Captured, shape: Shape) -> Reply {
             Ok(value @ Value::Object(_)) if value.get("code").is_some_and(Value::is_string) => {
                 diagnostics.push(value);
             }
-            Ok(value @ Value::Object(_)) => events.push(value),
+            // A command that answers `{"error": "CODE: ..."}` is refusing, as with `code`.
+            Ok(value @ Value::Object(_)) => match error_diagnostic(&value) {
+                Some(diagnostic) => diagnostics.push(diagnostic),
+                None => events.push(value),
+            },
             _ => match leading_code(line) {
                 Some(code) => diagnostics.push(json!({"code": code, "message": line})),
                 None => messages.push(Value::from(line)),

@@ -1,4 +1,5 @@
 //! `clyote list streams`: emit available streams and resolved manifest schemas.
+use clyote_core::execution::ExecutionError;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
 use clyote_runtime::table;
 use std::{path::PathBuf, process::ExitCode};
@@ -115,6 +116,17 @@ pub(crate) fn discover_catalog(
         &mut secrets,
         &mut clock,
     )
+    .map_err(|error| {
+        // A secret read from the environment is refused by its name, not only by its code.
+        if matches!(&error, SourceOperationError::Runtime(runtime)
+            if matches!(runtime.primary_error(), ExecutionError::Secret))
+            && let Some(failure) =
+                super::composition::unset_env_secret(&loaded.plan, "CLY-EXECUTION-SECRET")
+        {
+            return SourceOperationError::Validation(failure);
+        }
+        error
+    })
 }
 
 fn discover_plan(

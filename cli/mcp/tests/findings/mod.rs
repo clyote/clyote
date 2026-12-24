@@ -39,3 +39,22 @@ fn a_failed_run_says_why_and_explain_answers_its_code() {
         assert!(prompt["result"]["messages"].is_array(), "{prompt}");
     }
 }
+
+#[test]
+fn a_missing_key_is_named_by_list_streams() {
+    let dir = scenario_dir("streams-secret");
+    let source = MockSource::start();
+    install(&dir.join("work"), "bearer", &source);
+    let mut session = Session::start(&dir, &[], &[]);
+    let listed = session.call(
+        "list_streams",
+        json!({"pipeline": "pipelines/pipeline.yaml"}),
+    );
+    assert_eq!(listed["isError"], true, "{listed}");
+    let cause = &listed["structuredContent"]["cause"];
+    assert_eq!(cause["code"], "CLY-EXECUTION-SECRET", "{listed}");
+    let message = cause["message"].as_str().unwrap_or_default();
+    assert!(message.contains("env:FASE1_SECRET"), "{listed}");
+    assert!(message.contains("--secret-env FASE1_SECRET"), "{listed}");
+    assert_eq!(source.request_count(), 0);
+}

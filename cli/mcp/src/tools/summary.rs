@@ -25,6 +25,8 @@ const NOTHING_COMMITTED: &str = "pipeline_not_found";
 const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
 /// The codes of a secret that the command could not read.
 const SECRET_UNREAD: [&str; 2] = ["CLY-SECRET-BACKEND-UNAVAILABLE", "CLY-EXECUTION-SECRET"];
+/// The next step after a failure that has a cause.
+const FIX_THE_CAUSE: &str = "Fix the cause, then call this tool again.";
 /// The code of a request to the source that failed.
 const SOURCE_HTTP: &str = "CLY-SOURCE-HTTP";
 /// The code a failed `sample` of a stage gets when its command names none.
@@ -180,6 +182,14 @@ pub(super) fn summarize(
         &reply.body,
         enrich,
     );
+    // No cause is pointed at where none was found.
+    let next = next.map(|next| {
+        if cause.is_none() && next == FIX_THE_CAUSE {
+            "Read `messages` and `output` for what failed, then call this tool again.".to_owned()
+        } else {
+            next
+        }
+    });
     let next = match enrich.approval_first(status, arguments) {
         Some(first) => Some(next.map_or_else(|| first.clone(), |next| format!("{first} {next}"))),
         None => next,
@@ -391,18 +401,22 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         .chain(body["output"]["diagnostics"].as_array())
         .flatten()
         .find(|item| item["code"].is_string());
-    let diagnostic = match listed {
-        Some(diagnostic) => diagnostic.clone(),
+    let diagnostic = match listed.cloned() {
+        Some(diagnostic) => diagnostic,
         None => match output_codes(body).first() {
             Some(code) => json!({"code": code, "message": body["output"]["message"]}),
-            // A stage is sampled by its own program, which may fail without a code.
-            None if name == "sample"
-                && arguments.contains_key("stage")
-                && body["exit_code"].is_number() =>
-            {
-                json!({"code": STAGE_SAMPLE_FAILED})
-            }
-            None => return None,
+            None => match told_in_messages(body) {
+                Some(diagnostic) => diagnostic,
+                // A stage is sampled by its own program, which may fail without a code.
+                None if name == "sample"
+                    && arguments.contains_key("stage")
+                    && body["exit_code"].is_number() =>
+                {
+                    json!({"code": STAGE_SAMPLE_FAILED})
+                }
+                // A failure in words alone.
+                None => return told_without_code(body).map(|message| json!({"message": message})),
+            },
         },
     };
     let code = diagnostic["code"].as_str()?;
@@ -471,6 +485,45 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         };
     }
     Some(cause)
+}
+
+/// A failure that a command told a person alone: the first line of `messages` that holds a
+/// registered code, as a diagnostic, with the place it points at.
+fn told_in_messages(body: &Value) -> Option<Value> {
+    body["messages"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|line| !line.starts_with("Warning:"))
+        .find_map(|line| {
+            let code = line.split_whitespace().find_map(|word| {
+                let code = word.trim_end_matches(':');
+                // A code with no prefix is told as `code:`, and no word of a sentence is.
+                let shaped = clyote_core::product::diagnostic::has_prefix(code)
+                    || code.starts_with("ENR-")
+                    || (word.ends_with(':') && code.contains('_'));
+                (shaped && clyote_core::diagnostic_registry::lookup(code).is_some()).then_some(code)
+            })?;
+            let mut diagnostic = json!({"code": code, "message": line});
+            if let Some((_, path)) = line.rsplit_once(" at ")
+                && path.starts_with('/')
+            {
+                diagnostic["path"] = Value::from(path);
+            }
+            Some(diagnostic)
+        })
+}
+
+/// What a command said of a failure that names no code: the message of its report, else the first
+/// line of `messages` that is no warning.
+fn told_without_code(body: &Value) -> Option<&str> {
+    body["report"]["message"].as_str().or_else(|| {
+        body["messages"]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|line| !line.starts_with("Warning:") && !line.starts_with(char::is_whitespace))
+    })
 }
 
 /// The message and the fix of a failure whose output holds a code and no message, such as that of
@@ -635,7 +688,7 @@ fn usual_next(
         {
             "Nothing is committed yet: no run has written to this destination. A run writes: validate and sample first, then ask the person."
         }
-        ("failed", _) => "Fix the cause, then call this tool again.",
+        ("failed", _) => FIX_THE_CAUSE,
         ("ok", "export") if body["not_reached"].is_array() => {
             "Not every row is here, and the streams in `not_reached` have none: call export with `stream` naming one of them."
         }
@@ -927,6 +980,53 @@ mod tests {
                 .unwrap()
                 .starts_with("CLY-SOURCE-HTTP: "),
             "{cause}"
+        );
+    }
+
+    #[test]
+    fn a_failure_told_in_words_has_a_cause() {
+        let warning = "Warning: plain HTTP is enabled.";
+        let enrich =
+            "ENR-FIELD-REQUIRED [pipeline] A required field is missing. at /enrich/tag/model";
+        let body = json!({"exit_code": 2, "messages": [warning, "Stage tag (enrich) is not valid:", enrich]});
+        let result = summarized("validate", json!({"pipeline": "p.yaml"}), body, true);
+        assert_eq!(result["cause"]["code"], "ENR-FIELD-REQUIRED", "{result}");
+        assert_eq!(result["cause"]["message"], enrich);
+        assert_eq!(result["cause"]["key"], "/enrich/tag/model");
+        assert_eq!(result["cause"]["file"], "p.yaml");
+        assert!(result["cause"]["fix"].is_string(), "{result}");
+
+        for (message, code) in [
+            (
+                "State reset failed: CLY-STATE-RESET-STREAM-UNKNOWN: the pipeline does not select stream `nope`.",
+                "CLY-STATE-RESET-STREAM-UNKNOWN",
+            ),
+            (
+                "State reset failed: pipeline_not_found: nothing is committed yet.",
+                "pipeline_not_found",
+            ),
+        ] {
+            let body = json!({"exit_code": 2, "messages": [message]});
+            let result = summarized("reset_state", json!({}), body, true);
+            assert_eq!(result["cause"]["code"], code, "{result}");
+        }
+
+        let body = json!({"exit_code": 2, "messages": [warning, "Read-state file must be JSON."]});
+        let result = summarized("sample", json!({}), body, true);
+        assert_eq!(
+            result["cause"],
+            json!({"message": "Read-state file must be JSON."})
+        );
+        assert_eq!(result["next"], FIX_THE_CAUSE);
+
+        let body = json!({"exit_code": 2, "messages": [warning]});
+        let result = summarized("list_streams", json!({}), body, true);
+        assert!(result.get("cause").is_none(), "{result}");
+        assert!(
+            result["next"]
+                .as_str()
+                .unwrap()
+                .starts_with("Read `messages`")
         );
     }
 
