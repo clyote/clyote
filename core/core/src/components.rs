@@ -176,16 +176,14 @@ fn name_missing_references(source: &Value, rules: &Rules<'_>, errors: &mut [Diag
         return;
     }
     let listed = |form: fn(&String) -> String| keys.iter().map(form).collect::<Vec<_>>().join(", ");
-    let message = crate::diagnostics::dynamic_message(
-        format!(
-            "Authentication reads {}, and the Pipeline gives no secret for it. Write {} under `secrets` of the source.",
-            listed(|key| format!("`{key}`")),
-            listed(|key| format!("`{key}: env:NAME`")),
-        ),
-        "Authentication credentials must map to Clyote secret references.",
+    let text = format!(
+        "Authentication reads {}, and the Pipeline gives no secret for it. Write {} under `secrets` of the source.",
+        listed(|key| format!("`{key}`")),
+        listed(|key| format!("`{key}: env:NAME`")),
     );
     for error in errors.iter_mut().filter(|error| error.code == CODE) {
-        error.message = message;
+        // Past the bound of built messages the refusal keeps the one it had.
+        error.message = crate::diagnostics::dynamic_message(text.clone(), error.message);
     }
 }
 
