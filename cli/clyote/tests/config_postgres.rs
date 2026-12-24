@@ -736,6 +736,30 @@ fn a_reader_reads_without_write_access_and_a_publisher_needs_only_the_listed_rig
     let report = document(&run_from(&elsewhere, &reading));
     assert_eq!(report["config"]["version"], 1, "{report}");
     assert_eq!(versions(&elsewhere, &reading), [(1, true)]);
+
+    // The time of a version is UTC, whatever the time zone of the session.
+    connect(port)
+        .batch_execute(&format!(
+            "ALTER ROLE \"{}\" SET TimeZone = 'Asia/Kolkata'",
+            reader.name
+        ))
+        .expect("set the time zone of the role");
+    let listed = document(&clyote(
+        &elsewhere,
+        &[
+            "list",
+            "config-versions",
+            "--json",
+            "--config-location",
+            &reading,
+        ],
+    ));
+    let said = listed["versions"][0]["published_at"]
+        .as_str()
+        .expect("a time");
+    let published = chrono::DateTime::parse_from_rfc3339(said).expect("an RFC 3339 time");
+    let age = chrono::Utc::now().signed_duration_since(published);
+    assert!(age.num_minutes().abs() < 30, "{said}");
     project.edit("second");
     let refused = clyote(&project.root, &publish_args(&reading));
     assert_eq!(refused.status.code(), Some(2), "{}", rendered(&refused));

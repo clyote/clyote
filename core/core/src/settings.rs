@@ -5,7 +5,8 @@
 //!
 //! The file holds names of secrets, never a value, and a key it does not know is refused. No
 //! command creates it or asks for it. A file that is wrong stops every Pipeline of the folder, so
-//! that none runs as if it were not there.
+//! that none runs as if it were not there; its manifests are refused with it, so that a folder with
+//! no Pipeline is not published with it either.
 //!
 //! Its `control` reaches only the destination types that keep a record of where their control
 //! records are, beside the data, so that a change is refused (`CLY-CONTROL-MOVED`) and never
@@ -146,6 +147,26 @@ pub fn of_pipeline(pipeline: &Path) -> Result<Option<Settings>, ValidationFailur
 /// As [`of_pipeline`].
 pub fn of_folder(root: &Path) -> Result<Option<Settings>, ValidationFailure> {
     read(root.join(FILE))
+}
+
+/// The settings of the folder of the manifest at `manifest`, the one above its `manifests/`
+/// folder; `None` for a manifest that is in no such folder, or when there is no file.
+///
+/// # Errors
+/// As [`of_pipeline`].
+pub fn of_manifest(manifest: &Path) -> Result<Option<Settings>, ValidationFailure> {
+    let absolute = std::path::absolute(manifest).ok();
+    let root = absolute.as_deref().and_then(|manifest| {
+        manifest
+            .ancestors()
+            .skip(1)
+            .find(|folder| folder.file_name().is_some_and(|name| name == "manifests"))?
+            .parent()
+    });
+    match root {
+        Some(root) => of_folder(root),
+        None => Ok(None),
+    }
 }
 
 fn read(path: PathBuf) -> Result<Option<Settings>, ValidationFailure> {

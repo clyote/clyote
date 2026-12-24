@@ -215,12 +215,12 @@ enrich:
   token_ledger: gs://acme-control/tokens
 ```
 
-A value is taken from the first of these that gives it: a flag, the environment, the Pipeline, `settings.yaml`, the built-in default. The file holds references to secrets, never a value, and a key it does not know is refused. A file that is wrong stops every Pipeline of the folder. `clyote validate pipeline <name>` prints the file and says which file gave each value that is not a default; `--json` has the same under `settings`. The shape is [`clyote-settings.schema.json`](../../schemas/clyote-settings.schema.json).
+A value is taken from the first of these that gives it: a flag, the environment, the Pipeline, `settings.yaml`, the built-in default. The file holds references to secrets, never a value, and a key it does not know is refused. A file that is wrong stops every Pipeline of the folder; `validate` refuses its manifests with it, and `publish config` publishes nothing. `clyote validate pipeline <name>` prints the file and says which file gave each value that is not a default; `--json` has the same under `settings`. The shape is [`clyote-settings.schema.json`](../../schemas/clyote-settings.schema.json).
 
 | Key | What it is the default of |
 | --- | --- |
 | `control`, `control_secret` | The [control location](../reference/destinations/README.md#control-records-in-another-place) of every `gcs`, `s3` and `azure_blob` destination that names neither. |
-| `telemetry.endpoint`, `telemetry.headers_secret` | Where `clyote run`, `clyote transform run`, `clyote enrich run` and `clyote serve` send [telemetry](observability.md) when no `OTEL_EXPORTER_OTLP_*ENDPOINT` variable is set. `headers_secret` is read from the environment or a secret manager, not from `.env`. A command that the MCP server starts does not take telemetry from this file. When `headers_secret` cannot be read, the command goes on without it and writes the warning `clyote_telemetry_settings_secret_unavailable`. |
+| `telemetry.endpoint`, `telemetry.headers_secret` | Where `clyote run`, with its transform and enrich stages, and `clyote serve` send [telemetry](observability.md) when no `OTEL_EXPORTER_OTLP_*ENDPOINT` variable is set. `headers_secret` is read from the environment or a secret manager, not from `.env`. A command that the MCP server starts does not take telemetry from this file. When `headers_secret` cannot be read, the command goes on without it and writes the warning `clyote_telemetry_settings_secret_unavailable`. |
 | `notify` | The [targets](notify.md) of a Pipeline that has no `notify` key. |
 | `enrich.token_limit`, `token_limit_period`, `token_ledger` | `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD` and `CLYOTE_TOKEN_LEDGER`, when the variable is not set. `token_ledger` takes every address the variable takes; the user, password, schema and TLS mode of a `postgres://` ledger stay in [their variables](enrich.md#where-the-ledger-lives). |
 
