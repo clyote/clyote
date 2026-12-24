@@ -188,7 +188,7 @@ impl Request {
         let invalid = || {
             Refusal::new(
                 "CLY-SOURCE-PULL-ARGUMENT-INVALID",
-                "The argument is not <id> or <id>@<version>: write a manifest id from `clyote list manifests`, optionally followed by @ and a version as x.y.z.",
+                "The argument is not <id> or <id>@<version>: write a manifest id of https://github.com/clyote/clyote-sources, optionally followed by @ and a version as x.y.z.",
             )
         };
         let (id, version) = match text.split_once('@') {
@@ -310,7 +310,7 @@ pub(crate) fn choose<'a>(
         return Err(Refusal::new(
             "CLY-SOURCE-PULL-ID-UNKNOWN",
             format!(
-                "The index has no manifest with the id {}. Run `clyote list manifests` to see the ids this release publishes.",
+                "The index has no manifest with the id {}. The published ids are at https://github.com/clyote/clyote-sources.",
                 request.id
             ),
         ));

@@ -879,3 +879,28 @@ fn a_text_that_is_already_rendered_gets_the_action_of_the_code_each_line_starts_
         "Unable to read the file.\n"
     );
 }
+
+#[test]
+fn the_bare_codes_of_repair_have_their_rows() {
+    for code in ["deadline_invalid", "low_ratio_invalid", "max_runs_invalid"] {
+        assert!(
+            lookup(code).is_some_and(|entry| !entry.action.is_empty()),
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn a_pull_of_an_unknown_manifest_says_where_they_are_published() {
+    for code in [
+        "CLY-SOURCE-PULL-ARGUMENT-INVALID",
+        "CLY-SOURCE-PULL-ID-UNKNOWN",
+        "CLY-SOURCE-PULL-VERSION-UNKNOWN",
+    ] {
+        let action = &lookup(code).unwrap().action;
+        assert!(
+            action.contains("https://github.com/clyote/clyote-sources"),
+            "{code}: {action}"
+        );
+    }
+}

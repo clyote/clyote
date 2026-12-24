@@ -390,8 +390,8 @@ fn the_json_object_of_a_failure_does_not_carry_the_text_lines() {
 #[test]
 fn a_code_that_is_not_registered_adds_no_line() {
     let mut console = Collect::default();
-    start_failed(&mut console, false, None, None, "deadline_invalid", None);
-    assert_eq!(console.stderr, "deadline_invalid\n");
+    start_failed(&mut console, false, None, None, "made_up_invalid", None);
+    assert_eq!(console.stderr, "made_up_invalid\n");
 }
 
 #[test]
