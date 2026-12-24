@@ -79,6 +79,29 @@ impl SourceAdapter for DuckDbSource {
         }))
     }
 
+    /// A relative `path` is bound to the Pipeline's folder, as the destination's is.
+    fn resolve_config(
+        &self,
+        folder: &std::path::Path,
+        config: &mut Map<String, Value>,
+    ) -> Result<(), clyote_core::Diagnostic> {
+        let Some(path) = config.get("path").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        let bound = crate::folder::from_folder(folder, path).map_err(|message| {
+            diag(
+                crate::folder::ELSEWHERE,
+                "pipeline",
+                "/config/path",
+                message,
+            )
+        })?;
+        if let Some(bound) = bound {
+            config.insert("path".to_owned(), Value::String(bound));
+        }
+        Ok(())
+    }
+
     fn compile_source_document(
         &self,
         source_document: &Value,

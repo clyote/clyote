@@ -394,6 +394,19 @@ pub trait SourceAdapter: Send + Sync {
         None
     }
 
+    /// Bind what is relative to the Pipeline's `folder` in the `config` a run reads, such as the
+    /// path of a database file. The default binds nothing.
+    ///
+    /// # Errors
+    /// Returns a safe diagnostic when a relative setting cannot be bound.
+    fn resolve_config(
+        &self,
+        _folder: &std::path::Path,
+        _config: &mut serde_json::Map<String, Value>,
+    ) -> Result<(), Diagnostic> {
+        Ok(())
+    }
+
     /// Parse the adapter's own source-document format into family-neutral
     /// stream metadata. The loader calls this only for a project that selected
     /// this registered adapter; the built-in manifest continues to use

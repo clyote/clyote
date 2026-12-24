@@ -270,6 +270,39 @@ impl DestinationContract for DuckDbDestinationContract {
         SUPPORTED_FIELDS
     }
 
+    /// A relative `path` is bound to the folder of the document that names it.
+    fn resolve_document(
+        &self,
+        document_path: &std::path::Path,
+        destination: &mut Value,
+    ) -> Result<(), Vec<Diagnostic>> {
+        if destination.get("type").and_then(Value::as_str) != Some(DESTINATION_TYPE) {
+            return Ok(());
+        }
+        let Some(path) = destination.get("path").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        let folder = document_path.parent().unwrap_or(std::path::Path::new("."));
+        let bound = crate::folder::from_folder(folder, path).map_err(|message| {
+            vec![diagnostic(
+                crate::folder::ELSEWHERE,
+                "destination",
+                "/path",
+                message,
+            )]
+        })?;
+        if let Some(bound) = bound {
+            destination["path"] = Value::String(bound);
+        }
+        Ok(())
+    }
+
+    /// A tool and `ops migrate` open the database from the loaded document, without the
+    /// Pipeline's folder.
+    fn keeps_resolved_document(&self) -> bool {
+        true
+    }
+
     fn validate(&self, destination: &Value, streams: &[StreamSelection]) -> Vec<Diagnostic> {
         let config = match DestinationConfig::parse(destination) {
             Ok(config) => config,

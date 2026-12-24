@@ -35,6 +35,7 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 
 ### Changed
 
+- A relative DuckDB `path`, of a destination or a source, is read from the folder of the Pipeline file, as a `local` directory is, not from the current folder. When the database is only in the current folder, the command stops with `CLY-DUCKDB-PATH-ELSEWHERE` and names both places: move the file beside the Pipeline, or write its absolute path.
 - A person at a terminal reads finished steps, one a line, from `create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run`, and no JSON events from any command but `serve`. An error starts with `✗ error:`.
 - At a terminal, `--log-level`, `CLYOTE_LOG_LEVEL` or `--log-format human` print log lines, `HH:MM:SS [LEVEL] event   key=value`, not JSON lines. Without a terminal, with `--json` or with `--log-format json`, every byte is as before. See [What a person at a terminal reads](docs/reference/cli.md#what-a-person-at-a-terminal-reads).
 - Colour is violet for a finished step and `[INFO]`, red for an error, dim for details and `[DEBUG]`, and bold for a warning. No green or yellow. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.

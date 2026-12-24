@@ -32,6 +32,8 @@ mod docs_index;
 mod documentation_blocks;
 #[path = "duckdb_example_validate.rs"]
 mod duckdb_example_validate;
+#[path = "duckdb_relative_path.rs"]
+mod duckdb_relative_path;
 #[path = "emulator_scripts_count.rs"]
 mod emulator_scripts_count;
 #[path = "evidence_page.rs"]

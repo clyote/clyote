@@ -29,11 +29,19 @@ pub(super) fn load_registered_source(
     let pipeline = parse_document(&pipeline_bytes, "pipeline", pipeline_path)
         .map_err(|error| ValidationFailure(vec![error]))?;
     let manifest_policy = ManifestPolicy::active();
-    let config = pipeline
+    // What the run reads. A setting relative to the Pipeline's folder is bound here and nowhere
+    // else, so the documents and their digests keep what was written.
+    let mut config = pipeline
         .get("config")
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
+    if let Some(adapter) = sources::registered(&source_type) {
+        let folder = pipeline_path.parent().unwrap_or(Path::new("."));
+        adapter
+            .resolve_config(folder, &mut config)
+            .map_err(|error| ValidationFailure(vec![error]))?;
+    }
     let secrets = pipeline
         .get("secrets")
         .and_then(Value::as_object)
@@ -235,11 +243,12 @@ pub(super) fn load_registered_source(
         destination_settings::parse_destination(&destination_bytes, destination_path)?;
     // The drift policy is the pipeline's, not the destination's: no adapter reads or hashes it.
     let drift_settings = super::schema_drift::take(&mut destination);
-    let destination_bytes = if drift_settings.is_empty() {
-        destination_bytes
-    } else {
-        serde_json::to_vec(&destination).expect("a JSON value serializes")
-    };
+    let destination_bytes =
+        if drift_settings.is_empty() && !destination_settings::keeps_resolved(&destination) {
+            destination_bytes
+        } else {
+            serde_json::to_vec(&destination).expect("a JSON value serializes")
+        };
     // A pipeline that declares no schema is written with the one the source declares, when its
     // selected streams all declare the same one. An output pipeline of a `clyote-transform` or an
     // `enrich` block keeps its own rule, below.

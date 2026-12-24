@@ -782,11 +782,12 @@ fn load_resolved_documents(
         destination_settings::parse_destination(&destination_bytes, destination_path)?;
     // The drift policy is the pipeline's, not the destination's: no adapter reads or hashes it.
     let drift_settings = schema_drift::take(&mut destination);
-    let destination_bytes = if drift_settings.is_empty() {
-        destination_bytes
-    } else {
-        serde_json::to_vec(&destination).expect("a JSON value serializes")
-    };
+    let destination_bytes =
+        if drift_settings.is_empty() && !destination_settings::keeps_resolved(&destination) {
+            destination_bytes
+        } else {
+            serde_json::to_vec(&destination).expect("a JSON value serializes")
+        };
     // A protected column is written as text, or not at all, whatever the schema says of it.
     let per_stream = manifest_schemas::per_stream(&destination);
     if !protected.is_empty() {
