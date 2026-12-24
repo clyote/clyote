@@ -566,6 +566,15 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         self.lost_records(pipeline_id, prefix, adopt, timeout)
     }
 
+    fn refuse_other_data(
+        &mut self,
+        pipeline_id: &str,
+        prefixes: &[Option<String>],
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        self.refuse_pointer_of_other_data(pipeline_id, prefixes, timeout)
+    }
+
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
         // The pointer was read before anything was found to delete.
         let path = clyote_core::commit::pointer_path(pipeline_id);

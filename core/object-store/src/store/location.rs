@@ -45,6 +45,7 @@ use clyote_core::commit::{
     hidden_area::{LOCATION_DIR, control_object_name, hidden_root},
     pointer_path,
 };
+use clyote_core::product::command::CLI;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -312,12 +313,18 @@ impl<C: StorageClient> ObjectStore<C> {
             Refusal::Left(holds) => {
                 let here = describe(&self.place_here());
                 let way_back = if holds {
-                    "To come back to it, delete the records of this pipeline there by hand, or \
-                     name a place it has not been (another prefix in the control block); then run \
-                     `reset state` with --start-over."
+                    format!(
+                        "To come back to it, delete the records of this pipeline there by hand, \
+                         or name a place it has not been (another prefix in the control block); \
+                         then run `{CLI} reset state PIPELINE --start-over`, naming the Pipeline \
+                         and no stage of it."
+                    )
                 } else {
-                    "It holds no commit pointer: run `reset state` with --start-over to start from \
-                     the beginning there."
+                    format!(
+                        "It holds no commit pointer: run `{CLI} reset state PIPELINE \
+                         --start-over`, naming the Pipeline and no stage of it, to start from the \
+                         beginning there."
+                    )
                 };
                 clyote_core::errln!(
                     "{CONTROL_MOVED}: {address} says `reset state` moved pipeline {pipeline_id} \
@@ -333,9 +340,9 @@ impl<C: StorageClient> ObjectStore<C> {
                 clyote_core::errln!(
                     "{CONTROL_MOVED}: {address} says the control records of pipeline \
                      {pipeline_id} are in {control}, and {looked}. To go on, {write}. To start \
-                     the whole Pipeline over where the document points now, run `reset state` \
-                     with --start-over; `ops clean` then removes the data that only the records \
-                     left behind name.{block}"
+                     the whole Pipeline over where the document points now, run `{CLI} reset state \
+                     PIPELINE --start-over`, naming the Pipeline and no stage of it; `ops clean` \
+                     then removes the data that only the records left behind name.{block}"
                 );
             }
             Refusal::Unrecorded => {
@@ -363,7 +370,8 @@ impl<C: StorageClient> ObjectStore<C> {
                      emptied, replaced or restored without them. Nothing was read or changed. To \
                      go on, restore them, or write the former endpoint if the one of the block \
                      changed. To start the whole Pipeline over, which reads everything again, run \
-                     `reset state <pipeline>.<stream>` with --start-over."
+                     `{CLI} reset state PIPELINE --start-over`, naming the Pipeline and no stage of \
+                     it."
                 );
             }
             Refusal::Unreadable => {
@@ -685,6 +693,40 @@ impl<C: StorageClient> ObjectStore<C> {
             );
         }
         Ok(Some(describe(&record.control)))
+    }
+
+    /// [`clyote_core::commit::CommitControlPort::refuse_other_data`].
+    pub(super) fn refuse_pointer_of_other_data(
+        &mut self,
+        pipeline_id: &str,
+        prefixes: &[Option<String>],
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        if self.records_read.is_none() {
+            return Ok(());
+        }
+        let path = pointer_path(pipeline_id);
+        let Some(records) = self.records(&path) else {
+            return Ok(());
+        };
+        if records.read(&path, timeout)?.is_none() {
+            return Ok(());
+        }
+        let mut first = None;
+        for prefix in prefixes {
+            let root = prefix
+                .as_deref()
+                .map_or_else(|| self.control_root.clone(), hidden_root);
+            let name = record_name(&root, pipeline_id);
+            if self.read_record(&name, pipeline_id, timeout)?.is_some() {
+                return Ok(());
+            }
+            first.get_or_insert(name);
+        }
+        match first {
+            Some(name) => Err(self.refused(&name, pipeline_id, None, Refusal::Unrecorded)),
+            None => Ok(()),
+        }
     }
 
     /// [`clyote_core::commit::CommitControlPort::records_lost`].

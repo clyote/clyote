@@ -1,6 +1,7 @@
 //! What a call reads besides its Pipeline, held to the lists and the working directory.
 use std::sync::Arc;
 
+use clyote_runtime::config_location::Location;
 use serde_json::json;
 
 use super::*;
@@ -199,4 +200,40 @@ fn a_list_of_pipelines_holds_only_the_listed_ones() {
         json!([{"id": "orders", "path": ORDERS}])
     );
     assert_eq!(shown(&server("listed", &files, &[])), given);
+}
+
+#[test]
+fn at_a_config_location_the_list_still_names_files_of_the_project() {
+    let project = orders("streams:\n  - name: orders\n");
+    let reading = orders("transform:\n  clean:\n    inputs: [{pipeline: other, stream: orders}]\n");
+    let named = [(ORDERS, project.as_str()), (OTHER, OTHER_PIPELINE)];
+    // What the location holds is what is read.
+    let location = server(
+        "location",
+        &[(ORDERS, &reading), (OTHER, OTHER_PIPELINE)],
+        &[],
+    )
+    .workdir
+    .root()
+    .to_path_buf();
+    let text = location.display().to_string();
+
+    for (allowed, admitted) in [(&[ORDERS, OTHER][..], true), (&[ORDERS][..], false)] {
+        let mut server = server("at-location", &named, allowed);
+        server.policy.location = Some(crate::guard::Address {
+            location: Location::parse(&text).unwrap(),
+            text: text.clone(),
+        });
+        let _scope = crate::location::enter(&server.policy, "run").unwrap();
+        let path = crate::location::root().unwrap().join(ORDERS);
+        let checked = crate::guard::allowed(&server, &path, "/arguments/pipeline");
+        match checked {
+            Ok(()) => assert!(admitted),
+            Err(refusal) => {
+                assert!(!admitted, "{}", refusal.message);
+                assert_eq!(refusal.code, NOT_ALLOWED);
+                assert!(refusal.message.contains("`other`"), "{}", refusal.message);
+            }
+        }
+    }
 }

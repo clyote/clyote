@@ -105,6 +105,15 @@ impl<T: CommitControlPort> CommitControlPort for ControlOnly<T> {
         self.0.records_lost(pipeline_id, prefix, adopt, timeout)
     }
 
+    fn refuse_other_data(
+        &mut self,
+        pipeline_id: &str,
+        prefixes: &[Option<String>],
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        self.0.refuse_other_data(pipeline_id, prefixes, timeout)
+    }
+
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
         self.0.confirm_place(pipeline_id, timeout)
     }
@@ -287,6 +296,15 @@ impl CommitControlPort for DestinationStore {
         timeout: Duration,
     ) -> Result<Option<String>, CommitError> {
         self.ports.records_lost(pipeline_id, prefix, adopt, timeout)
+    }
+
+    fn refuse_other_data(
+        &mut self,
+        pipeline_id: &str,
+        prefixes: &[Option<String>],
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        self.ports.refuse_other_data(pipeline_id, prefixes, timeout)
     }
 
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {

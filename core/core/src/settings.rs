@@ -570,7 +570,12 @@ fn check_location(control: &Value, secret: Option<&str>, errors: &mut Vec<Diagno
         // that write to it: their load refuses it.
         Ok(Some(location))
             if crate::destinations::runtime(location.destination_type()).is_none()
-                && crate::destinations::catalog_entry(location.destination_type()).is_some() => {}
+                && crate::destinations::catalog_entry(location.destination_type()).is_some() =>
+        {
+            if let Err((path, message)) = location.check_address() {
+                refuse(path, message);
+            }
+        }
         Ok(Some(location)) => {
             if let Err((path, message)) = location.check() {
                 refuse(path, message);
@@ -688,9 +693,30 @@ fn enrich_of(document: &Map<String, Value>, errors: &mut Vec<Diagnostic>) -> Tok
                 "token_ledger is an absolute directory, or the address of a bucket or a database.",
             ));
         }
+        // A credential written here would stay in every published version. The value is not
+        // repeated.
+        if ledger.is_some_and(address_with_more_than_a_place) {
+            errors.push(invalid(
+                "/enrich/token_ledger",
+                "token_ledger is an address with no user, password, query or fragment.",
+            ));
+            return None;
+        }
         ledger.map(str::to_owned)
     });
     (limit, period, ledger)
+}
+
+/// Whether an address holds `@`, `?` or `#`, which no ledger takes. Under `gs://` only the bucket
+/// is looked at: a released ledger may have them in its prefix.
+fn address_with_more_than_a_place(ledger: &str) -> bool {
+    ledger.split_once("://").is_some_and(|(scheme, rest)| {
+        let looked_at = match scheme {
+            "gs" => rest.split_once('/').map_or(rest, |(bucket, _)| bucket),
+            _ => rest,
+        };
+        looked_at.contains(['@', '?', '#'])
+    })
 }
 
 #[cfg(test)]

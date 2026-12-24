@@ -152,7 +152,10 @@ fn listed(server: &Server, pipeline: &Path, named: &str) -> bool {
         else {
             return false;
         };
-        server.policy.pipelines.contains(&resolved)
+        server
+            .policy
+            .pipelines
+            .contains(&crate::guard::as_listed(server, &resolved))
             && clyote_core::read_document_value(&resolved, "pipeline").is_ok_and(|document| {
                 document["kind"] == "pipeline" && ids(&document).iter().any(|id| id == named)
             })

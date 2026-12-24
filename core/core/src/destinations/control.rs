@@ -113,6 +113,15 @@ impl CommitControlPort for ControlHandle {
         self.store.records_lost(pipeline_id, prefix, adopt, timeout)
     }
 
+    fn refuse_other_data(
+        &mut self,
+        pipeline_id: &str,
+        prefixes: &[Option<String>],
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        self.store.refuse_other_data(pipeline_id, prefixes, timeout)
+    }
+
     fn read(
         &mut self,
         path: &str,

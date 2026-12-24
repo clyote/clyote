@@ -405,6 +405,28 @@ mod tool_store_tests {
         runtime(kind).is_some_and(|runtime| runtime.opens_store())
     }
 
+    /// A Pipeline is refused as `settings.yaml` is, so no version of either is published with a
+    /// credential in it.
+    #[cfg(feature = "gcs")]
+    #[test]
+    fn a_control_endpoint_with_a_credential_is_refused_in_a_pipeline() {
+        super::register().unwrap();
+        for endpoint in [
+            "https://user:canary@store.example",
+            "https://store.example/?key=canary",
+            "https://store.example/#canary",
+        ] {
+            let destination = serde_json::json!({
+                "control": {"type": "s3", "bucket": "acme-control", "endpoint": endpoint},
+            });
+            let (_, path, message) =
+                clyote_core::destinations::control_block_problem("gcs", &destination)
+                    .expect("refused");
+            assert_eq!(path, "/control/endpoint", "{endpoint}");
+            assert!(!message.contains("canary"), "{message}");
+        }
+    }
+
     #[cfg(feature = "gcs")]
     #[test]
     fn a_gcs_destination_opens_a_store_for_a_tool() {

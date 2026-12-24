@@ -122,6 +122,43 @@ fn a_value_in_the_place_of_a_reference_is_refused_and_not_repeated() {
 }
 
 #[test]
+fn an_address_with_a_credential_is_refused_and_not_repeated() {
+    let endpoint = |value: &str| {
+        format!("control:\n  type: s3\n  bucket: acme-control\n  endpoint: \"{value}\"\n")
+    };
+    let ledger = |value: &str| format!("enrich:\n  token_ledger: \"{value}\"\n");
+    let settings_invalid = ("CLY-SETTINGS-INVALID", "/enrich/token_ledger");
+    let control_invalid = ("CLY-CONTROL-LOCATION-INVALID", "/control/endpoint");
+    for (more, (code, path)) in [
+        (
+            endpoint("https://user:canary@store.example"),
+            control_invalid,
+        ),
+        (
+            endpoint("https://store.example/?key=canary"),
+            control_invalid,
+        ),
+        (endpoint("https://store.example/#canary"), control_invalid),
+        (ledger("postgres://user:canary@db/tokens"), settings_invalid),
+        (ledger("s3://acme/tokens?key=canary"), settings_invalid),
+        (ledger("az://account/container#canary"), settings_invalid),
+        (ledger("gs://user:canary@acme/tokens"), settings_invalid),
+    ] {
+        let text = format!("{HEAD}{more}");
+        assert_eq!(codes(&text), [(code, path.to_owned())], "{more:?}");
+        let said = format!("{:?}", parse(&text).unwrap_err());
+        assert!(!said.contains("canary"), "{said}");
+    }
+    // A released `gs://` ledger may have these characters in its prefix.
+    for value in ["gs://acme-control/tokens@eu", "gs://acme-control/a#b?c"] {
+        assert!(
+            parse(&format!("{HEAD}{}", ledger(value))).is_ok(),
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn what_is_not_a_settings_file_or_not_of_its_type_is_refused() {
     assert_eq!(
         codes("api_version: clyote/v1\nkind: pipeline\n"),

@@ -687,6 +687,23 @@ fn a_pointer_elsewhere_with_no_record_beside_the_data_is_of_other_data() {
     }
     assert_eq!(store.read(POINTER, timeout), refused);
     assert!(store.client.control.is_empty(), "a refusal writes nothing");
+    // A start over asks the same, with every prefix a record may lie under.
+    let base = Some("base".to_owned());
+    let mut elsewhere = data_store(
+        recorded_data_bucket(),
+        Some(records_holding_a_pointer("records")),
+    )
+    .in_prefix("other");
+    assert_eq!(
+        elsewhere.refuse_other_data("conn", &[None], timeout),
+        Err(CommitError::ControlMoved)
+    );
+    assert_eq!(
+        elsewhere.refuse_other_data("conn", &[None, base], timeout),
+        Ok(())
+    );
+    let mut nothing = data_store(FakeStorage::default(), Some(records_in("records")));
+    assert_eq!(nothing.refuse_other_data("conn", &[None], timeout), Ok(()));
     // A store of records only, which holds no data, asks nothing.
     let mut records = other_copy();
     records.keeps_records_only();
@@ -1776,4 +1793,27 @@ fn a_destination_with_its_own_marker_is_not_refused_for_a_former_pointer_beside_
             clyote_core::output_contract::CONTRACT_VERSION
         ))
     );
+}
+
+#[test]
+fn a_record_that_a_tool_names_in_full_stays_beside_the_data() {
+    use clyote_core::commit::CommitControlPort;
+    use clyote_core::commit::hidden_area::{control_object_name, hidden_root};
+
+    let second = Duration::from_secs(1);
+    // The name `clyote enrich` gives an entry of its cache, as in 0.3.3.
+    let name = control_object_name(&hidden_root("base"), "enrich/shared/cache/summary/a.json")
+        .into_owned();
+    assert_eq!(
+        name,
+        "base/_clyote/control/enrich/shared/cache/summary/a.json"
+    );
+
+    let mut store = data_store(FakeStorage::default(), Some(records_in("records")));
+    store
+        .create_immutable(&name, b"{}".to_vec(), second)
+        .unwrap();
+    // A store with no `control` block, over the same bucket, finds it.
+    let mut plain = data_store(std::mem::take(&mut store.client), None);
+    assert!(plain.read(&name, second).unwrap().is_some());
 }
