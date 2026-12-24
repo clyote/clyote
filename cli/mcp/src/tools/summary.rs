@@ -8,7 +8,8 @@ use clyote_core::transform::{Tool, stages as stages_of, unlabelled};
 use clyote_runtime::exit::EXIT_RETRY_LATER;
 use serde_json::{Map, Value, json};
 
-use super::{Reply, WRITE};
+use super::{Called, Reply, Server, Tool as ServerTool, WRITE, run};
+use crate::guard;
 use crate::report::output_codes;
 
 /// The keys that lead the text of a result, in this order.
@@ -38,7 +39,7 @@ const STAGE_SAMPLE_FAILED: &str = "CLY-MCP-STAGE-SAMPLE-FAILED";
 
 /// What the Pipeline of a call says about its enrich stages, for the `next` of its result.
 #[derive(Default)]
-pub(super) struct EnrichStages {
+struct EnrichStages {
     /// The enrich stages the call is about: the one it names, or every one.
     ids: Vec<String>,
     /// Each classification of those whose labels are not written: the stage and the operation.
@@ -52,12 +53,7 @@ impl EnrichStages {
     /// Read them from the Pipeline file `path` of a call of tool `name`; `pin` is the
     /// digest the server has as the operator's approval. None for a tool whose `next` does not
     /// depend on them, or a Pipeline that cannot be read.
-    pub(super) fn of(
-        name: &str,
-        path: &Path,
-        arguments: &Map<String, Value>,
-        pin: Option<&str>,
-    ) -> Self {
+    fn of(name: &str, path: &Path, arguments: &Map<String, Value>, pin: Option<&str>) -> Self {
         let pays = matches!(name, "run" | "enrich_taxonomy_propose");
         let wanted = (pays || matches!(name, "validate" | "create_stage"))
             && !matches!(
@@ -125,9 +121,47 @@ impl EnrichStages {
     }
 }
 
+/// Lead the reply of a call of `tool` with what the agent needs to decide.
+pub(super) fn described(
+    server: &Server,
+    tool: Option<&ServerTool>,
+    arguments: &Map<String, Value>,
+    called: &mut Called,
+) {
+    let (Some(tool), Called::Reply(reply)) = (tool, called) else {
+        return;
+    };
+    let detailed = tool
+        .properties
+        .iter()
+        .any(|property| property.name == DETAILS);
+    // The Pipeline by its file, also where the call names it.
+    let pipeline = arguments
+        .get("pipeline")
+        .and_then(Value::as_str)
+        .map(|text| guard::pipeline_path(server, text));
+    let enrich = match &pipeline {
+        Some(file) if !reply.is_error => {
+            EnrichStages::of(tool.name, file, arguments, run::approved_pin(server))
+        }
+        _ => EnrichStages::default(),
+    };
+    summarize(
+        tool.name,
+        detailed,
+        server.allow_effects,
+        arguments,
+        &enrich,
+        reply,
+    );
+    if let Some(file) = &pipeline {
+        for_the_person(file, arguments, reply);
+    }
+}
+
 /// Add the leading keys to `reply`, the result of tool `name`, and leave out what only `details`
 /// asks for. `detailed` is whether the tool takes that argument.
-pub(super) fn summarize(
+fn summarize(
     name: &str,
     detailed: bool,
     effects_allowed: bool,
@@ -219,7 +253,7 @@ pub(super) fn summarize(
 /// Where `next` sends the agent to a tool that does not read the destination of the Pipeline in
 /// `file`, say what the person does instead: `export` reads a `local` or `gcs` destination, and
 /// `status` a few more.
-pub(super) fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply) {
+fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply) {
     let Some(pipeline) = arguments.get("pipeline").and_then(Value::as_str) else {
         return;
     };

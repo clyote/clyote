@@ -41,7 +41,7 @@ pub(crate) use output::offered as output_schemas_offered;
 use refusal::{Dispatched, NOT_REFUSED, UNKNOWN_TOOL, refuse};
 use run::{approved_enrich, reset_state, run, taxonomy_propose};
 pub(crate) use summary::LEADING;
-use summary::{DETAILS, EnrichStages, summarize};
+use summary::{DETAILS, described};
 
 pub(crate) const EFFECTS_DISABLED: &str = "CLY-MCP-EFFECTS-DISABLED";
 /// The argument by which a tool that drafts or completes a manifest writes its file. Only a server
@@ -769,43 +769,6 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         audit.record(&server.mask, &call, &called, intent.as_deref());
     }
     called
-}
-
-/// Lead a reply with what the agent needs to decide.
-fn described(
-    server: &Server,
-    tool: Option<&Tool>,
-    arguments: &Map<String, Value>,
-    called: &mut Called,
-) {
-    if let (Some(tool), Called::Reply(reply)) = (tool, called) {
-        let detailed = tool
-            .properties
-            .iter()
-            .any(|property| property.name == DETAILS);
-        // The Pipeline by its file, also where the call names it.
-        let pipeline = arguments
-            .get("pipeline")
-            .and_then(Value::as_str)
-            .map(|text| guard::pipeline_path(server, text));
-        let enrich = match &pipeline {
-            Some(file) if !reply.is_error => {
-                EnrichStages::of(tool.name, file, arguments, run::approved_pin(server))
-            }
-            _ => EnrichStages::default(),
-        };
-        summarize(
-            tool.name,
-            detailed,
-            server.allow_effects,
-            arguments,
-            &enrich,
-            reply,
-        );
-        if let Some(file) = &pipeline {
-            summary::for_the_person(file, arguments, reply);
-        }
-    }
 }
 
 fn missing_feature(server: &Server, tool: &Tool) -> Option<&'static str> {
