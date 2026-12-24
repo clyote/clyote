@@ -241,7 +241,11 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Choice(&["append", "overwrite", "append_deduped", "overwrite_deduped"]),
                 "Output write mode.",
             ),
-            optional("force", Kind::Boolean, "Replace existing generated files."),
+            optional(
+                "force",
+                Kind::Boolean,
+                "Replace a Pipeline or manifest that exists; a `plan` needs none.",
+            ),
             WRITE_PLAN,
         ],
         call: create_pipeline,

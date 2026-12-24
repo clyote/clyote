@@ -18,6 +18,10 @@ pub(crate) const LEADING: [&str; 6] = ["status", "rows", "rows_total", "cause", 
 /// The argument that keeps the digests and estimates of a result.
 pub(super) const DETAILS: &str = "details";
 
+/// The advice to sample, which [`for_the_person`] replaces where `sample` refuses the source.
+const VALIDATE_THEN_SAMPLE: &str = "Call validate, then sample.";
+const SAMPLE_NEXT: &str = "Call sample.";
+
 /// The code of a run whose extraction committed and a stage failed.
 const RUN_STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
 /// The code of `status` and its like where no run has written yet.
@@ -154,6 +158,14 @@ pub(super) fn described(
         &enrich,
         reply,
     );
+    let pipeline = pipeline.or_else(|| {
+        let wrote = tool.name == "create_pipeline"
+            && !reply.is_error
+            && arguments.get("plan") != Some(&Value::Bool(true));
+        let folder = arguments.get("dir").and_then(Value::as_str).unwrap_or("");
+        let file = reply.body["output"]["pipeline"].as_str()?;
+        wrote.then(|| server.workdir.root().join(folder).join(file))
+    });
     if let Some(file) = &pipeline {
         for_the_person(file, arguments, reply);
     }
@@ -215,9 +227,10 @@ fn summarize(
         &reply.body,
         enrich,
     );
-    // Data that was lost or changed is said first.
-    let next = match lost(name, status, &reply.body) {
-        Some(lost) => Some(next.map_or_else(|| lost.clone(), |next| format!("{lost} {next}"))),
+    // Data that was lost or changed, and what a new Pipeline still waits for, is said first.
+    let told = lost(name, status, &reply.body).or_else(|| waiting(name, status, &reply.body));
+    let next = match told {
+        Some(told) => Some(next.map_or_else(|| told.clone(), |next| format!("{told} {next}"))),
         None => next,
     };
     // No cause is pointed at where none was found.
@@ -254,7 +267,12 @@ fn summarize(
 /// `file`, say what the person does instead: `export` reads a `local` or `gcs` destination, and
 /// `status` a few more.
 fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply) {
-    let Some(pipeline) = arguments.get("pipeline").and_then(Value::as_str) else {
+    let Some(pipeline) = arguments
+        .get("pipeline")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| guard::pipeline_id(file))
+    else {
         return;
     };
     let Some(body) = reply.body.as_object_mut() else {
@@ -263,6 +281,32 @@ fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply
     let Some(mut next) = body.get("next").and_then(Value::as_str).map(str::to_owned) else {
         return;
     };
+    // `sample` of a whole Pipeline reads only an `api` source. With `stage` it reads what the
+    // stage reads, so that advice stays.
+    let sampled = [VALIDATE_THEN_SAMPLE, SAMPLE_NEXT]
+        .into_iter()
+        .find(|said| next.contains(said))
+        .filter(|said| *said != SAMPLE_NEXT || !arguments.contains_key("stage"));
+    if let Some(said) = sampled
+        && let Some((kind, in_place)) = crate::confine::other_source(file)
+    {
+        let first = if said == VALIDATE_THEN_SAMPLE {
+            "Call validate. "
+        } else {
+            ""
+        };
+        let cli = clyote_core::product::binary::CLI;
+        let then = if in_place {
+            format!(
+                "`sample` reads only an `api` source, and this one is `{kind}`: call run with `plan`."
+            )
+        } else {
+            format!(
+                "`sample`, `check`, `run` and `list_streams` read only an `api` source, and this one is `{kind}`: give the person `{cli} sample {pipeline}`, `{cli} check {pipeline}` and `{cli} run {pipeline}`, to run in a shell from the project directory."
+            )
+        };
+        next = next.replace(said, &format!("{first}{then}"));
+    }
     if next.contains(RUN_THEN) && !crate::confine::export_reads(file) {
         next = next.replace(RUN_THEN, RUN_THEN_IN_PLACE);
     }
@@ -651,6 +695,39 @@ fn lost(name: &str, status: &str, body: &Value) -> Option<String> {
     (!said.is_empty()).then(|| format!("Tell the person first: {}.", said.join(", and ")))
 }
 
+/// What the Pipeline that `create_pipeline` wrote, or would write, still waits for, in one
+/// sentence: a secret in `references_to_fill`, and what `warnings` says about its write mode.
+fn waiting(name: &str, status: &str, body: &Value) -> Option<String> {
+    if status != "ok" || name != "create_pipeline" {
+        return None;
+    }
+    let output = &body["output"];
+    let references: Vec<String> = output["references_to_fill"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|value| value["reference"].as_str())
+        .map(|reference| format!("`{}`", reference.trim_start_matches("env:")))
+        .collect();
+    let mut said = Vec::new();
+    if !references.is_empty() {
+        said.push(format!(
+            "before a run, {} must be set, as a variable or a `NAME=value` line of `.env` (`output.references_to_fill`)",
+            references.join(" and ")
+        ));
+    }
+    if output["warnings"]
+        .as_array()
+        .is_some_and(|warnings| !warnings.is_empty())
+    {
+        said.push(
+            "the write mode adds rows again on each run of some stream (`output.warnings`)"
+                .to_owned(),
+        );
+    }
+    (!said.is_empty()).then(|| format!("Tell the person first: {}.", said.join(", and ")))
+}
+
 /// Whether an export or a query holds fewer rows than there are, or cannot say how many there are.
 fn rows_are_missing(body: &Value) -> bool {
     let shown = body["records"].as_array().map_or(0, Vec::len) as u64;
@@ -840,14 +917,17 @@ fn usual_next(
             "Nothing was written. `content` holds the lines: the person, or your file tools, add them."
         }
         ("ok", "create_pipeline") if planned && effects_allowed => {
-            "Nothing was written. Call again without `plan` to create the pipeline."
+            "Nothing was written. Call again without `plan` to create the pipeline, with `force` only to replace one that exists."
         }
         ("ok", "create_pipeline") if planned => {
             "Nothing was written. `content` holds the Pipeline: save it yourself with your file tools as pipelines/<name>/pipeline.yaml, or the person creates it with create pipeline."
         }
-        ("ok", "create_pipeline" | "create_stage") => "Call validate, then sample.",
+        ("ok", "create_pipeline" | "create_stage") => VALIDATE_THEN_SAMPLE,
         ("ok", "validate") if arguments.contains_key("manifest") => "Call create_pipeline.",
-        ("ok", "validate") => "Call sample.",
+        ("ok", "validate") if arguments.contains_key("serve_project") => {
+            "Call sample with `pipeline`, one of those in `output.pipelines`."
+        }
+        ("ok", "validate") => SAMPLE_NEXT,
         ("ok", "sample") if effects_allowed => {
             "Compare the rows with the API. run writes: ask the person first."
         }
@@ -1288,6 +1368,67 @@ mod tests {
         }
         let added = summarized("create_stage", json!({}), body, false);
         assert_eq!(added["next"], "Call validate, then sample.");
+    }
+
+    #[test]
+    fn a_new_pipeline_says_first_what_it_waits_for() {
+        let body = json!({"exit_code": 0, "output": {
+            "pipeline": "pipelines/shop/pipeline.yaml",
+            "references_to_fill": [{"role": "source", "name": "password", "reference": "env:SHOP_DB_PASSWORD"}],
+            "warnings": ["Stream `orders` is appended whole on every run."],
+        }});
+        let created = summarized("create_pipeline", json!({}), body.clone(), false);
+        let next = created["next"].as_str().unwrap();
+        assert!(next.starts_with("Tell the person first: "), "{next}");
+        assert!(next.contains("`SHOP_DB_PASSWORD` must be set"), "{next}");
+        assert!(next.contains("`output.warnings`"), "{next}");
+        assert!(next.ends_with(VALIDATE_THEN_SAMPLE), "{next}");
+        let plain = json!({"exit_code": 0, "output": {"pipeline": "pipelines/shop/pipeline.yaml"}});
+        let plain = summarized("create_pipeline", json!({}), plain, false);
+        assert_eq!(plain["next"], VALIDATE_THEN_SAMPLE);
+    }
+
+    #[test]
+    fn a_source_sample_refuses_is_run_by_the_person() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-source-{}", std::process::id()));
+        for folder in ["pipelines", "manifests/shop", "manifests/api"] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+        }
+        std::fs::write(dir.join("manifests/shop/manifest.yaml"), "kind: mysql\n").unwrap();
+        std::fs::write(dir.join("manifests/api/manifest.yaml"), "kind: manifest\n").unwrap();
+        for name in ["shop", "api"] {
+            std::fs::write(
+                dir.join(format!("pipelines/{name}.yaml")),
+                format!("id: {name}\nsource: {{manifest: {name}}}\n"),
+            )
+            .unwrap();
+        }
+        let after = |name: &str, arguments: Value, said: &str| {
+            let mut reply = Reply {
+                body: json!({"status": "ok", "next": said}),
+                is_error: false,
+            };
+            let file = dir.join(format!("pipelines/{name}.yaml"));
+            for_the_person(&file, arguments.as_object().unwrap(), &mut reply);
+            reply.body["next"].as_str().unwrap().to_owned()
+        };
+        // `create_pipeline` names no Pipeline: the one it wrote gives its id.
+        let created = after("shop", json!({}), VALIDATE_THEN_SAMPLE);
+        assert!(created.starts_with("Call validate. "), "{created}");
+        assert!(created.contains("`clyote sample shop`"), "{created}");
+        assert!(created.contains("`clyote run shop`"), "{created}");
+        let validated = after("shop", json!({"pipeline": "shop"}), SAMPLE_NEXT);
+        assert!(!validated.contains("Call sample"), "{validated}");
+        assert!(validated.contains("`mysql`"), "{validated}");
+        for name in ["api", "shop"] {
+            let arguments = if name == "api" {
+                json!({"pipeline": name})
+            } else {
+                json!({"pipeline": name, "stage": "clean"})
+            };
+            assert_eq!(after(name, arguments, SAMPLE_NEXT), SAMPLE_NEXT);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -44,7 +44,13 @@ Choose with the person how each run reads:
 - **Only new or updated rows**: add `--cursor shop.orders=updated_at`, and `--write-mode append_deduped` to keep one row for each key. Deleted rows are not seen, and a NULL in that column refuses the run. In the `create_pipeline` tool write what the column holds, `shop.orders=updated_at:datetime` or `:incrementing`.
 - **Changes from the log** (experimental), deletes included: add `--source-value replication_method=cdc`. The server has to allow it; `clyote check NAME` names a setting or a privilege that MySQL lacks.
 
-Use a database user that can only read. Then validate, sample, check and run as above.
+Use a database user that can only read, then validate. The MCP tools `sample`, `check`, `run` and `list_streams` read only an API and refuse a database (`CLY-MCP-SOURCE-TYPE-REFUSED`). With the server, you write and validate the pipeline with `create_pipeline` and `validate`, and the person runs the rest in a shell, from the project directory; give them the commands:
+
+```sh
+clyote sample shop
+clyote check shop
+clyote run shop
+```
 
 ## Transform and enrich, in the same pipeline
 

@@ -88,6 +88,26 @@ fn holds_stages(document: &Value) -> bool {
         .any(|tool| !stages(document, tool).is_empty())
 }
 
+/// The source type of a manifest: its `kind`, where the `view` type reads `kind: clyote-view`.
+fn source_type(manifest: &Value) -> &str {
+    match manifest.get("kind").and_then(Value::as_str) {
+        None | Some("manifest") => "api",
+        Some(clyote_core::product::document::VIEW_KIND) => "view",
+        Some(kind) => kind,
+    }
+}
+
+/// The type of the source of the Pipeline at `path` when it is not `api`, and whether `run` reads
+/// it all the same, in place through its stages. None for a file that cannot be read.
+pub(crate) fn other_source(path: &Path) -> Option<(String, bool)> {
+    let document = clyote_core::read_document_value(path, "pipeline").ok()?;
+    let manifest = clyote_core::resolve_pipeline_blocks(path, &document)?.source_manifest_path?;
+    let manifest = clyote_core::read_document_value(&manifest, "manifest").ok()?;
+    let kind = source_type(&manifest);
+    let in_place = matches!(kind, "view" | "files") && holds_stages(&document);
+    (kind != "api").then(|| (kind.to_owned(), in_place))
+}
+
 /// Whether `export` reads every destination of the Pipeline at `path`. `true` for a file that
 /// cannot be read.
 pub(crate) fn export_reads(path: &Path) -> bool {
@@ -389,13 +409,7 @@ impl Workdir {
                     {
                         let folder = checked.parent().unwrap_or(&self.root);
                         self.no_env_descriptor(&manifest_doc, folder, argument)?;
-                        // The manifest's `kind` selects the source type; the `view` type reads
-                        // `kind: clyote-view`.
-                        let source_type = match manifest_doc.get("kind").and_then(Value::as_str) {
-                            None | Some("manifest") => "api",
-                            Some(clyote_core::product::document::VIEW_KIND) => "view",
-                            Some(kind) => kind,
-                        };
+                        let source_type = source_type(&manifest_doc);
                         // The stages of a `view` or `files` source read it in place, without
                         // an extraction, and `run` is how they run.
                         let in_place = staged && matches!(source_type, "view" | "files");

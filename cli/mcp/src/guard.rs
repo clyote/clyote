@@ -1012,13 +1012,6 @@ fn create_paths(
             "The new Pipeline is not on the allow-list.",
         ));
     }
-    if dir.join("product.lock").exists() && arguments.value("force") != Some(&Value::Bool(true)) {
-        return Err(Refusal::new(
-            "CLY-PIPELINE-WRITE-REFUSED",
-            at,
-            "Set force to update an existing product.lock.",
-        ));
-    }
     // The destination as the new Pipeline will hold it: a dotted name is a nested value.
     let mut config = serde_json::Map::new();
     let mut secrets = serde_json::Map::new();

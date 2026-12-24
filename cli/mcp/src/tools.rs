@@ -1288,6 +1288,11 @@ fn create_pipeline(
     ] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
+    // A plan writes nothing, so it needs no `force` to say what a call would write.
+    let planned = arguments.value("plan") == Some(&Value::Bool(true));
+    if planned && arguments.value("force") != Some(&Value::Bool(true)) {
+        argv.push("--force".into());
+    }
     // The name is the command's NAME: after `--`, a text that starts with a dash is never a flag.
     if let Some(name) = arguments.text("name") {
         argv.push("--".into());
@@ -1295,7 +1300,7 @@ fn create_pipeline(
     }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
     // A plan writes nothing in the bundle, its scratch files included.
-    if arguments.value("plan") != Some(&Value::Bool(true)) {
+    if !planned {
         for variable in ["TMPDIR", "TMP", "TEMP"] {
             command.env(variable, admitted.path("dir"));
         }

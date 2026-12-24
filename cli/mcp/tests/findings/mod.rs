@@ -141,3 +141,36 @@ fn the_pipeline_argument_takes_a_part_as_the_command_line_does() {
     );
     assert_eq!(codes(&dotted), codes(&by_step), "{dotted} {by_step}");
 }
+
+/// A second Pipeline of a project needs no `force`, and a `plan` never does: only a Pipeline or a
+/// manifest that exists is replaced with it.
+#[test]
+fn only_replacing_a_pipeline_needs_force() {
+    let dir = scenario_dir("second-pipeline");
+    let data = dir.join("work").join("data");
+    let asked = |name: &str, plan: bool| {
+        json!({
+            "name": name, "source": "pokeapi", "destination": "local", "plan": plan,
+            "destination_value": [format!("path={}", data.display()), "format=parquet"],
+        })
+    };
+    let mut session = Session::start(&dir, &["--allow-effects"], &[]);
+    for name in ["first", "second"] {
+        let created = session.call("create_pipeline", asked(name, false));
+        assert_eq!(created["isError"], false, "{created}");
+    }
+    let third = session.call("create_pipeline", asked("third", true));
+    assert_eq!(third["isError"], false, "{third}");
+    let planned = session.call("create_pipeline", asked("first", true));
+    assert_eq!(planned["isError"], false, "{planned}");
+    let next = planned["structuredContent"]["next"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(next.contains("`force`"), "{planned}");
+    let refused = session.call("create_pipeline", asked("first", false));
+    assert_eq!(codes(&refused), ["CLY-PIPELINE-WRITE-REFUSED"]);
+    assert!(
+        !dir.join("work/pipelines/third").exists(),
+        "a plan writes nothing"
+    );
+}

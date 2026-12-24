@@ -66,6 +66,8 @@ Every connector in the release, keys from `.env`, a local model for `enrich`, an
 - When a `run`, `sample` or `check` over MCP succeeds and data is missing or changed, such as a stream that stopped although the source has more pages or values written as null, `next` says so first.
 - A `run` into DuckDB or another table destination over MCP says the rows its tables took, not `rows: 0`, and `next` no longer suggests `export` where it reads nothing.
 - Over MCP, a Pipeline given by name has the same enrich guidance as one given by file.
+- The MCP tool `create_pipeline` needs no `force` for a second Pipeline of a project, nor with `plan`: only replacing a Pipeline or a manifest does.
+- After `create_pipeline`, `next` says first which secret must still be set and what `warnings` says. For a database or another source that `sample` does not read, `next` and the agent skill give the person the commands to run, in place of "Call sample".
 - Over MCP a failure has a `cause` where `next` says to fix it: an invalid enrich stage in `validate`, a missing key in `list_streams` and a refused `reset_state` among them. `clyote list streams` names the variable of a missing key.
 - A failed `run` over MCP says why: `cause` has a `message`, such as `Source HTTP authentication failed. status=401` with the names of the secrets used, and a `fix`. `explain`, `clyote explain` and the `diagnose_run` prompt answer the outcome codes a run ends with, such as `execution_failed` and `empty_overwrite_rejected`.
 - `clyote mcp --secret-env NAME=value` printed the value when it started. It is refused now, like `--pass-env`, and nothing of the argument is printed. `mcp install` already refused it.
