@@ -60,6 +60,24 @@ fn a_missing_key_is_named_by_list_streams() {
     assert_eq!(source.request_count(), 0);
 }
 
+#[test]
+fn a_missing_key_is_named_by_detect_pagination_and_infer_schema() {
+    let dir = scenario_dir("probe-secret");
+    let source = MockSource::start();
+    install(&dir.join("work"), "bearer", &source);
+    let mut session = Session::start(&dir, &[], &[]);
+    for tool in ["detect_pagination", "infer_schema"] {
+        let probed = session.call(
+            tool,
+            json!({"pipeline": "pipelines/pipeline.yaml", "force": true}),
+        );
+        let said = probed["structuredContent"].to_string();
+        assert!(said.contains("env:FASE1_SECRET"), "{probed}");
+        assert!(said.contains("--secret-env FASE1_SECRET"), "{probed}");
+    }
+    assert_eq!(source.request_count(), 0);
+}
+
 /// A Pipeline given by its name keeps the guidance of its enrich stage, and `validate` of that
 /// stage does not send the agent to `sample`, which refuses it.
 #[test]

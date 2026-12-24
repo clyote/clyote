@@ -212,7 +212,11 @@ fn detect_stream(
         // probe refuses. Detection looks at the first response, which was read.
         let code = error.code();
         if code != "CLY-RUN-BUDGET" || http.first_exchange.is_none() {
-            return Err(probe_failed(target, &code, error.to_string()));
+            // A secret that is not set is named, as `sample` and `run` name it.
+            let unset = (code == "CLY-EXECUTION-SECRET")
+                .then(|| super::subject::unset_secret(&loaded.plan, target))
+                .flatten();
+            return Err(unset.unwrap_or_else(|| probe_failed(target, &code, error.to_string())));
         }
     }
 

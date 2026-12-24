@@ -201,7 +201,15 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
             &mut http,
             &mut secrets,
             &mut clock,
-        )?;
+        )
+        .map_err(|said| {
+            // A secret that is not set is named, as `sample` and `run` name it.
+            let name = selection["streams"][0]["name"].as_str().unwrap_or_default();
+            said.starts_with("CLY-EXECUTION-SECRET")
+                .then(|| super::subject::unset_secret(&loaded.plan, name))
+                .flatten()
+                .unwrap_or(said)
+        })?;
         if at_limit {
             stopped.extend(records.iter().map(|(key, _)| key.clone()));
         }
