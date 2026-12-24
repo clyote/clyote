@@ -276,7 +276,7 @@ def words_of(text):
 def command_in(text):
     """(program name, the text after it) when `text` is a command line that runs Clyote."""
     match = re.match(
-        r"""^\s*(?:-\s+)?(?:run:\s+)?(?:\$\s+)?(?:(?:[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)|sudo|exec|time)\s+)*"""
+        r"""^\s*(?:-\s+)?(?:run:\s+)?(?:\$\s+)?(?:(?:[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*|sudo|exec|time)\s+)*"""
         r"""(?:[\w.$~/{}-]*/)?(clyote(?:-transform|-enrich|-ops|-mcp)?)(?:\s+(.*))?$""",
         text,
     )
