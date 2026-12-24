@@ -2,6 +2,8 @@
 //! that come next.
 use super::{Done, fill::to_fill_lines};
 use clyote_core::product::binary::CLI;
+use clyote_core::product::env;
+use clyote_runtime::config_location::{self, Location};
 use clyote_runtime::view;
 use std::path::Path;
 
@@ -56,6 +58,34 @@ fn chosen_lines(done: &Done) -> String {
     lines
 }
 
+/// What the next commands call the new Pipeline, and the line that says why when that is not its
+/// name: with the config location `setting`, which is not the project in `dir`, a name is looked
+/// up there, where the new file is not yet.
+pub(super) fn called<'a>(
+    setting: Option<&str>,
+    dir: &Path,
+    name: &'a str,
+    pipeline: &'a str,
+) -> (&'a str, Option<String>) {
+    let this_project = |folder: &Path| {
+        matches!(
+            (folder.canonicalize(), dir.canonicalize()),
+            (Ok(folder), Ok(dir)) if folder == dir
+        )
+    };
+    match setting.map(Location::parse) {
+        None => (name, None),
+        Some(Ok(Location::Folder(folder))) if this_project(&folder) => (name, None),
+        Some(_) => (
+            pipeline,
+            Some(format!(
+                "{} names another place for pipeline names: until the file is there, name it by its path.",
+                env::CONFIG_LOCATION
+            )),
+        ),
+    }
+}
+
 /// Which file is which, and the commands that come next.
 pub(super) fn summary(done: &Done) -> String {
     let Done {
@@ -76,11 +106,16 @@ pub(super) fn summary(done: &Done) -> String {
         format!(" in {}", done.dir.display())
     };
     let chosen = chosen_lines(done);
+    let setting = config_location::setting();
+    let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
     let mut text = format!(
-        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{chosen}Next{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{chosen}Next{place}, after a look at the values and secret references:\n  {CLI} sample {target}\n"
     );
     if done.destination.is_some() {
-        text.push_str(&format!("  {CLI} run {name}\n"));
+        text.push_str(&format!("  {CLI} run {target}\n"));
+    }
+    if let Some(why) = why {
+        text.push_str(&format!("{why}\n"));
     }
     text.push_str(&to_fill_lines(done));
     text
@@ -121,11 +156,16 @@ pub(super) fn summary_steps(done: &Done) -> String {
     } else {
         format!(" in {}", done.dir.display())
     };
+    let setting = config_location::setting();
+    let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
     text.push_str(&format!(
-        "\n  Next{place}, after a look at the values and secret references:\n    {CLI} sample {name}\n"
+        "\n  Next{place}, after a look at the values and secret references:\n    {CLI} sample {target}\n"
     ));
     if done.destination.is_some() {
-        text.push_str(&format!("    {CLI} run {name}\n"));
+        text.push_str(&format!("    {CLI} run {target}\n"));
+    }
+    if let Some(why) = why {
+        text.push_str(&format!("    {why}\n"));
     }
     text.push_str(&to_fill_lines(done));
     text

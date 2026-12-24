@@ -666,6 +666,33 @@ fn names_no_file(line: &str) -> bool {
             .is_some_and(|(_, path)| !std::path::Path::new(path).exists())
 }
 
+/// The line that says where the rows of a run are, for a destination whose store is at `place`:
+/// the `data/` folder beside that store when a `local` destination without a `path` published one
+/// for `pipeline_id`, else the store. The tables of a stage are under ids with `--`; without a
+/// folder of that name, the line names `data/` as a whole.
+fn stored_in(place: &str, pipeline_id: &str) -> String {
+    let published = std::path::Path::new(place)
+        .parent()
+        .filter(|control| control.ends_with("control"))
+        .and_then(std::path::Path::parent)
+        .map(|root| root.join("data"))
+        .and_then(|data| {
+            let own = data.join(pipeline_id);
+            if own.is_dir() {
+                Some(own)
+            } else {
+                (pipeline_id.contains("--") && data.is_dir()).then_some(data)
+            }
+        });
+    match published {
+        Some(folder) => format!("Stored in: {}", folder.display()),
+        None => format!(
+            "Stored in: {place} (`{} export` writes the rows out as files)",
+            clyote_core::product::binary::CLI
+        ),
+    }
+}
+
 /// What the line of one stream of a succeeded run counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StreamCount {
@@ -925,10 +952,9 @@ fn print_run_result_to(
                 }
             }
             if unnamed && reader.details {
-                console.out(&format!(
-                    "Stored in: {} (`{} export` writes the rows out as files)",
-                    manifest.configuration.destination_bucket,
-                    clyote_core::product::binary::CLI
+                console.out(&stored_in(
+                    &manifest.configuration.destination_bucket,
+                    &manifest.pipeline_id,
                 ));
             }
         }

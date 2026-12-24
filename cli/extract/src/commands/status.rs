@@ -642,6 +642,19 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
         eprint!("{}", failure.stderr_text());
         return ExitCode::from(exit_code);
     }
+    // A `settings.yaml` that cannot be used: the refusal says which file and why.
+    if value["code"] == "CLY-CONFIGURATION-INVALID"
+        && let Some(message) = value["message"].as_str()
+    {
+        say_unavailable(
+            "CLY-CONFIGURATION-INVALID",
+            format!("Status unavailable: CLY-CONFIGURATION-INVALID\n{message}"),
+        );
+        if json {
+            outln!("{}", clyote_core::diagnostic_registry::with_hint(value));
+        }
+        return ExitCode::from(exit_code);
+    }
     let code = match value["code"].as_str() {
         Some("CLY-STATUS-RUN-NOT-FOUND") => "CLY-STATUS-RUN-NOT-FOUND",
         Some("CLY-STATUS-RUN-ID-INVALID") => "CLY-STATUS-RUN-ID-INVALID",

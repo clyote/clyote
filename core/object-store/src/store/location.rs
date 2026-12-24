@@ -196,12 +196,12 @@ fn yaml_text(text: &str) -> String {
 fn write_block(recorded: Option<&Value>) -> (&'static str, String) {
     match recorded {
         Some(Value::Null) | None => (
-            "remove the control block (origin.control in a view)",
+            "remove the control block from the pipeline or from settings.yaml (origin.control in a view)",
             String::new(),
         ),
         Some(place) => (
-            "write the control block below, with the settings and the `control_secret` it also \
-             had (a view takes it in origin.control)",
+            "write the control block below, in the pipeline or in settings.yaml, with the settings \
+             and the `control_secret` it also had (a view takes it in origin.control)",
             format!("\n{}", control_block(place)),
         ),
     }
@@ -304,7 +304,7 @@ impl<C: StorageClient> ObjectStore<C> {
             }
             Refusal::Elsewhere => {
                 let looked = self.elsewhere.as_ref().map_or_else(
-                    || "this document has no control block".to_owned(),
+                    || "there is no control block in the pipeline or in settings.yaml".to_owned(),
                     |elsewhere| format!("this control block names {}", elsewhere.declared.location),
                 );
                 clyote_core::errln!(

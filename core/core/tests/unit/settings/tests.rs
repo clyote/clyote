@@ -335,3 +335,20 @@ fn the_control_settings_are_those_of_the_destination_manifests_and_the_schema() 
         TOP_FIELDS.iter().map(|name| (*name).to_owned()).collect();
     assert_eq!(keys(&schema["properties"]), top);
 }
+
+#[test]
+fn every_refusal_of_the_file_names_it() {
+    for text in [
+        "- a list\n",
+        "api_version: clyote/v1\nkind: other\nsurprise: 1\n",
+    ] {
+        let failure = parse(text).unwrap_err();
+        for error in &failure.0 {
+            assert!(
+                error.message.starts_with("/work/settings.yaml: "),
+                "{}",
+                error.message
+            );
+        }
+    }
+}

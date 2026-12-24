@@ -191,6 +191,21 @@ pub fn operator_configuration_refusal(failure: &ValidationFailure) -> serde_json
     let mut value = serde_json::json!({"code": code});
     if let Some(diagnostic) = failure.0.iter().find(|diagnostic| diagnostic.code == code) {
         value["message"] = serde_json::json!(diagnostic.message);
+    } else if let Some(cause) = settings_cause(failure) {
+        value["message"] = serde_json::json!(cause);
     }
     value
+}
+
+/// The diagnostics of `settings.yaml` in `failure`, one line each, as `clyote validate` gives
+/// them. A refusal that keeps only a code says them: the person named no such file.
+#[must_use]
+pub fn settings_cause(failure: &ValidationFailure) -> Option<String> {
+    let lines: Vec<String> = failure
+        .0
+        .iter()
+        .filter(|diagnostic| diagnostic.document == "settings")
+        .map(clyote_core::Diagnostic::line)
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }

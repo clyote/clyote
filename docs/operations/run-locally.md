@@ -65,7 +65,7 @@ says what each form writes.
 
 | Code | When |
 |---|---|
-| `CLY-DESTINATION-PATH-REQUIRED` | `path` is missing and there is no folder to derive one from: `CLYOTE_CONFIG_DIR` is a relative path, or the Pipeline is in no project and there is no `HOME` or `CLYOTE_CONFIG_DIR`. At `/extract/destination/config/path` |
+| `CLY-DESTINATION-PATH-REQUIRED` | `path` is missing and there is no folder to derive one from, as when `CLYOTE_CONFIG_DIR` is a relative path. At `/extract/destination/config/path` |
 | `CLY-DESTINATION-PATH-INVALID` | a path with a parent, empty or dot segment, a trailing slash, a backslash or a control character; a leading `./` is allowed |
 
 A local destination has no `bucket` and no `table: iceberg`, and its Pipeline has no `output.events` block; each is refused as an unknown field. The control records are in the store, so `CLYOTE_CONTROL_BUCKET` does not apply. A run record URI is a `file://` URI that names an object of the store.

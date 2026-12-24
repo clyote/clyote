@@ -173,8 +173,21 @@ fn read(path: PathBuf) -> Result<Option<Settings>, ValidationFailure> {
     if crate::candidate::held(&path).is_none() && matches!(path.try_exists(), Ok(false)) {
         return Ok(None);
     }
-    let bytes = crate::document::read_config_file(&path, DOCUMENT)?;
+    let bytes = crate::document::read_config_file(&path, DOCUMENT)
+        .map_err(|failure| naming_the_file(failure, &path))?;
     Settings::parse(&bytes, &path).map(Some)
+}
+
+/// `failure` with the path of the file before each message: the person who reads it named a
+/// Pipeline, not this file.
+fn naming_the_file(mut failure: ValidationFailure, path: &Path) -> ValidationFailure {
+    for error in &mut failure.0 {
+        error.message = crate::diagnostics::dynamic_message(
+            format!("{}: {}", path.display(), error.message),
+            error.message,
+        );
+    }
+    failure
 }
 
 /// The Pipeline document with the defaults of the file beside it written where it says nothing.
@@ -309,6 +322,10 @@ impl Settings {
     /// # Errors
     /// Every diagnostic of a document that cannot be used.
     pub fn parse(bytes: &[u8], path: &Path) -> Result<Self, ValidationFailure> {
+        Self::read_document(bytes, path).map_err(|failure| naming_the_file(failure, path))
+    }
+
+    fn read_document(bytes: &[u8], path: &Path) -> Result<Self, ValidationFailure> {
         let value = crate::document::parse_as_written(bytes, DOCUMENT, path)
             .map_err(|error| ValidationFailure(vec![error]))?;
         let mut errors = Vec::new();
