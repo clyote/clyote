@@ -43,9 +43,9 @@ pub const CONTROL_FIELD: &str = "control";
 /// The destination document field that holds the secret reference the control location needs.
 pub const CONTROL_SECRET_FIELD: &str = "control_secret";
 
-/// The port and schema of a `control` block of type `postgres` that names neither.
-const POSTGRES_PORT: u64 = 5432;
-const POSTGRES_SCHEMA: &str = "public";
+/// The port and schema of a `control` block in a database that names neither.
+const DATABASE_PORT: u64 = 5432;
+const DATABASE_SCHEMA: &str = "public";
 
 /// The time one call to the control store may take.
 const IO: Duration = Duration::from_secs(30);
@@ -250,11 +250,11 @@ impl ControlLocation {
             .document
             .get("port")
             .and_then(Value::as_u64)
-            .filter(|port| *port != POSTGRES_PORT)
+            .filter(|port| *port != DATABASE_PORT)
         {
             place.insert("port".to_owned(), port.into());
         }
-        if let Some(schema) = setting("target_schema").filter(|schema| *schema != POSTGRES_SCHEMA) {
+        if let Some(schema) = setting("target_schema").filter(|schema| *schema != DATABASE_SCHEMA) {
             place.insert("schema".to_owned(), schema.into());
         }
         let prefix = self.prefix.trim_matches('/');

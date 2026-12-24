@@ -85,13 +85,13 @@ pub const TOKEN_LIMIT: &str = "CLYOTE_TOKEN_LIMIT";
 pub const TOKEN_LIMIT_PERIOD: &str = "CLYOTE_TOKEN_LIMIT_PERIOD";
 /// The ledger the installation's token use is recorded in.
 pub const TOKEN_LEDGER: &str = "CLYOTE_TOKEN_LEDGER";
-/// The database user of a `postgres://` [`TOKEN_LEDGER`].
+/// The database user of a [`TOKEN_LEDGER`] that is a database.
 pub const TOKEN_LEDGER_USERNAME: &str = "CLYOTE_TOKEN_LEDGER_USERNAME";
-/// The secret reference to the password of a `postgres://` [`TOKEN_LEDGER`].
+/// The secret reference to the password of a [`TOKEN_LEDGER`] that is a database.
 pub const TOKEN_LEDGER_SECRET: &str = "CLYOTE_TOKEN_LEDGER_SECRET";
-/// The schema of a `postgres://` [`TOKEN_LEDGER`], when it is not `public`.
+/// The schema of a [`TOKEN_LEDGER`] that is a database, when it is not `public`.
 pub const TOKEN_LEDGER_SCHEMA: &str = "CLYOTE_TOKEN_LEDGER_SCHEMA";
-/// The TLS mode of a `postgres://` [`TOKEN_LEDGER`].
+/// The TLS mode of a [`TOKEN_LEDGER`] that is a database.
 pub const TOKEN_LEDGER_SSL_MODE: &str = "CLYOTE_TOKEN_LEDGER_SSL_MODE";
 
 // --- Trace context, passed from a parent process to a child. ---

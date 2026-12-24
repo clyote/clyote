@@ -524,7 +524,7 @@ A prompt or `metadata` template has limits in each render: 256 KiB of template, 
 block makes it, and 2 GiB for all the values it builds, the ones it drops included. One expression joins at most 1000
 terms with the same operator. A template that passes a limit, such as a loop inside a loop with no end in practice or a
 text that a loop doubles, fails that operation on that row with `ENR-PROMPT-LIMIT` in `_clyote_enrich_errors_json`.
-Names that begin with `__clyote_` are Clyote's own: a template that has one is refused.
+Names that begin with `__bounded_` are kept for these measures: a template that has one is refused.
 
 ## Sending less to the model: `allow_input`
 

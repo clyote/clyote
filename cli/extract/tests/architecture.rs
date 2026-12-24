@@ -6408,6 +6408,12 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
         "pending: route format writes through runtime",
     ),
     (
+        "cli/enrich/src/ledger.rs",
+        "clyote_destinations",
+        1,
+        "permanent: a token ledger in a bucket takes the account settings a Pipeline bundle address takes",
+    ),
+    (
         "cli/enrich/src/models.rs",
         "clyote_gcp_auth",
         3,

@@ -33,9 +33,9 @@ const MAX_TERMS: usize = 1000;
 /// The widest indentation of `tojson`.
 const MAX_INDENT: u64 = 64;
 /// The prefix of the names [`rewrite`] writes. A template may not use it.
-const PREFIX: &str = "__clyote_";
+const PREFIX: &str = "__bounded_";
 /// Where one render keeps the count of what it built.
-const BUILT: &str = "__clyote_built";
+const BUILT: &str = "__bounded_built";
 
 fn too_much() -> Error {
     // `Failure::Limit` is what this kind reads as.
@@ -153,9 +153,9 @@ enum Operator {
 impl Operator {
     const fn function(self) -> &'static str {
         match self {
-            Self::Add => "__clyote_add",
-            Self::Concat => "__clyote_cat",
-            Self::Mul => "__clyote_mul",
+            Self::Add => "__bounded_add",
+            Self::Concat => "__bounded_cat",
+            Self::Mul => "__bounded_mul",
         }
     }
 
@@ -421,16 +421,16 @@ pub(super) fn install(environment: &mut Environment<'_>) {
             },
         );
     }
-    environment.add_function("__clyote_emit", |state: &mut State, value: Value| {
+    environment.add_function("__bounded_emit", |state: &mut State, value: Value| {
         charge(state, deep(&value, 0, MAX_BUILT_BYTES)?)?;
         Ok::<_, Error>(value)
     });
-    environment.add_function("__clyote_slice", |state: &mut State, value: Value| {
+    environment.add_function("__bounded_slice", |state: &mut State, value: Value| {
         charge(state, shallow(&value)?)?;
         Ok::<_, Error>(value)
     });
     environment.add_function(
-        "__clyote_turns",
+        "__bounded_turns",
         |state: &mut State, value: Value, bytes: u64| {
             let turns = match value.kind() {
                 ValueKind::Undefined | ValueKind::None => 0,
@@ -662,7 +662,7 @@ impl<'s> Rewriter<'s> {
                     while !matches!(self.tokens[at].0, Token::VariableStart) {
                         at += 1;
                     }
-                    self.insert(self.start(at + 1), " __clyote_emit((");
+                    self.insert(self.start(at + 1), " __bounded_emit((");
                 }
                 self.expression(&emit.expr, place)?;
                 if kept {
@@ -728,7 +728,7 @@ impl<'s> Rewriter<'s> {
             }
             if at + 1 < self.tokens.len() {
                 first = Some(at + 1);
-                self.insert(self.start(at + 1), " __clyote_turns((");
+                self.insert(self.start(at + 1), " __bounded_turns((");
             }
         }
         self.expression(&f.iter, place)?;
@@ -791,7 +791,7 @@ impl<'s> Rewriter<'s> {
                     .and_then(|close| self.opener(close));
                 if let Some(bracket) = bracket {
                     let first = self.sliced_from(bracket);
-                    self.insert(self.start(first), " __clyote_slice((");
+                    self.insert(self.start(first), " __bounded_slice((");
                 }
                 self.expression(&s.expr, place)?;
                 self.expressions([&s.start, &s.stop, &s.step].into_iter().flatten(), place)?;
@@ -841,7 +841,7 @@ impl<'s> Rewriter<'s> {
                     .flatten()
                     .and_then(|close| Some((self.opener(close)?, close)));
                 if let Some((open, _)) = brackets {
-                    self.insert(self.start(open + 1), " __clyote_turns((");
+                    self.insert(self.start(open + 1), " __bounded_turns((");
                 }
                 self.arguments(&call.args, place)?;
                 if let Some((_, close)) = brackets {
@@ -859,7 +859,7 @@ impl<'s> Rewriter<'s> {
         }
     }
 
-    /// `a ~ b ~ c` becomes one call, `__clyote_cat(a , b , c)`: a call inside a call for each
+    /// `a ~ b ~ c` becomes one call, `__bounded_cat(a , b , c)`: a call inside a call for each
     /// term would pass the depth MiniJinja reads.
     fn chain(
         &mut self,

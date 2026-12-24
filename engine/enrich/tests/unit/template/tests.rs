@@ -128,19 +128,19 @@ fn what_one_render_builds_in_all_is_limited() {
 #[test]
 fn the_rewrite_keeps_the_template() {
     for (source, rewritten) in [
-        ("{{ a ~ b ~ c }}", "{{  __clyote_cat(a , b , c) }}"),
+        ("{{ a ~ b ~ c }}", "{{  __bounded_cat(a , b , c) }}"),
         (
             "{{ (a+b)*c }}",
-            "{{  __clyote_mul(( __clyote_add(a,b)),c) }}",
+            "{{  __bounded_mul(( __bounded_add(a,b)),c) }}",
         ),
         (
             "{{ a.b[1:].c }}{{- d }}",
-            "{{  __clyote_slice((a.b[1:])).c }}{{- d }}",
+            "{{  __bounded_slice((a.b[1:])).c }}{{- d }}",
         ),
         (
             "{% set k %}{% for t in (turns) if t %}- {{- t }}{% endfor %}{% endset %}",
-            "{% set k %}{% for t in  __clyote_turns(((turns)), 1) if t %}- \
-             {{-  __clyote_emit((t)) }}{% endfor %}{% endset %}",
+            "{% set k %}{% for t in  __bounded_turns(((turns)), 1) if t %}- \
+             {{-  __bounded_emit((t)) }}{% endfor %}{% endset %}",
         ),
         ("plain + text ~ {# a + b #}", "plain + text ~ {# a + b #}"),
     ] {
@@ -259,5 +259,5 @@ fn the_names_of_the_measures_are_not_names_of_a_template() {
     let names = variables("{{ input.a ~ input.b }}{% set x %}{{ metadata + 1 }}{% endset %}");
     let expected: HashSet<String> = ["input.a", "input.b", "metadata"].map(str::to_owned).into();
     assert_eq!(names, expected);
-    assert!(check("{{ __clyote_emit(1) }}").is_err());
+    assert!(check("{{ __bounded_emit(1) }}").is_err());
 }
