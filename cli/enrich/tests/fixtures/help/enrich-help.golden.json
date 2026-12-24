@@ -107,13 +107,13 @@
           "value_type": "path",
           "required": true,
           "repeatable": false,
-          "help": "The labelled set: a JSON Lines file of `{\"id\", \"input\", \"label\"}` objects"
+          "help": "The labelled set: a JSON Lines file of `{\"id\", \"input\", \"label\"}` objects. A relative path is read from the current folder, and from the Pipeline's when no file is there"
         },
         {
           "long": "--models",
           "value_name": "MODEL",
           "value_type": "string",
-          "required": false,
+          "required": true,
           "repeatable": true,
           "help": "The models to compare, at least two, separated by commas. Each replaces the model of the operation and of the operations it reads"
         },
