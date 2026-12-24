@@ -280,4 +280,24 @@ fn the_error_class_is_a_closed_set() {
         RUN_ERROR_CLASSES.len(),
         "no class is listed twice"
     );
+    // `explain` answers every outcome a run can end with, those outside the list too.
+    for code in RUN_ERROR_CLASSES.into_iter().chain([
+        "adapter_setup_failed",
+        "clickhouse_http_error",
+        "destination_secret_pin",
+        "destination_write_failed",
+        "enrich_invalid",
+        "http_transport_failed",
+        "iceberg_catalog",
+        "incremental_unsupported",
+        "secret_unavailable",
+        "secrets_unused",
+        "source_execution_failed",
+        "transform_invalid",
+    ]) {
+        assert!(
+            crate::diagnostic_registry::lookup(code).is_some(),
+            "{code} is not registered"
+        );
+    }
 }

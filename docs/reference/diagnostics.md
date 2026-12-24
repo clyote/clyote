@@ -2,13 +2,14 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-972 codes in 116 families.
+990 codes in 116 families.
 
 ## adapter
 
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `adapter_not_compiled` | The selected destination type is not compiled into this build. | Use a clyote ops build with the feature of that type enabled. |
+| `adapter_setup_failed` | The source or destination of the run could not be set up. | Check the pipeline with check, then run again. |
 
 ## allow
 
@@ -234,6 +235,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `commit_failed` | The commit operation failed. | Check the operation logs and control store before retrying. |
 | `commit_outcome_unknown` | The commit may have landed, but its result could not be verified. | Verify the run with `clyote status` before retrying. |
 | `commit_pointer_too_large` | The control pointer would exceed its size limit. | Reduce the streams or retained history of the pipeline; see the commit pointer archive guide. |
+| `terminal_outcome_mismatch` | The run ended with another outcome than the one its attempt had recorded. | Check status before running again, and investigate the control state. |
 
 ## companion
 
@@ -380,7 +382,14 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-UNSUPPORTED` | The destination type is not registered in this build. | Set destination type to one of the supported types the message names. |
 | `CLY-DESTINATION-WRITE-MODE-INVALID` | Destination write_mode is invalid. | Set write_mode to a mode the destination supports; clyote show destination <id> lists them. |
 | `CLY-DESTINATION-WRITE-MODE-UNSUPPORTED` | The requested operation does not support this destination write mode. | Run the operation on a pipeline whose write_mode supports it; clyote show destination <id> lists the modes. |
+| `clickhouse_http_error` | The ClickHouse server answered a request of the run with an HTTP error status. | Check the database, the user's rights and the server's log, then run again. |
+| `destination_adapter_unavailable` | This build or process has no destination of the type the pipeline names. | Check the destination type, and use a build that has it. |
+| `destination_invalid` | The destination block of the pipeline cannot be used to open the destination. | Fix the destination config, such as its path, and validate the pipeline. |
 | `destination_not_gcs` | The operation requires a GCS destination. | Select a pipeline with a GCS destination. |
+| `destination_secret_pin` | The destination secret of the run is not the version that an unfinished run of the same stream used. | Finish or reconcile that run before the secret is changed, then run again. |
+| `destination_write_failed` | The destination refused a write of the run. | Check the destination, its rights and its limits, then run again. |
+| `http_transport_failed` | A request of the run to the destination got no response. | Check the destination address and the network, then run again. |
+| `incremental_unsupported` | The destination does not take an incremental stream. | Use full_refresh for the stream, or a destination that keeps a cursor. |
 
 ## devnull
 
@@ -543,6 +552,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-WAIT-EXCEEDS-BUDGET` | A backoff or API-budget wait does not fit the retry-delay budget or the time left before the run deadline. | Raise limits.max_retry_delay_seconds or limits.deadline_seconds, or run again after the rate limit of the source has reset. |
 | `CLY-EXECUTION-WAIT-EXCEEDS-MAXIMUM` | A server-directed wait reached the strategy's max_waiting_time_in_seconds, so the run stops instead of waiting. | Raise max_waiting_time_in_seconds of the strategy, or run again after the wait the source asks for. |
 | `CLY-EXECUTION-XML-NAME-COLLISION` | An xml decoder with namespaces: strip met two names that become equal once their prefixes are dropped (a:id and b:id), so it refuses the body. | Set namespaces: keep to read the names as written, or ask the endpoint for a response whose names differ without their prefixes. A retry fails the same way. |
+| `empty_overwrite_rejected` | A run that replaces data read no record for a selected stream, so nothing was changed. | Check the source and its filters. To allow an empty overwrite, set reject_empty_overwrite to false in the destination. |
+| `enrich_invalid` | The enrich stage was refused before it started. | Run validate on the pipeline and fix the diagnostics of the stage. |
+| `execution_failed` | The run failed while it ran. Its cause, events and run record name the component, the diagnostic and any HTTP status. | Fix what the diagnostic and the status name, then run again. |
+| `transform_invalid` | The transform stage was refused before it started. | Run validate on the pipeline and fix the diagnostics of the stage. |
 
 ## export
 
@@ -687,6 +700,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-ICEBERG-PUBLICATION-STALE` | The catalog holds a different snapshot than the publication expected, so it is refused and not merged. | Run again; the next publication reads the snapshot the catalog holds now. |
 | `CLY-ICEBERG-PUBLICATION-STORAGE` | The publication could not write its metadata objects to the table storage. | Check that the storage of the table accepts writes with the credentials of the destination, then run again. |
 | `CLY-ICEBERG-PUBLICATION-VIEW-MISMATCH` | The catalog already holds this origin generation with another view, so the publication is refused. | Check that the table is the one this pipeline published before; publish a different view to a new table. |
+| `iceberg_catalog` | The Iceberg catalog of the destination could not be opened. | Check the catalog config, its secrets and its address, then run again. |
 
 ## inline
 
@@ -1288,6 +1302,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SECRET-REFERENCE-INVALID` | An entry of secrets is not a reference that can be read under that key. | Write each secret as a reference, such as env:NAME, under its config field name. The message says what is wrong with this one. |
 | `CLY-SECRET-REFERENCE-REQUIRED` | API key authentication must take its config field from secrets. | Take the config field of the API key from secrets, not from a plain config value. |
 | `CLY-SECRET-WRITER-UNAVAILABLE` | The plan needs coordinated secret rotation, which the local secret backend cannot write. | Use a secret backend that can be written, or rotate the secrets by hand and run again. |
+| `secret_unavailable` | A secret of the destination could not be read. | Set the variable the reference names, or check the access to the secret backend. |
+| `secrets_unused` | A store was opened that takes no secret, and one was asked of it. | Remove the secret from the destination block, then run again. |
 
 ## serve
 
@@ -1357,6 +1373,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SOURCE-PULL-WRITE-FAILED` | create manifest --from-registry could not write the files of the version: a link or a file is in the way, the folder is not writable or the disk is full. | Remove what is in the way, or choose another --dir, and run it again. |
 | `CLY-SOURCE-TYPE-UNSUPPORTED` | Selected source type is not registered in this build. | Choose a source type this build includes, or install a build that includes the one the pipeline names. |
 | `CLY-SOURCE-VERSION-INVALID` | The version of the manifest must be a string. | Write the version of the manifest as a string, for example 1.0.0. |
+| `source_adapter_unavailable` | This build or process has no source of the type the pipeline names. | Check the source type, and use a build that has it. |
+| `source_execution_failed` | Reading the source failed during the run. | Run sample on the pipeline to see the cause, then run again. |
 
 ## spend
 

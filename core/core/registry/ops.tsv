@@ -1,5 +1,6 @@
 code	family	crate	summary	action
 adapter_not_compiled	adapter	clyote-ops	The selected destination type is not compiled into this build.	Use a clyote ops build with the feature of that type enabled.
+adapter_setup_failed	adapter	clyote-ops	The source or destination of the run could not be set up.	Check the pipeline with check, then run again.
 attachments_decode_failed	attachments	clyote-ops	A committed object could not be decoded.	Check the object format and integrity before retrying.
 attachments_descriptor_invalid	attachments	clyote-ops	The attachment descriptor is invalid.	Correct the descriptor fields and validate the pipeline.
 attachments_failure_receipt_failed	attachments	clyote-ops	Could not persist an attachment failure receipt.	Check receipt storage access and retry the attachment scan.
@@ -24,6 +25,7 @@ attachments_timeout	attachments	clyote-ops	The attachment scan ran out of time.	
 attachments_transport_unavailable	attachments	clyote-ops	The HTTP transport for attachment retrieval could not start.	Check the runtime and TLS configuration.
 attachments_view_invalid	attachments	clyote-ops	The committed view cannot be scanned.	Check the committed view and its source schema.
 cancelled	operation	clyote-ops	The operation was cancelled.	Rerun the operation when it can finish.
+clickhouse_http_error	destination	clyote-ops	The ClickHouse server answered a request of the run with an HTTP error status.	Check the database, the user's rights and the server's log, then run again.
 closed_before_invalid	flat-parts	clyote-ops	The flat-parts compaction cutoff date is invalid.	Pass a valid calendar date as YYYY-MM-DD.
 collection_unsupported	history	clyote-ops	The control store does not support history collection.	Use a control store with history collection support.
 commit_concurrent_modification	commit	clyote-ops	Another writer changed the control pointer while this run was committing.	Run the pipeline again; if it repeats, check for a second process that writes the same pipeline.
@@ -36,7 +38,14 @@ configuration_invalid	configuration	clyote-ops	The selected configuration failed
 control_state_invalid	control	clyote-ops	The control state could not be validated.	Check the selected control location and investigate pointer or manifest integrity.
 databricks_column_mapping_required	migrate	clyote-ops	A Databricks table has no column mapping, so Delta cannot rename its column and the migration stops before it changes any table.	Enable column mapping on each table as the output says, after checking its readers, then run clyote ops migrate again.
 day_too_large	flat-parts	clyote-ops	A day exceeded the compaction byte limit.	Review the day's size and increase the compaction byte limit if appropriate.
+destination_adapter_unavailable	destination	clyote-ops	This build or process has no destination of the type the pipeline names.	Check the destination type, and use a build that has it.
+destination_invalid	destination	clyote-ops	The destination block of the pipeline cannot be used to open the destination.	Fix the destination config, such as its path, and validate the pipeline.
 destination_not_gcs	destination	clyote-ops	The operation requires a GCS destination.	Select a pipeline with a GCS destination.
+destination_secret_pin	destination	clyote-ops	The destination secret of the run is not the version that an unfinished run of the same stream used.	Finish or reconcile that run before the secret is changed, then run again.
+destination_write_failed	destination	clyote-ops	The destination refused a write of the run.	Check the destination, its rights and its limits, then run again.
+empty_overwrite_rejected	execution	clyote-ops	A run that replaces data read no record for a selected stream, so nothing was changed.	Check the source and its filters. To allow an empty overwrite, set reject_empty_overwrite to false in the destination.
+enrich_invalid	execution	clyote-ops	The enrich stage was refused before it started.	Run validate on the pipeline and fix the diagnostics of the stage.
+execution_failed	execution	clyote-ops	The run failed while it ran. Its cause, events and run record name the component, the diagnostic and any HTTP status.	Fix what the diagnostic and the status name, then run again.
 export_decode_failed	export	clyote-ops	A committed object could not be decoded.	Check the committed format, schema and object integrity before retrying.
 export_object_corrupt	export	clyote-ops	A committed object failed integrity verification.	Inspect the storage directory or bucket for damaged or missing objects.
 export_output_exists	export	clyote-ops	An export target file already exists.	Choose an empty output directory or remove the existing file before retrying.
@@ -52,6 +61,9 @@ gc_unavailable	gc	clyote-ops	Garbage collection could not access the configured 
 history_deadline_exceeded	history	clyote-ops	Reading history exceeded the operation deadline.	Narrow the history query or increase its timeout.
 history_scope_invalid	history	clyote-ops	The history query has an invalid scope or mode.	Check the pipeline, control location and history flags.
 history_unavailable	history	clyote-ops	The requested history could not be read.	Check the control store location and access.
+http_transport_failed	destination	clyote-ops	A request of the run to the destination got no response.	Check the destination address and the network, then run again.
+iceberg_catalog	iceberg	clyote-ops	The Iceberg catalog of the destination could not be opened.	Check the catalog config, its secrets and its address, then run again.
+incremental_unsupported	destination	clyote-ops	The destination does not take an incremental stream.	Use full_refresh for the stream, or a destination that keeps a cursor.
 layout_not_flat_parts	flat-parts	clyote-ops	The destination does not use the flat-parts layout.	Select a GCS pipeline configured for flat-parts publication.
 lease_lost	control	clyote-ops	The operation lost its control-store lease.	Check for a concurrent operation and retry once the pipeline is idle.
 lease_policy_invalid	control	clyote-ops	The configured lease policy is invalid.	Check the lease duration and renewal settings.
@@ -93,6 +105,12 @@ repartition_unavailable	repartition	clyote-ops	Could not initialize repartition 
 rows_mismatch	flat-parts	clyote-ops	The merged Parquet output has an unexpected number of rows.	Check the input files and merged output integrity before retrying.
 run_index_unavailable	history	clyote-ops	The run index is unavailable.	Check index storage access and retry.
 schema_mismatch	flat-parts	clyote-ops	The Parquet parts have incompatible schemas.	Compact compatible parts after resolving the schema mismatch.
+secret_unavailable	secret	clyote-ops	A secret of the destination could not be read.	Set the variable the reference names, or check the access to the secret backend.
+secrets_unused	secret	clyote-ops	A store was opened that takes no secret, and one was asked of it.	Remove the secret from the destination block, then run again.
+source_adapter_unavailable	source	clyote-ops	This build or process has no source of the type the pipeline names.	Check the source type, and use a build that has it.
+source_execution_failed	source	clyote-ops	Reading the source failed during the run.	Run sample on the pipeline to see the cause, then run again.
 storage_failed	storage	clyote-ops	The control or object store operation failed.	Check storage availability and permissions before retrying.
+terminal_outcome_mismatch	commit	clyote-ops	The run ended with another outcome than the one its attempt had recorded.	Check status before running again, and investigate the control state.
+transform_invalid	execution	clyote-ops	The transform stage was refused before it started.	Run validate on the pipeline and fix the diagnostics of the stage.
 unreadable_parquet	flat-parts	clyote-ops	A Parquet part could not be read.	Check the input object's integrity and access.
 view_materialization_limit_exceeded	control	clyote-ops	The committed view exceeded its materialization limit.	Narrow the requested view or increase its applicable limit.

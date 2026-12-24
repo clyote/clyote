@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use clyote_core::commit::stream_label;
+use clyote_core::execution::SourceHttpDiagnostic;
 use clyote_core::transform::{Tool, stages as stages_of, unlabelled};
 use clyote_runtime::exit::EXIT_RETRY_LATER;
 use serde_json::{Map, Value, json};
@@ -24,6 +25,8 @@ const NOTHING_COMMITTED: &str = "pipeline_not_found";
 const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
 /// The codes of a secret that the command could not read.
 const SECRET_UNREAD: [&str; 2] = ["CLY-SECRET-BACKEND-UNAVAILABLE", "CLY-EXECUTION-SECRET"];
+/// The code of a request to the source that failed.
+const SOURCE_HTTP: &str = "CLY-SOURCE-HTTP";
 /// The code a failed `sample` of a stage gets when its command names none.
 const STAGE_SAMPLE_FAILED: &str = "CLY-MCP-STAGE-SAMPLE-FAILED";
 
@@ -404,8 +407,12 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
     };
     let code = diagnostic["code"].as_str()?;
     let mut cause = json!({"code": code});
+    let mut told = None;
     if let Some(message) = diagnostic["message"].as_str() {
         cause["message"] = Value::from(message);
+    } else if let Some((message, fix)) = outcome(code, body) {
+        cause["message"] = Value::from(message);
+        told = Some(fix);
     }
     let path = diagnostic["path"].as_str().filter(|path| !path.is_empty());
     // A refusal of the server points at an argument of the call; a command points into one of the
@@ -447,8 +454,10 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         RUN_STAGE_FAILED => Some(
             "`messages` names the stage and says why: fix it, then call run with `stage` naming it.",
         ),
-        _ => diagnostic["hint"].as_str().or_else(|| {
-            clyote_core::diagnostic_registry::lookup(code).map(|entry| entry.action.as_ref())
+        _ => told.as_deref().or_else(|| {
+            diagnostic["hint"].as_str().or_else(|| {
+                clyote_core::diagnostic_registry::lookup(code).map(|entry| entry.action.as_ref())
+            })
         }),
     };
     if let Some(fix) = fix {
@@ -462,6 +471,39 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         };
     }
     Some(cause)
+}
+
+/// The message and the fix of a failure whose output holds a code and no message, such as that of
+/// `run`: what the source answered, by its status, else the diagnostic the run's events name, else
+/// what the registry says of the code. They are texts of this program and the names of the secrets
+/// the source used: no value and no byte of a response.
+fn outcome(code: &str, body: &Value) -> Option<(String, String)> {
+    let lookup = clyote_core::diagnostic_registry::lookup;
+    let output = &body["output"];
+    if let Ok(http) = serde_json::from_value::<SourceHttpDiagnostic>(output["http_error"].clone()) {
+        let mut message = http.canonical_message().to_owned();
+        if let Some(status) = http.status {
+            message.push_str(&format!(" status={status}"));
+        }
+        if let Some(note) = output["credentials"].as_str() {
+            message.push('\n');
+            message.push_str(note);
+        }
+        return Some((message, lookup(SOURCE_HTTP)?.action.to_string()));
+    }
+    let named = body["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .filter_map(|event| event["diagnostic"].as_str())
+        .find(|named| *named != code && lookup(named).is_some());
+    let entry = lookup(named.unwrap_or(code))?;
+    let message = match named {
+        Some(named) => format!("{named}: {}", entry.summary),
+        None => entry.summary.to_string(),
+    };
+    Some((message, entry.action.to_string()))
 }
 
 /// Whether an export or a query holds fewer rows than there are, or cannot say how many there are.
@@ -849,6 +891,43 @@ mod tests {
         let next = result["next"].as_str().unwrap();
         assert!(next.contains("`not_reached`"), "{result}");
         assert!(next.contains("`stream`"), "{result}");
+    }
+
+    #[test]
+    fn a_failed_run_says_why_and_what_to_do() {
+        let note = "Secrets the source used: `api_token` (env:ORDERS_TOKEN).";
+        let body = json!({"exit_code": 3, "output": {
+            "code": "execution_failed", "credentials": note,
+            "http_error": {"action": "FAIL", "attempts": 1, "category": "config_error",
+                           "retry_exhausted": false, "status": 401},
+        }});
+        let cause = summarized("run", json!({}), body, true)["cause"].clone();
+        assert_eq!(cause["code"], "execution_failed");
+        assert_eq!(
+            cause["message"],
+            format!("Source HTTP authentication failed. status=401\n{note}")
+        );
+        assert!(cause["fix"].as_str().unwrap().contains("401"), "{cause}");
+
+        for code in ["execution_failed", "empty_overwrite_rejected"] {
+            let body = json!({"exit_code": 3, "output": {"code": code}});
+            let cause = summarized("run", json!({}), body, true)["cause"].clone();
+            let entry = clyote_core::diagnostic_registry::lookup(code).unwrap();
+            assert_eq!(cause["message"], entry.summary.to_string(), "{cause}");
+            assert_eq!(cause["fix"], entry.action.to_string(), "{cause}");
+        }
+
+        // The diagnostic of the events says more than the outcome code.
+        let body = json!({"exit_code": 3, "output": {"code": "execution_failed"},
+            "events": [{"diagnostic": "CLY-SOURCE-HTTP"}]});
+        let cause = summarized("run", json!({}), body, true)["cause"].clone();
+        assert!(
+            cause["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("CLY-SOURCE-HTTP: "),
+            "{cause}"
+        );
     }
 
     #[test]

@@ -28,6 +28,9 @@ mod manifest_write;
 // What no tool prints or takes: a file that holds secrets.
 #[path = "secret_files/mod.rs"]
 mod secret_files;
+// What an agent reads of a failure, of a result that lost data and of what comes next.
+#[path = "findings/mod.rs"]
+mod findings;
 
 use serde_json::{Value, json};
 use source::{BEARER_TOKEN, Fault, MockSource, URL_KEY};
