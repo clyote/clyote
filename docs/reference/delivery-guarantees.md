@@ -382,8 +382,8 @@ A commit writes rows and their cursor together. Where a stream can be committed 
 **Safe points.** The end of a datetime window read in full, and, for a stream marked
 [`incremental.oldest_first`](clyote-manifest.md#a-source-that-lists-the-oldest-records-first) with no
 partitions, the place between two pages where every record of the next page is newer than every
-record read. Never inside a page. Records of one cursor value are never split between two commits, a
-record with no readable cursor value takes no part in the order, and the cursor never goes behind the
+record read. Never inside a page. A commit between two pages never splits the records of one cursor
+value, a record with no readable cursor value takes no part in the order, and the cursor never goes behind the
 one the run began from. No commit between pages is made below where its window began, so a source
 that answers with records older than the start it was asked for moves no cursor.
 
@@ -400,8 +400,9 @@ A commit is due when the rows written since the last one hold 16 MiB as JSON, or
 waited 60 seconds (tables) or 5 minutes (files and buckets), or a tenth of the run's deadline where
 that is shorter, or when a tenth of the run's requests, pages or records was used since the last
 commit. It never starts sooner than ten times as long as the last commit took after it, so commits
-take at most a tenth of a run. A window with no record makes no commit of its own. A run of a few
-rows commits once, at its end.
+take at most a tenth of a run. A window with no record then makes no commit of its own, and a run of
+a few rows commits once, at its end. Where every window is committed (`window`, and quality checks
+without `often`), an empty one commits its cursor too.
 
 **A source that is not oldest first.** The run checks the order it was promised. At the first record
 older than one already read it makes no more commits between pages, puts the cursor back where the
@@ -731,7 +732,7 @@ in storage until then. Tests
 ## Several streams with window commits
 
 With no `commit_granularity`, a Pipeline with one selected stream, incremental
-with a stepped datetime cursor, commits during the run where the destination can:
+with a stepped datetime cursor or `incremental.oldest_first`, commits during the run where the destination can:
 `append` into a directory or a bucket, and `append` or `append_deduped` into
 DuckDB, PostgreSQL, MySQL and SQL Server. A Pipeline with quality checks judges
 each commit, so it keeps one commit per run into PostgreSQL, MySQL and SQL
