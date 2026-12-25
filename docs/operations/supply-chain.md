@@ -13,6 +13,7 @@ CI has to check dependency vulnerabilities and licenses, update dependencies aut
 | zizmor 1.33.1 | job `zizmor` | Weaknesses of severity high and above in the workflows and in the Dependabot configuration |
 | grype 0.124.0, through [`dev/scripts/scan-image.sh`](../../dev/scripts/scan-image.sh) | job `grype`, and `.github/workflows/compose.yml` | Vulnerabilities of the image of severity high and above that have a fix |
 | OpenSSF Scorecard 2.6.0 | `.github/workflows/scorecard.yml`, on push to `main` and every Monday | Nothing: it publishes a [score from 0 to 10](https://scorecard.dev/viewer/?uri=github.com/clyote/clyote) |
+| CodeRabbit | the GitHub app, on each pull request, with `.coderabbit.yaml` | Nothing: a second reader whose comments the maintainer weighs |
 | `cargo fuzz`, the targets of [`dev/fuzz`](../../dev/fuzz/README.md) | job `fuzz`, on the weekly run and on demand only | Five minutes for each parser; a crash fails the job and its input is kept |
 | Audit record | this page, section of 2026-11-26 | The advisories found, fixed and accepted, with the follow-up that removes each acceptance |
 
