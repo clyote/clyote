@@ -112,8 +112,6 @@ mod record_as_duckdb;
 mod record_as_local;
 #[path = "release_image.rs"]
 mod release_image;
-#[path = "removed_location_flags.rs"]
-mod removed_location_flags;
 #[path = "repair_async_job.rs"]
 mod repair_async_job;
 #[path = "repair_stream_shapes.rs"]

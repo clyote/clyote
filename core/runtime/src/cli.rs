@@ -1,6 +1,6 @@
-//! The start of every command surface's `run`, written once: naming the program, refusing a removed
-//! flag with its replacement, settling the log level, answering `--version --json`, starting the
-//! process telemetry and wrapping the command a table observes.
+//! The start of every command surface's `run`, written once: naming the program, parsing its
+//! arguments, settling the log level, answering `--version --json`, starting the process telemetry
+//! and wrapping the command a table observes.
 //!
 //! `clyote`, `clyote ops`, `clyote-transform` and `clyote enrich` call these functions in this
 //! order, and keep in `run` only what differs between them: their `Cli`, their help annotations,
@@ -23,24 +23,6 @@ use crate::log;
 use crate::telemetry::{
     CommandTable, CommandTelemetry, ProcessTelemetry, invoked_path, observed_command, telemetry_of,
 };
-
-/// Why a removed flag was removed: the pipeline id is the Pipeline document's.
-pub const REASON_PIPELINE_ID: &str = "the pipeline id is read from the Pipeline document";
-/// Why a removed flag was removed: the DuckDB path is the Pipeline document's.
-pub const REASON_DUCKDB_PATH: &str = "the DuckDB path is read from the Pipeline document";
-/// Why a removed flag was removed: the Pipeline document determines the control store.
-pub const REASON_CONTROL_STORE: &str = "the control store is determined by the Pipeline document";
-
-/// A flag that an earlier release of one command had and that naming the pipeline replaced.
-pub struct RemovedFlag {
-    /// The command it was removed from: its subcommand names, outermost first. A flag given to a
-    /// command below this path matches too.
-    pub path: &'static [&'static str],
-    /// The flag, with its two leading hyphens.
-    pub flag: &'static str,
-    /// Why it was removed, in a phrase that follows "name the pipeline instead".
-    pub reason: &'static str,
-}
 
 /// The names of the two variables that settle the level of the structured events on stderr:
 /// the level itself and the switch that lowers it to `error`.
@@ -148,80 +130,11 @@ pub fn named(mut args: Vec<OsString>, binary: &str) -> Vec<OsString> {
     args
 }
 
-/// Extract up to two leading subcommand names from `args`, skipping global flags before them.
-pub fn command_path_from_args(args: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut path = Vec::new();
-    let mut iter = args.into_iter().skip(1);
-    while let Some(arg) = iter.next() {
-        if arg == "--" {
-            break;
-        }
-        if path.is_empty() {
-            if matches!(
-                arg.as_str(),
-                "--log-level" | "--log_level" | "--log-format" | "--config-location"
-            ) {
-                let _ = iter.next();
-                continue;
-            }
-            if arg.starts_with('-') {
-                continue;
-            }
-            path.push(arg);
-        } else if arg.starts_with('-') {
-            break;
-        } else {
-            path.push(arg);
-            if path.len() == 2 {
-                break;
-            }
-        }
-    }
-    path
-}
-
-/// If `error` is a flag of `removed` that the command in `args` was given, a diagnostic that names
-/// the flag, its replacement (`--pipeline`) and the command's help path under `binary`.
-pub fn removed_flag_diagnostic(
-    error: &clap::Error,
-    binary: &str,
-    removed: &[RemovedFlag],
-    args: impl IntoIterator<Item = String>,
-) -> Option<String> {
-    if error.kind() != clap::error::ErrorKind::UnknownArgument {
-        return None;
-    }
-    let raw = match error.get(clap::error::ContextKind::InvalidArg)? {
-        clap::error::ContextValue::String(value) => value.as_str(),
-        _ => return None,
-    };
-    let flag = raw.split('=').next().unwrap_or(raw);
-    let path = command_path_from_args(args);
-    let entry = removed.iter().find(|entry| {
-        entry.flag == flag
-            && path.len() >= entry.path.len()
-            && entry.path.iter().zip(&path).all(|(a, b)| *a == b.as_str())
-    })?;
-    Some(format!(
-        "error: `{flag}` was removed; name the pipeline instead ({}). See `{binary} {} --help`.",
-        entry.reason,
-        entry.path.join(" ")
-    ))
-}
-
 /// Parse `args` as `C`. A refusal is `Err` with the exit code of [`format_cli_error`], and its
-/// text names `<binary> help <path>`; a flag of `removed` is refused with its replacement and exit
-/// code 64.
-pub fn parse_cli<C: Parser>(removed: &[RemovedFlag], args: &[OsString]) -> Result<C, ExitCode> {
+/// text names `<binary> help <path>`.
+pub fn parse_cli<C: Parser>(args: &[OsString]) -> Result<C, ExitCode> {
     C::try_parse_from(args).map_err(|error| {
-        let command = C::command();
-        let text = args.iter().map(|arg| arg.to_string_lossy().into_owned());
-        if let Some(diagnostic) = removed_flag_diagnostic(&error, command.get_name(), removed, text)
-        {
-            eprintln!("{}", crate::view::refusal(&diagnostic));
-            return ExitCode::from(EXIT_USAGE);
-        }
-        let (code, to_stderr, text) = format_cli_error(&command, args, &error);
+        let (code, to_stderr, text) = format_cli_error(&C::command(), args, &error);
         if to_stderr && text.starts_with("error: ") {
             eprint!("{}", crate::view::refusal(&text));
         } else if to_stderr {

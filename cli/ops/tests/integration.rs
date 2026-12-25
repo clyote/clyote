@@ -40,8 +40,6 @@ mod migrate_local;
 // `clippy::module_inception` stays quiet.
 #[path = "otlp.rs"]
 mod otlp_tests;
-#[path = "removed_location_flags.rs"]
-mod removed_location_flags;
 #[path = "repartition_exit_codes.rs"]
 mod repartition_exit_codes;
 #[path = "repartition_feature_off.rs"]
