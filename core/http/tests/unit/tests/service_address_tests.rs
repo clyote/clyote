@@ -85,25 +85,26 @@ fn an_address_only_the_document_names_and_the_metadata_addresses_stay_refused() 
 #[test]
 fn a_private_host_the_operator_named_is_reached_by_an_adapter_and_by_no_other_request() {
     let _guard = serial();
+    // A name of one label is refused by its text: the fixed address below skips the resolver.
     // A port nothing listens on: a request that passes the rules ends as an unanswered one.
     let closed = TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
         .unwrap();
-    let url = format!("https://gateway.internal:{}/v1", closed.port());
-    let settings = strict(&format!("gateway.internal:{}", closed.port()));
+    let url = format!("https://gateway:{}/v1", closed.port());
+    let settings = strict(&format!("gateway:{}", closed.port()));
     let mut client = HttpsClient {
         policies: Arc::new(
             client_policy::ClientPolicies::with_settings(
                 settings,
-                Some(("gateway.internal".into(), closed)),
+                Some(("gateway".into(), closed)),
             )
             .unwrap(),
         ),
     };
     assert_eq!(
         get(&mut client, &url, HttpTransportOptions::default()),
-        refused("gateway.internal")
+        refused("gateway")
     );
     assert_eq!(
         get(&mut client, &url, HttpTransportOptions::service()),
