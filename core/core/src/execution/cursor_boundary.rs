@@ -34,6 +34,8 @@ pub(super) struct CursorBoundary {
     replay_at: Option<BoundaryPoint>,
     remaining: BTreeMap<String, u32>,
     complete: bool,
+    /// A point the run may put the cursor back to, with the records published at it.
+    held: Option<(BoundaryPoint, BTreeMap<String, u32>)>,
 }
 
 impl CursorBoundary {
@@ -44,10 +46,41 @@ impl CursorBoundary {
             remaining: published.clone(),
             published,
             complete: true,
+            held: None,
         }
     }
 
+    /// Keep counting the records published at `point` after the cursor moved past it.
+    pub(super) fn hold(&mut self, point: BoundaryPoint) {
+        self.held = Some((point, self.records_at(point)));
+    }
+
+    /// The records published at the point [`hold`](Self::hold) was given.
+    pub(super) fn records_held(&self) -> BTreeMap<String, u32> {
+        self.held
+            .as_ref()
+            .map_or_else(BTreeMap::new, |(_, records)| records.clone())
+    }
+
+    /// Whether `record` is to be written: it is not one an earlier read published.
     pub(super) fn retain(&mut self, cursor: &Cursor, record: &Value, payload: &Value) -> bool {
+        let kept = self.retain_latest(cursor, record, payload);
+        if kept
+            && let Some((point, records)) = &mut self.held
+            && record
+                .get(&cursor.field)
+                .and_then(|value| boundary_point(cursor, value))
+                == Some(*point)
+            && let Ok(digest) = canonical_sha256_hex(payload)
+            && (records.len() < MAX_BOUNDARY_RECORD_DIGESTS || records.contains_key(&digest))
+        {
+            let count = records.entry(digest).or_default();
+            *count = count.saturating_add(1);
+        }
+        kept
+    }
+
+    fn retain_latest(&mut self, cursor: &Cursor, record: &Value, payload: &Value) -> bool {
         let Some(timestamp) = record
             .get(&cursor.field)
             .and_then(|value| boundary_point(cursor, value))

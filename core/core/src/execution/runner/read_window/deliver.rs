@@ -112,6 +112,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         });
         crate::sources::failure::set_step("cursor_candidate");
         let cursor_values = self.observe_cursor_values(window, &records)?;
+        // Before these rows are written: the ones before them may be committed now.
+        self.page_safe_point(window, &records)?;
         let cursor_values = cursor_values.with_removed(removed_read);
         let (page_cursor_candidate, evictions) = self
             .page_cursor_candidate(

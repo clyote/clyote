@@ -21,6 +21,8 @@ pub enum CursorNoteKind {
     CoarserFormat { unit: &'static str },
     /// `oldest_first` under pages asked for by number or offset.
     CountedPages,
+    /// `oldest_first`, and a record older than one already read arrived.
+    NotSorted,
 }
 
 impl CursorNote {
@@ -32,6 +34,7 @@ impl CursorNote {
             CursorNoteKind::FinerThanGranularity => "finer_than_granularity",
             CursorNoteKind::CoarserFormat { .. } => "coarser_format",
             CursorNoteKind::CountedPages => "counted_pages",
+            CursorNoteKind::NotSorted => "not_sorted",
         }
     }
 
@@ -64,6 +67,9 @@ impl CursorNote {
             ),
             CursorNoteKind::CountedPages => format!(
                 "Stream {stream}: oldest_first on `{field}` with page or offset paging: a record changed during a read can shift pages and be missed."
+            ),
+            CursorNoteKind::NotSorted => format!(
+                "Stream {stream}: `{field}` is not oldest first: remove oldest_first from the manifest (CLY-RUN-CURSOR-NOT-SORTED)."
             ),
         }
     }

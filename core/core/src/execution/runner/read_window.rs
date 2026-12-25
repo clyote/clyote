@@ -139,6 +139,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let mut split = SplitCursor::default();
         let mut reset_attempts = 0usize;
         let mut records_since_reset = 0usize;
+        self.begin_window(window, interval);
         'pages: loop {
             crate::sources::failure::set_step("window_pages");
             let pages_left = self.limits.pages.saturating_sub(self.usage.pages());
