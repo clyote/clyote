@@ -587,19 +587,20 @@ fn check_destination_values(destination: &Value, errors: &mut Vec<Diagnostic>) {
         for key in values.keys() {
             let owned = PIPELINE_OWNED_DESTINATION_FIELDS.contains(&key.as_str())
                 || key == "streams"
-                || key == RECORD_AS_FIELD
                 || DESTINATION_RESERVED_VALUES.contains(&key.as_str());
             let repeated = map == "secrets"
                 && destination
                     .get("config")
                     .and_then(Value::as_object)
                     .is_some_and(|config| config.contains_key(key));
-            if owned || repeated {
+            if owned || repeated || key == RECORD_AS_FIELD {
                 errors.push(diagnostic(
                     "CLY-DOCUMENT-FIELD-MISPLACED",
                     "pipeline",
                     format!("/destination/{map}/{}", pointer_segment(key)),
-                    if repeated {
+                    if key == RECORD_AS_FIELD {
+                        "record_as is not a destination value: write it in the extraction's destination block, outside config and secrets."
+                    } else if repeated {
                         "A destination value is written once: in config, or in secrets when it is a secret."
                     } else {
                         "This name belongs to the Pipeline (its output block and streams) or to the document envelope, not to a destination value."
