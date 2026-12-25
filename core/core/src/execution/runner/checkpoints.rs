@@ -302,6 +302,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         {
             supervisor.adopt_pointer_generation(generation);
         }
+        if generation.is_some() {
+            self.keep_committed(
+                index,
+                &checkpoint.value,
+                &checkpoint.boundary_records,
+                control_publishes,
+            );
+        }
         if generation.is_some() && read_again {
             self.restart_boundary(index, &checkpoint.value, checkpoint.boundary_records);
         }
@@ -582,9 +590,25 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         index: usize,
         child: &Stream,
         candidate: Value,
-        mut published: super::ExecutionReport,
+        published: super::ExecutionReport,
     ) {
         self.cursor_candidates.insert(index, candidate);
+        let mut published = self.report_as_committed(published);
+        published.discard_checkpoint_tail = true;
+        let retries = published.partition_retries.remove(&index);
+        self.report = published;
+        if let Some(retries) = retries {
+            self.note_owed_report(index, child, retries);
+        }
+        self.sink.windows_remaining(index);
+    }
+
+    /// `published`, the report as of a commit, for a run that ends there with windows left:
+    /// what the run spent after the commit stays counted.
+    pub(super) fn report_as_committed(
+        &self,
+        mut published: super::ExecutionReport,
+    ) -> super::ExecutionReport {
         published.requests = self.report.requests;
         published.pages = self.report.pages;
         published.partitions = self.report.partitions;
@@ -593,13 +617,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         published.credentials_removed = self.report.credentials_removed.clone();
         published.response_bytes = self.report.response_bytes;
         published.windows_remaining = true;
-        published.discard_checkpoint_tail = true;
-        let retries = published.partition_retries.remove(&index);
-        self.report = published;
-        if let Some(retries) = retries {
-            self.note_owed_report(index, child, retries);
-        }
-        self.sink.windows_remaining(index);
+        published
     }
 
     fn child_window_partitions(
@@ -699,7 +717,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     }
 }
 
-fn is_backfill_limit(error: &ExecutionError) -> bool {
+pub(super) fn is_backfill_limit(error: &ExecutionError) -> bool {
     matches!(
         error.primary_error(),
         ExecutionError::Deadline

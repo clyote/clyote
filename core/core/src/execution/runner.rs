@@ -981,7 +981,9 @@ impl ExecutionPlan {
                 let mut boundary = BTreeMap::new();
                 for &index in indices {
                     runner.restore_boundary(index);
-                    runner.run_selected(index)?;
+                    if let Err(error) = runner.run_selected(index) {
+                        runner.stop_after_a_commit(index, error)?;
+                    }
                     boundary.insert(
                         index,
                         runner.checkpoint_boundary_at(index, runner.cursor_candidates.get(&index)),

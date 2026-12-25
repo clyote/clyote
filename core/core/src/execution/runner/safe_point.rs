@@ -3,25 +3,44 @@
 //! A window is one place. A stream marked `oldest_first` has another: between two pages, once the
 //! first records of the next page are newer than every record read, so no record up to the
 //! greatest one is left to read. A record older than one already read ends that for the stream.
+//!
+//! A run near one of its limits commits at the next such place and ends the stream there. A run
+//! that reaches the limit first goes back to its last commit: it succeeds, with windows left.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
-use super::Runner;
+use super::checkpoints::is_backfill_limit;
 use super::commit_due::{CommitDue, DUE_AFTER_FILES, DUE_AFTER_TABLES, json_bytes};
 use super::read_window::Window;
+use super::{ExecutionReport, Runner};
 use crate::cursor_notes::{CursorNote, CursorNoteKind};
 use crate::execution::cursor::{Cursor, CursorKind, integer_cursor_value};
-use crate::execution::cursor_boundary::{BoundaryPoint, boundary_point};
-use crate::execution::{Clock, HttpPort, Mode, RecordSink, Result, SyncMode};
+use crate::execution::cursor_boundary::{BoundaryPoint, CursorBoundary, boundary_point};
+use crate::execution::{Clock, ExecutionError, HttpPort, Mode, RecordSink, Result, SyncMode};
 use serde_json::{Map, Value};
 
 /// What the run knows of one stream's commits while it reads.
 pub(in crate::execution) struct StreamCommits {
     due: CommitDue,
+    /// The requests, pages and records the run had used at the last commit.
+    used: [usize; 3],
+    /// Where a limit reached before the next commit takes the stream back to.
+    kept: Option<Box<Committed>>,
     /// The window being read, when a commit may end between two of its pages.
     pages: Option<Pages>,
     /// A record came out of order: no more commits between pages in this run.
     unsorted: bool,
+}
+
+/// The run as of one commit.
+struct Committed {
+    cursor: Value,
+    boundary: BTreeMap<String, u32>,
+    report: ExecutionReport,
+    cleanups: usize,
+    /// The run's control store published the commit, not the sink.
+    control: bool,
 }
 
 /// One window of a stream that lists the oldest records first.
@@ -39,9 +58,11 @@ struct Pages {
 }
 
 impl StreamCommits {
-    fn starting(now: Duration) -> Self {
+    fn starting(now: Duration, used: [usize; 3]) -> Self {
         Self {
             due: CommitDue::starting(now),
+            used,
+            kept: None,
             pages: None,
             unsorted: false,
         }
@@ -115,11 +136,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if pages.is_none() && !self.commits.contains_key(&index) {
             return;
         }
-        let now = self.clock.elapsed();
-        let commits = self
-            .commits
-            .entry(index)
-            .or_insert_with(|| StreamCommits::starting(now));
+        let commits = self.commits_of(index);
         commits.pages = pages.filter(|_| !commits.unsorted);
     }
 
@@ -194,14 +211,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .cursor_states
             .get(&index)
             .and_then(|value| boundary_point(cursor, value));
-        let now = self.clock.elapsed();
-        let every = self.commit_every();
-        let Some(commits) = self.commits.get(&index) else {
-            return Ok(());
-        };
-        let past_the_window = commits
-            .pages
-            .as_ref()
+        let past_the_window = self
+            .commits
+            .get(&index)
+            .and_then(|commits| commits.pages.as_ref())
             .and_then(|pages| pages.until)
             .is_some_and(|until| at > until);
         // The cursor never goes behind the one the run began from, and never past the end of
@@ -209,7 +222,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if next <= at
             || committed.is_some_and(|committed| at < committed)
             || past_the_window
-            || !commits.due.is_due(now, every)
+            || !self.commit_due(index)
         {
             return Ok(());
         }
@@ -221,6 +234,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .and_then(|commits| commits.pages.as_mut())
         {
             pages.moved = true;
+        }
+        // Near a limit the stream ends here: `stop_after_a_commit` takes this as it takes the
+        // limit itself.
+        if self.near_a_limit() && self.can_stop_after_a_commit(index)? {
+            return Err(ExecutionError::Deadline);
         }
         Ok(())
     }
@@ -249,8 +267,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .filter(|(i, _)| *i == index)
             .map(|(_, boundary)| boundary.records_held())
             .unwrap_or_default();
-        self.commit_cursor(index, pages.from, records, false)
-            .map(drop)
+        self.commit_cursor(index, pages.from, records, false)?;
+        // Rows newer than this cursor are committed: ending here would have the next run write
+        // them again, so only a later commit can end the stream.
+        if let Some(commits) = self.commits.get_mut(&index) {
+            commits.kept = None;
+        }
+        Ok(())
     }
 
     /// Count the rows of stream `index` about to reach the sink towards its next commit.
@@ -266,39 +289,175 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         {
             return;
         }
-        let now = self.clock.elapsed();
-        self.commits
-            .entry(index)
-            .or_insert_with(|| StreamCommits::starting(now))
-            .due
-            .wrote(json_bytes(records));
+        self.commits_of(index).due.wrote(json_bytes(records));
     }
 
     /// Whether the window of stream `index` that just ended is committed now.
     pub(super) fn window_commit_due(&self, index: usize) -> bool {
-        !self.plan.commit_pace.when_due
-            || self.commits.get(&index).is_some_and(|commits| {
-                commits
-                    .due
-                    .is_due(self.clock.elapsed(), self.commit_every())
-            })
+        !self.plan.commit_pace.when_due || self.commit_due(index)
     }
 
     /// A commit of stream `index` that began at `started` has ended.
     pub(super) fn note_committed(&mut self, index: usize, started: Duration) {
-        let ended = self.clock.elapsed();
+        let (ended, used) = (self.clock.elapsed(), self.used());
         if let Some(commits) = self.commits.get_mut(&index) {
             commits.due.committed(started, ended);
+            commits.used = used;
         }
     }
 
-    /// The longest rows wait for a commit where they are written.
-    fn commit_every(&self) -> Duration {
-        if self.plan.destination().is_some() {
-            DUE_AFTER_FILES
-        } else {
-            DUE_AFTER_TABLES
+    /// Remember the run as of the commit just made, when a limit may end stream `index` there:
+    /// the one stream of the run, and not a child, which keeps its own.
+    pub(super) fn keep_committed(
+        &mut self,
+        index: usize,
+        cursor: &Value,
+        boundary: &BTreeMap<String, u32>,
+        control: bool,
+    ) {
+        if self.plan.selected.len() != 1
+            || self.plan.repair.is_some()
+            || self
+                .plan
+                .checkpoint_parent(&self.plan.streams[index])
+                .is_some()
+        {
+            return;
         }
+        let kept = Committed {
+            cursor: cursor.clone(),
+            boundary: boundary.clone(),
+            report: self.report.clone(),
+            cleanups: self.async_cleanup_requests.len(),
+            control,
+        };
+        self.commits_of(index).kept = Some(Box::new(kept));
+    }
+
+    /// A limit ended the read of stream `index`: with a commit in this run the stream ends there,
+    /// and the run succeeds with windows remaining. What was read after the commit is left out.
+    pub(super) fn stop_after_a_commit(
+        &mut self,
+        index: usize,
+        error: ExecutionError,
+    ) -> Result<()> {
+        if !is_backfill_limit(&error) || !self.can_stop_after_a_commit(index)? {
+            return Err(error);
+        }
+        let Some(kept) = self
+            .commits
+            .get_mut(&index)
+            .and_then(|commits| commits.kept.take())
+        else {
+            return Err(error);
+        };
+        let kept = *kept;
+        if let Some(point) = self.plan.streams[index]
+            .cursor
+            .as_ref()
+            .and_then(|cursor| boundary_point(cursor, &kept.cursor))
+            && let Some((_, boundary)) = self.cursor_boundary.as_mut().filter(|(i, _)| *i == index)
+        {
+            *boundary = CursorBoundary::restore(point, kept.boundary);
+        }
+        self.cursor_candidates.insert(index, kept.cursor);
+        self.async_cleanup_requests.truncate(kept.cleanups);
+        self.report = self.report_as_committed(kept.report);
+        // The sink of a commit the control store published still holds the rows after it.
+        self.report.discard_checkpoint_tail = kept.control;
+        self.sink.windows_remaining(index);
+        Ok(())
+    }
+
+    /// Whether stream `index` may end at its last commit: one that moved its cursor, and a sink
+    /// that can leave out what it wrote since.
+    fn can_stop_after_a_commit(&mut self, index: usize) -> Result<bool> {
+        let plan = self.plan;
+        let Some((kept, cursor)) = self
+            .commits
+            .get(&index)
+            .and_then(|commits| commits.kept.as_ref())
+            .zip(plan.streams[index].cursor.as_ref())
+        else {
+            return Ok(false);
+        };
+        let began = self
+            .cursor_states
+            .get(&index)
+            .and_then(|value| boundary_point(cursor, value));
+        // A commit that did not move the cursor would make the next run repeat this one.
+        if boundary_point(cursor, &kept.cursor)
+            .is_none_or(|at| began.is_some_and(|began| at <= began))
+        {
+            return Ok(false);
+        }
+        let control = kept.control;
+        Ok(self.sink.discard_uncommitted(index)? || control)
+    }
+
+    /// Whether the run has used its soft share (`limits.soft_stop`) of its time, requests, pages
+    /// or records.
+    fn near_a_limit(&self) -> bool {
+        self.plan.soft_stop < 1.0 && (self.soft_stop_reached() || self.near_a_count_limit())
+    }
+
+    /// Whether the run has used that share of its requests, pages or records.
+    pub(super) fn near_a_count_limit(&self) -> bool {
+        self.used()
+            .into_iter()
+            .zip(self.count_limits())
+            .any(|(used, limit)| used as f64 >= limit as f64 * self.plan.soft_stop)
+    }
+
+    fn used(&self) -> [usize; 3] {
+        [
+            self.usage.requests(),
+            self.usage.pages(),
+            self.usage.records(),
+        ]
+    }
+
+    fn count_limits(&self) -> [usize; 3] {
+        [self.limits.requests, self.limits.pages, self.limits.records]
+    }
+
+    fn commits_of(&mut self, index: usize) -> &mut StreamCommits {
+        let (now, used) = (self.clock.elapsed(), self.used());
+        self.commits
+            .entry(index)
+            .or_insert_with(|| StreamCommits::starting(now, used))
+    }
+
+    /// Whether the rows of stream `index` are committed at this safe point. A tenth of a limit
+    /// used since the last commit counts as waiting long enough: a run that reaches a limit
+    /// then has a commit to end at.
+    fn commit_due(&self, index: usize) -> bool {
+        let Some(commits) = self.commits.get(&index) else {
+            return false;
+        };
+        if !commits.due.holds_rows() {
+            return false;
+        }
+        if self.near_a_limit() {
+            return true;
+        }
+        let a_tenth = self
+            .used()
+            .into_iter()
+            .zip(commits.used)
+            .zip(self.count_limits())
+            .any(|((used, then), limit)| used > then && (used - then).saturating_mul(10) >= limit);
+        let every = if a_tenth {
+            Duration::ZERO
+        } else {
+            let destination = if self.plan.destination().is_some() {
+                DUE_AFTER_FILES
+            } else {
+                DUE_AFTER_TABLES
+            };
+            destination.min(self.limits.elapsed / 10)
+        };
+        commits.due.is_due(self.clock.elapsed(), every)
     }
 }
 
