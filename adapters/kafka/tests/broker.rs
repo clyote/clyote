@@ -190,8 +190,8 @@ fn a_run_delivers_every_record_as_one_keyed_message() {
                 .find(|(header, _)| header == name)
                 .map(|(_, value)| String::from_utf8(value.clone()).unwrap())
         };
-        assert_eq!(header("clyote_run_id").as_deref(), Some("run-1"));
-        assert_eq!(header("clyote_stream").as_deref(), Some("items"));
+        assert_eq!(header("_clyote_run_id").as_deref(), Some("run-1"));
+        assert_eq!(header("_clyote_stream").as_deref(), Some("items"));
     }
 }
 
