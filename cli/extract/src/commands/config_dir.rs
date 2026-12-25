@@ -6,9 +6,7 @@
 //! repository or in the image:
 //!
 //! - `$CLYOTE_CONFIG_DIR`, when set;
-//! - otherwise `~/.clyote`;
-//! - `$XDG_CONFIG_HOME/clyote` or `~/.config/clyote`, the folder of earlier releases, while
-//!   `~/.clyote` holds no `config/` (see [`clyote_core::home`]).
+//! - otherwise `~/.clyote` (see [`clyote_core::home`]).
 //!
 //! The root mirrors the bucket's hidden area, `[<prefix>/]_clyote/`: it holds `config/` and
 //! `control/`. The configuration bundle is `<root>/config/` with the same child names as the

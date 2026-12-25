@@ -678,9 +678,7 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
 
 An `env:NAME` reference takes the variable `NAME` of the process. When the process has none, a command
 takes `NAME` from the `.env` of the project: the folder that holds `pipelines/`, or the configuration
-directory for a Pipeline kept there, such as `~/.clyote/.env`. While `~/.clyote` has no `.env`, the one of
-the former folder `~/.config/clyote` (or `$XDG_CONFIG_HOME/clyote`) is still read, with a line on stderr
-that says how to move it.
+directory for a Pipeline kept there, such as `~/.clyote/.env`.
 
 - One `NAME=value` a line. A value may be in `"` or `'`; a line or what follows a space and `#` is a comment.
   Nothing is expanded. A line of another shape is ignored, with a warning that gives its number.
