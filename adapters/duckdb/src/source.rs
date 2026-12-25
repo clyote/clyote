@@ -11,7 +11,7 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
     DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, NullReason, Replaced, RowNulls,
-    SourceRefusal, SyncMode,
+    SourceRefusal, SyncMode, check_cursor_nulls,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::row_filter;
@@ -792,6 +792,28 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         let condition = row_filter::condition(query);
         if condition.is_some() && committed_cursor.is_some() {
             row_filter::note_resumed(&format!("{schema}.{table}"));
+        }
+        if incremental {
+            // No comparison matches NULL, so a cursor would leave such a row out on every run.
+            let field = cursor_field.ok_or(ExecutionError::Configuration)?;
+            let empty = format!("{} IS NULL", quote_identifier(field));
+            let rows: i64 = conn
+                .query_row(
+                    &format!(
+                        "SELECT COUNT(*) FROM {table_sql}{}",
+                        row_filter::clause(condition, Some(&empty))
+                    ),
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|_| {
+                    absent(&conn, context.config, schema, table).unwrap_or(ExecutionError::Http)
+                })?;
+            check_cursor_nulls(
+                u64::try_from(rows).map_err(|_| ExecutionError::Response)?,
+                &format!("{schema}.{table}"),
+                field,
+            )?;
         }
         // Only the columns the pipeline lists are selected; none listed reads them all.
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
@@ -2075,6 +2097,34 @@ mod tests {
         ] {
             assert_eq!(duckdb_type_to_json_schema(kind), ("string", None), "{kind}");
         }
+    }
+
+    #[test]
+    fn a_null_cursor_stops_an_incremental_read() {
+        let (path, config, plan) = tables(
+            "null-cursor",
+            "CREATE TABLE orders (id BIGINT, status VARCHAR);
+             INSERT INTO orders VALUES (1, 'paid'), (NULL, 'draft');",
+            json!([{ "name": "orders", "cursor_field": "id", "cursor_kind": "incrementing" }]),
+            json!([{ "name": "orders", "sync_mode": "incremental" }]),
+        );
+        // A NULL outside `where` is not a row of the stream.
+        let filtered = filtered(&plan, "status = 'paid'");
+        let (first, rows) = read(&config, &filtered, Mode::Extract, BTreeMap::new());
+        assert_eq!(rows[&0].len(), 1);
+        // On the first run and after it, the count comes before any row.
+        for committed in [BTreeMap::new(), first.next_cursor_states.clone()] {
+            let Err(error) = try_read(&config, &plan, Mode::Extract, committed) else {
+                panic!("the NULL cursor is left out");
+            };
+            let shown = error.to_string();
+            assert!(shown.starts_with("CLY-SOURCE-CURSOR-NULL"), "{shown}");
+            assert!(shown.contains("main.orders, column id: 1 row"), "{shown}");
+        }
+        // A read of the whole table takes the row.
+        let (_, whole) = read(&config, &plan, Mode::Read, BTreeMap::new());
+        assert_eq!(whole[&0].len(), 2);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
