@@ -10,6 +10,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Added
 
 - **The word Experimental beside a source.** `list manifests` has a new last column `STABILITY` and `--json` a `stability` field, `show manifest` says it, the guided question of `create pipeline` writes it beside the id, and `create pipeline` and `validate` print a notice (`experimental_source` with `--json`). `github` and `gtfs-realtime` are experimental.
+- **`auth.type: oauth2_jwt_bearer` in a manifest.** An access token is asked with a JWT signed by the private key of a secret, the way a service account signs in. A manifest that uses it says `min_clyote: 0.4.4`. See [A signed JWT for an access token](docs/reference/clyote-manifest.md#a-signed-jwt-for-an-access-token-oauth2_jwt_bearer).
 
 ### Changed
 

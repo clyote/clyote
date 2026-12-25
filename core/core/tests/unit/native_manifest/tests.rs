@@ -551,6 +551,70 @@ fn oauth_client_auth_basic_lowers_to_an_authorization_token_header() {
 }
 
 #[test]
+fn oauth_jwt_bearer_lowers_to_an_oauth_grant_with_a_signed_assertion() {
+    let key = "{{ json_loads(config['service_account_key'])['private_key'] }}";
+    let issuer = "{{ json_loads(config['service_account_key'])['client_email'] }}";
+    let token_url = "https://auth.example.com/token";
+    let mut manifest = golden(1);
+    manifest["auth"] = json!({
+        "type": "oauth2_jwt_bearer",
+        "token_url": token_url,
+        "secret_key": key,
+        "algorithm": "RS256",
+        "token_duration": 3600,
+        "jwt_payload": {"iss": issuer, "aud": token_url},
+        "scopes": ["orders.read", "customer.read"]
+    });
+    let request_auth = |manifest: &Value| {
+        lower(manifest).unwrap()["streams"][0]["reader"]["request"]["request_auth"].clone()
+    };
+    assert_eq!(
+        request_auth(&manifest),
+        json!({
+            "type": "OAuth2Auth",
+            "use_profile_assertion": true,
+            "token_refresh_endpoint": token_url,
+            "profile_assertion": {
+                "type": "JwtAuth",
+                "secret_key": key,
+                "algorithm": "RS256",
+                "token_duration": 3600,
+                "jwt_payload": {"iss": issuer, "aud": token_url},
+                "additional_jwt_payload": {"scope": "orders.read customer.read"}
+            }
+        })
+    );
+    // With no scopes there is no claim.
+    let mut unscoped = manifest.clone();
+    unscoped["auth"].as_object_mut().unwrap().remove("scopes");
+    assert!(
+        request_auth(&unscoped)["profile_assertion"]
+            .get("additional_jwt_payload")
+            .is_none()
+    );
+
+    let refused = |field: &str, value: Value| {
+        let mut manifest = manifest.clone();
+        manifest["auth"][field] = value;
+        lower(&manifest).unwrap_err().0.remove(0)
+    };
+    for (field, value) in [
+        ("secret_key", json!("a-literal-key")),
+        ("client_id", json!("{{ config.client_id }}")),
+        ("client_secret", json!("{{ config.client_secret }}")),
+    ] {
+        let diagnostic = refused(field, value);
+        assert_eq!(diagnostic.code, "CLY-MANIFEST-INVALID", "{field}");
+        assert_eq!(diagnostic.path, format!("/auth/{field}"));
+    }
+    for field in ["token_url", "secret_key", "algorithm"] {
+        let mut incomplete = manifest.clone();
+        incomplete["auth"].as_object_mut().unwrap().remove(field);
+        assert!(lower(&incomplete).is_err(), "without {field}");
+    }
+}
+
+#[test]
 fn validates_native_fields_and_preserves_error_locations() {
     let mut manifest = golden(0);
     manifest["streams"][0]["pagination"]["page_size"] = json!({"unexpected": 1});

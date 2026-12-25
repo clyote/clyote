@@ -6,7 +6,7 @@ JSON Schema: [`schemas/clyote-manifest.schema.json`](../../schemas/clyote-manife
 
 [Native manifest coverage](native-manifest-coverage.md) lists which capabilities of the engine a native manifest expresses today, which need a raw component, and which it cannot express yet.
 
-The schema declares only what `clyote validate` accepts. A test (`core/core/tests/manifest_schema_coverage.rs`) loads a manifest for every enum value and every optional field of it, so a native key the runtime refuses cannot be declared there. Authentication types are `none`, `bearer`, `api_key`, `basic`, `oauth2_client_credentials`, `oauth2_refresh_token`, `oauth2_password`, `jwt`, `selective`, `session_token`, `sigv4` and `hmac` ([signed requests](#signed-requests)), `token_pool` ([example 17](#17-several-credentials-for-one-api-token_pool-experimental)) and `custom`; only `custom` carries a raw auth object of the engine's component model in `raw`; its `type` is a Clyote component name (`NoAuth`, `BearerAuth`, `ApiKeyAuth`, `BasicAuth`, `OAuth2Auth`, `JwtAuth`, `SessionTokenAuth`, `SelectiveAuth` or `CustomAuth`), and it runs when the engine implements that component. Pagination types are `none`, `offset`, `page_number`, `cursor`, `next_url` and `link_header`. Request methods are `GET` and `POST`. `basic` auth accepts `password: null`, which changes the stream definition and with it the stored checkpoints; leave `password` out otherwise. A `retry` block takes `max_attempts`, `max_total_wait_seconds`, `backoff` strategies and `rules` (response filters with an action), or `handlers`, a list of such blocks tried in order.
+The schema declares only what `clyote validate` accepts. A test (`core/core/tests/manifest_schema_coverage.rs`) loads a manifest for every enum value and every optional field of it, so a native key the runtime refuses cannot be declared there. Authentication types are `none`, `bearer`, `api_key`, `basic`, `oauth2_client_credentials`, `oauth2_refresh_token`, `oauth2_password`, `oauth2_jwt_bearer` ([signed JWT for a token](#a-signed-jwt-for-an-access-token-oauth2_jwt_bearer)), `jwt`, `selective`, `session_token`, `sigv4` and `hmac` ([signed requests](#signed-requests)), `token_pool` ([example 17](#17-several-credentials-for-one-api-token_pool-experimental)) and `custom`; only `custom` carries a raw auth object of the engine's component model in `raw`; its `type` is a Clyote component name (`NoAuth`, `BearerAuth`, `ApiKeyAuth`, `BasicAuth`, `OAuth2Auth`, `JwtAuth`, `SessionTokenAuth`, `SelectiveAuth` or `CustomAuth`), and it runs when the engine implements that component. Pagination types are `none`, `offset`, `page_number`, `cursor`, `next_url` and `link_header`. Request methods are `GET` and `POST`. `basic` auth accepts `password: null`, which changes the stream definition and with it the stored checkpoints; leave `password` out otherwise. A `retry` block takes `max_attempts`, `max_total_wait_seconds`, `backoff` strategies and `rules` (response filters with an action), or `handlers`, a list of such blocks tried in order.
 
 The `schema` of a stream is the schema the stream is written with. A Pipeline document declares a schema (`output.schema`, or `schema` in an item of `streams`) only when what it writes differs from the manifest, and `clyote validate` refuses a declared column whose type no value of the manifest's schema can have (`CLY-DESTINATION-SCHEMA-INCOMPATIBLE`).
 
@@ -496,6 +496,26 @@ streams:
     path: records
     method: GET
 ```
+
+### A signed JWT for an access token (`oauth2_jwt_bearer`)
+
+Some APIs, such as those that take a service account, give an access token in exchange for a JWT that the client signs with its private key (the JWT-bearer grant, RFC 7523). Here the key is the `private_key` field of a JSON file held whole in one secret:
+
+```yaml
+auth:
+  type: oauth2_jwt_bearer
+  token_url: https://auth.example.com/token
+  secret_key: "{{ json_loads(config['service_account_key'])['private_key'] }}"
+  algorithm: RS256
+  token_duration: 3600
+  jwt_payload:
+    iss: "{{ json_loads(config['service_account_key'])['client_email'] }}"
+    aud: https://auth.example.com/token
+  scopes:
+    - https://api.example.com/auth/orders.readonly
+```
+
+For each access token Clyote signs a new JWT, sends it to `token_url` in a form with the grant type and nothing else, and sends the access token it gets back as `Authorization: Bearer`. The strategy takes `token_url`, `secret_key`, `algorithm`, `token_duration`, `jwt_headers`, `jwt_payload` and `scopes`; there is no `client_id` or `client_secret`. `scopes` are written as one `scope` claim, joined by spaces. `secret_key` is a secret reference, or the `private_key` field of a secret JSON. A claim may read `client_email`, `client_id`, `project_id`, `private_key_id` or `token_uri` of that JSON, and never the key. `token_url` is written in the manifest, not read from the key file, and follows the same rules as the token endpoint of the other grants. A manifest that uses this type says `min_clyote: 0.4.4`.
 
 ### 11. Query Properties and Chunking
 ```yaml
