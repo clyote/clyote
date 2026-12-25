@@ -279,6 +279,11 @@ In these measured runs, each budget byte costs at most:
 | `append_deduped` (Avro) | 2.87 |
 | `append_deduped` (Parquet) | 2.81 |
 
+The ratio falls as rows widen, because much of the heap is a cost for each row. The table comes from the
+[measured peaks](#measured-peaks) above, whose runs count 1.09 KB of JSON for each buffered row. The
+[Linux run of 2026-11-26](#linux-allocator-measurement-2026-11-26) counted about 380 bytes for each row
+and printed 6.64 for `append_deduped` (Avro).
+
 `append_deduped` also holds the compressed committed objects it reads: 1.79 MiB
 (Avro) and 0.55 MiB (Parquet) for 10,000 rows. Synthetic rows compress well, so
 real data may read more bytes per row. The merge moves buffered rows and
@@ -961,7 +966,7 @@ Never delete the assertion.
 | `N` / `SCALE` | 10,000 / 4 | 10,000 keeps each debug-build scenario manageable; streaming modes also run at 40,000 |
 | `STREAMING_PEAK_RATIO` | 1.25 | 1.003. It catches any streaming path that keeps more than about 64 bytes per record. |
 | `STREAMING_PEAK_CEILING_BYTES` | 16 MiB | 8.27 MiB |
-| `DEDUP_HEAP_PER_BUDGET_BYTE` | 16 | 7.54 at most. A regression assertion in the test; no allocator or runtime check enforces it. |
+| `DEDUP_HEAP_PER_BUDGET_BYTE` | 16 | 2.81 to 6.64, by row width (see [Measured peaks](#measured-peaks)). A regression assertion in the test; no allocator or runtime check enforces it. |
 | `DEDUP_FIXED_OVERHEAD_BYTES` | 16 MiB | about 8 MiB for one page and one writer batch |
 
 The regression guard runs `overwrite_deduped`, a path that buffers by design,
@@ -992,7 +997,7 @@ as well, and then needs headroom for the report downloaded and again decoded, ab
 | Mode | Predicted peak heap | Smallest size with headroom |
 | --- | --- | --- |
 | `append`, `overwrite` (either format) | about 8 MiB at 1,000-row pages of the measured shape. It scales with page size and JSON shape, not run length. A page the runtime reads as it arrives (static `PathExtractor` over ordinary JSON, JSON lines, CSV) adds only its batches; a page it must hold whole (a cursor that reads an index or the whole response, ZIP, XML, an async report) costs about its decoded tree, up to the 256 MiB budget (see [One response, many bytes](#one-response-many-bytes)). | **512 MiB** for streamed pages (gate: 27 to 49 MiB of cgroup memory); a pipeline that buffers up to the default budget reaches 280 MiB of cgroup memory before it is refused, so give it 1 GiB or lower `--memory-limit-bytes` |
-| Dedup modes, default 64 MiB byte budget | Planning estimate with the test's 16x factor: 16 x 64 MiB + 16 MiB fixed overhead = 1.02 GiB, plus committed input bytes for `append_deduped`. Measured ratios are 6.6 to 7.5x. | **2 GiB** |
+| Dedup modes, default 64 MiB byte budget | Planning estimate with the test's 16x factor: 16 x 64 MiB + 16 MiB fixed overhead = 1.02 GiB, plus committed input bytes for `append_deduped`. The measured ratios are lower (see [Measured peaks](#measured-peaks)). | **2 GiB** |
 | Same, rows capped by 100,000 records at 380 B or less of JSON per row | Same estimate: 16 x 36.2 MiB + 16 MiB ≈ 596 MiB | 1 GiB |
 | Dedup modes at the validated maximum byte budget (256 MiB) | Same estimate: 16 x 256 MiB + 16 MiB ≈ 4.02 GiB, plus committed input bytes | **8 GiB** (2 vCPU) |
 
