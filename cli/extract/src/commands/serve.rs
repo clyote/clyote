@@ -1009,6 +1009,26 @@ pub(super) fn service_child_output(
     output
 }
 
+/// Whether a key of a run result lists what the run wrote: `outputs` for the object stores,
+/// `<type>_outputs` for the other destinations. `checkpoint_outputs` repeats rows that a run
+/// published on the way.
+fn is_output_key(key: &str) -> bool {
+    key == "outputs" || (key.ends_with("_outputs") && key != "checkpoint_outputs")
+}
+
+/// The fields of one row of the list `key` that leave the service.
+fn output_fields(key: &str) -> &'static [&'static str] {
+    match key {
+        "outputs" => &["stream", "uri", "generation", "sha256", "bytes", "records"],
+        "duckdb_outputs" => &["stream", "table", "records"],
+        "bigquery_outputs" => &["stream", "project", "dataset", "table", "records"],
+        _ => &[
+            "stream", "schema", "database", "catalog", "project", "dataset", "table", "topic",
+            "tab", "records",
+        ],
+    }
+}
+
 pub(crate) fn project_service_output(
     success: bool,
     stdout: &[u8],
@@ -1025,63 +1045,28 @@ pub(crate) fn project_service_output(
     };
     if success {
         object.retain(|key, _| {
-            matches!(
-                key.as_str(),
-                "run_id"
-                    | "status"
-                    | "reused"
-                    | "idle"
-                    | "published"
-                    | "manifest"
-                    | "outputs"
-                    | "bigquery_outputs"
-                    | "duckdb_outputs"
-                    | "error_code"
-                    | "code"
-                    | "partition_states_evicted"
-                    | "partition_retries"
-                    | "stages"
-            )
+            is_output_key(key)
+                || matches!(
+                    key.as_str(),
+                    "run_id"
+                        | "status"
+                        | "reused"
+                        | "idle"
+                        | "published"
+                        | "manifest"
+                        | "error_code"
+                        | "code"
+                        | "partition_states_evicted"
+                        | "partition_retries"
+                        | "stages"
+                )
         });
         project_partition_warning(object, "partition_state_warning");
-        if let Some(outputs) = object
-            .get_mut("outputs")
-            .and_then(serde_json::Value::as_array_mut)
-        {
-            for output in outputs {
-                if let Some(fields) = output.as_object_mut() {
-                    fields.retain(|key, _| {
-                        matches!(
-                            key.as_str(),
-                            "stream" | "uri" | "generation" | "sha256" | "bytes" | "records"
-                        )
-                    });
-                }
-            }
-        }
-        if let Some(outputs) = object
-            .get_mut("duckdb_outputs")
-            .and_then(serde_json::Value::as_array_mut)
-        {
-            for output in outputs {
-                if let Some(fields) = output.as_object_mut() {
-                    fields.retain(|key, _| matches!(key.as_str(), "stream" | "table" | "records"));
-                }
-            }
-        }
-        if let Some(outputs) = object
-            .get_mut("bigquery_outputs")
-            .and_then(serde_json::Value::as_array_mut)
-        {
-            for output in outputs {
-                if let Some(fields) = output.as_object_mut() {
-                    fields.retain(|key, _| {
-                        matches!(
-                            key.as_str(),
-                            "stream" | "project" | "dataset" | "table" | "records"
-                        )
-                    });
-                }
+        for (key, outputs) in object.iter_mut().filter(|(key, _)| is_output_key(key)) {
+            let kept = output_fields(key);
+            let rows = outputs.as_array_mut().into_iter().flatten();
+            for fields in rows.filter_map(serde_json::Value::as_object_mut) {
+                fields.retain(|field, _| kept.contains(&field.as_str()));
             }
         }
         (

@@ -712,9 +712,6 @@ fn lease_held(status: u16, body: &[u8]) -> bool {
         })
 }
 
-/// The keys of a run result that list what the run wrote.
-const OUTPUT_KEYS: [&str; 3] = ["outputs", "duckdb_outputs", "bigquery_outputs"];
-
 /// The run ID of a run that committed a new generation: answered `200`, `succeeded`, neither idle
 /// nor reused, and, for a Clyote run (`clyote-transform` false), with rows written: a run that read
 /// nothing new leaves the view as it was. A `clyote-transform` result lists no output of its own (each table is
@@ -726,12 +723,13 @@ fn committed_run_id(status: u16, body: &[u8], transform: bool) -> Option<String>
     }
     let value: Value = serde_json::from_slice(body).ok()?;
     let wrote = || {
-        OUTPUT_KEYS.iter().any(|key| {
-            value[key].as_array().is_some_and(|outputs| {
-                outputs
-                    .iter()
-                    .any(|output| output["records"].as_u64() != Some(0))
-            })
+        value.as_object().is_some_and(|fields| {
+            fields
+                .iter()
+                .filter(|(key, _)| super::is_output_key(key))
+                .filter_map(|(_, outputs)| outputs.as_array())
+                .flatten()
+                .any(|output| output["records"].as_u64() != Some(0))
         })
     };
     let committed = value["status"] == "succeeded"

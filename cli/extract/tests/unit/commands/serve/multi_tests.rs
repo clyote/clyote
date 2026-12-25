@@ -850,6 +850,41 @@ fn only_a_succeeded_run_that_wrote_and_is_neither_idle_nor_reused_committed() {
 }
 
 #[test]
+fn a_run_into_any_destination_is_followed_when_it_wrote_rows() {
+    let id = "00000000-0000-4000-8000-000000000007";
+    for destination in clyote_core::destinations::catalog_ids() {
+        let key = match destination {
+            // Discards its rows: there is nothing to follow.
+            "devnull" => continue,
+            "azure_blob" | "gcs" | "local" | "s3" => "outputs".to_owned(),
+            other => format!("{other}_outputs"),
+        };
+        for (records, followed) in [(2, true), (0, false)] {
+            let mut result = json!({"run_id": id, "status": "succeeded"});
+            result[key.as_str()] =
+                json!([{"stream": "orders", "records": records, "spreadsheet_id": "kept out"}]);
+            // The answer of the service, as a child run and a hosted run both give it.
+            let (status, body) = crate::commands::serve::project_service_output(
+                true,
+                result.to_string().as_bytes(),
+                b"",
+            );
+            let answer: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(
+                answer[key.as_str()],
+                json!([{"stream": "orders", "records": records}]),
+                "{destination}"
+            );
+            assert_eq!(
+                committed_run_id(status, &body, false),
+                followed.then(|| id.to_owned()),
+                "{destination}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_one_second_cadence_never_overlaps_its_run() {
     let rig = rig(&[("quick", "default", 1, Behavior::UntilStopped)], &[], 4);
     rig.run_for(60);

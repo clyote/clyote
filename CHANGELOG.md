@@ -14,6 +14,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **`after:` in a serve project follows a run into every destination.** Before, it followed only object stores, DuckDB and BigQuery, so a follow-up that never ran will now run. The answer of `POST /run` lists what each destination wrote.
 - **Avro in the `files` source:** decimals, times and durations are read as their exact text. Before, the column held an internal text such as `Decimal(Decimal { value: 12345, len: 2 })`. A value that cannot be read this way, such as a decimal of more than 38 digits, stops the run.
 - **Excel in the `files` source:** dates of workbooks that count from 1904, text with a Japanese reading aid, empty shared strings and empty cells written without a reference are read right. A cell that names a shared string the workbook does not have, or a workbook of several sheets that does not say which file holds the one read, stops the run.
 - **Memory:** an Excel, Parquet or ORC file whose repeated text passes the memory limit is refused earlier, and such a Parquet file is no longer called unreadable.

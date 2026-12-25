@@ -542,6 +542,24 @@ fn service_success_projection_keeps_only_duckdb_output_fields() {
 }
 
 #[test]
+fn service_success_projection_keeps_where_each_other_destination_wrote() {
+    let raw = br#"{"run_id":"run-1","status":"succeeded","postgres_outputs":[{"stream":"orders","schema":"public","table":"orders","records":3,"diagnostics":"private"}],"sheets_outputs":[{"stream":"orders","spreadsheet_id":"private","tab":"orders","records":3}],"checkpoint_outputs":[{"stream":"orders"}]}"#;
+    let (status, body) = project_service_output(true, raw, b"");
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        value["postgres_outputs"],
+        serde_json::json!([{"stream":"orders","schema":"public","table":"orders","records":3}])
+    );
+    assert_eq!(
+        value["sheets_outputs"],
+        serde_json::json!([{"stream":"orders","tab":"orders","records":3}])
+    );
+    assert!(value.get("checkpoint_outputs").is_none());
+    assert!(!String::from_utf8(body).unwrap().contains("private"));
+}
+
+#[test]
 fn service_success_projection_removes_unrecognized_fields() {
     let raw = br#"{"run_id":"run-1","status":"succeeded","internal":"private","outputs":[{"stream":"users","uri":"gs://bucket/users","bytes":12,"diagnostics":"private"}]}"#;
     let (status, body) = project_service_output(true, raw, b"");
