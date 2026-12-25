@@ -356,6 +356,8 @@ streams:
 `schema_normalization: default` (the default is `none`) converts each value to the type the stream's schema declares before the record is validated and mapped: a number or a boolean to text, text to an integer, text to a `number`, text such as `yes` or `1` to a boolean. The raw payload column `_clyote_record_json` keeps the record as the source sent it, so a converted value stays recoverable there; only the typed column holds the converted value. Text becomes a `number` only when a binary64 holds it without rounding (up to 15 significant digits): `0.1234567890123456789` stays text, and the mapper then nulls it visibly (`field_changes`) or refuses the record, instead of writing another number. Each run counts the converted values per stream: the `clyote_schema_coerced` event and the `clyote.schema.field_changes` counter with `change_type=coerced` ([Observability](../operations/observability.md)).
 
 ### 8. Nested Field Transforms, Typed Values, and Cursor Options
+`transformations` change the record itself, for every destination. To choose only the columns of a table, leave the record as it is and set [`record_as`](record-as.md) on the destination of the Pipeline.
+
 ```yaml
 api_version: clyote/v1
 kind: manifest

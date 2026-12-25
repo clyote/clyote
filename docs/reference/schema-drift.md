@@ -8,7 +8,7 @@ A stream's schema can change between runs: the source adds a field, drops one or
 
 - The current schema is the declared schema of the stream, or the discovered schema for a database source.
 - The previous schema is the document recorded at `pipelines/<pipeline_id>/schemas/<hash>.json` by the last committed run. The commit pointer in the destination's control store names that hash. Clyote keeps no other store.
-- Only top-level fields are columns. A nested object or array is one JSON column, and a change inside it is not drift.
+- Only top-level fields are columns. A nested object or array is one JSON column, and a change inside it is not drift. With [`record_as: flat`](record-as.md) the fields inside a declared object are columns, and drift is judged on those; with `record_as: json` only the keys and cursors are. A [change of the value](record-as.md#change-the-value-on-a-table-with-data) is itself drift.
 
 ## Classes
 
