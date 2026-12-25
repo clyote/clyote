@@ -629,8 +629,12 @@ fn the_sink_wrapper_opens_the_columns_before_the_checks_and_the_destination() {
     let written = json!({"schema": {"type": "object", "properties": {
         "customer_name": {"type": ["string", "null"], "x-clyote-path": ["customer", "name"]}
     }}});
-    let columns =
-        crate::mapping::RecordColumns::new(&[Some("orders".to_owned())], &written, &written);
+    let columns = crate::mapping::RecordColumns::new(
+        "flat",
+        &[Some("orders".to_owned())],
+        &written,
+        &written,
+    );
     let page = [json!({"id": 1, "customer": {"name": "Ana"}})];
     let mut destination = Keeping::default();
     {

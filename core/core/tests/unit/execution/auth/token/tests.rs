@@ -2318,6 +2318,7 @@ fn every_auth_response_reservation_is_refunded_and_settled_once() {
             cursor_boundary: None,
             defer_mapping: false,
             parallel_worker: false,
+            opened_memory: None,
             window_workers: Vec::new(),
             parent_records: Default::default(),
             parent_consumers: Default::default(),

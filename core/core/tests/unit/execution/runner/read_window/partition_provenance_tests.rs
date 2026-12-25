@@ -121,6 +121,7 @@ fn cursor_observation_error_releases_charged_original_sidecar() {
             cursor_boundary: None,
             defer_mapping: false,
             parallel_worker: false,
+            opened_memory: None,
             window_workers: Vec::new(),
             parent_records: BTreeMap::new(),
             parent_consumers: BTreeMap::new(),
