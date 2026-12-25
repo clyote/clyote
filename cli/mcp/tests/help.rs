@@ -20,7 +20,7 @@ fn stderr(output: &Output) -> String {
 }
 
 #[test]
-fn u14_t24_clyote_mcp_help_text_subtree_and_refusals() {
+fn clyote_mcp_help_text_subtree_and_refusals() {
     for path in [&[][..], &["remove"][..]] {
         let mut help_args = vec!["help"];
         help_args.extend_from_slice(path);
@@ -57,7 +57,7 @@ fn u14_t24_clyote_mcp_help_text_subtree_and_refusals() {
 }
 
 #[test]
-fn u14_t25_clyote_mcp_golden_help_json() {
+fn clyote_mcp_golden_help_json() {
     let output = mcp(&["help", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let actual: Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");

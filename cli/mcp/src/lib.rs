@@ -780,7 +780,7 @@ mod locate_tests {
     use super::*;
 
     #[test]
-    fn u14_t24_clyote_mcp_help_tree_has_no_drift() {
+    fn clyote_mcp_help_tree_has_no_drift() {
         clyote_runtime::help::verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
             .unwrap_or_else(|errors| panic!("clyote mcp help drifted:\n{}", errors.join("\n")));
     }

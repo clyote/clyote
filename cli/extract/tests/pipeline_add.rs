@@ -168,7 +168,7 @@ const CLYOTE_ENRICH_FLAGS: [&str; 10] = [
 ];
 
 #[test]
-fn t49_a_transform_stage_is_added_and_is_the_stage_the_pipeline_loads() {
+fn a_transform_stage_is_added_and_is_the_stage_the_pipeline_loads() {
     let bundle = Bundle::new();
     succeeded(&bundle.add(&["--kind", "transform"]));
     let text = bundle.text();
@@ -291,7 +291,7 @@ fn a_transform_stage_reads_the_table_of_another_stage() {
 }
 
 #[test]
-fn t49_an_enrich_stage_is_added_with_the_default_id_and_table() {
+fn an_enrich_stage_is_added_with_the_default_id_and_table() {
     let bundle = Bundle::new();
     succeeded(&bundle.add(&CLYOTE_ENRICH_FLAGS));
     let text = bundle.text();
@@ -393,7 +393,7 @@ fn a_stage_is_added_to_a_pipeline_with_its_keys_at_the_top() {
 }
 
 #[test]
-fn t50_every_byte_outside_the_inserted_lines_is_kept() {
+fn every_byte_outside_the_inserted_lines_is_kept() {
     let bundle = Bundle::new();
     let original = bundle.text();
     let commented = format!("# a note the owner wrote\n{original}# a closing note\n");
@@ -425,7 +425,7 @@ fn t50_every_byte_outside_the_inserted_lines_is_kept() {
 }
 
 #[test]
-fn t50_flow_style_is_refused_and_the_file_is_unchanged() {
+fn flow_style_is_refused_and_the_file_is_unchanged() {
     let bundle = Bundle::new();
     // A map of stages in flow style cannot be extended.
     let flow = format!(
@@ -440,7 +440,7 @@ fn t50_flow_style_is_refused_and_the_file_is_unchanged() {
 }
 
 #[test]
-fn t50_a_stage_id_that_is_taken_changes_nothing() {
+fn a_stage_id_that_is_taken_changes_nothing() {
     let bundle = Bundle::new();
     succeeded(&bundle.add(&["--kind", "transform"]));
     let before = bundle.files();
@@ -450,7 +450,7 @@ fn t50_a_stage_id_that_is_taken_changes_nothing() {
 }
 
 #[test]
-fn t51_each_refusal_comes_before_any_write() {
+fn each_refusal_comes_before_any_write() {
     let cases: Vec<(Vec<&str>, &str)> = vec![
         (
             vec![
