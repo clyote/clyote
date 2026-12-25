@@ -289,7 +289,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 || Instant::now() + PROBE_WINDOW,
                 |until| until.min(Instant::now() + PROBE_WINDOW),
             ));
-            let mut one_shot = one_shot(settings, self.sample_max_records)?;
+            let mut one_shot = one_shot(settings)?;
             let mut link = RunnerLink {
                 runner: &mut *self,
                 window: *window,
@@ -344,15 +344,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     }
 }
 
-/// A session for one batch: the stream's feed, limited to what a sample may take.
-fn one_shot(
-    settings: &StreamingSettings,
-    sample: Option<usize>,
-) -> Result<Committer<Box<dyn RecordFeed>>> {
+/// A session for one batch of the stream's feed.
+fn one_shot(settings: &StreamingSettings) -> Result<Committer<Box<dyn RecordFeed>>> {
     let mut batch = settings.batch;
-    if let Some(sample) = sample {
-        batch.max_records = batch.max_records.min(sample.max(1));
-    }
     batch.window = batch.window.min(PROBE_WINDOW);
     Ok(Committer::new(
         settings.build_feed()?,

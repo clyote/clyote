@@ -388,7 +388,11 @@ fn a_token_rotation_is_checked_by_the_rule_the_compiler_uses() {
         assert_eq!(errors.len(), 1, "{updater}: {errors:?}");
         assert_eq!(errors[0].code, "CLY-AUTH-OAUTH-REFRESH-TOKEN-UPDATER");
         assert_eq!(errors[0].path, "/request_auth/token_rotation");
-        assert!(errors[0].message.contains("AD-7"));
+        assert!(
+            errors[0]
+                .message
+                .contains("a new version of that secret only")
+        );
     }
     // Only the refresh-token grant rotates.
     let mut credentials = oauth_grant();

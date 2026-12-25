@@ -137,7 +137,7 @@ impl ExecutionPlan {
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
     /// How many partitions of this read the run takes at once: 1 (in turn) unless the plan allows
     /// a pool for the stream and this read is an ordinary extraction of it: not a parent's, a
-    /// sample, a check, a repair or a stream whose owed partitions are watched one by one, and not
+    /// check, a repair or a stream whose owed partitions are watched one by one, and not
     /// itself a worker. A pool never exceeds the handles preflighted for it.
     pub(super) fn partition_pool_size(
         &self,
@@ -152,7 +152,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             || watched
             || self.parallel_worker
             || self.defer_mapping
-            || self.sample_max_records.is_some()
             || !matches!(self.mode, Mode::Extract | Mode::Read)
             || self.repair_of(index).is_some()
         {
@@ -265,10 +264,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             parent_consumers: BTreeMap::new(),
             incremental_parents: BTreeMap::new(),
             continuations: Default::default(),
-            sample_max_records: None,
-            sample_records_taken: 0,
-            sample_truncated: false,
-            sample_compute_cursor: false,
             repair_dedup: None,
             repair_source_count: None,
         };
@@ -340,10 +335,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     parent_consumers: BTreeMap::new(),
                     incremental_parents: BTreeMap::new(),
                     continuations: Default::default(),
-                    sample_max_records: None,
-                    sample_records_taken: 0,
-                    sample_truncated: false,
-                    sample_compute_cursor: false,
                     repair_dedup: None,
                     repair_source_count: None,
                 };

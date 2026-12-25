@@ -69,11 +69,6 @@ pub(in crate::execution) struct Runner<'a, 'lease, 'cancel, H: ?Sized, C: ?Sized
     pub(in crate::execution) incremental_parents: BTreeMap<usize, (Option<Value>, Option<Value>)>,
     /// The generation each full-refresh stream that continues holds, by stream index.
     pub(in crate::execution) continuations: BTreeMap<usize, continuation::StreamContinuation>,
-    /// Per-stream sample record cap when invoked by `execute_source_sample`.
-    pub(in crate::execution) sample_max_records: Option<usize>,
-    pub(in crate::execution) sample_records_taken: usize,
-    pub(in crate::execution) sample_truncated: bool,
-    pub(in crate::execution) sample_compute_cursor: bool,
     /// The deduplication read of the repair this run performs, when it asks for one.
     pub(in crate::execution) repair_dedup: Option<super::repair_dedup::RepairDedupState>,
     /// Read-only source counting for `repair plan --count source`.

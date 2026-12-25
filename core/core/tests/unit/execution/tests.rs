@@ -14314,7 +14314,7 @@ fn data_integrity_unsafe_reset_fails_instead_of_appending_a_page_twice() {
 }
 
 #[test]
-fn r6_7_record_limit_reset_at_exact_eof_succeeds_without_restarting() {
+fn record_limit_reset_at_exact_eof_succeeds_without_restarting() {
     let (mut source, pipeline) = documents();
     let retriever = &mut source["streams"][0]["reader"];
     retriever["paging_rule"] = json!({
@@ -14377,7 +14377,7 @@ fn record_limit_reset_source() -> (Value, Value) {
 }
 
 #[test]
-fn r6_7_record_limit_reset_one_record_under_the_limit_at_eof_succeeds() {
+fn record_limit_reset_one_record_under_the_limit_at_eof_succeeds() {
     let (source, pipeline) = record_limit_reset_source();
     let plan = compile(&source, &pipeline).unwrap();
     let mut http = Http::new(vec![(200, json!({"items": [{"id": 1}], "next": null}))]);
@@ -14388,7 +14388,7 @@ fn r6_7_record_limit_reset_one_record_under_the_limit_at_eof_succeeds() {
 }
 
 #[test]
-fn r6_7_record_limit_reset_one_record_over_the_limit_at_eof_succeeds() {
+fn record_limit_reset_one_record_over_the_limit_at_eof_succeeds() {
     let (source, pipeline) = record_limit_reset_source();
     let plan = compile(&source, &pipeline).unwrap();
     let mut http = Http::new(vec![(
@@ -14402,7 +14402,7 @@ fn r6_7_record_limit_reset_one_record_over_the_limit_at_eof_succeeds() {
 }
 
 #[test]
-fn r6_7_record_limit_reset_with_a_further_page_still_fails() {
+fn record_limit_reset_with_a_further_page_still_fails() {
     let (source, pipeline) = record_limit_reset_source();
     let plan = compile(&source, &pipeline).unwrap();
     // The limit is reached and a page follows: a plain reset would read the same records again.
@@ -14419,7 +14419,7 @@ fn r6_7_record_limit_reset_with_a_further_page_still_fails() {
 }
 
 #[test]
-fn r10_record_limit_splits_without_using_the_repeated_token() {
+fn record_limit_splits_without_using_the_repeated_token() {
     let (mut source, pipeline) = record_limit_reset_source();
     source["streams"][0]["cursor_sync"] = json!({
         "type":"DatetimeCursor",

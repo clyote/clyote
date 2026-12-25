@@ -500,7 +500,7 @@ impl Expr {
     /// The evaluation of the forms above.
     pub(super) fn eval_filter_chain(
         &self,
-        ctx: &Context<'_>,
+        context: &Context<'_>,
         page: Option<&Page<'_>>,
     ) -> Result<Value> {
         let text = |value: Value| match value {
@@ -512,14 +512,14 @@ impl Expr {
         };
         Ok(match self {
             Self::Concat(left, right) => {
-                let joined = text(left.eval(ctx, page)?)? + &text(right.eval(ctx, page)?)?;
+                let joined = text(left.eval(context, page)?)? + &text(right.eval(context, page)?)?;
                 if joined.len() > MAX_TEXT_BYTES {
                     return Err(invalid());
                 }
                 joined.into()
             }
             Self::Split(value, separator) => {
-                let pieces: Vec<Value> = text(value.eval(ctx, page)?)?
+                let pieces: Vec<Value> = text(value.eval(context, page)?)?
                     .split(separator.as_str())
                     .take(MAX_PIECES + 1)
                     .map(Value::from)
@@ -532,16 +532,16 @@ impl Expr {
             Self::List(items) => Value::Array(
                 items
                     .iter()
-                    .map(|item| item.eval(ctx, page))
+                    .map(|item| item.eval(context, page))
                     .collect::<Result<Vec<_>>>()?,
             ),
-            Self::IsType(value, test) => test.holds(&value.eval(ctx, page)?).into(),
-            Self::Get(value, key, default) => match value.eval(ctx, page)? {
+            Self::IsType(value, test) => test.holds(&value.eval(context, page)?).into(),
+            Self::Get(value, key, default) => match value.eval(context, page)? {
                 Value::Object(mut object) => object.remove(key).unwrap_or_else(|| default.clone()),
                 _ => return Err(invalid()),
             },
             Self::JsonField(value, field) => {
-                let Value::String(text) = value.eval(ctx, page)? else {
+                let Value::String(text) = value.eval(context, page)? else {
                     return Err(invalid());
                 };
                 if text.len() > MAX_JSON_BYTES {
@@ -554,7 +554,7 @@ impl Expr {
                 }
             }
             Self::Filter(value, filter) => {
-                let value = value.eval(ctx, page)?;
+                let value = value.eval(context, page)?;
                 match filter {
                     Filter::Length => match &value {
                         Value::String(text) => text.chars().count().into(),

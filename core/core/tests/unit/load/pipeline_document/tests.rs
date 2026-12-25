@@ -358,7 +358,7 @@ fn family_identity(manifest: &[u8]) -> String {
 /// A family document that gains a `config_schema` keeps the digest it has without one, so
 /// every checkpoint written before the schema was added is still accepted.
 #[test]
-fn u4_t7_the_family_identity_leaves_config_schema_out() {
+fn the_family_identity_leaves_config_schema_out() {
     register();
     let source = family_document();
     let without = family_identity(&source);

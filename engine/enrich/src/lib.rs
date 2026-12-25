@@ -67,7 +67,7 @@ pub use cache::{
 };
 pub use classify::{
     CLASSIFY_MAX_OUTPUT_TOKENS, Classified, Classifier, ClassifierPlan, Verdict,
-    WAITING_FOR_TAXONOMY, null_classification_columns,
+    WAITING_FOR_TAXONOMY,
 };
 pub use clock::{Clock, SystemClock, VirtualClock};
 pub use columns::{CLYOTE_ENRICH_STATUSES, Column, operation_columns, output_schema, row_columns};

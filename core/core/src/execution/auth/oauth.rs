@@ -66,7 +66,7 @@ const UPDATER_FIELDS: &[&str] = &[
     "refresh_token_error_values",
 ];
 
-/// A `token_rotation` (AD-7 option a): the response field that carries a rotated refresh
+/// A `token_rotation`: the response field that carries a rotated refresh
 /// token and the secret-backed config key it replaces. The access token and its expiry are
 /// held in memory only, so their config paths are accepted and not used.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,7 +121,7 @@ pub(in crate::execution) struct Refresh {
     error_classifier: OAuthErrorClassifier,
     /// `send_refresh_request_as_query_params`: the standard fields go on the URL's query and the
     /// body is empty (gong). The secrets then travel in the token URL, to the endpoint the
-    /// manifest fixes (owner decision 2026-10-13).
+    /// manifest fixes.
     query: bool,
 }
 
@@ -276,7 +276,7 @@ pub(crate) enum OAuthIssue {
     /// A body or header template reads more than `config`.
     Template,
     /// A `token_rotation` that is malformed, or whose refresh-token path is not the
-    /// secret reference the grant reads (AD-7).
+    /// secret reference the grant reads.
     Updater,
 }
 
@@ -305,7 +305,7 @@ impl OAuthIssue {
                 "OAuth credentials must map to Clyote secret references; an Authorization refresh header may read only secret references."
             }
             Self::Updater => {
-                "An OAuth token_rotation needs only refresh_token_name and config paths of strings, on a refresh_token grant, and its refresh_token_config_path must be the config key of the refresh_token secret reference that the grant reads (AD-7: the rotated token becomes a new version of that secret only)."
+                "An OAuth token_rotation needs only refresh_token_name and config paths of strings, on a refresh_token grant, and its refresh_token_config_path must be the config key of the refresh_token secret reference that the grant reads (the rotated token becomes a new version of that secret only)."
             }
             _ => {
                 "OAuth authenticator uses a field or form outside the supported refresh-token, client-credentials, and access-token forms."
@@ -1067,7 +1067,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         ExecutionError::Secret
     }
 
-    /// Persist a rotated refresh token (AD-7 option a): write it as a new version of the secret
+    /// Persist a rotated refresh token: write it as a new version of the secret
     /// the pipeline references for `updater.key`, then use it in memory, then record the new
     /// version id (never the value) with the lease holder. A write that fails or is not
     /// acknowledged with a version of that same secret fails the run, so the spent token is

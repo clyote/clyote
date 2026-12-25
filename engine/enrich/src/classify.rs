@@ -11,7 +11,6 @@
 use serde_json::{Map, Value, json};
 
 use crate::block::{Classification, Operation, OperationKind, TaxonomyRef};
-use crate::columns::operation_columns;
 use crate::diagnostics::Diagnostic;
 use crate::digest::{GENERATION_SEED, label_set_digest};
 use crate::model::{Model, ModelError, ModelErrorKind, ModelPart, ModelRequest, Usage};
@@ -264,7 +263,7 @@ impl Classifier {
         (!found.is_empty() && other_alone).then_some(found)
     }
 
-    /// The columns of a classified row, named as [`operation_columns`] names them.
+    /// The columns of a classified row, named as [`crate::columns::operation_columns`] names them.
     pub fn columns(&self, verdict: &Verdict) -> Map<String, Value> {
         let name = &self.operation;
         let mut columns = null_columns(name, self.multi_label);
@@ -307,15 +306,6 @@ fn null_columns(name: &str, multi_label: bool) -> Map<String, Value> {
         columns.insert(format!("{name}_{suffix}"), Value::Null);
     }
     columns
-}
-
-/// The columns of a classification that produced no verdict: every one is null, the taxonomy
-/// version included. A row that waits for a taxonomy or whose call failed has these.
-pub fn null_classification_columns(operation: &Operation) -> Map<String, Value> {
-    operation_columns(operation)
-        .into_iter()
-        .map(|column| (column.name, Value::Null))
-        .collect()
 }
 
 /// The identity and labels of the classification, or `None` for both when smart mode waits.

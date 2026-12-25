@@ -42,12 +42,6 @@ impl Tool {
         }
     }
 
-    /// The id a stage takes when the person names none: `<pipeline>-transform` or `<pipeline>-enrich`.
-    #[must_use]
-    pub fn default_stage_id(self, pipeline_id: &str) -> String {
-        format!("{pipeline_id}-{}", self.key())
-    }
-
     /// The keys of the tool's own block, which a stage holds: a stage id is never one of them.
     const fn block_keys(self) -> &'static [&'static str] {
         match self {

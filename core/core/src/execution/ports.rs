@@ -226,7 +226,7 @@ pub trait SecretBackend {
     fn access(&mut self, resource: &str, timeout: Duration) -> Result<SecretValue>;
 
     /// The write side, for runtimes granted permission to add a version to the pipeline's
-    /// named secrets (AD-7). A read-only runtime keeps the default, and a manifest whose OAuth
+    /// named secrets. A read-only runtime keeps the default, and a manifest whose OAuth
     /// authenticator rotates its refresh token is then refused when the run starts.
     fn writer(&mut self) -> Option<&mut dyn SecretWritePort> {
         None

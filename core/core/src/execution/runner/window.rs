@@ -117,7 +117,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         while begin < end || (begin == end && !cursor.compare_strictly) {
             let full = intervals.len() >= allowed;
             if full {
-                if checkpointed || self.sample_max_records.is_some() {
+                if checkpointed {
                     more = true;
                     break;
                 }

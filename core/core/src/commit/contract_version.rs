@@ -50,9 +50,6 @@ pub const MIGRATION_UNSUPPORTED: &str = "CLY-CONTRACT-MIGRATION-UNSUPPORTED";
 /// to the current version without guessing.
 pub const MIGRATION_IDENTITY_UNAVAILABLE: &str = "CLY-CONTRACT-MIGRATION-IDENTITY-UNAVAILABLE";
 
-/// The command that migrates a destination, as the hint of [`MIGRATION_REQUIRED`] spells it.
-pub const MIGRATION_COMMAND: &str = "clyote ops migrate NAME";
-
 /// The most objects one stream's superseded record may name (`repair_replace`); a larger view is
 /// migrated and its old parts stay, listed in the report as not deleted.
 pub const MAX_DELETABLE_PARTS: usize = super::MAX_SUPERSEDED_OBJECTS;

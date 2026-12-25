@@ -320,7 +320,7 @@ pub fn commit_repair_replacement(
             if !apply_progress(&mut next, progress, now)? {
                 return Ok(None);
             }
-            // R1: the live cursor is exactly what it was.
+            // The live cursor is exactly what it was.
             if next.cursor_states != pointer.cursor_states {
                 return Err(CommitError::InvalidPointer);
             }

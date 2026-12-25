@@ -171,42 +171,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         {
             return Ok(PageFlow::Stop);
         }
-        if !parent
-            && let Some(sample_limit) = self.sample_max_records
-            && self.sample_records_taken >= sample_limit
-        {
-            if !self.sample_truncated {
-                if stream
-                    .paging_reset
-                    .as_ref()
-                    .and_then(|reset| reset.limit)
-                    .is_some_and(|limit| *records_since_reset >= limit)
-                {
-                    self.sample_truncated = true;
-                } else if let Some(p) = &stream.pagination {
-                    let context = Context {
-                        config: &self.config,
-                        partition,
-                        interval,
-                        state,
-                        now: self.now,
-                    };
-                    let base = safe_url(&stream.url.render(&context)?)?;
-                    let response = PageResponse {
-                        body: page.json,
-                        headers: page.headers,
-                        last_record: page.last_record,
-                        records: page.records,
-                        items: page.items,
-                        base: &base,
-                    };
-                    if p.next_page(page_state, &context, response, true)? {
-                        self.sample_truncated = true;
-                    }
-                }
-            }
-            return Ok(PageFlow::Stop);
-        }
         // A data feed lists the newest records first: only a last record strictly
         // before the lower bound proves that later pages are outside the window.
         // Records above the upper bound are filtered but do not end pagination.

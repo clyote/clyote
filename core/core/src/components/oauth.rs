@@ -11,7 +11,8 @@ use std::collections::BTreeSet;
 /// The supported `OAuth2Auth` forms: a `refresh_token` or
 /// `client_credentials` grant against an `https` token endpoint, or a
 /// pre-supplied `access_token_value`. Every credential maps to a secret
-/// reference. A `token_rotation` is accepted under AD-7 option (a) (see `oauth_updater`); profile assertion has its own rejection.
+/// reference. A `token_rotation` is accepted when the rotated token goes back to the secret it came
+/// from (see `oauth_updater`); profile assertion has its own rejection.
 /// The endpoint, header, scope, body, and credential rules are the
 /// compiler's own (`execution::oauth_*`), so both reach one verdict.
 pub(super) fn validate_oauth(

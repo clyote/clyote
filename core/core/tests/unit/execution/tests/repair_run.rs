@@ -543,7 +543,7 @@ fn a_repair_reads_its_windows_from_the_range_and_not_from_the_configuration() {
     assert_eq!((report.windows, report.counts.rows_written), (3, 6));
     assert_eq!(report.run_id, "repair-r1-1");
     let after = pointer_of(&store);
-    // R1: the live cursor is byte for byte what the live run left, and so is the view's identity.
+    // The live cursor is byte for byte what the live run left, and so is the view's identity.
     assert_eq!(
         serde_json::to_vec(&after.cursor_states).unwrap(),
         serde_json::to_vec(&before.cursor_states).unwrap()
@@ -2126,7 +2126,7 @@ fn a_replacing_repair_leaves_one_copy_of_each_row_and_deletes_what_it_superseded
     // The days of the range hold the repair's rows and no other, the rest of the view is what it was,
     // and no day has a second copy.
     assert_eq!(view_rows(&after, &staged), replaced_view());
-    // The live cursor is what it was (R1), and each window was published.
+    // The live cursor is what it was, and each window was published.
     assert_eq!(
         serde_json::to_vec(&after.cursor_states).unwrap(),
         serde_json::to_vec(&before.cursor_states).unwrap()
@@ -2549,7 +2549,7 @@ fn a_stream_with_partitions_is_repaired_one_window_at_a_time_through_every_parti
     let rows = rows_of(&after, &staged, false);
     assert_eq!(view_of_tenant(&rows, "a"), replaced_tenant_view(10, 3..=8));
     assert_eq!(view_of_tenant(&rows, "b"), replaced_tenant_view(6, 3..=6));
-    // R1: no live cursor moved, and the entry is complete through the range.
+    // No live cursor moved, and the entry is complete through the range.
     assert_eq!(
         serde_json::to_vec(&after.cursor_states).unwrap(),
         serde_json::to_vec(&before.cursor_states).unwrap()

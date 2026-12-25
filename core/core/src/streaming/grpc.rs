@@ -157,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn r14_grpc_rejects_an_event_without_its_position_before_batch_admission() {
+    fn grpc_rejects_an_event_without_its_position_before_batch_admission() {
         let decoder = EventDecoder::new(
             vec!["readings".into()],
             PositionSource::Field(vec!["resume".into(), "seq".into()]),

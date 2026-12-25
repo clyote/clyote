@@ -1,4 +1,4 @@
-//! Bounded inline object lists for stream views (AD-4).
+//! Bounded inline object lists for stream views.
 //!
 //! A stream view may grow until the pointer no longer fits in [`MAX_POINTER_BYTES`]. When a
 //! view holds more than [`VIEW_INLINE_OBJECTS_MAX`] objects inline, or the pointer is still past

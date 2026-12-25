@@ -954,9 +954,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let Some(selected_position) = self.plan.selected.iter().position(|i| *i == index) else {
             return Ok((None, PartitionEvictions::default()));
         };
-        if !self.sample_compute_cursor
-            && self.plan.selected_modes[selected_position] != SyncMode::Incremental
-        {
+        if self.plan.selected_modes[selected_position] != SyncMode::Incremental {
             return Ok((None, PartitionEvictions::default()));
         }
         let cursor = stream

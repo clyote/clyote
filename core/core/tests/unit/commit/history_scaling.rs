@@ -1,4 +1,4 @@
-//! How the cost of claiming a run grows with a pipeline's terminal history (P5).
+//! How the cost of claiming a run grows with a pipeline's terminal history.
 //!
 //! A claim must prove the run ID is not already terminal. A new ID is absent from the inline
 //! window and from every archive segment. Without a run index, proving it reads the pointer and

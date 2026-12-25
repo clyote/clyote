@@ -1095,7 +1095,7 @@ fn oauth_unsupported_fields_and_forms_fail_compilation() {
     supplied_with_endpoint["token_refresh_endpoint"] = json!("https://auth.example.invalid/token");
     for (auth, expected) in [
         (
-            // The default path is no secret reference of this pipeline (AD-7: rotation needs one).
+            // The default path is no secret reference of this pipeline (rotation needs one).
             with("token_rotation", json!({})),
             ExecutionError::RefreshTokenUpdater,
         ),

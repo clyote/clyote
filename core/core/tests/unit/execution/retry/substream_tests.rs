@@ -1,4 +1,4 @@
-//! A 404 on the child request of a substream whose parent row was deleted (matrix row H21). The
+//! A 404 on the child request of a substream whose parent row was deleted. The
 //! parent list still names the parent, the child path no longer exists, and the child's
 //! error handler decides: without an `IGNORE` filter the sync fails on the first 404, and
 //! with one the partition yields no records and the others carry on. Clyote does the same.
@@ -52,7 +52,7 @@ fn children(ids: &[u32]) -> Step {
 }
 
 #[test]
-fn h21_without_an_ignore_filter_a_child_404_fails_the_run_after_one_request_for_it() {
+fn without_an_ignore_filter_a_child_404_fails_the_run_after_one_request_for_it() {
     let run = drive_with(
         substream_manifest(None),
         vec![parents(), children(&[11, 12]), error_reply(404)],
@@ -76,7 +76,7 @@ fn h21_without_an_ignore_filter_a_child_404_fails_the_run_after_one_request_for_
 }
 
 #[test]
-fn h21_with_an_ignore_filter_the_deleted_parents_partition_is_empty_and_the_others_carry_on() {
+fn with_an_ignore_filter_the_deleted_parents_partition_is_empty_and_the_others_carry_on() {
     // The second parent was deleted.
     let run = drive_with(
         substream_manifest(Some(ignoring_404())),
@@ -97,7 +97,7 @@ fn h21_with_an_ignore_filter_the_deleted_parents_partition_is_empty_and_the_othe
 }
 
 #[test]
-fn h21_a_404_on_the_parent_list_itself_fails_the_run_before_any_child_request() {
+fn a_404_on_the_parent_list_itself_fails_the_run_before_any_child_request() {
     let run = drive_with(
         substream_manifest(Some(ignoring_404())),
         vec![error_reply(404), children(&[11])],

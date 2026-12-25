@@ -652,7 +652,7 @@ pub enum ExecutionError {
     /// `api_budget` limits: every member of a group must declare the same limits.
     BudgetGroupMismatch,
     /// An OAuth `token_rotation` the manifest declares is malformed or cannot be served
-    /// by this runtime (AD-7). Displays as its validation code.
+    /// by this runtime. Displays as its validation code.
     RefreshTokenUpdater,
     /// An origin object does not match the reference its committed pointer records: its bytes,
     /// digest, generation or row count differ, or its bytes do not decode. Nothing from it is emitted.

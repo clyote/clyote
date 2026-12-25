@@ -62,7 +62,7 @@ fn a_complete_set_of_values_passes() {
 
 /// One case per keyword, each naming the rule and its bound, with the pointer of the property.
 #[test]
-fn u5_t8_each_keyword_names_the_rule_and_the_bound() {
+fn each_keyword_names_the_rule_and_the_bound() {
     let cases = [
         (
             "page_size",
@@ -172,7 +172,7 @@ fn a_nested_value_has_its_pointer() {
 
 /// A property the schema does not declare, in `config` or in `secrets`.
 #[test]
-fn u5_t9_an_undeclared_property_is_refused_where_it_is_written() {
+fn an_undeclared_property_is_refused_where_it_is_written() {
     let mut config = good_config();
     config["pagesize"] = json!(50);
     let found = check(config, good_secrets());
@@ -345,7 +345,7 @@ fn a_config_schema_object_that_is_not_closed_is_a_manifest_defect() {
 
 /// A template that reads a `config` key the schema does not declare.
 #[test]
-fn u5_t10_an_undeclared_template_key_is_a_manifest_defect() {
+fn an_undeclared_template_key_is_a_manifest_defect() {
     let manifest = json!({
         "kind": "manifest",
         "config_schema": schema(),
