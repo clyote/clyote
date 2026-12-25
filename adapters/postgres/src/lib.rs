@@ -828,7 +828,12 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let all = client
                     .prepare(all_columns)
                     .map_err(|_| ExecutionError::Http)?;
-                ensure_columns_exist(all.columns(), selected)?;
+                let held = all.columns().iter().map(|column| column.name());
+                ensure_columns_exist(
+                    &held.collect::<Vec<_>>(),
+                    selected,
+                    &shown_table(query_plan),
+                )?;
             }
             let statement = client
                 .prepare(&statements.table)
@@ -886,7 +891,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             let all = client
                 .prepare(&format!("SELECT * FROM {table_sql} LIMIT 0"))
                 .map_err(|_| ExecutionError::Http)?;
-            ensure_columns_exist(all.columns(), wanted)?;
+            let held = all.columns().iter().map(|column| column.name());
+            ensure_columns_exist(&held.collect::<Vec<_>>(), wanted, &shown_table(query_plan))?;
         }
         try_where(&mut client, query_plan)?;
         let condition = row_filter::condition(query_plan);
@@ -1166,19 +1172,17 @@ fn ensure_supported_types(columns: &[postgres::Column]) -> Result<(), ExecutionE
 }
 
 /// Every column the pipeline lists for a stream must exist in the table: a name the table lacks
-/// is a wrong list, not a failed read.
+/// is a wrong list, not a failed read. The refusal names the first one.
 fn ensure_columns_exist(
-    table_columns: &[postgres::Column],
+    held: &[&str],
     wanted: &[String],
+    table: &str,
 ) -> Result<(), ExecutionError> {
-    if wanted
-        .iter()
-        .all(|name| table_columns.iter().any(|column| column.name() == name))
-    {
-        Ok(())
-    } else {
-        Err(ExecutionError::Configuration)
-    }
+    let Some(name) = wanted.iter().find(|name| !held.contains(&name.as_str())) else {
+        return Ok(());
+    };
+    // Asked about that name alone: `refuse_missing` compares without case, and PostgreSQL does not.
+    sources::columns::refuse_missing(std::slice::from_ref(name), &[], table).map_or(Ok(()), Err)
 }
 
 /// Try the stream's `where` on no row, so a column or a value the server refuses stops here.

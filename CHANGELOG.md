@@ -11,6 +11,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - **A DuckDB table larger than the limits of a run takes the next `append_deduped` run.** The destination counted the whole table after the merge against `limits.max_records` and `limits.max_total_bytes`, so a table with more rows (100,000 by default) took no further run. It counts the rows the run brings, one for each key. `overwrite_deduped` is bounded as before, because its rows are the whole new table. If you used these limits as a ceiling for the table, they are not one now. See [Size of a deduplicated table](docs/reference/destinations/duckdb.md#size-of-a-deduplicated-table).
 - **`ops clean` removes what a repair of an `append_deduped` stream staged and never published.** A window that failed or was cut off left files in a `merge-NNNNN/` folder that no command removed. The files a view or the history names stay, as do those of a running attempt and those younger than `--min-age-hours`.
+- **A PostgreSQL source names a listed column the table does not have.** It stopped with `CLY-EXECUTION-CONFIGURATION`, or for the snapshot of change capture with `CLY-SOURCE-HTTP`, and no name. It is `CLY-COLUMNS-UNKNOWN` with the table and the column, as with the other database sources. Change an alert that matches the old code.
 
 ## [0.4.4] - 2026-12-26
 
