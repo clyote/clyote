@@ -16,6 +16,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **Templates:** `replace`, `join` and `regex_replace` refuse a text over 64 KiB before they build it, and `day_delta` refuses a day count outside the range of a date.
 - A cursor of format `%Y-%m-%dT%H` reads a value with a letter outside ASCII as no date, with the usual error.
 - A record with a key named `$serde_json::private::Number` keeps the object it was sent with when Clyote reads its own rows again, in parallel reads, deduplication, repartition and repairs. Before, it could become a number or stop the run.
+- **Memory:** a protobuf answer that grows past the run's memory limit is refused while it is read, before the whole of it is in memory.
 
 ### Security
 
