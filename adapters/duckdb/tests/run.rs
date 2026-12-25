@@ -1037,6 +1037,7 @@ fn a_lost_answer_of_a_window_commit_is_read_back_from_the_pointer() {
         ("window-landed", RepairCommitFault::LoseReply),
         ("window-not-landed", RepairCommitFault::Rollback),
         ("window-unread", RepairCommitFault::LoseReplyUnreadable),
+        ("window-taken-over", RepairCommitFault::TakenOver),
     ] {
         let workspace = Workspace::new(name);
         let database = workspace.dir.join("out.duckdb");
@@ -1060,15 +1061,24 @@ fn a_lost_answer_of_a_window_commit_is_read_back_from_the_pointer() {
         };
         let outcome = run_events(&loaded, &mut control, "run-1", &mut http);
         match fault {
+            RepairCommitFault::TakenOver => {
+                assert!(
+                    !outcome
+                        .is_ok_and(|(manifest, _)| manifest.status == TerminalStatus::Succeeded)
+                );
+                // The generation alone would pass for the run's own commit: the run would ask
+                // for the third day.
+                assert_eq!(*http.requests.lock().unwrap(), ["2024-01-01", "2024-01-02"]);
+                assert_eq!(event_ids(&control), [1]);
+            }
             RepairCommitFault::LoseReply => {
                 assert_eq!(outcome.unwrap().0.status, TerminalStatus::Succeeded);
                 assert_eq!(event_ids(&control), [1, 2, 3, 4]);
             }
             RepairCommitFault::Rollback => {
-                assert!(
-                    !outcome
-                        .is_ok_and(|(manifest, _)| manifest.status == TerminalStatus::Succeeded)
-                );
+                let (manifest, _) = outcome.expect("a failed commit is recorded");
+                assert_eq!(manifest.status, TerminalStatus::Failed);
+                assert_eq!(manifest.safe_error_code.as_deref(), Some("commit_failed"));
                 assert_eq!(event_ids(&control), [1]);
                 assert_eq!(
                     committed_cursor(&mut control).as_deref(),
@@ -2895,8 +2905,9 @@ fn protection_is_recorded_at_the_first_commit() {
     let failing = |control: &mut clyote_duckdb::DuckDbControlStore,
                    run_id: &str,
                    key: &'static str,
-                   day: &str| {
-        let mut http = daily(&requests, false);
+                   day: &str,
+                   empty: bool| {
+        let mut http = daily(&requests, empty);
         http.fail_on = Some(day.to_owned());
         let outcome = clyote_duckdb::run_duckdb_with_ports(
             &loaded,
@@ -2924,17 +2935,27 @@ fn protection_is_recorded_at_the_first_commit() {
     };
     let first = "protect-first-commit-first-key-0123456789";
     let second = "protect-first-commit-second-key-012345678";
-    let written = failing(&mut control, "run-1", first, "2024-01-03");
+    let written = failing(&mut control, "run-1", first, "2024-01-03", false);
     let first_check = written.protect_key_check.clone();
     assert!(first_check.is_some() && written.pending.is_none());
 
     // Stopped before any commit: the record still says what the committed rows hold.
-    let stopped = failing(&mut control, "run-2", second, "2024-01-02");
+    let stopped = failing(&mut control, "run-2", second, "2024-01-02", false);
     assert_eq!(stopped.protect_key_check, first_check);
     assert!(stopped.pending.is_some());
 
+    // Stopped after a commit that moved the cursor over an empty window: still no row under the
+    // new key.
+    let quiet = failing(&mut control, "run-empty", second, "2024-01-04", true);
+    assert_eq!(
+        committed_cursor(&mut control).as_deref(),
+        Some("2024-01-03")
+    );
+    assert_eq!(quiet.protect_key_check, first_check);
+    assert!(quiet.pending.is_some());
+
     // Stopped after a commit: rows under the new key are visible, and the record says so.
-    let committed = failing(&mut control, "run-3", second, "2024-01-04");
+    let committed = failing(&mut control, "run-3", second, "2024-01-04", false);
     assert_ne!(committed.protect_key_check, first_check);
     assert!(committed.pending.is_none());
 }

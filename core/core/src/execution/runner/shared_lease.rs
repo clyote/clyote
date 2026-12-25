@@ -34,11 +34,11 @@ impl LeaseSupervisor for SharedLease<'_, '_> {
             .record_context(stream, now)
     }
 
-    fn adopt_pointer_generation(&mut self, generation: u64) {
+    fn adopt_pointer_generation(&mut self, generation: u64, holds_rows: bool) {
         self.inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .adopt_pointer_generation(generation);
+            .adopt_pointer_generation(generation, holds_rows);
     }
 
     fn pointer_generation(&self) -> Option<u64> {

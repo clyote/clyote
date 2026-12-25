@@ -552,6 +552,12 @@ pub trait RecordSink {
         Ok(false)
     }
 
+    /// Whether the connection that held the staged rows is gone, although a commit landed: the
+    /// run stops at that commit.
+    fn has_lost_staging(&self) -> bool {
+        false
+    }
+
     /// The control store published the staged objects and cursor for this stream.
     fn checkpoint_published(&mut self, _stream_index: usize) {}
 
@@ -1118,8 +1124,9 @@ pub trait LeaseSupervisor: Send {
     fn before_effect(&mut self, now: DateTime<Utc>) -> Result<()>;
 
     /// Adopt the pointer generation after the destination advanced the pointer
-    /// inside its own transaction (a checkpoint commit).
-    fn adopt_pointer_generation(&mut self, _generation: u64) {}
+    /// inside its own transaction (a checkpoint commit). `holds_rows`: that commit made rows
+    /// visible.
+    fn adopt_pointer_generation(&mut self, _generation: u64, _holds_rows: bool) {}
 
     /// The commit pointer generation this holder last observed or wrote.
     fn pointer_generation(&self) -> Option<u64> {

@@ -268,8 +268,12 @@ The destination creates tables and adds columns and never drops anything. It ret
   [a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
   `commit_granularity: window`. A table change is committed by MySQL before that transaction, as
   before the final one. A run that reaches a limit after a commit empties the staging and succeeds,
-  with windows remaining. A run that stops part way keeps its earlier windows; when the connection is
-  lost the run stops, and the next one goes on from the pointer. A run reads as many datetime
+  with windows remaining. A run that stops part way keeps its earlier windows. When the answer
+  to such a commit is lost, the destination reads the pointer back and compares the bytes it wrote.
+  When they are there, the commit landed and the run stops at it, because the staging went with the
+  connection: it asks the source for nothing more, and the next run goes on from the pointer. When
+  another holder wrote the pointer, the run ends as one that lost its lease. When the pointer cannot
+  be read, it ends with `commit_outcome_unknown`. A run reads as many datetime
   windows as its `limits.partitions` hold, and its record says that windows remain.
   `commit_granularity: run` publishes once, at the end.
 

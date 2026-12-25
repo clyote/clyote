@@ -4,7 +4,7 @@ use crate::refusal;
 use crate::sql::{self, Column, quote};
 use clyote_core::commit::{
     CommitError, CommitPointer, CursorCheckpoint, EvolutionProof, ExternalCommittedOutput,
-    ExternalTableRef, SourceSyncMode, WriteMode,
+    ExternalTableRef, SourceSyncMode, WriteMode, check_external_commit,
 };
 use clyote_core::destinations::is_deduplicated;
 use clyote_core::execution::{
@@ -38,6 +38,8 @@ pub(crate) struct Sink {
     window_commits: Option<WindowCommits>,
     /// How to open the session again when a commit lost it.
     reconnect: Option<Opts>,
+    /// A commit landed on a connection that was then lost, and the stages with it.
+    staging_lost: bool,
     /// A record without a primary key is refused, whether or not the pipeline deduplicates.
     require_keys: bool,
 }
@@ -63,6 +65,10 @@ struct WindowCommits {
 /// one held a record.
 struct Landed {
     context: Option<RecordContext>,
+    /// The pointer the transaction wrote.
+    bytes: Vec<u8>,
+    /// The connection went with the answer to the commit, and the stages with it.
+    staging_lost: bool,
 }
 
 /// The longest one statement of a commit in the middle of a run may run.
@@ -223,6 +229,7 @@ impl Sink {
             }),
             window_commits: None,
             reconnect: None,
+            staging_lost: false,
             require_keys: plan
                 .repair()
                 .is_some_and(|repair| repair.dedup.compares_keys()),
@@ -331,7 +338,7 @@ impl Sink {
                 &mut db,
                 &path,
                 *generation,
-                next_bytes,
+                next_bytes.clone(),
                 REPAIR_STATEMENT,
             )? != 1
             {
@@ -347,9 +354,13 @@ impl Sink {
                 )?,
                 _ => None,
             };
-            Ok(Some(Landed { context }))
+            Ok(Some(Landed {
+                context,
+                bytes: next_bytes,
+                staging_lost: false,
+            }))
         })();
-        let landed = match result {
+        let mut landed = match result {
             Ok(Some(landed)) => landed,
             other => {
                 let _ = db.text("ROLLBACK", IO);
@@ -362,11 +373,11 @@ impl Sink {
             if error != CommitError::OutcomeUnknown {
                 return Err(error);
             }
-            match pointer_reached(&mut db, &path, expected + 1) {
-                Ok(true) => {}
-                Ok(false) => return Err(STORAGE),
-                Err(_) => return Err(CommitError::OutcomeUnknown),
-            }
+            let row = read_pointer_row(&mut db, &path).map_err(|_| CommitError::OutcomeUnknown)?;
+            let row = row.as_ref().map(|(held, bytes)| (*held, bytes.as_slice()));
+            check_external_commit(row, expected, &landed.bytes)?;
+            refusal::note("staging_lost");
+            landed.staging_lost = true;
         }
         Ok(Some(landed))
     }
@@ -381,6 +392,27 @@ impl Sink {
                     .insert(stream.descriptor.stream_key.clone(), next);
             }
         }
+    }
+
+    /// What a window's transaction asks of the pointer under its lock, asked before it: MySQL
+    /// commits a table change at once, so a commit that is going to be refused changes no table.
+    /// `None` from `next` when there is nothing to commit.
+    fn check_pointer(
+        &self,
+        pipeline_id: &str,
+        expected: u64,
+        next: impl FnOnce(u64, &[u8]) -> Result<Option<(CommitPointer, Vec<u8>)>>,
+    ) -> Result<bool> {
+        let path = clyote_core::commit::pointer_path(pipeline_id);
+        let rows: Vec<(u64, Vec<u8>)> = self.db.lock().map_err(|_| STORAGE)?.query(
+            "SELECT generation, bytes FROM clyote_control_objects WHERE path = ? AND generation = ?",
+            (&path, expected),
+            REPAIR_STATEMENT,
+        )?;
+        let [(generation, bytes)] = rows.as_slice() else {
+            return Err(CommitError::FencedOwner);
+        };
+        Ok(next(*generation, bytes)?.is_some())
     }
 
     /// Commit the staged rows of a window, the stream's cursor and the commit pointer in one
@@ -429,6 +461,20 @@ impl Sink {
             .map(|proof| (index, proof.changes().to_vec()))
             .into_iter()
             .collect();
+        let next = |generation: u64, bytes: &[u8]| {
+            clyote_core::commit::external_checkpoint_pointer(
+                generation,
+                bytes,
+                expected,
+                &output,
+                checkpoint,
+                observation,
+                now(),
+            )
+        };
+        if !self.check_pointer(&commits.pipeline_id, expected, next)? {
+            return Ok(None);
+        }
         self.prepare_tables(&changes, REPAIR_STATEMENT)?;
         let landed = self.commit_unit(
             index,
@@ -438,15 +484,7 @@ impl Sink {
                 if staged > 0 {
                     self.move_stream(db, stream, commits.mode, REPAIR_STATEMENT)?;
                 }
-                clyote_core::commit::external_checkpoint_pointer(
-                    generation,
-                    bytes,
-                    expected,
-                    &output,
-                    checkpoint,
-                    observation,
-                    now(),
-                )
+                next(generation, bytes)
             },
         )?;
         let Some(landed) = landed else {
@@ -455,6 +493,7 @@ impl Sink {
         if let Some(stream) = self.streams.get_mut(&index) {
             stream.checkpointed += staged;
         }
+        self.staging_lost |= landed.staging_lost;
         self.restart_stage(index, landed.context);
         Ok(Some(expected + 1))
     }
@@ -506,6 +545,39 @@ impl Sink {
         if !self.contexts.contains_key(&stream_key) {
             return Err(CommitError::InvalidPreparedOutput);
         }
+        let output = ExternalCommittedOutput {
+            stream: stream_key.clone(),
+            identity,
+            target: ExternalTableRef {
+                project: crate::DESTINATION_TYPE.into(),
+                dataset: database,
+                table: target.clone(),
+            },
+            mode: WriteMode::Append,
+            source_mode,
+            records: staged,
+            evolution: None,
+        };
+        let next = |generation: u64, bytes: &[u8], counts| {
+            let progress = clyote_core::commit::RepairProgress {
+                repair_id: window.repair_id.to_owned(),
+                done_through: window.done_through,
+                windows: window.windows,
+                counts,
+            };
+            clyote_core::commit::external_repair_window_pointer(
+                generation,
+                bytes,
+                expected,
+                &output,
+                &progress,
+                now(),
+            )
+        };
+        // The counts are not known before the rows move: only a refusal is read here.
+        self.check_pointer(&pipeline_id, expected, |generation, bytes| {
+            next(generation, bytes, window.counts)
+        })?;
         self.prepare_tables(&BTreeMap::new(), REPAIR_STATEMENT)?;
         let mut counts = window.counts;
         counts.rows_written = 0;
@@ -564,33 +636,7 @@ impl Sink {
                     RepairDedup::WhenChanged => counts.rows_skipped_unchanged += kept_out,
                 }
             }
-            let output = ExternalCommittedOutput {
-                stream: stream_key.clone(),
-                identity: identity.clone(),
-                target: ExternalTableRef {
-                    project: crate::DESTINATION_TYPE.into(),
-                    dataset: database.clone(),
-                    table: target.clone(),
-                },
-                mode: WriteMode::Append,
-                source_mode,
-                records: staged,
-                evolution: None,
-            };
-            let progress = clyote_core::commit::RepairProgress {
-                repair_id: window.repair_id.to_owned(),
-                done_through: window.done_through,
-                windows: window.windows,
-                counts,
-            };
-            clyote_core::commit::external_repair_window_pointer(
-                generation,
-                bytes,
-                expected,
-                &output,
-                &progress,
-                now(),
-            )
+            next(generation, bytes, counts)
         })?;
         let Some(landed) = landed else {
             return Ok(clyote_core::execution::RepairWindowCommitted {
@@ -598,6 +644,7 @@ impl Sink {
                 counts,
             });
         };
+        self.staging_lost |= landed.staging_lost;
         self.restart_stage(index, landed.context);
         Ok(clyote_core::execution::RepairWindowCommitted {
             generation: Some(expected + 1),
@@ -750,18 +797,18 @@ impl Sink {
     }
 }
 
-/// Whether the pointer holds `generation`, read under its row's lock: a commit the server is
-/// still finishing for a lost connection holds that lock, so this waits for it. An error when the
+/// The pointer's generation and bytes, read under its row's lock: a commit the server is still
+/// finishing for a lost connection holds that lock, so this waits for it. An error when the
 /// pointer could not be read.
-fn pointer_reached(db: &mut Session, path: &str, generation: u64) -> Result<bool> {
+fn read_pointer_row(db: &mut Session, path: &str) -> Result<Option<(u64, Vec<u8>)>> {
     db.text("START TRANSACTION", IO)?;
-    let held: Result<Vec<u64>> = db.query(
-        &format!("SELECT generation FROM {OBJECTS} WHERE path = ? FOR UPDATE"),
+    let held: Result<Vec<(u64, Vec<u8>)>> = db.query(
+        &format!("SELECT generation, bytes FROM {OBJECTS} WHERE path = ? FOR UPDATE"),
         (path,),
         IO,
     );
     let _ = db.text("ROLLBACK", IO);
-    Ok(held? == [generation])
+    Ok(held?.pop())
 }
 
 /// A contract cell as the JSON value its column's kind takes.
@@ -832,6 +879,10 @@ impl RecordSink for Sink {
         self.repair.is_some() || self.window_commits.is_some()
     }
 
+    fn has_lost_staging(&self) -> bool {
+        self.staging_lost
+    }
+
     fn discard_uncommitted(
         &mut self,
         stream_index: usize,
@@ -884,6 +935,7 @@ impl RecordSink for Sink {
                 CommitError::AppendIdentityMismatch => {
                     ExecutionError::CheckpointAppendIdentityMismatch
                 }
+                CommitError::FencedOwner => ExecutionError::Lease,
                 _ => {
                     refusal::note("database_commit_failed");
                     ExecutionError::CheckpointCommit
@@ -903,9 +955,12 @@ impl RecordSink for Sink {
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> std::result::Result<clyote_core::execution::RepairWindowCommitted, ExecutionError> {
         self.commit_repair(stream_index, window, expected_generation, now)
-            .map_err(|_| {
-                refusal::note("database_commit_failed");
-                ExecutionError::CheckpointCommit
+            .map_err(|error| match error {
+                CommitError::FencedOwner => ExecutionError::Lease,
+                _ => {
+                    refusal::note("database_commit_failed");
+                    ExecutionError::CheckpointCommit
+                }
             })
     }
 

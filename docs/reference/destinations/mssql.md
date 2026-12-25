@@ -136,7 +136,10 @@ Pipeline with one selected stream and no quality checks, when
 [a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
 `commit_granularity: window`. A run that stops part way keeps its earlier commits, and one that
 reaches a limit after a commit empties the staging and succeeds, with windows remaining. When the answer to such a commit is lost, the destination reads
-the pointer back; the run stops there, and the next one goes on from the pointer.
+the pointer back and compares the bytes it wrote. When they are there, the commit landed and the
+run stops at it, because the staging went with the connection: it asks the source for nothing more,
+and the next run goes on from the pointer. When another holder wrote the pointer, the run ends as
+one that lost its lease. When the pointer cannot be read, it ends with `commit_outcome_unknown`.
 `commit_granularity: run` publishes once, at the end.
 
 A reader sees the old state or the new one when it uses snapshot isolation (the database has

@@ -267,6 +267,10 @@ impl RecordSink for QualitySink<'_> {
         Ok(dropped)
     }
 
+    fn has_lost_staging(&self) -> bool {
+        self.inner.has_lost_staging()
+    }
+
     fn checkpoint_published(&mut self, stream_index: usize) {
         self.inner.checkpoint_published(stream_index);
     }

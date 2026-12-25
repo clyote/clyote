@@ -16,7 +16,7 @@ use super::sql::{
 use super::types::{Column, RowEncoder};
 use clyote_core::commit::{
     CommitError, CommitPointer, CursorCheckpoint, EvolutionProof, ExternalCommittedOutput,
-    ExternalTableRef, SourceSyncMode, WriteMode,
+    ExternalTableRef, SourceSyncMode, WriteMode, check_external_commit,
 };
 use clyote_core::execution::ExecutionError;
 use clyote_core::mapping::RecordContext;
@@ -238,13 +238,22 @@ fn commit_unit(
         // it holds the next generation only when this transaction landed.
         Err(_) => {
             refusal::saw_connection_lost();
-            match after_lost_commit(&mut session, &objects, &pointer_path, |_, held| {
-                Ok(held == Some(next_signed))
-            }) {
-                Ok(true) => {}
-                Ok(false) => return Err("database_commit_failed"),
-                Err(()) => return Err("commit_outcome_unknown"),
-            }
+            let row = after_lost_commit(&mut session, &objects, &pointer_path, |transaction, _| {
+                let sql = format!("SELECT generation, bytes FROM {objects} WHERE path = $1");
+                let row = transaction.query_opt(sql.as_str(), &[&pointer_path])?;
+                Ok(row.map(|row| (row.get::<_, i64>(0), row.get::<_, Vec<u8>>(1))))
+            })
+            .map_err(|()| "commit_outcome_unknown")?;
+            let row = row
+                .as_ref()
+                .map(|(held, bytes)| (u64::try_from(*held).unwrap_or(0), bytes.as_slice()));
+            check_external_commit(row, generation, &next_bytes).map_err(|error| match error {
+                CommitError::StoreFailure => "database_commit_failed",
+                CommitError::FencedOwner => "lease_lost",
+                _ => "commit_outcome_unknown",
+            })?;
+            // The staging tables went with the old connection: the run stops at this commit.
+            refusal::note("staging_lost");
         }
     }
     Ok(Some(Landed {
@@ -726,6 +735,10 @@ impl clyote_core::execution::RecordSink for PostgresRecordSink {
         self.repair.is_some() || self.window_commits.is_some()
     }
 
+    fn has_lost_staging(&self) -> bool {
+        !lock(&self.session).is_ok_and(|session| session.epoch == self.epoch)
+    }
+
     fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool, ExecutionError> {
         if self.window_commits.is_none() {
             return Ok(false);
@@ -777,6 +790,7 @@ impl clyote_core::execution::RecordSink for PostgresRecordSink {
                 match code {
                     "commit_outcome_unknown" => ExecutionError::CheckpointOutcomeUnknown,
                     "append_identity_mismatch" => ExecutionError::CheckpointAppendIdentityMismatch,
+                    "lease_lost" => ExecutionError::Lease,
                     _ => ExecutionError::CheckpointCommit,
                 }
             })
@@ -796,7 +810,10 @@ impl clyote_core::execution::RecordSink for PostgresRecordSink {
         self.commit_repair(stream_index, window, expected_generation, now)
             .map_err(|code| {
                 refusal::note(code);
-                ExecutionError::CheckpointCommit
+                match code {
+                    "lease_lost" => ExecutionError::Lease,
+                    _ => ExecutionError::CheckpointCommit,
+                }
             })
     }
 

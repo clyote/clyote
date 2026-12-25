@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::BTreeMap};
 
 use clyote_core::commit::{
     CommitError, CommitPointer, CursorCheckpoint, EvolutionProof, ExternalCommittedOutput,
-    ExternalTableRef, SourceSyncMode, VersionedObject, WriteMode,
+    ExternalTableRef, SourceSyncMode, VersionedObject, WriteMode, check_external_commit,
 };
 use clyote_core::execution::{
     DestinationBufferMetrics, DestinationRecordSink, ExecutionError, RecordSink,
@@ -92,6 +92,8 @@ pub(crate) struct Staging {
     /// in one transaction while the run goes.
     window_commits: Option<WindowCommits>,
     source_schema_observations: BTreeMap<usize, SourceSchemaObservation>,
+    /// A commit landed on a session that was then lost, and the stages with it.
+    staging_lost: bool,
 }
 
 /// What a run's sink needs to commit a window while it goes.
@@ -107,6 +109,8 @@ struct WindowCommits {
 struct Landed {
     generation: u64,
     context: Option<RecordContext>,
+    /// The session went with the answer to the commit, and the stages with it.
+    staging_lost: bool,
 }
 
 /// What a repair run's sink needs to commit a window.
@@ -225,6 +229,7 @@ impl Staging {
             repair: None,
             window_commits: None,
             source_schema_observations: BTreeMap::new(),
+            staging_lost: false,
         })
     }
 
@@ -317,6 +322,7 @@ impl Staging {
         if let Some(stage) = self.tables.get_mut(&index) {
             stage.checkpointed += staged;
         }
+        self.staging_lost |= landed.staging_lost;
         self.restart_stage(index, landed.context);
         Ok(Some(landed.generation))
     }
@@ -522,6 +528,7 @@ impl Staging {
                 counts: window.counts,
             });
         };
+        self.staging_lost |= landed.staging_lost;
         self.restart_stage(index, landed.context);
         Ok(clyote_core::execution::RepairWindowCommitted {
             generation: Some(landed.generation),
@@ -578,7 +585,7 @@ fn commit_unit(
         let CasResult::Written { generation } = tx.compare_and_swap(
             &path,
             Some(current.generation),
-            next_bytes,
+            next_bytes.clone(),
             REPAIR_STATEMENT,
         )?
         else {
@@ -596,20 +603,24 @@ fn commit_unit(
         };
         // A lost answer: the next statement opens a session again, and its update lock waits
         // for a commit the server is still finishing.
-        if tx
+        let staging_lost = tx
             .session
             .batch("COMMIT TRANSACTION;", REPAIR_STATEMENT)
-            .is_err()
-        {
-            match tx.read(&path, REPAIR_STATEMENT) {
-                Ok(Some(held)) if held.generation == generation => {}
-                Ok(_) => return Err(CommitError::StoreFailure),
-                Err(_) => return Err(CommitError::OutcomeUnknown),
-            }
+            .is_err();
+        if staging_lost {
+            let held = tx
+                .read(&path, REPAIR_STATEMENT)
+                .map_err(|_| CommitError::OutcomeUnknown)?;
+            let row = held
+                .as_ref()
+                .map(|held| (held.generation, held.bytes.as_slice()));
+            check_external_commit(row, current.generation, &next_bytes)?;
+            refusal::note("staging_lost");
         }
         Ok(Some(Landed {
             generation,
             context,
+            staging_lost,
         }))
     })();
     if !outcome.as_ref().is_ok_and(Option::is_some) {
@@ -646,6 +657,10 @@ impl RecordSink for Staging {
 
     fn wants_checkpoints(&self) -> bool {
         self.repair.is_some() || self.window_commits.is_some()
+    }
+
+    fn has_lost_staging(&self) -> bool {
+        self.staging_lost
     }
 
     fn discard_uncommitted(&mut self, stream_index: usize) -> SinkResult<bool> {
@@ -702,6 +717,7 @@ impl RecordSink for Staging {
                 CommitError::AppendIdentityMismatch => {
                     ExecutionError::CheckpointAppendIdentityMismatch
                 }
+                CommitError::FencedOwner => ExecutionError::Lease,
                 _ => {
                     refusal::note("database_commit_failed");
                     ExecutionError::CheckpointCommit
@@ -721,9 +737,12 @@ impl RecordSink for Staging {
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> SinkResult<clyote_core::execution::RepairWindowCommitted> {
         self.commit_repair(stream_index, window, expected_generation, now)
-            .map_err(|_| {
-                refusal::note("database_commit_failed");
-                ExecutionError::CheckpointCommit
+            .map_err(|error| match error {
+                CommitError::FencedOwner => ExecutionError::Lease,
+                _ => {
+                    refusal::note("database_commit_failed");
+                    ExecutionError::CheckpointCommit
+                }
             })
     }
 

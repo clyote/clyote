@@ -296,7 +296,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 self.sink
                     .checkpoint(index, &checkpoint, expected)
                     .map_err(|error| match error {
-                        ExecutionError::CheckpointOutcomeUnknown
+                        ExecutionError::Lease
+                        | ExecutionError::CheckpointCommit
+                        | ExecutionError::CheckpointOutcomeUnknown
                         | ExecutionError::CheckpointAppendIdentityMismatch => error,
                         _ => ExecutionError::Sink,
                     })?
@@ -308,7 +310,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if let (Some(generation), Some(supervisor)) =
             (generation, self.lease_supervisor.as_deref_mut())
         {
-            supervisor.adopt_pointer_generation(generation);
+            supervisor.adopt_pointer_generation(generation, self.report.records > 0);
         }
         // A commit takes every row read before it, so any row of the run is committed now.
         if generation.is_some() && self.report.records > 0 {
@@ -330,7 +332,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             self.publish_view_after_checkpoint(index);
         }
         self.note_committed(index, started);
+        self.stop_without_staging()?;
         Ok(control_publishes)
+    }
+
+    /// The commit landed and the connection that held the staged rows went with it: the run
+    /// stops at this commit, before it asks the source for more.
+    pub(super) fn stop_without_staging(&self) -> Result<()> {
+        if self.sink.has_lost_staging() {
+            return Err(ExecutionError::Sink);
+        }
+        Ok(())
     }
 
     /// The control store committed objects for `index`: tell the sink, and let it publish the

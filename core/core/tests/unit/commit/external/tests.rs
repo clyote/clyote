@@ -1003,3 +1003,15 @@ mod history_callbacks {
         }
     }
 }
+
+#[test]
+fn a_lost_answer_is_settled_by_the_bytes_the_pointer_holds() {
+    let row = |generation, bytes: &'static [u8]| Some((generation, bytes));
+    let settled = |row| check_external_commit(row, 3, b"mine");
+    assert_eq!(settled(row(4, b"mine")), Ok(()));
+    assert_eq!(settled(row(3, b"before")), Err(CommitError::StoreFailure));
+    // The generation the commit would have written, reached by another holder.
+    assert_eq!(settled(row(4, b"theirs")), Err(CommitError::FencedOwner));
+    assert_eq!(settled(row(5, b"later")), Err(CommitError::OutcomeUnknown));
+    assert_eq!(settled(None), Err(CommitError::OutcomeUnknown));
+}

@@ -1975,20 +1975,28 @@ fn a_connection_killed_during_a_window_commit_keeps_the_last_one() {
         // The second window never committed: the first is the last one.
         (Cut::BeforeCommit, pairs(&[(1, "day-1")])),
         // It committed and only the answer was lost: the pointer says so, and it is kept. The
-        // staging went with the connection, so the run stops at the next window.
+        // staging went with the connection, so the run stops at this commit.
         (Cut::AfterCommitSent, pairs(&[(1, "day-1"), (2, "day-2")])),
     ] {
         let mut world = World::new("cutwindow");
         let relay = Relay::start_at(cut, 1);
         world.port = relay.port;
         let loaded = windowed(&mut world, "append");
-        let failed = run_daily(&loaded, "run-1", &mut daily(), 1_000);
+        let mut asked = Vec::new();
+        let failed = {
+            let mut http = WatchedHttp {
+                inner: daily(),
+                watch: |day: &str| asked.push(day.to_owned()),
+            };
+            run_daily(&loaded, "run-1", &mut http, 1_000)
+        };
         assert!(
             relay.fired.load(Ordering::SeqCst),
             "the relay never saw the COMMIT"
         );
         assert_eq!(run_outcome_state(&failed).0, "failed");
         assert_eq!(id_name(&world, "id"), kept);
+        assert_eq!(asked, ["2024-01-01", "2024-01-02"]);
 
         let (manifest, _) = run_daily(&loaded, "run-2", &mut daily(), 1_000).unwrap();
         assert_eq!(manifest.status, TerminalStatus::Succeeded);
@@ -2072,6 +2080,32 @@ fn a_lost_lease_stops_the_next_window_commit() {
         committed_cursor(&world).map(|(value, _)| value),
         Some(json!("2024-01-01"))
     );
+}
+
+#[test]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
+fn a_fenced_window_commit_changes_no_table() {
+    let mut world = World::new("fencedtable");
+    let loaded = windowed(&mut world, "append");
+    let failed = {
+        let mut http = WatchedHttp {
+            inner: daily(),
+            watch: |day: &str| {
+                // Another holder writes the pointer and drops the table while the second window
+                // is read: a commit that made its table first would create it again.
+                if day == "2024-01-02" {
+                    admin().run(&format!(
+                        "UPDATE {} SET generation = generation + 1 WHERE path = 'pipelines/items-pipeline/commit-pointer.json'",
+                        world.table("clyote_control_objects")
+                    ));
+                    admin().run(&format!("DROP TABLE {}", world.table("clyote_items")));
+                }
+            },
+        };
+        run_daily(&loaded, "run-1", &mut http, 1_000)
+    };
+    assert_ne!(run_outcome_state(&failed).0, "succeeded");
+    assert!(!world.table_exists("clyote_items"));
 }
 
 #[test]

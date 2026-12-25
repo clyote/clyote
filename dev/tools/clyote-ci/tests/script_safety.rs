@@ -24,13 +24,13 @@ const POSTGRES_SOURCE_RUNS: usize = 6;
 /// checks run only when `CLYOTE_TEST_PG_CDC_PORT` names a second server, which these tests do not
 /// set.
 const POSTGRES_CARGO_RUNS: usize = POSTGRES_SOURCE_RUNS + 54 + 4 + 4 + 7 + 7 + 3;
-/// The cargo runs of the MySQL script: 6 adapter checks (the two source tests included), 48
+/// The cargo runs of the MySQL script: 6 adapter checks (the two source tests included), 49
 /// destination checks, the 3 end-to-end checks of the binary, the 12 reads of the server as a
 /// source by the binary (whole tables, a `where`, an integer cursor, a date cursor, the binlog, a hashed key
 /// in changes, the binlog across an `ALTER TABLE`, an INVISIBLE column, a compressed transaction
 /// and a `TRUNCATE`, the values of each type, and a listed column the table does not have, by query and in changes) and the 3 operator checks (`serve`, `status`, `history`), each one
 /// exact ignored test.
-const MYSQL_CARGO_RUNS: usize = 6 + 48 + 3 + 12 + 3;
+const MYSQL_CARGO_RUNS: usize = 6 + 49 + 3 + 12 + 3;
 struct Fixture {
     temp: Temp,
     kind: String,
