@@ -4,6 +4,7 @@
 
 Your data, state and documents stay where they are.
 
+- **Look for a full refresh that was cut short.** Until 0.4.4 a `full_refresh` of a stream read in datetime windows ended as a success at 80 % of its deadline, with `windows_remaining: true` in its record, and an `overwrite` put that part over the whole table. 0.4.5 reads it whole or fails. Run such a Pipeline once more, with a `limits.deadline_seconds` it fits in.
 - **A serve project keeps every `schedule`.** One that does not fire at a constant interval, such as `0 9 * * 1-5`, was refused with `CLY-SERVE-CADENCE-UNSUPPORTED`. That code is now for a schedule that never fires. A schedule that fires at a constant interval, read in UTC, ticks as before, with the same idempotency keys.
 - **A tick of an entry timed by `schedule` alone is held, not skipped,** when no slot is free or its previous run goes. This is so for every such entry, the one with no `schedule` (`*/15 * * * *`) too. It counts as `held` and logs `clyote_serve_tick_held`, and no longer as `skipped_busy` or `skipped_running` with `clyote_serve_interval_skipped`. An alert on skipped ticks now sees entries with `interval_seconds` only: add one on `clyote_serve_tick_held` at `WARNING`, a tick that never ran ([A due run waits](cloud-run-scheduling.md#a-due-run-waits)).
 - **`N/S` in a `schedule` means from `N` on, every `S`.** `0/15 * * * *` fired once an hour and now fires four times. Write `0 * * * *` to keep one run an hour. `validate pipeline` prints the next runs.
