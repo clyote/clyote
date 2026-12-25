@@ -6,6 +6,7 @@ use clyote_core::execution::{
     CompletingRecordSink, Compression, DeduplicationInput, DestinationConfig, ObjectPort,
     RecordSink, SinkCompletion, StreamDestinationOverride, WriteMode,
 };
+use clyote_core::output_contract::PAYLOAD_COLUMN;
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -45,33 +46,30 @@ fn schema() -> Value {
 }
 
 fn row(id: u64, v: &str) -> Value {
-    json!({"id": id, "v": v})
+    with_payload(json!({"id": id, "v": v}))
 }
 
-/// A JSON Lines object of `rows` at `path`.
-fn object(reads: &mut Reads, path: String, rows: &[Value]) -> ObjectRef {
-    let bytes = rows
-        .iter()
-        .map(|row| format!("{row}\n"))
-        .collect::<String>()
-        .into_bytes();
-    let reference = ObjectRef {
-        path: path.clone(),
-        generation: 1,
-        sha256: "0".repeat(64),
-        bytes: bytes.len() as u64,
-        records: rows.len() as u64,
-    };
-    reads.0.insert(path, bytes);
-    reference
+/// `row` with the column that every row holds by the time a sink takes it.
+fn with_payload(mut row: Value) -> Value {
+    row[PAYLOAD_COLUMN] = json!(format!("{{\"id\":{}}}", row["id"]));
+    row
 }
 
-/// A view of JSON Lines objects, one for each of `objects`.
-fn view(reads: &mut Reads, objects: &[Vec<Value>]) -> ByObjectStream {
+/// A view of JSON Lines objects under `schema`, one for each of `objects`, as a sink writes them.
+fn view(reads: &mut Reads, schema: &Value, objects: &[Vec<Value>]) -> ByObjectStream {
     let objects = objects
         .iter()
         .enumerate()
-        .map(|(number, rows)| object(reads, format!("part-{number}"), rows))
+        .flat_map(|(number, rows)| {
+            write(
+                reads,
+                DestinationFormat::Jsonl,
+                schema,
+                &format!("view-{number}"),
+                rows,
+                rows.len(),
+            )
+        })
         .collect();
     ByObjectStream {
         name: "orders".to_owned(),
@@ -103,7 +101,7 @@ fn two_keys_with_one_digest_are_both_kept() {
     let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
     let rule = colliding_rule(&schema, &key);
     let mut reads = Reads::default();
-    let stream = view(&mut reads, &[vec![row(1, "a"), row(2, "b")]]);
+    let stream = view(&mut reads, &schema, &[vec![row(1, "a"), row(2, "b")]]);
     let mut meter = RetainedMeter::unbounded();
     require_one_row_per_key(&rule, &stream, 2, &mut meter, &mut reads).unwrap();
     let winners =
@@ -136,6 +134,7 @@ fn a_key_in_two_objects_is_found_among_colliding_digests() {
     let mut reads = Reads::default();
     let stream = view(
         &mut reads,
+        &schema,
         &[vec![row(1, "a"), row(2, "b")], vec![row(1, "again")]],
     );
 
@@ -184,9 +183,10 @@ fn run(
     (merged, written)
 }
 
-fn two_objects(reads: &mut Reads) -> ByObjectStream {
+fn two_objects(reads: &mut Reads, schema: &Value) -> ByObjectStream {
     view(
         reads,
+        schema,
         &[
             vec![row(1, "a"), row(2, "b")],
             vec![row(3, "c"), row(4, "d")],
@@ -199,7 +199,7 @@ fn only_the_file_of_a_changed_key_is_written_again() {
     let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
     let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
     let mut reads = Reads::default();
-    let stream = two_objects(&mut reads);
+    let stream = two_objects(&mut reads, &schema);
 
     let (merged, written) = run(&rule, &stream, &mut reads, vec![row(3, "changed")]);
 
@@ -213,7 +213,7 @@ fn a_run_of_new_keys_keeps_every_file() {
     let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
     let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
     let mut reads = Reads::default();
-    let stream = two_objects(&mut reads);
+    let stream = two_objects(&mut reads, &schema);
 
     let (merged, written) = run(&rule, &stream, &mut reads, vec![row(5, "e")]);
 
@@ -226,7 +226,7 @@ fn an_equal_row_touches_no_file() {
     let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
     let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
     let mut reads = Reads::default();
-    let stream = two_objects(&mut reads);
+    let stream = two_objects(&mut reads, &schema);
 
     let (merged, written) = run(&rule, &stream, &mut reads, vec![row(3, "c")]);
 
@@ -247,9 +247,11 @@ fn a_lower_cursor_loses_and_touches_no_file() {
     };
     let rule = rule(DestinationFormat::Jsonl, &schema, &key, Some(&cursor));
     let mut reads = Reads::default();
-    let stream = view(&mut reads, &[vec![json!({"id": 1, "at": 5})]]);
+    let committed = with_payload(json!({"id": 1, "at": 5}));
+    let stream = view(&mut reads, &schema, &[vec![committed]]);
+    let lower = with_payload(json!({"id": 1, "at": 4}));
 
-    let (merged, written) = run(&rule, &stream, &mut reads, vec![json!({"id": 1, "at": 4})]);
+    let (merged, written) = run(&rule, &stream, &mut reads, vec![lower]);
 
     assert!(merged.replaced.is_empty());
     assert!(written.is_empty());
@@ -260,7 +262,7 @@ fn a_file_left_without_rows_leaves_the_table() {
     let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
     let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
     let mut reads = Reads::default();
-    let stream = view(&mut reads, &[vec![row(1, "a")], vec![row(2, "b")]]);
+    let stream = view(&mut reads, &schema, &[vec![row(1, "a")], vec![row(2, "b")]]);
 
     let (merged, written) = run(&rule, &stream, &mut reads, vec![row(1, "changed")]);
 
@@ -274,7 +276,7 @@ fn a_schema_change_writes_every_file_once() {
     let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
     let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
     let mut reads = Reads::default();
-    let mut stream = two_objects(&mut reads);
+    let mut stream = two_objects(&mut reads, &schema);
     stream.schema_changed = true;
 
     let (merged, written) = run(&rule, &stream, &mut reads, Vec::new());
@@ -294,8 +296,8 @@ fn a_delete_row_of_change_capture_wins_its_key() {
     let key = vec![vec!["id".to_owned()]];
     let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
     let mut reads = Reads::default();
-    let stream = two_objects(&mut reads);
-    let delete = json!({"id": 1, "v": "a", "_clyote_cdc_op": "d"});
+    let stream = two_objects(&mut reads, &schema);
+    let delete = with_payload(json!({"id": 1, "v": "a", "_clyote_cdc_op": "d"}));
 
     let (merged, written) = run(&rule, &stream, &mut reads, vec![delete.clone()]);
 
@@ -309,7 +311,7 @@ fn small_files_are_written_together_and_their_count_stays_bounded() {
     let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
     let mut reads = Reads::default();
     let first = (0..100).map(|id| row(id, "seed")).collect::<Vec<_>>();
-    let mut stream = view(&mut reads, &[first]);
+    let mut stream = view(&mut reads, &schema, &[first]);
     for number in 0..500_u64 {
         let (merged, written) = run(&rule, &stream, &mut reads, vec![row(100 + number, "new")]);
         let mut objects = stream
@@ -319,7 +321,14 @@ fn small_files_are_written_together_and_their_count_stays_bounded() {
             .filter(|(place, _)| !merged.replaced.contains(place))
             .map(|(_, object)| object.clone())
             .collect::<Vec<_>>();
-        objects.push(object(&mut reads, format!("run-{number}"), &written));
+        objects.extend(write(
+            &mut reads,
+            DestinationFormat::Jsonl,
+            &schema,
+            &format!("run-{number}"),
+            &written,
+            1_000,
+        ));
         stream.objects = objects;
         // At most 17 small files, and each other file holds half the rows of the first.
         assert!(
@@ -488,11 +497,11 @@ fn by_object_equals_the_whole_merge_over_random_runs() {
                 let rows = (0..count)
                     .map(|_| {
                         let at = next(5);
-                        json!({
+                        with_payload(json!({
                             "id": next(12),
                             "at": (at < 4).then_some(at),
                             "v": format!("v{}", next(3)),
-                        })
+                        }))
                     })
                     .collect::<Vec<_>>();
                 let name = format!("{sequence}-{step}");
@@ -674,7 +683,11 @@ fn the_spill_holds_only_the_rows_of_the_run() {
     let mut reads = Reads::default();
     let long = "n".repeat(200);
     // Sixteen rows of over 200 bytes are past the cap, a run of one row is far under it.
-    let stream = view(&mut reads, &[(0..16).map(|id| row(id, &long)).collect()]);
+    let stream = view(
+        &mut reads,
+        &schema(),
+        &[(0..16).map(|id| row(id, &long)).collect()],
+    );
     let spill = spill_directory("run-rows", 2_000);
     let destination = destination(
         DestinationFormat::Jsonl,
@@ -715,7 +728,7 @@ fn the_spill_holds_only_the_rows_of_the_run() {
 fn without_a_spill_directory_the_run_rows_stay_in_the_buffer() {
     let mut reads = Reads::default();
     let objects = (0..200).map(|id| vec![row(id, "seed")]).collect::<Vec<_>>();
-    let stream = view(&mut reads, &objects);
+    let stream = view(&mut reads, &schema(), &objects);
     let destination = destination(
         DestinationFormat::Jsonl,
         WriteMode::AppendDeduped,
@@ -750,7 +763,11 @@ fn without_a_spill_directory_the_run_rows_stay_in_the_buffer() {
 #[test]
 fn a_mixed_run_counts_only_its_own_rows() {
     let mut reads = Reads::default();
-    let stream = view(&mut reads, &[(0..10).map(|id| row(id, "seed")).collect()]);
+    let stream = view(
+        &mut reads,
+        &schema(),
+        &[(0..10).map(|id| row(id, "seed")).collect()],
+    );
     let mut destination = destination(DestinationFormat::Jsonl, WriteMode::Append, &schema());
     destination.stream_overrides.insert(
         1,
