@@ -454,6 +454,12 @@ active until its lease expires. Check the run with `clyote status` before you
 run it again. Test
 `data_integrity_applied_cas_with_failed_readback_has_unknown_outcome`.
 
+A window commit into PostgreSQL, MySQL or SQL Server is the exception. When its
+answer is lost and the pointer cannot be read back, the run does not report
+`commit_outcome_unknown`: it fails, with the run left active until its lease
+expires if the database still cannot be reached. The next run reads the pointer
+first, as above.
+
 ## Delivery is at-least-once
 
 Clyote can deliver a record more than once. Repeats come from:
