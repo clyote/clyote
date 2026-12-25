@@ -91,3 +91,20 @@ fn an_invalid_account_is_refused_at_its_field() {
         "/account"
     );
 }
+
+#[test]
+fn the_login_of_this_machine_goes_to_no_host_of_the_documents_own() {
+    let mut document = document();
+    document.as_object_mut().unwrap().remove("secret");
+    document["auth"] = json!("managed_identity");
+    document["endpoint"] = json!("https://gateway.example");
+    let config = AzureBlobConfig::parse(&document).unwrap();
+    let error = config
+        .build_client(None, clyote_http::current_egress_policy)
+        .err()
+        .unwrap();
+    assert_eq!(error.code(), "CLY-EXECUTION-IDENTITY-HOST-REFUSED");
+    let message = error.to_string();
+    assert!(message.contains("gateway.example"), "{message}");
+    assert!(message.contains("auth: sas"), "{message}");
+}

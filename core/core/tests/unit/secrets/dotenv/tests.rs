@@ -106,3 +106,51 @@ fn only_a_regular_file_of_text_is_read() {
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// A line of the file answers an `env:` reference and is no setting of Clyote, so a project cannot
+/// name a host for the login of this machine. The folder of the file is state of the whole
+/// process, so the check runs in a process of its own.
+#[test]
+fn a_line_of_the_file_names_no_host_for_the_login_of_this_machine() {
+    let folder =
+        std::env::temp_dir().join(format!("clyote-dotenv-identity-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(FILE), "CLYOTE_IDENTITY_HOSTS=gateway.example\n").unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "secrets::dotenv::tests::identity_hosts_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .current_dir(&folder)
+        .env_remove(env::IDENTITY_HOSTS)
+        .env_remove(env::DOTENV)
+        .env_remove(env::DOTENV_NAMES)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{said}");
+    assert!(said.contains("1 passed"), "the child test did not run");
+}
+
+/// Run only by `a_line_of_the_file_names_no_host_for_the_login_of_this_machine`, from a folder
+/// whose `.env` names a host.
+#[test]
+#[ignore = "runs in a child process, from a folder with a .env"]
+fn identity_hosts_child() {
+    pin(&std::env::current_dir().unwrap());
+    // The file is read: a reference finds its line.
+    assert_eq!(
+        value(env::IDENTITY_HOSTS).as_deref(),
+        Some("gateway.example")
+    );
+    let checked = crate::destinations::check_identity_host(
+        crate::destinations::Identity::Google,
+        "https://gateway.example/v1",
+        None,
+        "a token of your own",
+    );
+    assert!(checked.is_err());
+}

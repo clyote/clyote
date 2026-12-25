@@ -19,7 +19,8 @@ use serde_json::Value;
 use super::steps;
 use super::{
     LoadedSheets, SHEETS_COMMIT_PREFIX, SHEETS_WRITE_SCOPE, SheetsDestinationConfig,
-    SheetsWriteError, TabWrite, encode_sheet_row, publish_tabs, sheet_headers, tab_name_for_stream,
+    SheetsWriteError, TabWrite, encode_sheet_row, machine_login_allowed, publish_tabs,
+    sheet_headers, tab_name_for_stream,
 };
 
 /// The rows of a run that goes through a declared control location: the contract columns come
@@ -161,6 +162,10 @@ pub(super) fn run_controlled(
             let token = match access_token {
                 Some(token) => token,
                 None => {
+                    machine_login_allowed(&cfg).map_err(|error| {
+                        steps::note_refusal("credential_obtain", &error);
+                        PublishFailure::Rejected(error.code())
+                    })?;
                     let mut provider = GoogleAdcTokenProvider::with_scopes(&[SHEETS_WRITE_SCOPE]);
                     provider
                         .access_token(Duration::from_secs(10))

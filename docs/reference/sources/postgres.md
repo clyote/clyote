@@ -78,7 +78,8 @@ extract:
 the certificate chain and server name; `disable` is an explicit option for
 isolated local development. Set `auth: gcp_iam` (the `postgres-iam` feature)
 to authenticate with a short-lived Application Default
-Credentials token instead of a password; the username is the IAM principal. Credentials are resolved only when an operation
+Credentials token instead of a password; the username is the IAM principal. With `auth: gcp_iam` a Google token is sent
+as the password to `host`: use only a `host` you trust. Credentials are resolved only when an operation
 connects. Mutual TLS is available: add `client_certificate` and `client_key`
 to `secrets`, each a Secret Manager version path or `env:` name
 holding the PEM certificate and private key. Both are required together, and

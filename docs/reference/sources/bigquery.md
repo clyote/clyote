@@ -18,6 +18,10 @@ The `bigquery` source type reads tables of a BigQuery dataset. A stream with a `
 | Required settings | `project`, `dataset`. |
 | Against a real server | Tested against stand-ins. Not run against the live service in this repository's tests. |
 
+## Another API root
+
+`config.api_root` names another root for the BigQuery REST API (HTTPS, or loopback for tests). Without `secrets.access_token`, the run sends the Application Default Credentials, and they go only to `https` hosts of `googleapis.com`, to loopback, and to a host named in [`CLYOTE_IDENTITY_HOSTS`](../../operations/deployment-contract.md#environment-variables). Any other root stops the run with `CLY-EXECUTION-IDENTITY-HOST-REFUSED`.
+
 ## Values
 
 - **`NUMERIC` and `BIGNUMERIC`** are numbers with every digit the service sends.
