@@ -817,8 +817,12 @@ registered code and a pointer that names the output (and column):
   quote a cell, so no value of the input reaches the diagnostic, standard error, the structured log or the run outcome.
 - A primary key column holds no NULL (`CLY-TRANSFORM-PRIMARY-KEY-NULL`), and no float column holds NaN or an
   infinity, which the row conversion would write as NULL (`CLY-TRANSFORM-NON-FINITE-NUMBER`).
-- An output has at most `limits.max_records` rows, and the rows it would merge into the committed view fit the dedup
-  budget (`CLY-TRANSFORM-LIMIT-EXCEEDED`). An unnest can make an output larger than its input.
+- An output has at most `limits.max_records` new rows (`CLY-TRANSFORM-LIMIT-EXCEEDED`). An unnest can make an output
+  larger than its input. The rows the table already holds do not count: a table in a directory or a bucket that does
+  not fit a run is merged one file at a time (see
+  [Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)). A date partitioned
+  table is merged whole, so there the new rows and the committed ones together fit `limits.max_records`, and the
+  committed files fit the dedup budget.
 - The pipeline ID of each output run is this transform's (see below), and the key of each output run is free or
   already succeeded.
 
@@ -918,14 +922,17 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   they are sorted: 1.5 KiB of spill for each output row of about 700 bytes. A merge that passes the byte limit stops
   its output run with `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED`, and the `clyote_run_dedup_refused` event names
   `CLYOTE_DEDUP_SPILL_MAX_BYTES` as the setting to raise. With no directory it can write, the merge is in memory and a
-  table that does not fit its buffer stops the output run with `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED`.
+  table that does not fit its buffer stops the output run with `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED`. A table in a
+  directory or a bucket that is not date partitioned does not stop for either reason: it is then merged one committed
+  file at a time, and only the run's own rows are sorted and held
+  ([Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)).
 - Measured on the audit's workload (rows of 365 bytes, one projection that keeps every row and one aggregation into
   50 groups, both `append_deduped` to a local directory), with `clyote run NAME` and no other flag or
   variable, on macOS: the peak resident memory is 127 MiB at 100 thousand rows and 128 to 138 MiB at 400 thousand,
   and the peak heap stays between 30 and 40 MiB from 20 to 400 thousand rows (`cli/transform/tests/memory.rs`; in the debug build of that test on Linux it moves between 30 and 52 MiB from 35 to 280 thousand rows, with the size of the input and not with its growth, and the test holds the highest peak of the larger runs to 1.25 times the highest of the smaller ones). One
   million rows need about 1.5 GiB of spill, so they stop at the default limit and pass with
-  `CLYOTE_DEDUP_SPILL_MAX_BYTES=4294967296`, at 128 MiB. A table is still at most 1,000,000 rows, new and committed
-  together, the most `limits.max_records` accepts.
+  `CLYOTE_DEDUP_SPILL_MAX_BYTES=4294967296`, at 128 MiB. The new rows of one output in one run are still at most
+  1,000,000, the most `limits.max_records` accepts.
 - A `.sql` file is read from inside the pipeline directory: a link whose real path leaves it is refused with
   `CLY-TRANSFORM-SQL-UNREADABLE`. `clyote run`, `clyote validate` and `clyote sample` read the SQL files.
 - After each output commits, `clyote run` publishes any declared Iceberg snapshot (`iceberg` feature) first and then
