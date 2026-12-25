@@ -10,7 +10,13 @@ use clyote_core::{
 };
 use clyote_formats::{BatchLimits, ConfiguredRecordSink, DedupSpill};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 #[allow(dead_code)]
 #[path = "date_partitioning/support.rs"]
@@ -59,13 +65,27 @@ impl SecretPort for NoCredentials {
 }
 
 /// One run of `rows`, written two rows to a file.
-fn run_bounded(
+fn run_bounded<S: CommitControlPort + ObjectPort + Clone>(
     project: &Project,
-    store: &mut Store,
+    store: &mut S,
     run: &str,
     rows: Vec<Value>,
     bounds: &Bounds<'_>,
     cancellation: &impl CancellationPort,
+) -> Result<(RunManifest, bool), RunFailure> {
+    let mut time = Time::new("2026-11-01T01:00:00Z");
+    run_at(project, store, run, rows, bounds, cancellation, &mut time)
+}
+
+/// [`run_bounded`] by the clock `time`.
+fn run_at<S: CommitControlPort + ObjectPort + Clone>(
+    project: &Project,
+    store: &mut S,
+    run: &str,
+    rows: Vec<Value>,
+    bounds: &Bounds<'_>,
+    cancellation: &impl CancellationPort,
+    time: &mut Time,
 ) -> Result<(RunManifest, bool), RunFailure> {
     let loaded = project.load().unwrap();
     let output = store.clone();
@@ -103,7 +123,7 @@ fn run_bounded(
         store,
         &mut Http::rows(rows),
         &mut NoCredentials,
-        &mut Time::new("2026-11-01T01:00:00Z"),
+        time,
         cancellation,
         LeasePolicy::new(
             Duration::from_secs(30),
@@ -339,4 +359,166 @@ fn the_spill_cap_moves_the_stream_to_the_merge_by_object() {
     assert_eq!(added[..seed.len()], seed[..]);
     assert_eq!(records(&added), 9);
     std::fs::remove_dir_all(&directory).unwrap();
+}
+
+/// What happens to a run while it is under way, once.
+#[derive(Clone)]
+enum Meanwhile {
+    /// The first committed file takes longer to read than the lease lasts.
+    TheLeaseRunsOut(Time),
+    /// Another writer replaces the view just before the run publishes.
+    TheViewMoves,
+}
+
+#[derive(Clone)]
+struct Interrupted {
+    inner: Store,
+    meanwhile: Meanwhile,
+    armed: Arc<AtomicBool>,
+}
+
+impl Interrupted {
+    fn new(store: &Store, meanwhile: Meanwhile) -> Self {
+        Self {
+            inner: store.clone(),
+            meanwhile,
+            armed: Arc::new(AtomicBool::new(true)),
+        }
+    }
+}
+
+impl ObjectPort for Interrupted {
+    fn put(
+        &mut self,
+        path: &str,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<u64, ExecutionError> {
+        self.inner.put(path, bytes, timeout)
+    }
+}
+
+impl CommitControlPort for Interrupted {
+    fn read(
+        &mut self,
+        path: &str,
+        timeout: Duration,
+    ) -> Result<Option<VersionedObject>, CommitError> {
+        self.inner.read(path, timeout)
+    }
+
+    fn create_immutable(
+        &mut self,
+        path: &str,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<u64, CommitError> {
+        self.inner.create_immutable(path, bytes, timeout)
+    }
+
+    fn compare_and_swap(
+        &mut self,
+        path: &str,
+        expected: Option<u64>,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<CasResult, CommitError> {
+        // The publication is the write of the pointer that ends the run.
+        if matches!(self.meanwhile, Meanwhile::TheViewMoves)
+            && path.ends_with("/commit-pointer.json")
+            && serde_json::from_slice::<CommitPointer>(&bytes)
+                .is_ok_and(|pointer| pointer.active_run.is_none())
+            && self.armed.swap(false, Ordering::SeqCst)
+        {
+            let mut moved = self.inner.pointer();
+            let mut view = moved.streams[STREAM].clone();
+            view.objects.remove(0);
+            moved.streams.insert(STREAM.into(), view);
+            let generation = self
+                .inner
+                .read(path, timeout)?
+                .map(|stored| stored.generation);
+            let written = self.inner.compare_and_swap(
+                path,
+                generation,
+                serde_json::to_vec(&moved).unwrap(),
+                timeout,
+            )?;
+            assert!(matches!(written, CasResult::Written { .. }));
+        }
+        self.inner.compare_and_swap(path, expected, bytes, timeout)
+    }
+
+    fn verify_output(
+        &mut self,
+        reference: &ObjectRef,
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        self.inner.verify_output(reference, timeout)
+    }
+
+    fn read_output(
+        &mut self,
+        reference: &ObjectRef,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, CommitError> {
+        if let Meanwhile::TheLeaseRunsOut(time) = &self.meanwhile
+            && self.armed.swap(false, Ordering::SeqCst)
+        {
+            *time.0.lock().unwrap() = at("2026-11-01T01:02:00Z");
+        }
+        self.inner.read_output(reference, max_bytes, timeout)
+    }
+}
+
+#[test]
+fn a_lost_lease_between_two_files_commits_nothing() {
+    let project = project("lease", "parquet", "append_deduped");
+    let mut store = Store::new("lease");
+    let bounds = Bounds::records(4);
+    let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
+    let mut time = Time::new("2026-11-01T01:00:00Z");
+    let mut slow = Interrupted::new(&store, Meanwhile::TheLeaseRunsOut(time.clone()));
+    let before = store.output_reads();
+
+    let result = run_at(
+        &project,
+        &mut slow,
+        "r2",
+        vec![row(1, 2, "new")],
+        &bounds,
+        &NeverCancelled,
+        &mut time,
+    );
+
+    assert!(!matches!(&result, Ok((manifest, _)) if manifest.status == TerminalStatus::Succeeded));
+    assert_eq!(store.output_reads() - before, 1, "no second file is read");
+    assert_eq!(store.visible().objects, seed);
+}
+
+#[test]
+fn a_moved_view_refuses_the_kept_files() {
+    let project = project("moved", "parquet", "append_deduped");
+    let mut store = Store::new("moved");
+    let bounds = Bounds::records(4);
+    let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
+    let mut racing = Interrupted::new(&store, Meanwhile::TheViewMoves);
+
+    let (manifest, _) = run_bounded(
+        &project,
+        &mut racing,
+        "r2",
+        vec![row(5, 2, "new")],
+        &bounds,
+        &NeverCancelled,
+    )
+    .unwrap();
+
+    assert_eq!(manifest.status, TerminalStatus::Failed);
+    assert_eq!(
+        manifest.safe_error_code.as_deref(),
+        Some("commit_concurrent_modification")
+    );
+    assert_eq!(store.visible().objects, seed[1..]);
 }
