@@ -24,6 +24,9 @@ struct ReportWithNotices<'a> {
     /// Present only when `interval_seconds` is shorter than the run deadline.
     #[serde(skip_serializing_if = "Option::is_none")]
     interval_warning: Option<serde_json::Value>,
+    /// Present only when the Pipeline has a `schedule`: it, its time zone and its next runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schedule: Option<serde_json::Value>,
     /// Present only when the destination type is declared `experimental`: a notice, not a failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_destination: Option<serde_json::Value>,
@@ -225,6 +228,57 @@ fn interval_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde
             ),
         })
     })
+}
+
+/// When the `schedule` of a Pipeline fires next.
+struct ScheduleRuns {
+    calendar: Calendar,
+    /// The next three occurrences; none for a schedule that never fires.
+    next: Vec<DateTime<Utc>>,
+}
+
+/// The next runs of the `schedule` of `document` after `now`; `None` without one.
+fn schedule_runs(document: &serde_json::Value, now: DateTime<Utc>) -> Option<ScheduleRuns> {
+    document.get("schedule")?;
+    let calendar = Calendar::of_document(document).ok()?;
+    let next = calendar.upcoming(now, 3);
+    Some(ScheduleRuns { calendar, next })
+}
+
+impl ScheduleRuns {
+    /// The line `validate` prints, in the schedule's time zone; `None` with no run to come.
+    fn line(&self) -> Option<String> {
+        let zone = self.calendar.time_zone();
+        let runs: Vec<String> = self
+            .next
+            .iter()
+            .map(|at| format!("{} ({zone})", self.calendar.local_text(*at)))
+            .collect();
+        (!runs.is_empty()).then(|| format!("Next runs: {}", runs.join(", ")))
+    }
+
+    fn warning(&self) -> Option<String> {
+        self.next.is_empty().then(|| {
+            format!(
+                "schedule `{}` never fires: no day of the next eight years matches it.",
+                self.calendar.expression()
+            )
+        })
+    }
+
+    /// The `schedule` block of the JSON report, its instants in UTC.
+    fn json(&self) -> serde_json::Value {
+        let next: Vec<String> = self
+            .next
+            .iter()
+            .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+            .collect();
+        serde_json::json!({
+            "expression": self.calendar.expression(),
+            "time_zone": self.calendar.time_zone(),
+            "next_runs": next,
+        })
+    }
 }
 
 /// The one line about a Pipeline written before the `extract` block, which is still read.
@@ -508,6 +562,7 @@ struct Checked {
     notify: Option<serde_json::Value>,
     document: serde_json::Value,
     settings: Option<sources::Sources>,
+    runs: Option<ScheduleRuns>,
 }
 
 fn load(
@@ -530,6 +585,7 @@ fn load(
     let settings = path.as_deref().and_then(sources::of);
     let kept = kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id));
     let notify = clyote_core::notify::described(&document);
+    let runs = schedule_runs(&document, Utc::now());
     checked.map(|(loaded, held)| Checked {
         loaded,
         held,
@@ -537,11 +593,13 @@ fn load(
         notify,
         document,
         settings,
+        runs,
     })
 }
 
 impl Checked {
-    /// Whether the JSON report is the fields of the load alone.
+    /// Whether there is nothing to say of the load beside its fields. The next runs of a
+    /// schedule are not a note; a schedule that never fires is one.
     fn is_plain(&self) -> bool {
         let loaded = &self.loaded;
         self.held.is_none()
@@ -555,6 +613,7 @@ impl Checked {
             && loaded.plan.protection().is_empty()
             && loaded.plan.record_as() == "fields"
             && load_warnings(loaded).is_empty()
+            && self.runs.as_ref().is_none_or(|runs| !runs.next.is_empty())
     }
 
     /// Whether `validate pipeline` says more of it than that it is valid.
@@ -570,10 +629,13 @@ impl Checked {
     /// The fields of the load, then the notices.
     fn with_notices(&self) -> ReportWithNotices<'_> {
         let loaded = &self.loaded;
+        let mut warnings = load_warnings(loaded);
+        warnings.extend(self.runs.as_ref().and_then(ScheduleRuns::warning));
         ReportWithNotices {
             report: &loaded.report,
             insecure_transport: insecure_report(loaded),
             interval_warning: interval_report(loaded),
+            schedule: self.runs.as_ref().map(ScheduleRuns::json),
             experimental_destination: experimental_report(&loaded.destination_type),
             experimental_source: experimental_source_report(&self.document, loaded),
             parallel_notice: self.held.clone(),
@@ -581,7 +643,7 @@ impl Checked {
             record_as: record_as_report(loaded),
             protected: super::protected::streams(loaded),
             protect_notice: super::protected::unrecorded(loaded),
-            warnings: load_warnings(loaded),
+            warnings,
             notify_notice: super::notify::unrecorded(&self.document, loaded),
             notify: self.notify.clone(),
             settings: self.settings.as_ref().map(sources::Sources::json),
@@ -590,7 +652,7 @@ impl Checked {
 
     /// The document `--json` prints for this Pipeline.
     fn json(&self) -> String {
-        if self.is_plain() {
+        if self.is_plain() && self.runs.is_none() {
             serde_json::to_string_pretty(&self.loaded.report)
         } else {
             serde_json::to_string_pretty(&self.with_notices())
@@ -636,6 +698,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             kept,
             document,
             settings,
+            runs,
             ..
         }) => {
             let stages = stages();
@@ -659,12 +722,16 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
                     .unwrap_or_default(),
             ]
             .concat();
-            let warnings = load_warnings(&loaded);
+            let mut warnings = load_warnings(&loaded);
+            warnings.extend(runs.as_ref().and_then(ScheduleRuns::warning));
             let source_notice = experimental_source(&document, &loaded);
             let report = loaded.report;
             clyote_runtime::outln!("{} selected.", counted(report.selected_streams, "stream"));
             clyote_runtime::outln!("Source type: {}", report.source_type);
             for line in protected {
+                clyote_runtime::outln!("{line}");
+            }
+            if let Some(line) = runs.as_ref().and_then(ScheduleRuns::line) {
                 clyote_runtime::outln!("{line}");
             }
             if let Some(overlay) = &report.applied_overlay {

@@ -229,6 +229,14 @@ fn validate() -> Value {
                 }),
                 &["interval_seconds", "deadline_seconds", "warning"],
             ),
+            "schedule": object(
+                json!({
+                    "expression": string(),
+                    "time_zone": string(),
+                    "next_runs": {"type": "array", "items": string()}
+                }),
+                &["expression", "time_zone", "next_runs"],
+            ),
             "experimental_destination": object(
                 json!({
                     "destination_type": string(),
