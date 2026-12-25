@@ -5,15 +5,6 @@ use sha2::{Digest, Sha256};
 /// Maximum `VARCHAR` length in Amazon Redshift.
 pub const REDSHIFT_MAX_VARCHAR: usize = 65_535;
 
-/// Write mode for a stream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteMode {
-    Append,
-    Overwrite,
-    DedupAppend,
-    DedupHistory,
-}
-
 /// Quote a Redshift SQL identifier with double quotes, escaping embedded `"` as `""`.
 pub fn quote_ident(ident: &str) -> String {
     let escaped = ident.replace('"', "\"\"");

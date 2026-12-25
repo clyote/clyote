@@ -24,7 +24,7 @@ pub use data_api::{
     RedshiftTarget, ReqwestRedshiftHttp, SqlParameter, cancel_statement, classify_response,
     describe_statement, execute_statement, get_statement_result, sign_data_api_request,
 };
-pub use planner::{WriteMode, client_token_for_run, qualified_table, quote_ident};
+pub use planner::{client_token_for_run, qualified_table, quote_ident};
 pub use publish::{
     MAX_BATCH_STATEMENTS, MAX_INSERT_BYTES, PublishError, STAGE_PREFIX, plan_tables,
     staging_inserts, target_table,

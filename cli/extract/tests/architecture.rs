@@ -800,18 +800,6 @@ const OWNED_RULES: &[(&str, &str)] = &[
 /// Second definitions of owned rule names that remain: (pattern, file, exact count, unit).
 const OWNED_RULE_LEFTOVERS: &[(&str, &str, usize, &str)] = &[
     (
-        "enum WriteMode",
-        "adapters/redshift/src/planner.rs",
-        1,
-        "not a copy: the planner's own four statement shapes; the destination config uses commit::WriteMode",
-    ),
-    (
-        "enum WriteMode",
-        "adapters/snowflake/src/planner.rs",
-        1,
-        "not a copy: the planner's own four statement shapes; the destination config uses commit::WriteMode",
-    ),
-    (
         "fn pointer_path",
         "core/core/src/commit/object_revision/namespace.rs",
         1,

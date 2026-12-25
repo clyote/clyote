@@ -23,7 +23,7 @@ pub use control::{
     SNOWFLAKE_COMMIT_PREFIX, SNOWFLAKE_DESTINATION_TYPE, account_base_url,
     check_destination_document, register, valid_account_identifier,
 };
-pub use planner::{BindParam, PlannerError, WriteMode, qualified_table, quote_ident};
+pub use planner::{BindParam, PlannerError, qualified_table, quote_ident};
 pub use runtime::{SnowflakeRuntime, TransportFactory};
 pub use sql_api::{
     PollState, ReqwestSnowflakeHttp, SnowflakeHttpPort, SqlApiConfig, SqlApiError,

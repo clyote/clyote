@@ -1,14 +1,5 @@
 //! Pure SQL helpers for Snowflake: identifier quoting and bind variables.
 
-/// Snowflake write modes matching Clyote's SQL destination semantics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteMode {
-    Append,
-    Overwrite,
-    IncrementalDedup,
-    OverwriteDeduped,
-}
-
 /// A bind variable value for the Snowflake SQL API v2 `bindings` object.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindParam {
