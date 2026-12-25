@@ -13,6 +13,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **`schedule_time_zone` of a Pipeline** names the time zone its `schedule` is read in, such as `America/Sao_Paulo`. The default is UTC.
 - **`catch_up_seconds` of a serve project entry** runs, when the process starts, the last occurrence that passed while it was down, if it is at most that old.
 - **`validate` says the next runs** of a `schedule`, warns of one that never fires, and `validate project --json` has them for each entry.
+- **Zendesk, Notion, Meta Ads and Google Ads come with the binary.** `create pipeline --source zendesk` (or `notion`, `meta-ads`, `google-ads`) needs no download. All four are experimental: written from the public documentation and never run against the live service.
 
 ### Changed
 

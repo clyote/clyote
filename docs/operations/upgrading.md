@@ -10,6 +10,7 @@ Your data, state and documents stay where they are.
 - **`limits.max_records` and `limits.max_total_bytes` no longer hold back the size of a DuckDB table.** An `append_deduped` run was refused when the table had more rows than the limit after the merge. They count what the run brings. If you relied on that as a cap, count the rows of the table after the run.
 - **A listed column that a PostgreSQL table does not have is `CLY-COLUMNS-UNKNOWN`.** It was `CLY-EXECUTION-CONFIGURATION`, or `CLY-SOURCE-HTTP` in the snapshot of change capture. Change an alert or a script that matches the old code.
 - **New keys, both optional:** `schedule_time_zone` of a Pipeline and `catch_up_seconds` of a serve project entry ([Schedules and time zones](cloud-run-scheduling.md#schedules-and-time-zones)).
+- **Four names are taken: `google-ads`, `meta-ads`, `notion` and `zendesk`.** These sources now come with the binary. `create manifest <name>`, and `create pipeline <name>` with `--url` or `--from-openapi`, refuse a new draft of one of these names (`CLY-MANIFEST-ID-AMBIGUOUS`): a script that does this needs another name. A manifest your project already has under one of them is still used. If its `version` is later than the packaged one, it is shown as `experimental`, as the packaged source is.
 
 ### Going back to 0.4.4
 

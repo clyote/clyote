@@ -111,14 +111,18 @@ These APIs are ready to use, by their name after `--source`:
 | Source | Reads | Stability |
 |---|---|---|
 | [`github`](sources/github/README.md) | Repositories, and the issues, pull requests, commits and releases of those you name | Experimental |
+| [`google-ads`](sources/google-ads/README.md) | The account, campaigns, ad groups and ads of one Google Ads account, and daily numbers, with a service account | Experimental |
 | [`google-analytics`](sources/google-analytics/README.md) | Six daily reports of one Google Analytics 4 property, with a service account | Experimental |
 | [`hubspot`](sources/hubspot/README.md) | Contacts, companies, deals and owners | Experimental |
 | [`jira`](sources/jira/README.md) | Issues, projects, users, fields and statuses of a Jira Cloud site | Experimental |
+| [`meta-ads`](sources/meta-ads/README.md) | Campaigns, ad sets, ads, creatives and daily insights by ad of one Meta ad account | Experimental |
+| [`notion`](sources/notion/README.md) | Data source rows, pages, data sources and users of a Notion workspace | Experimental |
 | [`pokeapi`](sources/pokeapi/README.md) | The public list of Pokémon, with no account | Stable |
 | [`salesforce`](sources/salesforce/README.md) | Accounts, contacts, leads, opportunities, cases and users | Experimental |
 | [`shopify`](sources/shopify/README.md) | Orders, customers, products, variants, inventory items and locations of your store | Experimental |
 | [`slack`](sources/slack/README.md) | Channels, users and channel messages of a workspace | Experimental |
 | [`stripe`](sources/stripe/README.md) | Customers, charges, invoices, subscriptions and refunds | Experimental |
+| [`zendesk`](sources/zendesk/README.md) | Tickets, users, organizations, ticket metrics and satisfaction ratings | Experimental |
 
 Experimental means not proven against the live service, above all the signing in. More manifests are in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
