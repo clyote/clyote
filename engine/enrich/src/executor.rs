@@ -494,18 +494,18 @@ impl Executor {
     pub fn run(
         &self,
         items: &[ExecItem],
-        ctx: &RunContext<'_>,
+        context: &RunContext<'_>,
         checkpoint: &mut (dyn FnMut(&Checkpoint) -> Result<(), String> + Send),
     ) -> RunOutcome {
-        self.session(ctx).run(items, checkpoint)
+        self.session(context).run(items, checkpoint)
     }
 
     /// Starts one table execution. Its rate limits, breaker and budget carry across batches.
-    pub fn session<'a, 'r>(&'a self, ctx: &'a RunContext<'r>) -> RunSession<'a, 'r> {
-        let now = ctx.clock.now();
+    pub fn session<'a, 'r>(&'a self, context: &'a RunContext<'r>) -> RunSession<'a, 'r> {
+        let now = context.clock.now();
         RunSession {
             exec: self,
-            ctx,
+            context,
             aimd: Aimd::new(self.block.rate.max_concurrency),
             rpm: TokenBucket::new(u64::from(self.block.rate.requests_per_minute), now),
             tpm: TokenBucket::new(self.block.rate.tokens_per_minute, now),
@@ -535,7 +535,7 @@ impl Executor {
 /// State shared by all batches of one table execution.
 pub struct RunSession<'a, 'r> {
     exec: &'a Executor,
-    ctx: &'a RunContext<'r>,
+    context: &'a RunContext<'r>,
     aimd: Aimd,
     rpm: TokenBucket,
     tpm: TokenBucket,
@@ -555,7 +555,7 @@ impl RunSession<'_, '_> {
         let shared = Shared {
             exec: self.exec,
             items,
-            ctx: self.ctx,
+            context: self.context,
             state: Mutex::new(State::new(
                 self.exec,
                 items.len(),
@@ -573,7 +573,7 @@ impl RunSession<'_, '_> {
             for model in &mut self.models {
                 let shared = &shared;
                 scope.spawn(move || {
-                    let model = model.get_or_insert_with(shared.ctx.make_model);
+                    let model = model.get_or_insert_with(shared.context.make_model);
                     shared.work(model.as_mut());
                 });
             }
@@ -684,7 +684,7 @@ struct Task {
 struct Shared<'a, 'r> {
     exec: &'a Executor,
     items: &'a [ExecItem],
-    ctx: &'a RunContext<'r>,
+    context: &'a RunContext<'r>,
     state: Mutex<State<'a>>,
     wake: Condvar,
     aimd: &'a Aimd,
@@ -726,7 +726,7 @@ impl Shared<'_, '_> {
         let mut state = locked(&self.state);
         loop {
             let work_left = state.next_item < self.items.len() || !state.ready.is_empty();
-            if state.stop.is_none() && work_left && self.ctx.cancel.load(Ordering::SeqCst) {
+            if state.stop.is_none() && work_left && self.context.cancel.load(Ordering::SeqCst) {
                 state.stop(StopReason::Cancelled);
             }
             if state.stop.is_some() {
@@ -1018,7 +1018,7 @@ impl Shared<'_, '_> {
                 &json!([rendered.system_instruction, texts]),
             ),
         };
-        match self.ctx.cache.get(&key) {
+        match self.context.cache.get(&key) {
             Ok(Some(hit)) => {
                 if let Ok(columns) = prompt::columns(plan, &hit.output) {
                     self.with(|state| {
@@ -1077,7 +1077,7 @@ impl Shared<'_, '_> {
         let mut version = String::new();
         for (index, unit) in units.iter().enumerate() {
             match self
-                .ctx
+                .context
                 .cache
                 .get(&analysis::field_key(&unit.digest, &input))
             {
