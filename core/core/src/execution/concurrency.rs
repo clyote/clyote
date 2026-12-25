@@ -278,9 +278,9 @@ pub(super) struct RunUsage {
     /// Estimated heap bytes of the parent-stream rows held now, across every worker.
     parent_bytes: AtomicUsize,
     parent_refusals: AtomicUsize,
-    /// A fan-out refused for having more partitions than `limits.max_partitions`, before any was
-    /// read, and not yet told to the sink.
-    fan_out_refusal: AtomicBool,
+    /// The partitions of a fan-out refused for having more than `limits.max_partitions`, before any
+    /// was read, and not yet told to the sink. Zero when there is none.
+    fan_out_refusal: AtomicUsize,
     /// The run's shared retained-memory budget: decoded batches, queued chunks and buffered
     /// documents, across every worker.
     memory: Arc<MemoryBudget>,
@@ -412,16 +412,17 @@ impl RunUsage {
         self.parent_refusals.load(Ordering::Acquire)
     }
 
-    /// Note a fan-out refused at the partition ceiling and give the budget error that ends it.
-    pub(super) fn note_fan_out_refusal(&self) -> ExecutionError {
-        self.fan_out_refusal.store(true, Ordering::Release);
+    /// Note a fan-out of at least `partitions` refused at the partition ceiling and give the budget
+    /// error that ends it.
+    pub(super) fn note_fan_out_refusal(&self, partitions: usize) -> ExecutionError {
+        self.fan_out_refusal.store(partitions, Ordering::Release);
         ExecutionError::Budget
     }
 
-    /// Whether a fan-out was refused at the partition ceiling since this was last asked; the
+    /// The partitions of a fan-out refused at the partition ceiling since this was last asked; the
     /// refusal is told once, by the stream whose fan-out it was.
-    pub(super) fn take_fan_out_refusal(&self) -> bool {
-        self.fan_out_refusal.swap(false, Ordering::AcqRel)
+    pub(super) fn take_fan_out_refusal(&self) -> Option<usize> {
+        Some(self.fan_out_refusal.swap(0, Ordering::AcqRel)).filter(|partitions| *partitions > 0)
     }
 
     pub(super) fn release_parent_bytes(&self, amount: usize) {

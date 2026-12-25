@@ -839,10 +839,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     let lazy = self
                         .lazy_parent_router(router)
                         .map_err(|error| self.refuse_fan_out(index, &stream, error))?;
-                    if combined_len.saturating_mul(lazy.values.len().max(1))
-                        > self.limits.partitions
-                    {
-                        let error = self.usage.note_fan_out_refusal();
+                    let partitions = combined_len.saturating_mul(lazy.values.len().max(1));
+                    if partitions > self.limits.partitions {
+                        let error = self.usage.note_fan_out_refusal(partitions);
                         return Err(self.refuse_fan_out(index, &stream, error));
                     }
                     combined_len = combined_len.saturating_mul(lazy.values.len());
@@ -868,8 +867,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 } else {
                     values
                 };
-                if combined_len.saturating_mul(values.len().max(1)) > self.limits.partitions {
-                    let error = self.usage.note_fan_out_refusal();
+                let partitions = combined_len.saturating_mul(values.len().max(1));
+                if partitions > self.limits.partitions {
+                    let error = self.usage.note_fan_out_refusal(partitions);
                     return Err(self.refuse_fan_out(index, &stream, error));
                 }
                 combined_len = combined_len.saturating_mul(values.len());

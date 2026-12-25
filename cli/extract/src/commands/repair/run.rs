@@ -280,6 +280,7 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
         let started = std::time::Instant::now();
         let _ = clyote_core::sources::failure::take_failure();
         let _ = clyote_core::sources::failure::take_refused_host();
+        let _ = clyote_core::sources::failure::take_refused_source();
         let result = {
             let owner = format!("local-{attempt_id}");
             runtime.run(
@@ -303,15 +304,17 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
         };
         let step_failure = clyote_core::sources::failure::take_failure();
         let refused_host = clyote_core::sources::failure::take_refused_host();
+        let refused_source = clyote_core::sources::failure::take_refused_source();
         let (state, error_code) = clyote_core::commit::run_outcome_state(&result);
         let step_failure = result::is_failure_state(state).then(|| {
             step_failure.unwrap_or_else(|| clyote_core::sources::failure::unrecorded(error_code))
         });
         if !json && let Some(failure) = &step_failure {
             console.err(&failure.to_string());
-            if let Some(line) =
-                super::super::run::refused_host_line(&failure.code, refused_host.as_deref())
-            {
+            let said = super::super::run::refused_host_line(&failure.code, refused_host.as_deref())
+                .into_iter()
+                .chain(refused_source.filter(|line| line.starts_with(&failure.code)));
+            for line in said {
                 console.err(&line);
             }
         }
