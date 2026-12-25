@@ -20,7 +20,7 @@ fn stderr(output: &Output) -> String {
 }
 
 #[test]
-fn u14_t24_enrich_help_text_subtree_and_refusals() {
+fn enrich_help_text_subtree_and_refusals() {
     for path in [
         &[][..],
         &["taxonomy"][..],
@@ -95,7 +95,7 @@ fn u14_t24_enrich_help_text_subtree_and_refusals() {
 }
 
 #[test]
-fn u14_t25_enrich_golden_help_json() {
+fn enrich_golden_help_json() {
     let output = enrich(&["help", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let actual: Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");
