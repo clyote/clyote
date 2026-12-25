@@ -225,14 +225,14 @@ pub trait CommitControlPort: Send {
         None
     }
 
-    /// Layout-aware stores must refuse a pointer found only in a retired layout. An absent
-    /// pointer permits the lease protocol to initialize a pipeline.
     /// The most bytes [`Self::read`] gives of one record. A commit record over it is never written.
     /// A store that bounds its control reads says so, and a wrapper forwards it.
     fn control_read_limit(&self) -> usize {
         usize::MAX
     }
 
+    /// Layout-aware stores must refuse a pointer found only in a retired layout. An absent
+    /// pointer permits the lease protocol to initialize a pipeline.
     fn read(
         &mut self,
         path: &str,
