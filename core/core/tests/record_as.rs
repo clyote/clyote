@@ -2,6 +2,7 @@
 //! the key columns, and the refusals point at the Pipeline.
 mod common;
 
+use clyote_core::mapping::RecordContext;
 use clyote_core::{ValidatedConfiguration, ValidationFailure};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -128,6 +129,43 @@ fn json_writes_the_key_columns_of_the_declared_and_of_the_source_schema() {
 }
 
 #[test]
+fn the_payload_and_the_row_id_are_equal_in_the_three_values() {
+    const NESTED: &str = "  schema:\n    type: object\n    properties:\n      name: {type: string}\n      owner:\n        type: object\n        properties:\n          city: {type: string}\n";
+    let context: RecordContext =
+        serde_json::from_value(
+            serde_json::from_str::<Value>(include_str!("fixtures/record-metadata-v1.json"))
+                .unwrap()["context"]
+                .clone(),
+        )
+        .unwrap();
+    let record = json!({"name": "bulbasaur", "url": "u", "owner": {"city": "Recife"}});
+    let rows: Vec<Value> = ["json", "fields", "flat"]
+        .iter()
+        .map(|word| {
+            let pipeline = pipeline(&format!("  record_as: {word}\n"), NESTED);
+            let loaded = Staged::new(&format!("payload-{word}"), &pipeline)
+                .load()
+                .unwrap();
+            loaded
+                .plan
+                .mapper_of(0)
+                .unwrap()
+                .map_record_with_context(0, 9, &record, &context, &["name"])
+                .unwrap()
+        })
+        .collect();
+    for column in ["_clyote_record_json", "_clyote_raw_id"] {
+        assert!(rows[0][column].is_string(), "{column}");
+        assert_eq!(rows[0][column], rows[1][column], "{column}");
+        assert_eq!(rows[2][column], rows[1][column], "{column}");
+    }
+    assert!(rows[0].get("owner").is_none(), "{}", rows[0]);
+    assert_eq!(rows[1]["owner"], "{\"city\":\"Recife\"}");
+    assert_eq!(rows[2]["owner_city"], "Recife");
+    assert!(rows[2].get("owner").is_none(), "{}", rows[2]);
+}
+
+#[test]
 fn a_refusal_is_at_the_key_of_the_pipeline() {
     let other = Staged::new("word", &pipeline("  record_as: nested\n", SCHEMA));
     assert_eq!(
@@ -138,11 +176,11 @@ fn a_refusal_is_at_the_key_of_the_pipeline() {
             "/destination/record_as".to_owned()
         )]
     );
-    let under_extract = "api_version: clyote/v1\nkind: pipeline\nid: pokeapi-example\nextract:\n  source:\n    manifest: pokeapi\n  destination:\n    manifest: gcs\n    record_as: flat\n    config:\n      bucket: example\n      format: parquet\n  streams:\n    - name: pokemon\n      sync_mode: full_refresh\n  output:\n    write_mode: overwrite\n";
+    let under_extract = "api_version: clyote/v1\nkind: pipeline\nid: pokeapi-example\nextract:\n  source:\n    manifest: pokeapi\n  destination:\n    manifest: gcs\n    record_as: nested\n    config:\n      bucket: example\n      format: parquet\n  streams:\n    - name: pokemon\n      sync_mode: full_refresh\n  output:\n    write_mode: overwrite\n";
     assert_eq!(
         refusals(&Staged::new("extract", under_extract)),
         [(
-            "CLY-RECORD-AS-UNSUPPORTED",
+            "CLY-RECORD-AS-INVALID",
             "pipeline",
             "/extract/destination/record_as".to_owned()
         )]

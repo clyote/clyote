@@ -1390,6 +1390,80 @@ fn when_changed_skips_identical_content_and_writes_changed_rows() {
     assert_eq!(written[1]["id"], 3);
 }
 
+#[test]
+fn when_changed_sees_a_change_in_the_payload_of_json() {
+    // The columns of `record_as: json`: `val` is in the payload only.
+    let schema = json!({
+        "type": "object",
+        "properties": {"id": {"type": ["integer", "null"]}, "date": {"type": "string"}}
+    });
+    let mut plan = parquet_plan_over(|_| {}, schema.clone());
+    let destination = json!({"schema": schema});
+    plan.set_record_columns(crate::mapping::RecordColumns::new(
+        &[Some("items".to_owned())],
+        &destination,
+        &destination,
+    ));
+    let staged = Staged::default();
+    let shared = SharedStaged::default();
+    let initial = vec![
+        json!({"id": 1, "date": "2026-09-03", "val": "same"}),
+        json!({"id": 2, "date": "2026-09-03", "val": "old"}),
+    ];
+    let mut store = seeded_parquet(&plan, &staged, &shared, initial);
+    let pointer = pointer_of(&store.inner);
+    let resolution = plan
+        .resolve_repair(
+            &RepairRequest {
+                pipeline_id: "test",
+                stream: "items",
+                from: "2026-09-03",
+                to: "2026-09-05",
+                step: "P2D",
+                dedup: RepairDedup::WhenChanged,
+                allow_before_start_date: false,
+                destination_supported: true,
+                now: parse_datetime(NOW).unwrap(),
+            },
+            Some(&pointer),
+        )
+        .unwrap();
+    let run_id = resolution.run_id.clone().unwrap();
+    plan.set_repair(resolution);
+    let mut http = Http::new(vec![(
+        200,
+        json!({"items": [
+            {"id": 1, "date": "2026-09-03", "val": "same"},
+            {"id": 2, "date": "2026-09-03", "val": "updated"}
+        ]}),
+    )]);
+    let RepairRunOutcome::Ran(committed) = plan
+        .execute_repair_and_commit(
+            &mut store,
+            "test",
+            "a1".into(),
+            "repair-worker",
+            policy(),
+            &NeverCancelled,
+            &mut http,
+            &mut Secrets::default(),
+            &mut clock_at(NOW),
+            RepairSink::new(&run_id, "a1", &staged).with_shared(&shared),
+            &Limits::default(),
+            &BTreeMap::new(),
+            &[],
+        )
+        .unwrap()
+    else {
+        panic!("expected a repair run");
+    };
+    let report = committed.outcome.report.repair.unwrap();
+    assert_eq!(report.counts.rows_written, 1);
+    assert_eq!(report.counts.rows_skipped_unchanged, 1);
+    let written = rows_of(&pointer_of(&store.inner), &staged, true);
+    assert_eq!(written[0]["id"], 2);
+}
+
 /// A repair of `[2026-09-03, 2026-09-05)` with `dedup` over a Parquet view whose storage returns what
 /// `reading_like_storage` says, with `initial` committed and `again` read from the source. Returns
 /// what the repair reported.

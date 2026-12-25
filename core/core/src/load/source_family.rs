@@ -309,6 +309,8 @@ pub(super) fn load_registered_source(
     } else {
         Vec::new()
     };
+    // The run reads what the schemas were: see `ExecutionPlan::authored_schema_of`.
+    let authored = record_as_word.is_some().then(|| destination.clone());
     let (record_as, recast) = super::record_as::apply(
         &mut destination,
         record_as_word,
@@ -629,6 +631,13 @@ pub(super) fn load_registered_source(
         &drift_settings,
         record_as == super::record_as::RecordAs::Json,
     )?;
+    if let Some(authored) = authored.filter(|_| record_as != super::record_as::RecordAs::Fields) {
+        plan.set_record_columns(crate::mapping::RecordColumns::new(
+            &stream_names,
+            &authored,
+            &destination,
+        ));
+    }
     let source_sha256 = sha256(&source_bytes);
     let pipeline_sha256 = sha256(&pipeline_bytes);
     let destination_sha256 = sha256(&destination_bytes);

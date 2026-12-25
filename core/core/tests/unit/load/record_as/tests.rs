@@ -323,6 +323,92 @@ fn flat_leaves_an_object_or_text_as_json() {
 }
 
 #[test]
+fn flat_keeps_an_object_closed_when_an_inner_field_has_no_one_type() {
+    for inner in [
+        json!({}),
+        json!(true),
+        json!({"description": "anything"}),
+        json!({"type": "null"}),
+        json!({"type": ["string", "integer"]}),
+        json!({"anyOf": [{"type": "string"}, {"type": "integer"}]}),
+        json!({"allOf": [{"type": "string"}]}),
+    ] {
+        let properties =
+            json!({"customer": object(json!({"name": {"type": "string"}, "x": inner}))});
+        assert_eq!(columns(properties.clone()), properties, "{inner}");
+    }
+    // Only the object that holds the field stays closed.
+    let odd = object(json!({"x": {}}));
+    assert_eq!(
+        columns(json!({"customer": object(json!({"name": {"type": "string"}, "odd": odd}))})),
+        json!({
+            "customer_name": {"type": "string", "x-clyote-path": ["customer", "name"]},
+            "customer_odd": {
+                "type": "object",
+                "properties": {"x": {}},
+                "x-clyote-path": ["customer", "odd"]
+            }
+        })
+    );
+}
+
+#[test]
+fn an_opened_column_has_its_type_written_in_full() {
+    let (schema, errors) = flat_within(
+        json!({
+            "type": "object",
+            "$defs": {"day": {"type": "string", "format": "date"}},
+            "properties": {"order": object(json!({
+                "day": {"$ref": "#/$defs/day"},
+                "note": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "free"}
+            }))}
+        }),
+        &[],
+        usize::MAX,
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        schema["properties"],
+        json!({
+            "order_day": {"type": "string", "format": "date", "x-clyote-path": ["order", "day"]},
+            "order_note": {
+                "type": "string",
+                "description": "free",
+                "nullable": true,
+                "x-clyote-path": ["order", "note"]
+            }
+        })
+    );
+}
+
+#[test]
+fn a_reference_into_an_opened_object_is_written_in_full() {
+    let (schema, errors) = flat_within(
+        json!({
+            "type": "object",
+            "properties": {
+                "customer": object(json!({"name": {"type": "string"}})),
+                "names": {"type": "array", "items": {"$ref": "#/properties/customer/properties/name"}},
+                "payer": {"$ref": "#/properties/customer"}
+            }
+        }),
+        &[],
+        usize::MAX,
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        schema["properties"]["names"],
+        json!({"type": "array", "items": {"type": "string"}})
+    );
+    // A field that is a reference to an object is opened as the object is.
+    assert_eq!(
+        schema["properties"]["payer_name"],
+        json!({"type": "string", "x-clyote-path": ["payer", "name"]})
+    );
+    assert!(!schema.to_string().contains("#/properties/"), "{schema}");
+}
+
+#[test]
 fn flat_follows_a_local_ref_and_stops_at_a_recursive_one() {
     let (schema, errors) = flat_within(
         json!({
@@ -341,7 +427,11 @@ fn flat_follows_a_local_ref_and_stops_at_a_recursive_one() {
         schema["properties"],
         json!({
             "owner_name": {"type": "string", "x-clyote-path": ["owner", "name"]},
-            "owner_parent": {"$ref": "#/$defs/node", "x-clyote-path": ["owner", "parent"]}
+            "owner_parent": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}, "parent": {"$ref": "#/$defs/node"}},
+                "x-clyote-path": ["owner", "parent"]
+            }
         })
     );
 }
@@ -428,18 +518,6 @@ fn a_path_annotation_of_the_input_is_removed() {
     let plain = object(json!({"customer_name": {"type": "string"}}));
     assert_eq!(destination["schema"], plain);
     assert_eq!(destination["stream_schemas"]["orders"], plain);
-}
-
-#[test]
-fn flat_is_refused_until_its_values_are_written() {
-    let destination = json!({"type": "postgres", "schema": object(json!({}))});
-    assert_eq!(
-        refusal(destination, json!("flat"), &selection(Vec::new())),
-        (
-            "CLY-RECORD-AS-UNSUPPORTED",
-            "record_as: flat is not written yet. Use record_as: fields or json."
-        )
-    );
 }
 
 #[test]

@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 
 use crate::diagnostics::{Diagnostic, ValidationFailure, diagnostic, dynamic_message};
 use crate::documents::{RECORD_AS_FIELD, pointer_segment, shared_output_schema};
-use crate::mapping::PATH_KEYWORD;
+use crate::mapping::{PATH_KEYWORD, non_null_types};
 
 const CODE_INVALID: &str = "CLY-RECORD-AS-INVALID";
 const CODE_UNSUPPORTED: &str = "CLY-RECORD-AS-UNSUPPORTED";
@@ -156,18 +156,8 @@ pub(super) fn apply(
         if !errors.is_empty() {
             return Err(ValidationFailure(errors));
         }
-        flat_values_not_written()?;
     }
     Ok((record_as, true))
-}
-
-/// Refuses `flat` while the values of the opened fields are not written: a table would get their
-/// columns and nothing in them. The change that writes the values removes this and its call.
-fn flat_values_not_written() -> Result<(), ValidationFailure> {
-    Err(refuse(
-        CODE_UNSUPPORTED,
-        "record_as: flat is not written yet. Use record_as: fields or json.",
-    ))
 }
 
 fn refuse(code: &'static str, message: &'static str) -> ValidationFailure {
@@ -192,22 +182,30 @@ fn strip_paths(destination: &mut Value) -> bool {
 }
 
 fn strip_schema(schema: &mut Value) -> bool {
-    let Some(object) = schema.as_object_mut() else {
-        return false;
-    };
-    let mut found = object.remove(PATH_KEYWORD).is_some();
-    for (keyword, value) in object.iter_mut() {
+    let mut found = schema
+        .as_object_mut()
+        .is_some_and(|object| object.remove(PATH_KEYWORD).is_some());
+    for child in subschemas(schema) {
+        found |= strip_schema(child);
+    }
+    found
+}
+
+/// Every schema written directly inside `schema`.
+fn subschemas(schema: &mut Value) -> Vec<&mut Value> {
+    let mut found = Vec::new();
+    for (keyword, value) in schema
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|object| object.iter_mut())
+    {
         match keyword.as_str() {
             "properties" | "patternProperties" | "$defs" | "definitions" => {
-                for child in value.as_object_mut().into_iter().flat_map(Map::values_mut) {
-                    found |= strip_schema(child);
-                }
+                found.extend(value.as_object_mut().into_iter().flat_map(Map::values_mut));
             }
-            "items" | "additionalProperties" => found |= strip_schema(value),
+            "items" | "additionalProperties" => found.push(value),
             "allOf" | "anyOf" | "oneOf" | "prefixItems" => {
-                for child in value.as_array_mut().into_iter().flatten() {
-                    found |= strip_schema(child);
-                }
+                found.extend(value.as_array_mut().into_iter().flatten());
             }
             _ => {}
         }
@@ -396,14 +394,11 @@ fn open_schema(
     for (path, leaf) in leaves {
         let column = path.join("_");
         let inner = path.len() > 1;
-        // A leaf that refers to a property would lose its target when that property is opened.
-        let leaf = match leaf.get("$ref").and_then(Value::as_str) {
-            Some(reference) if reference.starts_with("#/properties/") => {
-                crate::resolve_local_ref(&root, leaf).unwrap_or(leaf)
-            }
-            _ => leaf,
-        };
-        let mut property = leaf.clone();
+        let mut property = inner
+            .then(|| column_of(&root, leaf))
+            .flatten()
+            .unwrap_or_else(|| leaf.clone());
+        inline_property_refs(&root, &mut property, &mut Vec::new());
         match taken.get(&column.to_lowercase()) {
             // Two top-level fields are written as they are with `fields`, so they are here.
             Some(other) if inner || other.len() > 1 => push(
@@ -450,11 +445,107 @@ fn open_schema(
         }
         columns.insert(column, property);
     }
+    // Nothing to open: the schema stays as it was read.
+    if opened.is_empty() {
+        return;
+    }
     let Some(object) = schema.as_object_mut() else {
         return;
     };
     object.insert("properties".to_owned(), Value::Object(columns));
     require_only(object, |name| !opened.contains(name));
+    for keyword in ["$defs", "definitions"] {
+        let definitions = object.get_mut(keyword).and_then(Value::as_object_mut);
+        for definition in definitions.into_iter().flat_map(Map::values_mut) {
+            inline_property_refs(&root, definition, &mut Vec::new());
+        }
+    }
+}
+
+/// Write in full every reference into `properties` that `schema` holds: the property it names may
+/// be opened. A reference that leads back to itself says nothing more.
+fn inline_property_refs(root: &Value, schema: &mut Value, followed: &mut Vec<String>) {
+    let before = followed.len();
+    while let Some(reference) = schema
+        .get("$ref")
+        .and_then(Value::as_str)
+        .filter(|reference| reference.starts_with("#/properties/"))
+        .map(str::to_owned)
+    {
+        let Some(object) = schema.as_object_mut() else {
+            break;
+        };
+        object.remove("$ref");
+        if followed.contains(&reference) {
+            break;
+        }
+        if let Some(Value::Object(target)) = root.pointer(&reference[1..]) {
+            for (keyword, value) in target {
+                object
+                    .entry(keyword.clone())
+                    .or_insert_with(|| value.clone());
+            }
+        }
+        followed.push(reference);
+    }
+    for child in subschemas(schema) {
+        inline_property_refs(root, child, followed);
+    }
+    followed.truncate(before);
+}
+
+/// The schema of a column taken from inside an object, written in full, so that a destination reads
+/// the type of the column from the column itself. `None` when the field says no one kind of value a
+/// column holds: no type, several, or one a composition gives.
+fn column_of<'a>(root: &'a Value, schema: &'a Value) -> Option<Value> {
+    let mut followed = Vec::new();
+    let mut found = dereferenced(root, schema, &mut followed)?;
+    let branch = beside_null(found);
+    if let Some(branch) = branch {
+        found = dereferenced(root, branch, &mut followed)?;
+    }
+    if !one_kind(found) {
+        return None;
+    }
+    let mut column = found.clone();
+    if let Some(column) = column.as_object_mut() {
+        // What was said beside a `$ref` or a composition is said of the column too.
+        if !std::ptr::eq(found, schema) {
+            for (keyword, value) in schema.as_object().into_iter().flatten() {
+                if !["$ref", "anyOf", "oneOf"].contains(&keyword.as_str()) {
+                    column.insert(keyword.clone(), value.clone());
+                }
+            }
+        }
+        if branch.is_some() {
+            column.insert("nullable".to_owned(), Value::Bool(true));
+        }
+    }
+    Some(column)
+}
+
+/// Whether `schema` says one kind of value a column holds, alone or beside `null`.
+fn one_kind(schema: &Value) -> bool {
+    fn held(kind: &str) -> bool {
+        matches!(
+            kind,
+            "string" | "integer" | "number" | "boolean" | "object" | "array"
+        )
+    }
+    if ["allOf", "anyOf", "oneOf"]
+        .iter()
+        .any(|keyword| schema.get(*keyword).is_some())
+    {
+        return false;
+    }
+    match schema.get("type") {
+        Some(Value::String(kind)) => held(kind),
+        Some(Value::Array(kinds)) => {
+            let mut kinds = non_null_types(kinds);
+            kinds.next().is_some_and(held) && kinds.next().is_none()
+        }
+        _ => false,
+    }
 }
 
 /// Add one error, once for all the schemas that have it.
@@ -524,10 +615,14 @@ fn object_of<'a>(
     if !object {
         return None;
     }
-    schema
-        .get("properties")?
-        .as_object()
-        .filter(|properties| !properties.is_empty())
+    // One field a column cannot be made of keeps the whole object in one column, as `fields`
+    // writes it: a destination could refuse the column that `fields` never made.
+    schema.get("properties")?.as_object().filter(|properties| {
+        !properties.is_empty()
+            && properties
+                .values()
+                .all(|property| column_of(root, property).is_some())
+    })
 }
 
 /// `schema`, or what its `$ref` names when it says nothing of its own about the shape. `None` for

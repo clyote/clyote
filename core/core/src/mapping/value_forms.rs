@@ -22,7 +22,7 @@ const PLAIN_ROOT: [&str; 10] = [
 ];
 
 /// The keywords of a property, besides `type`, that check no value.
-const PLAIN_PROPERTY: [&str; 9] = [
+const PLAIN_PROPERTY: [&str; 10] = [
     "title",
     "description",
     "default",
@@ -32,6 +32,7 @@ const PLAIN_PROPERTY: [&str; 9] = [
     "readOnly",
     "writeOnly",
     "nullable",
+    super::PATH_KEYWORD,
 ];
 
 /// The forms the columns of one stream take.
@@ -96,9 +97,16 @@ impl Mapper {
     /// property that is not `partition_column`, under a root that checks nothing else: a number
     /// would otherwise meet a constraint the text never met, or name another partition.
     pub(crate) fn value_forms(&self, partition_column: Option<&str>) -> ValueForms {
+        ValueForms::of(self.declared_schema(), partition_column)
+    }
+}
+
+impl ValueForms {
+    /// The forms the columns `schema` declares take.
+    pub(crate) fn of(schema: Option<&Value>, partition_column: Option<&str>) -> Self {
         let mut numbers = BTreeMap::new();
         let mut checked = BTreeSet::new();
-        let schema = self.declared_schema().and_then(Value::as_object);
+        let schema = schema.and_then(Value::as_object);
         let plain_root =
             schema.is_some_and(|root| root.keys().all(|key| PLAIN_ROOT.contains(&key.as_str())));
         let properties = schema
@@ -119,7 +127,7 @@ impl Mapper {
                 numbers.insert(name.clone(), column);
             }
         }
-        ValueForms {
+        Self {
             numbers: NumberColumns::Only(numbers),
             checked,
         }

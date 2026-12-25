@@ -117,6 +117,9 @@ enum Stored {
 #[derive(Clone, Default)]
 pub(in crate::execution) struct StoredShape {
     columns: Vec<(String, Stored)>,
+    /// The payload is part of what `when_changed` compares: with `record_as` `json` or `flat` a
+    /// field can change that no column holds as it is.
+    compares_payload: bool,
 }
 
 impl StoredShape {
@@ -137,7 +140,15 @@ impl StoredShape {
                 (name.clone(), stored)
             })
             .collect();
-        Self { columns }
+        Self {
+            columns,
+            compares_payload: false,
+        }
+    }
+
+    pub(in crate::execution) fn comparing_payload(mut self, compares: bool) -> Self {
+        self.compares_payload = compares;
+        self
     }
 
     /// `row` as storage returns it: every declared column present (a missing one is null), instants
@@ -249,13 +260,16 @@ fn key_digest<'a>(
     Ok(digest_of(&text))
 }
 
-/// The digest of a row's own columns: every column that is not one Clyote adds. Two extractions of
-/// the same record differ in the columns Clyote adds, and in no other.
-fn content_digest(row: &Value) -> Option<Digest> {
+/// The digest of a row's own columns: every column that is not one Clyote adds, and the payload
+/// when `payload` says so. Two extractions of the same record differ in the other columns Clyote
+/// adds, and in no other.
+fn content_digest(row: &Value, payload: bool) -> Option<Digest> {
     let object = row.as_object()?;
     let own = object
         .iter()
-        .filter(|(name, _)| !is_reserved_column(name))
+        .filter(|(name, _)| {
+            !is_reserved_column(name) || (payload && name.as_str() == PAYLOAD_COLUMN)
+        })
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect::<serde_json::Map<_, _>>();
     canonical_json(&Value::Object(own))
@@ -345,7 +359,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     }
                 }
                 RepairDedup::WhenChanged => {
-                    let content = content_digest(&stored).ok_or(ExecutionError::Configuration)?;
+                    let content = content_digest(&stored, state.shape.compares_payload)
+                        .ok_or(ExecutionError::Configuration)?;
                     let seen = folder
                         .contents
                         .get(&key)
@@ -539,7 +554,8 @@ fn read_folder<S: RecordSink + ?Sized>(
                     continue;
                 };
                 if mode == RepairDedup::WhenChanged {
-                    let content = content_digest(row).ok_or(ExecutionError::RepairDedupRead)?;
+                    let content = content_digest(row, shape.compares_payload)
+                        .ok_or(ExecutionError::RepairDedupRead)?;
                     keys.contents.entry(key).or_default().push(content);
                 } else {
                     keys.keys.insert(key);

@@ -811,6 +811,8 @@ fn load_resolved_documents(
     } else {
         Vec::new()
     };
+    // The run reads what the schemas were: see `ExecutionPlan::authored_schema_of`.
+    let authored = record_as_word.is_some().then(|| destination.clone());
     let (record_as, recast) = record_as::apply(
         &mut destination,
         record_as_word,
@@ -982,6 +984,13 @@ fn load_resolved_documents(
         &drift_settings,
         record_as == record_as::RecordAs::Json,
     )?;
+    if let Some(authored) = authored.filter(|_| record_as != record_as::RecordAs::Fields) {
+        plan.set_record_columns(crate::mapping::RecordColumns::new(
+            &schema_drift::names_of(&source),
+            &authored,
+            &destination,
+        ));
+    }
     plan.bind_protection(protected, &source, &pipeline, Some(&destination))
         .map_err(ValidationFailure)?;
     if external_destination.is_none() {
