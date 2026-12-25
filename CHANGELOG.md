@@ -22,7 +22,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Removed
 
-- **For Rust code that uses the `clyote-redshift` and `clyote-snowflake` crates:** `commit_staged_run`, with its planner, its recovery decision and, in `clyote-redshift`, `batch_execute_statement`, is gone. No run used them.
+- **For Rust code that uses the `clyote-redshift` and `clyote-snowflake` crates:** `commit_staged_run`, with its planner, its recovery decision and, in `clyote-redshift`, `batch_execute_statement`, is gone. No run used them. Other public names that nothing used are gone from the ClickHouse, PostgreSQL and BigQuery crates.
 
 ### Fixed
 
