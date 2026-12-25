@@ -191,7 +191,10 @@ fn a_stage_keeps_its_records_in_postgres() {
     // The SQL view of what the model was paid reads the records of a `control` block too.
     assert_eq!(
         paid_runs(port, &schema, "surveys-postgres"),
-        ["pg-1 example-model"]
+        [format!(
+            "{} example-model",
+            clyote_runtime::invocation::logical_run_id("surveys-postgres", "pg-1")
+        )]
     );
 
     // The same memos again: both answers come from the database.
