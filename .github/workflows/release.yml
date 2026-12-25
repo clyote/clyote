@@ -191,12 +191,17 @@ jobs:
         with:
           persist-credentials: false
       - name: Create a BuildKit builder that can attach attestations
-        # The default docker driver cannot store an SBOM or provenance. The builder image is pulled by tag.
-        run: docker buildx create --name release --driver docker-container --bootstrap --use
+        # The default docker driver cannot store an SBOM or provenance. The builder runs every step of
+        # the build, so its image is named by digest: moby/buildkit v0.35.2.
+        run: |
+          docker buildx create --name release --driver docker-container \
+            --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c \
+            --bootstrap --use
       - name: Build the image for this architecture
         # Built twice in one builder: once into the local image store, where the checks below run it,
         # and once as an OCI archive with its SBOM and provenance, which is what a tag publishes. The
-        # second build takes every layer from the first one's cache.
+        # second build takes every layer from the first one's cache. The SBOM generator is named by
+        # digest: docker/buildkit-syft-scanner 1.13.0.
         run: |
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
@@ -210,7 +215,8 @@ jobs:
             --load "${labels[@]}" --tag "$IMAGE:$VERSION-$ARCH" .
           mkdir -p images
           docker buildx build --file deploy/Dockerfile --target runtime --platform "linux/$ARCH" \
-            --sbom=true --provenance=mode=max --output "type=oci,dest=images/clyote-image-$ARCH.tar" \
+            --sbom=generator=docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430 \
+            --provenance=mode=max --output "type=oci,dest=images/clyote-image-$ARCH.tar" \
             "${labels[@]}" --tag "$IMAGE:$VERSION-$ARCH" .
           tar -xOf "images/clyote-image-$ARCH.tar" index.json \
             | jq -er '.manifests | if length == 1 then .[0].digest else error("one manifest expected") end' \

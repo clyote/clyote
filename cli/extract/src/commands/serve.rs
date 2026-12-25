@@ -385,7 +385,7 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
         .transpose();
     let Ok(supervisor) = supervisor else {
         stopping.store(true, Ordering::SeqCst);
-        errln!(
+        eprintln!(
             "{}",
             multi::loop_refused("the run that holds the webhook listener")
         );

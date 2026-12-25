@@ -153,8 +153,8 @@ fn partitions_past_the_ceiling_are_refused_before_the_first_is_read_and_say_so()
     let mut refusal = sink.refusals[0].clone();
     assert_eq!(
         refusal.remedy(),
-        "The stream has at least 6 partitions and limits.max_partitions is 4. Raise \
-         limits.max_partitions to 6 or more (at most 10000) or read fewer parents"
+        "The stream has at least 6 partitions or windows and limits.max_partitions is 4. Raise \
+         limits.max_partitions to 6 or more (at most 10000), read fewer parents or use a longer step"
     );
     // The terminal line of the run says it too, whatever the destination.
     assert_eq!(
@@ -165,9 +165,58 @@ fn partitions_past_the_ceiling_are_refused_before_the_first_is_read_and_say_so()
     refusal.needed = Some(10_001);
     assert_eq!(
         refusal.remedy(),
-        "The stream has at least 10001 partitions and a run reads at most 10000, so raising \
-         limits.max_partitions (4) is not enough. Read fewer parents"
+        "The stream has at least 10001 partitions or windows and a run reads at most 10000, so \
+         raising limits.max_partitions (4) is not enough. Read fewer parents or use a longer step"
     );
+}
+
+#[test]
+fn the_windows_of_a_parent_past_the_ceiling_are_counted_and_said() {
+    for (start, needed) in [("2021-01-01", 1095), ("1990-01-01", 10_001)] {
+        let (mut source, pipeline) = documents();
+        let mut parent = stream("parents");
+        parent["schema_source"]["schema"]["properties"]["date"] = json!({"type":"string"});
+        parent["cursor_sync"] = json!({
+            "type":"DatetimeCursor","cursor_field":"date","datetime_format":"%Y-%m-%d",
+            "start_datetime":start,"end_datetime":"2023-12-31",
+            "step":"P1D","cursor_granularity":"P1D",
+            "start_time_option":{"type":"RequestOption","inject_into":"request_parameter","field_name":"start"},
+            "end_time_option":{"type":"RequestOption","inject_into":"request_parameter","field_name":"end"},
+        });
+        source["streams"][0]["reader"]["partition_by"] = json!({
+            "type":"ParentPartitions",
+            "parent_links":[{
+                "type":"ParentLink","stream":parent.clone(),"parent_key":"id",
+                "partition_field":"item_id"
+            }]
+        });
+        source["streams"].as_array_mut().unwrap().push(parent);
+        let plan = compile(&source, &pipeline).unwrap();
+        let mut http = FanOut::new(None);
+        let mut sink = Sink::default();
+        let result = plan.execute_with_cursor_state(
+            &mut http,
+            &mut Secrets::default(),
+            &mut Time::default(),
+            &mut sink,
+            &Limits::default(),
+            Mode::Extract,
+            &BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        );
+        assert!(result.is_err());
+        assert_eq!(http.maximum.load(Ordering::Acquire), 0);
+        assert_eq!(sink.refusals.len(), 1);
+        assert_eq!(
+            sink.refusals[0].limit,
+            crate::execution::BudgetLimit::Partitions
+        );
+        assert_eq!(sink.refusals[0].needed, Some(needed));
+        let _ = crate::sources::failure::take_refused_source();
+    }
 }
 
 #[test]

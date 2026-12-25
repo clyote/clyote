@@ -26,6 +26,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **`ndjson` streaming sources** read the last line of a response the server ends without a line feed, when it is a whole JSON object. It was dropped.
+- A run stopped because the windows of a parent stream pass `limits.max_partitions` says how many are needed.
+- A cursor of format `%Y-%m-%dT%H:00:00.0000000%z` is read. No value in it was read before.
+- A CSV answer that starts with a byte order mark is read like one without. The mark was part of the first column's name, and the column was null.
 - A `CLYOTE_INSTANCE_MEMORY_BYTES` that is not a whole number of bytes, such as `2Gi`, now logs a WARNING that says it is not read. The limits are as before.
 - **MCP:** a run into a table of any destination names its streams as `stream` arguments take them, as one into BigQuery or DuckDB does.
 - **MCP:** `run` takes `stage` or `step`, not both: a call with both is refused with `CLY-MCP-ARGUMENT-INVALID`.
@@ -44,6 +48,12 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - A cursor of format `%Y-%m-%dT%H` reads a value with a letter outside ASCII as no date, with the usual error.
 - A record with a key named `$serde_json::private::Number` keeps the object it was sent with when Clyote reads its own rows again, in parallel reads, deduplication, repartition and repairs. Before, it could become a number or stop the run.
 - **Memory:** a protobuf answer that grows past the run's memory limit is refused while it is read, before the whole of it is in memory.
+- **Google Sheets source:** a large empty grid is read in a handful of requests, and no read after a gap asks for more rows of data at once than `batch_size`.
+- **Google Sheets source:** a blank row at the end of a batch no longer ends the read. The rows after it were left out. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+- **`repair --dedup replace` on an object store** finds the rows of the period when the source's date format has no zone. They were kept, and the period was in the table twice. `repair plan --count data` gives such rows their day. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+- **A repair of a child stream read with `incremental_dependency`** lists the parents up to today. A parent changed after the range was left out, so with `replace` its rows of the range were deleted, and with the other `--dedup` values missing rows stayed missing. `replace` also reads every parent changed before the range. A parent stream whose `start` or `end` reads the clock no longer drops parents from a repair. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+- **`repair run` warns** when a `replace` does not read again partitions that are no longer listed, or listed partitions with no saved position. It now also prints what a source warns about, as `run` does.
+- **`repair --dedup replace`** stops, with nothing deleted, when a partition answers with an ignored error that is not a 404 or 410, and is refused when the saved position is full and may have dropped partitions. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **`after:` in a serve project follows a run into every destination.** Before, it followed only object stores, DuckDB and BigQuery, so a follow-up that never ran will now run. The answer of `POST /run` lists what each destination wrote.
 - **`clyote serve` with a webhook no longer stops after short sessions that ended well.** With `max_duration_seconds` under 60, ten of them counted as ten failures. Now only a run that failed counts.
 - **`clyote serve` no longer starts with a timer or a webhook listener missing.** When the system refused the thread of one, the service stayed up and that pipeline never ran. It now stops at the start with `CLY-SERVE-LOOP-NOT-STARTED`.
@@ -57,6 +67,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Security
 
+- **Hardens how a release is built.** The BuildKit image that builds the release images, and the one that writes their SBOM, are named by digest. See [Build images](docs/operations/release.md#build-images).
 - **Hardens `protect` for names joined with dots.** A key such as `address.street`, or `a.b` of the path `a.b.c`, is the field it names, and one in another spelling is refused with `CLY-PROTECT-FIELD-MISMATCH`.
 - **Hardens the records of export jobs.** A retry of the run asks the provider for the download address again, and fails after the job's time limit. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **Hardens the SQL views of the runs.** The functions the views call are written with every view that a run makes. A role that does not own such a function is told so, and the run goes on. Give Clyote a schema in which only its role can create objects. See [Tables](docs/reference/destinations/postgres.md#tables).

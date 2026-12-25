@@ -57,7 +57,7 @@ impl Period<'_> {
     /// Whether `row` (as stored) lies in the window.
     fn holds(&self, row: &Value) -> bool {
         value_at_output_path(row, &self.cursor_path)
-            .and_then(|value| self.resolution.judge(&value, self.begin, self.end))
+            .and_then(|value| self.resolution.judge_stored(&value, self.begin, self.end))
             == Some(RecordVerdict::Keep)
     }
 

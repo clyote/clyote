@@ -27,7 +27,7 @@ mod xml;
 #[path = "../../tests/unit/execution/decode/xml_tests.rs"]
 mod xml_tests;
 
-use csv::{CsvRows, csv_record, decode_csv, validate_csv_headers};
+use csv::{BYTE_ORDER_MARK, CsvRows, csv_record, decode_csv, validate_csv_headers};
 use xml::{XmlNamespaces, decode_xml};
 
 #[derive(Clone)]
@@ -371,6 +371,13 @@ impl Decoder {
                 null_empty_cells,
                 default_na_tokens,
             } => {
+                if reader
+                    .peek_at_least(BYTE_ORDER_MARK.len())
+                    .map_err(|_| ExecutionError::Response)?
+                    .starts_with(BYTE_ORDER_MARK)
+                {
+                    reader.consume(BYTE_ORDER_MARK.len());
+                }
                 let mut rows = CsvRows {
                     reader,
                     delimiter: *delimiter,

@@ -315,9 +315,23 @@ fn read_selected<T: GoogleTokenPort>(
         .ok_or(ExecutionError::Configuration)?;
     let sheets = plan_streams(plan)?;
     let mut outcome = ExecutionOutcome::new();
+    let tabs = reader.tabs(spreadsheet)?;
     for &index in selected {
         let sheet = plan_sheet(sheets, index)?;
-        reader.read_sheet(spreadsheet, &sheet, batch_rows, index, &mut outcome)?;
+        // A grid has at least one row, so no row count means no grid to read.
+        let row_count = tabs
+            .get(&sheet.name.to_lowercase())
+            .and_then(|tab| usize::try_from(tab.rows).ok())
+            .filter(|rows| *rows > 0)
+            .ok_or(ExecutionError::Configuration)?;
+        reader.read_sheet(
+            spreadsheet,
+            &sheet,
+            batch_rows,
+            row_count,
+            index,
+            &mut outcome,
+        )?;
     }
     Ok(outcome)
 }
@@ -363,11 +377,22 @@ struct Reader<'a, T> {
 }
 
 impl<T: GoogleTokenPort> Reader<'_, T> {
+    /// The tabs of the spreadsheet with the size of their grids, in one request.
+    fn tabs(
+        &mut self,
+        spreadsheet: &str,
+    ) -> Result<BTreeMap<String, destination::TabProperties>, ExecutionError> {
+        let body = self.get(&format!("{API}/{spreadsheet}?fields=sheets.properties"))?;
+        let parsed: Value = serde_json::from_slice(&body).map_err(|_| ExecutionError::Response)?;
+        destination::tab_properties(&parsed).ok_or(ExecutionError::Response)
+    }
+
     fn read_sheet(
         &mut self,
         spreadsheet: &str,
         sheet: &PlanSheet,
         batch_rows: usize,
+        row_count: usize,
         source_index: usize,
         outcome: &mut ExecutionOutcome,
     ) -> Result<(), ExecutionError> {
@@ -382,11 +407,32 @@ impl<T: GoogleTokenPort> Reader<'_, T> {
             Some(_) => {}
         }
         self.sink.columns(source_index, &sheet.columns)?;
+        // The service leaves out the empty rows at the end of a range, so a short answer says
+        // nothing about the rows after it: the read ends at the last row of the grid.
         let mut start = 2_usize;
-        loop {
-            let end = start + batch_rows - 1;
-            let rows = self.values(spreadsheet, &sheet.name, &format!("A{start}:{last}{end}"))?;
-            let fetched = rows.len();
+        let mut span = batch_rows;
+        while start <= row_count {
+            let end = row_count.min(start + span - 1);
+            let wide = end - start >= batch_rows;
+            let rows = match self.values(spreadsheet, &sheet.name, &format!("A{start}:{last}{end}"))
+            {
+                Err(ExecutionError::HttpResponseBudget { status: 200 }) if wide => {
+                    span = batch_rows;
+                    continue;
+                }
+                answer => answer?,
+            };
+            // A wide range that meets rows again is read from the same start in batches.
+            if rows.len() > batch_rows {
+                span = batch_rows;
+                continue;
+            }
+            // A wider range over empty rows spends fewer requests of the quota.
+            span = if rows.is_empty() {
+                span.saturating_mul(2)
+            } else {
+                batch_rows
+            };
             let records: Vec<Value> = rows
                 .iter()
                 .filter(|row| {
@@ -401,11 +447,9 @@ impl<T: GoogleTokenPort> Reader<'_, T> {
                 outcome.report.records += records.len();
                 outcome.report.pages += 1;
             }
-            if fetched < batch_rows {
-                return Ok(());
-            }
             start = end + 1;
         }
+        Ok(())
     }
 
     fn values(

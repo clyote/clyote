@@ -1,0 +1,60 @@
+name: CodeQL
+# Static analysis of the workflows, the Python scripts and the Rust code. The default setup of code
+# scanning does not take Rust, so this file does its work and the default setup stays off. See
+# docs/operations/supply-chain.md.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      # For now, so that the results can be read before the merge; taken out before it, with the
+      # paths, `upload` and the artifact below.
+      - release-0.4.3
+    paths:
+      - .github/workflows/codeql.yml
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+defaults:
+  run:
+    shell: bash
+permissions:
+  contents: read
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language:
+          - actions
+          - python
+          - rust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        if: matrix.language == 'rust'
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+          upload: never
+          output: codeql-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: codeql-${{ matrix.language }}
+          path: codeql-results

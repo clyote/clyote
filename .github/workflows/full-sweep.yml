@@ -77,7 +77,7 @@ jobs:
       CLYOTE_TEST_POSTGRES_DISPOSABLE: '1'
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: clyote_test
           POSTGRES_USER: clyote_test
@@ -103,7 +103,7 @@ jobs:
         # connects as `postgres` to the database `postgres`.
         run: |
           docker run --detach --rm --name clyote-postgres-cdc --env POSTGRES_PASSWORD=clyote-cdc-test \
-            --publish 127.0.0.1:55432:5432 postgres:17-alpine -c wal_level=logical -c max_replication_slots=4 -c max_wal_senders=4 >/dev/null
+            --publish 127.0.0.1:55432:5432 postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 -c wal_level=logical -c max_replication_slots=4 -c max_wal_senders=4 >/dev/null
           for _ in $(seq 1 60); do
             # Over TCP: the temporary server of the first start listens on its socket only.
             if docker exec clyote-postgres-cdc pg_isready --host=127.0.0.1 --username=postgres >/dev/null 2>&1; then exit 0; fi
@@ -145,7 +145,7 @@ jobs:
       CLYOTE_TEST_MYSQL_PASSWORD: clyote-test
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
         env:
           MYSQL_ROOT_PASSWORD: clyote-test
           # The empty database the operator tests (serve, status, history) name.
@@ -224,7 +224,7 @@ jobs:
       clickhouse:
         # The tag dev/scripts/benchmarks/run-db-container-conformance.sh uses. The `default` user has
         # no password and may be reached from outside the container, which the test expects.
-        image: clickhouse/clickhouse-server:25.8
+        image: clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
         env:
           CLICKHOUSE_SKIP_USER_SETUP: '1'
         ports:

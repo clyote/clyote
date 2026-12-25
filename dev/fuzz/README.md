@@ -24,8 +24,10 @@ rustup toolchain install nightly
 
 ## Run
 
+From the root of the repository:
+
 ```sh
-cargo +nightly fuzz run template -- -max_total_time=600
+cargo +nightly fuzz run --fuzz-dir dev/fuzz template -- -max_total_time=600
 ```
 
 Replace `template` with `strict_json`, `document` or `manifest` for the other targets.
@@ -35,7 +37,7 @@ binding. For a bounded smoke run without modifying the checked-in corpus:
 ```sh
 corpus=$(mktemp -d)
 cp dev/fuzz/corpus/manifest/* "$corpus/"
-cargo +nightly fuzz run manifest "$corpus" -- -runs=1000
+cargo +nightly fuzz run --fuzz-dir dev/fuzz manifest "$corpus" -- -runs=1000
 ```
 
 ## Crashes
@@ -48,6 +50,8 @@ A crash writes its input to `dev/fuzz/artifacts/<target>/`. To turn it into a re
 
 ## Corpus
 
-Seed inputs in `dev/fuzz/corpus/<target>/` are committed. Newly discovered inputs stay local: keep them out of git, or minimize them with `cargo +nightly fuzz cmin <target>` before committing.
+Seed inputs in `dev/fuzz/corpus/<target>/` are committed. Newly discovered inputs stay local: keep them out of git, or minimize them with `cargo +nightly fuzz cmin --fuzz-dir dev/fuzz <target>` before committing.
 
-CI does not run the fuzzers.
+## In CI
+
+The job `fuzz` of `.github/workflows/supply-chain.yml` runs each target for five minutes with its committed corpus, on the weekly run and on a run by hand, never on a pull request or a push. A crash fails the job, and its input is kept as the artifact `fuzz-crashes`. The workflow pins `cargo-fuzz` by version and the nightly toolchain by date. Name a new target in that job; `workflow_policy.rs` fails until you do.

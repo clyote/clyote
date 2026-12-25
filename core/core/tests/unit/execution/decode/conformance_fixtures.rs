@@ -200,6 +200,40 @@ fn incremental_csv_keeps_the_strict_grammar_across_read_boundaries() {
 }
 
 #[test]
+fn a_byte_order_mark_is_no_part_of_a_csv_answer() {
+    use flate2::{Compression, write::GzEncoder};
+    use std::io::Write;
+    let csv = json_decoder(&serde_json::json!({"decoder": {"type":"CsvDecode"}})).unwrap();
+    let gzipped = json_decoder(&serde_json::json!({"decoder": {
+        "type":"GzipDecode", "decoder":{"type":"CsvDecode"}
+    }}))
+    .unwrap();
+    let marked = "\u{feff}\"id\",name\n1,\u{feff}a\n".as_bytes();
+    let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
+    gzip.write_all(marked).unwrap();
+    let gzip = gzip.finish().unwrap();
+    // A mark inside the answer is text and stays.
+    let expected = vec![serde_json::json!({"id":"1","name":"\u{feff}a"})];
+    for (decoder, body) in [(&csv, marked), (&gzipped, gzip.as_slice())] {
+        assert_eq!(
+            decoder.decode(body, 10, 1024, &mut 0).unwrap(),
+            Value::Array(expected.clone())
+        );
+        // One byte for each read, so the mark arrives in pieces.
+        assert_eq!(each(decoder, body, 10, 1024, 1024).unwrap(), expected);
+    }
+    let only = "\u{feff}".as_bytes();
+    assert_eq!(
+        csv.decode(only, 10, 1024, &mut 0).unwrap(),
+        serde_json::json!([])
+    );
+    assert_eq!(
+        each(&csv, only, 10, 1024, 1024).unwrap(),
+        Vec::<Value>::new()
+    );
+}
+
+#[test]
 fn an_indivisible_oversized_record_is_refused_by_every_incremental_decoder() {
     let wide = "x".repeat(4096);
     for (decoder, body) in [
