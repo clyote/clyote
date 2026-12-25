@@ -58,8 +58,8 @@ pub fn config_root() -> PathBuf {
     crate::home::config_root()
 }
 
-/// The folders of the configuration directory whose `.env` a command may read: the directory, and
-/// the former one while its file still counts.
+/// The folders whose `.env` is masked as that of the configuration directory: see
+/// [`Folders::env_folders`].
 #[must_use]
 pub fn config_env_folders() -> Vec<PathBuf> {
     Folders::of_process().env_folders()
@@ -208,7 +208,6 @@ fn held(name: &str) -> Option<String> {
     let folder = state.folder.clone()?;
     if state.read.as_ref().is_none_or(|(read, _)| *read != folder) {
         let values = load(&folder.join(FILE));
-        crate::home::say_former_env(&folder);
         state.read = Some((folder, values));
     }
     state.read.as_ref()?.1.get(name).cloned()

@@ -519,25 +519,3 @@ fn removal_keeps_the_version_that_what_a_current_run_wrote_needs() {
     assert_eq!(restored.status, RunIndexStatus::Indexed);
     decode_pointer(&store.objects["pipelines/conn/commit-pointer.json"].bytes).unwrap();
 }
-
-#[test]
-fn a_pointer_that_an_index_removal_lowered_to_version_8_is_read_again() {
-    let mut store = MemoryStore::default();
-    commit_as_a_current_run_does(&mut store, "one-run");
-    let written = pointer_of(&store);
-    // A lowered pointer: everything it held, at version 8.
-    let mut lowered = written.clone();
-    lowered.schema_version = POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE;
-    put_pointer(&mut store, &lowered);
-    assert!(lowered.has_valid_schema_version());
-    assert_eq!(pointer_of(&store), written);
-    // The next run goes on and stores the version its content needs.
-    commit_as_a_current_run_does(&mut store, "next");
-    let stored: CommitPointer =
-        serde_json::from_slice(&store.objects["pipelines/conn/commit-pointer.json"].bytes).unwrap();
-    assert_eq!(stored.schema_version, POINTER_SCHEMA_VERSION_LOADED_AT);
-    // Version 7 never held these fields by any path, and stays refused.
-    let mut seven = written;
-    seven.schema_version = POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE - 1;
-    assert!(decode_pointer(&serde_json::to_vec(&seven).unwrap()).is_err());
-}

@@ -24,7 +24,7 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use clyote_core::product;
-use clyote_runtime::cli::{self as bootstrap, REASON_DUCKDB_PATH, REASON_PIPELINE_ID, RemovedFlag};
+use clyote_runtime::cli as bootstrap;
 use clyote_runtime::panic_hook;
 use clyote_runtime::telemetry::{CommandTelemetry, observed};
 use commands::attachments::AttachmentsArgs;
@@ -64,7 +64,7 @@ enum Command {
     /// Inventory attachment metadata, or copy it with `sync`, from one pinned committed stream.
     Attachments(AttachmentsArgs),
     /// Export committed parts to a directory, or decode committed rows as JSON Lines.
-    // `clyote export` runs it. A person who types it is answered with that name.
+    // `clyote export` runs it; a person does not type it.
     #[command(hide = true)]
     Export(ExportArgs),
     /// Finish the flat parts publication of a `layout: flat_parts` pipeline; --prune deletes stray names.
@@ -212,41 +212,6 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["help"], CommandTelemetry::Skipped),
 ];
 
-/// The flags that `--pipeline` replaced, each refused with its replacement and the help of its
-/// command (`clyote_runtime::cli::parse_cli`).
-const REMOVED_FLAGS: &[RemovedFlag] = &[
-    RemovedFlag {
-        path: &["history", "audit"],
-        flag: "--pipeline-id",
-        reason: REASON_PIPELINE_ID,
-    },
-    RemovedFlag {
-        path: &["history", "audit"],
-        flag: "--database",
-        reason: REASON_DUCKDB_PATH,
-    },
-    RemovedFlag {
-        path: &["history", "index"],
-        flag: "--pipeline-id",
-        reason: REASON_PIPELINE_ID,
-    },
-    RemovedFlag {
-        path: &["history", "index"],
-        flag: "--database",
-        reason: REASON_DUCKDB_PATH,
-    },
-    RemovedFlag {
-        path: &["attachments", "inventory"],
-        flag: "--pipeline-id",
-        reason: REASON_PIPELINE_ID,
-    },
-    RemovedFlag {
-        path: &["attachments", "sync"],
-        flag: "--pipeline-id",
-        reason: REASON_PIPELINE_ID,
-    },
-];
-
 /// Run `clyote ops` with `args`, the program name first. It is the whole of a process: it installs
 /// the panic hook, settles the log level and starts the telemetry, each of which a process has once.
 pub fn run(args: Vec<OsString>) -> ExitCode {
@@ -254,7 +219,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     panic_hook::install();
     let args = bootstrap::named(args, product::command::OPS);
     register::register_destinations();
-    let cli = match bootstrap::parse_cli::<Cli>(REMOVED_FLAGS, &args) {
+    let cli = match bootstrap::parse_cli::<Cli>(&args) {
         Ok(cli) => cli,
         Err(code) => return code,
     };

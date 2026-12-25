@@ -60,24 +60,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read from it, and any other type is refused before a client is built",
-          "deprecated": true
-        },
-        {
-          "long": "--stream",
-          "value_name": "STREAM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stream: its name, or `namespace/name` for a stream with a namespace",
-          "deprecated": true
-        },
-        {
           "long": "--pointer-generation",
           "value_name": "POINTER_GENERATION",
           "value_type": "integer",
@@ -154,15 +136,6 @@
           "help": "Estimated total workspace, divided among decoding, inventory, retained summaries and output (not an RSS limit)"
         },
         {
-          "long": "--memory-bytes",
-          "value_name": "FORMER_MEMORY_BYTES",
-          "value_type": "integer",
-          "required": false,
-          "repeatable": false,
-          "help": "The former name of --memory-limit-bytes",
-          "deprecated": true
-        },
-        {
           "long": "--max-summary-bytes",
           "value_name": "MAX_SUMMARY_BYTES",
           "value_type": "integer",
@@ -182,14 +155,6 @@
         }
       ],
       "conflicts": [
-        [
-          "--memory-bytes",
-          "--memory-limit-bytes"
-        ],
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"
@@ -231,24 +196,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read from it, and any other type is refused before a client is built",
-          "deprecated": true
-        },
-        {
-          "long": "--stream",
-          "value_name": "STREAM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stream: its name, or `namespace/name` for a stream with a namespace",
-          "deprecated": true
-        },
-        {
           "long": "--pointer-generation",
           "value_name": "POINTER_GENERATION",
           "value_type": "integer",
@@ -323,15 +270,6 @@
           "required": false,
           "repeatable": false,
           "help": "Estimated total workspace, divided among decoding, inventory, retained summaries and output (not an RSS limit)"
-        },
-        {
-          "long": "--memory-bytes",
-          "value_name": "FORMER_MEMORY_BYTES",
-          "value_type": "integer",
-          "required": false,
-          "repeatable": false,
-          "help": "The former name of --memory-limit-bytes",
-          "deprecated": true
         },
         {
           "long": "--max-summary-bytes",
@@ -405,14 +343,6 @@
       ],
       "conflicts": [
         [
-          "--memory-bytes",
-          "--memory-limit-bytes"
-        ],
-        [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--select",
           "name"
         ]
@@ -450,15 +380,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it",
-          "deprecated": true
         },
         {
           "long": "--prune",
@@ -508,10 +429,6 @@
       ],
       "conflicts": [
         [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--select",
           "name"
         ]
@@ -546,15 +463,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix cleaned come from it and the documents it links",
-          "deprecated": true
         },
         {
           "long": "--plan",
@@ -653,10 +561,6 @@
           "--timeout-seconds"
         ],
         [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--plan",
           "--yes"
         ],
@@ -698,15 +602,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline whose destination holds the run history",
-          "deprecated": true
-        },
-        {
           "long": "--timeout-seconds",
           "value_name": "TIMEOUT_SECONDS",
           "value_type": "integer",
@@ -724,10 +619,6 @@
         }
       ],
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"
@@ -767,15 +658,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline whose destination holds the run history",
-          "deprecated": true
         },
         {
           "long": "--plan",
@@ -864,10 +746,6 @@
           "--remove"
         ],
         [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--plan",
           "--yes"
         ],
@@ -910,15 +788,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination",
-          "deprecated": true
-        },
-        {
           "long": "--retain-snapshots",
           "value_name": "RETAIN_SNAPSHOTS",
           "value_type": "integer",
@@ -945,10 +814,6 @@
         }
       ],
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--plan",
           "--yes"
@@ -990,15 +855,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline whose destination is migrated",
-          "deprecated": true
-        },
-        {
           "long": "--plan",
           "value_type": "boolean",
           "required": false,
@@ -1030,10 +886,6 @@
         }
       ],
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--plan",
           "--yes"
@@ -1075,15 +927,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it",
-          "deprecated": true
-        },
-        {
           "long": "--plan",
           "value_type": "boolean",
           "required": false,
@@ -1112,15 +955,6 @@
           "required": false,
           "repeatable": false,
           "help": "With --from-plan: rewrite without asking. Needed without a terminal"
-        },
-        {
-          "long": "--stream",
-          "value_name": "STREAM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The selected stream: its name, or `namespace/name` for a stream with a namespace",
-          "deprecated": true
         },
         {
           "long": "--max-objects",
@@ -1166,15 +1000,6 @@
           "required": false,
           "repeatable": false,
           "help": "Maximum retained memory for decoding and output buffers"
-        },
-        {
-          "long": "--memory-bytes",
-          "value_name": "FORMER_MEMORY_BYTES",
-          "value_type": "integer",
-          "required": false,
-          "repeatable": false,
-          "help": "The former name of --memory-limit-bytes",
-          "deprecated": true
         },
         {
           "long": "--max-output-objects",
@@ -1225,10 +1050,6 @@
         ],
         [
           "--from-plan",
-          "--memory-bytes"
-        ],
-        [
-          "--from-plan",
           "--memory-limit-bytes"
         ],
         [
@@ -1237,19 +1058,7 @@
         ],
         [
           "--from-plan",
-          "--stream"
-        ],
-        [
-          "--from-plan",
           "--timeout-seconds"
-        ],
-        [
-          "--memory-bytes",
-          "--memory-limit-bytes"
-        ],
-        [
-          "--pipeline",
-          "name"
         ],
         [
           "--plan",

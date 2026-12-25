@@ -248,7 +248,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     {
         return code;
     }
-    let cli = match bootstrap::parse_cli::<Cli>(&[], &args) {
+    let cli = match bootstrap::parse_cli::<Cli>(&args) {
         Ok(cli) => cli,
         Err(code) => return code,
     };

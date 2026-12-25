@@ -97,25 +97,6 @@ fn local_cli_persists_output_reuses_run_and_inspects_control_without_cloud() {
         serde_json::from_slice::<Value>(&status.stdout).unwrap()["state"],
         "succeeded"
     );
-    let history = bounded_output(
-        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args([
-                "history",
-                "audit",
-                "--pipeline-id",
-                "postman-hardening",
-                "--database",
-            ])
-            .arg(fixture.dir.join("data.duckdb"))
-            .arg("--json"),
-    );
-    // `history` is an old name here; `clyote ops history` owns the audit.
-    assert_eq!(history.status.code(), Some(64));
-    assert!(
-        safe_output(&history).contains("`history` is now `ops history`"),
-        "{}",
-        safe_output(&history)
-    );
 }
 
 #[cfg(not(feature = "gcs"))]
@@ -134,12 +115,6 @@ fn local_cli_rejects_cloud_control_and_missing_secrets_before_effects() {
             2,
             "CLY-CONFIGURATION-INVALID",
         ),
-        // `history` and `gc` are old names: each is refused with the new one before any effect.
-        (
-            vec!["history", "audit", "--pipeline", "pipeline.yaml", "--json"],
-            64,
-            "`history` is now `ops history`",
-        ),
         (
             vec![
                 "reset",
@@ -153,7 +128,6 @@ fn local_cli_rejects_cloud_control_and_missing_secrets_before_effects() {
             2,
             "CLY-CONFIGURATION-INVALID",
         ),
-        (vec!["gc", "--json"], 64, "`gc` is now `ops clean`"),
     ] {
         let output = bounded_output(Command::new(env!("CARGO_BIN_EXE_clyote-extract")).args(&args));
         assert_eq!(output.status.code(), Some(code), "{args:?}");

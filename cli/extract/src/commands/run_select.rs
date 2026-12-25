@@ -1,21 +1,20 @@
-//! Which pipelines and parts one `clyote run` runs: `-s`, the position, `--all`, and the former
-//! `--stage` and `--step`. Several pipelines run one after the other, each in its own process, so
-//! that each has its own run ID, idempotency key, report and exit status.
+//! Which pipelines and parts one `clyote run` runs: `-s`, the position, `--all` and `--stage`.
+//! Several pipelines run one after the other, each in its own process, so that each has its own
+//! run ID, idempotency key, report and exit status.
 
 use std::ffi::OsString;
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
 use clyote_core::execution::CancellationPort;
-use clyote_core::transform::Tool;
 use clyote_runtime::cancellation::SignalCancellation;
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_CANCELLED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{
-    self, Chosen, Part, PipelineName, Places, Refused, say_old, say_other_kind, shell_word,
+    self, Chosen, Part, PipelineName, Places, Refused, say_other_kind, shell_word,
 };
 
-use super::run::{RunArgs, RunStep};
+use super::run::RunArgs;
 
 const CLI: &str = clyote_core::product::command::CLI;
 
@@ -23,24 +22,21 @@ const CLI: &str = clyote_core::product::command::CLI;
 /// a refusal, or the runs of several pipelines.
 pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), ExitCode> {
     let json = args.json;
-    let former = args
-        .pipeline
-        .as_ref()
-        .map(|path| path.display().to_string());
-    if former.is_some() && !name.selector.select.is_empty() {
+    let by_option = args.pipeline.is_some();
+    if by_option && !name.selector.select.is_empty() {
         return Err(said(
             "`--pipeline` and `-s` both name the pipeline: give one.",
             json,
         ));
     }
-    let places = if former.is_some() {
+    let places = if by_option {
         Places::local()
     } else if args.all {
         Places::of_values(&[], json)?
     } else {
         Places::of_values(&name.values(), json)?
     };
-    let values = if former.is_some() {
+    let values = if by_option {
         Vec::new()
     } else if args.all {
         places.pipelines().into_keys().collect()
@@ -78,40 +74,16 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
         args.pipeline = Some(one.path);
         args.parts = one.parts.into_iter().map(|(part, _)| part).collect();
     }
-    let shown = args
-        .pipeline
-        .as_deref()
-        .map_or_else(|| "PIPELINE".to_owned(), pipeline_arg::shown);
-    if let Some(former) = former {
-        say_old(
-            &format!("--pipeline {former}"),
-            &format!("-s {shown}"),
-            json,
-        );
-    }
-    former_part(args, &shown)?;
+    stage_part(args)?;
     if let Some(path) = args.pipeline.as_deref() {
         say_other_kind(path, "run", json);
     }
     Ok(())
 }
 
-/// Turns `--stage` or `--step` into the part it names.
-fn former_part(args: &mut RunArgs, shown: &str) -> Result<(), ExitCode> {
-    let (option, word, part) = if let Some(stage) = args.stage.take() {
-        (
-            format!("--stage {stage}"),
-            stage.clone(),
-            Part::Stage(stage),
-        )
-    } else if let Some(step) = args.step.take() {
-        let (word, part) = match step {
-            RunStep::Extract => ("extract", Part::Extract),
-            RunStep::Transform => ("transform", Part::Tool(Tool::Transform)),
-            RunStep::Enrich => ("enrich", Part::Tool(Tool::Enrich)),
-        };
-        (format!("--step {word}"), word.to_owned(), part)
-    } else {
+/// Turns `--stage` into the part it names.
+fn stage_part(args: &mut RunArgs) -> Result<(), ExitCode> {
+    let Some(stage) = args.stage.take() else {
         return Ok(());
     };
     if !args.parts.is_empty() {
@@ -120,8 +92,7 @@ fn former_part(args: &mut RunArgs, shown: &str) -> Result<(), ExitCode> {
             args.json,
         ));
     }
-    say_old(&option, &format!("-s {shown}.{word}"), args.json);
-    args.parts.push(part);
+    args.parts.push(Part::Stage(stage));
     Ok(())
 }
 
@@ -161,9 +132,9 @@ fn several(chosen: &[Chosen], args: &RunArgs) -> ExitCode {
             json,
         );
     }
-    if args.stage.is_some() || args.step.is_some() || !args.backfill.is_empty() {
+    if args.stage.is_some() || !args.backfill.is_empty() {
         return said(
-            "`--stage`, `--step` and `--backfill` work on one pipeline: name the parts with `-s`.",
+            "`--stage` and `--backfill` work on one pipeline: name the parts with `-s`.",
             json,
         );
     }

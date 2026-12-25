@@ -54,7 +54,7 @@ struct ConfigArgs {
     #[arg(long, value_name = "N", conflicts_with = "dir")]
     version: Option<u64>,
     /// Say what would change against the current version, and write nothing.
-    #[arg(long, alias = "dry-run", conflicts_with = "yes")]
+    #[arg(long, conflicts_with = "yes")]
     plan: bool,
     /// Publish without asking. Needed without a terminal.
     #[arg(long)]

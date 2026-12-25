@@ -746,7 +746,6 @@ fn a_download_of_a_published_manifest_takes_no_flag_it_would_ignore() {
         &["--auth-param", "key"],
         &["--documentation", "docs.md"],
         &["--out", "manifest.yaml"],
-        &["--report-json"],
     ] {
         let argv = ["create", "orders", "--from-registry"].iter().chain(flag);
         let Err(error) = Command::try_parse_from(argv) else {

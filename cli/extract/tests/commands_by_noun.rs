@@ -1,6 +1,6 @@
 //! The commands that list and show manifests, destinations and pipelines (`list manifests`,
-//! `show manifest`, `list destinations`, `show destination`, `list pipelines`), and the old names
-//! that are refused with the new one. Golden text and `--json` of each reading command.
+//! `show manifest`, `list destinations`, `show destination`, `list pipelines`). Golden text and
+//! `--json` of each reading command.
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -578,68 +578,6 @@ fn an_unknown_destination_id_is_refused_with_the_code() {
         "{}",
         stderr(&output)
     );
-}
-
-/// One refusal test per removed command: exit 64 and the new name, with nothing run.
-#[test]
-fn removed_commands_leave_a_stub_that_names_the_new_path() {
-    let empty = Scratch::new("removed");
-    let cases: &[(&[&str], &str, &str, &str)] = &[
-        (
-            &["destination", "spec", "--type", "gcs"],
-            "destination spec",
-            "show destination",
-            "show destination",
-        ),
-        (
-            &["manifest", "config-schema", "--source", "manifest.yaml"],
-            "manifest config-schema",
-            "show manifest",
-            "show manifest",
-        ),
-        (
-            &["init", "--source", "pokeapi", "--destination", "local"],
-            "init",
-            "create pipeline",
-            "create pipeline",
-        ),
-        (
-            &["read", "--source", "manifest.yaml", "--stream", "items"],
-            "read",
-            "sample --all",
-            "sample",
-        ),
-        (
-            &["read", "--source", "official:pokeapi"],
-            "read",
-            "sample --all",
-            "sample",
-        ),
-        (
-            &["destination", "check", "--destination", "destination.yaml"],
-            "destination check",
-            "check",
-            "check",
-        ),
-        (
-            &["init", "--list-sources"],
-            "init",
-            "create pipeline",
-            "create pipeline",
-        ),
-    ];
-    for (args, old, new, help) in cases {
-        let output = clyote(&empty.0, args);
-        assert_eq!(output.status.code(), Some(64), "{args:?}");
-        assert_eq!(
-            stderr(&output),
-            format!(
-                "error: `{old}` is now `{new}`\n\nRun 'clyote help {help}' for its arguments.\n"
-            ),
-            "{args:?}"
-        );
-        assert_eq!(stdout(&output), "", "{args:?}");
-    }
 }
 
 /// A bundle with one Pipeline that parses and one that does not.

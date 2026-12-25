@@ -69,8 +69,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. `clyote reset state pipeline --start-over` starts the whole Pipeline over after its control records moved or were lost. | the state |
 
 The project is the directory `--dir` names, default the current directory, with `manifests/` and
-`pipelines/` as its children. An old command name, such as `pipeline create` or `dry-run`, is refused
-with exit code 64 and the command that replaces it.
+`pipelines/` as its children.
 
 ## Config location
 
@@ -155,16 +154,6 @@ pipeline prints it, then one line for each that did not run:
 {"pipeline": "customers", "status": "not_run"}
 ```
 
-### Former options
-
-`--stage NAME`, `--step STEP`, `--stream NAME` and `--pipeline FILE` still run where a command took them, and
-print one line on standard error with the new form. They are left out of the help, `clyote help --json` marks
-them as deprecated, and they go away in a later release. `create stage`, `remove stage`, `show run`,
-`detect pagination` and `infer schema` keep `--pipeline`, since their argument names something else.
-
-The other commands take only a pipeline; given another kind they say which kind the file is. With several
-pipelines and no name, a command says once which there are.
-
 ## `clyote validate`
 
 The word after `validate` says what is checked. A value that is a file is checked as that kind.
@@ -197,10 +186,6 @@ pipeline and no manifest is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.
 
 `report` is the document the command with the word prints. `diagnostics` is there for one that does not
 load, and `failed_stage` names a stage its tool refused.
-
-The form without the word, `clyote validate <name|file>`, still runs: a name is a pipeline, and a file is read by
-its `kind`. It prints one line on standard error with the new form; with `--json`, only after a success.
-It goes away in a later release.
 
 ## Commands of the other surfaces
 
@@ -693,9 +678,7 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
 
 An `env:NAME` reference takes the variable `NAME` of the process. When the process has none, a command
 takes `NAME` from the `.env` of the project: the folder that holds `pipelines/`, or the configuration
-directory for a Pipeline kept there, such as `~/.clyote/.env`. While `~/.clyote` has no `.env`, the one of
-the former folder `~/.config/clyote` (or `$XDG_CONFIG_HOME/clyote`) is still read, with a line on stderr
-that says how to move it.
+directory for a Pipeline kept there, such as `~/.clyote/.env`.
 
 - One `NAME=value` a line. A value may be in `"` or `'`; a line or what follows a space and `#` is a comment.
   Nothing is expanded. A line of another shape is ignored, with a warning that gives its number.

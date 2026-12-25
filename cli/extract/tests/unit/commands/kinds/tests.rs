@@ -57,10 +57,6 @@ fn kinds_of(words: &str, arguments: &[Value]) -> BTreeSet<&'static str> {
         }
     }
     for argument in arguments {
-        // A hidden `--stage` still says that the command takes a stage, now as PIPELINE.STAGE.
-        if argument["deprecated"] == true && argument["long"] != "--stage" {
-            continue;
-        }
         let positional = argument["positional"].is_string();
         let named = match argument["long"].as_str() {
             Some("--pipeline") => Some("pipeline"),

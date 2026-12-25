@@ -1,7 +1,7 @@
 //! A run and its stages as a collector receives them: one trace.
 
-use super::Bundle;
 use super::otlp::{self, Receiver};
+use super::{Bundle, ENRICH, EXTRACT, TRANSFORM};
 
 /// The trace and the span that a scheduler hands each of its tasks.
 const TRACE: u128 = 0x0af7_6519_16cd_43dd_8448_eb21_1c80_319c;
@@ -15,13 +15,10 @@ const STAGES: [(&str, &str); 2] = [
 
 /// `clyote run` over the bundle's Pipeline with `more`, under [`PARENT`] when `parent` says so.
 fn command(bundle: &Bundle, more: &[&str], parent: bool) -> std::process::Command {
-    let mut args = vec![
-        "run",
-        "--idempotency-key",
-        "traced",
-        "--pipeline",
-        "pipelines/items/pipeline.yaml",
-    ];
+    let mut args = vec!["run", "--idempotency-key", "traced"];
+    if !more.contains(&"-s") {
+        args.extend(["--pipeline", "pipelines/items/pipeline.yaml"]);
+    }
     args.extend(more);
     let mut command = bundle.command(&args);
     otlp::clean_environment(&mut command);
@@ -76,13 +73,9 @@ fn a_received_parent_holds_the_run_and_its_stages() {
 fn steps_started_with_one_parent_are_one_trace() {
     let bundle = Bundle::new("trace-steps", "SELECT id, name FROM items", "string", "");
     let steps: [(&[&str], &str, &str); 3] = [
-        (&["--step", "extract"], "clyote", "clyote.run"),
-        (&["--step", "transform"], STAGES[0].0, STAGES[0].1),
-        (
-            &["--step", "enrich", "--with-enrich"],
-            STAGES[1].0,
-            STAGES[1].1,
-        ),
+        (&["-s", EXTRACT], "clyote", "clyote.run"),
+        (&["-s", TRANSFORM], STAGES[0].0, STAGES[0].1),
+        (&["-s", ENRICH, "--with-enrich"], STAGES[1].0, STAGES[1].1),
     ];
     for (more, service, name) in steps {
         let receiver = traced(&bundle, more, true);

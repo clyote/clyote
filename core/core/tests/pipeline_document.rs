@@ -163,42 +163,18 @@ fn refused_with(path: &Path, code: &str, document: &str, pointer: &str) {
     );
 }
 
-/// A document of `kind: source` or `kind: destination` is no longer a document of its own: given as
-/// the Pipeline, or embedded in a block, it is refused with a diagnostic that says what to do.
+/// A document of any kind but `pipeline`, given as the Pipeline, is refused with one diagnostic.
 #[test]
-fn the_retired_kinds_are_refused_with_what_to_do() {
+fn a_document_of_another_kind_is_refused() {
     common::register_objects();
     let scratch = Scratch::new();
-    write_manifest(&scratch.0, "pokeapi");
-    for (kind, block) in [
-        ("source", "source and destination blocks"),
-        ("destination", "source and destination blocks"),
-    ] {
+    for kind in ["source", "destination", "widget"] {
         let document = serde_json::json!({"api_version": "clyote/v1", "kind": kind, "id": "x"});
         let path = write_pipeline(&scratch.0, &format!("pipelines/{kind}.yaml"), &document);
         let failure = load_pipeline(&path, LoadScope::All, None).err().unwrap();
         assert_eq!(failure.0.len(), 1, "{failure:?}");
-        let diagnostic = &failure.0[0];
-        assert_eq!(diagnostic.code, "CLY-DOCUMENT-KIND-RETIRED");
-        assert_eq!(diagnostic.path, "/kind");
-        assert!(
-            diagnostic.message.contains(block)
-                && diagnostic.message.contains("manifest by id")
-                && diagnostic.message.contains("clyote create pipeline"),
-            "{}",
-            diagnostic.message
-        );
-
-        // The same document embedded where the block goes.
-        let mut embedded = pipeline_json();
-        embedded[kind] = serde_json::json!({"api_version": "clyote/v1", "kind": kind, "id": "x"});
-        let path = write_pipeline(&scratch.0, "pipelines/embedded.yaml", &embedded);
-        refused_with(
-            &path,
-            "CLY-DOCUMENT-KIND-RETIRED",
-            "pipeline",
-            &format!("/{kind}/kind"),
-        );
+        assert_eq!(failure.0[0].code, "CLY-DOCUMENT-KIND-INVALID");
+        assert_eq!(failure.0[0].path, "/kind");
     }
 }
 
@@ -344,10 +320,9 @@ fn missing_and_misplaced_ids_are_refused_where_they_are_written() {
     load_pipeline(&at(&both), LoadScope::All, None).expect("the slot says which catalog is read");
 }
 
-/// A file name where a block belongs is the link of the retired three-document form: it is
-/// refused where it is written, beside a block or not.
+/// A file name where a block belongs is refused where it is written, beside a block or not.
 #[test]
-fn a_string_link_is_refused_as_the_retired_form() {
+fn a_file_name_where_a_block_belongs_is_refused() {
     common::register_objects();
     let scratch = Scratch::new();
     write_manifest(&scratch.0, "pokeapi");
@@ -356,7 +331,7 @@ fn a_string_link_is_refused_as_the_retired_form() {
     let path = write_pipeline(&scratch.0, "pipelines/c.yaml", &mixed);
     refused_with(
         &path,
-        "CLY-DOCUMENT-KIND-RETIRED",
+        "CLY-DOCUMENT-FIELD-MISPLACED",
         "pipeline",
         "/destination",
     );

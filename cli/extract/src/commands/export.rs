@@ -13,8 +13,7 @@ pub(crate) struct ExportArgs {
     /// The Pipeline document, as `run` takes it.
     #[arg(long, value_name = "PATH", hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
-    /// One table of a stage, beside PIPELINE.STAGE; alone, the former way to write
-    /// PIPELINE.STREAM.
+    /// One table of a stage, beside PIPELINE.STAGE; alone, the same as PIPELINE.STREAM.
     #[arg(long, value_name = "STREAM")]
     pub(crate) stream: Option<String>,
     /// Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams.

@@ -314,7 +314,7 @@ fn read(
 }
 
 impl Looked {
-    /// For each stream looked at, what was found, as `--report-json` says it.
+    /// For each stream looked at, what was found, as `--json` says it.
     pub(crate) fn report(&self) -> Value {
         self.streams
             .iter()

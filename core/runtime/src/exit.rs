@@ -28,7 +28,7 @@ pub const EXIT_USAGE: u8 = 64;
 ///
 /// Use this for a command surface that exposes the `help` subcommand wired through
 /// `clyote_runtime::help`. The four command line tools parse through [`crate::cli::parse_cli`],
-/// which also refuses a removed flag with its replacement.
+/// which also words a refusal for whoever reads it.
 pub fn parse_cli_from_with_help<C: clap::Parser>(args: &[OsString]) -> Result<C, ExitCode> {
     C::try_parse_from(args).map_err(|error| {
         let cmd = C::command();

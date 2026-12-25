@@ -11,24 +11,25 @@ be built is skipped and counted, not retried, and a publication never fails the 
 
 ## Configuration reference
 
-The block sits in the Pipeline document's `output` block, beside `write_mode` and `schema`:
+The block sits in the Pipeline document's `extract.output` block, beside `write_mode` and `schema`:
 which events a committed run publishes belongs to the pipeline, not to the destination's
 storage settings.
 
 ```yaml
 # pipeline.yaml
-output:
-  write_mode: append_deduped
-  schema:
-    type: object
-  events:
-    topic: projects/example-project/topics/call-events
-    source: urn:clyote:example-org:pipelines:example-pipeline
-    key: "{{ record['call_id'] }}"
-    condition: "{{ record['direction'] == 'inbound' }}"
-    ordering: false
-    attributes:
-      direction: "{{ record['direction'] }}"
+extract:
+  output:
+    write_mode: append_deduped
+    schema:
+      type: object
+    events:
+      topic: projects/example-project/topics/call-events
+      source: urn:clyote:example-org:pipelines:example-pipeline
+      key: "{{ record['call_id'] }}"
+      condition: "{{ record['direction'] == 'inbound' }}"
+      ordering: false
+      attributes:
+        direction: "{{ record['direction'] }}"
 ```
 
 The fields are:

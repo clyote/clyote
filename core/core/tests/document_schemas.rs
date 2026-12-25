@@ -484,7 +484,7 @@ fn schema_and_loader_agree_on_placement_errors() {
         (
             "linked-source",
             stage("linked-source", "source: source.yaml\n", DESTINATION, ""),
-            "CLY-DOCUMENT-KIND-RETIRED",
+            "CLY-DOCUMENT-FIELD-MISPLACED",
             "/source",
         ),
     ];
@@ -687,7 +687,7 @@ fn invalid_files_blocks_are_rejected_by_the_schema() {
     }
 }
 
-/// A serve project the loader accepts, by the rules of `clyote validate <serve project>`.
+/// A serve project the loader accepts, by the rules of `clyote validate project`.
 fn serve_document() -> Value {
     json!({
         "api_version": "clyote/v1",

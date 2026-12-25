@@ -1,15 +1,16 @@
 # Binding an incremental cursor to a source
 
-Set the optional `source_identity` field on a Pipeline document to a stable,
-non-secret label for the logical source, tenant, or region that the pipeline
+Set the optional `source_identity` field under `extract` in a Pipeline document to
+a stable, non-secret label for the logical source, tenant, or region that the pipeline
 reads:
 
 ```yaml
 id: orders-prod
-source_identity: tenant-a/usw2
-streams:
-  - name: orders
-    sync_mode: incremental
+extract:
+  source_identity: tenant-a/usw2
+  streams:
+    - name: orders
+      sync_mode: incremental
 ```
 
 ## Format and secret rule

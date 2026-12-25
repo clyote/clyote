@@ -193,15 +193,6 @@ fn help_json_subtree_filtering_and_unknown_help_path() {
         "stderr: {}",
         stderr(&unknown_verb)
     );
-
-    // An old name has no help of its own: the refusal says the new one.
-    let old = clyote(&["help", "gc"]);
-    assert_eq!(old.status.code(), Some(64));
-    assert!(
-        stderr(&old).contains("`gc` is now `ops clean`"),
-        "stderr: {}",
-        stderr(&old)
-    );
 }
 
 #[test]

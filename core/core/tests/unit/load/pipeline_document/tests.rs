@@ -177,7 +177,7 @@ fn an_official_manifest_name_is_not_an_id() {
 }
 
 #[test]
-fn embedded_documents_are_refused_as_retired_kinds() {
+fn an_embedded_document_is_not_a_block() {
     register();
     let directory = std::env::temp_dir().join(format!(
         "clyote-inline-documents-{}-{}",
@@ -214,15 +214,11 @@ fn embedded_documents_are_refused_as_retired_kinds() {
             .err()
             .expect("an embedded document is not a block")
             .0;
-        // An embedded Source or Destination document is the retired kind, written where the block
-        // goes: refused with what to do instead.
-        let found: Vec<(&str, String)> = errors
-            .iter()
-            .map(|error| (error.code, error.path.clone()))
-            .collect();
-        assert_eq!(
-            found,
-            [("CLY-DOCUMENT-KIND-RETIRED", format!("/{field}/kind"))],
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.code == "CLY-DOCUMENT-UNKNOWN-FIELD"
+                    && error.path == format!("/{field}/kind")),
             "{errors:?}"
         );
     }

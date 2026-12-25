@@ -307,19 +307,6 @@ fn a_missing_or_wrong_kind_is_reported() {
         "/kind",
     );
 
-    // A Source or Destination document given as the Pipeline is a retired document, not an
-    // unknown kind (design 2026-12-05): the diagnostic says what to do instead.
-    for kind in ["source", "destination"] {
-        let retired = text.replace("kind: pipeline", &format!("kind: {kind}"));
-        let (_staged, path) = stage("kind-retired", &retired);
-        assert_reports(
-            load(&path),
-            "CLY-DOCUMENT-KIND-RETIRED",
-            "pipeline",
-            "/kind",
-        );
-    }
-
     let (_staged, path) = stage(
         "kind-unknown",
         &text.replace("kind: pipeline", "kind: widget"),
@@ -373,11 +360,10 @@ fn a_missing_source_block_is_reported_in_the_pipeline() {
     );
 }
 
-/// The retired three-document form: a Pipeline that links a Source or a Destination document by
-/// file name. Whatever the link is (relative, absolute, with a backslash, to a file that exists or
-/// not), it is refused where it is written, and the message says what to do.
+/// A file name where a block belongs, relative, absolute, with a backslash, of a file that exists
+/// or not, is refused where it is written.
 #[test]
-fn a_linked_source_or_destination_document_is_refused_as_retired() {
+fn a_file_name_where_a_block_belongs_is_refused() {
     common::register_objects();
     let staged = Staged::new("links");
     staged.write(
@@ -400,24 +386,22 @@ fn a_linked_source_or_destination_document_is_refused_as_retired() {
         let linked = pipeline(&format!("source: {link}\n"), DESTINATION);
         let path = staged.write("linked-source.yaml", &linked);
         let diagnostics = failure_of(load(&path));
-        let found = diagnostics
-            .iter()
-            .find(|d| d.code == "CLY-DOCUMENT-KIND-RETIRED" && d.path == "/source")
-            .unwrap_or_else(|| panic!("{link}: {diagnostics:?}"));
         assert!(
-            found.message.contains("clyote create pipeline"),
-            "{found:?}"
+            diagnostics
+                .iter()
+                .any(|d| d.code == "CLY-DOCUMENT-FIELD-MISPLACED" && d.path == "/source"),
+            "{link}: {diagnostics:?}"
         );
     }
     let linked = pipeline(SOURCE, "destination: destination.yaml\n");
     let path = staged.write("linked-destination.yaml", &linked);
     assert_reports(
         load(&path),
-        "CLY-DOCUMENT-KIND-RETIRED",
+        "CLY-DOCUMENT-FIELD-MISPLACED",
         "pipeline",
         "/destination",
     );
-    // Both links, the whole retired form, are reported together.
+    // Both are reported together.
     let both = pipeline("source: source.yaml\n", "destination: destination.yaml\n");
     let path = staged.write("linked-both.yaml", &both);
     let refused: Vec<(&str, String)> = failure_of(load(&path))
@@ -427,8 +411,8 @@ fn a_linked_source_or_destination_document_is_refused_as_retired() {
     assert_eq!(
         refused,
         [
-            ("CLY-DOCUMENT-KIND-RETIRED", "/source".to_owned()),
-            ("CLY-DOCUMENT-KIND-RETIRED", "/destination".to_owned()),
+            ("CLY-DOCUMENT-FIELD-MISPLACED", "/source".to_owned()),
+            ("CLY-DOCUMENT-FIELD-MISPLACED", "/destination".to_owned()),
         ]
     );
 }
@@ -456,34 +440,6 @@ fn retired_pipeline_field_mappings_are_unknown() {
         "CLY-DOCUMENT-UNKNOWN-FIELD",
         "pipeline",
         "/field_mappings",
-    );
-}
-
-#[test]
-fn an_embedded_source_or_destination_is_refused_as_a_retired_kind() {
-    common::register_objects();
-    let staged = Staged::new("embedded");
-    let mut document: serde_json::Value =
-        serde_saphyr::from_str(&pipeline(SOURCE, DESTINATION)).unwrap();
-    document["source"] = serde_json::json!({
-        "api_version": "clyote/v1", "kind": "source", "id": "pokeapi", "config": {"page_size": 200}
-    });
-    document["destination"] = serde_json::json!({
-        "api_version": "clyote/v1", "kind": "destination", "id": "gcs-pokeapi", "type": "gcs",
-        "bucket": "example", "format": "parquet"
-    });
-    let inline_path = staged.write("embedded.json", &document.to_string());
-    let errors = failure_of(load(&inline_path));
-    let refused: Vec<(&str, &str)> = errors
-        .iter()
-        .map(|error| (error.code, error.path.as_str()))
-        .collect();
-    assert_eq!(
-        refused,
-        [
-            ("CLY-DOCUMENT-KIND-RETIRED", "/source/kind"),
-            ("CLY-DOCUMENT-KIND-RETIRED", "/destination/kind"),
-        ]
     );
 }
 

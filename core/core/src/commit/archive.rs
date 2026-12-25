@@ -101,29 +101,6 @@ impl CommitPointer {
     /// segment is safe only at 3: a binary that does not know it would drop it on its next write.
     pub fn has_valid_schema_version(&self) -> bool {
         self.schema_version_valid_through(super::POINTER_SCHEMA_VERSION_REPAIRS)
-            || self.version_lost_to_index_removal().is_some()
-    }
-
-    /// A pointer at version 8 that holds `_clyote_loaded_at` or repair state was lowered by an index
-    /// removal and has everything it held: the version it needs, when it is one of those. Nothing
-    /// else writes these fields at version 8, since every writer of them raises it.
-    fn version_lost_to_index_removal(&self) -> Option<u32> {
-        if self.schema_version != super::POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE
-            || self.run_index.is_some()
-            || self.schema_version_valid_through(super::POINTER_SCHEMA_VERSION_REPAIRS)
-        {
-            return None;
-        }
-        let mut restored = self.clone();
-        [
-            super::POINTER_SCHEMA_VERSION_LOADED_AT,
-            super::POINTER_SCHEMA_VERSION_REPAIRS,
-        ]
-        .into_iter()
-        .find(|version| {
-            restored.schema_version = *version;
-            restored.schema_version_valid_through(super::POINTER_SCHEMA_VERSION_REPAIRS)
-        })
     }
 
     /// The oldest version from `floor` up to the pointer's own that holds everything it holds.
@@ -201,12 +178,8 @@ impl CommitPointer {
 /// # Errors
 /// `InvalidPointer` for malformed JSON or a version/head mismatch.
 pub fn decode_pointer(bytes: &[u8]) -> Result<CommitPointer, CommitError> {
-    let mut pointer: CommitPointer =
+    let pointer: CommitPointer =
         serde_json::from_slice(bytes).map_err(|_| CommitError::InvalidPointer)?;
-    // The next write then stores the version its content needs.
-    if let Some(version) = pointer.version_lost_to_index_removal() {
-        pointer.schema_version = version;
-    }
     if !pointer.has_valid_schema_version()
         || pointer
             .metadata_generations

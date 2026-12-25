@@ -230,12 +230,7 @@ A name is looked up in `pipelines/` of the current directory first, then in the 
 - A Pipeline read from a bucket cannot name a `local` destination, with or without `path`.
 - A tool of `clyote mcp` that writes takes a `local` destination without `path` only when its root is inside `--workdir`.
 
-Earlier releases used `$XDG_CONFIG_HOME/clyote`, then `~/.config/clyote`. While `~/.clyote` has no
-`config/`, Clyote still reads `config/` of that former folder and says so on stderr, with the
-command that moves it. It moves and deletes nothing by itself.
-
-The [`.env`](../reference/cli.md#secrets-from-env) of the folder is `~/.clyote/.env`. While there is
-none, the `.env` of the former folder is still read, also with a line on stderr.
+The [`.env`](../reference/cli.md#secrets-from-env) of the folder is `~/.clyote/.env`.
 
 ## GCS control objects
 

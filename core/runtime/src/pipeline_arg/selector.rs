@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use clyote_core::product::env::PIPELINE_FILE;
 use clyote_core::transform::{Tool, stages};
@@ -30,7 +29,7 @@ pub struct Selector {
     pub select: Vec<String>,
 }
 
-/// What a command takes of a selection, with the option it had for that part before `-s`.
+/// What a command takes of a selection, with the slot of the option that names the same part.
 pub enum Takes<'a> {
     /// The whole pipeline.
     Whole,
@@ -97,32 +96,6 @@ fn say(message: &str, json: bool) {
     } else {
         eprintln!("{}", crate::view::refusal(&format!("error: {message}")));
     }
-}
-
-static ANNOUNCE: AtomicBool = AtomicBool::new(false);
-
-/// Turns on the line that gives the new form of an old option. The executable calls it when a
-/// person or a program typed the command, not when another command of it did.
-pub fn announce_old_options() {
-    ANNOUNCE.store(true, Ordering::Relaxed);
-}
-
-/// The line that gives the new form of `old`, on standard error. With `--json` nothing is added
-/// there.
-pub fn say_old(old: &str, new: &str, json: bool) {
-    if !json && ANNOUNCE.load(Ordering::Relaxed) {
-        eprintln!("`{old}` is now `{new}`; the old option goes away in a later release.");
-    }
-}
-
-/// [`say_old`] for `--memory-bytes`, which `ops` took before every command said
-/// `--memory-limit-bytes`.
-pub fn say_old_memory_option(bytes: usize, json: bool) {
-    say_old(
-        &format!("--memory-bytes {bytes}"),
-        &format!("--memory-limit-bytes {bytes}"),
-        json,
-    );
 }
 
 /// One value of the selector: the pipeline as it is written, and the part after it. The longest
@@ -387,21 +360,6 @@ fn fill(takes: Takes<'_>, chosen: &Chosen, command: &str) -> Result<(), String> 
     }
 }
 
-/// The part an old option of `takes` named, with the option.
-fn old_part(takes: &Takes<'_>) -> Option<(&'static str, String)> {
-    let (option, value) = match takes {
-        Takes::Whole => return None,
-        Takes::Stage(slot) => ("--stage", slot.as_ref()?),
-        Takes::Stream(slot) => ("--stream", slot.as_ref()?),
-        Takes::StageOrStream(stage, stream) => match (stage.as_ref(), stream.as_ref()) {
-            (Some(stage), _) => ("--stage", stage),
-            (None, Some(stream)) => ("--stream", stream),
-            (None, None) => return None,
-        },
-    };
-    Some((option, value.clone()))
-}
-
 /// The commands that read a Pipeline and nothing it keeps: they work on any published one.
 const READS_THE_DOCUMENT_ONLY: [&str; 6] = [
     "validate pipeline",
@@ -423,8 +381,7 @@ impl PipelineName {
         }
     }
 
-    /// Sets `pipeline` from `-s`, the position or the former `--pipeline`, or from the only
-    /// pipeline there is, and puts the part that was named where `takes` says. `command` is the
+    /// Sets `pipeline` from `-s`, the position or `--pipeline`, or from the only pipeline there is, and puts the part that was named where `takes` says. `command` is the
     /// command's words, such as `run` or `ops repartition`.
     pub fn choose_into(
         &self,
@@ -433,19 +390,14 @@ impl PipelineName {
         command: &str,
         json: bool,
     ) -> Result<(), ExitCode> {
-        let former = pipeline.as_ref().map(|path| path.display().to_string());
-        if former.is_some() && !self.selector.select.is_empty() {
+        let by_option = pipeline.is_some();
+        if by_option && !self.selector.select.is_empty() {
             return Err(Refused::Said(
                 "`--pipeline` and `-s` both name the pipeline: give one.".to_owned(),
             )
             .print(json));
         }
-        let mut old = old_part(&takes);
-        let values = if former.is_some() {
-            Vec::new()
-        } else {
-            self.values()
-        };
+        let values = if by_option { Vec::new() } else { self.values() };
         if values.is_empty() {
             self.select_into(pipeline, json)?;
         } else {
@@ -460,13 +412,6 @@ impl PipelineName {
                 .print(json));
             }
             let one = chosen.remove(0);
-            // Beside a stage, `--stream` names one of its tables and is not the former form.
-            if !one.parts.is_empty()
-                && matches!(takes, Takes::StageOrStream(..))
-                && matches!(old, Some(("--stream", _)))
-            {
-                old = None;
-            }
             fill(takes, &one, command).map_err(|message| Refused::Said(message).print(json))?;
             *pipeline = Some(one.path);
         }
@@ -476,23 +421,6 @@ impl PipelineName {
                 .and_then(crate::config_location::local_state_refusal)
         {
             return Err(refusal.exit(json));
-        }
-        let shown = pipeline
-            .as_deref()
-            .map_or_else(|| "PIPELINE".to_owned(), super::shown);
-        if let Some(former) = former {
-            say_old(
-                &format!("--pipeline {former}"),
-                &format!("-s {shown}"),
-                json,
-            );
-        }
-        if let Some((option, value)) = old {
-            say_old(
-                &format!("{option} {value}"),
-                &format!("-s {shown}.{value}"),
-                json,
-            );
         }
         Ok(())
     }

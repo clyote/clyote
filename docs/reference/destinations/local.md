@@ -74,9 +74,9 @@ About the readable folders:
 - Landed files are under `data/<pipeline id>/_files/<table>/` without `path`, and under `<path>/raw/<pipeline id>/_files/<table>/` with it.
 - In a container the folders are lost when the container ends: write a `path` on a volume, or use a bucket or a database.
 
-**Keep `path` in a Pipeline that has run.** Without it the store is `control/<pipeline id>/`, another directory, and the next run starts from the beginning. A run warns when it does so while `data/` or `data/raw/` beside the Pipeline file still holds its state.
+**Keep `path` in a Pipeline that has run.** Without it the store is `control/<pipeline id>/`, another directory, and the next run starts from the beginning.
 
-Adding `layout: flat_parts` to a Pipeline that has written with `path` writes `<path>/data/` from the next run, from the rows already committed; nothing in the store is copied or moved.
+Adding `layout: flat_parts` to a Pipeline written with `path` writes `<path>/data/` from the next run, from the rows already committed; nothing in the store is copied or moved.
 
 ## Size of a deduplicated table
 

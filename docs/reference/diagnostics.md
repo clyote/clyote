@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1033 codes in 118 families.
+1032 codes in 118 families.
 
 ## adapter
 
@@ -424,7 +424,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DOCUMENT-ID-INVALID` | Document id must be a lowercase identifier using letters, digits, hyphens, and underscores. | Set id to a lowercase identifier of letters, digits, hyphens and underscores. |
 | `CLY-DOCUMENT-INVALID-UTF8` | Document must be valid UTF-8. | Save the file as UTF-8 and validate again. |
 | `CLY-DOCUMENT-KIND-INVALID` | Document must be a mapping that declares its kind. | Write the document as a mapping that declares api_version and kind at its top level. |
-| `CLY-DOCUMENT-KIND-RETIRED` | Separate source and destination files no longer exist: a Pipeline holds both in its source and destination blocks. | Create the Pipeline with clyote create pipeline. |
 | `CLY-DOCUMENT-MALFORMED` | Document is not valid JSON or YAML. | Fix the syntax of the file. A YAML message names the line and the column. |
 | `CLY-DOCUMENT-OUTPUT-PREFIX-INVALID` | Output prefix, table_prefix and raw_path must each be a string. | Set the output field to a string. |
 | `CLY-DOCUMENT-TOO-LARGE` | Document exceeds the 16 MiB validation limit. | Split the document or remove parts it does not use; a document may hold at most 16 MiB. |

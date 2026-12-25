@@ -151,9 +151,10 @@ digest before serving or starting a run.
 ```yaml
 id: example
 schedule: "0 */2 * * *"
-streams:
-  - name: items
-    sync_mode: incremental
+extract:
+  streams:
+    - name: items
+      sync_mode: incremental
 ```
 
 Cloud Scheduler delivers at least once. It sends
@@ -308,9 +309,10 @@ a scale-to-zero Service, add `interval_seconds` next to `schedule` on the Pipeli
 id: example
 schedule: "* * * * *"
 interval_seconds: 30
-streams:
-  - name: items
-    sync_mode: incremental
+extract:
+  streams:
+    - name: items
+      sync_mode: incremental
 ```
 
 With `schedule: "* * * * *"` (60-second period), `interval_seconds` accepts any divisor of 60: `1`,

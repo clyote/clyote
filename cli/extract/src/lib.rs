@@ -20,9 +20,6 @@ mod commands;
 #[path = "../tests/unit/tests.rs"]
 mod tests;
 
-use clyote_runtime::cli::{
-    REASON_CONTROL_STORE, REASON_DUCKDB_PATH, REASON_PIPELINE_ID, RemovedFlag,
-};
 use clyote_runtime::config_location;
 use clyote_runtime::help::is_experimental;
 use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector, Takes};
@@ -823,36 +820,6 @@ fn forwarded_word(command: &Command) -> Option<&'static str> {
     }
 }
 
-/// The flags that `--pipeline` replaced, each refused with its replacement and the help of its
-/// command (`clyote_runtime::cli::parse_cli`).
-const REMOVED_FLAGS: &[RemovedFlag] = &[
-    RemovedFlag {
-        path: &["status"],
-        flag: "--pipeline-id",
-        reason: REASON_PIPELINE_ID,
-    },
-    RemovedFlag {
-        path: &["status"],
-        flag: "--database",
-        reason: REASON_DUCKDB_PATH,
-    },
-    RemovedFlag {
-        path: &["reset", "state"],
-        flag: "--pipeline-id",
-        reason: REASON_PIPELINE_ID,
-    },
-    RemovedFlag {
-        path: &["run"],
-        flag: "--control-database",
-        reason: REASON_CONTROL_STORE,
-    },
-    RemovedFlag {
-        path: &["serve"],
-        flag: "--control-database",
-        reason: REASON_CONTROL_STORE,
-    },
-];
-
 /// Run `clyote` with `args`, the program name first. It is the whole of a process: it installs the
 /// panic hook, settles the log level and starts the telemetry, each of which a process has once.
 pub fn run(args: Vec<OsString>) -> ExitCode {
@@ -860,7 +827,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     clyote_runtime::panic_hook::install();
     // A refusal of the words themselves is worded for whoever reads it.
     view::settle_words(&args, clyote_core::product::env::LOG_LEVEL);
-    if let Some(code) = clyote_runtime::renamed::refusal(&args) {
+    if let Some(code) = clyote_runtime::cli::refuse_child_command(&args) {
         return code;
     }
     if let Some(code) = commands::kinds::refusal(&args) {
@@ -877,7 +844,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     {
         return clyote_runtime::companion::forward::forward(tool, args[2..].to_vec());
     }
-    let mut cli = match clyote_runtime::cli::parse_cli::<Cli>(REMOVED_FLAGS, &args) {
+    let mut cli = match clyote_runtime::cli::parse_cli::<Cli>(&args) {
         Ok(cli) => cli,
         Err(code) => return code,
     };

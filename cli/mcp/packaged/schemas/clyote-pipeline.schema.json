@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Clyote Pipeline document",
-  "description": "One pipeline: under extract, the source it reads, the streams it selects, the destination it writes and what the destination writes for them; beside it, the stages and the schedule. Declares kind: pipeline. The source block names a manifest of the bundle by id and holds its config, secrets and network rules; the destination block names a destination compiled into the binary by id and holds its values. Both blocks are checked against the config_schema of the manifest they name. The keys of extract are still read at the top level, the older form. This schema checks shape only; clyote validate stays authoritative for manifests, stream declarations and secrets.",
+  "description": "One pipeline: under extract, the source it reads, the streams it selects, the destination it writes and what the destination writes for them; beside it, the stages and the schedule. Declares kind: pipeline. The source block names a manifest of the bundle by id and holds its config, secrets and network rules; the destination block names a destination compiled into the binary by id and holds its values. Both blocks are checked against the config_schema of the manifest they name. This schema checks shape only; clyote validate stays authoritative for manifests, stream declarations and secrets.",
   "type": "object",
   "required": [
     "api_version",
@@ -223,16 +223,14 @@
       }
     },
     "source_identity": {
-      "description": "Optional non-secret label for the logical source or tenant this pipeline reads (1 to 128 ASCII letters, digits, dots, hyphens, underscores, or non-empty slash segments; never a reference to a secret). When set, it is hashed into the incremental cursor definition digest so changing it refuses old cursors. Deprecated at the top level: write it under extract.",
-      "deprecated": true,
+      "description": "Optional non-secret label for the logical source or tenant this pipeline reads (1 to 128 ASCII letters, digits, dots, hyphens, underscores, or non-empty slash segments; never a reference to a secret). When set, it is hashed into the incremental cursor definition digest so changing it refuses old cursors.",
       "type": "string",
       "minLength": 1,
       "maxLength": 128,
       "pattern": "^(?!/)(?!.*/$)(?!.*//)(?!.*(^|/)\\.\\.?(/|$))[A-Za-z0-9._/-]{1,128}$"
     },
     "source": {
-      "description": "The source this pipeline reads: a manifest of the bundle, named by id, with its config, its secrets and the network rules of its requests. Deprecated at the top level: write it under extract.",
-      "deprecated": true,
+      "description": "The source this pipeline reads: a manifest of the bundle, named by id, with its config, its secrets and the network rules of its requests.",
       "type": "object",
       "required": [
         "manifest"
@@ -307,8 +305,7 @@
       }
     },
     "destination": {
-      "description": "The destination this pipeline writes: a destination compiled into the binary, named by id, with its values. A pipeline without this block can be read, discovered, checked and sampled; running it needs the block. Deprecated at the top level: write it under extract.",
-      "deprecated": true,
+      "description": "The destination this pipeline writes: a destination compiled into the binary, named by id, with its values. A pipeline without this block can be read, discovered, checked and sampled; running it needs the block.",
       "type": "object",
       "required": [
         "manifest"
@@ -384,8 +381,7 @@
       }
     },
     "streams": {
-      "description": "The streams to read. Each must be declared in the manifest of the source. Between 1 and 256 entries. Deprecated at the top level: write it under extract.",
-      "deprecated": true,
+      "description": "The streams to read. Each must be declared in the manifest of the source. Between 1 and 256 entries.",
       "type": "array",
       "minItems": 1,
       "maxItems": 256,
@@ -814,8 +810,7 @@
       }
     },
     "output": {
-      "description": "What this pipeline writes and where below the destination: the only place for prefix, table_prefix and raw_path. Deprecated at the top level: write it under extract.",
-      "deprecated": true,
+      "description": "What this pipeline writes and where below the destination: the only place for prefix, table_prefix and raw_path.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1029,8 +1024,7 @@
       }
     },
     "limits": {
-      "description": "Run limits for this pipeline. Each value is a whole number in the range shown, except soft_stop, a fraction; the loader refuses values outside it. Deprecated at the top level: write it under extract.",
-      "deprecated": true,
+      "description": "Run limits for this pipeline. Each value is a whole number in the range shown, except soft_stop, a fraction; the loader refuses values outside it.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1089,8 +1083,7 @@
       }
     },
     "resources": {
-      "description": "Batching resource limits for this pipeline. Process memory is set on the command line with --memory-limit-bytes, not in this block. Deprecated at the top level: write it under extract.",
-      "deprecated": true,
+      "description": "Batching resource limits for this pipeline. Process memory is set on the command line with --memory-limit-bytes, not in this block.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1117,8 +1110,7 @@
       }
     },
     "commit_granularity": {
-      "description": "window commits each completed datetime window. often commits while the run reads, where it is safe, when a commit is due, and is refused for a stream with no safe point. run commits once when the run succeeds. Left out, a single eligible incremental stream (append, or append_deduped with no quality checks) on a destination with independent window commits is committed when a commit is due, and other pipelines run. With quality checks it commits after every window, or once into PostgreSQL, MySQL and SQL Server. Deprecated at the top level: write it under extract.",
-      "deprecated": true,
+      "description": "window commits each completed datetime window. often commits while the run reads, where it is safe, when a commit is due, and is refused for a stream with no safe point. run commits once when the run succeeds. Left out, a single eligible incremental stream (append, or append_deduped with no quality checks) on a destination with independent window commits is committed when a commit is due, and other pipelines run. With quality checks it commits after every window, or once into PostgreSQL, MySQL and SQL Server.",
       "enum": [
         "run",
         "window",
@@ -1126,8 +1118,7 @@
       ]
     },
     "async_download_origins": {
-      "description": "Up to 16 origins, each https://host or https://host:port, that a credentialed asynchronous download may reach besides the manifest's own download origin. Deprecated at the top level: write it under extract.",
-      "deprecated": true,
+      "description": "Up to 16 origins, each https://host or https://host:port, that a credentialed asynchronous download may reach besides the manifest's own download origin.",
       "type": "array",
       "maxItems": 16,
       "items": {

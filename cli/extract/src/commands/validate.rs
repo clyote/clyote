@@ -287,40 +287,12 @@ impl ScheduleRuns {
     }
 }
 
-/// The one line about a Pipeline written before the `extract` block, which is still read.
-const EXTRACT_NOTICE: &str = "source, destination, streams and the other keys of the extraction now go under extract; this file is still read as it is.";
-
 /// What `validate` leaves unchecked in a manifest that no Pipeline gives values to.
 const MANIFEST_NOT_CHECKED: &str = "what needs a pipeline's values, such as templates that read config, and requests to the source";
 
 /// What it leaves unchecked in the manifest of a source type.
 const SOURCE_TYPE_NOT_CHECKED: &str =
     "what needs a pipeline's values, such as where the source is, and requests to the source";
-
-/// `clyote validate <file>`, without the word: the kind the document declares decides what is
-/// checked.
-fn validate_named(path: &Path, json: bool, stage: Option<&str>) -> u8 {
-    match clyote_runtime::pipeline_arg::declared_kind(path).as_deref() {
-        Some(kind) if is_manifest_kind(kind) => validate_manifest(path, json),
-        Some("serve") => validate_serve_project(path, json),
-        kind => {
-            // A retired kind has a diagnostic that says so; any other one gets this sentence
-            // before the diagnostic that refuses it.
-            if !json
-                && let Some(kind) = kind
-                && !["pipeline", "source", "destination"].contains(&kind)
-            {
-                eprintln!(
-                    "{} declares `kind: {kind}`; `{} validate` reads a pipeline, a manifest or a \
-                     serve project.",
-                    path.display(),
-                    clyote_core::product::command::CLI
-                );
-            }
-            validate(Some(path), json, stage)
-        }
-    }
-}
 
 /// Whether a document of `kind` is a manifest: of an HTTP API, or of a source type.
 pub(super) fn is_manifest_kind(kind: &str) -> bool {
@@ -623,13 +595,9 @@ impl Checked {
     }
 
     /// Whether `validate pipeline` says more of it than that it is valid.
-    fn has_notes(&self, pipeline: &Path) -> bool {
+    fn has_notes(&self) -> bool {
         let ignored = !self.loaded.report.ignored_streams.streams.is_empty();
-        !self.is_plain()
-            || ignored
-            || clyote_core::documents::writes_extraction_at_top(
-                &super::config_dir::resolve_pipeline(pipeline),
-            )
+        !self.is_plain() || ignored
     }
 
     /// The fields of the load, then the notices.
@@ -818,13 +786,6 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             }
             if let Some(kept) = kept {
                 clyote_runtime::outln!("Notice: {kept}");
-            }
-            if pipeline.is_some_and(|path| {
-                clyote_core::documents::writes_extraction_at_top(
-                    &super::config_dir::resolve_pipeline(path),
-                )
-            }) {
-                clyote_runtime::outln!("Notice: {EXTRACT_NOTICE}");
             }
             stages.say(resolved.as_deref(), Passed::Stdout)
         }
