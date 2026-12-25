@@ -13,9 +13,11 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 #[test]
-fn quote_identifier_escapes_backticks() {
+fn quote_identifier_escapes_backticks_and_backslashes() {
     assert_eq!(quote_identifier("users"), "`users`");
     assert_eq!(quote_identifier("weird`name"), "`weird``name`");
+    assert_eq!(quote_identifier(r"a\b"), r"`a\\b`");
+    assert_eq!(quote_identifier(r"a\`b"), r"`a\\``b`");
 }
 
 #[test]

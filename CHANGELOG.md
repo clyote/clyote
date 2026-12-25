@@ -21,6 +21,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **The release image has no shell and no package manager.** Its runtime is a distroless Debian 13 base, so it holds far fewer packages with known vulnerabilities. It runs as before: `clyote` under `tini`, as the user 65532, in `/home/clyote`. A `command` or a health check written as a shell line (`/bin/sh -c`), a script started in the container and `docker exec` of another program need an image of your own on top ([A shell on top of the image](docs/operations/release-image.md#a-shell-on-top-of-the-image)).
 - The Compose example loads the CSV files of a folder with `clyote serve`, in place of one load of GitHub issues built from source. A volume of the former example is not read by the new one.
 
+### Fixed
+
+- **ClickHouse:** a column name with a backslash is quoted as the server reads it.
+
 ### Security
 
 - The checks run `zizmor` over the workflows and `grype` over the image, and fail on high severity and above (grype for what has a fix). The weekly Dependabot pull request takes a release once it is 7 days old; security updates do not wait. No job keeps the token of a checkout.

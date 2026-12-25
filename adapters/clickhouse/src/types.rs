@@ -2,9 +2,10 @@
 
 use serde_json::Value;
 
-/// Quote a ClickHouse identifier with backticks, escaping any embedded backtick.
+/// Quote a ClickHouse identifier with backticks. ClickHouse reads a quoted name as it reads a
+/// string, so a backslash is escaped too.
 pub fn quote_identifier(identifier: &str) -> String {
-    format!("`{}`", identifier.replace('`', "``"))
+    format!("`{}`", identifier.replace('\\', r"\\").replace('`', "``"))
 }
 
 /// Supported ClickHouse column types for Clyote schemas.
