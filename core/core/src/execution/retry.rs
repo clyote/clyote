@@ -270,6 +270,13 @@ impl Rule {
             .is_some_and(Template::may_read_response)
     }
 
+    /// Whether the message takes anything from the response, its body or a header.
+    pub(super) fn message_quotes_response(&self) -> bool {
+        self.message
+            .as_ref()
+            .is_some_and(|message| !message.is_constant_text())
+    }
+
     /// The `error_message` of the rule over this response. `None` when it declares none, or
     /// when it does not render.
     pub(super) fn message_for(&self, response: &HttpResponse) -> Option<String> {

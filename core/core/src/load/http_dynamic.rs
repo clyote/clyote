@@ -99,8 +99,11 @@ pub(super) fn load_merged_documents_with_ports(
             )])
         })?;
 
-    let (resolver_plan, resolver_stream_map) =
+    let (mut resolver_plan, resolver_stream_map) =
         compile_http_resolver_plan(&source, &resolver_pipeline, &secret_references)?;
+    if protects_a_field(&resolver_pipeline) {
+        resolver_plan.withhold_response_quotes();
+    }
     let mut sink = DynamicResolverSink::default();
     let mut bounded_limits = limits.clone();
     bounded_limits.requests = bounded_limits.requests.min(256);
@@ -155,6 +158,16 @@ pub(super) fn load_merged_documents_with_ports(
     loaded.resolver_report = resolver_outcome.report;
     loaded.resolver_elapsed = clock.elapsed().saturating_sub(resolver_started);
     Ok(loaded)
+}
+
+/// Whether a stream of the Pipeline has `protect`.
+fn protects_a_field(pipeline: &Value) -> bool {
+    pipeline
+        .get("streams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|stream| stream.get("protect").is_some())
 }
 
 #[derive(Default)]
@@ -362,8 +375,11 @@ pub(super) fn resolve_source_dynamic_streams(
         .unwrap_or_default();
     let mut source = source.clone();
     expand_conditional_streams(&mut source, &config, secret_references)?;
-    let (plan, resolver_stream_map) =
+    let (mut plan, resolver_stream_map) =
         compile_http_resolver_plan(&source, &normalized_pipeline, secret_references)?;
+    if protects_a_field(&normalized_pipeline) {
+        plan.withhold_response_quotes();
+    }
     let mut sink = DynamicResolverSink::default();
     let mut bounded_limits = limits.clone();
     bounded_limits.requests = bounded_limits.requests.min(256);
