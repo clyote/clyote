@@ -990,16 +990,17 @@ To avoid reprocessing transcripts already analyzed by an earlier enrichment run,
 - **Exact key to use:** the recording column of the input stream, `input_key: id` for the raw survey_memos stream (`raw/herbarium/survey_memos/`, columns `id` and `surveyId`), matched against the list's `list_key: memo_id`. Never the survey column: `surveyId` is not the recording. For the Herbarium pipelines `herbarium_growth_cause` and `herbarium_pollination_check`, the `unit_id` of an exported analysis is the Herbarium `memo_uid`, and a single survey can have multiple survey_memos.
 - **List schema:** the exported Parquet file (`analyzed_memos.parquet`) has columns `pipeline` (string), `unit_id` (string), `survey_date` (date), `survey_id` (string), and `memo_id` (string).
 - **Source type that reads the list file:**
-  - **GCS Parquet prefix (`files` source):** declare the skip list as a stream in a [`files`](../reference/sources/files.md) source (`kind: files`, `format: parquet`, `path: gs://<bucket>/<prefix>/`), select that stream with `sync_mode: full_refresh` in the pipeline's `streams:` list, and reference it with `skip.stream`. (A `view` source also works if another Clyote pipeline already committed the list.) In the production layout (one bucket, empty prefix) the list sits under `raw/skip_lists/analyzed_survey_memos/`, for example `gs://<bucket>/raw/skip_lists/analyzed_survey_memos/part-00000000.parquet`, and the `files` source reads the plain Parquet object: upload the file only, with no Clyote commit and no `_clyote/` record. See `cli/enrich/examples/herbarium-memos/manifests/survey-memos-files/manifest.yaml` and `cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-memo-skip.yaml`.
+  - **GCS Parquet prefix (`files` source):** declare the skip list as a stream in a [`files`](../reference/sources/files.md) source (`kind: files`, `format: parquet`, `path: gs://<bucket>/<prefix>/`), select that stream with `sync_mode: full_refresh` in the pipeline's `extract.streams` list, and reference it with `skip.stream`. (A `view` source also works if another Clyote pipeline already committed the list.) In the production layout (one bucket, empty prefix) the list sits under `raw/skip_lists/analyzed_survey_memos/`, for example `gs://<bucket>/raw/skip_lists/analyzed_survey_memos/part-00000000.parquet`, and the `files` source reads the plain Parquet object: upload the file only, with no Clyote commit and no `_clyote/` record. See `cli/enrich/examples/herbarium-memos/manifests/survey-memos-files/manifest.yaml` and `cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-memo-skip.yaml`.
   - **Local CSV or Parquet file:** set `skip.path` relative to the pipeline document (no separate source stream required).
 
 ```yaml
 # With a `files` source (GCS Parquet prefix):
-streams:
-  - name: survey_memos
-    sync_mode: incremental
-  - name: memo_skip
-    sync_mode: full_refresh
+extract:
+  streams:
+    - name: survey_memos
+      sync_mode: incremental
+    - name: memo_skip
+      sync_mode: full_refresh
 enrich:
   survey-memos-enrich:
     input:

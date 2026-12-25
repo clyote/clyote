@@ -5,7 +5,7 @@
 //! read. Manifests are resolved by the loader, because they need the file system; this module
 //! reads none.
 use crate::diagnostics::{Diagnostic, ValidationFailure, diagnostic};
-use crate::document::{parse_document, parse_pipeline, read_config_file, reject_unknown_fields};
+use crate::document::{parse_document, read_config_file, reject_unknown_fields};
 use crate::sources::valid_adapter_id;
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -805,16 +805,6 @@ pub fn read_document_value(
 ) -> Result<Value, ValidationFailure> {
     let bytes = read_config_file(path, document)?;
     parse_document(&bytes, document, path).map_err(|error| ValidationFailure(vec![error]))
-}
-
-/// Whether the Pipeline file at `path` writes its `source` at the top level, the form older than
-/// the `extract` block. `false` for a file that cannot be read, whose load says why.
-#[must_use]
-pub fn writes_extraction_at_top(path: &Path) -> bool {
-    read_config_file(path, "pipeline")
-        .ok()
-        .and_then(|bytes| parse_pipeline(&bytes, path).ok())
-        .is_some_and(|(value, under_extract)| !under_extract && value.get("source").is_some())
 }
 
 #[cfg(test)]

@@ -52,7 +52,7 @@ with other limits stops before its first request with `CLY-EXECUTION-BUDGET-GROU
 
 `clyote validate` refuses a name outside the pattern (`CLY-SOURCE-BUDGET-GROUP-INVALID`) and a group
 on a source whose manifest declares no `api_budget` (`CLY-SOURCE-BUDGET-GROUP-WITHOUT-BUDGET`). A
-`budget_group` beside `source`, under `extract` or at the top of the Pipeline, is not a field and is refused.
+`budget_group` beside `source` is not a field and is refused.
 
 ## One process only
 

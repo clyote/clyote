@@ -287,9 +287,6 @@ impl ScheduleRuns {
     }
 }
 
-/// The one line about a Pipeline written before the `extract` block, which is still read.
-const EXTRACT_NOTICE: &str = "source, destination, streams and the other keys of the extraction now go under extract; this file is still read as it is.";
-
 /// What `validate` leaves unchecked in a manifest that no Pipeline gives values to.
 const MANIFEST_NOT_CHECKED: &str = "what needs a pipeline's values, such as templates that read config, and requests to the source";
 
@@ -598,13 +595,9 @@ impl Checked {
     }
 
     /// Whether `validate pipeline` says more of it than that it is valid.
-    fn has_notes(&self, pipeline: &Path) -> bool {
+    fn has_notes(&self) -> bool {
         let ignored = !self.loaded.report.ignored_streams.streams.is_empty();
-        !self.is_plain()
-            || ignored
-            || clyote_core::documents::writes_extraction_at_top(
-                &super::config_dir::resolve_pipeline(pipeline),
-            )
+        !self.is_plain() || ignored
     }
 
     /// The fields of the load, then the notices.
@@ -793,13 +786,6 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             }
             if let Some(kept) = kept {
                 clyote_runtime::outln!("Notice: {kept}");
-            }
-            if pipeline.is_some_and(|path| {
-                clyote_core::documents::writes_extraction_at_top(
-                    &super::config_dir::resolve_pipeline(path),
-                )
-            }) {
-                clyote_runtime::outln!("Notice: {EXTRACT_NOTICE}");
             }
             stages.say(resolved.as_deref(), Passed::Stdout)
         }

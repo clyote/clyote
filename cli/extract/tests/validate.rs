@@ -2537,48 +2537,13 @@ fn validate_checks_a_manifest_alone_and_says_what_it_did_not_check() {
     );
 }
 
-/// A Pipeline written before the `extract` block is read, and `validate` says in one line where
-/// its keys go; a Pipeline with the block gets no such line, and its refusals name the path under
-/// it.
+/// A refusal of a key of the `extract` block names the path under it.
 #[cfg(feature = "http")]
 #[test]
-fn validate_says_once_where_the_keys_of_the_older_form_go() {
+fn a_refusal_inside_the_extract_block_names_the_path_under_it() {
     let dir = FixtureDir::new();
     let bundle = bundle_with(&dir, "items-source", source_yaml("").as_bytes());
-    let head = "api_version: clyote/v1\nkind: pipeline\nid: notice\n";
-    let older = bundle.join("pipelines/older.yaml");
-    fs::write(
-        &older,
-        format!(
-            "{head}source:\n  manifest: items-source\nstreams:\n  - name: items\n    sync_mode: full_refresh\n"
-        ),
-    )
-    .unwrap();
-    let nested = bundle.join("pipelines/nested.yaml");
-    fs::write(
-        &nested,
-        format!(
-            "{head}extract:\n  source:\n    manifest: items-source\n  streams:\n    - name: items\n      sync_mode: full_refresh\n"
-        ),
-    )
-    .unwrap();
-    let said = |pipeline: &PathBuf| {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["validate", "pipeline"])
-            .arg(pipeline)
-            .output()
-            .expect("clyote starts");
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
-        stdout
-            .lines()
-            .filter(|line| line.contains("go under extract"))
-            .count()
-    };
-    assert_eq!(said(&older), 1);
-    assert_eq!(said(&nested), 0);
-
+    let head = "api_version: clyote/v1\nkind: pipeline\nid: wrong\n";
     let wrong = bundle.join("pipelines/wrong.yaml");
     fs::write(&wrong, format!("{head}extract:\n  unknown: 1\n")).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))

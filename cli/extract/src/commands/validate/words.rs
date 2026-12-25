@@ -461,7 +461,7 @@ fn list(
                         report["failed_stage"] = serde_json::json!(stage);
                     }
                 } else if failed.is_none() {
-                    let notes = if checked.has_notes(path) {
+                    let notes = if checked.has_notes() {
                         format!(" Its notes: `{CLI} validate pipeline {name}`.")
                     } else {
                         String::new()
