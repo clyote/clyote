@@ -678,13 +678,13 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         lease.record_secret_versions(&secret_pins, context.clock.now())?;
     }
 
-    let opts = build_opts(context.config, secret.value)?;
+    let options = build_opts(context.config, secret.value)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|_| ExecutionError::Http)?;
-    let mut conn = runtime
-        .block_on(async { tokio::time::timeout(connect_timeout, Conn::new(opts.clone())).await })
+    let mut connection = runtime
+        .block_on(async { tokio::time::timeout(connect_timeout, Conn::new(options.clone())).await })
         .map_err(|_| ExecutionError::Deadline)?
         .map_err(|_| ExecutionError::Http)?;
 
@@ -703,7 +703,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
     // A `where` only chooses rows, and the session that runs it cannot write either.
     if row_filter::in_use(&plan) {
         runtime
-            .block_on(conn.query_drop("SET SESSION TRANSACTION READ ONLY"))
+            .block_on(connection.query_drop("SET SESSION TRANSACTION READ ONLY"))
             .map_err(|_| ExecutionError::Http)?;
     }
 
@@ -719,7 +719,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .as_str()
                 .ok_or(ExecutionError::Configuration)?;
             let count: Option<u64> = runtime
-                .block_on(conn.exec_first(
+                .block_on(connection.exec_first(
                     "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = ?",
                     (database, table),
                 ))
@@ -733,22 +733,22 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 && let Some(field) = query.get("cursor_field").and_then(Value::as_str)
             {
                 let datetime = query["cursor_kind"].as_str() == Some("datetime");
-                let column = cursor_column(&runtime, &mut conn, database, table, field)?;
+                let column = cursor_column(&runtime, &mut connection, database, table, field)?;
                 let shown = format!("{database}.{table}");
                 check_cursor_column(datetime, column.class, &shown, field)?;
             }
             if !cdc_enabled {
-                try_where(&runtime, &mut conn, database, table, query)?;
+                try_where(&runtime, &mut connection, database, table, query)?;
             }
             outcome.report.checked_streams += 1;
         }
         if cdc_enabled {
-            let checked = check_cdc(&runtime, &mut conn, &context.selected_streams, &plan);
-            let _ = runtime.block_on(conn.disconnect());
+            let checked = check_cdc(&runtime, &mut connection, &context.selected_streams, &plan);
+            let _ = runtime.block_on(connection.disconnect());
             checked?;
             return Ok(outcome);
         }
-        let _ = runtime.block_on(conn.disconnect());
+        let _ = runtime.block_on(connection.disconnect());
         return Ok(outcome);
     }
 
@@ -760,7 +760,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .and_then(Value::as_str)
                 .ok_or(ExecutionError::Configuration)?;
             outcome.discovered_streams =
-                crate::cdc::discover_catalog(&runtime, &mut conn, database, cdc_enabled)?;
+                crate::cdc::discover_catalog(&runtime, &mut connection, database, cdc_enabled)?;
         } else {
             for selected in &context.selected_streams {
                 let query = plan
@@ -772,13 +772,13 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let table = query["table"]
                     .as_str()
                     .ok_or(ExecutionError::Configuration)?;
-                let discovered = discover_table_schema(&runtime, &mut conn, database, table)?;
+                let discovered = discover_table_schema(&runtime, &mut connection, database, table)?;
                 outcome
                     .discovered_schemas
                     .insert(selected.source_index, discovered);
             }
         }
-        let _ = runtime.block_on(conn.disconnect());
+        let _ = runtime.block_on(connection.disconnect());
         return Ok(outcome);
     }
 
@@ -791,15 +791,15 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             .unwrap_or(1001);
         let executed = crate::cdc::execute_cdc(
             &runtime,
-            opts,
-            &mut conn,
+            options,
+            &mut connection,
             &mut context,
             &plan,
             server_id,
             &mut outcome,
         );
         // The connection closes on failure too, so no snapshot transaction or lock outlives it.
-        let _ = runtime.block_on(conn.disconnect());
+        let _ = runtime.block_on(connection.disconnect());
         executed?;
         return Ok(outcome);
     }
@@ -850,7 +850,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
         let table_sql = format!("{}.{}", sql::quote(database), sql::quote(table));
         let shown = format!("{database}.{table}");
-        try_where(&runtime, &mut conn, database, table, query)?;
+        try_where(&runtime, &mut connection, database, table, query)?;
         let condition = row_filter::condition(query);
         if condition.is_some() && committed_cursor.is_some() {
             row_filter::note_resumed(&shown);
@@ -858,7 +858,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         let mut date_column = false;
         if incremental {
             let field = cursor_field.ok_or(ExecutionError::Configuration)?;
-            let column = cursor_column(&runtime, &mut conn, database, table, field)?;
+            let column = cursor_column(&runtime, &mut connection, database, table, field)?;
             check_cursor_column(
                 cursor_kind == CursorKind::Datetime,
                 column.class,
@@ -867,7 +867,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             )?;
             if column.nullable {
                 let rows: Option<u64> = runtime
-                    .block_on(conn.query_first(format!(
+                    .block_on(connection.query_first(format!(
                         "SELECT COUNT(*) FROM {table_sql}{}",
                         row_filter::clause(
                             condition,
@@ -927,7 +927,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         };
 
         let rows: Vec<Row> = runtime
-            .block_on(conn.exec(&query_sql, params))
+            .block_on(connection.exec(&query_sql, params))
             .map_err(|_| ExecutionError::Http)?;
         if let Some(row) = rows.first() {
             context.sink.columns(
@@ -963,7 +963,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 break;
             }
             if records_used >= context.limits.records {
-                let _ = runtime.block_on(conn.disconnect());
+                let _ = runtime.block_on(connection.disconnect());
                 return Err(ExecutionError::Budget);
             }
             let (record, nulled) = row_to_json(&row);
@@ -973,7 +973,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             if record_bytes > context.limits.response_bytes
                 || total_bytes.saturating_add(record_bytes) > context.limits.total_bytes
             {
-                let _ = runtime.block_on(conn.disconnect());
+                let _ = runtime.block_on(connection.disconnect());
                 return Err(ExecutionError::Budget);
             }
 
@@ -1000,7 +1000,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                         .as_ref()
                         .is_some_and(|lower| !value.follows(lower))
                     {
-                        let _ = runtime.block_on(conn.disconnect());
+                        let _ = runtime.block_on(connection.disconnect());
                         return Err(ExecutionError::Response);
                     }
                     max_cursor = Some(max_cursor.map_or(value.clone(), |prev| prev.max(value)));
@@ -1009,7 +1009,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
             if !batch.is_empty() && batch_bytes.saturating_add(record_bytes) > batch_byte_limit {
                 if pages_used >= page_limit {
-                    let _ = runtime.block_on(conn.disconnect());
+                    let _ = runtime.block_on(connection.disconnect());
                     return Err(ExecutionError::Budget);
                 }
                 check_control(&mut context)?;
@@ -1038,7 +1038,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
             if batch.len() == PAGE_ROWS || batch_bytes >= batch_byte_limit {
                 if pages_used >= page_limit {
-                    let _ = runtime.block_on(conn.disconnect());
+                    let _ = runtime.block_on(connection.disconnect());
                     return Err(ExecutionError::Budget);
                 }
                 check_control(&mut context)?;
@@ -1059,7 +1059,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
         if !batch.is_empty() {
             if pages_used >= page_limit {
-                let _ = runtime.block_on(conn.disconnect());
+                let _ = runtime.block_on(connection.disconnect());
                 return Err(ExecutionError::Budget);
             }
             check_control(&mut context)?;
@@ -1084,14 +1084,14 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         }
     }
 
-    let _ = runtime.block_on(conn.disconnect());
+    let _ = runtime.block_on(connection.disconnect());
     Ok(outcome)
 }
 
 /// Try the stream's `where` on no row, so a column or a value the server refuses stops here.
 fn try_where(
     runtime: &tokio::runtime::Runtime,
-    conn: &mut Conn,
+    connection: &mut Conn,
     database: &str,
     table: &str,
     query: &Value,
@@ -1106,7 +1106,7 @@ fn try_where(
         row_filter::clause(Some(condition), None)
     );
     runtime
-        .block_on(conn.query_drop(sql))
+        .block_on(connection.query_drop(sql))
         .map_err(|error| match error {
             mysql_async::Error::Server(_) => row_filter::refused(&format!("{database}.{table}")),
             _ => ExecutionError::Http,
@@ -1143,13 +1143,13 @@ fn time_bound(at: DateTime<Utc>, date: bool) -> String {
 
 fn cursor_column(
     runtime: &tokio::runtime::Runtime,
-    conn: &mut Conn,
+    connection: &mut Conn,
     database: &str,
     table: &str,
     field: &str,
 ) -> Result<CursorColumnFacts, ExecutionError> {
     let found: Option<(String, String, String)> = runtime
-        .block_on(conn.exec_first(
+        .block_on(connection.exec_first(
             "SELECT column_name, data_type, is_nullable \
              FROM information_schema.columns \
              WHERE table_schema = ? AND table_name = ? AND column_name = ?",
@@ -1173,12 +1173,12 @@ fn cursor_column(
 
 fn discover_table_schema(
     runtime: &tokio::runtime::Runtime,
-    conn: &mut Conn,
+    connection: &mut Conn,
     database: &str,
     table: &str,
 ) -> Result<Value, ExecutionError> {
     let rows: Vec<(String, String, String, String)> = runtime
-        .block_on(conn.exec(
+        .block_on(connection.exec(
             "SELECT column_name, data_type, column_type, is_nullable \
              FROM information_schema.columns \
              WHERE table_schema = ? AND table_name = ? \
@@ -1280,8 +1280,8 @@ pub(crate) fn bit_value(bytes: &[u8], single: bool) -> Value {
     }
 }
 
-fn mysql_value_to_json(val: &MysqlValue, col: &mysql_async::Column) -> Value {
-    match val {
+fn mysql_value_to_json(value: &MysqlValue, col: &mysql_async::Column) -> Value {
+    match value {
         MysqlValue::NULL => Value::Null,
         MysqlValue::Int(n) => {
             if col.column_type() == mysql_async::consts::ColumnType::MYSQL_TYPE_TINY
@@ -1380,11 +1380,14 @@ pub(crate) fn exact_decimal(bytes: &[u8]) -> Value {
 /// selected table.
 fn check_cdc(
     runtime: &tokio::runtime::Runtime,
-    conn: &mut Conn,
+    connection: &mut Conn,
     selected: &[clyote_core::execution::SelectedStreamDescriptor],
     plan: &[Value],
 ) -> Result<(), ExecutionError> {
-    let mut session = crate::cdc::ConnSession { runtime, conn };
+    let mut session = crate::cdc::ConnSession {
+        runtime,
+        connection,
+    };
     crate::cdc::require_full_row_images(&mut session)?;
     crate::cdc::require_snapshot_privilege(&mut session)?;
     crate::cdc::require_replication_privileges(&mut session)?;

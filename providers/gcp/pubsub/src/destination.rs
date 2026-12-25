@@ -215,10 +215,10 @@ const PUBSUB_MODE_PAIRS: &[ModePair] = &[
 
 /// The write mode of a source mode for this document, or the refusal that names what is missing.
 fn mode_for(
-    cfg: &PubSubDestinationConfig,
+    config: &PubSubDestinationConfig,
     source: SourceSyncMode,
 ) -> Result<WriteMode, Diagnostic> {
-    if !capabilities().supports_pair(source, cfg.mode) {
+    if !capabilities().supports_pair(source, config.mode) {
         return Err(clyote_core::diagnostic(
             "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
@@ -226,7 +226,7 @@ fn mode_for(
             "Google Cloud Pub/Sub destination supports append only.",
         ));
     }
-    if source == SourceSyncMode::Incremental && cfg.control.is_none() {
+    if source == SourceSyncMode::Incremental && config.control.is_none() {
         return Err(clyote_core::diagnostic(
             "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
@@ -234,7 +234,7 @@ fn mode_for(
             "An incremental stream needs a control location: a topic holds no cursor, so set control to the store that keeps it (object store, directory or PostgreSQL).",
         ));
     }
-    Ok(cfg.mode)
+    Ok(config.mode)
 }
 
 fn capabilities() -> OperationCapabilities {
@@ -295,7 +295,7 @@ impl DestinationContract for PubSubDestinationContract {
     }
 
     fn validate(&self, value: &Value, streams: &[StreamSelection]) -> Vec<Diagnostic> {
-        let cfg = match PubSubDestinationConfig::parse(value) {
+        let config = match PubSubDestinationConfig::parse(value) {
             Ok(c) => c,
             Err(path) => {
                 return vec![clyote_core::diagnostic(
@@ -313,11 +313,11 @@ impl DestinationContract for PubSubDestinationContract {
                 Some("incremental") => SourceSyncMode::Incremental,
                 _ => continue,
             };
-            if let Err(refusal) = mode_for(&cfg, source_mode) {
+            if let Err(refusal) = mode_for(&config, source_mode) {
                 errors.push(refusal);
             }
         }
-        if let Some(Err((path, message))) = cfg.control.as_ref().map(ControlLocation::check) {
+        if let Some(Err((path, message))) = config.control.as_ref().map(ControlLocation::check) {
             errors.push(clyote_core::diagnostic(
                 "CLY-PUBSUB-DESTINATION-INVALID",
                 "destination",
@@ -426,21 +426,21 @@ pub fn encode_pubsub_message(
 /// a subscriber can drop the repeats.
 pub fn publish_batches(
     http: &mut dyn HttpPort,
-    cfg: &PubSubDestinationConfig,
+    config: &PubSubDestinationConfig,
     bearer_token: &str,
     messages: &[Value],
     max_response_bytes: usize,
 ) -> Result<usize, ExecutionError> {
     let url = format!(
         "{}/projects/{}/topics/{}:publish",
-        cfg.api_root, cfg.project, cfg.topic
+        config.api_root, config.project, config.topic
     );
     let mut headers = BTreeMap::new();
     headers.insert("Authorization".to_owned(), format!("Bearer {bearer_token}"));
     headers.insert("Content-Type".to_owned(), "application/json".to_owned());
 
     let mut published = 0usize;
-    for chunk in messages.chunks(cfg.batch_size.max(1)) {
+    for chunk in messages.chunks(config.batch_size.max(1)) {
         let body = serde_json::to_vec(&json!({ "messages": chunk }))
             .map_err(|_| ExecutionError::Configuration)?;
         let req = HttpRequest {
@@ -591,7 +591,7 @@ fn topic_target_ok(target: &ExternalTableRef) -> bool {
 /// cursor where it was: the retry publishes them again.
 fn run_controlled(
     invocation: RunInvocation<'_>,
-    cfg: PubSubDestinationConfig,
+    config: PubSubDestinationConfig,
     location: &ControlLocation,
 ) -> RunResult {
     let loaded = invocation.loaded;
@@ -600,7 +600,7 @@ fn run_controlled(
         .open(&mut *invocation.secrets, StoreAccess::Create)
         .map_err(RunFailure::Execution)?;
     let mut pins = Vec::new();
-    let access_token = match &cfg.access_token_secret {
+    let access_token = match &config.access_token_secret {
         None => None,
         Some(reference) => {
             let resolved = clyote_core::execution::resolve_destination_secret(
@@ -628,15 +628,15 @@ fn run_controlled(
             .iter()
             .map(|s| (s.source_index, s.stream_key.clone()))
             .collect(),
-        ordering_key_field: cfg.ordering_key_field.clone(),
+        ordering_key_field: config.ordering_key_field.clone(),
         messages_by_stream: BTreeMap::new(),
         held: BufferedRows::for_run(limits, loaded.plan.resources().memory_bytes),
     };
-    let identity = LoadedPubSub(cfg.clone()).output_identity();
+    let identity = LoadedPubSub(config.clone()).output_identity();
     let destination = ControlledDestination {
         record_prefix: PUBSUB_COMMIT_PREFIX,
         identity,
-        schema: cfg.schema.as_ref(),
+        schema: config.schema.as_ref(),
         pins,
     };
     destinations::run_under_control(
@@ -662,16 +662,16 @@ fn run_controlled(
             let mut published = Vec::with_capacity(selected.len());
             for stream in &selected {
                 let rows = messages.remove(&stream.source_index).unwrap_or_default();
-                let count = publish_batches(http, &cfg, &token, &rows, limits.response_bytes)
+                let count = publish_batches(http, &config, &token, &rows, limits.response_bytes)
                     .map_err(|_| PublishFailure::Rejected("destination_write_failed"))?;
                 published.push(PublishedStream {
                     stream_key: stream.stream_key.clone(),
                     target: ExternalTableRef {
-                        project: cfg.project.clone(),
+                        project: config.project.clone(),
                         dataset: "topics".to_owned(),
-                        table: cfg.topic.clone(),
+                        table: config.topic.clone(),
                     },
-                    mode: cfg.mode,
+                    mode: config.mode,
                     source_mode: stream.source_mode,
                     records: count as u64,
                 });
@@ -690,12 +690,12 @@ impl DestinationRuntime for PubSubDestinationRuntime {
     }
 
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
-        let cfg = destination_config(invocation.loaded)
+        let config = destination_config(invocation.loaded)
             .cloned()
             .ok_or(RunFailure::Execution("destination_invalid"))?;
-        match cfg.control.clone() {
-            Some(location) => run_controlled(invocation, cfg, &location),
-            None => run_without_control(invocation, cfg),
+        match config.control.clone() {
+            Some(location) => run_controlled(invocation, config, &location),
+            None => run_without_control(invocation, config),
         }
     }
 
@@ -706,7 +706,10 @@ impl DestinationRuntime for PubSubDestinationRuntime {
 
 /// A full-refresh run with no control location: the rows go to the topic and nothing else is
 /// kept, as before the control location existed.
-fn run_without_control(invocation: RunInvocation<'_>, cfg: PubSubDestinationConfig) -> RunResult {
+fn run_without_control(
+    invocation: RunInvocation<'_>,
+    config: PubSubDestinationConfig,
+) -> RunResult {
     {
         let RunInvocation {
             loaded,
@@ -744,7 +747,7 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: PubSubDestinationConf
                 clock.now(),
             ),
             stream_keys,
-            ordering_key_field: cfg.ordering_key_field.clone(),
+            ordering_key_field: config.ordering_key_field.clone(),
             messages_by_stream: BTreeMap::new(),
             held: BufferedRows::for_run(limits, loaded.plan.resources().memory_bytes),
         };
@@ -782,7 +785,7 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: PubSubDestinationConf
                 )
             })?;
 
-        let bearer_token = if let Some(secret_ref) = &cfg.access_token_secret {
+        let bearer_token = if let Some(secret_ref) = &config.access_token_secret {
             let resolved = clyote_core::execution::resolve_destination_secret(
                 &mut dyn_secrets,
                 secret_ref,
@@ -805,7 +808,7 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: PubSubDestinationConf
             tok.expose_to_authorization_header().to_owned()
         };
 
-        let identity = LoadedPubSub(cfg.clone()).output_identity();
+        let identity = LoadedPubSub(config.clone()).output_identity();
         let mut external_outputs = Vec::new();
         let mut total_records = 0u64;
         for s in &selected {
@@ -814,18 +817,18 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: PubSubDestinationConf
                 .get(&s.source_index)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
-            let count = publish_batches(http, &cfg, &bearer_token, msgs, limits.response_bytes)
+            let count = publish_batches(http, &config, &bearer_token, msgs, limits.response_bytes)
                 .map_err(|_| RunFailure::Execution("destination_write_failed"))?;
             total_records += count as u64;
             external_outputs.push(ExternalCommittedOutput {
                 stream: s.stream_key.clone(),
                 identity: identity.clone(),
                 target: ExternalTableRef {
-                    project: cfg.project.clone(),
+                    project: config.project.clone(),
                     dataset: "topics".to_owned(),
-                    table: cfg.topic.clone(),
+                    table: config.topic.clone(),
                 },
-                mode: cfg.mode,
+                mode: config.mode,
                 source_mode: s.source_mode,
                 records: count as u64,
                 evolution: None,

@@ -133,7 +133,7 @@ When the answer to the publication request is lost, or its poll fails, the outco
 - The mark in the comment of a table is the only ownership the destination checks. It proves that this destination made the table for this pipeline and stream, not who may write to it: the grants of the table are the operator's.
 - A staging table stays behind when the process is stopped before the run drops it, and when the outcome of the publication was unknown and no receipt was found. It is named `_clyote_stage_<32 hex digits>` and can be dropped.
 - The table keeps its grants across a run, because it is never dropped or recreated.
-- The Parquet `COPY` path of the adapter (`commit_staged_run` and the planner behind it) is not wired to the runtime. `s3_bucket`, `s3_prefix` and `iam_role_arn` are required by the document and not used by a run.
+- `s3_bucket`, `s3_prefix` and `iam_role_arn` are required by the document and not used by a run.
 - The identity of a table is its record schema, this destination's column layout and the output contract version. An append continues a table only under the identity it was written with; a changed identity is refused with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, unless the change is a schema evolution the commit protocol accepts.
 
 ## What was not verified

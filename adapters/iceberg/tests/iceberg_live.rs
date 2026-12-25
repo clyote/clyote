@@ -196,7 +196,7 @@ fn the_live_test_takes_the_names_the_operator_set() {
 
 #[test]
 fn the_live_test_refuses_the_shared_catalog_and_namespace_and_an_unsafe_prefix() {
-    // The names the test used to hardcode are shared resources.
+    // Names that other users of the catalog share.
     for (catalog, namespace, prefix) in [
         ("clyote-iceberg-test", "clyote-e2e-ns", "e2e-live"),
         ("clyote-e2e-iceberg", "clyote_live", "e2e-live"),

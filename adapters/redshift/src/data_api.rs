@@ -162,10 +162,11 @@ impl RedshiftHttpPort for ReqwestRedshiftHttp {
         for (k, v) in headers {
             req = req.header(k.as_str(), v.as_str());
         }
-        let resp = req.send().map_err(|error| send_failure(&error))?;
-        let status = resp.status().as_u16();
+        let response = req.send().map_err(|error| send_failure(&error))?;
+        let status = response.status().as_u16();
         let mut bytes = Vec::new();
-        resp.take(MAX_RESPONSE_BYTES + 1)
+        response
+            .take(MAX_RESPONSE_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| "the answer could not be read".to_owned())?;
         if bytes.len() as u64 > MAX_RESPONSE_BYTES {
@@ -269,10 +270,11 @@ pub fn sign_data_api_request(
     Ok(headers)
 }
 
-fn endpoint_for(cfg: &DataApiConfig) -> String {
-    cfg.endpoint_override
+fn endpoint_for(config: &DataApiConfig) -> String {
+    config
+        .endpoint_override
         .clone()
-        .unwrap_or_else(|| format!("https://redshift-data.{}.amazonaws.com/", cfg.region))
+        .unwrap_or_else(|| format!("https://redshift-data.{}.amazonaws.com/", config.region))
 }
 
 fn target_fields(target: &RedshiftTarget, map: &mut serde_json::Map<String, Value>) {
@@ -313,20 +315,20 @@ fn target_fields(target: &RedshiftTarget, map: &mut serde_json::Map<String, Valu
 }
 
 /// Classify a `DescribeStatement` JSON response into [`PollState`].
-pub fn classify_response(resp: &DataApiHttpResponse) -> Result<PollState, DataApiError> {
-    if resp.status >= 500 || resp.status == 429 {
+pub fn classify_response(response: &DataApiHttpResponse) -> Result<PollState, DataApiError> {
+    if response.status >= 500 || response.status == 429 {
         return Err(DataApiError::ExecutionFailed {
-            status: resp.status,
-            message: resp.body.clone(),
+            status: response.status,
+            message: response.body.clone(),
         });
     }
-    if resp.status >= 400 {
+    if response.status >= 400 {
         return Err(DataApiError::Rejected {
-            status: resp.status,
-            message: resp.body.clone(),
+            status: response.status,
+            message: response.body.clone(),
         });
     }
-    let val: Value = serde_json::from_str(&resp.body)
+    let val: Value = serde_json::from_str(&response.body)
         .map_err(|e| DataApiError::InvalidResponse(e.to_string()))?;
     let status_str = val
         .get("Status")
@@ -352,7 +354,7 @@ pub fn classify_response(resp: &DataApiHttpResponse) -> Result<PollState, DataAp
 
 fn post_action(
     http: &mut dyn RedshiftHttpPort,
-    cfg: &DataApiConfig,
+    config: &DataApiConfig,
     creds_provider: &dyn CredentialsProvider,
     action: &str,
     payload: &Value,
@@ -361,32 +363,32 @@ fn post_action(
     let creds = creds_provider
         .credentials()
         .map_err(DataApiError::Credentials)?;
-    let url = endpoint_for(cfg);
+    let url = endpoint_for(config);
     let body =
         serde_json::to_string(payload).map_err(|e| DataApiError::InvalidResponse(e.to_string()))?;
-    let headers = sign_data_api_request(action, &url, &cfg.region, &body, &creds, now_secs)?;
-    let resp = http
+    let headers = sign_data_api_request(action, &url, &config.region, &body, &creds, now_secs)?;
+    let response = http
         .send(DataApiMethod::Post, &url, &headers, &body)
         .map_err(DataApiError::Transport)?;
-    if resp.status >= 500 || resp.status == 429 {
+    if response.status >= 500 || response.status == 429 {
         return Err(DataApiError::ExecutionFailed {
-            status: resp.status,
-            message: resp.body,
+            status: response.status,
+            message: response.body,
         });
     }
-    if resp.status >= 400 {
+    if response.status >= 400 {
         return Err(DataApiError::Rejected {
-            status: resp.status,
-            message: resp.body,
+            status: response.status,
+            message: response.body,
         });
     }
-    Ok(resp)
+    Ok(response)
 }
 
 /// Submit `ExecuteStatement` and poll `DescribeStatement` until completion.
 pub fn execute_statement(
     http: &mut dyn RedshiftHttpPort,
-    cfg: &DataApiConfig,
+    config: &DataApiConfig,
     creds_provider: &dyn CredentialsProvider,
     sql: &str,
     parameters: &[SqlParameter],
@@ -394,7 +396,7 @@ pub fn execute_statement(
     now_secs: i64,
 ) -> Result<String, DataApiError> {
     let mut map = serde_json::Map::new();
-    target_fields(&cfg.target, &mut map);
+    target_fields(&config.target, &mut map);
     map.insert("Sql".to_owned(), Value::String(sql.to_owned()));
     map.insert(
         "ClientToken".to_owned(),
@@ -408,53 +410,40 @@ pub fn execute_statement(
         map.insert("Parameters".to_owned(), Value::Array(params));
     }
 
-    let resp = post_action(
+    let response = post_action(
         http,
-        cfg,
+        config,
         creds_provider,
         "ExecuteStatement",
         &Value::Object(map),
         now_secs,
     )?;
-    let val: Value = serde_json::from_str(&resp.body)
+    let val: Value = serde_json::from_str(&response.body)
         .map_err(|e| DataApiError::InvalidResponse(e.to_string()))?;
     let id = val
         .get("Id")
         .and_then(Value::as_str)
         .ok_or_else(|| DataApiError::InvalidResponse("missing Id in ExecuteStatement".to_owned()))?
         .to_owned();
-    wait_for_statement(http, cfg, creds_provider, &id, now_secs)?;
+    wait_for_statement(http, config, creds_provider, &id, now_secs)?;
     Ok(id)
 }
 
-/// Submit `BatchExecuteStatement` (runs all SQL statements in one transaction) and poll until completion.
-pub fn batch_execute_statement(
-    http: &mut dyn RedshiftHttpPort,
-    cfg: &DataApiConfig,
-    creds_provider: &dyn CredentialsProvider,
-    sqls: &[String],
-    client_token: &str,
-    now_secs: i64,
-) -> Result<String, DataApiError> {
-    let id = submit_batch(http, cfg, creds_provider, sqls, client_token, now_secs)?;
-    wait_for_statement(http, cfg, creds_provider, &id, now_secs)?;
-    Ok(id)
-}
-
-/// Submit `BatchExecuteStatement` and return the statement id, without waiting for the batch.
+/// Submit `BatchExecuteStatement`, which runs all the statements in one transaction, and return the
+/// statement id without waiting for the batch.
 ///
 /// A caller that must know what became of a batch whose poll timed out needs the id: with it,
 /// [`describe_statement`] and [`cancel_statement`] ask the service itself.
 pub fn submit_batch(
     http: &mut dyn RedshiftHttpPort,
-    cfg: &DataApiConfig,
+    config: &DataApiConfig,
     creds_provider: &dyn CredentialsProvider,
     sqls: &[String],
     client_token: &str,
     now_secs: i64,
 ) -> Result<String, DataApiError> {
     let mut map = serde_json::Map::new();
-    target_fields(&cfg.target, &mut map);
+    target_fields(&config.target, &mut map);
     map.insert(
         "Sqls".to_owned(),
         Value::Array(sqls.iter().cloned().map(Value::String).collect()),
@@ -464,15 +453,15 @@ pub fn submit_batch(
         Value::String(client_token.to_owned()),
     );
 
-    let resp = post_action(
+    let response = post_action(
         http,
-        cfg,
+        config,
         creds_provider,
         "BatchExecuteStatement",
         &Value::Object(map),
         now_secs,
     )?;
-    let val: Value = serde_json::from_str(&resp.body)
+    let val: Value = serde_json::from_str(&response.body)
         .map_err(|e| DataApiError::InvalidResponse(e.to_string()))?;
     Ok(val
         .get("Id")
@@ -486,52 +475,52 @@ pub fn submit_batch(
 /// Call `DescribeStatement` once for `statement_id`.
 pub fn describe_statement(
     http: &mut dyn RedshiftHttpPort,
-    cfg: &DataApiConfig,
+    config: &DataApiConfig,
     creds_provider: &dyn CredentialsProvider,
     statement_id: &str,
     now_secs: i64,
 ) -> Result<PollState, DataApiError> {
-    let resp = post_action(
+    let response = post_action(
         http,
-        cfg,
+        config,
         creds_provider,
         "DescribeStatement",
         &json!({ "Id": statement_id }),
         now_secs,
     )?;
-    classify_response(&resp)
+    classify_response(&response)
 }
 
 /// Call `GetStatementResult` for a finished statement.
 pub fn get_statement_result(
     http: &mut dyn RedshiftHttpPort,
-    cfg: &DataApiConfig,
+    config: &DataApiConfig,
     creds_provider: &dyn CredentialsProvider,
     statement_id: &str,
     now_secs: i64,
 ) -> Result<Value, DataApiError> {
-    let resp = post_action(
+    let response = post_action(
         http,
-        cfg,
+        config,
         creds_provider,
         "GetStatementResult",
         &json!({ "Id": statement_id }),
         now_secs,
     )?;
-    serde_json::from_str(&resp.body).map_err(|e| DataApiError::InvalidResponse(e.to_string()))
+    serde_json::from_str(&response.body).map_err(|e| DataApiError::InvalidResponse(e.to_string()))
 }
 
 /// Call `CancelStatement` for a running statement.
 pub fn cancel_statement(
     http: &mut dyn RedshiftHttpPort,
-    cfg: &DataApiConfig,
+    config: &DataApiConfig,
     creds_provider: &dyn CredentialsProvider,
     statement_id: &str,
     now_secs: i64,
 ) -> Result<(), DataApiError> {
     post_action(
         http,
-        cfg,
+        config,
         creds_provider,
         "CancelStatement",
         &json!({ "Id": statement_id }),
@@ -540,13 +529,13 @@ pub fn cancel_statement(
     Ok(())
 }
 
-/// Poll `DescribeStatement` until the statement ends, or until the poll timeout of `cfg`.
+/// Poll `DescribeStatement` until the statement ends, or until the poll timeout of `config`.
 ///
 /// # Errors
 /// `Timeout`, a transport failure or a server error leave the outcome of the statement unknown.
 pub fn wait_for_statement(
     http: &mut dyn RedshiftHttpPort,
-    cfg: &DataApiConfig,
+    config: &DataApiConfig,
     creds_provider: &dyn CredentialsProvider,
     statement_id: &str,
     now_secs: i64,
@@ -556,7 +545,7 @@ pub fn wait_for_statement(
         // Each request is signed with the time it is sent: a statement that runs for minutes
         // must not be polled with a signature of the minute it was submitted.
         let now = now_secs.saturating_add(i64::try_from(start.elapsed().as_secs()).unwrap_or(0));
-        match describe_statement(http, cfg, creds_provider, statement_id, now)? {
+        match describe_statement(http, config, creds_provider, statement_id, now)? {
             PollState::Finished => return Ok(()),
             PollState::Aborted => return Err(DataApiError::Aborted),
             PollState::Failed(msg) => {
@@ -566,11 +555,11 @@ pub fn wait_for_statement(
                 });
             }
             PollState::Pending => {
-                if start.elapsed() >= cfg.poll_timeout {
+                if start.elapsed() >= config.poll_timeout {
                     return Err(DataApiError::Timeout);
                 }
-                if !cfg.poll_interval.is_zero() {
-                    std::thread::sleep(cfg.poll_interval);
+                if !config.poll_interval.is_zero() {
+                    std::thread::sleep(config.poll_interval);
                 }
             }
         }

@@ -155,7 +155,7 @@ const IN_FLIGHT: &str = "FROM system.processes WHERE query_id";
 
 const LAYOUT_QUERY: &str = "SELECT name, type FROM system.columns WHERE database = {db:String} AND table = {table:String} ORDER BY position FORMAT JSONEachRow";
 
-// Finding 2: an overwrite with no rows is refused before anything is sent.
+// An overwrite with no rows is refused before anything is sent.
 
 #[test]
 fn an_empty_overwrite_is_refused_before_any_statement_is_sent() {
@@ -241,7 +241,7 @@ fn a_staging_table_that_lost_rows_is_never_exchanged() {
     assert!(!wire.statements.iter().any(|s| s.starts_with("EXCHANGE")));
 }
 
-// Finding 9: staging is isolated per attempt and an unconfirmed exchange is reconciled.
+// Staging is isolated per attempt and an unconfirmed exchange is reconciled.
 
 #[test]
 fn two_attempts_of_a_run_never_share_a_staging_table() {
@@ -338,7 +338,7 @@ fn a_marker_that_names_a_table_outside_the_staging_prefix_is_refused() {
     assert_eq!(wire.statements.len(), 1);
 }
 
-// Finding 18: an append checks the columns of an existing table before it writes.
+// An append checks the columns of an existing table before it writes.
 
 #[test]
 fn an_append_into_a_table_with_other_columns_is_refused_before_any_write() {
@@ -434,7 +434,7 @@ fn an_unconfirmed_append_is_counted_in_the_target_before_anything_is_replayed() 
     assert_eq!(appends(&wire), 0);
 }
 
-// Finding 19: overwrite_deduped publishes a complete staged replacement.
+// overwrite_deduped publishes a complete staged replacement.
 
 #[test]
 fn overwrite_deduped_exchanges_a_complete_replacement_and_never_inserts_into_the_target() {
@@ -584,7 +584,7 @@ fn a_stream_takes_one_more_than_the_runs_that_published_it() {
     );
 }
 
-// Finding 5: an append whose statement the server still runs is never counted or replayed.
+// An append whose statement the server still runs is never counted or replayed.
 
 #[test]
 fn an_append_the_server_still_runs_is_neither_counted_nor_replayed() {

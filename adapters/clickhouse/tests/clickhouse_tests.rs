@@ -3,8 +3,7 @@ use clyote_clickhouse::config::validate_clickhouse_url;
 use clyote_clickhouse::control::deduplication_token;
 use clyote_clickhouse::sink::{create_target_table_sql, visibility_statement_sql};
 use clyote_clickhouse::types::{
-    ClickHouseColumn, ClickHouseType, alter_add_columns_sql, map_json_schema_type,
-    plan_schema_evolution, quote_identifier,
+    ClickHouseColumn, ClickHouseType, map_json_schema_type, quote_identifier,
 };
 use clyote_core::InsecureHttpHosts;
 use clyote_core::commit::WriteMode;
@@ -50,7 +49,7 @@ fn type_mapping_covers_required_types_and_never_low_cardinality() {
 }
 
 #[test]
-fn statement_generation_and_schema_evolution() {
+fn statement_generation() {
     let cols = vec![
         ClickHouseColumn {
             name: "id".to_owned(),
@@ -81,21 +80,6 @@ fn statement_generation_and_schema_evolution() {
     assert_eq!(
         exch,
         "EXCHANGE TABLES `analytics`.`orders` AND `analytics`.`stg_orders`"
-    );
-
-    let desired = vec![
-        cols[0].clone(),
-        cols[1].clone(),
-        ClickHouseColumn {
-            name: "note".to_owned(),
-            ty: ClickHouseType::String,
-        },
-    ];
-    let diff = plan_schema_evolution(&cols, &desired).unwrap();
-    let alters = alter_add_columns_sql("analytics", "orders", &diff);
-    assert_eq!(
-        alters,
-        vec!["ALTER TABLE `analytics`.`orders` ADD COLUMN IF NOT EXISTS `note` String"]
     );
 }
 

@@ -10,8 +10,8 @@ use crate::publish::{PublishedStream, Publisher, StreamRows};
 use crate::sink::{contract_columns, encode_clickhouse_row};
 use crate::types::{ClickHouseColumn, map_json_schema_type};
 use clyote_core::commit::{
-    CommitError, ExternalCommittedOutput, ExternalTableRef, LeasePolicy, ManifestCounts,
-    ManifestInputs, RunFailure, RunManifest, SourceSyncMode, TerminalStatus, WriteMode,
+    ExternalCommittedOutput, ExternalTableRef, ManifestCounts, ManifestInputs, RunFailure,
+    RunManifest, SourceSyncMode, TerminalStatus, WriteMode,
 };
 use clyote_core::destinations::{
     DestinationRuntime, DynSecrets, LoadedDestination, Prepared, RunInvocation, RunOutputs,
@@ -25,16 +25,6 @@ use clyote_core::sources::SourceRunContext;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
-
-pub fn clickhouse_run_lease_policy(run_deadline_seconds: u64) -> Result<LeasePolicy, CommitError> {
-    LeasePolicy::new(
-        Duration::from_secs(run_deadline_seconds.saturating_add(60)),
-        Duration::from_secs(10),
-        Duration::from_secs(2),
-        Duration::from_secs(run_deadline_seconds),
-        Duration::from_secs(10),
-    )
-}
 
 struct ClickHouseBufferSink {
     load: RunLoad,

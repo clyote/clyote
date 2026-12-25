@@ -349,7 +349,7 @@ fn an_incremental_selection_without_a_control_location_names_the_setting() {
     assert!(text.contains("CLY-SYNC-DESTINATION-INCOMPATIBLE"), "{text}");
     assert!(text.contains("/control"), "{text}");
 
-    // The same document runs a full refresh as before.
+    // The same document can run a full refresh.
     documents
         .try_load(&destination, false)
         .expect("full refresh needs no control location");

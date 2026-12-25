@@ -22,10 +22,6 @@ pub const REDSHIFT_DESTINATION_TYPE: &str = "redshift";
 /// Prefix for Redshift terminal commit records in the control store.
 pub const REDSHIFT_COMMIT_PREFIX: &str = "redshift-commits";
 
-/// Control table name of the Parquet `COPY` planner in [`crate::planner`], which no run uses. The
-/// control table of a run is [`crate::CONTROL_OBJECTS_TABLE`].
-pub const DEFAULT_CONTROL_TABLE: &str = "_clyote_commits";
-
 /// The database schema of the stream tables when the document names none.
 pub const DEFAULT_TARGET_SCHEMA: &str = "public";
 
@@ -423,31 +419,4 @@ pub fn register() -> Result<(), String> {
         Arc::new(crate::runtime::RedshiftRuntime::default()),
     );
     Ok(())
-}
-
-/// Decision after an unknown-outcome failure when inspecting `_clyote_commits`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RecoveryDecision {
-    AlreadyCommitted,
-    SafeToRetry,
-    LostRace { observed_run_key: String },
-}
-
-/// Decide how to recover from an unknown-outcome error given the observed control row `run_key`.
-pub fn decide_recovery(
-    observed_run_key: Option<&str>,
-    expected_run_key: &str,
-    prior_committed_run_key: Option<&str>,
-) -> RecoveryDecision {
-    match observed_run_key {
-        Some(obs) if obs == expected_run_key => RecoveryDecision::AlreadyCommitted,
-        None if prior_committed_run_key.is_none() => RecoveryDecision::SafeToRetry,
-        Some(obs) if prior_committed_run_key == Some(obs) => RecoveryDecision::SafeToRetry,
-        Some(obs) => RecoveryDecision::LostRace {
-            observed_run_key: obs.to_owned(),
-        },
-        None => RecoveryDecision::LostRace {
-            observed_run_key: String::new(),
-        },
-    }
 }

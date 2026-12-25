@@ -224,12 +224,12 @@ pub(crate) fn compile_dynamic_document(
 /// Discover all base tables, columns, and primary keys in `database`.
 pub(crate) fn discover_catalog(
     runtime: &tokio::runtime::Runtime,
-    conn: &mut Conn,
+    connection: &mut Conn,
     database: &str,
     cdc_enabled: bool,
 ) -> Result<Vec<DiscoveredStream>, ExecutionError> {
     let tables: Vec<String> = runtime
-        .block_on(conn.exec(
+        .block_on(connection.exec(
             "SELECT table_name \
              FROM information_schema.tables \
              WHERE table_schema = ? AND table_type = 'BASE TABLE' \
@@ -239,7 +239,7 @@ pub(crate) fn discover_catalog(
         .map_err(|_| ExecutionError::Http)?;
 
     let col_rows: Vec<(String, String, String, String, String)> = runtime
-        .block_on(conn.exec(
+        .block_on(connection.exec(
             "SELECT table_name, column_name, data_type, column_type, is_nullable \
              FROM information_schema.columns \
              WHERE table_schema = ? \
@@ -269,7 +269,7 @@ pub(crate) fn discover_catalog(
     }
 
     let pk_rows: Vec<(String, String)> = runtime
-        .block_on(conn.exec(
+        .block_on(connection.exec(
             "SELECT table_name, column_name \
              FROM information_schema.key_column_usage \
              WHERE table_schema = ? AND constraint_name = 'PRIMARY' \
@@ -357,7 +357,7 @@ pub(crate) trait CaptureSession {
 
 pub(crate) struct ConnSession<'a> {
     pub(crate) runtime: &'a tokio::runtime::Runtime,
-    pub(crate) conn: &'a mut Conn,
+    pub(crate) connection: &'a mut Conn,
 }
 
 /// The server error codes that say the account lacks a privilege the statement needs:
@@ -379,14 +379,14 @@ fn classify(error: &mysql_async::Error) -> ExecutionError {
 impl CaptureSession for ConnSession<'_> {
     fn execute(&mut self, statement: &str) -> Result<(), ExecutionError> {
         self.runtime
-            .block_on(self.conn.query_drop(statement))
+            .block_on(self.connection.query_drop(statement))
             .map_err(|error| classify(&error))
     }
 
     fn text_rows(&mut self, statement: &str) -> Result<Vec<Vec<Option<String>>>, ExecutionError> {
         let rows: Vec<Row> = self
             .runtime
-            .block_on(self.conn.query(statement))
+            .block_on(self.connection.query(statement))
             .map_err(|error| classify(&error))?;
         rows.iter()
             .map(|row| {
@@ -406,7 +406,7 @@ impl CaptureSession for ConnSession<'_> {
         // protocol would give every number and time of a snapshot as a string.
         let rows: Vec<Row> = self
             .runtime
-            .block_on(self.conn.exec(statement, ()))
+            .block_on(self.connection.exec(statement, ()))
             .map_err(|error| classify(&error))?;
         Ok(rows.iter().map(row_to_json).collect())
     }
@@ -922,26 +922,35 @@ fn deliver_snapshot(
 /// Execute native MySQL Binlog CDC across selected streams.
 pub(crate) fn execute_cdc(
     runtime: &tokio::runtime::Runtime,
-    opts: Opts,
-    conn: &mut Conn,
+    options: Opts,
+    connection: &mut Conn,
     context: &mut SourceRunContext<'_>,
     plan: &[Value],
     server_id: u32,
     outcome: &mut ExecutionOutcome,
 ) -> Result<(), ExecutionError> {
     let _cdc = clyote_core::sources::CdcRead::start();
-    let names_written = require_full_row_images(&mut ConnSession { runtime, conn })?;
+    let names_written = require_full_row_images(&mut ConnSession {
+        runtime,
+        connection,
+    })?;
 
     let mut delivered = Delivered::default();
     let selected_streams = context.selected_streams.clone();
 
     // Every stream is looked at before any is read, so a refusal comes before any data.
-    let folds = folds_table_names(&mut ConnSession { runtime, conn })?;
+    let folds = folds_table_names(&mut ConnSession {
+        runtime,
+        connection,
+    })?;
     let mut stored_names = Vec::with_capacity(selected_streams.len());
     for selected in &selected_streams {
         let (database, table, listed) = stream_table(plan, selected.source_index)?;
         stored_names.push(require_captured_table(
-            &mut ConnSession { runtime, conn },
+            &mut ConnSession {
+                runtime,
+                connection,
+            },
             database,
             table,
             listed.as_deref(),
@@ -968,8 +977,14 @@ pub(crate) fn execute_cdc(
             .transpose()?;
 
         if let Some((start, saved)) = committed {
-            let columns =
-                load_column_metadata(&mut ConnSession { runtime, conn }, database, table)?;
+            let columns = load_column_metadata(
+                &mut ConnSession {
+                    runtime,
+                    connection,
+                },
+                database,
+                table,
+            )?;
             // The rows are placed under these names, so `protect` is held against them.
             context
                 .sink
@@ -979,7 +994,7 @@ pub(crate) fn execute_cdc(
             let mut batch = Batch::default();
 
             let stream_conn = runtime
-                .block_on(Conn::new(opts.clone()))
+                .block_on(Conn::new(options.clone()))
                 .map_err(|_| ExecutionError::Http)?;
             let request = BinlogStreamRequest::new(server_id)
                 .with_filename(start.file.as_bytes())
@@ -1102,7 +1117,14 @@ pub(crate) fn execute_cdc(
 
             // An `ALTER TABLE` while the log was read: rows were placed under the columns read
             // before it. No position is proposed, and the next run reads the new columns.
-            if load_column_metadata(&mut ConnSession { runtime, conn }, database, table)? != columns
+            if load_column_metadata(
+                &mut ConnSession {
+                    runtime,
+                    connection,
+                },
+                database,
+                table,
+            )? != columns
             {
                 return Err(table_layout::columns_changed(
                     &label,
@@ -1125,7 +1147,10 @@ pub(crate) fn execute_cdc(
             )?;
         } else {
             // Consistent initial snapshot with its binlog coordinate, taken under one barrier.
-            let mut session = ConnSession { runtime, conn };
+            let mut session = ConnSession {
+                runtime,
+                connection,
+            };
             require_snapshot_engine(&mut session, database, table)?;
             let row_limit = TableSample::of(context.mode, context.limits).row_limit();
             let Snapshot {

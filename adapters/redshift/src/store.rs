@@ -99,7 +99,7 @@ pub(crate) fn outcome_unknown(error: &DataApiError) -> bool {
 pub(crate) struct Session {
     http: Transport,
     creds: Arc<dyn CredentialsProvider>,
-    cfg: DataApiConfig,
+    config: DataApiConfig,
     schema: String,
     /// The id of the last batch this session submitted, until the service has said how it ended.
     /// A batch whose poll timed out may still be running; the id is how it is asked about.
@@ -186,22 +186,22 @@ impl Session {
     pub fn new(
         http: Transport,
         creds: Arc<dyn CredentialsProvider>,
-        cfg: DataApiConfig,
+        config: DataApiConfig,
         schema: String,
     ) -> Self {
         Self {
             http,
             creds,
-            cfg,
+            config,
             schema,
             in_flight: None,
         }
     }
 
     fn bounded(&self, timeout: Duration) -> DataApiConfig {
-        let mut cfg = self.cfg.clone();
-        cfg.poll_timeout = timeout;
-        cfg
+        let mut config = self.config.clone();
+        config.poll_timeout = timeout;
+        config
     }
 
     fn token() -> String {
@@ -215,10 +215,10 @@ impl Session {
         parameters: &[SqlParameter],
         timeout: Duration,
     ) -> std::result::Result<String, DataApiError> {
-        let cfg = self.bounded(timeout);
+        let config = self.bounded(timeout);
         execute_statement(
             self.http.as_mut(),
-            &cfg,
+            &config,
             self.creds.as_ref(),
             sql,
             parameters,
@@ -237,19 +237,19 @@ impl Session {
         sqls: &[String],
         timeout: Duration,
     ) -> std::result::Result<(), DataApiError> {
-        let cfg = self.bounded(timeout);
+        let config = self.bounded(timeout);
         self.in_flight = None;
         let now = chrono::Utc::now().timestamp();
         let id = submit_batch(
             self.http.as_mut(),
-            &cfg,
+            &config,
             self.creds.as_ref(),
             sqls,
             &Self::token(),
             now,
         )?;
         self.in_flight = Some(id.clone());
-        let waited = wait_for_statement(self.http.as_mut(), &cfg, self.creds.as_ref(), &id, now);
+        let waited = wait_for_statement(self.http.as_mut(), &config, self.creds.as_ref(), &id, now);
         if !matches!(&waited, Err(error) if outcome_unknown(error)) {
             self.in_flight = None;
         }
@@ -263,20 +263,25 @@ impl Session {
         let Some(id) = self.in_flight.clone() else {
             return Settled::Unknown;
         };
-        let cfg = self.bounded(timeout);
+        let config = self.bounded(timeout);
         let now = chrono::Utc::now().timestamp();
         let settled =
-            match describe_statement(self.http.as_mut(), &cfg, self.creds.as_ref(), &id, now) {
+            match describe_statement(self.http.as_mut(), &config, self.creds.as_ref(), &id, now) {
                 Ok(PollState::Finished) => Settled::Committed,
                 Ok(PollState::Aborted | PollState::Failed(_)) => Settled::RolledBack,
                 Ok(PollState::Pending) => {
                     // A refused cancellation changes nothing: the statement is asked about again
                     // either way.
-                    let _ =
-                        cancel_statement(self.http.as_mut(), &cfg, self.creds.as_ref(), &id, now);
+                    let _ = cancel_statement(
+                        self.http.as_mut(),
+                        &config,
+                        self.creds.as_ref(),
+                        &id,
+                        now,
+                    );
                     match wait_for_statement(
                         self.http.as_mut(),
-                        &cfg,
+                        &config,
                         self.creds.as_ref(),
                         &id,
                         now,
@@ -306,10 +311,10 @@ impl Session {
         timeout: Duration,
     ) -> std::result::Result<Rows, DataApiError> {
         let id = self.execute(sql, parameters, timeout)?;
-        let cfg = self.bounded(timeout);
+        let config = self.bounded(timeout);
         let result = get_statement_result(
             self.http.as_mut(),
-            &cfg,
+            &config,
             self.creds.as_ref(),
             &id,
             chrono::Utc::now().timestamp(),

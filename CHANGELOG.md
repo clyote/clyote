@@ -20,6 +20,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **`mcp install` names what an entry already there sets that it does not write,** such as a variable of its `env` or a `cwd`, never its value. The entry is kept as before. See [Connect an AI client](docs/operations/mcp-clients.md).
 - **In a serve project, a tick that finds no free slot is logged at `WARNING`,** with the entry, where it was `INFO`. For a daily entry such a tick is a day without a run. See [Several pipelines in one service](docs/operations/cloud-run-scheduling.md#several-pipelines-in-one-service).
 
+### Removed
+
+- **For Rust code that uses the `clyote-redshift` and `clyote-snowflake` crates:** `commit_staged_run`, with its planner, its recovery decision and, in `clyote-redshift`, `batch_execute_statement`, is gone. No run used them. `execute_statement` of `clyote-snowflake` takes no `is_retry`. Other public names that nothing used are gone from the ClickHouse, PostgreSQL and BigQuery crates.
+
 ### Fixed
 
 - **`ndjson` streaming sources** read the last line of a response the server ends without a line feed, when it is a whole JSON object. It was dropped.

@@ -21,7 +21,7 @@ fn columns() -> Vec<Column> {
     .unwrap()
 }
 
-/// Finding 18: the format identity names the layout and the contract version, not a file format,
+/// The format identity names the layout and the contract version, not a file format,
 /// and the schema identity is the record schema, not the name of a database schema.
 #[test]
 fn the_output_identity_is_versioned() {
@@ -45,7 +45,7 @@ fn the_output_identity_is_versioned() {
     assert_ne!(one.schema, "analytics");
 }
 
-/// Finding 11: the namespace is part of the table name, and two streams that would still share a
+/// The namespace is part of the table name, and two streams that would still share a
 /// table are refused before anything is read or written.
 #[test]
 fn the_namespace_is_part_of_the_table_name() {
@@ -84,7 +84,7 @@ fn the_namespace_is_part_of_the_table_name() {
     );
 }
 
-/// Finding 22: the declared fields are typed columns, in front of the payload and the control
+/// The declared fields are typed columns, in front of the payload and the control
 /// columns in the order of the contract.
 #[test]
 fn the_declared_fields_are_typed_columns() {
@@ -150,7 +150,7 @@ fn encode(columns: &[Column], record: &Value) -> Result<String, ()> {
         .map_err(|_| ())
 }
 
-/// Finding 22: a row carries its typed values, and a value its column cannot hold is refused.
+/// A row carries its typed values, and a value its column cannot hold is refused.
 #[test]
 fn a_row_holds_typed_values_and_refuses_what_does_not_fit() {
     let columns = project_columns(&json!({
@@ -249,7 +249,7 @@ fn selection(index: usize, sync_mode: &str) -> StreamSelection {
     }
 }
 
-/// Finding 7: an incremental stream appends and its cursor is stored by the publication. An
+/// An incremental stream appends and its cursor is stored by the publication. An
 /// incremental selection needs `write_mode: append`; a full refresh takes either mode.
 #[test]
 fn an_incremental_stream_appends_and_a_full_refresh_overwrites_or_appends() {
@@ -288,7 +288,7 @@ fn an_incremental_stream_appends_and_a_full_refresh_overwrites_or_appends() {
     );
 }
 
-/// Finding 22: `schema` is the record schema of the pipeline, as for every table destination,
+/// `schema` is the record schema of the pipeline, as for every table destination,
 /// and the database schema has a field of its own.
 #[test]
 fn the_document_takes_a_record_schema_and_a_target_schema() {

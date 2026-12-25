@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(settled.unwrap().unwrap().bytes, b"visible");
     }
 
-    /// Finding 1 of the corrections review. A reader that is already open reads while the writer
+    /// A reader that is already open reads while the writer
     /// is between its rename and its directory sync. The disk cannot sync for the reader either.
     #[test]
     fn a_reader_that_reads_between_the_rename_and_its_sync_does_not_confirm_the_rename() {
@@ -284,7 +284,7 @@ mod tests {
         );
     }
 
-    /// Finding 1 and its `exists()` claim. The marker path is a symbolic link to itself, which
+    /// The marker path is a symbolic link to itself, which
     /// `Path::exists` reports as absent. A marker that cannot be looked up as absent is a marker:
     /// the writer syncs first, and the failing sync stops the write before it renames anything.
     #[test]

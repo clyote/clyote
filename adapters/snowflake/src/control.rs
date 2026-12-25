@@ -23,9 +23,6 @@ pub const SNOWFLAKE_DESTINATION_TYPE: &str = "snowflake";
 /// Prefix of the run receipts in the control table.
 pub const SNOWFLAKE_COMMIT_PREFIX: &str = "snowflake-commits";
 
-/// Control table of the stage-based planner in [`crate::planner`], which no run uses.
-pub const DEFAULT_CONTROL_TABLE: &str = "_clyote_commits";
-
 /// The one domain a run sends its requests and its credential to.
 const ACCOUNT_DOMAIN: &str = "snowflakecomputing.com";
 
@@ -457,33 +454,4 @@ pub fn check_destination_document(
     _timeout: Duration,
 ) -> Result<(), &'static str> {
     Config::parse(destination).map(|_| ())
-}
-
-/// Outcome of inspecting the Snowflake control row after an unknown-outcome HTTP failure.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RecoveryDecision {
-    /// The control row already holds this `run_key`: the prior transaction committed.
-    AlreadyCommitted,
-    /// The control row holds a different `run_key` or no row exists: safe to retry with the same `requestId`.
-    SafeToRetry,
-    /// Another writer committed a newer `run_key` after our lease expired.
-    LostRace { observed_run_key: String },
-}
-
-/// Decide how to recover after an unknown-outcome failure by comparing the control row's
-/// `run_key` against `expected_run_key` and `prior_committed_run_key`.
-#[must_use]
-pub fn decide_recovery(
-    observed_run_key: Option<&str>,
-    expected_run_key: &str,
-    prior_committed_run_key: Option<&str>,
-) -> RecoveryDecision {
-    match observed_run_key {
-        Some(obs) if obs == expected_run_key => RecoveryDecision::AlreadyCommitted,
-        Some(obs) if prior_committed_run_key == Some(obs) => RecoveryDecision::SafeToRetry,
-        None => RecoveryDecision::SafeToRetry,
-        Some(obs) => RecoveryDecision::LostRace {
-            observed_run_key: obs.to_owned(),
-        },
-    }
 }
