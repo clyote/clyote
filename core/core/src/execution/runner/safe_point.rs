@@ -55,6 +55,8 @@ pub(super) struct Committed {
     after_window: bool,
     report: ExecutionReport,
     cleanups: usize,
+    /// The position of the next record, which its raw id is made of.
+    ordinal: Option<usize>,
     /// The run's control store published the commit, not the sink.
     control: bool,
 }
@@ -369,6 +371,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             after_window,
             report: self.report.clone(),
             cleanups: self.async_cleanup_requests.len(),
+            ordinal: self.mapped_record_ordinals.get(&index).copied(),
             control,
         };
         let commits = self.commits_of(index);
@@ -391,6 +394,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             after_window: false,
             report: self.report.clone(),
             cleanups: self.async_cleanup_requests.len(),
+            ordinal: self.mapped_record_ordinals.get(&index).copied(),
             control: false,
         }
     }
@@ -493,6 +497,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             None => self.cursor_candidates.remove(&index),
         };
         self.async_cleanup_requests.truncate(kept.cleanups);
+        // Rows read again take the positions of the ones left out: the pointer counts only the
+        // committed ones, so a run that goes on after this one starts there.
+        match kept.ordinal {
+            Some(ordinal) => self.mapped_record_ordinals.insert(index, ordinal),
+            None => self.mapped_record_ordinals.remove(&index),
+        };
         self.report = self.report_as_committed(kept.report.clone());
     }
 

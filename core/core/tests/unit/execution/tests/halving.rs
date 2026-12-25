@@ -331,3 +331,75 @@ fn a_month_of_records_behind_a_two_year_step_loads_over_a_few_runs() {
     written.sort_unstable();
     assert_eq!(written, (1..=10_000).collect::<Vec<u64>>());
 }
+
+/// `Daily`, with a field no column holds on the record of 16 September.
+struct Undeclared(Daily);
+
+impl HttpPort for Undeclared {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        attempt: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse> {
+        let mut response = self.0.send(request, attempt, timeout)?;
+        let mut body: Value =
+            serde_json::from_slice(&response.body).map_err(|_| ExecutionError::Response)?;
+        for item in body["items"].as_array_mut().into_iter().flatten() {
+            if item["date"] == "2026-09-16" {
+                item["region"] = json!("north");
+            }
+        }
+        response.body = body.to_string().into_bytes();
+        Ok(response)
+    }
+}
+
+#[test]
+fn rows_read_again_take_the_positions_of_the_ones_left_out() {
+    use crate::schema_drift::{DriftPolicies, DriftPolicy, UndeclaredPolicy};
+    // As `a_window_too_large_for_the_run_is_halved_and_finishes`, and the refusal of the field
+    // names the position of its record.
+    let mut plan = daily("P16D", 16);
+    plan.mapper = Some(
+        crate::mapping::Mapper::compile(
+            &json!({"type":"object","properties":{
+                "id":{"type":"integer"},"date":{"type":"string"}}}),
+            "avro",
+        )
+        .unwrap(),
+    );
+    plan.set_schema_drift(DriftPolicies {
+        pipeline: DriftPolicy {
+            undeclared: UndeclaredPolicy::Refuse,
+            ..DriftPolicy::default()
+        },
+        ..DriftPolicies::default()
+    });
+    let mut source = Undeclared(Daily {
+        records: vec![1; 16],
+        asked: Vec::new(),
+    });
+    let result = plan.execute_with_cursor_state(
+        &mut source,
+        &mut Secrets::default(),
+        &mut Time::default(),
+        &mut Committing::default(),
+        &Limits {
+            pages: 24,
+            ..limits()
+        },
+        Mode::Extract,
+        &BTreeMap::new(),
+        BTreeMap::new(),
+        true,
+        None,
+        None,
+    );
+    // The rows of the fifteen other days are before it, not the twelve left out too.
+    let error = result.err().expect("the field is refused");
+    assert!(
+        matches!(&error, ExecutionError::Mapping(mapping) if mapping.record_index() == 15),
+        "{error:?}"
+    );
+}
