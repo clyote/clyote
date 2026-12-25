@@ -119,7 +119,9 @@ time, with no setting:
 
 - A file that holds a key the run changes is written again without the old row. The other files stay as they are, and
   the rows the run adds or changes go into new files. When more than 16 files each hold fewer than half the rows of the
-  largest one, they are written together. After a schema change every file is written again, once.
+  largest one, they are written together. After a schema change every file is written again, once. With
+  `table: iceberg`, a file without the column IDs of the table, such as one written before `table` was set, is written
+  again too, by the next run that has rows.
 - The run keeps only its own rows, which keep their limits, so memory and spill files do not follow the table. **It
   still reads the whole table**: the time and the data read grow with it. A run that reaches its deadline says how many
   files it read and names `limits.deadline_seconds` (600 by default, at most 86,400).

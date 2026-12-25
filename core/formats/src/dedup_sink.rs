@@ -528,7 +528,9 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             }
             let by = by_object.ok_or(ExecutionError::Configuration)?;
             let schema = self.destination.schema_of(stream_index);
-            let rule = rule(format, schema, primary_key, cursor);
+            let mut rule = rule(format, schema, primary_key, cursor);
+            rule.field_ids =
+                written_field_ids(self.iceberg_field_ids.as_deref(), stream_index, schema)?;
             if !by.proven && (!new_records.is_empty() || by.schema_changed) {
                 dedup_by_object::require_one_row_per_key(
                     &rule,
@@ -727,7 +729,9 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                 .ok_or(ExecutionError::Configuration)?;
             let cursor = input.cursors.get(&stream_index);
             let schema = self.destination.schema_of(stream_index);
-            let rule = rule(format, schema, primary_key, cursor);
+            let mut rule = rule(format, schema, primary_key, cursor);
+            rule.field_ids =
+                written_field_ids(self.iceberg_field_ids.as_deref(), stream_index, schema)?;
             let by_object = input.by_object.remove(&stream_index);
             if by_object.as_ref().is_none_or(|by| by.whole_first) {
                 let mut chunk = Chunk::new(chunk_limit);
@@ -982,7 +986,32 @@ fn rule<'a>(
         columns: dedup::KeyColumns::of(schema),
         cursor,
         digest: dedup_by_object::key_digest,
+        field_ids: None,
     }
+}
+
+/// The field ID each column of a stream takes in the files this sink writes, `None` for a stream
+/// that is written without IDs.
+fn written_field_ids(
+    ids: Option<&IcebergIds>,
+    stream_index: usize,
+    schema: &Value,
+) -> Result<Option<BTreeMap<String, i64>>, ExecutionError> {
+    let Some(mut ids) = (match ids {
+        None => None,
+        Some(IcebergIds::Single(ids)) => Some(ids.clone()),
+        Some(IcebergIds::ByStream(ids)) => ids.get(&stream_index).cloned(),
+    }) else {
+        return Ok(None);
+    };
+    let columns = super::parquet_columns(schema)?.schema;
+    Ok(Some(
+        columns
+            .fields()
+            .iter()
+            .map(|field| (field.name().clone(), ids.assign(field.name())))
+            .collect(),
+    ))
 }
 
 /// In a merge by object only the run's rows are held, so a refusal of room is about them.

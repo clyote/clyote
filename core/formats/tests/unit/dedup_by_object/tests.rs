@@ -93,6 +93,7 @@ fn colliding_rule<'a>(schema: &'a Value, key: &'a [Vec<String>]) -> Rule<'a> {
         columns: KeyColumns::of(schema),
         cursor: None,
         digest: colliding,
+        field_ids: None,
     }
 }
 
@@ -181,6 +182,7 @@ fn rule<'a>(
         columns: KeyColumns::of(schema),
         cursor,
         digest: key_digest,
+        field_ids: None,
     }
 }
 

@@ -13,7 +13,8 @@
 //!    the run's row is dropped. A row of the key that differs is replaced: its object is written
 //!    again without it, from a second decode of the bytes held.
 //! 6. Under a new schema every object is written again, and so are the small ones once more than
-//!    16 hold fewer than half the rows of the largest.
+//!    16 hold fewer than half the rows of the largest. For `table: iceberg` an object that lacks
+//!    the table's field IDs is written again too.
 //! 7. A run key met in a second committed row fails the run. The winners not dropped are written
 //!    after the objects.
 //! 8. The sink answers with the places of the objects written again; the commit keeps the others.
@@ -29,9 +30,10 @@ use clyote_core::execution::{
     ByObjectStream, DeduplicationProgress, DestinationFormat, ExecutionError,
 };
 use clyote_core::sources::failure::note_refused_line;
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::Value;
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// More small objects than this are written again, together.
 const SMALL_OBJECTS_KEPT: usize = 16;
@@ -58,6 +60,8 @@ pub(crate) struct Rule<'a> {
     pub(crate) cursor: Option<&'a CursorColumn>,
     /// [`key_digest`]; a test gives one that collides.
     pub(crate) digest: fn(&[u8]) -> u128,
+    /// The Iceberg field ID of each column of the files this run writes, for `table: iceberg`.
+    pub(crate) field_ids: Option<BTreeMap<String, i64>>,
 }
 
 /// Where the run's winners are kept.
@@ -357,6 +361,30 @@ fn visit_object(
     }
 }
 
+/// Whether a committed Parquet file has the field IDs the table gives its columns. A reader of
+/// the table finds a column by its ID, so a file written before `table: iceberg`, or for another
+/// table, is written again instead of kept.
+fn holds_field_ids(
+    bytes: &[u8],
+    field_ids: &BTreeMap<String, i64>,
+) -> Result<bool, ExecutionError> {
+    let builder = ParquetRecordBatchReaderBuilder::try_new(bytes::Bytes::copy_from_slice(bytes))
+        .map_err(|_| ExecutionError::Sink)?;
+    let columns = builder.parquet_schema().root_schema().get_fields();
+    Ok(columns.iter().all(|column| {
+        let info = column.get_basic_info();
+        if !info.has_id() {
+            return false;
+        }
+        let id = i64::from(info.id());
+        match field_ids.get(column.name()) {
+            Some(expected) => *expected == id,
+            // A column the schema no longer names must not share the ID of one it does.
+            None => !field_ids.values().any(|expected| *expected == id),
+        }
+    }))
+}
+
 /// Reads the keys of a view that no commit record proves, and refuses one that repeats. Only
 /// their digests are held; a repeated digest is settled by reading the full keys again.
 pub(crate) fn require_one_row_per_key(
@@ -468,9 +496,13 @@ pub(crate) fn merge(
     let mut position = 0_usize;
     let mut copied = 0_u64;
     for (place, reference) in stream.objects.iter().enumerate() {
-        let whole = ahead.contains(&place);
         let bytes = read_object(reference, meter, progress)
             .map_err(|error| stopped(error, stream, place))?;
+        let whole = ahead.contains(&place)
+            || match &rule.field_ids {
+                Some(field_ids) => !holds_field_ids(&bytes, field_ids)?,
+                None => false,
+            };
         // The rows of this object, by their number in it, that the run replaces.
         let mut replaced = Vec::new();
         let mut row = 0_usize;

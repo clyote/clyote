@@ -8,7 +8,7 @@ use clyote_core::{
         SecretValue,
     },
 };
-use clyote_formats::{BatchLimits, ConfiguredRecordSink, DedupSpill};
+use clyote_formats::{BatchLimits, ConfiguredRecordSink, DedupSpill, iceberg::IcebergFieldIds};
 use serde_json::{Value, json};
 use std::{
     sync::{
@@ -44,6 +44,8 @@ struct Bounds<'a> {
     records: usize,
     total_bytes: usize,
     spill: Option<&'a DedupSpill>,
+    /// The Iceberg table's IDs the sink writes, for `table: iceberg`.
+    field_ids: Option<&'a IcebergFieldIds>,
 }
 
 impl Bounds<'_> {
@@ -52,6 +54,7 @@ impl Bounds<'_> {
             records,
             total_bytes: MAX_BYTES,
             spill: None,
+            field_ids: None,
         }
     }
 }
@@ -117,6 +120,7 @@ fn run_at<S: CommitControlPort + ObjectPort + Clone>(
                     upload_timeout: TIMEOUT,
                 },
             )?
+            .with_iceberg_field_ids(bounds.field_ids.cloned())?
             .with_buffer_limit(1 << 20)?
             .with_dedup_spill(bounds.spill)
         },
@@ -187,6 +191,33 @@ fn a_table_over_max_records_takes_the_next_run() {
 }
 
 #[test]
+fn a_file_without_the_iceberg_field_ids_is_written_again() {
+    let project = project("iceberg", "parquet", "append_deduped");
+    let mut store = Store::new("iceberg");
+    let plain = Bounds::records(4);
+    let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &plain);
+    // The IDs of a table that was just created for this schema.
+    let table = IcebergFieldIds::default();
+    let iceberg = Bounds {
+        field_ids: Some(&table),
+        ..Bounds::records(4)
+    };
+
+    // `table: iceberg` is turned on: the run of one new key writes every file again.
+    let numbered = commit(&project, &mut store, "r2", rows(5..=5, 2), &iceberg);
+    assert!(seed.iter().all(|object| !numbered.contains(object)));
+    assert_eq!(records(&numbered), 5);
+
+    let added = commit(&project, &mut store, "r3", rows(6..=6, 3), &iceberg);
+    assert_eq!(
+        added[..numbered.len()],
+        numbered[..],
+        "no file is written twice"
+    );
+    assert_eq!(records(&added), 6);
+}
+
+#[test]
 fn a_table_over_max_total_bytes_takes_the_next_run() {
     use sha2::{Digest, Sha256};
     // Names that do not compress away, so every format holds more bytes than the run may read.
@@ -204,6 +235,7 @@ fn a_table_over_max_total_bytes_takes_the_next_run() {
             records: 32,
             total_bytes: 1_500,
             spill: None,
+            field_ids: None,
         };
         assert!(seed.iter().map(|object| object.bytes).sum::<u64>() > 1_500);
 
@@ -352,6 +384,7 @@ fn the_spill_cap_moves_the_stream_to_the_merge_by_object() {
         records: 32,
         total_bytes: MAX_BYTES,
         spill: Some(&spill),
+        field_ids: None,
     };
 
     let added = commit(&project, &mut store, "r2", vec![row(9, 2, "new")], &bounds);
