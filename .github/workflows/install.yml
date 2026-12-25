@@ -1,6 +1,6 @@
 name: Install script
-# install.sh on the systems it names: its tests against a loopback server, a real install of the last
-# release on each Linux distribution, and the refusal on a system with musl. release.yml also
+# install.sh on the systems it names: its tests against a loopback server, a real install of a
+# release on each Linux distribution once it is published, and the refusal on a system with musl. release.yml also
 # installs the macOS archive it builds.
 on:
   push:
@@ -29,8 +29,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # A published release with Linux archives.
-  RELEASED_VERSION: 0.4.3
+  # The release the Linux jobs install. Until it is published, that part is skipped.
+  RELEASED_VERSION: 0.1.0
 
 jobs:
   lint:
@@ -69,17 +69,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test install.sh and install the last release
+      - name: Look for the release to install
+        id: release
+        # Only "not found" skips: any other answer fails the job.
+        run: |
+          base="https://github.com/clyote/clyote/releases/download/v$RELEASED_VERSION"
+          status=$(curl -sSL --retry 3 -o /dev/null -w '%{http_code}' \
+            "$base/clyote-$RELEASED_VERSION-linux-amd64.tar.gz.sha256")
+          case $status in
+            200) echo 'published=true' >>"$GITHUB_OUTPUT" ;;
+            404)
+              echo 'published=false' >>"$GITHUB_OUTPUT"
+              echo "::notice::v$RELEASED_VERSION is not released yet: no release is installed. install.sh is tested all the same."
+              ;;
+            *)
+              echo "could not look for release v$RELEASED_VERSION: HTTP $status" >&2
+              exit 1
+              ;;
+          esac
+      - name: Test install.sh and install the release
         env:
           IMAGE: ${{ matrix.image }}
+          PUBLISHED: ${{ steps.release.outputs.published }}
         run: |
-          docker run --rm --volume "$PWD:/src:ro" --env RELEASED_VERSION "$IMAGE" sh -ec '
+          docker run --rm --volume "$PWD:/src:ro" --env RELEASED_VERSION --env PUBLISHED "$IMAGE" sh -ec '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq
             apt-get install -qq -y --no-install-recommends ca-certificates curl wget python3 >/dev/null
             useradd --create-home tester
             # Not as root, so that the case without write permission runs.
             su tester -c "sh /src/dev/scripts/test-install.sh"
+            if [ "$PUBLISHED" != true ]; then
+              echo "v$RELEASED_VERSION is not released yet: skipping its installation."
+              exit 0
+            fi
             su tester -c "CLYOTE_VERSION=$RELEASED_VERSION sh /src/install.sh"
             su tester -c "\$HOME/.local/bin/clyote --version"
             su tester -c "sh /src/install.sh --uninstall"
