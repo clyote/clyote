@@ -145,6 +145,7 @@ type Shipped = (
 
 const SHIPPED: &[Shipped] = &[
     ("github", "0.1.0", &[("0.1.0", "2026-12-22")]),
+    ("google-ads", "0.1.0", &[("0.1.0", "2026-12-25")]),
     ("google-analytics", "0.1.0", &[("0.1.0", "2026-12-25")]),
     (
         "hubspot",
@@ -160,6 +161,8 @@ const SHIPPED: &[Shipped] = &[
         "0.1.1",
         &[("0.1.0", "2026-12-25"), ("0.1.1", "2026-12-25")],
     ),
+    ("meta-ads", "0.1.0", &[("0.1.0", "2026-12-25")]),
+    ("notion", "0.1.0", &[("0.1.0", "2026-12-25")]),
     (
         "salesforce",
         "0.1.1",
@@ -172,6 +175,7 @@ const SHIPPED: &[Shipped] = &[
         "0.1.1",
         &[("0.1.0", "2026-12-22"), ("0.1.1", "2026-12-25")],
     ),
+    ("zendesk", "0.1.0", &[("0.1.0", "2026-12-25")]),
 ];
 
 /// Every id `list manifests` has in a bundle that holds the manifests `local`, in its order.
@@ -196,11 +200,11 @@ fn shipped_row((id, version, published): &Shipped) -> String {
 
 /// The same for `--json`.
 fn shipped_json((id, version, published): &Shipped) -> Value {
-    // The one that signs in with `oauth2_jwt_bearer`, which came with 0.4.4.
-    let min_clyote = if *id == "google-analytics" {
-        "0.4.4"
-    } else {
-        "0.3.1"
+    let min_clyote = match *id {
+        // They sign in with `oauth2_jwt_bearer`, which came with 0.4.4.
+        "google-ads" | "google-analytics" => "0.4.4",
+        "meta-ads" | "notion" | "zendesk" => "0.4.2",
+        _ => "0.3.1",
     };
     let versions: Vec<Value> = published
         .iter()

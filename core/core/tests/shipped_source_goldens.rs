@@ -44,12 +44,16 @@ fn sample_config(id: &str) -> Value {
     match id {
         "api" => json!({"page_size": 100}),
         "github" => json!({"owner": "rust-lang", "repositories": ["log"]}),
+        "google-ads" => json!({"customer_id": "1234567890", "start_date": "2026-01-01"}),
         "google-analytics" => json!({"property_id": "123456789", "start_date": "2026-01-01"}),
         "hubspot" | "stripe" => json!({}),
         "jira" => json!({"site": "example.atlassian.net", "email": "reader@example.com"}),
+        "meta-ads" => json!({"account_id": "1234567890", "start_date": "2026-01-01"}),
+        "notion" => json!({}),
         "salesforce" => json!({"my_domain": "example", "client_id": "example-client"}),
         "shopify" => json!({"shop": "example-shop", "client_id": "example-client"}),
         "slack" => json!({}),
+        "zendesk" => json!({"subdomain": "example", "client_id": "example-client"}),
         "pokeapi" => json!({"page_size": 200}),
         "gtfs-realtime" => json!({
             "vehicle_positions_url": "https://feeds.example.com/vehicle-positions",
@@ -66,10 +70,12 @@ fn sample_config(id: &str) -> Value {
 /// Pipeline resolves no secret.
 fn sample_secrets(id: &str) -> &'static [&'static str] {
     match id {
-        "google-analytics" => &["service_account_key"],
+        "google-ads" | "google-analytics" => &["service_account_key"],
         "hubspot" => &["access_token"],
         "jira" => &["api_token"],
-        "salesforce" | "shopify" => &["client_secret"],
+        "meta-ads" => &["access_token"],
+        "notion" => &["token"],
+        "salesforce" | "shopify" | "zendesk" => &["client_secret"],
         "slack" => &["bot_token"],
         "stripe" => &["api_key"],
         _ => &[],

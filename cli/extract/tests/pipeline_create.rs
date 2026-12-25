@@ -1179,6 +1179,8 @@ fn placeholder(value: &Value) -> String {
         // The values of the `google-analytics` manifest: a numeric id and a day.
         "property_id" => "123456789".to_owned(),
         "start_date" => "2026-01-01".to_owned(),
+        // The account numbers of the `meta-ads` and `google-ads` manifests: digits, ten for Google.
+        "account_id" | "customer_id" => "1234567890".to_owned(),
         // The repositories of the `github` manifest: a JSON array of names.
         "repositories" => r#"["example"]"#.to_owned(),
         "bucket" => "example-bucket".to_owned(),
