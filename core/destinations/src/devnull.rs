@@ -428,11 +428,10 @@ impl DestinationRuntime for DevNullRuntime {
         };
         RunOutputs {
             lines,
+            // No table to name, and the manifest keeps only the total: one row.
             json: vec![(
-                "devnull_summary",
-                json!({
-                    "records": manifest.counts.records,
-                }),
+                "devnull_outputs",
+                json!([{"records": manifest.counts.records}]),
             )],
         }
     }

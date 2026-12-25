@@ -738,14 +738,6 @@ fn run() -> Value {
                     json!({"type": ["string", "null"], "description": "Where the run record is; null for an idle run or a destination that keeps none."}),
                 ),
                 ("outputs", json!({"type": "array", "items": output})),
-                (
-                    "bigquery_outputs",
-                    json!({"type": "array", "items": {"type": "object"}}),
-                ),
-                (
-                    "duckdb_outputs",
-                    json!({"type": "array", "items": {"type": "object"}}),
-                ),
                 ("error_code", nullable_string()),
                 ("code", string()),
                 ("idle", json!({"type": "boolean"})),
@@ -816,12 +808,10 @@ fn run() -> Value {
                 "reused",
                 "run_record",
                 "outputs",
-                "bigquery_outputs",
-                "duckdb_outputs",
                 "error_code",
             ],
         ),
-        "The result of the run, or of the last run of a chain: its id, status, the outputs it committed with their digest and record count, and the notes the run added (idle, windows remaining, quality, schema changes).",
+        "The result of the run, or of the last run of a chain: its id, status, the outputs it committed with their digest and record count, and the notes the run added (idle, windows remaining, quality, schema changes). A table destination lists its tables under the key of its type, as `duckdb_outputs`.",
     )
 }
 
