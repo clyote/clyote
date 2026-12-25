@@ -200,10 +200,10 @@ const SHEETS_MODE_PAIRS: &[ModePair] = &[
 
 /// The write mode of a source mode for this document, or the refusal that names what is missing.
 fn mode_for(
-    cfg: &SheetsDestinationConfig,
+    config: &SheetsDestinationConfig,
     source: SourceSyncMode,
 ) -> Result<WriteMode, Diagnostic> {
-    if !capabilities().supports_pair(source, cfg.mode) {
+    if !capabilities().supports_pair(source, config.mode) {
         return Err(clyote_core::diagnostic(
             "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
@@ -211,7 +211,7 @@ fn mode_for(
             "Google Sheets destination supports full_refresh with append or overwrite, and incremental with append.",
         ));
     }
-    if source == SourceSyncMode::Incremental && cfg.control.is_none() {
+    if source == SourceSyncMode::Incremental && config.control.is_none() {
         return Err(clyote_core::diagnostic(
             "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
@@ -219,7 +219,7 @@ fn mode_for(
             "An incremental stream needs a control location: a spreadsheet cannot fence a cursor, so set control to the store that keeps it (object store, directory or PostgreSQL).",
         ));
     }
-    Ok(cfg.mode)
+    Ok(config.mode)
 }
 
 fn capabilities() -> OperationCapabilities {
@@ -278,7 +278,7 @@ impl DestinationContract for SheetsDestinationContract {
     }
 
     fn validate(&self, value: &Value, streams: &[StreamSelection]) -> Vec<Diagnostic> {
-        let cfg = match SheetsDestinationConfig::parse(value) {
+        let config = match SheetsDestinationConfig::parse(value) {
             Ok(c) => c,
             Err(path) => {
                 return vec![clyote_core::diagnostic(
@@ -296,11 +296,11 @@ impl DestinationContract for SheetsDestinationContract {
                 Some("incremental") => SourceSyncMode::Incremental,
                 _ => continue,
             };
-            if let Err(refusal) = mode_for(&cfg, source_mode) {
+            if let Err(refusal) = mode_for(&config, source_mode) {
                 errors.push(refusal);
             }
         }
-        if let Some(Err((path, message))) = cfg.control.as_ref().map(ControlLocation::check) {
+        if let Some(Err((path, message))) = config.control.as_ref().map(ControlLocation::check) {
             errors.push(clyote_core::diagnostic(
                 "CLY-SHEETS-DESTINATION-INVALID",
                 "destination",
@@ -489,13 +489,13 @@ fn send_json(
 /// Read the id and grid size of every tab.
 fn read_tabs(
     http: &mut dyn HttpPort,
-    cfg: &SheetsDestinationConfig,
+    config: &SheetsDestinationConfig,
     bearer_token: &str,
     max_response_bytes: usize,
 ) -> Result<BTreeMap<String, TabProperties>, SheetsWriteError> {
     let url = format!(
         "{}/spreadsheets/{}?fields=sheets.properties",
-        cfg.api_root, cfg.spreadsheet_id
+        config.api_root, config.spreadsheet_id
     );
     let document = send_json(
         http,
@@ -612,14 +612,14 @@ fn replace_tab_requests(
 fn batch_update(
     http: &mut dyn HttpPort,
     step: &'static str,
-    cfg: &SheetsDestinationConfig,
+    config: &SheetsDestinationConfig,
     bearer_token: &str,
     requests: Vec<Value>,
     max_response_bytes: usize,
 ) -> Result<(), SheetsWriteError> {
     let url = format!(
         "{}/spreadsheets/{}:batchUpdate",
-        cfg.api_root, cfg.spreadsheet_id
+        config.api_root, config.spreadsheet_id
     );
     send_json(
         http,
@@ -641,7 +641,7 @@ fn quoted_range(tab_name: &str, cells: &str) -> String {
 fn read_values(
     http: &mut dyn HttpPort,
     step: &'static str,
-    cfg: &SheetsDestinationConfig,
+    config: &SheetsDestinationConfig,
     bearer_token: &str,
     tab_name: &str,
     cells: Option<&str>,
@@ -653,7 +653,7 @@ fn read_values(
     };
     let url = format!(
         "{}/spreadsheets/{}/values/{}",
-        cfg.api_root, cfg.spreadsheet_id, range
+        config.api_root, config.spreadsheet_id, range
     );
     let document = send_json(
         http,
@@ -690,7 +690,7 @@ fn read_values(
 /// previous content of every tab is replaced whole or not at all.
 pub fn publish_tabs(
     http: &mut dyn HttpPort,
-    cfg: &SheetsDestinationConfig,
+    config: &SheetsDestinationConfig,
     bearer_token: &str,
     headers: &[String],
     tabs: &[TabWrite<'_>],
@@ -703,7 +703,7 @@ pub fn publish_tabs(
             return Err(SheetsWriteError::TabCollision);
         }
     }
-    let overwrite = cfg.mode == WriteMode::Overwrite;
+    let overwrite = config.mode == WriteMode::Overwrite;
     if overwrite && tabs.iter().any(|tab| tab.rows.is_empty()) {
         return Err(SheetsWriteError::EmptyOverwrite);
     }
@@ -711,7 +711,7 @@ pub fn publish_tabs(
     if pending.is_empty() {
         return Ok(());
     }
-    let existing = read_tabs(http, cfg, bearer_token, max_response_bytes)?;
+    let existing = read_tabs(http, config, bearer_token, max_response_bytes)?;
     let mut used: std::collections::BTreeSet<i64> =
         existing.values().map(|tab| tab.sheet_id).collect();
     let mut new_sheet_id = || allocate_sheet_id(&mut used);
@@ -729,7 +729,7 @@ pub fn publish_tabs(
         return batch_update(
             http,
             "tab_replace",
-            cfg,
+            config,
             bearer_token,
             requests,
             max_response_bytes,
@@ -747,7 +747,7 @@ pub fn publish_tabs(
                 let first_row = read_values(
                     http,
                     "header_read",
-                    cfg,
+                    config,
                     bearer_token,
                     &tab.tab_name,
                     Some("1:1"),
@@ -761,7 +761,7 @@ pub fn publish_tabs(
                         let any = read_values(
                             http,
                             "tab_read",
-                            cfg,
+                            config,
                             bearer_token,
                             &tab.tab_name,
                             None,
@@ -787,7 +787,7 @@ pub fn publish_tabs(
             batch_update(
                 http,
                 "tab_create",
-                cfg,
+                config,
                 bearer_token,
                 requests,
                 max_response_bytes,
@@ -796,8 +796,8 @@ pub fn publish_tabs(
         for rows in chunks {
             let url = format!(
                 "{}/spreadsheets/{}/values/{}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",
-                cfg.api_root,
-                cfg.spreadsheet_id,
+                config.api_root,
+                config.spreadsheet_id,
                 quoted_range(&tab.tab_name, "A1")
             );
             send_json(
@@ -826,13 +826,13 @@ const MIGRATION_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 /// `migrate_columns_conflict`, and the stable code of a failed request.
 pub fn rename_header_cells(
     http: &mut dyn HttpPort,
-    cfg: &SheetsDestinationConfig,
+    config: &SheetsDestinationConfig,
     bearer_token: &str,
     tabs: &[(String, String)],
     renames: &[(&str, &str)],
     dry_run: bool,
 ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
-    let existing = read_tabs(http, cfg, bearer_token, MIGRATION_RESPONSE_BYTES)
+    let existing = read_tabs(http, config, bearer_token, MIGRATION_RESPONSE_BYTES)
         .map_err(SheetsWriteError::safe_code)?;
     let mut planned = Vec::with_capacity(tabs.len());
     let mut rewrites: Vec<(String, Vec<Value>)> = Vec::new();
@@ -849,7 +849,7 @@ pub fn rename_header_cells(
         let first = read_values(
             http,
             "header_read",
-            cfg,
+            config,
             bearer_token,
             tab,
             Some("1:1"),
@@ -888,8 +888,8 @@ pub fn rename_header_cells(
         for (tab, row) in rewrites {
             let url = format!(
                 "{}/spreadsheets/{}/values/{}?valueInputOption=RAW",
-                cfg.api_root,
-                cfg.spreadsheet_id,
+                config.api_root,
+                config.spreadsheet_id,
                 quoted_range(&tab, "A1")
             );
             send_json(
@@ -910,10 +910,10 @@ pub fn rename_header_cells(
 /// The bearer token the migration sends: the configured secret, else Google application default
 /// credentials with the write scope.
 fn migration_token(
-    cfg: &SheetsDestinationConfig,
+    config: &SheetsDestinationConfig,
     secrets: &mut dyn clyote_core::execution::SecretBackend,
 ) -> Result<String, &'static str> {
-    if let Some(reference) = &cfg.access_token_secret {
+    if let Some(reference) = &config.access_token_secret {
         let mut secrets = DynSecrets(secrets);
         return clyote_core::execution::resolve_destination_secret(
             &mut secrets,
@@ -1038,8 +1038,8 @@ impl DestinationRuntime for SheetsDestinationRuntime {
         &self,
         request: clyote_core::destinations::ContractRenameRequest<'_>,
     ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
-        let cfg = destination_config(request.loaded).ok_or("destination_invalid")?;
-        let token = migration_token(cfg, request.secrets)?;
+        let config = destination_config(request.loaded).ok_or("destination_invalid")?;
+        let token = migration_token(config, request.secrets)?;
         // The tabs the control records name, else the tabs the pipeline's streams write.
         let tabs: Vec<(String, String)> = if request.tables.is_empty() {
             request
@@ -1050,7 +1050,7 @@ impl DestinationRuntime for SheetsDestinationRuntime {
                 .map(|stream| {
                     (
                         stream.stream_key.clone(),
-                        tab_name_for_stream(&cfg.sheet_prefix, &stream.stream_key),
+                        tab_name_for_stream(&config.sheet_prefix, &stream.stream_key),
                     )
                 })
                 .collect()
@@ -1064,7 +1064,7 @@ impl DestinationRuntime for SheetsDestinationRuntime {
         let mut http = clyote_http::HttpsClient::new().map_err(|_| "http_transport_failed")?;
         rename_header_cells(
             &mut http,
-            cfg,
+            config,
             &token,
             &tabs,
             request.renames,
@@ -1073,12 +1073,12 @@ impl DestinationRuntime for SheetsDestinationRuntime {
     }
 
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
-        let cfg = destination_config(invocation.loaded)
+        let config = destination_config(invocation.loaded)
             .cloned()
             .ok_or(RunFailure::Execution("destination_invalid"))?;
-        match cfg.control.clone() {
-            Some(location) => run_controlled(invocation, cfg, &location),
-            None => run_without_control(invocation, cfg),
+        match config.control.clone() {
+            Some(location) => run_controlled(invocation, config, &location),
+            None => run_without_control(invocation, config),
         }
     }
 
@@ -1089,7 +1089,10 @@ impl DestinationRuntime for SheetsDestinationRuntime {
 
 /// A full-refresh run with no control location: the rows go to the tabs and nothing else is
 /// kept, as before the control location existed.
-fn run_without_control(invocation: RunInvocation<'_>, cfg: SheetsDestinationConfig) -> RunResult {
+fn run_without_control(
+    invocation: RunInvocation<'_>,
+    config: SheetsDestinationConfig,
+) -> RunResult {
     {
         let RunInvocation {
             loaded,
@@ -1103,8 +1106,8 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: SheetsDestinationConf
             ..
         } = invocation;
         let started_at = clock.now();
-        let headers = sheet_headers(cfg.schema.as_ref());
-        let data_columns: Vec<String> = cfg
+        let headers = sheet_headers(config.schema.as_ref());
+        let data_columns: Vec<String> = config
             .schema
             .as_ref()
             .and_then(|s| s.get("properties"))
@@ -1173,7 +1176,7 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: SheetsDestinationConf
                 )
             })?;
 
-        let bearer_token = if let Some(secret_ref) = &cfg.access_token_secret {
+        let bearer_token = if let Some(secret_ref) = &config.access_token_secret {
             let resolved = clyote_core::execution::resolve_destination_secret(
                 &mut dyn_secrets,
                 secret_ref,
@@ -1196,11 +1199,11 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: SheetsDestinationConf
             tok.expose_to_authorization_header().to_owned()
         };
 
-        let identity = LoadedSheets(cfg.clone()).output_identity();
+        let identity = LoadedSheets(config.clone()).output_identity();
         let tabs: Vec<TabWrite<'_>> = selected
             .iter()
             .map(|s| TabWrite {
-                tab_name: tab_name_for_stream(&cfg.sheet_prefix, &s.stream_key),
+                tab_name: tab_name_for_stream(&config.sheet_prefix, &s.stream_key),
                 rows: sink
                     .rows_by_stream
                     .get(&s.source_index)
@@ -1210,7 +1213,7 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: SheetsDestinationConf
             .collect();
         publish_tabs(
             http,
-            &cfg,
+            &config,
             &bearer_token,
             &headers,
             &tabs,
@@ -1226,10 +1229,10 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: SheetsDestinationConf
                 identity: identity.clone(),
                 target: ExternalTableRef {
                     project: String::new(),
-                    dataset: cfg.spreadsheet_id.clone(),
+                    dataset: config.spreadsheet_id.clone(),
                     table: tab.tab_name.clone(),
                 },
-                mode: cfg.mode,
+                mode: config.mode,
                 source_mode: s.source_mode,
                 records: tab.rows.len() as u64,
                 evolution: None,
